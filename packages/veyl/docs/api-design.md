@@ -72,10 +72,26 @@ for the same lease. Distinguish releasing a handle from destroying a GPU resourc
 Do not let mapped bytes outlive their mapping scope or let a frame texture escape
 its acquired frame. These are next-layer APIs, not yet implemented promises.
 
-The first bridge exposes one renderer resource to prove the ownership wrapper.
-It owns device/surface/pipeline/buffer internals until raw bindings replace it.
-The public scene contains quads, not backend objects, so UI does not depend on
-wgpu descriptor layout.
+The renderer owns stable heap state containing its device/surface/pipeline/buffer
+internals. All GPU descriptor construction and calls now run in C3 through a
+generated private raw module. A frame scope releases acquired textures, views,
+encoders, passes and command buffers on every regular exit. The shader module
+has its own initialization scope; partial setup uses fault-exit cleanup. The
+Win32 window is destroyed after the surface/device are retired.
+
+The error callback only updates an atomic mailbox. UI and lease operations stay
+on the UI thread. Adapter/device callback behavior is pinned to this backend's
+synchronous implementation; its declared WaitAny export is unimplemented and
+excluded. A backend upgrade must recheck callback completion/lifetime behavior.
+Wrong-thread draw/poll/query returns a fault. Final destruction on a wrong thread
+aborts rather than silently leaking; callers must uphold the main-thread lifetime
+precondition. There is no cross-thread ownership guarantee.
+
+Raw handles and enums are distinct types. Descriptor defaults come from header
+INIT macros, with independent field comparisons against C. These bindings cover
+the renderer's transitive API, not every WebGPU function. Generation rejects
+changed headers and known unimplemented native exports. The public scene still
+contains quads, so UI code does not depend on wgpu descriptor layout.
 
 ## GPUI adaptation
 

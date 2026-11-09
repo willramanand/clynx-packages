@@ -15,12 +15,12 @@ attribution when actual implementation portions are adapted.
 | GPUI Entity / WeakEntity | Typed checked owner/weak leases retaining Counter | Context-mediated access, notifications, subscriptions, reentrancy rules |
 | GPUI Render / element descriptions | Counter render function, value Element, fluent bg/on_click | Typed render contract and element lifecycle |
 | GPUI layout/prepaint/paint | Column geometry + separate Scene hit/paint | Layout engine integration, clipping, ordering and stable element identity |
-| GPUI platform adapters | Windows bootstrap window/input | Separate platform modules; macOS/Linux |
+| GPUI platform adapters | Separate private Win32 window/input module | macOS/Linux |
 | GPUI text | Temporary 5x7 ASCII quads | Proven shaping/rasterization/cache + editing/IME |
-| wgpu Rust/C API | Private C descriptor renderer + C3 slice wrapper | Generate raw C3 ABI from exact headers, move GPU resource operations into C3 |
+| wgpu Rust/C API | Generated private C3 raw subset + C3 device/pipeline/frame lifecycle | Grow typed resource APIs on demand; broader surface/platform support |
 | GPUI Kit controls | Counter's two rectangular pointer targets | Actual behavioral/component ports after focus/text foundations |
 
 The renderer boundary consumes a quad slice. Application and UI code do not
-reference native GPU descriptors. Preserve that boundary while replacing the
-bootstrap bridge. Expose additional resource APIs only when a real element needs
+reference native GPU descriptors. T4 preserves that boundary while replacing the
+GPU bootstrap bridge. Expose additional resource APIs only when a real element needs
 them; give each resource a typed owner and document its parent/thread/lifetime.

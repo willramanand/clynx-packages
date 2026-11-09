@@ -1,5 +1,9 @@
 # First vertical slice — 2026-11-09
 
+Historical T1–T3 checkpoint. The current renderer migration and checks are in
+[T4 validation](validation-t4.md); the bridge limitations below describe the
+initial checkpoint.
+
 Executed on Windows x64 with local C3 0.8.5_1
 (`d1b1e4451716a34e9c5eb46b78999ff92e71c3a1`) and wgpu-native v29.0.1.1.
 Release archive SHA256 identities are in `dependencies.json`.

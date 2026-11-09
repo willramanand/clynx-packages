@@ -12,8 +12,9 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - C3 compiler v0.8.5_1 + wgpu-native v29.0.1.1 pinned locally; no global installs.
 - GPU implementation reused as native binary, not rewritten. No browser.
 - First executed platform Windows x64; macOS/Linux adapters pending.
-- Bootstrap private C bridge constructs pinned wgpu descriptors + Win32 window;
-  C3 owns public API, scene/layout/events/state. Bridge ≠ complete C3 wgpu binding.
+- C3 owns GPU descriptors/device/pipeline/frame submission/cleanup through generated
+  private raw ABI subset. Native C only Win32 window/input + verification facts.
+- Raw ABI subset40functions/99types/30initializers ≠ complete wgpu API.
 - C3 no implicit destructor/copy hook; scoped cleanup ≠ compiler-enforced RAII.
 - First UI borrows GPUI architecture; no GPUI source/API/component parity claim.
 - First text bitmap ASCII; shaping/Unicode/IME/accessibility deferred.
@@ -27,6 +28,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.ownership: typed `Owner{T}`/`Weak{T}` + explicit clone/take/release/upgrade;
   registry owns stable slots + independent lease tokens; assignment aliases lease.
 - I.gpu: typed renderer wrapper, C3 quad slices, explicit close + scoped cleanup.
+- I.bindings: `python tools/generate-wgpu.py [--check]` → source-pinned raw C3 subset + independent C ABI/default verification; VS LLVM/Python development tools only.
 - I.ui: retained typed state + transient element descriptions → layout/scene/hit testing.
 
 ## §V
@@ -37,10 +39,11 @@ V3: expired/foreign/released lease ! reject before payload/native access; final 
 V4: weak handles never extend payload lifetime; upgrade validates generation + creates own lease.
 V5: registry ! outlive handles; registry objects address-stable; UI/registry/GPU API main-thread only.
 V6: cleanup ! reverse ownership order on normal/error exits; take clears source; no panic cleanup guarantee.
-V7: native bridge ! checked lengths, partial-init cleanup, balanced frame resource release; surface resize/minimize supported.
+V7: C3 GPU frontend ! checked lengths, partial-init cleanup, balanced scoped frame resource release; Win32 adapter only window/input; resize/zero-size handling.
 V8: normal demo ! demand-driven redraw; smoke ! three presented frames or10s timeout; real GPU render/present/error status.
 V9: required lifetime checks ! normal runtime branches; release/safe-mode switches cannot remove them.
 V10: public generic read/write ! reject disposable payloads at call site; typed resource adapters use private validated access.
+V11: generated raw bindings ! pinned header identities + C/C3 layout/default checks; known unimplemented native exports excluded. Request callback contract ! source-pinned, not inferred from headers.
 
 ## §T
 
@@ -48,7 +51,7 @@ id|status|task|cites
 T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V1,I.build
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
-T4|.|Replace bootstrap descriptor bridge with generated raw C3 wgpu bindings; keep public ownership API|V1,V3,I.gpu
+T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
 T5|.|Port selected GPUI entity/context/element behavior with pinned upstream mapping; text shaping/focus/input|V1,V4,V5,I.ui
 T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
 
@@ -66,3 +69,12 @@ B8|2026-11-09|frame-count-only smoke could spin indefinitely without acquisition
 B9|2026-11-09|foreach reference binding assigned value without dereference|explicit pointer assignment in capacity check; mechanical, no new invariant
 B10|2026-11-09|generic state read exposed disposable payload copy|call-site resource rejection + private adapter accessor; V10
 B11|2026-11-09|negative fixture used var outside permitted inference context|explicit types in fixture/example; intended constraint diagnostic required
+B12|2026-11-09|Clang header parse lacked UCRT search path|discover explicit MSVC/SDK includes; tool setup, no new invariant
+B13|2026-11-09|initializer regex accepted first physical macro line only|join C continuation lines before parsing; generated-default ABI checks planned in T4
+B14|2026-11-09|C initializer trailing decimal/hex forms rejected|normalize decimal and accept hex literal grammar; mechanical
+B15|2026-11-09|generated explicit struct literal omitted C3 type parentheses|emit (Type){...}; mechanical
+B16|2026-11-09|generated ABI module referenced unqualified imported constants|prefix raw module globals; mechanical
+B17|2026-11-09|distinct raw GPU handles reject untyped null initializer|preserve field type when translating null; no weakening of handle types
+B18|2026-11-09|pinned C3 compiler does not resolve module aliases in imports|import full module paths; retain aliases at call sites
+B19|2026-11-09|C3 if/else requires compound bodies|callback early-return blocks; mechanical
+B20|2026-11-09|wgpuInstanceWaitAny declared/exported but aborting stub in pinned backend|source-pinned synchronous request path + generation denylist regression; V11

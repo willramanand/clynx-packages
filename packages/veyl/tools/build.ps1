@@ -14,11 +14,13 @@ try {
     $version = (Get-ChildItem "$sdk/Lib" -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
     $env:INCLUDE = "$msvc/include;$sdk/Include/$version/ucrt;$sdk/Include/$version/shared;$sdk/Include/$version/um"
     New-Item -ItemType Directory -Path build -Force | Out-Null
-    & $cl.FullName /nologo /c /std:c11 /W4 /WX /O2 /MD /I.local/wgpu/include /Fobuild/bootstrap.obj native/bootstrap.c
-    if ($LASTEXITCODE) { throw 'Native bootstrap compilation failed.' }
-    $sources = @(Get-ChildItem src -Filter *.c3 | ForEach-Object FullName)
+    & $cl.FullName /nologo /c /std:c11 /W4 /WX /O2 /MD /Fobuild/window.obj native/window.c
+    if ($LASTEXITCODE) { throw 'Native window adapter compilation failed.' }
+    & $cl.FullName /nologo /c /std:c11 /W4 /WX /O2 /MD /I.local/wgpu/include /Fobuild/wgpu_abi.obj native/generated_wgpu_abi.c
+    if ($LASTEXITCODE) { throw 'C ABI verification compilation failed.' }
+    $sources = @(Get-ChildItem src -Filter *.c3 -Recurse | ForEach-Object FullName)
     $safety = if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
-    & $compiler compile @sources -O1 $safety --wincrt=dynamic -o build/gpui-c3 -z build/bootstrap.obj -z .local/wgpu/lib/wgpu_native.dll.lib -l user32 -l gdi32
+    & $compiler compile @sources -O1 $safety --wincrt=dynamic -o build/gpui-c3 -z build/window.obj -z build/wgpu_abi.obj -z .local/wgpu/lib/wgpu_native.dll.lib -l user32 -l gdi32
     if ($LASTEXITCODE) { throw 'C3 compilation failed.' }
     Copy-Item -LiteralPath .local/wgpu/lib/wgpu_native.dll -Destination build/wgpu_native.dll
     Write-Host 'Built build/gpui-c3.exe'

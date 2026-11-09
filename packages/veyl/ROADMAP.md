@@ -10,13 +10,16 @@ identity rather than an owning raw pointer. Explicit cloning creates a new lease
 copying a handle aliases its lease. Weak references observe object identity without
 keeping it alive. Scoped macros and defer provide deterministic normal-exit cleanup.
 
-The prototype keeps native descriptor construction in a private C bridge compiled
-against exact wgpu headers. Once the public C3 API is exercised, generate raw C3
-bindings and move descriptor construction/rendering into C3 without changing users.
-The bridge is a deliberate bootstrap dependency, not the intended complete port.
+T4 replaces the GPU bootstrap bridge with generated raw C3 bindings and a C3
+renderer. Forty functions, 99 transitive types and 30 default constructors cover
+the current renderer. C/C3 layout/enum and default comparisons protect the ABI;
+the pinned backend's known aborting stubs are excluded. Only window/input code
+remains in the native C adapter. This completes the renderer-sized migration,
+not the full WebGPU API or platform matrix.
 
-Next, pin a GPUI source revision, map upstream subsystems to C3 modules, and port
-selected behaviors: entity/context access, element phases, invalidation, focus,
+GPUI and Kit source reference identities are already recorded in
+`docs/port-map.md`. Next port selected behaviors: entity/context access,
+element phases, invalidation, focus,
 text shaping/editing and platform input. Reuse proven text/layout libraries where
 appropriate. Port Kit controls only after those foundations exist.
 

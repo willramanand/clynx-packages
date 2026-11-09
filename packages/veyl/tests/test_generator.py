@@ -1,0 +1,20 @@
+"""The backend's header/export surface includes aborting stubs (B20/V11)."""
+import importlib.util
+import json
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('generate_wgpu', ROOT/'tools/generate-wgpu.py')
+generator = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(generator)
+
+
+class BackendCapabilities(unittest.TestCase):
+    def test_v11_rejects_declared_but_unimplemented_wait(self):
+        capabilities = json.loads((ROOT/'tools/wgpu-capabilities.json').read_text())
+        with self.assertRaisesRegex(RuntimeError, 'Unimplemented backend exports selected: wgpuInstanceWaitAny'):
+            generator.validate_selection(['wgpuInstanceWaitAny'], capabilities)
+
+
+if __name__ == '__main__': unittest.main()

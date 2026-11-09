@@ -12,7 +12,13 @@ element / scene model, and wgpu-native rendering. Windows x64 first.
 
 Requires Visual Studio C++ x64 build tools and Windows SDK. Toolchain and GPU
 binaries stay under `.local`; build output stays under `build`. Application
-startup does not fetch dependencies or contact services.
+startup does not fetch dependencies or contact services. Python 3 and the Visual
+Studio LLVM component are needed to regenerate/check the committed raw bindings:
+
+```powershell
+python tools/generate-wgpu.py          # regenerate from pinned local headers
+python tools/generate-wgpu.py --check  # detect generated-source drift
+```
 
 Read [API design](docs/api-design.md), [SPEC.md](SPEC.md) and [ROADMAP.md](ROADMAP.md).
 Executed checks are recorded in [validation](docs/validation.md); the incremental
@@ -22,11 +28,14 @@ checked through a registry; normal assignment aliases a lease. The registry must
 remain address-stable, on the UI thread, and outlive all handles.
 
 The first vertical slice is intentionally limited: bitmap ASCII labels, simple
-column layout and rectangular pointer targets. Native descriptor construction
-and Win32 setup currently use a private C bootstrap bridge. This is neither a
-complete C3 wgpu binding nor a GPUI-compatible port. Text shaping, IME, keyboard
-focus, accessibility, Kit components, generated raw bindings and macOS/Linux
-adapters are recorded follow-up work.
+column layout and rectangular pointer targets. GPU descriptors, device setup,
+pipelines, frame submission and cleanup now run in C3 through generated bindings.
+The native C adapter handles only Win32 windows/input; generated C verification
+code independently checks ABI layouts/defaults. This is a renderer-sized wgpu
+subset, not a complete C3 wgpu binding or GPUI-compatible port. Text shaping,
+IME, keyboard focus, accessibility, Kit components and macOS/Linux adapters remain
+follow-up work. See [T4 validation](docs/validation-t4.md) and
+[third-party notices](docs/third-party-notices.md).
 
 References: [GPUI](https://gpui.rs/),
 [wgpu-native](https://github.com/gfx-rs/wgpu-native),
