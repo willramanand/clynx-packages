@@ -16,7 +16,7 @@ portions are adapted.
 | GPUI Entity / WeakEntity / Context | Typed stores, checked scopes, explicit leases, context expiry and runtime reentrancy faults | Resource-bearing state, broader context capabilities |
 | GPUI notify / observe / Subscription | Coalesced explicit flush, weak typed endpoints, generation-checked cancellation and global dirty flag | Per-window dependency invalidation, events and async integration |
 | GPUI Render / element descriptions | Counter builds keyed column/label tree using scoped Frame and value/fluent descriptions | Custom element interfaces and broader render contract |
-| GPUI layout/prepaint/paint | Checked phases, exact keyed identity, atomic committed hit/quad output | Clipping/scrolling and general layout integration |
+| GPUI layout/prepaint/paint | Checked phases, keyed identity, committed output, shared paint/hit clipping and vertical scroll state | General layout, masks/textures, richer scrolling |
 | GPUI platform adapters | Separate private Win32 window/input module | macOS/Linux |
 | GPUI text | Temporary 5x7 ASCII quads | Proven shaping/rasterization/cache + editing/IME |
 | wgpu Rust/C API | Generated private C3 raw subset + C3 device/pipeline/frame lifecycle | Grow typed resource APIs on demand; broader surface/platform support |
@@ -63,3 +63,17 @@ erasure and Taffy, this slice uses concrete built-in value descriptions,
 fixed-height columns, scoped macros and checked frame/node tokens. IDs compare
 bounded integer paths directly. Atomic staging and generation-checked press state
 are explicit C3 prototype contracts, not GPUI rendering/layout/API compatibility.
+
+## T9 behavior references
+
+The pinned [`crates/gpui/src/elements/div.rs`](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/div.rs)
+was read for content-mask scopes, retained scroll offsets, range clamping after
+content/viewport changes and scroll-event dispatch. Local reference SHA256:
+`85f4d0ab9cf607e3ace1fe84d24dfcf7a629de148249465de4dfcbbf568aae6b`.
+
+T9 is original C3 code with scoped rectangle intersections, copied value results
+and generation-checked keyed scroll state. It uses positive vertical offsets,
+direct-child extents and explicit residual bubbling through visible scroll
+ancestors. Those are this prototype's contracts, not a reproduction of GPUI's
+full event propagation, Taffy sizing, scroll handles or GPU content-mask system.
+No Rust implementation text was copied.

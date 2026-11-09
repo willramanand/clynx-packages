@@ -1,7 +1,7 @@
 // GPUI architectural adaptation: retained entity state, ephemeral element/scene
 // descriptions, separate hit testing. Not an upstream-compatible GPUI port yet.
 module ui;
-import gpu;
+import gpu, std::math;
 
 excuse { SCENE_FULL, INVALID_RECT }
 typedef Action = uint;
@@ -15,6 +15,8 @@ struct Scene
     sz count;
     Element[64] elements;
     sz element_count;
+    Rect clip_bounds;
+    bool clipping;
 }
 
 fn Color rgb(uint color) => {
@@ -33,6 +35,30 @@ fn Rect Column.next(&self, float height)
 fn bool Rect.contains(self, float x, float y) =>
     x >= self.x && y >= self.y && x < self.x + self.width && y < self.y + self.height;
 
+fn bool Rect.valid(self) => math::is_finite(self.x) && math::is_finite(self.y) &&
+    math::is_finite(self.width) && math::is_finite(self.height) && self.width >= 0 && self.height >= 0 &&
+    math::is_finite(self.x + self.width) && math::is_finite(self.y + self.height);
+fn Rect? Rect.intersection(self, Rect other)
+{
+    if (!self.valid() || !other.valid()) return INVALID_RECT~;
+    float x = self.x > other.x ? self.x : other.x;
+    float y = self.y > other.y ? self.y : other.y;
+    float right = self.x + self.width < other.x + other.width ? self.x + self.width : other.x + other.width;
+    float bottom = self.y + self.height < other.y + other.height ? self.y + self.height : other.y + other.height;
+    return {x, y, right > x ? right - x : 0, bottom > y ? bottom - y : 0};
+}
+
+macro void? Scene.@clip(&self, Rect bounds; @body())
+{
+    if (!bounds.valid()) return INVALID_RECT~;
+    Rect prior = self.clip_bounds;
+    bool enabled = self.clipping;
+    self.clip_bounds = enabled ? prior.intersection(bounds)! : bounds;
+    self.clipping = true;
+    defer { self.clip_bounds = prior; self.clipping = enabled; }
+    @body();
+}
+
 fn Element div(Rect bounds) => { .bounds = bounds };
 fn Element Element.bg(self, Color background) { self.background = background; return self; }
 fn Element Element.on_click(self, Action action) { self.action = action; return self; }
@@ -41,15 +67,22 @@ fn void Scene.reset(&self) { self.count = 0; self.element_count = 0; }
 
 fn void? Scene.quad(&self, Rect r, Color color)
 {
+    if (!r.valid()) return INVALID_RECT~;
+    if (self.clipping) r = r.intersection(self.clip_bounds)!;
+    if (!r.width || !r.height) return;
     if (self.count == self.quads.len) return SCENE_FULL~;
-    if (!(r.width >= 0 && r.height >= 0)) return INVALID_RECT~;
     self.quads[self.count++] = { r.x, r.y, r.width, r.height, color.r, color.g, color.b, color.a };
 }
 
 fn void? Scene.add(&self, Element element)
 {
+    if (!element.bounds.valid()) return INVALID_RECT~;
+    Rect hit_bounds = element.bounds;
+    if (self.clipping) hit_bounds = hit_bounds.intersection(self.clip_bounds)!;
+    if (!hit_bounds.width || !hit_bounds.height) return;
     if (self.element_count == self.elements.len) return SCENE_FULL~;
     self.quad(element.bounds, element.background)!;
+    element.bounds = hit_bounds;
     self.elements[self.element_count++] = element;
 }
 

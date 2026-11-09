@@ -249,6 +249,7 @@ fn void? initialize(State* state, uint width, uint height) @private
 
 fn RendererOwner? open(RendererRegistry* registry, uint width = 960, uint height = 640) @nodiscard
 {
+    if (!win::verify_input_abi()) return INITIALIZATION_FAILED~;
     if (!width || !height || width > 16384 || height > 16384) return INITIALIZATION_FAILED~;
     State* state = mem::new(State);
     state.thread = win::thread_id();

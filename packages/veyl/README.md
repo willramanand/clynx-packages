@@ -7,7 +7,7 @@ element / scene model, and wgpu-native rendering. Windows x64 first.
 ./tools/bootstrap.ps1   # explicit development downloads, pinned SHA256
 ./tools/run.ps1         # build and open the interactive counter
 ./tools/run.ps1 -Smoke  # render three actual GPU frames, then close
-./tools/check.ps1       # focused ownership checks and native smoke
+./tools/check.ps1       # focused API/input checks and native smoke
 ```
 
 Requires Visual Studio C++ x64 build tools and Windows SDK. Toolchain and GPU
@@ -27,12 +27,13 @@ C3 has no implicit destructors or assignment hooks. Ownership is explicit and
 checked through a registry; normal assignment aliases a lease. The registry must
 remain address-stable, on the UI thread, and outlive all handles.
 
-The current slice includes typed entities, checked read/update contexts, deferred
-notifications, weak observers and a keyed element tree. Explicit frame phases
-produce layout, hits and quads; button identity/local counts survive reordering.
-The counter includes a Swap Button Order control to exercise this. See
+The current slice includes typed entities, checked contexts, weak observers,
+keyed elements, shared paint/hit clipping and nested vertical scrolling. Wheel
+over the row list to scroll it, or over the surrounding panel to scroll the outer
+container. Button identity/local counts survive swapping order. See
 [API design](docs/api-design.md#element-descriptions-and-frame-phases),
-[T7 validation](docs/validation-t7.md) and [T8 validation](docs/validation-t8.md).
+[T7 validation](docs/validation-t7.md), [T8 validation](docs/validation-t8.md) and
+[T9 validation](docs/validation-t9.md).
 
 The UI remains intentionally limited: bitmap ASCII labels, simple
 column layout and rectangular pointer targets. GPU descriptors, device setup,

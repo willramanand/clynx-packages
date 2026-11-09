@@ -229,8 +229,8 @@ fn void? build_frame(el::Tree* tree)
 | Phase | Responsibility | Output |
 |---|---|---|
 | Build | Add value descriptions below typed parent nodes; copy label bytes | Transient tree |
-| `layout` | Fixed-height columns, fill available width, padding/gap | Computed rectangles |
-| `prepaint` | Match exact key paths and prepare hits in tree order | Candidate identities/hits |
+| `layout` | Fixed-height columns, fill width, padding/gap; measure direct children | Unscrolled rectangles and extents |
+| `prepaint` | Match key paths, clamp scroll, translate children, intersect clips | Candidate identities/hits/scroll regions |
 | `paint` | Emit backgrounds and bitmap text in depth-first tree order | Staging quad scene |
 | `commit` | Publish completed identities, hits and scene together | Current frame |
 
@@ -285,6 +285,70 @@ The Win32 adapter preserves press and release arriving in one poll; capture loss
 cancels a held button. Its flags still collapse multiple click sequences within
 one poll and retain only the final pointer coordinates. Movement between targets
 within one poll therefore lacks ordered edge positions; an ordered input queue
-is still needed. Layout permits overflow. Clipping,
-scrolling, flex/intrinsic sizing, text wrapping/shaping, focus/IME, custom element
-interfaces and accessibility remain future work.
+is still needed. Flex/intrinsic sizing, text wrapping/shaping, focus/IME, custom
+element interfaces and accessibility remain future work.
+
+### Clipping and vertical scrolling
+
+The root viewport always clips painting and hits. `Element.clip()` additionally
+clips the element's label and descendants to its bounds. `scroll_y()` requires a
+column and enables clipping: its background remains fixed, while its children
+move inside the viewport remaining after padding. Unclipped descendants may
+overflow their declared parent box, subject to all ancestor/viewport clips.
+
+```c3
+el::Node list = frame.add(root,
+    el::box((el::Key)30, 130).column(8, 6).scroll_y()
+        .bg(ui::rgb(0x1c2b46)))!;
+for (uint i = 0; i < 12; i++)
+{
+    (void)frame.add(list, el::box((el::Key)(i + 1), 30)
+        .label("ROW", 2, ui::rgb(0xffffff)))!;
+}
+```
+
+The scroll range is the direct children's heights and inter-child gaps minus the
+available content height. It does not measure arbitrary overflowing descendants.
+Offsets are nonnegative: positive movement raises the content. They belong to
+keyed element state, survive rebuilds/reordering and reset after identity
+retirement. Prepaint clamps a candidate offset if content shrinks or the viewport
+grows; a failed frame cannot publish that clamp. `Frame.bounds` is unscrolled
+after layout and translated after prepaint.
+
+`Tree.scroll(x, y, delta)` accepts finite client coordinates and signed pixel
+distance, returning `ScrollResult { consumed, remaining }`. It starts with the
+last painted visible scroll region under the pointer, then passes unconsumed
+distance to scrolling ancestors. Fully clipped regions cannot receive input.
+At boundaries, residual distance keeps the input sign, including when large
+float offsets quantize small movement. Consumed distance describes accepted input;
+the stored float position may round by an ULP at large magnitudes.
+
+A consumed scroll invalidates the app, cancels any held press and marks geometry
+stale until a successful frame commit. During that interval, `hit` and another
+`scroll` return `STALE_LAYOUT`; `pointer` records the latest pointer state but
+returns zero without activating anything. The previous quad scene remains usable.
+Rebuild before routing more geometry-dependent input. `scroll_info(id)` returns
+the requested offset and last committed limit; a non-scrollable identity returns
+`NOT_SCROLLABLE`. Dispatching scroll inside an active frame returns `FRAME_BUSY`.
+
+The demo processes one accumulated wheel snapshot, records pointer state, then
+flushes entities and rebuilds. Native wheel deltas preserve signed fractional
+detents and convert screen positions to client coordinates. The demo maps each
+detent to 48 pixels with the opposite sign. This is a prototype sensitivity,
+not an implementation of Windows line/page settings or touchpad physics. The
+private input ABI is now 44 bytes; independent C size/offset facts are checked
+before renderer startup and in the focused checks.
+
+`Scene.@clip(rect) { ... }!` provides nested scoped clipping to low-level scene
+code too. It intersects with the prior clip and restores it on regular/fault exit.
+Both flat scene hits and quad geometry use that intersection. Solid rectangles
+and individual bitmap glyph pixels are cropped before capacity is charged;
+invisible output uses no quad/hit capacity. This leaves the renderer's quad-slice
+interface unchanged. Textured primitives will need appropriate UV/mask support;
+this is not a general GPU scissor, rounded mask or transformed clip system.
+
+Storage remains bounded by the element limits, including at most 64 scroll regions.
+There is no scrollbar/thumb, horizontal scroll, inertia, virtualization, automatic
+scroll-to-selection or ordered wheel stream yet. A native poll sums wheel deltas
+and retains the latest wheel position; events over different targets within one
+poll are not individually routed.

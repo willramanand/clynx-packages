@@ -25,7 +25,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 
 - I.build: `./tools/build.ps1` → local pinned native executable.
 - I.run: `./tools/run.ps1` → interactive native demo; `-Smoke` → bounded real GPU frames then exit.
-- I.check: `./tools/check.ps1` → focused ownership/entity/element checks + Win32 input regression + native smoke.
+- I.check: `./tools/check.ps1` → focused ownership/entity/element/scroll checks + Win32 input regression + native smoke.
 - I.ownership: typed `Owner{T}`/`Weak{T}` + explicit clone/take/release/upgrade;
   registry owns stable slots + independent lease tokens; assignment aliases lease.
 - I.gpu: typed renderer wrapper, C3 quad slices, explicit close + scoped cleanup.
@@ -33,6 +33,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.ui: retained typed state + transient element descriptions → layout/scene/hit testing.
 - I.entities: typed Store/Entity/WeakEntity + checked scoped Context read/set/notify; App flush/invalidation + cancellable typed weak observers. Initial value-state subset, no Rust lifetime guarantee.
 - I.elements: keyed value descriptions → scoped Frame build/layout/prepaint/paint/commit; typed transient Node + persistent ElementId; committed quad/hit output + identity-based pointer dispatch.
+- I.scroll: Element.clip/scroll_y + scoped Scene clip; keyed scroll_info and Tree.scroll pixel deltas; nested residual routing + native vertical-wheel snapshot.
 
 ## §V
 
@@ -56,6 +57,10 @@ V17: stable element identity ! exact keyed ancestor path, independent of sibling
 V18: publish element identities/hits/quads together only after successful paint; aborted/failed frame preserves prior committed output/state; prepaint hit order follows tree paint order.
 V19: element descriptions ! bounded nodes/depth/copied text, labels paint exactly admitted bytes, finite nonnegative layout dimensions; pointer activation ! matching live press/release identity + action; removal/cancel clears press, reorder cannot redirect activation by position/action alone.
 V20: native primary press+release within one poll ! preserve both edges; normal release ! finish state before capture-loss callback; capture cancellation clears down without synthesizing activation. Prototype flags ≠ ordered multi-click queue.
+V21: tree paint/hit regions ! same viewport/ancestor clip intersection; partial solid/bitmap quads cropped geometrically; invisible content consumes no quad/hit capacity; scoped Scene clips restore on normal/fault exit.
+V22: vertical scroll ! keyed offset/range retention, finite deltas, clamping to measured direct-child extent; rebuild/shrink clamps candidates only, aborted frames preserve prior state; removal/reappearance resets scroll.
+V23: wheel ! deepest committed visible scroll region first, same-sign residual to scrolling ancestors despite float rounding; consumed motion invalidates + cancels press; stale committed hit/scroll routing blocked + pointer activation suppressed until successful commit.
+V24: native wheel ! fractional signed delta accumulation + screen→client coordinates, reset after poll; C/C3 input layout independently checked; snapshot coalescing ≠ ordered input queue.
 
 ## §T
 
@@ -64,10 +69,11 @@ T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
-T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T8; general layout/clipping/text shaping/focus/input remain|V1,V4,V5,I.ui,I.entities,I.elements
+T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T9; general layout/text shaping/focus/ordered input remain|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll
 T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
 T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
 T8|x|T5 element slice: checked phases, scoped builder, exact keyed identity + retained press/count state, committed hit/paint output; safe+unchecked/native checks + reorder/drag/resize review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,I.elements,I.entities,I.ui,I.gpu
+T9|x|T5 overflow slice: shared paint/hit clipping, keyed vertical scroll, nested wheel routing + native wheel adapter; safe+unchecked checks/GPU smoke/native scroll+selection review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,V21,V22,V23,V24,I.scroll,I.elements,I.ui,I.gpu,I.run
 
 ## §B
 
@@ -102,3 +108,5 @@ B27|2026-11-09|text span passed end offset to C3 start:length slice; neighbourin
 B28|2026-11-09|frame macro cleanup could touch closed state after successful commit/close inside body|closed-tree no-op cleanup + scoped-close regression; V6,V16
 B29|2026-11-09|ReleaseCapture synchronously cleared an unpolled pressed edge via WM_CAPTURECHANGED|finish normal release before releasing capture + real Win32 message-pump regression; V20
 B30|2026-11-09|C3 positional struct initializer omitted pointer flags|designated coordinate fields for zero-default flags; mechanical, no new invariant
+B31|2026-11-09|large float scroll offset rounded a small step beyond input distance, reversing residual into parent|bound charged input before bubbling + large-offset nested regression; V23
+B32|2026-11-09|new empty-geometry fast path bypassed Scene.add negative-dimension rejection|validate before empty cull + negative-width/zero-height regression; V19

@@ -6,7 +6,7 @@ import ui, gpu, gpui @public, std::math;
 
 excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
          WRONG_PHASE, INVALID_ELEMENT, DUPLICATE_KEY, CAPACITY, STALE_ELEMENT,
-         GENERATION_EXHAUSTED }
+         GENERATION_EXHAUSTED, STALE_LAYOUT, NOT_SCROLLABLE }
 typedef Key = ulong;
 enum Phase { BUILD, LAYOUT, PREPAINT, PAINTED }
 struct ElementId { ulong tree, generation; uint slot; }
@@ -20,7 +20,7 @@ struct Element
     ui::Color background, hover, pressed, foreground;
     ui::Action action;
     String text;
-    bool is_column, has_background, has_hover, has_pressed;
+    bool is_column, has_background, has_hover, has_pressed, clips, scrolls;
 }
 fn Element box(Key key, float height) => { .key = key, .height = height };
 fn Element Element.column(self, float padding, float gap)
@@ -36,25 +36,31 @@ fn Element Element.label(self, String text, float scale, ui::Color color)
     self.text = text; self.scale = scale; self.foreground = color; return self;
 }
 fn Element Element.inset(self, float padding) { self.padding = padding; return self; }
+fn Element Element.clip(self) { self.clips = true; return self; }
+fn Element Element.scroll_y(self) { self.scrolls = true; self.clips = true; return self; }
 
 const LIMIT = 64;
 const DEPTH = 16;
 struct Path { Key[DEPTH] keys; uint depth; }
-struct Slot { Path path; ulong generation, activations; bool alive; }
+struct Slot { Path path; ulong generation, activations; bool alive, scrollable; float offset, scroll_max; }
 struct Hit { ElementId id; ui::Rect bounds; ui::Action action; }
+struct ScrollRegion { ElementId id; ui::Rect bounds; uint parent; }
+struct ScrollInfo { float offset, limit; }
+struct ScrollResult { float consumed, remaining; }
 struct Pointer { float x, y; bool pressed, released, down, cancelled; }
 struct NodeData
 {
     Element style; // text slice is cleared after copying into the frame text arena
     Path path;
-    ui::Rect bounds;
+    ui::Rect bounds, layout_bounds, clip_bounds;
+    float scroll_max;
     ElementId id;
     uint first_child, last_child, next_sibling;
     sz text_offset, text_length;
 }
 struct State @private
 {
-    bool active;
+    bool active, layout_dirty;
     Phase phase;
     ulong epoch;
     NodeData[LIMIT] nodes;
@@ -65,6 +71,8 @@ struct State @private
     ulong[LIMIT] issued; // generations consumed by aborted frames must never revive
     Hit[LIMIT] hits, candidate_hits;
     uint hit_count, candidate_hit_count;
+    ScrollRegion[LIMIT] scroll_regions, candidate_scroll_regions;
+    uint scroll_count, candidate_scroll_count;
     ui::Scene* scene;
     ui::Scene* staging;
     ElementId armed;
@@ -86,6 +94,7 @@ fn bool valid_element(Element e) @private =>
     e.key != (Key)0 && math::is_finite(e.height) && e.height >= 0 &&
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
     math::is_finite(e.scale) && (!e.text.len || e.scale > 0) &&
+    (!e.scrolls || e.is_column) &&
     finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground);
 
 fn State*? validate_tree(Tree* tree) @private
@@ -162,6 +171,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     state.nodes[0].path.depth = 1;
     state.nodes[0].path.keys[0] = root.key;
     state.nodes[0].bounds = viewport;
+    state.nodes[0].layout_bounds = viewport;
     return {tree, state.epoch};
 }
 fn void abort(Frame frame) @private
@@ -209,11 +219,17 @@ fn void? layout_children(State* state, uint index) @private
     {
         NodeData* node = &state.nodes[child - 1];
         node.bounds = {parent.bounds.x + parent.style.padding, cursor, width, node.style.height};
+        node.layout_bounds = node.bounds;
         if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
         layout_children(state, child - 1)!;
         cursor += node.style.height + parent.style.gap;
         if (!math::is_finite(cursor)) return INVALID_ELEMENT~;
     }
+    float used = parent.first_child ? cursor - parent.bounds.y - parent.style.padding - parent.style.gap : 0;
+    float available = parent.bounds.height - 2 * parent.style.padding;
+    if (available < 0) available = 0;
+    parent.scroll_max = used > available ? used - available : 0;
+    if (!math::is_finite(parent.scroll_max)) return INVALID_ELEMENT~;
 }
 fn void? Frame.layout(self)
 {
@@ -221,11 +237,36 @@ fn void? Frame.layout(self)
     layout_children(state, 0)!;
     state.phase = Phase.LAYOUT;
 }
-fn void collect_hits(State* state, uint index) @private
+fn ui::Rect content_bounds(NodeData* node) @private
+{
+    float width = node.bounds.width - 2 * node.style.padding;
+    float height = node.bounds.height - 2 * node.style.padding;
+    return {node.bounds.x + node.style.padding, node.bounds.y + node.style.padding,
+            width > 0 ? width : 0, height > 0 ? height : 0};
+}
+fn void? prepare_regions(State* state, uint index, float shift, ui::Rect inherited, uint scroll_parent) @private
 {
     NodeData* node = &state.nodes[index];
-    if (node.style.action) state.candidate_hits[state.candidate_hit_count++] = {node.id, node.bounds, node.style.action};
-    for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling) collect_hits(state, child - 1);
+    node.bounds = node.layout_bounds;
+    node.bounds.y -= shift;
+    if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
+    node.clip_bounds = node.style.clips ? inherited.intersection(node.bounds)! : inherited;
+    ui::Rect hit = node.bounds.intersection(node.clip_bounds)!;
+    if (node.style.action && hit.width && hit.height) state.candidate_hits[state.candidate_hit_count++] = {node.id, hit, node.style.action};
+    ui::Rect child_clip = node.clip_bounds;
+    float child_shift = shift;
+    if (node.style.scrolls)
+    {
+        child_clip = child_clip.intersection(content_bounds(node))!;
+        state.candidate_scroll_regions[state.candidate_scroll_count++] = {node.id, child_clip, scroll_parent};
+        scroll_parent = state.candidate_scroll_count;
+        child_shift += state.candidate[node.id.slot - 1].offset;
+        if (!math::is_finite(child_shift)) return INVALID_ELEMENT~;
+    }
+    for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
+    {
+        prepare_regions(state, child - 1, child_shift, child_clip, scroll_parent)!;
+    }
 }
 fn void? Frame.prepaint(self)
 {
@@ -262,8 +303,18 @@ fn void? Frame.prepaint(self)
         }
         if (!assigned) return CAPACITY~;
     }
+    for (uint n = 0; n < state.node_count; n++)
+    {
+        NodeData* node = &state.nodes[n];
+        Slot* slot = &state.candidate[node.id.slot - 1];
+        slot.scrollable = node.style.scrolls;
+        slot.scroll_max = slot.scrollable ? node.scroll_max : 0;
+        if (slot.offset > slot.scroll_max) slot.offset = slot.scroll_max;
+        if (!slot.scrollable) slot.offset = 0;
+    }
     state.candidate_hit_count = 0;
-    collect_hits(state, 0);
+    state.candidate_scroll_count = 0;
+    prepare_regions(state, 0, 0, state.nodes[0].layout_bounds, 0)!;
     state.phase = Phase.PREPAINT;
 }
 fn Hit hit_at(Hit[] hits, float x, float y) @private
@@ -274,24 +325,28 @@ fn Hit hit_at(Hit[] hits, float x, float y) @private
 fn void? paint_node(State* state, uint index, ElementId hovered) @private
 {
     NodeData* node = &state.nodes[index];
-    if (node.style.has_background)
+    if (!node.clip_bounds.width || !node.clip_bounds.height) return;
+    state.staging.@clip(node.clip_bounds)
     {
-        ui::Color color = node.style.background;
-        if (node.id.equals(hovered))
+        if (node.style.has_background)
         {
-            if (node.style.has_hover) color = node.style.hover;
-            if (node.style.has_pressed && state.pointer.down && node.id.equals(state.armed) && node.style.action == state.armed_action) color = node.style.pressed;
+            ui::Color color = node.style.background;
+            if (node.id.equals(hovered))
+            {
+                if (node.style.has_hover) color = node.style.hover;
+                if (node.style.has_pressed && state.pointer.down && node.id.equals(state.armed) && node.style.action == state.armed_action) color = node.style.pressed;
+            }
+            state.staging.quad(node.bounds, color)!;
         }
-        state.staging.quad(node.bounds, color)!;
-    }
-    if (node.text_length)
-    {
-        float x = node.bounds.x + node.style.padding;
-        float y = node.bounds.y + (node.bounds.height - 7 * node.style.scale) / 2;
-        if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(x + (float)node.text_length * 6 * node.style.scale)) return INVALID_ELEMENT~;
-        state.staging.text((String)state.text[node.text_offset:node.text_length], x, y, node.style.scale, node.style.foreground)!;
-    }
-    for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling) paint_node(state, child - 1, hovered)!;
+        if (node.text_length)
+        {
+            float x = node.bounds.x + node.style.padding;
+            float y = node.bounds.y + (node.bounds.height - 7 * node.style.scale) / 2;
+            if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(x + (float)node.text_length * 6 * node.style.scale)) return INVALID_ELEMENT~;
+            state.staging.text((String)state.text[node.text_offset:node.text_length], x, y, node.style.scale, node.style.foreground)!;
+        }
+        for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling) paint_node(state, child - 1, hovered)!;
+    }!;
 }
 fn void? Frame.paint(self)
 {
@@ -312,10 +367,19 @@ fn Slot*? resolve(Tree* tree, ElementId id) @private
 fn void? Frame.commit(self)
 {
     State* state = require_phase(self, Phase.PAINTED)!;
+    foreach (index, slot : state.candidate)
+    {
+        if (slot.alive && slot.generation == state.slots[index].generation && slot.offset != state.slots[index].offset)
+        {
+            state.armed = {}; state.armed_action = (ui::Action)0;
+        }
+    }
     state.slots = state.candidate;
     state.hits = state.candidate_hits; state.hit_count = state.candidate_hit_count;
+    state.scroll_regions = state.candidate_scroll_regions; state.scroll_count = state.candidate_scroll_count;
     ui::Scene* prior = state.scene; state.scene = state.staging; state.staging = prior;
     state.active = false;
+    state.layout_dirty = false;
     if (catch resolve(self.tree, state.armed)) { state.armed = {}; state.armed_action = (ui::Action)0; }
 }
 fn void? Frame.finish(self) { self.layout()!; self.prepaint()!; self.paint()!; self.commit()!; }
@@ -347,6 +411,7 @@ fn ulong? Tree.activations(&self, ElementId id) => resolve(self, id)!.activation
 fn Hit? Tree.hit(&self, float x, float y)
 {
     State* state = validate_tree(self)!;
+    if (state.layout_dirty) return STALE_LAYOUT~;
     if (!math::is_finite(x) || !math::is_finite(y)) return INVALID_ELEMENT~;
     return hit_at(state.hits[:state.hit_count], x, y);
 }
@@ -357,6 +422,7 @@ fn ui::Action? Tree.pointer(&self, Pointer pointer)
     if (!math::is_finite(pointer.x) || !math::is_finite(pointer.y)) return INVALID_ELEMENT~;
     if (pointer.x != state.pointer.x || pointer.y != state.pointer.y || pointer.down != state.pointer.down || pointer.pressed || pointer.released || pointer.cancelled) self.app.invalidate()!;
     state.pointer = pointer;
+    if (state.layout_dirty) return (ui::Action)0;
     if (pointer.cancelled || (!pointer.down && !pointer.released))
     {
         state.armed = {}; state.armed_action = (ui::Action)0;
@@ -378,6 +444,50 @@ fn ui::Action? Tree.pointer(&self, Pointer pointer)
         }
     }
     return action;
+}
+fn ScrollInfo? Tree.scroll_info(&self, ElementId id)
+{
+    Slot* slot = resolve(self, id)!;
+    if (!slot.scrollable) return NOT_SCROLLABLE~;
+    return {slot.offset, slot.scroll_max};
+}
+// Positive pixels move content up. Unconsumed distance bubbles to scroll ancestors.
+fn ScrollResult? Tree.scroll(&self, float x, float y, float delta)
+{
+    State* state = validate_tree(self)!;
+    if (state.active) return FRAME_BUSY~;
+    if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(delta)) return INVALID_ELEMENT~;
+    if (state.layout_dirty) return STALE_LAYOUT~;
+    uint target = 0;
+    for (uint i = state.scroll_count; i > 0; i--)
+    {
+        if (state.scroll_regions[i - 1].bounds.contains(x, y)) { target = i; break; }
+    }
+    double remaining = delta;
+    double consumed = 0;
+    while (target && remaining)
+    {
+        ScrollRegion region = state.scroll_regions[target - 1];
+        Slot* slot = resolve(self, region.id)!;
+        double offset = (double)slot.offset + remaining;
+        if (offset < 0) offset = 0;
+        if (offset > slot.scroll_max) offset = slot.scroll_max;
+        float next = (float)offset;
+        double moved = (double)next - (double)slot.offset;
+        slot.offset = next;
+        // Float storage can round a small step up by an ULP. Charge at most the
+        // supplied input distance so the residual cannot reverse direction.
+        if ((remaining > 0 && moved > remaining) || (remaining < 0 && moved < remaining)) moved = remaining;
+        consumed += moved; remaining -= moved;
+        target = region.parent;
+    }
+    if (consumed)
+    {
+        state.layout_dirty = true;
+        state.armed = {}; state.armed_action = (ui::Action)0;
+        self.app.invalidate()!;
+    }
+    return {(float)consumed, (float)remaining};
 }
 // Borrowed output is valid until the next successful frame commit or tree close.
 fn gpu::Quad[]? Tree.quads(&self) => validate_tree(self)!.scene.paint();

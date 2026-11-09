@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include "window.h"
 
 struct NativeWindow {
@@ -11,7 +12,7 @@ struct NativeWindow {
     Input input;
     int closed;
 };
-_Static_assert(sizeof(Input) == 32, "C3 Input ABI");
+_Static_assert(sizeof(Input) == 44, "C3 Input ABI");
 _Static_assert(sizeof(WindowHandles) == 16, "C3 handles ABI");
 
 static int on_thread(NativeWindow* app) {
@@ -33,6 +34,14 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         app->input.mouse_x = (float)GET_X_LPARAM(lp);
         app->input.mouse_y = (float)GET_Y_LPARAM(lp);
         app->input.dirty = 1; return 0;
+    case WM_MOUSEWHEEL: {
+        POINT point = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (!ScreenToClient(window, &point)) return 0;
+        app->input.wheel_x = app->input.mouse_x = (float)point.x;
+        app->input.wheel_y = app->input.mouse_y = (float)point.y;
+        app->input.wheel_delta += (float)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA;
+        app->input.dirty = 1; return 0;
+    }
     case WM_LBUTTONDOWN:
         SetCapture(window);
         app->input.mouse_x = (float)GET_X_LPARAM(lp);
@@ -112,6 +121,7 @@ int platform_window_poll(NativeWindow* app, int wait, Input* input) {
     }
     *input = app->input;
     app->input.pressed = app->input.released = app->input.dirty = 0;
+    app->input.wheel_delta = 0;
     return !app->closed;
 }
 
@@ -125,3 +135,12 @@ int platform_window_handles(NativeWindow* app, WindowHandles* handles) {
 void platform_window_invalidate(NativeWindow* app) { if (on_thread(app)) app->input.dirty = 1; }
 uint64_t platform_ticks(void) { return GetTickCount64(); }
 uint32_t platform_thread_id(void) { return GetCurrentThreadId(); }
+uint32_t platform_input_fact(uint32_t index) {
+    switch (index) {
+    case 0: return (uint32_t)sizeof(Input);
+    case 1: return (uint32_t)offsetof(Input, wheel_delta);
+    case 2: return (uint32_t)offsetof(Input, wheel_x);
+    case 3: return (uint32_t)offsetof(Input, wheel_y);
+    default: return UINT32_MAX;
+    }
+}

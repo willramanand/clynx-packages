@@ -26,7 +26,16 @@ int main(void) {
     if (!platform_window_poll(window, 0, &input) || !input.down || !input.pressed) return 9;
     ReleaseCapture();
     if (!platform_window_poll(window, 0, &input) || input.down || input.pressed || input.released) return 10;
+    POINT point = {12, 13};
+    if (!ClientToScreen(hwnd, &point)) return 11;
+    if (!PostMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 30), MAKELPARAM(point.x, point.y)) ||
+        !PostMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 60), MAKELPARAM(point.x, point.y))) return 12;
+    if (!platform_window_poll(window, 0, &input) || input.wheel_delta != 0.75f ||
+        input.wheel_x != 12 || input.wheel_y != 13 || !input.dirty) return 13;
+    if (!platform_window_poll(window, 0, &input) || input.wheel_delta != 0) return 14;
+    if (!PostMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, (WORD)-60), MAKELPARAM(point.x, point.y))) return 15;
+    if (!platform_window_poll(window, 0, &input) || input.wheel_delta != -0.5f) return 16;
     platform_window_close(window);
-    puts("Native input check passed: coalesced click edges and capture cancellation");
+    puts("Native input check passed: click edges, capture cancellation, fractional/signed wheel coordinates and poll reset");
     return 0;
 }

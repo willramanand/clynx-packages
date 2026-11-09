@@ -30,12 +30,17 @@ state across rebuilds/reordering. Failed frames leave previous output intact.
 The counter demonstrates swapping buttons while their counts follow their keys.
 Layout remains fixed-height columns with bitmap labels.
 
-Next continue T5 with clipping and overflow/scroll behavior on this tree, then
-broader layout sizing, ordered platform input, focus and text shaping/editing.
-Keep the quad renderer and entity boundary small. Reuse proven text/layout
-libraries where appropriate. Port Kit controls only after those foundations exist.
-T6 stays deferred until that useful foundation exists; task numbers do not put Kit
-ahead of unfinished T5 work.
+T9 adds shared paint/hit clipping, keyed vertical scroll state and nested wheel
+routing. CPU cropping handles the current solid/bitmap quads without expanding
+the GPU interface. The demo contains an inner row list inside an outer scroll
+panel; partial rows are both visually clipped and excluded from hidden hits.
+
+Next continue T5 with ordered platform input and keyboard focus/action dispatch,
+preserving individual edge/wheel positions instead of poll snapshots. Follow with
+broader layout sizing and text shaping/editing. Keep renderer/entity boundaries
+small and reuse proven text/layout libraries where appropriate. Port Kit controls
+only after those foundations exist. T6 stays deferred until then; task numbers do
+not put Kit ahead of unfinished T5 work.
 
 Windows x64 comes first because it is executable here. Add Metal/macOS and
 Vulkan/Linux adapters next; do not infer support from a portable renderer alone.

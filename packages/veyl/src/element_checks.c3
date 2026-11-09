@@ -179,7 +179,8 @@ fn void failure_and_order()
     check(@fault_is(tree.activations(unpublished), el::STALE_ELEMENT), "Aborted generation cannot revive for another key");
     two(&tree)!!;
     first = find(&tree, FIRST)!!;
-    tree.@frame({0, 0, 200, 160}, root(); el::Frame frame)
+    // Keep the whole capacity fixture inside the new mandatory viewport clip.
+    tree.@frame({0, 0, 30000, 160}, root(); el::Frame frame)
     {
         el::Node parent = frame.root()!!;
         (void)frame.add(parent, target(FIRST))!!;
