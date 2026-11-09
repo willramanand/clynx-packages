@@ -2,11 +2,11 @@
 // Reference: Zed f0d896f2c18a543335eb155f729d36b624695591, crates/gpui/src/element.rs.
 // Built-in fixed-height columns/labels only; no Taffy or Rust trait/API parity.
 module ui::elements;
-import ui, gpu, gpui @public, std::math;
+import ui, gpu, gpui @public, std::math, input;
 
 excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
          WRONG_PHASE, INVALID_ELEMENT, DUPLICATE_KEY, CAPACITY, STALE_ELEMENT,
-         GENERATION_EXHAUSTED, STALE_LAYOUT, NOT_SCROLLABLE }
+         GENERATION_EXHAUSTED, STALE_LAYOUT, NOT_SCROLLABLE, NOT_FOCUSABLE }
 typedef Key = ulong;
 enum Phase { BUILD, LAYOUT, PREPAINT, PAINTED }
 struct ElementId { ulong tree, generation; uint slot; }
@@ -17,10 +17,11 @@ struct Element
 {
     Key key;
     float height, padding, gap, scale;
-    ui::Color background, hover, pressed, foreground;
+    ui::Color background, hover, pressed, foreground, focus_color;
     ui::Action action;
     String text;
     bool is_column, has_background, has_hover, has_pressed, clips, scrolls;
+    bool accepts_focus, disabled, has_focus_color;
 }
 fn Element box(Key key, float height) => { .key = key, .height = height };
 fn Element Element.column(self, float padding, float gap)
@@ -30,7 +31,10 @@ fn Element Element.column(self, float padding, float gap)
 fn Element Element.bg(self, ui::Color color) { self.background = color; self.has_background = true; return self; }
 fn Element Element.hover_bg(self, ui::Color color) { self.hover = color; self.has_hover = true; return self; }
 fn Element Element.pressed_bg(self, ui::Color color) { self.pressed = color; self.has_pressed = true; return self; }
-fn Element Element.on_click(self, ui::Action action) { self.action = action; return self; }
+fn Element Element.on_click(self, ui::Action action) { self.action = action; self.accepts_focus = true; return self; }
+fn Element Element.focusable(self, bool value = true) { self.accepts_focus = value; return self; }
+fn Element Element.enabled(self, bool value = true) { self.disabled = !value; return self; }
+fn Element Element.focus_ring(self, ui::Color color) { self.focus_color = color; self.has_focus_color = true; return self; }
 fn Element Element.label(self, String text, float scale, ui::Color color)
 {
     self.text = text; self.scale = scale; self.foreground = color; return self;
@@ -44,6 +48,8 @@ const DEPTH = 16;
 struct Path { Key[DEPTH] keys; uint depth; }
 struct Slot { Path path; ulong generation, activations; bool alive, scrollable; float offset, scroll_max; }
 struct Hit { ElementId id; ui::Rect bounds; ui::Action action; }
+struct FocusEntry { ElementId id; ui::Rect bounds; ui::Action action; }
+struct KeyArm { ElementId id; ui::Action action; input::Key key; }
 struct ScrollRegion { ElementId id; ui::Rect bounds; uint parent; }
 struct ScrollInfo { float offset, limit; }
 struct ScrollResult { float consumed, remaining; }
@@ -73,6 +79,11 @@ struct State @private
     uint hit_count, candidate_hit_count;
     ScrollRegion[LIMIT] scroll_regions, candidate_scroll_regions;
     uint scroll_count, candidate_scroll_count;
+    FocusEntry[LIMIT] focus_entries, candidate_focus;
+    uint focus_count, candidate_focus_count;
+    ElementId focused;
+    KeyArm key_arm;
+    bool window_active;
     ui::Scene* scene;
     ui::Scene* staging;
     ElementId armed;
@@ -95,7 +106,7 @@ fn bool valid_element(Element e) @private =>
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
     math::is_finite(e.scale) && (!e.text.len || e.scale > 0) &&
     (!e.scrolls || e.is_column) &&
-    finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground);
+    finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color);
 
 fn State*? validate_tree(Tree* tree) @private
 {
@@ -113,6 +124,7 @@ fn void? Tree.init(&self, gpui::App* app)
     self.anchor = self; self.app = app; self.app_identity = app.identity;
     self.identity = next_tree_identity++;
     self.state = mem::new(State);
+    self.state.window_active = true;
     self.state.scene = mem::new(ui::Scene);
     self.state.staging = mem::new(ui::Scene);
 }
@@ -252,7 +264,11 @@ fn void? prepare_regions(State* state, uint index, float shift, ui::Rect inherit
     if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
     node.clip_bounds = node.style.clips ? inherited.intersection(node.bounds)! : inherited;
     ui::Rect hit = node.bounds.intersection(node.clip_bounds)!;
-    if (node.style.action && hit.width && hit.height) state.candidate_hits[state.candidate_hit_count++] = {node.id, hit, node.style.action};
+    if (node.style.action && !node.style.disabled && hit.width && hit.height)
+    {
+        state.candidate_hits[state.candidate_hit_count++] = {node.id, hit, node.style.action};
+        if (node.style.accepts_focus) state.candidate_focus[state.candidate_focus_count++] = {node.id, hit, node.style.action};
+    }
     ui::Rect child_clip = node.clip_bounds;
     float child_shift = shift;
     if (node.style.scrolls)
@@ -314,6 +330,7 @@ fn void? Frame.prepaint(self)
     }
     state.candidate_hit_count = 0;
     state.candidate_scroll_count = 0;
+    state.candidate_focus_count = 0;
     prepare_regions(state, 0, 0, state.nodes[0].layout_bounds, 0)!;
     state.phase = Phase.PREPAINT;
 }
@@ -346,6 +363,7 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
             state.staging.text((String)state.text[node.text_offset:node.text_length], x, y, node.style.scale, node.style.foreground)!;
         }
         for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling) paint_node(state, child - 1, hovered)!;
+        paint_focus(state, node)!;
     }!;
 }
 fn void? Frame.paint(self)
@@ -372,15 +390,25 @@ fn void? Frame.commit(self)
         if (slot.alive && slot.generation == state.slots[index].generation && slot.offset != state.slots[index].offset)
         {
             state.armed = {}; state.armed_action = (ui::Action)0;
+            state.key_arm = {};
         }
     }
     state.slots = state.candidate;
     state.hits = state.candidate_hits; state.hit_count = state.candidate_hit_count;
     state.scroll_regions = state.candidate_scroll_regions; state.scroll_count = state.candidate_scroll_count;
+    state.focus_entries = state.candidate_focus; state.focus_count = state.candidate_focus_count;
+    FocusEntry focused = focus_entry(state.focus_entries[:state.focus_count], state.focused);
+    if (!focused.action) { state.focused = {}; state.key_arm = {}; }
+    if (state.key_arm.action && (state.key_arm.action != focused.action || !state.key_arm.id.equals(state.focused))) state.key_arm = {};
     ui::Scene* prior = state.scene; state.scene = state.staging; state.staging = prior;
     state.active = false;
     state.layout_dirty = false;
-    if (catch resolve(self.tree, state.armed)) { state.armed = {}; state.armed_action = (ui::Action)0; }
+    bool eligible = false;
+    foreach (hit : state.hits[:state.hit_count])
+    {
+        if (hit.id.equals(state.armed) && hit.action == state.armed_action) { eligible = true; break; }
+    }
+    if (!eligible) { state.armed = {}; state.armed_action = (ui::Action)0; }
 }
 fn void? Frame.finish(self) { self.layout()!; self.prepaint()!; self.paint()!; self.commit()!; }
 fn ui::Rect? Frame.bounds(self, Node node)
@@ -423,12 +451,20 @@ fn ui::Action? Tree.pointer(&self, Pointer pointer)
     if (pointer.x != state.pointer.x || pointer.y != state.pointer.y || pointer.down != state.pointer.down || pointer.pressed || pointer.released || pointer.cancelled) self.app.invalidate()!;
     state.pointer = pointer;
     if (state.layout_dirty) return (ui::Action)0;
+    if (!state.window_active) return (ui::Action)0;
     if (pointer.cancelled || (!pointer.down && !pointer.released))
     {
         state.armed = {}; state.armed_action = (ui::Action)0;
     }
     Hit hit = hit_at(state.hits[:state.hit_count], pointer.x, pointer.y);
-    if (pointer.pressed && !pointer.cancelled) { state.armed = hit.id; state.armed_action = hit.action; }
+    if (pointer.pressed && !pointer.cancelled)
+    {
+        state.key_arm = {};
+        FocusEntry focus = focus_entry(state.focus_entries[:state.focus_count], hit.id);
+        self.focus(focus.id)!;
+        state.pointer = pointer;
+        state.armed = hit.id; state.armed_action = hit.action;
+    }
     ui::Action action = (ui::Action)0;
     if (pointer.released)
     {
@@ -486,6 +522,7 @@ fn ScrollResult? Tree.scroll(&self, float x, float y, float delta)
         state.layout_dirty = true;
         state.armed = {}; state.armed_action = (ui::Action)0;
         self.app.invalidate()!;
+        state.key_arm = {};
     }
     return {(float)consumed, (float)remaining};
 }

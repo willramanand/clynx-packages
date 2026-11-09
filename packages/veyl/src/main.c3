@@ -1,5 +1,5 @@
 module demo;
-import gpu, ui, ui::elements, gpui, gpui::entity, gpui::observation, checks, std::io;
+import gpu, ui, ui::elements, gpui, gpui::entity, gpui::observation, checks, std::io, input;
 alias el = module ui::elements;
 
 struct Counter { uint clicks, selected; bool reversed; }
@@ -41,22 +41,22 @@ fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action
         .on_click(action).label(label, 2, ui::rgb(0xe9eef8)))!;
 }
 
-fn void? render(el::Tree* tree, Counter state, Metrics metrics, gpu::Input input)
+fn void? render(el::Tree* tree, Counter state, Metrics metrics, input::Size size)
 {
     ui::Color white = ui::rgb(0xe9eef8);
     ui::Color muted = ui::rgb(0x93a4bd);
-    float panel_width = (float)input.width - 80;
+    float panel_width = (float)size.width - 80;
     if (panel_width < 260) panel_width = 260;
     char[64] digits;
     ulong increments = local_count(tree, INCREMENT_KEY);
     ulong resets = local_count(tree, RESET_KEY);
-    float panel_height = (float)input.height - 80;
+    float panel_height = (float)size.height - 80;
     if (panel_height < 160) panel_height = 160;
     tree.@frame({40, 40, panel_width, panel_height}, el::box(ROOT, 0).column(24, 14).scroll_y().bg(ui::rgb(0x152037)); el::Frame frame)
     {
         el::Node root = frame.root()!;
         (void)frame.add(root, el::box((el::Key)2, 28).label("GPUI C3", 4, white))!;
-        (void)frame.add(root, el::box((el::Key)3, 14).label("CLIPPED CONTAINERS - NESTED SCROLL", 2, muted))!;
+        (void)frame.add(root, el::box((el::Key)3, 14).label("TAB FOCUS - ENTER OR SPACE TO ACTIVATE", 2, muted))!;
         el::Node counter = frame.add(root, el::box((el::Key)4, 72).column(12, 8).bg(ui::rgb(0x1c2b46)))!;
         (void)frame.add(counter, el::box((el::Key)1, 14).label("CLICKS", 2, muted))!;
         (void)frame.add(counter, el::box((el::Key)2, 21).label((String)io::bprintf(&digits, "%d", state.clicks)!, 3, white))!;
@@ -77,6 +77,28 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, gpu::Input input
         (void)frame.add(root, el::box((el::Key)8, 7).label("BITMAP TEXT PROTOTYPE - ESC TO CLOSE", 1, muted))!;
         frame.finish()!;
     }!;
+}
+
+fn void? apply_action(CounterEntity counter, gpui::App* app, ui::Action action)
+{
+    if (!action) return;
+    counter.@update(app; CounterContext context)
+    {
+        Counter state = context.read()!;
+        if (action == INCREMENT) state.clicks++;
+        if (action == RESET) state.clicks = 0;
+        if (action == SWAP) state.reversed = !state.reversed;
+        if (action >= ROW_BASE && (uint)action < (uint)ROW_BASE + 12) state.selected = (uint)action - (uint)ROW_BASE + 1;
+        context.set(state)!;
+        io::printfn("Click state: %d; reversed: %s; selected row: %d", state.clicks, state.reversed ? "yes" : "no", state.selected);
+    }!;
+}
+fn bool? rebuild(el::Tree* tree, gpui::App* app, CounterEntity counter, MetricsEntity metrics, input::Size size)
+{
+    (void)app.flush()!;
+    if (!app.take_redraw()!) return false;
+    @pool() { render(tree, counter.read(app)!, metrics.read(app)!, size)!; };
+    return true;
 }
 
 fn void? run(bool smoke)
@@ -102,41 +124,34 @@ fn void? run(bool smoke)
     el::Tree tree;
     tree.init(&app)!;
     defer tree.close()!!;
-    gpu::Input input;
+    gpu::Input batch;
+    input::Size size = {960, 640};
+    (void)rebuild(&tree, &app, counter, metrics, size)!;
+    bool quit = false;
     uint frames = 0;
     ulong start = gpu::ticks();
-    while (gpu::poll(renderer, &input, !smoke && !app.needs_work()!)!)
+    while (gpu::poll(renderer, &batch, !smoke && !app.needs_work()!)!)
     {
         if (smoke && gpu::ticks() - start >= 10000) return TIMEOUT~;
-        if (input.dirty) app.invalidate()!;
-        if (input.wheel_delta)
+        if (batch.dirty) app.invalidate()!;
+        bool changed = false;
+        foreach (event : batch.events()!)
         {
-            el::ScrollResult scroll = tree.scroll(input.wheel_x, input.wheel_y, -input.wheel_delta * 48)!;
-            io::printfn("Scroll pixels: %f; residual: %f", scroll.consumed, scroll.remaining);
-        }
-        ui::Action action = tree.pointer({input.mouse_x, input.mouse_y,
-            input.pressed != 0, input.released != 0, input.down != 0, false})!;
-        if (action)
-        {
-            counter.@update(&app; CounterContext context)
+            if (event.kind == input::Kind.RESIZE) size = event.size;
+            ui::Action action = tree.dispatch(event)!;
+            if (event.kind == input::Kind.KEY_DOWN && event.key == input::Key.ESCAPE)
             {
-                Counter state = context.read()!;
-                if (action == INCREMENT) state.clicks++;
-                if (action == RESET) state.clicks = 0;
-                if (action == SWAP) state.reversed = !state.reversed;
-                if (action >= ROW_BASE && (uint)action < (uint)ROW_BASE + 12) state.selected = (uint)action - (uint)ROW_BASE + 1;
-                context.set(state)!;
-                io::printfn("Click state: %d; reversed: %s; selected row: %d", state.clicks, state.reversed ? "yes" : "no", state.selected);
-            }!;
+                quit = true; break;
+            }
+            apply_action(counter, &app, action)!;
+            // Rebuild CPU geometry before the next ordered event; present once below.
+            if (rebuild(&tree, &app, counter, metrics, size)!) changed = true;
         }
-        (void)app.flush()!;
-        if (app.take_redraw()! || smoke)
+        if (quit) break;
+        if (rebuild(&tree, &app, counter, metrics, size)!) changed = true;
+        if (changed || smoke)
         {
-            @pool()
-            {
-                render(&tree, counter.read(&app)!, metrics.read(&app)!, input)!;
-                if (gpu::draw(renderer, tree.quads()!)!) frames++;
-            };
+            if (gpu::draw(renderer, tree.quads()!)!) frames++;
         }
         if (smoke && frames >= 3) break;
     }

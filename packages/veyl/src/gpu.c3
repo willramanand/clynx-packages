@@ -3,11 +3,11 @@ alias w = module wgpu::raw;
 alias win = module platform::raw;
 import wgpu::raw @public, platform::raw @public;
 import ownership::lease @public;
-import std::atomic, std::io, libc;
+import std::atomic, std::io, libc, input;
 
 excuse { INITIALIZATION_FAILED, RENDER_FAILED, INVALID_SCENE, WRONG_THREAD }
 struct Quad { float x, y, width, height, r, g, b, a; }
-alias Input = win::Input;
+alias Input = input::Batch;
 const QUAD_CAPACITY = 8192;
 const char[*] SHADER = $embed("quad.wgsl");
 
@@ -30,7 +30,7 @@ struct State @private
     uint retries;
     bool adapter_callback_seen;
     bool device_callback_seen;
-    Input input;
+    input::Size input;
     Quad[QUAD_CAPACITY] staging;
 }
 struct Renderer { State* state; }
@@ -262,8 +262,8 @@ fn bool? poll(RendererOwner owner, Input* input, bool wait = true) @nodiscard
 {
     State* state = state_for(owner)!;
     if (!input) return INVALID_SCENE~;
-    bool alive = (bool)win::poll(state.window, (int)wait, input);
-    state.input = *input;
+    bool alive = win::poll_input(state.window, wait, input)!;
+    state.input = input.size;
     return alive;
 }
 

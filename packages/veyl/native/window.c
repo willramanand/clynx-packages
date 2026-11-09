@@ -12,11 +12,41 @@ struct NativeWindow {
     Input input;
     int closed;
 };
-_Static_assert(sizeof(Input) == 44, "C3 Input ABI");
+_Static_assert(sizeof(InputEvent) == 36, "C3 event ABI");
+_Static_assert(sizeof(Input) == 4644, "C3 Input ABI");
 _Static_assert(sizeof(WindowHandles) == 16, "C3 handles ABI");
 
 static int on_thread(NativeWindow* app) {
     return app && app->thread == GetCurrentThreadId();
+}
+static uint32_t modifiers(void) {
+    return (GetKeyState(VK_SHIFT) & 0x8000 ? INPUT_SHIFT : 0U) |
+           (GetKeyState(VK_CONTROL) & 0x8000 ? INPUT_CONTROL : 0U) |
+           (GetKeyState(VK_MENU) & 0x8000 ? INPUT_ALT : 0U);
+}
+static void enqueue(NativeWindow* app, InputEvent event) {
+    app->input.dirty = 1;
+    if (app->input.overflow) return;
+    if (app->input.count == INPUT_CAPACITY) { app->input.overflow = 1; return; }
+    app->input.events[app->input.count++] = event;
+}
+static void point_event(NativeWindow* app, uint32_t kind, float x, float y, float delta) {
+    InputEvent event = {0};
+    event.kind = kind; event.x = x; event.y = y; event.delta = delta;
+    event.modifiers = modifiers();
+    enqueue(app, event);
+}
+static void simple_event(NativeWindow* app, uint32_t kind) {
+    InputEvent event = {0}; event.kind = kind; enqueue(app, event);
+}
+static uint32_t key_code(WPARAM key) {
+    switch (key) {
+    case VK_TAB: return INPUT_KEY_TAB;
+    case VK_RETURN: return INPUT_KEY_ENTER;
+    case VK_SPACE: return INPUT_KEY_SPACE;
+    case VK_ESCAPE: return INPUT_KEY_ESCAPE;
+    default: return INPUT_KEY_NONE;
+    }
 }
 
 static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
@@ -27,32 +57,36 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (!app) return DefWindowProcW(window, msg, wp, lp);
     switch (msg) {
-    case WM_SIZE:
+    case WM_SIZE: {
         app->input.width = LOWORD(lp); app->input.height = HIWORD(lp);
-        app->input.dirty = 1; return 0;
+        InputEvent event = {0}; event.kind = INPUT_RESIZE;
+        event.width = app->input.width; event.height = app->input.height;
+        enqueue(app, event); return 0;
+    }
     case WM_MOUSEMOVE:
         app->input.mouse_x = (float)GET_X_LPARAM(lp);
         app->input.mouse_y = (float)GET_Y_LPARAM(lp);
-        app->input.dirty = 1; return 0;
+        point_event(app, INPUT_MOVE, app->input.mouse_x, app->input.mouse_y, 0); return 0;
     case WM_MOUSEWHEEL: {
         POINT point = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         if (!ScreenToClient(window, &point)) return 0;
-        app->input.wheel_x = app->input.mouse_x = (float)point.x;
-        app->input.wheel_y = app->input.mouse_y = (float)point.y;
-        app->input.wheel_delta += (float)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA;
-        app->input.dirty = 1; return 0;
+        app->input.mouse_x = (float)point.x; app->input.mouse_y = (float)point.y;
+        point_event(app, INPUT_WHEEL, (float)point.x, (float)point.y, (float)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA);
+        return 0;
     }
     case WM_LBUTTONDOWN:
+        SetFocus(window);
         SetCapture(window);
         app->input.mouse_x = (float)GET_X_LPARAM(lp);
         app->input.mouse_y = (float)GET_Y_LPARAM(lp);
-        app->input.pressed = app->input.down = app->input.dirty = 1;
+        app->input.down = 1;
+        point_event(app, INPUT_PRESS, app->input.mouse_x, app->input.mouse_y, 0);
         return 0;
     case WM_LBUTTONUP:
         app->input.mouse_x = (float)GET_X_LPARAM(lp);
         app->input.mouse_y = (float)GET_Y_LPARAM(lp);
         app->input.down = 0;
-        app->input.released = app->input.dirty = 1;
+        point_event(app, INPUT_RELEASE, app->input.mouse_x, app->input.mouse_y, 0);
         // ReleaseCapture synchronously sends WM_CAPTURECHANGED. Finish the normal
         // release first so its cancellation path cannot erase an unpolled press.
         ReleaseCapture();
@@ -60,12 +94,25 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CAPTURECHANGED:
         if (app->input.down) {
             app->input.down = 0;
-            app->input.pressed = app->input.released = 0;
-            app->input.dirty = 1;
+            simple_event(app, INPUT_CANCEL);
         }
         return 0;
     case WM_KEYDOWN:
-        if (wp == VK_ESCAPE) app->closed = 1;
+    case WM_KEYUP: {
+        uint32_t key = key_code(wp);
+        if (!key) break;
+        InputEvent event = {0};
+        event.kind = msg == WM_KEYDOWN ? INPUT_KEY_DOWN : INPUT_KEY_UP;
+        event.key = key; event.modifiers = modifiers();
+        event.repeat = msg == WM_KEYDOWN && ((ULONG_PTR)lp & (1ULL << 30)) ? 1U : 0U;
+        enqueue(app, event); return 0;
+    }
+    case WM_SETFOCUS:
+        app->input.focused = 1; simple_event(app, INPUT_FOCUS_IN); return 0;
+    case WM_KILLFOCUS:
+        app->input.focused = 0; app->input.down = 0;
+        simple_event(app, INPUT_FOCUS_OUT);
+        if (GetCapture() == window) ReleaseCapture();
         return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps;
@@ -112,16 +159,18 @@ void platform_window_close(NativeWindow* app) {
 }
 
 int platform_window_poll(NativeWindow* app, int wait, Input* input) {
-    if (!on_thread(app) || !input || app->closed) return 0;
-    if (wait && !app->input.dirty)
+    if (!on_thread(app) || !input) return -2;
+    if (app->input.overflow) return -1;
+    if (app->closed) return 0;
+    if (wait && !app->input.dirty && !app->input.count)
         MsgWaitForMultipleObjects(0, NULL, FALSE, INFINITE, QS_ALLINPUT);
     MSG msg;
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg); DispatchMessageW(&msg);
+        if (app->input.overflow) return -1;
     }
     *input = app->input;
-    app->input.pressed = app->input.released = app->input.dirty = 0;
-    app->input.wheel_delta = 0;
+    app->input.count = app->input.dirty = 0;
     return !app->closed;
 }
 
@@ -136,11 +185,16 @@ void platform_window_invalidate(NativeWindow* app) { if (on_thread(app)) app->in
 uint64_t platform_ticks(void) { return GetTickCount64(); }
 uint32_t platform_thread_id(void) { return GetCurrentThreadId(); }
 uint32_t platform_input_fact(uint32_t index) {
-    switch (index) {
-    case 0: return (uint32_t)sizeof(Input);
-    case 1: return (uint32_t)offsetof(Input, wheel_delta);
-    case 2: return (uint32_t)offsetof(Input, wheel_x);
-    case 3: return (uint32_t)offsetof(Input, wheel_y);
-    default: return UINT32_MAX;
-    }
+    static const uint32_t facts[] = {
+        sizeof(InputEvent), sizeof(Input), offsetof(InputEvent, x), offsetof(InputEvent, y),
+        offsetof(InputEvent, delta), offsetof(InputEvent, key), offsetof(InputEvent, modifiers),
+        offsetof(InputEvent, repeat), offsetof(InputEvent, width), offsetof(InputEvent, height),
+        offsetof(Input, mouse_x), offsetof(Input, down), offsetof(Input, dirty), offsetof(Input, count),
+        offsetof(Input, overflow), offsetof(Input, focused), offsetof(Input, events), INPUT_CAPACITY,
+        INPUT_MOVE, INPUT_PRESS, INPUT_RELEASE, INPUT_WHEEL, INPUT_CANCEL, INPUT_KEY_DOWN,
+        INPUT_KEY_UP, INPUT_FOCUS_IN, INPUT_FOCUS_OUT, INPUT_RESIZE,
+        INPUT_KEY_NONE, INPUT_KEY_TAB, INPUT_KEY_ENTER, INPUT_KEY_SPACE, INPUT_KEY_ESCAPE,
+        INPUT_SHIFT, INPUT_CONTROL, INPUT_ALT
+    };
+    return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

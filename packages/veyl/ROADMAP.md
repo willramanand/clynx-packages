@@ -35,12 +35,17 @@ routing. CPU cropping handles the current solid/bitmap quads without expanding
 the GPU interface. The demo contains an inner row list inside an outer scroll
 panel; partial rows are both visually clipped and excluded from hidden hits.
 
-Next continue T5 with ordered platform input and keyboard focus/action dispatch,
-preserving individual edge/wheel positions instead of poll snapshots. Follow with
-broader layout sizing and text shaping/editing. Keep renderer/entity boundaries
-small and reuse proven text/layout libraries where appropriate. Port Kit controls
-only after those foundations exist. T6 stays deferred until then; task numbers do
-not put Kit ahead of unfinished T5 work.
+T10 replaces poll snapshots with a bounded ordered event batch and typed C3 input
+values. The demo rebuilds CPU geometry between events and presents once per poll.
+Keyed visible/enabled controls support pointer focus, Tab/Shift+Tab traversal and
+Enter/Space release activation with clipped focus outlines. Four keys are mapped;
+this is not a text-input or general key-binding implementation.
+
+Next continue T5 with broader layout sizing (rows, constrained/flexible dimensions
+and content measurement) on this tree, then proven text shaping/rasterization and
+editing/IME. Keep renderer/entity boundaries small and reuse proven libraries
+where appropriate. Port Kit controls only after those foundations exist. T6 stays
+deferred until then; task numbers do not put Kit ahead of unfinished T5 work.
 
 Windows x64 comes first because it is executable here. Add Metal/macOS and
 Vulkan/Linux adapters next; do not infer support from a portable renderer alone.

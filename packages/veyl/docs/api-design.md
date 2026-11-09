@@ -192,7 +192,7 @@ not recursively drain feedback loops.
 Prototype limits are explicit: 64 cells and 256 independent leases per typed
 store; 64 simultaneous scopes, pending distinct entities and subscriptions per
 app. There is no thread-safe shared ownership, asynchronous context, Unicode/IME,
-focus, general event bus or compiler-enforced lifetime guarantee in this slice.
+general event bus or compiler-enforced lifetime guarantee in the entity API.
 
 ### Element descriptions and frame phases
 
@@ -281,12 +281,10 @@ consume it before the next successful commit or tree close, without retaining it
 App/tree storage must outlive every copied frame/node token. These conventions
 do not protect arbitrary raw-pointer escapes or provide compiler-enforced borrows.
 
-The Win32 adapter preserves press and release arriving in one poll; capture loss
-cancels a held button. Its flags still collapse multiple click sequences within
-one poll and retain only the final pointer coordinates. Movement between targets
-within one poll therefore lacks ordered edge positions; an ordered input queue
-is still needed. Flex/intrinsic sizing, text wrapping/shaping, focus/IME, custom
-element interfaces and accessibility remain future work.
+The Win32 adapter now preserves ordered press/release positions across multiple
+clicks per poll; capture loss cancels held input. Flex/intrinsic sizing,
+text wrapping/shaping, text input/IME, custom element interfaces and accessibility
+remain future work. Basic focus and keyboard activation are described below.
 
 ### Clipping and vertical scrolling
 
@@ -331,13 +329,11 @@ Rebuild before routing more geometry-dependent input. `scroll_info(id)` returns
 the requested offset and last committed limit; a non-scrollable identity returns
 `NOT_SCROLLABLE`. Dispatching scroll inside an active frame returns `FRAME_BUSY`.
 
-The demo processes one accumulated wheel snapshot, records pointer state, then
-flushes entities and rebuilds. Native wheel deltas preserve signed fractional
-detents and convert screen positions to client coordinates. The demo maps each
-detent to 48 pixels with the opposite sign. This is a prototype sensitivity,
-not an implementation of Windows line/page settings or touchpad physics. The
-private input ABI is now 44 bytes; independent C size/offset facts are checked
-before renderer startup and in the focused checks.
+The demo processes individual ordered wheel events, flushing/rebuilding between
+events before presenting once per poll. Wheel deltas preserve signed fractional
+detents and client positions. `Tree.dispatch` maps a detent to 48 pixels with the
+opposite sign. This is a prototype sensitivity, not Windows line/page settings or
+touchpad physics. Direct `Tree.scroll` continues to accept pixel deltas.
 
 `Scene.@clip(rect) { ... }!` provides nested scoped clipping to low-level scene
 code too. It intersects with the prior clip and restores it on regular/fault exit.
@@ -348,7 +344,87 @@ interface unchanged. Textured primitives will need appropriate UV/mask support;
 this is not a general GPU scissor, rounded mask or transformed clip system.
 
 Storage remains bounded by the element limits, including at most 64 scroll regions.
-There is no scrollbar/thumb, horizontal scroll, inertia, virtualization, automatic
-scroll-to-selection or ordered wheel stream yet. A native poll sums wheel deltas
-and retains the latest wheel position; events over different targets within one
-poll are not individually routed.
+There is no scrollbar/thumb, horizontal scroll, inertia, virtualization or
+automatic scroll-to-selection yet. Each wheel event retains its own position;
+events over different targets in one poll are routed separately.
+
+### Ordered input batches
+
+`input::Event` uses typed `Kind`, `Key`, distinct `Modifiers`, `Size` and C3 value
+fields. `gpu::Input` now aliases `input::Batch`, not a native struct. A batch owns
+up to 128 event values. `Batch.events()` returns a checked borrowed slice valid
+until that batch is overwritten; assignment copies values rather than consuming
+events. Applications must avoid unintentionally dispatching a copied batch twice.
+
+| Event kind | Relevant data |
+|---|---|
+| Move / press / release | Individual client `x`, `y` |
+| Wheel | Individual client position and fractional signed detent `delta` |
+| Key down / up | Typed key, Shift/Control/Alt snapshot, down-repeat flag |
+| Focus in / out / cancel | Window/capture lifecycle boundary |
+| Resize | Size at that point in the stream |
+
+The private C adapter uses 36-byte packets and a 4644-byte queue snapshot. Thirty-six
+independent C/C3 size/offset/constant facts protect that boundary. Normalization
+checks counts, kinds, key/modifier ranges, boolean fields and finite positions
+before publishing the whole batch. Invalid later packets cannot expose an earlier
+partial batch. No native callback or owning pointer enters an event value.
+
+Queue exhaustion latches an error until window destruction. `gpu::poll` returns
+`input::OVERFLOW` with an empty output batch; the demo exits through normal cleanup.
+It does not silently drop events or continue with a partially delivered gesture.
+Platform errors and invalid packets are separate faults. This prototype has no
+overflow recovery/resynchronization API or dynamic queue growth.
+
+`Tree.dispatch(event)` validates public values and returns the same `ui::Action`
+used by pointer controls, or zero for no activation. Applications apply that action
+to typed state, flush observers and rebuild dirty CPU geometry before the next
+event. The demo does exactly that, including resize-size changes, then submits the
+final scene once per poll. Thus a later press/release/wheel uses the geometry
+produced by preceding actions and scrolls. Geometry is never rebuilt during an
+active access/frame scope.
+
+Mouse moves, wheel packets, supported keys, focus and resize boundaries are kept
+in order without application-level coalescing. Native OS event generation may
+itself coalesce moves. Close ends the window loop; it is not an application action.
+Only Tab, Enter, Space and Escape are normalized as keys initially. Other keys,
+system-key messages and text/IME are not a complete keyboard API.
+
+### Keyed focus and button activation
+
+`on_click(action)` makes an element keyboard-focusable by default.
+`focusable(false)` keeps its pointer action but removes it from keyboard traversal;
+`enabled(false)` removes that element's own action from both hit and focus lists.
+Disabled state does not cascade to descendants. `focus_ring(color)` customizes
+the default gold outline. The outline is painted through the same clip scopes.
+
+`Tree.focus(id)` requires a live, visible, enabled focus target; zero clears focus.
+`focused()` returns its logical identity. A tree starts active for manual/headless
+use; platform focus events drive its window-active state. `window_focus(false)`
+cancels held input and hides the ring while retaining logical focus for return.
+Activation is ignored while the window is inactive.
+
+| Input | Behavior |
+|---|---|
+| Pointer press | Focus its eligible target; background/nonfocusable press clears logical focus |
+| Tab / Shift+Tab | Traverse committed visible tree order, wrapping; repeat ignored |
+| Enter / Space | Initial down arms; matching up activates once |
+| Escape | Cancel held input; demo separately chooses to quit |
+| Focus change / blur / resize / consumed scroll | Cancel held activation |
+
+Tab cancels holds even when a single target wraps to itself. Control/Alt shortcut
+combinations do not activate buttons. Key repeat and keyup without an initial
+matching down cannot multiply actions. A key arm carries identity, key and action;
+replacement of any required target/action invalidates it. Pointer arms likewise
+must remain eligible across every committed frame, so disable/re-enable cannot
+resurrect a prior press.
+
+Focus survives keyed reordering. Removal, full clipping, disabling or loss of
+focusability clears it at commit; an aborted frame cannot publish new focus lists.
+Partly visible controls may receive focus. Hidden/offscreen controls are skipped
+rather than automatically scrolled into view. Focus/query/mutation methods retain
+the tree's thread/lifetime/phase checks, including in unchecked builds.
+
+This is direct focused-element action dispatch, not GPUI's full focus tree,
+capture/bubble key propagation, key-context registry, tab-index system, text
+editing, accessibility focus or focus trapping/modal framework.

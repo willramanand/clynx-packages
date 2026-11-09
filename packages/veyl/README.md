@@ -28,12 +28,14 @@ checked through a registry; normal assignment aliases a lease. The registry must
 remain address-stable, on the UI thread, and outlive all handles.
 
 The current slice includes typed entities, checked contexts, weak observers,
-keyed elements, shared paint/hit clipping and nested vertical scrolling. Wheel
+keyed elements, ordered input, keyboard focus, shared clipping and nested scrolling.
+Wheel
 over the row list to scroll it, or over the surrounding panel to scroll the outer
-container. Button identity/local counts survive swapping order. See
+container. Tab/Shift+Tab moves focus; Enter/Space activates the focused control.
+Button identity/local counts survive swapping order. See
 [API design](docs/api-design.md#element-descriptions-and-frame-phases),
 [T7 validation](docs/validation-t7.md), [T8 validation](docs/validation-t8.md) and
-[T9 validation](docs/validation-t9.md).
+[T9 validation](docs/validation-t9.md) and [T10 validation](docs/validation-t10.md).
 
 The UI remains intentionally limited: bitmap ASCII labels, simple
 column layout and rectangular pointer targets. GPU descriptors, device setup,
@@ -41,7 +43,8 @@ pipelines, frame submission and cleanup now run in C3 through generated bindings
 The native C adapter handles only Win32 windows/input; generated C verification
 code independently checks ABI layouts/defaults. This is a renderer-sized wgpu
 subset, not a complete C3 wgpu binding or GPUI-compatible port. Text shaping,
-IME, keyboard focus, accessibility, Kit components and macOS/Linux adapters remain
+IME, full keyboard/text input, accessibility, Kit components and macOS/Linux
+adapters remain
 follow-up work. See [T4 validation](docs/validation-t4.md) and
 [third-party notices](docs/third-party-notices.md).
 

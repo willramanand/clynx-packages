@@ -18,6 +18,7 @@ portions are adapted.
 | GPUI Render / element descriptions | Counter builds keyed column/label tree using scoped Frame and value/fluent descriptions | Custom element interfaces and broader render contract |
 | GPUI layout/prepaint/paint | Checked phases, keyed identity, committed output, shared paint/hit clipping and vertical scroll state | General layout, masks/textures, richer scrolling |
 | GPUI platform adapters | Separate private Win32 window/input module | macOS/Linux |
+| GPUI focus / input dispatch | Ordered normalized events, keyed focus, visible Tab order, direct Enter/Space actions | Full key map/contexts, propagation, text/IME and accessibility focus |
 | GPUI text | Temporary 5x7 ASCII quads | Proven shaping/rasterization/cache + editing/IME |
 | wgpu Rust/C API | Generated private C3 raw subset + C3 device/pipeline/frame lifecycle | Grow typed resource APIs on demand; broader surface/platform support |
 | GPUI Kit controls | Counter's two rectangular pointer targets | Actual behavioral/component ports after focus/text foundations |
@@ -77,3 +78,17 @@ direct-child extents and explicit residual bubbling through visible scroll
 ancestors. Those are this prototype's contracts, not a reproduction of GPUI's
 full event propagation, Taffy sizing, scroll handles or GPU content-mask system.
 No Rust implementation text was copied.
+
+## T10 behavior references
+
+The pinned [`crates/gpui/src/window.rs`](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/window.rs)
+was read for focus identity/handles, tab-stop concepts, invalidation after focus
+changes, pending-keystroke cancellation and focused input/action dispatch.
+Local reference SHA256:
+`65d9626dbaf1d18cc5f5ae6379991460e45acba04f9736b59b6b89eb82444663`.
+
+T10 is original C3 code. It reuses keyed element generations for focus rather than
+copying GPUI's handle map, and dispatches direct action values instead of a full
+key-context or capture/bubble engine. The bounded queue, transactional native
+normalization, overflow policy, visible-only traversal and release-activation
+rules are explicit prototype contracts. No Rust implementation text was copied.

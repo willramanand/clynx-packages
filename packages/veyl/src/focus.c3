@@ -1,0 +1,131 @@
+// Original C3 keyed-focus adaptation. Reference: pinned GPUI window.rs focus and
+// dispatch concepts. This is not its full focus tree or key-binding engine.
+module ui::elements;
+import input, ui;
+
+fn FocusEntry focus_entry(FocusEntry[] entries, ElementId id) @private
+{
+    foreach (entry : entries) if (entry.id.equals(id)) return entry;
+    return {};
+}
+fn void cancel_held(State* state) @private
+{
+    state.armed = {}; state.armed_action = (ui::Action)0; state.key_arm = {};
+    state.pointer.down = false;
+}
+fn void? Tree.focus(&self, ElementId id)
+{
+    State* state = validate_tree(self)!;
+    if (state.active) return FRAME_BUSY~;
+    if (state.layout_dirty) return STALE_LAYOUT~;
+    if (id.slot)
+    {
+        (void)resolve(self, id)!;
+        if (!focus_entry(state.focus_entries[:state.focus_count], id).action) return NOT_FOCUSABLE~;
+    }
+    if (!state.focused.equals(id))
+    {
+        cancel_held(state); state.focused = id; self.app.invalidate()!;
+    }
+}
+fn ElementId? Tree.focused(&self) => validate_tree(self)!.focused;
+fn void? Tree.window_focus(&self, bool active)
+{
+    State* state = validate_tree(self)!;
+    if (state.active) return FRAME_BUSY~;
+    cancel_held(state); state.window_active = active; self.app.invalidate()!;
+}
+fn void? Tree.invalidate_layout(&self)
+{
+    State* state = validate_tree(self)!;
+    if (state.active) return FRAME_BUSY~;
+    cancel_held(state); state.layout_dirty = true; self.app.invalidate()!;
+}
+fn ui::Action? Tree.key(&self, input::Key key, bool down, bool repeat = false, input::Modifiers modifiers = (input::Modifiers)0)
+{
+    State* state = validate_tree(self)!;
+    if (state.active) return FRAME_BUSY~;
+    if (key < input::Key.TAB || key > input::Key.ESCAPE || ((uint)modifiers & ~7U)) return input::INVALID_EVENT~;
+    if (state.layout_dirty) return STALE_LAYOUT~;
+    if (!state.window_active) return (ui::Action)0;
+    if ((uint)modifiers & ((uint)input::CONTROL | (uint)input::ALT))
+    {
+        state.key_arm = {}; return (ui::Action)0;
+    }
+    if (key == input::Key.ESCAPE)
+    {
+        if (down) { cancel_held(state); self.app.invalidate()!; }
+        return (ui::Action)0;
+    }
+    if (key == input::Key.TAB)
+    {
+        if (!down || repeat || !state.focus_count) return (ui::Action)0;
+        cancel_held(state);
+        self.app.invalidate()!;
+        bool reverse = (bool)((uint)modifiers & (uint)input::SHIFT);
+        uint target = reverse ? state.focus_count - 1 : 0;
+        foreach (index, entry : state.focus_entries[:state.focus_count])
+        {
+            if (!entry.id.equals(state.focused)) continue;
+            target = reverse ? ((uint)index + state.focus_count - 1) % state.focus_count : ((uint)index + 1) % state.focus_count;
+            break;
+        }
+        self.focus(state.focus_entries[target].id)!;
+        return (ui::Action)0;
+    }
+    FocusEntry focused = focus_entry(state.focus_entries[:state.focus_count], state.focused);
+    if (down)
+    {
+        if (!repeat && state.key_arm.key == input::Key.NONE && focused.action)
+        {
+            state.armed = {}; state.armed_action = (ui::Action)0;
+            state.key_arm = {focused.id, focused.action, key}; self.app.invalidate()!;
+        }
+        return (ui::Action)0;
+    }
+    if (state.key_arm.key != key) return (ui::Action)0;
+    KeyArm arm = state.key_arm; state.key_arm = {}; self.app.invalidate()!;
+    if (!focused.action || !focused.id.equals(arm.id) || focused.action != arm.action) return (ui::Action)0;
+    Slot* slot = resolve(self, focused.id)!;
+    if (slot.activations == ulong::max) return GENERATION_EXHAUSTED~;
+    slot.activations++;
+    return focused.action;
+}
+fn void? paint_focus(State* state, NodeData* node) @private
+{
+    if (!state.window_active || !node.id.equals(state.focused)) return;
+    FocusEntry entry = focus_entry(state.candidate_focus[:state.candidate_focus_count], state.focused);
+    if (!entry.action) return;
+    ui::Rect r = entry.bounds;
+    float thickness = r.width < 4 || r.height < 4 ? 1 : 2;
+    if (thickness > r.width) thickness = r.width;
+    if (thickness > r.height) thickness = r.height;
+    ui::Color color = node.style.has_focus_color ? node.style.focus_color : ui::rgb(0xf3ca65);
+    state.staging.quad({r.x, r.y, r.width, thickness}, color)!;
+    state.staging.quad({r.x, r.y + r.height - thickness, r.width, thickness}, color)!;
+    state.staging.quad({r.x, r.y, thickness, r.height}, color)!;
+    state.staging.quad({r.x + r.width - thickness, r.y, thickness, r.height}, color)!;
+}
+fn ui::Action? Tree.dispatch(&self, input::Event event)
+{
+    if (!event.valid()) return input::INVALID_EVENT~;
+    State* state = validate_tree(self)!;
+    if (state.active) return FRAME_BUSY~;
+    switch (event.kind)
+    {
+        case input::Kind.MOVE: return self.pointer({event.x, event.y, false, false, state.pointer.down, false});
+        case input::Kind.PRESS: return self.pointer({event.x, event.y, true, false, true, false});
+        case input::Kind.RELEASE: return self.pointer({event.x, event.y, false, true, false, false});
+        case input::Kind.WHEEL:
+            (void)self.scroll(event.x, event.y, -event.delta * 48)!;
+            state.pointer.x = event.x; state.pointer.y = event.y;
+        case input::Kind.CANCEL: cancel_held(state); self.app.invalidate()!;
+        case input::Kind.KEY_DOWN: return self.key(event.key, true, event.repeat, event.modifiers);
+        case input::Kind.KEY_UP: return self.key(event.key, false, false, event.modifiers);
+        case input::Kind.FOCUS_IN: self.window_focus(true)!;
+        case input::Kind.FOCUS_OUT: self.window_focus(false)!;
+        case input::Kind.RESIZE: self.invalidate_layout()!;
+        default: return input::INVALID_EVENT~;
+    }
+    return (ui::Action)0;
+}

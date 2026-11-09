@@ -2,11 +2,21 @@
 #include <stdint.h>
 
 typedef struct NativeWindow NativeWindow;
+enum { INPUT_CAPACITY = 128 };
+enum { INPUT_MOVE = 1, INPUT_PRESS, INPUT_RELEASE, INPUT_WHEEL, INPUT_CANCEL,
+       INPUT_KEY_DOWN, INPUT_KEY_UP, INPUT_FOCUS_IN, INPUT_FOCUS_OUT, INPUT_RESIZE };
+enum { INPUT_KEY_NONE, INPUT_KEY_TAB, INPUT_KEY_ENTER, INPUT_KEY_SPACE, INPUT_KEY_ESCAPE };
+enum { INPUT_SHIFT = 1, INPUT_CONTROL = 2, INPUT_ALT = 4 };
+typedef struct {
+    uint32_t kind;
+    float x, y, delta;
+    uint32_t key, modifiers, repeat, width, height;
+} InputEvent;
 typedef struct {
     uint32_t width, height;
     float mouse_x, mouse_y;
-    uint32_t pressed, released, down, dirty;
-    float wheel_delta, wheel_x, wheel_y;
+    uint32_t down, dirty, count, overflow, focused;
+    InputEvent events[INPUT_CAPACITY];
 } Input;
 typedef struct { void* instance; void* window; } WindowHandles;
 
