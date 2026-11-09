@@ -1,0 +1,5 @@
+/.local/
+/build/
+*.obj
+*.pdb
+*.ilk

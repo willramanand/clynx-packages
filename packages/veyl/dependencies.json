@@ -1,0 +1,12 @@
+{
+  "c3": {
+    "version": "v0.8.5_1",
+    "url": "https://github.com/c3lang/c3c/releases/download/v0.8.5_1/c3-windows.zip",
+    "sha256": "8cfdb48d8f9f1bc0d320a3e941c98ccdb8c8c0194564b1a7dd9fd2ab24292081"
+  },
+  "wgpu": {
+    "version": "v29.0.1.1",
+    "url": "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-windows-x86_64-msvc-release.zip",
+    "sha256": "7e67d7445c42aeb85e30f88930fd8d7d83ee769e3390aeb1ada75ebf3cf78132"
+  }
+}
