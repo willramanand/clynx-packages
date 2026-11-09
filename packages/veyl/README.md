@@ -28,9 +28,11 @@ checked through a registry; normal assignment aliases a lease. The registry must
 remain address-stable, on the UI thread, and outlive all handles.
 
 The current slice includes typed entities, checked read/update contexts, deferred
-notifications and weak observers. The counter and a separate notification display
-exercise those APIs. See [entity API design](docs/api-design.md#typed-entities-and-access-scopes)
-and [T7 validation](docs/validation-t7.md).
+notifications, weak observers and a keyed element tree. Explicit frame phases
+produce layout, hits and quads; button identity/local counts survive reordering.
+The counter includes a Swap Button Order control to exercise this. See
+[API design](docs/api-design.md#element-descriptions-and-frame-phases),
+[T7 validation](docs/validation-t7.md) and [T8 validation](docs/validation-t8.md).
 
 The UI remains intentionally limited: bitmap ASCII labels, simple
 column layout and rectangular pointer targets. GPU descriptors, device setup,
@@ -45,6 +47,6 @@ follow-up work. See [T4 validation](docs/validation-t4.md) and
 References: [GPUI](https://gpui.rs/),
 [wgpu-native](https://github.com/gfx-rs/wgpu-native),
 [GPUI Kit](https://github.com/longbridge/gpui-kit),
-[C3](https://c3-lang.org/). The GPUI entity slice is an original C3 behavioral
+[C3](https://c3-lang.org/). The GPUI slices are original C3 behavioral
 adaptation of pinned source references; no Rust implementation text was copied.
 Keep upstream source attribution when implementation portions are adapted.

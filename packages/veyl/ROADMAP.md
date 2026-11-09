@@ -24,12 +24,18 @@ invalidation. The counter updates through a context; a second entity displays
 notifications delivered through a weak subscription. This adapts selected GPUI
 behavior with explicit C3 cleanup, not a Rust API translation.
 
-Next continue T5 with an explicit element lifecycle: layout, prepaint/hit testing
-and paint, plus stable element identity. Keep the quad renderer and new entity
-boundary small. Follow with clipping/layout integration, focus/platform input and
-text shaping/editing. Reuse proven text/layout libraries where appropriate. Port
-Kit controls only after those foundations exist. T6 stays deferred until that
-useful foundation exists; task numbers do not put Kit ahead of unfinished T5 work.
+T8 adds the explicit built-in element lifecycle: build, layout, prepaint/hit
+testing, paint and commit. Exact keyed paths retain identity and local pointer
+state across rebuilds/reordering. Failed frames leave previous output intact.
+The counter demonstrates swapping buttons while their counts follow their keys.
+Layout remains fixed-height columns with bitmap labels.
+
+Next continue T5 with clipping and overflow/scroll behavior on this tree, then
+broader layout sizing, ordered platform input, focus and text shaping/editing.
+Keep the quad renderer and entity boundary small. Reuse proven text/layout
+libraries where appropriate. Port Kit controls only after those foundations exist.
+T6 stays deferred until that useful foundation exists; task numbers do not put Kit
+ahead of unfinished T5 work.
 
 Windows x64 comes first because it is executable here. Add Metal/macOS and
 Vulkan/Linux adapters next; do not infer support from a portable renderer alone.

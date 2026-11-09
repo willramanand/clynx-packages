@@ -1,4 +1,4 @@
-param([switch]$Unchecked)
+param([switch]$Unchecked, [switch]$CheckWindow)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Push-Location $root
@@ -16,6 +16,12 @@ try {
     New-Item -ItemType Directory -Path build -Force | Out-Null
     & $cl.FullName /nologo /c /std:c11 /W4 /WX /O2 /MD /Fobuild/window.obj native/window.c
     if ($LASTEXITCODE) { throw 'Native window adapter compilation failed.' }
+    if ($CheckWindow) {
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD /Fobuild/window-input-check.obj /Febuild/window-input-check.exe tests/window-input-check.c build/window.obj /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib
+        if ($LASTEXITCODE) { throw 'Native input check compilation failed.' }
+        & ./build/window-input-check.exe
+        if ($LASTEXITCODE) { throw 'Native input check failed.' }
+    }
     & $cl.FullName /nologo /c /std:c11 /W4 /WX /O2 /MD /I.local/wgpu/include /Fobuild/wgpu_abi.obj native/generated_wgpu_abi.c
     if ($LASTEXITCODE) { throw 'C ABI verification compilation failed.' }
     $sources = @(Get-ChildItem src -Filter *.c3 -Recurse | ForEach-Object FullName)

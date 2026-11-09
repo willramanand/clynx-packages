@@ -18,19 +18,21 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - C3 no implicit destructor/copy hook; scoped cleanup ≠ compiler-enforced RAII.
 - First UI borrows GPUI architecture; no GPUI source/API/component parity claim.
 - First text bitmap ASCII; shaping/Unicode/IME/accessibility deferred.
+- Native input snapshot ! edge flags + final pointer coordinates; ordered edge positions/multi-click queue deferred.
 - No runtime network services, telemetry, package fetching or incidental downloads.
 
 ## §I
 
 - I.build: `./tools/build.ps1` → local pinned native executable.
 - I.run: `./tools/run.ps1` → interactive native demo; `-Smoke` → bounded real GPU frames then exit.
-- I.check: `./tools/check.ps1` → focused C3 ownership/scene checks + native smoke.
+- I.check: `./tools/check.ps1` → focused ownership/entity/element checks + Win32 input regression + native smoke.
 - I.ownership: typed `Owner{T}`/`Weak{T}` + explicit clone/take/release/upgrade;
   registry owns stable slots + independent lease tokens; assignment aliases lease.
 - I.gpu: typed renderer wrapper, C3 quad slices, explicit close + scoped cleanup.
 - I.bindings: `python tools/generate-wgpu.py [--check]` → source-pinned raw C3 subset + independent C ABI/default verification; VS LLVM/Python development tools only.
 - I.ui: retained typed state + transient element descriptions → layout/scene/hit testing.
 - I.entities: typed Store/Entity/WeakEntity + checked scoped Context read/set/notify; App flush/invalidation + cancellable typed weak observers. Initial value-state subset, no Rust lifetime guarantee.
+- I.elements: keyed value descriptions → scoped Frame build/layout/prepaint/paint/commit; typed transient Node + persistent ElementId; committed quad/hit output + identity-based pointer dispatch.
 
 ## §V
 
@@ -49,6 +51,11 @@ V12: entity scopes ! runtime app/store/thread/lease/generation validation; write
 V13: notifications coalesce per entity; flush only outside scopes, no recursive flush; each flush snapshots notifications/subscriptions, callback-generated work waits next flush.
 V14: subscriptions hold weak subject/observer; cancellation/retirement skips stale delivery; running callback state retained until return; reused subscription slot rejects old token authority.
 V15: Context.set ! writable scope + notification admission before commit; regular error exits release access guards, committed writes/notifications retained; readonly scopes reject mutation.
+V16: element frame ! checked tree/app/thread/epoch + build→layout→prepaint→paint→commit order; copied Node/Frame rejects after exit; normal/fault scope exit aborts uncommitted work.
+V17: stable element identity ! exact keyed ancestor path, independent of sibling order; duplicate sibling keys reject; omission on successful commit retires identity; reappearance/reparenting cannot revive stale generation.
+V18: publish element identities/hits/quads together only after successful paint; aborted/failed frame preserves prior committed output/state; prepaint hit order follows tree paint order.
+V19: element descriptions ! bounded nodes/depth/copied text, labels paint exactly admitted bytes, finite nonnegative layout dimensions; pointer activation ! matching live press/release identity + action; removal/cancel clears press, reorder cannot redirect activation by position/action alone.
+V20: native primary press+release within one poll ! preserve both edges; normal release ! finish state before capture-loss callback; capture cancellation clears down without synthesizing activation. Prototype flags ≠ ordered multi-click queue.
 
 ## §T
 
@@ -57,9 +64,10 @@ T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
-T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T7; element phases/text shaping/focus/input remain|V1,V4,V5,I.ui,I.entities
+T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T8; general layout/clipping/text shaping/focus/input remain|V1,V4,V5,I.ui,I.entities,I.elements
 T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
 T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
+T8|x|T5 element slice: checked phases, scoped builder, exact keyed identity + retained press/count state, committed hit/paint output; safe+unchecked/native checks + reorder/drag/resize review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,I.elements,I.entities,I.ui,I.gpu
 
 ## §B
 
@@ -87,3 +95,10 @@ B20|2026-11-09|wgpuInstanceWaitAny declared/exported but aborting stub in pinned
 B21|2026-11-09|focused checks called private scope adapter directly|exercise public update macro through fallible helper; mechanical, no new invariant
 B22|2026-11-09|zero entity clone/downgrade dereferenced store before validation|validate before argument evaluation + zero-handle regressions; existing V3,V12
 B23|2026-11-09|combined metrics label can exceed old32byte counter buffer at uint limits|64byte formatting buffer; mechanical size correction, no new invariant
+B24|2026-11-09|C3 element field and fluent method shared column name|rename field is_column; mechanical, no new invariant
+B25|2026-11-09|C3 fixed array initializer required all16keys|zero node then set root depth/key explicitly; mechanical, no new invariant
+B26|2026-11-09|C3 nonconstant array required explicit slice; colon range cannot omit length|pass path[..]; mechanical, no new invariant
+B27|2026-11-09|text span passed end offset to C3 start:length slice; neighbouring labels leaked into paint and exhausted quads|exact admitted length + three-label buffer-copy regression; V19
+B28|2026-11-09|frame macro cleanup could touch closed state after successful commit/close inside body|closed-tree no-op cleanup + scoped-close regression; V6,V16
+B29|2026-11-09|ReleaseCapture synchronously cleared an unpolled pressed edge via WM_CAPTURECHANGED|finish normal release before releasing capture + real Win32 message-pump regression; V20
+B30|2026-11-09|C3 positional struct initializer omitted pointer flags|designated coordinate fields for zero-default flags; mechanical, no new invariant

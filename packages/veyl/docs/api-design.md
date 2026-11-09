@@ -193,3 +193,98 @@ Prototype limits are explicit: 64 cells and 256 independent leases per typed
 store; 64 simultaneous scopes, pending distinct entities and subscriptions per
 app. There is no thread-safe shared ownership, asynchronous context, Unicode/IME,
 focus, general event bus or compiler-enforced lifetime guarantee in this slice.
+
+### Element descriptions and frame phases
+
+`ui::elements` adds a built-in element pipeline above the low-level `ui::Scene`.
+The demo now builds a keyed tree rather than manually placing scene rectangles.
+This is a concrete column/label adaptation, not a generic implementation of the
+GPUI Rust `Element` trait. The existing scene helpers remain available.
+
+Initialize an address-stable `elements::Tree` against the app and close it before
+closing the app. The tree owns bounded frame storage and two quad scenes on the
+heap. App close rejects outstanding trees. A copied initialized tree is rejected
+through its address anchor; assignment does not transfer ownership.
+
+```c3
+import gpui, ui, ui::elements;
+alias el = module ui::elements;
+
+fn void? build_frame(el::Tree* tree)
+{
+    tree.@frame({0, 0, 640, 480},
+        el::box((el::Key)1, 0).column(20, 12); el::Frame frame)
+    {
+        el::Node root = frame.root()!;
+        (void)frame.add(root, el::box((el::Key)2, 48)
+            .bg(ui::rgb(0x419bad)).on_click((ui::Action)1)
+            .label("INCREMENT", 2, ui::rgb(0xffffff)))!;
+        frame.finish()!;
+    }!;
+}
+```
+
+`Frame.finish()` runs the four explicit phase methods in order:
+
+| Phase | Responsibility | Output |
+|---|---|---|
+| Build | Add value descriptions below typed parent nodes; copy label bytes | Transient tree |
+| `layout` | Fixed-height columns, fill available width, padding/gap | Computed rectangles |
+| `prepaint` | Match exact key paths and prepare hits in tree order | Candidate identities/hits |
+| `paint` | Emit backgrounds and bitmap text in depth-first tree order | Staging quad scene |
+| `commit` | Publish completed identities, hits and scene together | Current frame |
+
+Skipped, repeated and out-of-order phases return faults. The viewport sets the
+root bounds; the root description's height is ignored. Children fill the parent's
+content width, clamped at zero after padding, and use their explicit heights.
+Text is vertically centered. Columns may contain columns. `label`, `bg`,
+`hover_bg`, `pressed_bg`, `on_click` and `inset` return fluent value descriptions.
+
+Every node requires a nonzero `Key`, unique among siblings. Identity compares the
+exact ancestor-key path, including the root, without hashing. Reordering retains
+the `ElementId` and its local activation count. Omitting a path in a successful
+commit retires it; reappearance or reparenting creates a new generation.
+Generations consumed by aborted frames are never issued again, so an unpublished
+ID cannot later refer to a different element.
+
+`Frame` and `Node` are transient checked tokens: copying does not extend their
+epoch. Commit or scope exit expires them. `@frame` discards uncommitted work on
+normal and fault exits. A paint failure leaves the previous identities, hits and
+quads intact. Only internal epoch/generation counters advance on aborted attempts.
+`Frame.bounds` and `Frame.id` expose value results after their respective phases.
+
+Label slices are borrowed until `Frame.add` or root-frame entry copies the bytes.
+Callers may reuse a formatting buffer immediately afterward. Limits are 64 nodes
+and identities, 16 keys per path, 4096 copied text bytes, 64 hit regions and 8192
+output quads. Invalid/nonfinite geometry and exhaustion return faults. Required
+phase, epoch, identity and bounds checks remain active in unchecked builds.
+
+### Pointer identity and output lifetime
+
+`Tree.pointer(Pointer)` processes primary-button edges against committed hits,
+returning an action or zero. Press records both identity and action; release
+activates only the same live identity/action under the pointer. A matching action
+at the old array position is insufficient. A retained press follows a reordered
+element's new bounds. Removal, cancellation or lost button state clears it.
+Activation increments local per-element state; the demo's counts follow Increment
+and Reset when swapped.
+
+Hit order matches depth-first paint order, including children added after a
+parent's following sibling. Only action-bearing rectangles participate; decorative
+backgrounds do not block underlying hits. Pointer dispatch rejects an active
+frame and invalidates the app when pointer state changes. Application actions
+still update typed entities, and observers still flush before the next frame.
+
+`Tree.hit` returns a value record; `find(path)` and `activations(id)` validate
+committed identity. `Tree.quads()` returns a borrowed slice for `gpu::draw`:
+consume it before the next successful commit or tree close, without retaining it.
+App/tree storage must outlive every copied frame/node token. These conventions
+do not protect arbitrary raw-pointer escapes or provide compiler-enforced borrows.
+
+The Win32 adapter preserves press and release arriving in one poll; capture loss
+cancels a held button. Its flags still collapse multiple click sequences within
+one poll and retain only the final pointer coordinates. Movement between targets
+within one poll therefore lacks ordered edge positions; an ordered input queue
+is still needed. Layout permits overflow. Clipping,
+scrolling, flex/intrinsic sizing, text wrapping/shaping, focus/IME, custom element
+interfaces and accessibility remain future work.

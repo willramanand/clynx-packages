@@ -40,11 +40,14 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         app->input.pressed = app->input.down = app->input.dirty = 1;
         return 0;
     case WM_LBUTTONUP:
-        ReleaseCapture();
         app->input.mouse_x = (float)GET_X_LPARAM(lp);
         app->input.mouse_y = (float)GET_Y_LPARAM(lp);
         app->input.down = 0;
-        app->input.released = app->input.dirty = 1; return 0;
+        app->input.released = app->input.dirty = 1;
+        // ReleaseCapture synchronously sends WM_CAPTURECHANGED. Finish the normal
+        // release first so its cancellation path cannot erase an unpolled press.
+        ReleaseCapture();
+        return 0;
     case WM_CAPTURECHANGED:
         if (app->input.down) {
             app->input.down = 0;

@@ -1,7 +1,8 @@
 module demo;
-import gpu, ui, gpui, gpui::entity, gpui::observation, checks, std::io;
+import gpu, ui, ui::elements, gpui, gpui::entity, gpui::observation, checks, std::io;
+alias el = module ui::elements;
 
-struct Counter { uint clicks; }
+struct Counter { uint clicks; bool reversed; }
 struct Metrics { uint notifications, last_clicks; }
 alias CounterStore = entity::Store{Counter};
 alias CounterEntity = entity::Entity{Counter};
@@ -11,6 +12,10 @@ alias MetricsEntity = entity::Entity{Metrics};
 alias MetricsContext = entity::Context{Metrics};
 const INCREMENT = (ui::Action)1;
 const RESET = (ui::Action)2;
+const SWAP = (ui::Action)3;
+const ROOT = (el::Key)1;
+const INCREMENT_KEY = (el::Key)20;
+const RESET_KEY = (el::Key)21;
 
 fn void? counter_changed(entity::WeakEntity{Counter} subject, MetricsContext context)
 {
@@ -21,35 +26,47 @@ fn void? counter_changed(entity::WeakEntity{Counter} subject, MetricsContext con
     context.set(metrics)!;
 }
 
-fn void? render(ui::Scene* scene, Counter state, Metrics metrics, gpu::Input input)
+fn ulong local_count(el::Tree* tree, el::Key key)
 {
-    scene.reset();
+    el::Key[2] path = {ROOT, key};
+    if (try id = tree.find(path[..])) return tree.activations(id)!!;
+    return 0;
+}
+
+fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action, String label, float height, uint color)
+{
+    (void)frame.add(parent, el::box(key, height).inset(20)
+        .bg(ui::rgb(color)).hover_bg(ui::rgb(0x53b4c5)).pressed_bg(ui::rgb(0x35748c))
+        .on_click(action).label(label, 2, ui::rgb(0xe9eef8)))!;
+}
+
+fn void? render(el::Tree* tree, Counter state, Metrics metrics, gpu::Input input)
+{
     ui::Color white = ui::rgb(0xe9eef8);
     ui::Color muted = ui::rgb(0x93a4bd);
     float panel_width = (float)input.width - 80;
     if (panel_width < 260) panel_width = 260;
-    ui::Column column = { 64, 76, panel_width - 48, 22 };
-    scene.quad({40, 40, panel_width, 490}, ui::rgb(0x152037))!;
-    scene.text("GPUI C3", 64, 64, 4, white)!;
-    scene.text("NATIVE UI EXPERIMENT", 64, 112, 2, muted)!;
-    column.y = 164;
-    ui::Rect counter = column.next(82);
-    scene.add(ui::div(counter).bg(ui::rgb(0x1c2b46)))!;
-    scene.text("CLICKS", counter.x + 20, counter.y + 17, 2, muted)!;
     char[64] digits;
-    scene.text((String)io::bprintf(&digits, "%d", state.clicks)!, counter.x + 20, counter.y + 43, 3, white)!;
-    ui::Rect increment = column.next(62);
-    bool hover = increment.contains(input.mouse_x, input.mouse_y);
-    ui::Color accent = ui::rgb(hover ? (input.down ? 0x35748c : 0x53b4c5) : 0x419bad);
-    scene.add(ui::div(increment).bg(accent).on_click(INCREMENT))!;
-    scene.text("+ INCREMENT", increment.x + 20, increment.y + 22, 2, white)!;
-    ui::Rect reset = column.next(54);
-    scene.add(ui::div(reset).bg(ui::rgb(0x293b58)).on_click(RESET))!;
-    scene.text("RESET", reset.x + 20, reset.y + 19, 2, white)!;
-    scene.text("WEAK OBSERVER NOTIFICATIONS", 64, 436, 2, muted)!;
-    scene.text((String)io::bprintf(&digits, "%d - LAST CLICKS %d", metrics.notifications, metrics.last_clicks)!, 64, 462, 2, white)!;
-    scene.text("CHECKED CONTEXT - DEFERRED NOTIFY", 64, 500, 1, muted)!;
-    scene.text("BITMAP TEXT PROTOTYPE - ESC TO CLOSE", 40, 560, 1, muted)!;
+    ulong increments = local_count(tree, INCREMENT_KEY);
+    ulong resets = local_count(tree, RESET_KEY);
+    tree.@frame({40, 40, panel_width, 490}, el::box(ROOT, 0).column(24, 14).bg(ui::rgb(0x152037)); el::Frame frame)
+    {
+        el::Node root = frame.root()!;
+        (void)frame.add(root, el::box((el::Key)2, 28).label("GPUI C3", 4, white))!;
+        (void)frame.add(root, el::box((el::Key)3, 14).label("KEYED ELEMENTS - PHASED FRAMES", 2, muted))!;
+        el::Node counter = frame.add(root, el::box((el::Key)4, 72).column(12, 8).bg(ui::rgb(0x1c2b46)))!;
+        (void)frame.add(counter, el::box((el::Key)1, 14).label("CLICKS", 2, muted))!;
+        (void)frame.add(counter, el::box((el::Key)2, 21).label((String)io::bprintf(&digits, "%d", state.clicks)!, 3, white))!;
+        if (state.reversed) button(frame, root, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET - %d", resets)!, 42, 0x293b58)!;
+        button(frame, root, INCREMENT_KEY, INCREMENT, (String)io::bprintf(&digits, "+ INCREMENT - %d", increments)!, 50, 0x419bad)!;
+        if (!state.reversed) button(frame, root, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET - %d", resets)!, 42, 0x293b58)!;
+        button(frame, root, (el::Key)22, SWAP, "SWAP BUTTON ORDER", 38, 0x293b58)!;
+        (void)frame.add(root, el::box((el::Key)5, 14).label("WEAK OBSERVER NOTIFICATIONS", 2, muted))!;
+        (void)frame.add(root, el::box((el::Key)6, 14).label((String)io::bprintf(&digits, "%d - LAST CLICKS %d", metrics.notifications, metrics.last_clicks)!, 2, white))!;
+        (void)frame.add(root, el::box((el::Key)7, 7).label("BUTTON COUNTS FOLLOW KEYS WHEN REORDERED", 1, muted))!;
+        (void)frame.add(root, el::box((el::Key)8, 7).label("BITMAP TEXT PROTOTYPE - ESC TO CLOSE", 1, muted))!;
+        frame.finish()!;
+    }!;
 }
 
 fn void? run(bool smoke)
@@ -72,40 +89,37 @@ fn void? run(bool smoke)
     defer metrics.release()!!;
     gpui::Subscription subscription = observation::observe{Counter, Metrics}(&app, counter, metrics, &counter_changed)!;
     defer subscription.cancel()!!;
-    ui::Scene* scene = mem::new(ui::Scene);
-    defer mem::free(scene);
+    el::Tree tree;
+    tree.init(&app)!;
+    defer tree.close()!!;
     gpu::Input input;
     uint frames = 0;
-    ui::Action armed = (ui::Action)0;
     ulong start = gpu::ticks();
     while (gpu::poll(renderer, &input, !smoke && !app.needs_work()!)!)
     {
         if (smoke && gpu::ticks() - start >= 10000) return TIMEOUT~;
         if (input.dirty) app.invalidate()!;
-        if (input.pressed) armed = scene.hit(input.mouse_x, input.mouse_y);
-        if (input.released)
+        ui::Action action = tree.pointer({input.mouse_x, input.mouse_y,
+            input.pressed != 0, input.released != 0, input.down != 0, false})!;
+        if (action)
         {
-            ui::Action action = scene.hit(input.mouse_x, input.mouse_y);
-            if (action && action == armed)
+            counter.@update(&app; CounterContext context)
             {
-                counter.@update(&app; CounterContext context)
-                {
-                    Counter state = context.read()!;
-                    if (action == INCREMENT) state.clicks++;
-                    if (action == RESET) state.clicks = 0;
-                    context.set(state)!;
-                    io::printfn("Click state: %d", state.clicks);
-                }!;
-            }
-            armed = (ui::Action)0;
+                Counter state = context.read()!;
+                if (action == INCREMENT) state.clicks++;
+                if (action == RESET) state.clicks = 0;
+                if (action == SWAP) state.reversed = !state.reversed;
+                context.set(state)!;
+                io::printfn("Click state: %d; reversed: %s", state.clicks, state.reversed ? "yes" : "no");
+            }!;
         }
         (void)app.flush()!;
         if (app.take_redraw()! || smoke)
         {
             @pool()
             {
-                render(scene, counter.read(&app)!, metrics.read(&app)!, input)!;
-                if (gpu::draw(renderer, scene.paint())!) frames++;
+                render(&tree, counter.read(&app)!, metrics.read(&app)!, input)!;
+                if (gpu::draw(renderer, tree.quads()!)!) frames++;
             };
         }
         if (smoke && frames >= 3) break;

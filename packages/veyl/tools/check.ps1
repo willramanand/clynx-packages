@@ -4,7 +4,7 @@ python "$PSScriptRoot/generate-wgpu.py" --check
 if ($LASTEXITCODE) { throw 'Generated wgpu bindings drifted from pinned headers.' }
 python -m unittest discover -s "$root/tests" -p test_generator.py
 if ($LASTEXITCODE) { throw 'Backend capability regression failed.' }
-& "$PSScriptRoot/build.ps1"
+& "$PSScriptRoot/build.ps1" -CheckWindow
 & "$root/build/gpui-c3.exe" --check
 if ($LASTEXITCODE) { throw 'Ownership/scene check failed.' }
 $compileOutput = & "$root/.local/toolchain/c3/c3c.exe" compile-only "$root/src/ownership.c3" "$root/tests/resource-copy-invalid.c3" --obj-out "$root/build" 2>&1

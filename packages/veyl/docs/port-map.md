@@ -15,8 +15,8 @@ portions are adapted.
 |---|---|---|
 | GPUI Entity / WeakEntity / Context | Typed stores, checked scopes, explicit leases, context expiry and runtime reentrancy faults | Resource-bearing state, broader context capabilities |
 | GPUI notify / observe / Subscription | Coalesced explicit flush, weak typed endpoints, generation-checked cancellation and global dirty flag | Per-window dependency invalidation, events and async integration |
-| GPUI Render / element descriptions | Counter render function, value Element, fluent bg/on_click | Typed render contract and element lifecycle |
-| GPUI layout/prepaint/paint | Column geometry + separate Scene hit/paint | Layout engine integration, clipping, ordering and stable element identity |
+| GPUI Render / element descriptions | Counter builds keyed column/label tree using scoped Frame and value/fluent descriptions | Custom element interfaces and broader render contract |
+| GPUI layout/prepaint/paint | Checked phases, exact keyed identity, atomic committed hit/quad output | Clipping/scrolling and general layout integration |
 | GPUI platform adapters | Separate private Win32 window/input module | macOS/Linux |
 | GPUI text | Temporary 5x7 ASCII quads | Proven shaping/rasterization/cache + editing/IME |
 | wgpu Rust/C API | Generated private C3 raw subset + C3 device/pipeline/frame lifecycle | Grow typed resource APIs on demand; broader surface/platform support |
@@ -46,5 +46,20 @@ read/set instead of Rust references, runtime scope tokens instead of lifetimes,
 fallible access conflicts instead of panics, and an explicit one-batch flush.
 `set` automatically notifies; an update scope by itself does not. Observers receive
 a weak subject plus a checked target context. Snapshot ordering and fixed limits
-are this prototype's contract, not a GPUI compatibility claim. Element phases,
-window dependency tracking and Kit components have not been ported yet.
+are this prototype's contract, not a GPUI compatibility claim. T7 did not include
+element phases; T8 adds the built-in subset below. Window dependency tracking and
+Kit components remain future work.
+
+## T8 behavior references
+
+The pinned [`crates/gpui/src/element.rs`](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs)
+defines `Element::request_layout`, `prepaint`, `paint`, `ElementDrawPhase` and
+`GlobalElementId`. Its local reference SHA256 is
+`4318bbb9ffd65044b5187bfce2ca07a8ecf2f60461bd63f569dc305caf177d47`.
+
+T8 adapts transient descriptions, phase separation and persistent keyed identity.
+It is original C3 code; no Rust implementation text was copied. Instead of trait
+erasure and Taffy, this slice uses concrete built-in value descriptions,
+fixed-height columns, scoped macros and checked frame/node tokens. IDs compare
+bounded integer paths directly. Atomic staging and generation-checked press state
+are explicit C3 prototype contracts, not GPUI rendering/layout/API compatibility.

@@ -42,7 +42,7 @@ struct App
 {
     App* anchor;
     ulong identity;
-    uint thread, active_scopes, live_entities, live_stores;
+    uint thread, active_scopes, live_entities, live_stores, live_resources;
     bool closed, dirty, flushing;
     ScopeRecord[LIMIT] scopes;
     EntityId[LIMIT] pending;
@@ -85,7 +85,7 @@ fn void cancel_slot(App* app, uint index) @private
 fn void? App.close(&self)
 {
     validate_app(self)!;
-    if (self.active_scopes || self.flushing || self.live_entities || self.live_stores)
+    if (self.active_scopes || self.flushing || self.live_entities || self.live_stores || self.live_resources)
     {
         return ownership::OWNERS_REMAIN~;
     }
@@ -95,6 +95,15 @@ fn void? App.close(&self)
 }
 
 fn void? App.invalidate(&self) { validate_app(self)!; self.dirty = true; }
+
+// Internal adapters prevent app close until their explicit resource close.
+fn void? attach_resource(App* app) @private
+{
+    validate_app(app)!;
+    if (app.live_resources == uint::max) return CAPACITY~;
+    app.live_resources++;
+}
+fn void detach_resource(App* app) @private { validate_app(app)!!; app.live_resources--; }
 fn bool? App.needs_work(&self) { validate_app(self)!; return self.dirty || self.pending_count > 0; }
 fn bool? App.take_redraw(&self)
 {
