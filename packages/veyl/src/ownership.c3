@@ -93,6 +93,14 @@ fn Type? inspect(Owner self) @private @nodiscard
     return self.registry.slots[index].value;
 }
 
+// Internal typed adapters may borrow the payload while holding an independent
+// owner lease. Public state APIs continue to return values rather than pointers.
+fn Type*? access(Owner self) @private @nodiscard
+{
+    uint index = resolve(self)!;
+    return &self.registry.slots[index].value;
+}
+
 macro Type? Owner.read(self)
 {
     $assert !$defined(Type.dispose) : "Owned resources require their typed resource API";

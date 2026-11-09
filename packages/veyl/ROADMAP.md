@@ -18,10 +18,18 @@ remains in the native C adapter. This completes the renderer-sized migration,
 not the full WebGPU API or platform matrix.
 
 GPUI and Kit source reference identities are already recorded in
-`docs/port-map.md`. Next port selected behaviors: entity/context access,
-element phases, invalidation, focus,
-text shaping/editing and platform input. Reuse proven text/layout libraries where
-appropriate. Port Kit controls only after those foundations exist.
+`docs/port-map.md`. T7 implements the first T5 behavior slice: typed entity stores,
+checked read/update contexts, deferred notifications, weak observers and demand
+invalidation. The counter updates through a context; a second entity displays
+notifications delivered through a weak subscription. This adapts selected GPUI
+behavior with explicit C3 cleanup, not a Rust API translation.
+
+Next continue T5 with an explicit element lifecycle: layout, prepaint/hit testing
+and paint, plus stable element identity. Keep the quad renderer and new entity
+boundary small. Follow with clipping/layout integration, focus/platform input and
+text shaping/editing. Reuse proven text/layout libraries where appropriate. Port
+Kit controls only after those foundations exist. T6 stays deferred until that
+useful foundation exists; task numbers do not put Kit ahead of unfinished T5 work.
 
 Windows x64 comes first because it is executable here. Add Metal/macOS and
 Vulkan/Linux adapters next; do not infer support from a portable renderer alone.

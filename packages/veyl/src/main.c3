@@ -1,13 +1,27 @@
 module demo;
-import gpu, ui, ownership::lease, checks, std::io;
+import gpu, ui, gpui, gpui::entity, gpui::observation, checks, std::io;
 
-struct Counter { uint clicks; ui::Action armed; }
-alias CounterRegistry = lease::Registry{Counter};
-alias Entity = lease::Owner{Counter};
+struct Counter { uint clicks; }
+struct Metrics { uint notifications, last_clicks; }
+alias CounterStore = entity::Store{Counter};
+alias CounterEntity = entity::Entity{Counter};
+alias CounterContext = entity::Context{Counter};
+alias MetricsStore = entity::Store{Metrics};
+alias MetricsEntity = entity::Entity{Metrics};
+alias MetricsContext = entity::Context{Metrics};
 const INCREMENT = (ui::Action)1;
 const RESET = (ui::Action)2;
 
-fn void? render(ui::Scene* scene, Counter state, gpu::Input input)
+fn void? counter_changed(entity::WeakEntity{Counter} subject, MetricsContext context)
+{
+    Counter state = subject.read(context.app()!)!;
+    Metrics metrics = context.read()!;
+    metrics.notifications++;
+    metrics.last_clicks = state.clicks;
+    context.set(metrics)!;
+}
+
+fn void? render(ui::Scene* scene, Counter state, Metrics metrics, gpu::Input input)
 {
     scene.reset();
     ui::Color white = ui::rgb(0xe9eef8);
@@ -22,7 +36,7 @@ fn void? render(ui::Scene* scene, Counter state, gpu::Input input)
     ui::Rect counter = column.next(82);
     scene.add(ui::div(counter).bg(ui::rgb(0x1c2b46)))!;
     scene.text("CLICKS", counter.x + 20, counter.y + 17, 2, muted)!;
-    char[32] digits;
+    char[64] digits;
     scene.text((String)io::bprintf(&digits, "%d", state.clicks)!, counter.x + 20, counter.y + 43, 3, white)!;
     ui::Rect increment = column.next(62);
     bool hover = increment.contains(input.mouse_x, input.mouse_y);
@@ -32,8 +46,9 @@ fn void? render(ui::Scene* scene, Counter state, gpu::Input input)
     ui::Rect reset = column.next(54);
     scene.add(ui::div(reset).bg(ui::rgb(0x293b58)).on_click(RESET))!;
     scene.text("RESET", reset.x + 20, reset.y + 19, 2, white)!;
-    scene.text("C3 STATE - LAYOUT - EVENTS", 64, 436, 2, muted)!;
-    scene.text("WGPU NATIVE - GPU QUADS", 64, 462, 2, muted)!;
+    scene.text("WEAK OBSERVER NOTIFICATIONS", 64, 436, 2, muted)!;
+    scene.text((String)io::bprintf(&digits, "%d - LAST CLICKS %d", metrics.notifications, metrics.last_clicks)!, 64, 462, 2, white)!;
+    scene.text("CHECKED CONTEXT - DEFERRED NOTIFY", 64, 500, 1, muted)!;
     scene.text("BITMAP TEXT PROTOTYPE - ESC TO CLOSE", 40, 560, 1, muted)!;
 }
 
@@ -42,36 +57,54 @@ fn void? run(bool smoke)
     gpu::RendererRegistry renderers;
     gpu::RendererOwner renderer = gpu::open(&renderers)!;
     defer renderer.release()!!;
-    CounterRegistry entities;
-    Entity counter = entities.new({})!;
+    gpui::App app;
+    app.init()!;
+    defer app.close()!!;
+    CounterStore entities;
+    entities.init(&app)!;
+    defer entities.close()!!;
+    CounterEntity counter = entities.new({})!;
     defer counter.release()!!;
+    MetricsStore metric_store;
+    metric_store.init(&app)!;
+    defer metric_store.close()!!;
+    MetricsEntity metrics = metric_store.new({})!;
+    defer metrics.release()!!;
+    gpui::Subscription subscription = observation::observe{Counter, Metrics}(&app, counter, metrics, &counter_changed)!;
+    defer subscription.cancel()!!;
     ui::Scene* scene = mem::new(ui::Scene);
     defer mem::free(scene);
     gpu::Input input;
     uint frames = 0;
+    ui::Action armed = (ui::Action)0;
     ulong start = gpu::ticks();
-    while (gpu::poll(renderer, &input, !smoke)!)
+    while (gpu::poll(renderer, &input, !smoke && !app.needs_work()!)!)
     {
         if (smoke && gpu::ticks() - start >= 10000) return TIMEOUT~;
-        Counter state = counter.read()!;
-        if (input.pressed) state.armed = scene.hit(input.mouse_x, input.mouse_y);
+        if (input.dirty) app.invalidate()!;
+        if (input.pressed) armed = scene.hit(input.mouse_x, input.mouse_y);
         if (input.released)
         {
             ui::Action action = scene.hit(input.mouse_x, input.mouse_y);
-            if (action == state.armed)
+            if (action && action == armed)
             {
-                if (action == INCREMENT) state.clicks++;
-                if (action == RESET) state.clicks = 0;
-                if (action) io::printfn("Click state: %d", state.clicks);
+                counter.@update(&app; CounterContext context)
+                {
+                    Counter state = context.read()!;
+                    if (action == INCREMENT) state.clicks++;
+                    if (action == RESET) state.clicks = 0;
+                    context.set(state)!;
+                    io::printfn("Click state: %d", state.clicks);
+                }!;
             }
-            state.armed = (ui::Action)0;
+            armed = (ui::Action)0;
         }
-        counter.write(state)!;
-        if (input.dirty || smoke)
+        (void)app.flush()!;
+        if (app.take_redraw()! || smoke)
         {
             @pool()
             {
-                render(scene, state, input)!;
+                render(scene, counter.read(&app)!, metrics.read(&app)!, input)!;
                 if (gpu::draw(renderer, scene.paint())!) frames++;
             };
         }

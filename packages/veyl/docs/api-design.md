@@ -98,9 +98,98 @@ contains quads, so UI code does not depend on wgpu descriptor layout.
 Retain application state; construct transient elements per invalidated frame.
 Keep layout, hit testing and painting distinct. Use typed entities/context access
 before general dynamic dispatch. Prefer value descriptors/fluent methods and
-small compile-time macros over recreating Rust traits mechanically. Ordinary UI
-callbacks initially execute synchronously on the UI thread; asynchronous captures,
-subscriptions, reentrancy and scoped access need explicit rules before expansion.
+small compile-time macros over recreating Rust traits mechanically. Callbacks
+execute on the UI thread. Entity notifications are delivered through an explicit
+flush after access scopes exit.
 
 No universal smart-pointer or reflection framework before concrete use. Grow
 generics/constraints/interfaces when they simplify actual renderer/entity APIs.
+
+### Typed entities and access scopes
+
+`gpui::App` owns scope validation, pending notifications and subscriptions.
+`entity::Store{T}` owns stable cells for one plain value type. Initialize the app
+first, initialize each store against it, then create `Entity{T}` handles. Release
+entities, close stores, and close the app in reverse order. App and stores must
+stay at their initialized addresses and outlive every token, including weak
+handles, copied contexts and subscriptions. A copied app/store is rejected at
+runtime; this cannot validate a pointer after its containing memory is freed.
+
+Entity assignment aliases a lease; use `clone`, `take`, `release`, `downgrade` and
+weak `upgrade` explicitly. An access scope takes an independent lease, so releasing
+the external owner inside that scope cannot destroy the active state. Nested
+reads are permitted; a writer excludes all other reads/writers of that entity.
+Access to a different entity can nest. Wrong app/thread, expired leases and copied
+contexts used after scope exit return faults even with compiler safety disabled.
+
+`Entity.read(app)` and `Context.read()` return value copies. `@read` and `@update`
+expose a checked context through a trailing-body macro. `Context.set(value)` is
+available only in an update scope and automatically queues a notification before
+committing the value. `notify()` queues one without replacement. Revisions advance
+per successful set/notify; repeated notifications coalesce until a flush. Failed
+queue admission leaves the value/revision unchanged. An error after a successful
+write keeps that write and notification; access scopes are not transactions.
+
+```c3
+import gpui, gpui::entity;
+struct Counter { uint clicks; }
+alias Counters = entity::Store{Counter};
+alias CounterEntity = entity::Entity{Counter};
+alias CounterContext = entity::Context{Counter};
+
+fn void? example()
+{
+    gpui::App app;
+    app.init()!;
+    defer app.close()!!;
+    Counters counters;
+    counters.init(&app)!;
+    defer counters.close()!!;
+    CounterEntity counter = counters.new({})!;
+    defer counter.release()!!;
+    counter.@update(&app; CounterContext context)
+    {
+        Counter state = context.read()!;
+        state.clicks++;
+        context.set(state)!;
+    }!;
+    (void)app.flush()!;
+}
+```
+
+This initial entity API rejects `T.dispose` at construction. State must contain
+copyable values; owning resources belong in typed resource adapters. Pointer fields
+and shallow copies do not gain borrow protection. No raw state pointer is returned
+by the normal entity API. Struct internals and C3's explicit privacy override are
+implementation escape hatches, not a security boundary.
+
+### Weak observers and redraw scheduling
+
+`observation::observe{Source, Target}(app, source, target, callback)` returns a
+`gpui::Subscription`. Its typed callback receives `WeakEntity{Source}` and a writable
+`Context{Target}`. The registration holds weak endpoints, upgrades both for each
+delivery, and pins them until return. Use `defer subscription.cancel()!!`; ordinary
+assignment aliases cancellation authority. Cancellation is explicit, idempotent
+while the app lives, and cannot cancel a later registration reusing the same slot.
+Endpoint retirement cancels matching registrations. A callback may cancel itself:
+its allocated capture is freed only after return.
+
+Call `app.flush()` outside all entity scopes. A flush snapshots the pending entity
+IDs and subscription generations. New notifications and registrations made by a
+callback wait for the next flush; cancellation takes effect before a pending
+delivery. Recursive flush returns a fault. Callback faults release access guards,
+allow other eligible callbacks to run, and return the first fault after the batch.
+Callbacks are function pointers with weak endpoints, not arbitrary owned closures.
+For self-observation, read state from the writable context; upgrading and reading
+the subject separately conflicts with that same entity's active writer.
+
+`invalidate()` requests redraw, `needs_work()` prevents sleeping while work is
+pending, and `take_redraw()` consumes the redraw flag. The demo flushes before
+painting and uses a second entity to display observer deliveries. This is one
+application-wide dirty flag, not GPUI's per-window dependency graph. A flush does
+not recursively drain feedback loops.
+
+Prototype limits are explicit: 64 cells and 256 independent leases per typed
+store; 64 simultaneous scopes, pending distinct entities and subscriptions per
+app. There is no thread-safe shared ownership, asynchronous context, Unicode/IME,
+focus, general event bus or compiler-enforced lifetime guarantee in this slice.

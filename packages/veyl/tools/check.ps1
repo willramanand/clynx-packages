@@ -12,6 +12,11 @@ if (!$LASTEXITCODE -or ($compileOutput -join "`n") -notmatch 'Owned resources re
     throw 'Disposable payload copy was not rejected by the intended constraint.'
 }
 Write-Host 'Disposable resource copy rejected at compile time.'
+$entityOutput = & "$root/.local/toolchain/c3/c3c.exe" compile-only "$root/src/ownership.c3" "$root/src/platform.c3" "$root/src/app.c3" "$root/src/entity.c3" "$root/tests/entity-resource-invalid.c3" --obj-out "$root/build" 2>&1
+if (!$LASTEXITCODE -or ($entityOutput -join "`n") -notmatch 'Entity value state cannot own disposable resources yet') {
+    throw 'Disposable entity state was not rejected by the intended constraint.'
+}
+Write-Host 'Disposable entity value state rejected at compile time.'
 $handleOutput = & "$root/.local/toolchain/c3/c3c.exe" compile-only "$root/src/generated/wgpu_raw.c3" "$root/tests/raw-handle-invalid.c3" --obj-out "$root/build" 2>&1
 if (!$LASTEXITCODE -or ($handleOutput -join "`n") -notmatch "Implicitly casting 'WGPUDevice' to 'WGPUBuffer'") {
     throw 'GPU resource families were not rejected by the intended type check.'

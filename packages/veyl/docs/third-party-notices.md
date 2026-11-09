@@ -33,4 +33,6 @@ Native extension declarations come from gfx-rs/wgpu-native, licensed under
 [MIT or Apache-2.0](https://github.com/gfx-rs/wgpu-native/tree/v29.0.1.1).
 The binaries and compiler are downloaded into ignored local development folders;
 their upstream license and dependency notices also apply to any future packaged
-distribution. No GPUI or GPUI Kit implementation source has been copied yet.
+distribution. The entity/context slice is an original C3 behavioral adaptation
+using the pinned GPUI references in [port-map.md](port-map.md). No Rust
+implementation text or GPUI Kit implementation source was copied.

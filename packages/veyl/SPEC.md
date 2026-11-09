@@ -30,6 +30,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.gpu: typed renderer wrapper, C3 quad slices, explicit close + scoped cleanup.
 - I.bindings: `python tools/generate-wgpu.py [--check]` → source-pinned raw C3 subset + independent C ABI/default verification; VS LLVM/Python development tools only.
 - I.ui: retained typed state + transient element descriptions → layout/scene/hit testing.
+- I.entities: typed Store/Entity/WeakEntity + checked scoped Context read/set/notify; App flush/invalidation + cancellable typed weak observers. Initial value-state subset, no Rust lifetime guarantee.
 
 ## §V
 
@@ -44,6 +45,10 @@ V8: normal demo ! demand-driven redraw; smoke ! three presented frames or10s tim
 V9: required lifetime checks ! normal runtime branches; release/safe-mode switches cannot remove them.
 V10: public generic read/write ! reject disposable payloads at call site; typed resource adapters use private validated access.
 V11: generated raw bindings ! pinned header identities + C/C3 layout/default checks; known unimplemented native exports excluded. Request callback contract ! source-pinned, not inferred from headers.
+V12: entity scopes ! runtime app/store/thread/lease/generation validation; writers exclusive, readers shared; scope pins payload; copied context rejects after scope exit.
+V13: notifications coalesce per entity; flush only outside scopes, no recursive flush; each flush snapshots notifications/subscriptions, callback-generated work waits next flush.
+V14: subscriptions hold weak subject/observer; cancellation/retirement skips stale delivery; running callback state retained until return; reused subscription slot rejects old token authority.
+V15: Context.set ! writable scope + notification admission before commit; regular error exits release access guards, committed writes/notifications retained; readonly scopes reject mutation.
 
 ## §T
 
@@ -52,8 +57,9 @@ T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
-T5|.|Port selected GPUI entity/context/element behavior with pinned upstream mapping; text shaping/focus/input|V1,V4,V5,I.ui
+T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T7; element phases/text shaping/focus/input remain|V1,V4,V5,I.ui,I.entities
 T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
+T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
 
 ## §B
 
@@ -78,3 +84,6 @@ B17|2026-11-09|distinct raw GPU handles reject untyped null initializer|preserve
 B18|2026-11-09|pinned C3 compiler does not resolve module aliases in imports|import full module paths; retain aliases at call sites
 B19|2026-11-09|C3 if/else requires compound bodies|callback early-return blocks; mechanical
 B20|2026-11-09|wgpuInstanceWaitAny declared/exported but aborting stub in pinned backend|source-pinned synchronous request path + generation denylist regression; V11
+B21|2026-11-09|focused checks called private scope adapter directly|exercise public update macro through fallible helper; mechanical, no new invariant
+B22|2026-11-09|zero entity clone/downgrade dereferenced store before validation|validate before argument evaluation + zero-handle regressions; existing V3,V12
+B23|2026-11-09|combined metrics label can exceed old32byte counter buffer at uint limits|64byte formatting buffer; mechanical size correction, no new invariant

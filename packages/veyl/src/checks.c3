@@ -1,6 +1,7 @@
 module checks;
 import ownership, ownership::lease @public, ui, std::io, libc;
 import wgpu::abi;
+import entity_checks;
 
 // Ordinary branches deliberately remain active in --safe=no builds.
 fn void check(bool condition, String message = "check failed")
@@ -36,6 +37,7 @@ fn void? early_exit(ProbeRegistry* registry, uint* drops)
 
 fn void run()
 {
+    entity_checks::run();
     check(abi::verify(), "Generated wgpu ABI/defaults must match C headers");
     uint drops = 0;
     ProbeRegistry registry;

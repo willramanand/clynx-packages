@@ -6,13 +6,15 @@ Reference snapshots selected on 2026-11-09:
 - GPUI Kit: `0a2a64339c1821e9914e4c19603c0e543f618f7d`.
 - GPU binary/header boundary: wgpu-native `v29.0.1.1`.
 
-These are reference identities, not dependencies of the demo. No GPUI or Kit
-implementation code has been copied yet. GPUI/Kit work must preserve source
-attribution when actual implementation portions are adapted.
+These are reference identities, not runtime dependencies. T7 is an original C3
+behavioral adaptation of selected GPUI concepts; no Rust implementation text has
+been copied. GPUI/Kit work must preserve source attribution when implementation
+portions are adapted.
 
 | Upstream concept | Current C3 experiment | Next port work |
 |---|---|---|
-| GPUI Entity / WeakEntity | Typed checked owner/weak leases retaining Counter | Context-mediated access, notifications, subscriptions, reentrancy rules |
+| GPUI Entity / WeakEntity / Context | Typed stores, checked scopes, explicit leases, context expiry and runtime reentrancy faults | Resource-bearing state, broader context capabilities |
+| GPUI notify / observe / Subscription | Coalesced explicit flush, weak typed endpoints, generation-checked cancellation and global dirty flag | Per-window dependency invalidation, events and async integration |
 | GPUI Render / element descriptions | Counter render function, value Element, fluent bg/on_click | Typed render contract and element lifecycle |
 | GPUI layout/prepaint/paint | Column geometry + separate Scene hit/paint | Layout engine integration, clipping, ordering and stable element identity |
 | GPUI platform adapters | Separate private Win32 window/input module | macOS/Linux |
@@ -24,3 +26,25 @@ The renderer boundary consumes a quad slice. Application and UI code do not
 reference native GPU descriptors. T4 preserves that boundary while replacing the
 GPU bootstrap bridge. Expose additional resource APIs only when a real element needs
 them; give each resource a typed owner and document its parent/thread/lifetime.
+
+## T7 behavior references
+
+All paths below are under `crates/gpui/src/` in the pinned Zed snapshot
+[`f0d896f2`](https://github.com/zed-industries/zed/tree/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src).
+The ignored local reference copies were read for semantics; their SHA256 hashes
+record the exact evidence used.
+
+| Reference | Selected behavior | SHA256 |
+|---|---|---|
+| `app/entity_map.rs` | Entity/weak identity, temporary update leases, reads versus active update | `1d715e3bade069c1b0df15c4ffb73f9272e411cd268b540311c23c3bd93d7fe9` |
+| `app/context.rs` | Context entity/weak access, notify and weak observer target | `66f967fb132e67ab415ee2d05f09a9a953533d185dd6e13cfef5ce1015d1d090` |
+| `app.rs` | Notification effects and invalidation intent | `c8373021181270662bf02713235d01edb5dae4220a30f702a7630f3c6a9cbed3` |
+| `subscription.rs` | Cancellation state and safe iteration during callbacks | `5c5ed44c12bd0ed777ae5f22a583602258c3455882c222a68f03d53deb2ffb40` |
+
+Intentional C3 differences: explicit clone/release/cancel instead of Drop, value
+read/set instead of Rust references, runtime scope tokens instead of lifetimes,
+fallible access conflicts instead of panics, and an explicit one-batch flush.
+`set` automatically notifies; an update scope by itself does not. Observers receive
+a weak subject plus a checked target context. Snapshot ordering and fixed limits
+are this prototype's contract, not a GPUI compatibility claim. Element phases,
+window dependency tracking and Kit components have not been ported yet.

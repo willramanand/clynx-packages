@@ -27,7 +27,12 @@ C3 has no implicit destructors or assignment hooks. Ownership is explicit and
 checked through a registry; normal assignment aliases a lease. The registry must
 remain address-stable, on the UI thread, and outlive all handles.
 
-The first vertical slice is intentionally limited: bitmap ASCII labels, simple
+The current slice includes typed entities, checked read/update contexts, deferred
+notifications and weak observers. The counter and a separate notification display
+exercise those APIs. See [entity API design](docs/api-design.md#typed-entities-and-access-scopes)
+and [T7 validation](docs/validation-t7.md).
+
+The UI remains intentionally limited: bitmap ASCII labels, simple
 column layout and rectangular pointer targets. GPU descriptors, device setup,
 pipelines, frame submission and cleanup now run in C3 through generated bindings.
 The native C adapter handles only Win32 windows/input; generated C verification
@@ -40,5 +45,6 @@ follow-up work. See [T4 validation](docs/validation-t4.md) and
 References: [GPUI](https://gpui.rs/),
 [wgpu-native](https://github.com/gfx-rs/wgpu-native),
 [GPUI Kit](https://github.com/longbridge/gpui-kit),
-[C3](https://c3-lang.org/). No GPUI or Kit source has been copied into this initial
-architectural prototype. Keep upstream source attribution when actual ports land.
+[C3](https://c3-lang.org/). The GPUI entity slice is an original C3 behavioral
+adaptation of pinned source references; no Rust implementation text was copied.
+Keep upstream source attribution when implementation portions are adapted.
