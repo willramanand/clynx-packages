@@ -1,5 +1,15 @@
 # API design
 
+## Native desktop Host (T94)
+
+`gpui::desktop::Host` owns native renderer attachments for retained shared windows.
+It opens roots with rollback, polls fair routed batches, preserves per-window
+key decisions and separates dirty scene rebuilds from pending presentation. The
+private driver keeps platform/wgpu state behind portable values and copied
+identities. Closed registry tombstones stay in address-stable Host storage. See
+[desktop API](desktop-windows.md) and [T94 evidence](validation-t94.md). Real
+Windows and the two-window example compile; live native/GPU review remains open.
+
 ## Retained shared windows (T93)
 
 `ui::windows::Registry` owns root AnyViews and independent UI trees. Copied window
@@ -8,8 +18,8 @@ handles are nonowning, with checked App/registry/generation/type access. Typed
 replacement/removal disposes owners while retiring identity authority. Rendered
 entity/global reads become commit-only per-window dependencies; matching changes
 schedule redraw without retaining those models. See [window API](windows.md) and
-[T93 evidence](validation-t93.md). Native renderer/pump integration follows this
-shared lifecycle; complete Window facade and per-view caches remain open.
+[T93 evidence](validation-t93.md). T94 connects native renderer/pump ownership to this
+shared lifecycle; full Window facade, live review and per-view caches remain open.
 
 ## Dynamic elements and custom subtrees (T92)
 

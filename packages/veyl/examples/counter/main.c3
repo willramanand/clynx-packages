@@ -1,6 +1,7 @@
 module demo;
 import gpui::desktop, gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input, input::bindings;
 import image, kit, kit::theme, platform, input::context, input::keyboard, gpui::globals, gpui::emission, gpui::event_values, gpui::event_subscription, gpui::future, gpui::tasks, gpui::background;
+import ui::view, ui::views, ui::window, ui::windows;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
@@ -444,12 +445,69 @@ fn void? run(bool smoke)
     if (errors || (smoke && frames < 3)) return gpu::RENDER_FAILED~;
 }
 
+struct MultiModel { uint clicks; bool second; }
+fn void? render_multi(entity::Context{MultiModel} model, el::ComposeContext context)
+{
+    MultiModel value=model.read()!;
+    (void)context.add(el::box((el::Key)3,54).shaped_label(value.second ? "Second window" : "First window",24,ui::rgb(0xffffff)))!;
+    (void)context.add(el::box((el::Key)4,54).on_click((ui::Action)1).bg(ui::rgb(value.second ? 0x336688 : 0x664488))
+        .shaped_label("Click: update this window",18,ui::rgb(0xffffff)))!;
+    // Alternating a visible block shows independent model-driven redraw.
+    (void)context.add(el::box((el::Key)5,40).width(el::px(40+(float)(value.clicks%5)*25)).bg(ui::rgb(0x44aa88)))!;
+}
+fn void? run_multi(bool smoke)
+{
+    gpui::App app; app.init()!; defer app.close()!!;
+    entity::Store{MultiModel} models; models.init(&app)!; defer models.close()!!;
+    ui::views::Registry views; views.init(&app)!; defer views.close()!!;
+    desktop::Host host; host.init(&app)!; defer host.close()!!;
+    for (uint i=0;i < 2;i++)
+    {
+        entity::Entity{MultiModel} model=models.new({0,i == 1})!; defer model.release()!!;
+        ui::view::View{MultiModel} typed=ui::view::clone_entity{MultiModel}(&app,model,&render_multi)!; defer typed.dispose();
+        ui::views::AnyView root=ui::view::erase{MultiModel}(&views,&typed)!; defer root.dispose();
+        (void)host.open(&root,i == 1 ? "GPUI C3 | Second window" : "GPUI C3 | First window",480,320)!;
+    }
+    desktop::RoutedBatch* batch=mem::new(desktop::RoutedBatch); defer mem::free(batch);
+    uint frames=0; ulong start=gpu::ticks();
+    while (true)
+    {
+        desktop::Step step=host.next(batch,true,smoke ? 20 : uint::max)!;
+        if (step == desktop::Step.EMPTY) break;
+        if (step == desktop::Step.INPUT)
+        {
+            foreach (event : batch.input.events()!)
+            {
+                bool closing=event.kind == input::Kind.KEY_DOWN && event.key == input::Key.ESCAPE;
+                ui::Action action=closing ? (ui::Action)0 : batch.window.dispatch(event)!;
+                if (event.key_ticket.present()) host.key_decision(batch.window,event.key_ticket,closing || action != (ui::Action)0)!;
+                if (closing) { batch.window.remove()!; break; }
+                if (action == (ui::Action)1)
+                {
+                    ui::window::WindowHandle{MultiModel} window=ui::window::downcast{MultiModel}(batch.window)!;
+                    window.@update(&app; entity::Context{MultiModel} model, ui::windows::Context context)
+                    { MultiModel value=model.read()!; value.clicks++; model.set(value)!; }!;
+                }
+            }
+        }
+        (void)app.flush()!;
+        frames+=host.draw()!;
+        if (smoke && frames >= 2) break;
+        if (smoke && gpu::ticks()-start >= 10000) return TIMEOUT~;
+    }
+    if (smoke && frames < 2) return gpu::RENDER_FAILED~;
+}
 fn int main(String[] args)
 {
+    if (args.len == 2 && (args[1] == "--multi" || args[1] == "--multi-smoke"))
+    {
+        if (catch err=run_multi(args[1] == "--multi-smoke")) { io::eprintfn("Multi-window demo failed: %s",err); return 1; }
+        return 0;
+    }
     bool smoke = args.len > 1 && args[1] == "--smoke";
     if (args.len > 1 && !smoke)
     {
-        io::printn("Usage: gpui-c3 [--smoke]");
+        io::printn("Usage: gpui-c3 [--smoke|--multi|--multi-smoke]");
         return 2;
     }
     if (catch err = run(smoke))

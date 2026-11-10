@@ -86,6 +86,8 @@ GPUI architecture/behavior port; small working demos before broad parity.
 
 - I.windows: shared App-bound ui::windows::Registry owns retained root AnyView + Tree per window identity; copied nonowning AnyWindowHandle + typed ui::window::WindowHandle{Type}, checked scoped root update/read and root replacement; full identity/type/serial guards, explicit remove independent of handle copies; render captures entity/global reads and publishes dependencies with committed scene, matching notify/retire/global changes invalidate only dependent windows; native renderer transport/multi-window pump follows shared lifecycle.
 
+- I.desktop_windows: gpui::desktop::Host owns shared window Registry + private per-window renderer driver; open transfers root only after complete admission, next returns one routed copied batch/close identity fairly, explicit key decisions preserve per-window translation gates; draw rebuilds dirty windows and retries pending presentation, remove/close releases renderer/tree/root once; target-selected driver contains native/wgpu state, portable/headless tests inject private fake operations.
+
 ## §V
 
 V1: every completion claim ! executed evidence; bootstrap ≠ full port.
@@ -240,6 +242,8 @@ V124: dynamic element graphs ! custom request child scope suspends/restores Cust
 
 V125: retained windows ! App/thread/registry identity + slot/generation/type before root access, copied handles nonowning and stale after explicit removal/reuse; retained root lease + independent Tree, typed downcasts/read/update validate current root type; scoped contexts expire on normal/fault exit, root replacement admits clone/source before release and blocks reentrant lifecycle mutation; create/remove/capacity/serial rollback balanced, registry/App close rejects live lifetimes; per-window entity/global read sets include absent globals and deduplicate full identities, commit only with successful scene, omitted dependencies retire, failed/caught-overflow render preserves prior dependencies/scene and dirty state; matching notify/retire/global changes invalidate all dependent windows without observer quota, unrelated windows remain clean, changes during render remain dirty; no model retain from dependencies or implicit handle retain; optimized CPU evidence, native multi-window transport/Window facade/cache/OS qualification remain separate.
 
+V126: desktop windows ! private driver target per shared identity, Host/App/thread/anchor/handle provenance before access; open validates copied title/dimensions, admits independent temporary root before native open, failure retains source and tears down partial CPU/native ownership; closed registry tombstone stays in Host storage which must outlive handle access; success transfers source, direct handle remove and Host close release native renderer/tree/root once; no callback can reenter target lifecycle during poll/key/text/present; fair per-window copied batches preserve key ticket and pending gate, unrelated windows progress, foreign/duplicate ack rejects, failure retains pending, close one preserves others, thread quit closes all; native poll never consumes foreign HWND key/text order; one finite app/timer/signal-aware wait after idle scan then rescan all windows; dirty render/present retry independent, zero viewport defers presentation, false/fault draw remains pending, source scene rollback retained; fake headless driver + actual native adapter with fake queue execute, real native/GPU path compiled only pending live qualification.
+
 ## §T
 
 id|status|task|cites
@@ -369,6 +373,8 @@ T91|x|T5 dynamic AnyView/AnyWeakView: checked App-bound strong/control registrie
 T92|x|T5 dynamic element/subtree phase graph: scoped custom request children and native container measurement, prepared heterogeneous builtin/custom/component/view handles, owned description snapshots, typed mutation scopes and one-shot attachment with staged failure cleanup|V1,V2,V3,V5,V6,V9,V10,V16,V17,V18,V19,V21,V32,V33,V120,V121,V122,V123,V124,I.dynamic_elements,I.custom_elements,I.composition,I.any_views,I.check
 
 T93|x|T5 retained shared windows: App-bound registry/typed nonowning identities, retained root views + Tree, checked root read/update/replacement/remove, committed entity/global dependency capture and per-window invalidation; headless native CPU layout/scene ownership and rollback checks|V1,V2,V3,V4,V5,V6,V9,V10,V12,V16,V17,V18,V32,V33,V80,V83,V122,V123,V125,I.windows,I.entities,I.globals,I.composition,I.any_views,I.check
+
+T94|x|T5 native multi-window transport: checked desktop Host, per-window renderer ownership, fair routed batch polling and explicit key/text decisions, shared tree resize/draw/presentation and close cleanup; fix native foreign-window key translation bypass with headless full-adapter fake queue regression; compile real Windows path without live window/GPU qualification|V1,V2,V3,V5,V6,V7,V9,V10,V11,V16,V17,V18,V24,V25,V32,V33,V65,V125,V126,I.desktop_windows,I.windows,I.input,I.gpu,I.check
 
 ## §B
 
@@ -623,3 +629,12 @@ B246|2026-11-10|remove-all window identity omitted positional typeid initializer
 B247|2026-11-10|window enumeration fixture declared forbidden zero-length C3 array|zero-length slice of real output storage; mechanical fixture fix, V125 unchanged
 B248|2026-11-10|dependency capture began only after global lookup succeeded, so fallback UI never redrew when absent global appeared|record attempted global read before lookup with App validation; installation/clear fallback regression; V125 includes absent globals
 B249|2026-11-10|architecture check matched windows substring anywhere and rejected portable ui::windows|match forbidden native module roots per import item; retain OS/raw exclusions, V32 unchanged
+B250|2026-11-10|private desktop driver imported private wake Signal without trusted visibility|explicit internal @public imports at driver/host boundaries; mechanical compile fix, public ABI unchanged
+B251|2026-11-10|desktop host assumed KeyTicket.equals and omitted multiline-if braces|compare full ticket fields and bracket branch; mechanical compile fixes, existing ticket contract retained
+B252|2026-11-10|full native adapter fixture queued global shadowed an existing header parameter under /WX|task-specific test_queue_count name; mechanical fixture compile fix, production warnings retained
+B253|2026-11-10|native poll drained thread-wide queue so polling B translated A key without A decision ticket|HWND-scoped PeekMessage keeps each native queue ownership boundary; failing full-adapter fake two-window regression then passes; V126
+B254|2026-11-10|desktop fixture used reserved any type name as variable|rename prepared; mechanical C3 fixture fix, V126 unchanged
+B255|2026-11-10|desktop text fixture implicitly assigned char to distinct Scalar|explicit Scalar conversion; mechanical fixture fix, V126 unchanged
+B256|2026-11-10|fake desktop driver stored large copied event arrays on C3 stack|heap allocate test trace with explicit cleanup; compiler stack guard retained, V126 unchanged
+B257|2026-11-10|WM_DESTROY cleared HWND mid-poll so next PeekMessage reverted to thread-wide drain|stop pump as soon as current window closes; failing actual-adapter fake destroy/foreign-text regression; V126
+B258|2026-11-10|Host close freed heap registry behind copied window handles, making post-close rejection depend on freed storage|registry tombstone embedded in address-stable Host, only scratch/driver state freed; explicit address/closed-access regression, Host storage must still outlive handle access; V126

@@ -5,7 +5,7 @@ alias el=module ui::elements;
 fn Context? begin_context(AnyWindowHandle handle, gpui::App* app=null) @private
 {
     Record* record=access(handle,app)!;
-    if (record.access != Access.NONE || handle.registry.mutating) return WINDOW_BUSY~;
+    if (record.access != Access.NONE || record.desktop_busy || handle.registry.mutating) return WINDOW_BUSY~;
     if (record.serial == ulong::max) return gpui::GENERATION_EXHAUSTED~;
     record.access=Access.UPDATE; record.serial++;
     return {handle,record.serial};
@@ -19,7 +19,7 @@ fn Record*? context_data(Context context) @private
 fn void end_context(Context context) @private
 {
     Record* record=context_data(context)!!; record.access=Access.NONE;
-    if (record.remove_requested) context.handle.remove()!!;
+    if (record.remove_requested && !record.desktop_busy) context.handle.remove()!!;
 }
 macro void? AnyWindowHandle.@update(self, gpui::App* app; @body(Context window))
 {
@@ -34,7 +34,7 @@ fn void? Context.remove_window(self) { context_data(self)!.remove_requested=true
 fn bool? AnyWindowHandle.render(self)
 {
     Record* record=access(self)!; gpui::App* app=self.registry.app;
-    if (record.access != Access.NONE || self.registry.mutating || app.capture.active) return WINDOW_BUSY~;
+    if (record.access != Access.NONE || record.desktop_busy || self.registry.mutating || app.capture.active) return WINDOW_BUSY~;
     if (!record.dirty) return false;
     if (app.global_mutating) return gpui::GLOBAL_BUSY~;
     if (app.active_scopes || app.flushing) return gpui::BORROW_CONFLICT~;
@@ -64,7 +64,7 @@ fn el::Hit? AnyWindowHandle.hit(self, float x, float y) => access(self)!.tree.hi
 fn ui::Action? AnyWindowHandle.dispatch(self, input::Event event)
 {
     Record* record=access(self)!;
-    if (record.access != Access.NONE || self.registry.mutating) return WINDOW_BUSY~;
+    if (record.access != Access.NONE || record.desktop_busy || self.registry.mutating) return WINDOW_BUSY~;
     ui::Action result=record.tree.dispatch(event)!;
     self.refresh()!;
     return result;

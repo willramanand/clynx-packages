@@ -38,6 +38,7 @@ static int on_thread(NativeWindow* app) {
 }
 static volatile LONG64 window_identity;
 static volatile LONG identity_exhausted;
+static __declspec(thread) int thread_quit_requested;
 int platform_key_text_supported(void) {
     // Flag 4 is defined from Windows 10 1607. Query the real OS version without
     // relying on an application compatibility manifest or changing any setting.
@@ -274,12 +275,13 @@ NativeWindow* platform_window_open(const char* title, uint32_t width, uint32_t h
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) goto fail;
     RECT bounds = {0, 0, (LONG)width, (LONG)height};
+    wchar_t wide_title[256];
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, title, -1, wide_title, 256)) goto fail;
     AdjustWindowRect(&bounds, WS_OVERLAPPEDWINDOW, FALSE);
-    app->window = CreateWindowExW(0, wc.lpszClassName, L"GPUI C3", WS_OVERLAPPEDWINDOW,
+    app->window = CreateWindowExW(0, wc.lpszClassName, wide_title, WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT, bounds.right - bounds.left,
         bounds.bottom - bounds.top, NULL, NULL, wc.hInstance, app);
     if (!app->window) goto fail;
-    SetWindowTextA(app->window, title);
     app->input.dirty = 1;
     ShowWindow(app->window, SW_SHOW);
     return app;
@@ -305,14 +307,17 @@ int platform_window_poll_wake(NativeWindow* app, int wait, uint32_t timeout_ms, 
     if (!on_thread(app) || !input) return -2;
     if (app->input.overflow) return -1;
     if (app->input_error) return -2;
-    if (app->closed) return 0;
+    if (app->closed || thread_quit_requested) return 0;
     if (app->pending_key) return -3;
     int waited = signal
         ? input_wait_wake(&MsgWaitForMultipleObjectsEx, wait, app->input.dirty, app->input.count, timeout_ms, (HANDLE)signal)
         : input_wait(&MsgWaitForMultipleObjectsEx, wait, app->input.dirty, app->input.count, timeout_ms);
     if (!waited) return -2;
     MSG msg;
-    while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+    // A thread queue contains messages for every native window. Taking a
+    // foreign key here would translate it before that window's C3 decision.
+    while (PeekMessageW(&msg, app->window, 0, 0, PM_REMOVE)) {
+        if (msg.message == WM_QUIT) { thread_quit_requested = 1; return 0; }
         int down = msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN;
         int system_reserved = msg.message == WM_SYSKEYDOWN && input_reserved_system_key((uint32_t)msg.wParam);
         int owned = msg.hwnd == app->window && down && msg.wParam <= 255 && !system_reserved && !input_modifier_message((uint32_t)msg.wParam);
@@ -335,6 +340,7 @@ int platform_window_poll_wake(NativeWindow* app, int wait, uint32_t timeout_ms, 
         if (owned && !dead && preview.length) app->dead_key = 0;
         if (app->input.overflow) return -1;
         if (app->input_error) return -2;
+        if (app->closed) break; // WM_DESTROY clears HWND; never resume with NULL filter.
     }
     *input = app->input;
     app->input.count = app->input.dirty = 0;

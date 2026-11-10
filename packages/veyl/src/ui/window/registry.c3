@@ -3,6 +3,7 @@
 // Native transport is separate; these records own actual CPU UI trees and views.
 module ui::windows;
 import gpui @public, ui, ui::views @public, ui::elements @public, gpu, input, ownership, std::math;
+import platform::desktop @public;
 alias views=module ui::views;
 alias el=module ui::elements;
 excuse { REGISTRY_CLOSED, REGISTRY_MOVED, STALE_WINDOW, WINDOW_BUSY, TYPE_MISMATCH, STALE_WINDOW_SCOPE, INVALID_BOUNDS }
@@ -16,6 +17,8 @@ struct Record @private
     ulong serial;
     Access access;
     bool dirty, remove_requested;
+    bool desktop_busy;
+    desktop::Attachment desktop;
 }
 struct Slot @private { Record* record; ulong generation, order; }
 struct Registry
@@ -107,7 +110,7 @@ fn Info? AnyWindowHandle.info(self, gpui::App* app=null)
 fn views::AnyView? AnyWindowHandle.root_clone(self, gpui::App* app=null)
 {
     Record* record=access(self,app)!;
-    if (record.access != Access.NONE || self.registry.mutating) return WINDOW_BUSY~;
+    if (record.access != Access.NONE || record.desktop_busy || self.registry.mutating) return WINDOW_BUSY~;
     return record.root.clone();
 }
 fn void? AnyWindowHandle.refresh(self)
@@ -117,14 +120,14 @@ fn void? AnyWindowHandle.refresh(self)
 fn void? AnyWindowHandle.set_bounds(self, ui::Rect bounds)
 {
     Record* record=access(self)!;
-    if (record.access != Access.NONE || self.registry.mutating) return WINDOW_BUSY~;
+    if (record.access != Access.NONE || record.desktop_busy || self.registry.mutating) return WINDOW_BUSY~;
     if (!valid_bounds(bounds)) return INVALID_BOUNDS~;
     record.bounds=bounds; self.refresh()!;
 }
 fn AnyWindowHandle? AnyWindowHandle.replace_root(self, views::AnyView* source)
 {
     Record* record=access(self)!;
-    if (record.access != Access.NONE || self.registry.mutating) return WINDOW_BUSY~;
+    if (record.access != Access.NONE || record.desktop_busy || self.registry.mutating) return WINDOW_BUSY~;
     if (!source) return el::INVALID_VIEW~;
     views::Info info=source.info()!;
     if (source.registry.app != self.registry.app) return gpui::WRONG_APP~;
@@ -137,16 +140,18 @@ fn AnyWindowHandle? AnyWindowHandle.replace_root(self, views::AnyView* source)
 fn void? AnyWindowHandle.remove(self)
 {
     Record* record=access(self)!; Registry* registry=self.registry;
-    if (record.access != Access.NONE || registry.mutating) return WINDOW_BUSY~;
+    if (record.access != Access.NONE || record.desktop_busy || registry.mutating) return WINDOW_BUSY~;
     registry.mutating=true; defer registry.mutating=false;
     registry.slots[self.id.slot-1].record=null; registry.count--;
+    desktop::Attachment attachment=record.desktop; record.desktop={};
+    if (attachment.target) attachment.driver.close(attachment.driver.user,attachment.target);
     record.tree.close()!!; record.root.release()!!; mem::free(record); registry.app.dirty=true;
 }
 fn void? Registry.remove_all(&self)
 {
     registry_ok(self)!;
     if (self.mutating) return WINDOW_BUSY~;
-    foreach (slot : self.slots) if (slot.record && slot.record.access != Access.NONE) return WINDOW_BUSY~;
+    foreach (slot : self.slots) if (slot.record && (slot.record.access != Access.NONE || slot.record.desktop_busy)) return WINDOW_BUSY~;
     while (self.count)
     {
         uint index=64; ulong latest=0;

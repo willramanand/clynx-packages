@@ -137,8 +137,16 @@ before disposal. Core App keeps private invalidation sinks and a scoped read
 capture; typed entity/global entry records full identities/types. Render commits
 captured dependencies with the scene and preserves old dependencies on failure.
 Notify/retirement/global changes dirty matching windows without observer quota.
-These are shared CPU windows; renderer/native-pump integration remains separate.
+T94 connects these shared CPU windows to per-window renderers through desktop Host.
 See [window lifecycle](windows.md).
+
+The private `platform::desktop::Driver` selects real renderer ownership in
+`src/runtime/window_backend.c3`; portable checks select an absent system driver
+and inject fake operations. Host scratch input lives on the heap while its closed
+registry tombstone remains in caller-owned Host storage. Native attachments belong
+to shared records, so direct shared removal also retires the renderer. Host input
+copies exact identities, rotates polling and preserves per-target key gates.
+See [desktop windows](desktop-windows.md).
 
 Applications use core state, Kit controls and UI descriptions. Kit creates checked
 built-in element values and carries no native ABI or disposable resources. UI creates C3 render primitives

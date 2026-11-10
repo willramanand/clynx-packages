@@ -20,7 +20,7 @@ fn windows::Info? WindowHandle.info(self, gpui::App* app=null) { (void)checked(s
 fn view::View{Type}? WindowHandle.root_clone(self, gpui::App* app=null)
 {
     windows::Record* record=checked(self,app)!;
-    if (record.access != windows::Access.NONE || self.erased.registry.mutating) return windows::WINDOW_BUSY~;
+    if (record.access != windows::Access.NONE || record.desktop_busy || self.erased.registry.mutating) return windows::WINDOW_BUSY~;
     return view::clone_typed{Type}(record.root);
 }
 fn entity::Entity{Type}? WindowHandle.entity(self, gpui::App* app=null)

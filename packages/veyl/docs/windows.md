@@ -1,9 +1,9 @@
 # Retained window state and dependencies
 
 `ui::windows::Registry` owns root views and CPU UI trees behind independent window
-identities. T93 supplies the shared lifecycle used by the upcoming desktop
-transport integration. `create` does not open a native window or present a GPU
-surface. The existing demo still owns its renderer separately.
+identities. T93 supplies the shared lifecycle; T94 adds a separate
+[desktop Host](desktop-windows.md) for native renderer ownership. Registry
+`create` itself does not open a native window or present a GPU surface.
 
 Initialize an address-stable Registry against an App. Prepare an owned AnyView
 and pass its address to `registry.create(&root,bounds)!`. Admission initializes
@@ -71,7 +71,8 @@ the frame commits. Disposal during commit does not add read dependencies, while
 changes to captured values can still request the next frame.
 
 This retains whole window trees and dependencies; it does not cache individual
-view paint/layout ranges. Native multi-window transport/routing, OS bounds/DPI,
+view paint/layout ranges. T94 adds native renderer ownership/routing with fake
+transport evidence. Live multi-window routing, OS bounds/DPI,
 window observer/service breadth, complete Window/AppContext facade and broad
 platform qualification remain. C3 has no implicit destructor or copy hook; the
 checks do not establish memory safety, compiler-enforced moves or OS sandboxing.

@@ -20,6 +20,10 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
     }
     $verification = @()
     if ($Checks) {
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/multi-window-check.obj" "/Fe$Output/multi-window-check.exe" "$Root/tests/platform/windows/multi_window_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib | Out-Host
+        if ($LASTEXITCODE) { throw 'Native multi-window packet compilation failed.' }
+        & "$Output/multi-window-check.exe" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native multi-window packet check failed.' }
         # Compile the live-window regression without running it in headless mode.
         & $cl.FullName /nologo /c /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-input-check.obj" "$Root/tests/platform/windows/window_input.c" | Out-Host
         if ($LASTEXITCODE) { throw 'Native input regression compilation failed.' }

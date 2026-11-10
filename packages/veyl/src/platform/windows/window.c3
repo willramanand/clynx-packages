@@ -1,9 +1,11 @@
 module platform::window;
 import platform, platform::windows::raw @public, input, libc;
 import platform::wake @public;
+import text::unicode;
 fn Window? open(String title, uint width, uint height)
 {
-    if (title.len >= 255 || !raw::verify_input_abi()) return WINDOW_FAILED~;
+    if (title.len >= 255 || !unicode::valid_utf8(title) || !raw::verify_input_abi()) return WINDOW_FAILED~;
+    foreach (byte : title) if (!byte) return WINDOW_FAILED~;
     char[256] buffer;
     foreach (index, c : title) buffer[index] = c;
     raw::NativeWindow* state = raw::open(&buffer[0], width, height);

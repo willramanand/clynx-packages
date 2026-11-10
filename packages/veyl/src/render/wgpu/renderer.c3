@@ -249,9 +249,9 @@ fn void? create_pipeline(State* state) @private
     if (!state.buffer || state.errors.load()) return INITIALIZATION_FAILED~;
 }
 
-fn void? initialize(State* state, uint width, uint height) @private
+fn void? initialize(State* state, String title, uint width, uint height) @private
 {
-    state.window = win::open("GPUI C3 | direct C3 wgpu | ESC to close", width, height)!;
+    state.window = win::open(title, width, height)!;
     state.instance = w::wgpuCreateInstance(null);
     if (!state.instance) return INITIALIZATION_FAILED~;
     state.surface = surface::create(state.instance, state.window)!;
@@ -302,12 +302,14 @@ fn void? initialize(State* state, uint width, uint height) @private
 }
 
 fn RendererOwner? open(RendererRegistry* registry, uint width = 960, uint height = 640) @nodiscard
+    => open_named(registry,"GPUI C3 | direct C3 wgpu | ESC to close",width,height);
+fn RendererOwner? open_named(RendererRegistry* registry, String title, uint width = 960, uint height = 640) @nodiscard
 {
     if (!width || !height || width > 16384 || height > 16384) return INITIALIZATION_FAILED~;
     State* state = mem::new(State);
     state.thread = platform::thread_id();
     defer catch destroy(state);
-    initialize(state, width, height)!;
+    initialize(state, title, width, height)!;
     return registry.new({state});
 }
 

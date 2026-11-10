@@ -13,7 +13,8 @@
     "src/platform/contracts.c3",
     "src/platform/window.c3",
     "src/platform/clipboard.c3",
-    "src/platform/wake.c3"
+    "src/platform/wake.c3",
+    "src/platform/desktop.c3"
   ],
   "testDirectories": [
     "tests/unit",
@@ -85,6 +86,8 @@
     "tests/support/main.c3",
     "src/platform/clipboard.c3",
     "src/platform/wake.c3",
-    "tests/support/wake.c3"
+    "tests/support/wake.c3",
+    "src/platform/desktop.c3",
+    "tests/support/desktop.c3"
   ]
 }

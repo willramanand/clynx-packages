@@ -632,6 +632,12 @@ dependencies. Matching changes redraw only dependent windows; failed renders
 preserve scene/dependencies. This shared lifecycle does not open native windows.
 Connect it next to desktop renderer ownership and the native multi-window pump,
 then complete Window/AppContext breadth and retained view-cache behavior.
+T94 adds desktop Host renderer ownership, fair routed batches, explicit key/IME
+delivery, resize and pending-presentation retries. Native adapter fake queue
+regressions fix foreign-window key translation and post-destroy null-filter
+draining. A two-window example compiles; live multi-window/GPU behavior is unrun.
+Next expand Window/AppContext services, DPI and retained per-view caches while
+keeping rich text/drawing and accessibility as breadth priorities.
 Live DPI/rendering qualification is unrun.
 The first label Button/theme from T38 remains a partial Kit slice; Kit expansion
 is deferred under the accepted faster-completion approach.
@@ -656,7 +662,7 @@ API audit remains open.
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
 | Advanced layout | Checked Taffy is default for frame text/image/list layout at 1x; rich Style/grid/device conversion has standalone CPU evidence; custom element/Style refinement facade, window DPI and broader qualification remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
-| Windows and multi-window lifecycle | Shared retained typed window identities/root trees and dependency invalidation have headless CPU evidence; existing demo remains single-renderer, native multi-window ownership/routing and broader Window facade remain |
+| Windows and multi-window lifecycle | Retained typed roots/dependencies and desktop Host ownership/routing have headless CPU/fake-transport evidence; two-window example compiled, live multi-window/GPU and broader Window facade/DPI remain |
 | Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks, foreground tasks/results/dependencies, background CPU jobs/future polling, independent timers, weighted priorities, dedicated workers with managed session-local resources, delayed task rendezvous and weak cross-thread wakes with checked app-thread delivery implemented; realtime/device policy, broader task/scheduler/context APIs and dependency invalidation remain |
 | Kit controls/themes | First label Button/theme slice and app-scoped theme storage implemented; Button expansion, theme behavior/native services and the remaining component ports remain |
 | Accessibility | Native accessibility tree/actions/focus remain |

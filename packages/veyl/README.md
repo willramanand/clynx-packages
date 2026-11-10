@@ -9,6 +9,7 @@ element / scene model, and wgpu-native rendering. Windows x64 first.
 ./tools/bootstrap-layout.ps1 # locked Taffy dependency; installed Rust MSVC toolchain
 ./tools/run.ps1         # build and open the interactive counter
 ./tools/run.ps1 -Smoke  # render three actual GPU frames, then close
+./tools/run.ps1 -Multi  # open the two-window example (live review pending)
 ./tools/check.ps1       # focused API/input checks and native smoke
 ./tools/check.ps1 -Headless # focused checks without opening windows
 ./tools/check-portable.ps1 # core/UI with CPU Taffy and stdlib threads; no project window/graphics backend
@@ -51,6 +52,11 @@ See [T90 evidence](docs/validation-t90.md).
 T91 adds [dynamic AnyView/AnyWeakView](docs/any-views.md), checked type conversion
 and separate weak metadata ownership that never retains a model. See
 [T91 evidence](docs/validation-t91.md).
+T92 adds [prepared dynamic elements](docs/dynamic-elements.md) and custom child
+graphs. T93 adds [retained window identities/dependencies](docs/windows.md).
+T94 connects them to a [desktop Host](docs/desktop-windows.md) with private
+per-window renderer ownership and a compiled two-window example. Fake transport
+and CPU scene checks pass; live native multi-window/GPU review remains pending.
 Normal builds use the locked dependency offline;
 application startup does not fetch it. The experimental frontends still run
 separately through `./tools/check-taffy.ps1` or `-Unchecked` against the same

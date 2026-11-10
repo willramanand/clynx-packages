@@ -7,6 +7,7 @@ import custom_element_checks;
 import custom_children_checks;
 import dynamic_element_checks;
 import window_checks;
+import desktop_checks;
 import composition_checks_ui;
 import any_view_checks;
 import ownership_checks, entity_checks, element_checks, scroll_checks, input_checks, layout_checks, unicode_checks, grapheme_checks, editing_checks, edit_input_checks, clipboard_checks, platform, std::io;
@@ -69,6 +70,7 @@ fn int main()
     custom_children_checks::run();
     dynamic_element_checks::run();
     window_checks::run();
+    desktop_checks::run();
     composition_checks_ui::run();
     any_view_checks::run();
     scroll_checks::run(); input_checks::run(); layout_checks::run(); unicode_checks::run();

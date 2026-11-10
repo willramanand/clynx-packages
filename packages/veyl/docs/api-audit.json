@@ -354,7 +354,7 @@
         "read_window"
       ],
       "status": "partial",
-      "gap": "T93 adds retained shared window identities and checked typed root read/update scopes. Native multi-window transport, complete common AppContext facade and per-view cache invalidation remain.",
+      "gap": "T93/T94 add retained typed root read/update scopes and native Host ownership/routing. Complete common AppContext facade, live multi-window/DPI and per-view cache invalidation remain.",
       "implementation": "src/ui/window/typed.c3",
       "evidence": "tests/unit/windows.c3"
     },
@@ -393,8 +393,10 @@
         "replace_root_view",
         "focus"
       ],
-      "status": "missing",
-      "gap": "One native window prototype and keyed focus do not implement entity-backed visual contexts."
+      "status": "partial",
+      "gap": "T93/T94 add checked typed root contexts, replacement and retained native window identities. Window-aware new-entity construction and the full VisualContext/focus facade remain.",
+      "implementation": "src/ui/window/registry.c3",
+      "evidence": "tests/unit/windows.c3"
     },
     {
       "id": "CTX07",
@@ -777,7 +779,7 @@
       "status": "partial",
       "implementation": "src/ui/window/typed.c3",
       "evidence": "tests/unit/windows.c3",
-      "gap": "T93 supplies copied nonowning identities, current-root type validation, explicit root clones and checked typed read/update scopes. Complete AppContext/native window integration remains."
+      "gap": "T93/T94 supply copied nonowning identities, current-root type validation, typed scopes and a desktop Host bridge. Complete AppContext/window service breadth and live native qualification remain."
     },
     {
       "id": "WIN02",
@@ -789,9 +791,9 @@
         "remove_window"
       ],
       "status": "partial",
-      "implementation": "src/ui/window/registry.c3",
-      "evidence": "tests/unit/windows.c3",
-      "gap": "T93 retains independent root views/CPU trees, replaces roots and explicitly removes shared window identities. Registry create does not open a native window; desktop renderer ownership/native multi-window pump remain."
+      "implementation": "src/ui/window/desktop_host.c3",
+      "evidence": "tests/unit/desktop.c3",
+      "gap": "T93 retains root views/CPU trees; T94 Host attaches private per-window renderers, routes input/close fairly and retries presentation. Fake transport and full-adapter fake queue execute; real Windows/example compile. Live multi-window/GPU/DPI and complete Window services remain."
     },
     {
       "id": "WIN03",
@@ -809,7 +811,7 @@
     }
   ],
   "next_priority": [
-    "Native multi-window renderer/pump integration and remaining Window/AppContext/manual element APIs",
+    "Window/AppContext services, DPI integration and remaining manual element APIs; live multi-window qualification pending",
     "Rich text/path drawing",
     "Multi-window/native services/accessibility",
     "Window DPI integration and retained layout/style/context breadth"

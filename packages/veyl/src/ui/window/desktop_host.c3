@@ -1,0 +1,171 @@
+// Desktop lifecycle over the retained window registry and a private driver.
+module gpui::desktop;
+import gpui @public, ui::windows @public, ui::views, ui, input, platform::desktop @public, platform::wake @public, text::unicode;
+alias windows=module ui::windows;
+alias backend=module platform::desktop;
+excuse { HOST_CLOSED, HOST_MOVED, HOST_BUSY, INVALID_OPTIONS }
+enum Step { IDLE, INPUT, CLOSED, EMPTY }
+struct RoutedBatch { windows::AnyWindowHandle window; input::Batch input; }
+// Keep registry tombstones in the address-stable Host through close; copied
+// window handles may still perform checked failure while Host storage lives.
+struct Host { Host* anchor; State* state; windows::Registry windows; bool closed; }
+struct State @private { windows::Registry* windows; backend::Driver driver; input::Batch scratch; uint cursor; bool busy; }
+fn State*? host_state(Host* host) @private
+{
+    if (!host || !host.anchor || host.closed) return HOST_CLOSED~;
+    if (host.anchor != host) return HOST_MOVED~;
+    windows::registry_ok(host.state.windows)!;
+    if (host.state.busy) return HOST_BUSY~;
+    return host.state;
+}
+fn void? Host.init(&self, gpui::App* app) => init_driver(self,app,backend::system_driver());
+fn void? init_driver(Host* host, gpui::App* app, backend::Driver driver) @private
+{
+    gpui::validate_app(app)!;
+    if (host.anchor) return gpui::ALREADY_INITIALIZED~;
+    if (!driver.open || !driver.close || !driver.poll || !driver.draw || !driver.key || !driver.text) return backend::UNAVAILABLE~;
+    State* state=mem::new(State); defer catch mem::free(state);
+    host.windows.init(app)!; state.windows=&host.windows; state.driver=driver;
+    host.anchor=host; host.state=state;
+}
+fn windows::Record*? target(State* state, windows::AnyWindowHandle handle) @private
+{
+    windows::Record* record=windows::access(handle,state.windows.app)!;
+    if (handle.registry != state.windows || !record.desktop.target) return windows::STALE_WINDOW~;
+    return record;
+}
+fn void? Host.close(&self)
+{
+    State* state=host_state(self)!; state.busy=true; defer catch state.busy=false;
+    state.windows.remove_all()!; state.windows.close()!;
+    mem::free(state); self.state=null; self.closed=true;
+}
+fn windows::AnyWindowHandle? Host.open(&self, ui::views::AnyView* root, String title="GPUI C3", uint width=960, uint height=640)
+{
+    State* state=host_state(self)!;
+    if (!root || !width || !height || width > 16384 || height > 16384 || title.len >= 255 || !unicode::valid_utf8(title)) return INVALID_OPTIONS~;
+    foreach (byte : title) if (!byte) return INVALID_OPTIONS~;
+    (void)root.id()!;
+    if (root.registry.app != state.windows.app) return gpui::WRONG_APP~;
+    state.busy=true; defer state.busy=false;
+    ui::views::AnyView copy=root.clone()!; defer copy.dispose();
+    windows::AnyWindowHandle handle=state.windows.create(&copy,{0,0,(float)width,(float)height})!;
+    defer catch handle.remove()!!;
+    void* native=state.driver.open(state.driver.user,title,width,height)!;
+    if (!native) return backend::UNAVAILABLE~;
+    windows::Record* record=windows::access(handle)!!;
+    record.desktop={.driver=state.driver,.target=native,.needs_present=true};
+    root.release()!;
+    return handle;
+}
+fn windows::AnyWindowHandle handle_for(State* state, uint index) @private =>
+    {state.windows,{state.windows.identity,state.windows.slots[index].generation,index+1},state.windows.slots[index].record.root.entity_type()!!};
+fn Step? poll_one(State* state, uint index, RoutedBatch* output, bool wait=false, uint timeout=0) @private
+{
+    windows::AnyWindowHandle handle=handle_for(state,index);
+    windows::Record* record=target(state,handle)!;
+    if (record.desktop.pending.present()) return Step.IDLE;
+    platform::wake::Signal signal;
+    if (state.windows.app.background) signal=state.windows.app.background.signal;
+    state.scratch={};
+    bool alive;
+    record.desktop_busy=true;
+    {
+        defer record.desktop_busy=false;
+        alive=record.desktop.driver.poll(record.desktop.driver.user,record.desktop.target,&state.scratch,wait,timeout,signal)!;
+    }
+    if (!alive)
+    {
+        handle.remove()!; *output={.window=handle}; return Step.CLOSED;
+    }
+    input::Event[] events=state.scratch.events()!;
+    input::KeyTicket pending;
+    foreach (event : events)
+    {
+        if (!event.valid()) return input::INVALID_EVENT~;
+        if (event.key_ticket.present())
+        { if (pending.present()) return input::INVALID_EVENT~; pending=event.key_ticket; }
+    }
+    record.desktop.pending=pending;
+    if (record.bounds.width != (float)state.scratch.size.width || record.bounds.height != (float)state.scratch.size.height)
+    { handle.set_bounds({0,0,(float)state.scratch.size.width,(float)state.scratch.size.height})!; }
+    if (state.scratch.dirty) record.desktop.needs_present=true;
+    if (!state.scratch.count && !state.scratch.dirty) return Step.IDLE;
+    *output={handle,state.scratch}; return Step.INPUT;
+}
+fn Step? Host.next(&self, RoutedBatch* output, bool wait=true, uint timeout_ms=uint::max)
+{
+    State* state=host_state(self)!;
+    if (!output) return INVALID_OPTIONS~;
+    gpui::App* app=state.windows.app;
+    if (app.active_scopes || app.flushing || app.global_mutating) return gpui::BORROW_CONFLICT~;
+    state.busy=true; defer state.busy=false;
+    uint first=64; bool pending=false;
+    for (uint n=0;n < 64;n++)
+    {
+        uint index=(state.cursor+n)%64;
+        windows::Record* record=state.windows.slots[index].record;
+        if (!record || !record.desktop.target) continue;
+        if (record.desktop.pending.present()) { pending=true; continue; }
+        if (first == 64) first=index;
+        Step result=poll_one(state,index,output)!;
+        if (result != Step.IDLE) { state.cursor=(index+1)%64; return result; }
+    }
+    if (pending) return input::KEY_PENDING~;
+    if (first == 64) { *output={}; return Step.EMPTY; }
+    if (wait && !app.needs_work()!)
+    {
+        Step result=poll_one(state,first,output,true,app.wait_ms(timeout_ms)!)!;
+        if (result != Step.IDLE) { state.cursor=(first+1)%64; return result; }
+        // A message for another window can wake the thread-level wait.
+        for (uint n=1;n < 64;n++)
+        {
+            uint index=(first+n)%64;
+            windows::Record* record=state.windows.slots[index].record;
+            if (!record || !record.desktop.target) continue;
+            result=poll_one(state,index,output)!;
+            if (result != Step.IDLE) { state.cursor=(index+1)%64; return result; }
+        }
+    }
+    *output={}; return Step.IDLE;
+}
+fn void? Host.key_decision(&self, windows::AnyWindowHandle handle, input::KeyTicket ticket, bool consumed)
+{
+    State* state=host_state(self)!; windows::Record* record=target(state,handle)!;
+    if (!ticket.present() || record.desktop.pending.window != ticket.window || record.desktop.pending.sequence != ticket.sequence) return input::STALE_KEY~;
+    state.busy=true; defer state.busy=false;
+    record.desktop_busy=true; defer record.desktop_busy=false;
+    record.desktop.driver.key(record.desktop.driver.user,record.desktop.target,ticket,consumed)!;
+    record.desktop.pending={};
+}
+fn bool? Host.text_input(&self, windows::AnyWindowHandle handle, input::TextInput settings)
+{
+    State* state=host_state(self)!; windows::Record* record=target(state,handle)!;
+    if (!settings.valid()) return input::INVALID_EVENT~;
+    state.busy=true; defer state.busy=false;
+    record.desktop_busy=true; defer record.desktop_busy=false;
+    return record.desktop.driver.text(record.desktop.driver.user,record.desktop.target,settings);
+}
+fn uint? Host.draw(&self)
+{
+    State* state=host_state(self)!; state.busy=true; defer state.busy=false;
+    gpui::App* app=state.windows.app;
+    if (app.active_scopes || app.flushing || app.global_mutating) return gpui::BORROW_CONFLICT~;
+    (void)app.take_redraw()!; defer catch app.dirty=true;
+    uint presented=0;
+    for (uint index=0;index < 64;index++)
+    {
+        windows::Record* record=state.windows.slots[index].record;
+        if (!record || !record.desktop.target || !record.bounds.width || !record.bounds.height) continue;
+        windows::AnyWindowHandle handle=handle_for(state,index);
+        if (handle.render()!) record.desktop.needs_present=true;
+        record.desktop_busy=true; defer record.desktop_busy=false;
+        if (record.desktop.needs_present)
+        {
+            if (record.desktop.driver.draw(record.desktop.driver.user,record.desktop.target,handle.quads()!,handle.text_pixels()!,handle.image_pixels()!)!)
+            { record.desktop.needs_present=false; presented++; }
+        }
+        if (record.dirty || record.desktop.needs_present) app.dirty=true;
+    }
+    return presented;
+}
