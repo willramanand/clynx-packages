@@ -5,15 +5,17 @@
 #include <stdlib.h>
 #include <stddef.h>
 #include "window.h"
+#include "input_text.h"
 
 struct NativeWindow {
     HWND window;
     DWORD thread;
     Input input;
     int closed;
+    InputTextDecoder text;
 };
-_Static_assert(sizeof(InputEvent) == 36, "C3 event ABI");
-_Static_assert(sizeof(Input) == 4644, "C3 Input ABI");
+_Static_assert(sizeof(InputEvent) == 40, "C3 event ABI");
+_Static_assert(sizeof(Input) == 5156, "C3 Input ABI");
 _Static_assert(sizeof(WindowHandles) == 16, "C3 handles ABI");
 
 static int on_thread(NativeWindow* app) {
@@ -37,6 +39,7 @@ static void point_event(NativeWindow* app, uint32_t kind, float x, float y, floa
     enqueue(app, event);
 }
 static void simple_event(NativeWindow* app, uint32_t kind) {
+    if (kind == INPUT_CANCEL || kind == INPUT_FOCUS_OUT) app->text.high = 0;
     InputEvent event = {0}; event.kind = kind; enqueue(app, event);
 }
 static uint32_t key_code(WPARAM key) {
@@ -45,7 +48,26 @@ static uint32_t key_code(WPARAM key) {
     case VK_RETURN: return INPUT_KEY_ENTER;
     case VK_SPACE: return INPUT_KEY_SPACE;
     case VK_ESCAPE: return INPUT_KEY_ESCAPE;
+    case VK_LEFT: return INPUT_KEY_LEFT;
+    case VK_RIGHT: return INPUT_KEY_RIGHT;
+    case VK_HOME: return INPUT_KEY_HOME;
+    case VK_END: return INPUT_KEY_END;
+    case VK_BACK: return INPUT_KEY_BACKSPACE;
+    case VK_DELETE: return INPUT_KEY_DELETE;
+    case 'A': return INPUT_KEY_A;
+    case 'Z': return INPUT_KEY_Z;
+    case 'Y': return INPUT_KEY_Y;
     default: return INPUT_KEY_NONE;
+    }
+}
+static void text_events(NativeWindow* app, DecodedText decoded) {
+    for (uint32_t i = 0; i < decoded.count; ++i) {
+        uint32_t scalar = decoded.scalars[i];
+        // Keyboard navigation/control characters are delivered through key events.
+        if (scalar < 32 || scalar == 127) continue;
+        InputEvent event = {0}; event.kind = INPUT_TEXT;
+        event.scalar = scalar; event.modifiers = modifiers();
+        enqueue(app, event);
     }
 }
 
@@ -58,6 +80,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     if (!app) return DefWindowProcW(window, msg, wp, lp);
     switch (msg) {
     case WM_SIZE: {
+        app->text.high = 0;
         app->input.width = LOWORD(lp); app->input.height = HIWORD(lp);
         InputEvent event = {0}; event.kind = INPUT_RESIZE;
         event.width = app->input.width; event.height = app->input.height;
@@ -101,12 +124,18 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     case WM_KEYUP: {
         uint32_t key = key_code(wp);
         if (!key) break;
+        if (key == INPUT_KEY_ESCAPE) app->text.high = 0;
         InputEvent event = {0};
         event.kind = msg == WM_KEYDOWN ? INPUT_KEY_DOWN : INPUT_KEY_UP;
         event.key = key; event.modifiers = modifiers();
         event.repeat = msg == WM_KEYDOWN && ((ULONG_PTR)lp & (1ULL << 30)) ? 1U : 0U;
         enqueue(app, event); return 0;
     }
+    case WM_CHAR:
+        text_events(app, input_decode_utf16(&app->text, (uint32_t)wp)); return 0;
+    case WM_UNICHAR:
+        if (wp == UNICODE_NOCHAR) return TRUE;
+        text_events(app, input_decode_scalar(&app->text, (uint32_t)wp)); return 0;
     case WM_SETFOCUS:
         app->input.focused = 1; simple_event(app, INPUT_FOCUS_IN); return 0;
     case WM_KILLFOCUS:
@@ -195,6 +224,9 @@ uint32_t platform_input_fact(uint32_t index) {
         INPUT_KEY_UP, INPUT_FOCUS_IN, INPUT_FOCUS_OUT, INPUT_RESIZE,
         INPUT_KEY_NONE, INPUT_KEY_TAB, INPUT_KEY_ENTER, INPUT_KEY_SPACE, INPUT_KEY_ESCAPE,
         INPUT_SHIFT, INPUT_CONTROL, INPUT_ALT
+        , offsetof(InputEvent, scalar), INPUT_TEXT,
+        INPUT_KEY_LEFT, INPUT_KEY_RIGHT, INPUT_KEY_HOME, INPUT_KEY_END,
+        INPUT_KEY_BACKSPACE, INPUT_KEY_DELETE, INPUT_KEY_A, INPUT_KEY_Z, INPUT_KEY_Y
     };
     return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

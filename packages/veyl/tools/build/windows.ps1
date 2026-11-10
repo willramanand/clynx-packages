@@ -18,6 +18,13 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
     }
     $verification = @()
     if ($Checks) {
+        # Compile the live-window regression without running it in headless mode.
+        & $cl.FullName /nologo /c /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-input-check.obj" "$Root/tests/platform/windows/window_input.c" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native input regression compilation failed.' }
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/text-packet-check.obj" "/Fe$Output/text-packet-check.exe" "$Root/tests/platform/windows/text_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native text decoder check compilation failed.' }
+        & "$Output/text-packet-check.exe" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native text decoder check failed.' }
         foreach ($file in $Backend.verificationSources) {
             $name = [IO.Path]::GetFileNameWithoutExtension($file)
             $object = Join-Path $Output "$name.obj"

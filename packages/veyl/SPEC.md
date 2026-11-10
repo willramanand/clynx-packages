@@ -18,7 +18,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - C3 no implicit destructor/copy hook; scoped cleanup ≠ compiler-enforced RAII.
 - First UI borrows GPUI architecture; no GPUI source/API/component parity claim.
 - First text bitmap ASCII; T12 DirectWrite shaped single lines + grayscale atlas; editing/IME/accessibility deferred.
-- Native input ! bounded ordered normalized events; four navigation/activation keys initially; text/IME/full key map deferred.
+- Native input ! bounded ordered normalized events; navigation/activation/edit keys + basic scalar text packets; IME/full key map deferred.
 - No runtime network services, telemetry, package fetching or incidental downloads.
 
 ## §I
@@ -34,7 +34,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.entities: typed Store/Entity/WeakEntity + checked scoped Context read/set/notify; App flush/invalidation + cancellable typed weak observers. Initial value-state subset, no Rust lifetime guarantee.
 - I.elements: keyed value descriptions → scoped Frame build/layout/prepaint/paint/commit; typed transient Node + persistent ElementId; committed quad/hit output + identity-based pointer dispatch.
 - I.scroll: Element.clip/scroll_y + scoped Scene clip; keyed scroll_info and Tree.scroll pixel deltas; nested residual routing + native vertical-wheel events.
-- I.input: typed Event/Batch + bounded native queue, validated ABI/normalization; Tree.dispatch, focus/focused/window_focus + key activation; same Action values as pointer input.
+- I.input: typed Event/Batch + bounded native queue, validated ABI/normalization; Tree.dispatch, focus/focused/window_focus + key activation; TEXT Scalar values + edit keys; same Action values as pointer input.
 - I.layout: row/column value descriptions; pixel/percentage/content lengths, min/max bounds, weighted grow, alignment/justification; measured bitmap text + nested content; root viewport authoritative.
 - I.text: UTF8 shaped_label values → private Windows DirectWrite shaping/rasterization → bounded frame-owned grayscale atlas; C3 owns native scoped cleanup + wgpu upload; legacy bitmap labels remain explicit.
 - I.platform: portable runtime/window/text/surface contracts + capability values; target-selected implementations, Windows first; absent backend rejects explicitly before building; no inferred macOS/Linux support.
@@ -80,6 +80,7 @@ V34: editing ! valid single-line UTF8 within capacity; anchor/caret only scalar 
 V35: editing ! ordered selection bounds for replacement, directional anchor for extension; scalar navigation/deletion never splits encoded scalar; text revision changes only on changed content, no-op/selection-only operations preserve revision.
 V36: single-line text admission ! reject C0/C1 controls + Unicode LS/PS consistently before layout/edit commit; malformed or multiline input cannot enter text atlas/editor.
 V37: edit history ! bounded snapshots + exact current content/revision validation; failed edit leaves buffer/history unchanged; new content edit drops redo branch; undo/redo restore selection but issue new text revision; untracked content edits reject history use.
+V38: native text ! ordered validated Unicode scalar events; UTF16 pairs combine, malformed units emit replacement; focus/cancel/resize/Escape clear pending surrogate; native text does not activate buttons; editing dispatch requires explicit active focus eligibility.
 
 ## §T
 
@@ -88,7 +89,7 @@ T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
-T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T12; editing/full keyboard/IME remain|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text
+T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T15; text-field widget/full keyboard/IME remain|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing
 T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
 T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
 T8|x|T5 element slice: checked phases, scoped builder, exact keyed identity + retained press/count state, committed hit/paint output; safe+unchecked/native checks + reorder/drag/resize review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,I.elements,I.entities,I.ui,I.gpu
@@ -98,6 +99,7 @@ T11|x|T5 layout slice: rows, constrained pixel/percentage/content sizing, measur
 T12|~|T5 text slice: private DirectWrite shaping/rasterization, strict Unicode decoding, transactional grayscale atlas + C3 GPU sampling; native text/ownership/geometry checks + safe/unchecked; visual review pending user computer availability|V1,V3,V5,V6,V7,V9,V11,V18,V19,V21,V28,V29,V30,V31,I.text,I.layout,I.gpu,I.bindings,I.check
 T13|x|Reorganize core/UI/input/text/render/platform modules, examples/tests/tooling; target-selected portable contracts + explicit capabilities; headless safe/unchecked + no-native-linkage core/UI + architecture/source-selection checks pass; native/visual review pending|V1,V3,V5,V6,V9,V11,V32,V33,I.architecture,I.platform,I.build,I.check
 T14|x|T5 editing model: bounded UTF8 value buffer, checked directional selection, alias-safe transactional replacement/deletion, scalar navigation/revision, bounded undo/redo; portable + Windows headless safe/unchecked regressions pass; widget/IME remain|V1,V9,V30,V32,V34,V35,V36,V37,I.editing,I.check
+T15|~|T5 text input: scalar events, extended edit keys, Win32 UTF16/UTF32 assembly, model command/undo routing; headless decoder/normalization/ABI + safe/unchecked regressions pass; live input/widget review pending|V1,V9,V24,V25,V26,V27,V32,V34,V35,V37,V38,I.input,I.editing,I.platform,I.check
 
 ## §B
 
@@ -148,3 +150,4 @@ B43|2026-11-09|all-uppercase OS identifier parsed as constant rather than type|u
 B44|2026-11-09|desktop process redirects LOCALAPPDATA away from installed Python|try user-profile install path + explicit GPUI_C3_PYTHON override; environment discovery, no new invariant
 B45|2026-11-09|editing candidate copied reference receiver rather than value|explicit dereference for snapshot/commit; mechanical, no new invariant
 B46|2026-11-09|ASCII-only control admission allowed Unicode NEL/LS/PS in single-line labels/editor|shared scalar-aware line policy + regressions; V36
+B47|2026-11-09|C3 distinct Scalar comparisons cannot implicitly accept integer constants|compare explicit uint view inside validator; mechanical, no new invariant

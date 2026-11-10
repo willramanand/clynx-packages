@@ -45,7 +45,7 @@ fn ui::Action? Tree.key(&self, input::Key key, bool down, bool repeat = false, i
 {
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
-    if (key < input::Key.TAB || key > input::Key.ESCAPE || ((uint)modifiers & ~7U)) return input::INVALID_EVENT~;
+    if (key < input::Key.TAB || key > input::Key.Y || ((uint)modifiers & ~7U)) return input::INVALID_EVENT~;
     if (state.layout_dirty) return STALE_LAYOUT~;
     if (!state.window_active) return (ui::Action)0;
     if ((uint)modifiers & ((uint)input::CONTROL | (uint)input::ALT))
@@ -73,6 +73,7 @@ fn ui::Action? Tree.key(&self, input::Key key, bool down, bool repeat = false, i
         self.focus(state.focus_entries[target].id)!;
         return (ui::Action)0;
     }
+    if (key != input::Key.ENTER && key != input::Key.SPACE) return (ui::Action)0;
     FocusEntry focused = focus_entry(state.focus_entries[:state.focus_count], state.focused);
     if (down)
     {
@@ -125,6 +126,7 @@ fn ui::Action? Tree.dispatch(&self, input::Event event)
         case input::Kind.FOCUS_IN: self.window_focus(true)!;
         case input::Kind.FOCUS_OUT: self.window_focus(false)!;
         case input::Kind.RESIZE: self.invalidate_layout()!;
+        case input::Kind.TEXT: return (ui::Action)0; // Editing belongs to the focused model/controller.
         default: return input::INVALID_EVENT~;
     }
     return (ui::Action)0;

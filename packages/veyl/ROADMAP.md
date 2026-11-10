@@ -61,8 +61,12 @@ T14 adds the portable UTF8 editing model: copied text, checked directional
 selection, atomic replacement, logical scalar navigation/deletion and bounded
 explicit undo/redo. It is not a text-field widget or grapheme/bidi editor yet.
 
-Next continue T5 with native text packets, text-field caret/selection/hit testing,
-shaping-aware movement, clipboard and IME.
+T15 adds Unicode scalar packets, Win32 UTF16/UTF32 decoding, editing/navigation
+keys and focused-model shortcut dispatch. Headless decoder/normalization/model
+checks pass; live message-pump/typing review remains pending computer availability.
+
+Next continue T5 with text-field caret/selection/hit testing, shaping-aware movement,
+clipboard and IME.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
 deferred until then; task numbers do not put Kit ahead of unfinished T5 work.
@@ -80,7 +84,7 @@ not an exhaustive GPUI/Kit API-parity count; that inventory has not been complet
 | Area | Current position |
 |---|---|
 | Text fields and editing | UTF8 model/history implemented; widget, caret, selection, clipboard and grapheme/bidi behavior remain |
-| Keyboard/shortcuts/actions | Four-key focus/activation subset; full map, bindings and propagation remain |
+| Keyboard/shortcuts/actions | Activation/edit-key subset + scalar packets; full map, bindings and propagation remain |
 | IME | Composition lifecycle and candidate integration remain |
 | Advanced layout | Rows/columns/measurement/grow implemented; wrapping, positioning and broader sizing remain |
 | Rich drawing | Quads, clipping and text atlas implemented; images/icons/paths/rounded shapes/shadows remain |

@@ -63,8 +63,9 @@ remain stable while their files are grouped by responsibility.
 | `text::backend` | Private `Layout`; open UTF8/font size, copied metrics/overhangs, raster into caller-owned grayscale slice, explicit close |
 | `gpu::surface` | Private renderer seam: selected window + wgpu instance → owned wgpu surface |
 
-Windows currently reports native window, GPU surface and shaped text. Text input,
-IME and accessibility are false. Capabilities describe implemented behavior, not
+Windows currently reports native window, GPU surface, shaped text and basic scalar
+text input. IME and accessibility are false. Live text input remains pending
+interaction review. Capabilities describe implemented behavior, not
 portable-renderer aspirations or broad qualification.
 
 ## Build and verification

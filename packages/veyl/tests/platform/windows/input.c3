@@ -38,6 +38,13 @@ fn void normalization()
     float infinity = (float)math::FLOAT_MAX; infinity *= 2;
     native.mouse_x = infinity;
     check(@fault_is(raw::normalize(&native), input::INVALID_EVENT), "Batch summary coordinates must also be finite");
+    native.mouse_x = 0; native.count = 2;
+    native.events[0] = {.kind = (uint)input::Kind.TEXT, .scalar = 0x1f600};
+    native.events[1] = {.kind = (uint)input::Kind.KEY_DOWN, .key = (uint)input::Key.BACKSPACE};
+    batch = raw::normalize(&native)!!;
+    check(batch.storage[0].scalar == (input::Scalar)0x1f600 && batch.storage[1].key == input::Key.BACKSPACE, "Text and editing keys preserve packet order");
+    native.events[0].scalar = 0xd800;
+    check(@fault_is(raw::normalize(&native), input::INVALID_EVENT), "Native surrogate scalar rejects before typed publication");
 }
 
 fn void run() { normalization(); io::printn("Windows input ABI/normalization checks passed"); }

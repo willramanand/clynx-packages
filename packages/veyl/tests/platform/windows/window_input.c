@@ -68,11 +68,24 @@ int main(void) {
     require(select_events(&input, events, INPUT_FOCUS_IN, INPUT_RESIZE) == 3, 41);
     require(events[0].kind == INPUT_FOCUS_OUT && events[1].kind == INPUT_FOCUS_IN &&
         events[2].kind == INPUT_RESIZE && events[2].width == 200 && events[2].height == 100, 42);
+    require(PostMessageW(hwnd, WM_CHAR, 'A', 1), 46);
+    require(PostMessageW(hwnd, WM_CHAR, 0xd83d, 1), 47);
+    require(PostMessageW(hwnd, WM_CHAR, 0xde00, 1), 48);
+    require(PostMessageW(hwnd, WM_UNICHAR, 0x4e2d, 1), 49);
+    require(platform_window_poll(window, 0, &input) == 1, 50);
+    require(select_events(&input, events, INPUT_TEXT, INPUT_TEXT) == 3, 51);
+    require(events[0].scalar == 'A' && events[1].scalar == 0x1f600 && events[2].scalar == 0x4e2d, 52);
+    SendMessageW(hwnd, WM_CHAR, 0xd83d, 1);
+    SendMessageW(hwnd, WM_KILLFOCUS, 0, 0);
+    SendMessageW(hwnd, WM_SETFOCUS, 0, 0);
+    SendMessageW(hwnd, WM_CHAR, 0xde00, 1);
+    require(platform_window_poll(window, 0, &input) == 1, 53);
+    require(select_events(&input, events, INPUT_TEXT, INPUT_TEXT) == 1 && events[0].scalar == 0xfffd, 54);
     for (uint32_t i = 0; i <= INPUT_CAPACITY; ++i)
         require(PostMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 120), MAKELPARAM(a.x, a.y)), 43);
     require(platform_window_poll(window, 0, &input) == -1, 44);
     require(platform_window_poll(window, 0, &input) == -1, 45);
     platform_window_close(window);
-    puts("Native ordered input passed: multiple clicks/positions, wheel order, repeat, lifecycle, latched overflow");
+    puts("Native ordered input passed: multiple clicks/positions, wheel order, repeat, lifecycle, Unicode text, latched overflow");
     return 0;
 }

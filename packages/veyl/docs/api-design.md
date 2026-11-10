@@ -364,7 +364,7 @@ events. Applications must avoid unintentionally dispatching a copied batch twice
 | Focus in / out / cancel | Window/capture lifecycle boundary |
 | Resize | Size at that point in the stream |
 
-The private C adapter uses 36-byte packets and a 4644-byte queue snapshot. Thirty-six
+The private C adapter now uses 40-byte packets and a 5156-byte queue snapshot. Forty-seven
 independent C/C3 size/offset/constant facts protect that boundary. Normalization
 checks counts, kinds, key/modifier ranges, boolean fields and finite positions
 before publishing the whole batch. Invalid later packets cannot expose an earlier
@@ -387,8 +387,9 @@ active access/frame scope.
 Mouse moves, wheel packets, supported keys, focus and resize boundaries are kept
 in order without application-level coalescing. Native OS event generation may
 itself coalesce moves. Close ends the window loop; it is not an application action.
-Only Tab, Enter, Space and Escape are normalized as keys initially. Other keys,
-system-key messages and text/IME are not a complete keyboard API.
+The initial Tab/Enter/Space/Escape map now also includes editing/navigation keys
+and A/Z/Y shortcuts. Unicode scalar text has its own packets. Full key mapping,
+system-key messages and IME remain outside this subset.
 
 ### Keyed focus and button activation
 
@@ -517,6 +518,31 @@ editing session. It owns no native resources.
 
 This is a model, not a text-field widget or full editor. Navigation/deletion is by
 Unicode scalar, not grapheme cluster, shaping cluster or visual bidi position.
-Caret/selection rendering, hit testing, clipboard, shortcut routing, native text
-packets, IME and edit coalescing remain open. Single-line admission includes
+Caret/selection rendering, hit testing, clipboard, general shortcut routing,
+IME and edit coalescing remain open. Single-line admission includes
 Unicode NEL/LS/PS rejection; see [Unicode newline guidelines](https://www.unicode.org/standard/reports/tr13/tr13-5.html).
+
+### Scalar input and editing command dispatch
+
+T15 adds `input::Kind.TEXT` and a distinct `Scalar` value. The private native
+packet now has 40 bytes and the owned batch 5156 bytes; 47 independent ABI/constant
+facts cover this boundary. Strict normalization rejects surrogate/non-Unicode
+scalar values and mismatched scalar payloads before exposing a typed batch.
+`input::encode` writes checked UTF8 into a caller-owned slice.
+
+The Win32 adapter assembles `WM_CHAR` UTF16 surrogate pairs and accepts `WM_UNICHAR`
+UTF32 scalars. Malformed units yield U+FFFD. Pending high surrogates clear on
+focus/cancel/resize/Escape boundaries. ASCII keyboard control characters use key
+events rather than text packets. Text input is distinct from IME composition.
+
+The mapped key subset now includes Left/Right/Home/End/Backspace/Delete and A/Z/Y,
+in addition to the original activation keys. `History.dispatch(buffer, event,
+active)` handles selection/navigation/delete, Ctrl+A, Ctrl+Z, Ctrl+Shift+Z and
+Ctrl+Y. The application must supply current focus eligibility; inactive dispatch
+cannot mutate the buffer. Invalid packets still reject. Text packets and editing
+navigation cannot activate ordinary buttons. A text-field widget and automatic
+focus binding remain follow-up work.
+
+The native decoder has a value-only headless regression. The real Win32 message
+pump regression contains text/focus cases but has only been compiled since the
+user reserved the computer; live execution and typing review remain pending.

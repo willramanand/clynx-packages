@@ -4,13 +4,15 @@
 typedef struct NativeWindow NativeWindow;
 enum { INPUT_CAPACITY = 128 };
 enum { INPUT_MOVE = 1, INPUT_PRESS, INPUT_RELEASE, INPUT_WHEEL, INPUT_CANCEL,
-       INPUT_KEY_DOWN, INPUT_KEY_UP, INPUT_FOCUS_IN, INPUT_FOCUS_OUT, INPUT_RESIZE };
-enum { INPUT_KEY_NONE, INPUT_KEY_TAB, INPUT_KEY_ENTER, INPUT_KEY_SPACE, INPUT_KEY_ESCAPE };
+       INPUT_KEY_DOWN, INPUT_KEY_UP, INPUT_FOCUS_IN, INPUT_FOCUS_OUT, INPUT_RESIZE, INPUT_TEXT };
+enum { INPUT_KEY_NONE, INPUT_KEY_TAB, INPUT_KEY_ENTER, INPUT_KEY_SPACE, INPUT_KEY_ESCAPE,
+       INPUT_KEY_LEFT, INPUT_KEY_RIGHT, INPUT_KEY_HOME, INPUT_KEY_END, INPUT_KEY_BACKSPACE,
+       INPUT_KEY_DELETE, INPUT_KEY_A, INPUT_KEY_Z, INPUT_KEY_Y };
 enum { INPUT_SHIFT = 1, INPUT_CONTROL = 2, INPUT_ALT = 4 };
 typedef struct {
     uint32_t kind;
     float x, y, delta;
-    uint32_t key, modifiers, repeat, width, height;
+    uint32_t key, modifiers, repeat, width, height, scalar;
 } InputEvent;
 typedef struct {
     uint32_t width, height;

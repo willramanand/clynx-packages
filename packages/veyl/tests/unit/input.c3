@@ -130,5 +130,12 @@ fn void ordered_dispatch()
 fn void run()
 {
     focus_and_activation(); ordered_dispatch();
+    gpui::App app; app.init()!!;
+    el::Tree tree; tree.init(&app)!!;
+    build(&tree)!!;
+    (void)tree.key(input::Key.TAB, true)!!;
+    check(tree.dispatch({.kind = input::Kind.TEXT, .scalar = (input::Scalar)32})!! == (ui::Action)0, "Text packet cannot activate a button");
+    check(tree.key(input::Key.LEFT, true)!! == (ui::Action)0 && tree.key(input::Key.LEFT, false)!! == (ui::Action)0, "Editing navigation key cannot arm a button");
+    tree.close()!!; app.close()!!;
     io::printn("Input/focus checks passed: traversal, keyed expiry, blur/repeat/cancel and release activation");
 }
