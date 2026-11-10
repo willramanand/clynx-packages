@@ -12,6 +12,7 @@ struct KeyMatch
     ulong input_generation;
     uint paired_mask;
     bool named;
+    uint candidate_index;
 }
 fn Element Element.key_context(self, bindings::Context context) { self.context_tag = context; return self; }
 fn bindings::ContextPath? Tree.key_contexts(&self, ElementId target)
@@ -77,6 +78,7 @@ fn ActionRoute? binding_route_impl(Tree* self, bindings::Keymap* map, KeyMatch m
     if (state.layout_dirty) return STALE_LAYOUT~;
     if (!map || !map.valid()) return bindings::INVALID_MAP~;
     if (!matched.consumed || !matched.action || !matched.stroke.valid()) return INVALID_ACTION~;
+    if (named && !matched.keys.count) return INVALID_ACTION~;
     if (matched.named != named) return STALE_ROUTE~;
     ElementId origin = state.focused.slot ? state.focused : state.action_root;
     if (composing || (!matched.keys.count && text_stroke(matched.stroke)) || !state.window_active || matched.tree != self.identity || matched.committed_epoch != state.committed_epoch ||
@@ -95,10 +97,20 @@ fn ActionRoute? binding_route_impl(Tree* self, bindings::Keymap* map, KeyMatch m
             if (text_stroke(matched.keys.storage[i]) && !(matched.paired_mask & (1u << i))) return STALE_ROUTE~;
         }
         bindings::Keymap eligible = command_map(map)!;
-        bindings::Sequence first = matched.keys; first.count = 1;
-        bindings::Prefix prefix = eligible.prefix(first, path.storage[:path.count])!;
-        if (!prefix.consumed || prefix.context != matched.context) return STALE_ROUTE~;
-        current = eligible.prefix_in(matched.keys, matched.context, matched.repeat)!.exact;
+        if (eligible.ordered)
+        {
+            bindings::Candidates candidates = eligible.candidates(matched.keys, path.storage[:path.count], matched.repeat)!;
+            if (matched.candidate_index >= candidates.count) return STALE_ROUTE~;
+            current = candidates.storage[matched.candidate_index];
+        }
+        else
+        {
+            if (matched.candidate_index) return STALE_ROUTE~;
+            bindings::Sequence first = matched.keys; first.count = 1;
+            bindings::Prefix prefix = eligible.prefix(first, path.storage[:path.count])!;
+            if (!prefix.consumed || prefix.context != matched.context) return STALE_ROUTE~;
+            current = eligible.prefix_in(matched.keys, matched.context, matched.repeat)!.exact;
+        }
     }
     else { current = map.match(matched.stroke, path.storage[:path.count], matched.repeat)!; }
     if (!current.consumed || current.action != matched.action || current.context != matched.context) return STALE_ROUTE~;

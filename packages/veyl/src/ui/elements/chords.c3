@@ -26,6 +26,10 @@ struct ChordResult
     ChordItem[CHORD_PACKETS + 1] storage;
     uint count;
     bool consumed, retry, pending, cancelled;
+    // Ordered command delivery may find no handler in any candidate. Preserve
+    // its original input for ordinary replay without a second native translation.
+    ChordKey[CHORD_PACKETS + 1] unhandled_input;
+    uint unhandled_count;
 }
 struct BufferedKey @private { ChordKey key; uint stroke_index; }
 struct ChordState @private
@@ -103,7 +107,8 @@ fn void resolved_packets(ChordResult* result, Tree* tree, State* state, bindings
     }
     foreach (packet : prior.packets[:prior.count])
     {
-        if (packet.stroke_index >= first) result.storage[result.count++] = {.kind = ChordKind.INPUT, .key = packet.key};
+        if (packet.stroke_index >= first) { result.storage[result.count++] = {.kind = ChordKind.INPUT, .key = packet.key}; }
+        else if (map.ordered) { result.unhandled_input[result.unhandled_count++] = packet.key; }
     }
 }
 fn void? append_key(ChordState* chords, input::Event event, uint index) @private
@@ -275,7 +280,10 @@ fn void? key_chords_impl(Tree* self, bindings::Keymap* map, input::Event event, 
         {
             bindings::Sequence next = candidate.resolver.buffered;
             next.storage[next.count++] = stroke;
-            extends = permitted && eligible.prefix_in(next, candidate.resolver.scope)!.consumed;
+            bindings::Prefix prefix;
+            if (eligible.ordered) { prefix = eligible.prefix(next, path.storage[:path.count])!; }
+            else { prefix = eligible.prefix_in(next, candidate.resolver.scope)!; }
+            extends = permitted && prefix.consumed;
         }
         if (!extends)
         {
@@ -303,6 +311,14 @@ fn void? key_chords_impl(Tree* self, bindings::Keymap* map, input::Event event, 
             if (delivery.kind == bindings::DeliveryKind.COMMAND)
             {
                 result.storage[result.count++] = {.kind = ChordKind.COMMAND, .command = chord_match(self, state, map, origin, delivery.command, paired_mask)};
+                if (eligible.ordered)
+                {
+                    foreach (packet : candidate.packets[:candidate.count])
+                    {
+                        if (packet.stroke_index < delivery.command.keys.count) result.unhandled_input[result.unhandled_count++] = packet.key;
+                    }
+                    result.unhandled_input[result.unhandled_count++] = {event.kind, event.key, event.modifiers, event.repeat, event.key_text};
+                }
             }
         }
         clear_chord_packets(candidate);

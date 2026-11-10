@@ -75,3 +75,18 @@ fn ActionRoute? Tree.binding_route_when(&self, bindings::NamedKeymap* map, KeyMa
     ConditionalDispatch* stage = conditional_dispatch(self, map)!; defer mem::free(stage);
     return binding_route_impl(self, &stage.resolved.map, match, composing, &stage.resolved.contexts, true);
 }
+// Caller asks for another candidate only when dispatch did not handle the
+// previous action (or deliberately propagated). Copies do not grant exclusivity.
+fn bool? Tree.next_binding_when(&self, bindings::NamedKeymap* map, KeyMatch* match, bool composing = false)
+{
+    if (!match || !match.named) return STALE_ROUTE~;
+    ConditionalDispatch* stage = conditional_dispatch(self, map)!; defer mem::free(stage);
+    (void)binding_route_impl(self, &stage.resolved.map, *match, composing, &stage.resolved.contexts, true)!;
+    if (!stage.resolved.map.ordered) return false;
+    bindings::Sequence keys = match.keys;
+    bindings::Candidates candidates = stage.resolved.map.candidates(keys, stage.resolved.contexts.storage[:stage.resolved.contexts.count], match.repeat)!;
+    uint next = match.candidate_index + 1;
+    if (next >= candidates.count) return false;
+    match.candidate_index = next; match.action = candidates.storage[next].action; match.context = candidates.storage[next].context;
+    return true;
+}

@@ -215,7 +215,22 @@ fn bool? EventContext.deliver(&self, el::ChordResult* result, bool* changed, boo
         if (item.kind == el::ChordKind.COMMAND)
         {
             self.controller.cancel_pointer();
-            dispatch_route(self.tree, self.counter, self.app, self.tree.binding_route_when(self.keymap, item.command, self.controller.composing)!)!;
+            el::KeyMatch command = item.command;
+            bool handled = false;
+            while (true)
+            {
+                el::ActionRoute route = self.tree.binding_route_when(self.keymap, command, self.controller.composing)!;
+                if (route.count) { dispatch_route(self.tree, self.counter, self.app, route)!; handled = true; break; }
+                if (!self.tree.next_binding_when(self.keymap, &command, self.controller.composing)!) break;
+            }
+            if (!handled)
+            {
+                foreach (key : result.unhandled_input[:result.unhandled_count])
+                {
+                    if (self.ordinary(key.event())!) return true;
+                    self.refresh(changed, sync_input)!;
+                }
+            }
         }
         else if (self.ordinary(item.key.event())!) { return true; }
         // Each replayed event/action publishes before the next packet, just as
@@ -302,10 +317,13 @@ fn void? run(bool smoke)
     defer mem::free(keymap);
     (void)keymap.bind({input::Key.I, input::CONTROL}, INCREMENT, APP_CONTEXT)!;
     (void)keymap.bind({input::Key.F5, (input::Modifiers)0}, RESET, APP_CONTEXT)!;
-    (void)keymap.bind_when({input::Key.F5, (input::Modifiers)0}, SWAP, "Demo > Editor && mode == single-line")!;
+    bindings::Stroke[1] editor_shortcut = {{input::Key.F5, (input::Modifiers)0}};
+    (void)keymap.add_binding(editor_shortcut[..], {.action = SWAP, .condition = "Demo > Editor && mode == single-line"})!;
     bindings::Stroke[2] reset_chord = {{input::Key.K, input::CONTROL}, {input::Key.R, input::CONTROL}};
-    (void)keymap.bind_sequence(reset_chord[..], RESET, APP_CONTEXT)!;
+    // Register the fallback before its longer sequence so the later pending
+    // binding retains precedence under ordered resolution.
     (void)keymap.bind({input::Key.K, input::CONTROL}, SWAP, APP_CONTEXT)!;
+    (void)keymap.bind_sequence(reset_chord[..], RESET, APP_CONTEXT)!;
     bindings::Stroke[2] text_chord = {{input::Key.G, (input::Modifiers)0}, {input::Key.H, (input::Modifiers)0}};
     (void)keymap.bind_sequence_when(text_chord[..], SWAP, "Demo")!;
     input::Size size = {960, 640};

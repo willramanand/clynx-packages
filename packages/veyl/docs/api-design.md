@@ -1096,5 +1096,69 @@ bindings. It builds headlessly; live/GPU review of this increment remains pendin
 The numeric `bind` overload retains this project's global-fallback semantics;
 it is not upstream's deepest-depth unconditional registration. Layered source
 metadata, no-action/targeted unbind and exact/pending precedence compatibility are
-T46 work. Scope-pinned prototype chords and this increment do not complete the
-upstream keymap. See [T45 validation](validation-t45.md).
+implemented by the layered API below. Scope-pinned prototype chords remain an
+explicit legacy policy. See [T45 validation](validation-t45.md).
+
+### Layered runtime bindings and candidate fallback
+
+`NamedKeymap.add_binding(strokes, BindingSpec)` appends a copied registration and
+returns its current index. `BindingSpec` carries `action`, borrowed input
+`condition`, `kind`, `source` and `repeatable`. The condition is parsed/copied
+before return; an empty condition means unconditional at the deepest active
+scope. `RuleKind.ACTION` requires a nonzero action; `NO_ACTION` requires zero;
+`UNBIND` requires the nonzero action to disable. Controls cannot be repeatable.
+`remove_at(index)` removes a registration; indices shift and are not stable
+handles. Admission/removal checks capacity/revision before mutation.
+
+Adding a layered registration selects ordered resolution for that named map,
+including when that rule is currently inactive. Existing replacement-style
+`bind`/numeric-context calls may coexist with it. Maps containing only those
+earlier APIs retain their prototype behavior. The original compact `Keymap`
+remains a legacy value map; an ordered map produced by named resolution rejects
+its replacement-style `bind`/`unbind` methods. Change the original named map and
+resolve again.
+
+`Keymap.candidates(sequence, contexts, repeat)` returns a copied bounded
+`Candidates {storage, count, pending}`. Ordered exact candidates rank by deepest
+context, then latest registration. Ancestor alternatives remain available. Source
+indices affect disabling, not the sort of ordinary actions: zero is strongest,
+and larger values are weaker. A no-action control suppresses only lower-ranked
+rules from equal/weaker sources. A surviving targeted unbind removes lower-ranked
+occurrences of its action, leaving other actions available. Inactive conditions
+have no effect.
+
+Pending sequence precedence is evaluated separately, in registration order. A
+newer surviving exact action excludes older pending registrations. A later
+no-action or targeted unbind removes its complete pending sequence; a subsequent
+action can restore it. This pending removal follows the pinned upstream sequence
+policy, rather than exact-action/source filtering. Ordered chords re-evaluate the
+full captured context path at each stroke and may finish in another context;
+prototype maps continue to pin their original scope. Explicit deadline/replay
+contracts remain unchanged.
+
+A command initially selects candidate zero. Use `binding_route_when` to dispatch
+it, then `Tree.next_binding_when(map, &match, composing)` only if unhandled or
+deliberately propagated. It revalidates the current route before advancing the
+copied cursor; stale frames/focus/maps and forged indices fault without mutation.
+Exhaustion returns false and leaves the cursor unchanged. A successful action
+stops this loop; do not run all candidates automatically.
+
+If every candidate is unhandled, drain the command's copied
+`ChordResult.unhandled_input[:unhandled_count]` through ordinary tree/editor
+dispatch, bypassing shortcut matching. Rebuild between replayed packets. These
+values include buffered prefix packets plus a completing key (up to 129), or the
+consumed part of a timed fallback before its normal suffix deliveries. They strip
+native tickets and use owned REPLAY text. The original native command key remains
+consumed; replaying these values must not request another translation. A handled
+command discards this fallback input. Disabled bindings produce no command and
+leave the original key unconsumed for its normal native pass. Preview metadata is
+never inserted as a substitute for native text.
+
+The demo uses layered Editor/F5 registration, tries another binding for an
+unhandled action, and supplies the owned default replay path. Its Ctrl+K fallback
+is registered before Ctrl+K Ctrl+R so the later longer binding remains pending.
+Headless checked/unchecked evidence is recorded in [T46 validation](validation-t46.md).
+Live/GPU review remains pending. Action/binding inspection, context-superset
+analysis, keystroke string parsing, layout equivalents, timer pause/modifier
+behavior and broader API/language qualification remain open; this is not full
+keymap parity.

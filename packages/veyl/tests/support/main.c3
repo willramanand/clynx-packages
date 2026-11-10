@@ -8,6 +8,7 @@ import key_text_checks;
 import printable_chord_checks;
 import key_context_checks;
 import conditional_binding_checks;
+import precedence_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -29,6 +30,7 @@ fn int main()
     printable_chord_checks::run();
     key_context_checks::run();
     conditional_binding_checks::run();
+    precedence_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

@@ -48,15 +48,20 @@ fn bool Resolver.valid(&self)
     bool scope_present = !self.scope;
     foreach (context : self.contexts.storage[:self.contexts.count]) { if (context == self.scope) scope_present = true; }
     if (!scope_present) return false;
-    Prefix prefix = self.captured.prefix_in(self.buffered, self.scope)!!;
+    Prefix prefix = continuation(&self.captured, self.buffered, self.contexts.storage[:self.contexts.count], self.scope)!!;
     if (!prefix.pending) return false;
     if (self.fallback.action)
     {
-        if (self.fallback.repeat || !starts_with(self.buffered, self.fallback.keys) || self.fallback.context != self.scope) return false;
-        Match exact = self.captured.prefix_in(self.fallback.keys, self.scope)!!.exact;
-        if (exact.action != self.fallback.action || !exact.consumed) return false;
+        if (self.fallback.repeat || !starts_with(self.buffered, self.fallback.keys) || (!self.captured.ordered && self.fallback.context != self.scope)) return false;
+        Match exact = continuation(&self.captured, self.fallback.keys, self.contexts.storage[:self.contexts.count], self.scope)!!.exact;
+        if (exact.action != self.fallback.action || exact.context != self.fallback.context || !exact.consumed) return false;
     }
     return true;
+}
+fn Prefix? continuation(Keymap* map, Sequence keys, Context[] contexts, Context scope) @private
+{
+    if (map.ordered) return map.prefix(keys, contexts);
+    return map.prefix_in(keys, scope);
 }
 fn bool Resolver.cancel(&self)
 {
@@ -112,7 +117,7 @@ fn void? accept(Resolver* self, Keymap* map, Sequence keys, Prefix matched, Cont
     if (now > ulong::max - self.timeout_ms) return DEADLINE_EXHAUSTED~;
     if (!self.buffered.count)
     {
-        self.captured = *map; self.scope = matched.context;
+        self.captured = *map; self.scope = map.ordered ? (Context)0 : matched.context;
         self.contexts = {.count = (uint)contexts.len};
         foreach (index, context : contexts) self.contexts.storage[index] = context;
     }
@@ -136,7 +141,7 @@ fn Resolution? Resolver.step(&self, Keymap* map, Stroke stroke, Context[] contex
     {
         Sequence extended = candidate.buffered;
         extended.storage[extended.count++] = stroke;
-        Prefix matched = map.prefix_in(extended, candidate.scope)!;
+        Prefix matched = continuation(map, extended, contexts, candidate.scope)!;
         if (matched.consumed)
         {
             accept(&candidate, map, extended, matched, contexts, now, false, &result)!;

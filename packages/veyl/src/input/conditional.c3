@@ -12,9 +12,15 @@ struct ConditionalRule
     kc::Predicate predicate;
     action::Id action;
     bool conditional, repeatable;
+    bool layered, unconditional;
+    RuleKind kind;
+    uint source;
 }
 struct NamedKeymap { ConditionalRule[LIMIT] entries; uint count; ulong revision; }
 struct ResolvedKeymap { Keymap map; ContextPath contexts; }
+// Empty condition is unconditional at deepest active depth. Source zero is the
+// strongest/default source; larger indices have weaker disable precedence.
+struct BindingSpec { action::Id action; String condition; RuleKind kind; uint source; bool repeatable; }
 fn bool ScopePath.valid(&self)
 {
     if (!self || self.count > CONTEXT_LIMIT) return false;
@@ -36,13 +42,16 @@ fn bool ScopePath.same(&self, ScopePath* other)
     return true;
 }
 fn bool same_condition(ConditionalRule* left, ConditionalRule* right) @private =>
-    left.conditional == right.conditional && (left.conditional ? left.predicate.same(&right.predicate) : left.numeric == right.numeric);
+    left.conditional == right.conditional && left.unconditional == right.unconditional &&
+    (left.conditional ? left.predicate.same(&right.predicate) : left.numeric == right.numeric);
 fn bool NamedKeymap.valid(&self)
 {
     if (!self || self.count > LIMIT) return false;
     foreach (index, &entry : self.entries[:self.count])
     {
-        if (!entry.keys.valid() || !entry.action) return false;
+        if (!entry.keys.valid() || !valid_rule(entry.kind, entry.action, entry.repeatable)) return false;
+        if (!entry.layered && (entry.kind != RuleKind.ACTION || entry.source || entry.unconditional)) return false;
+        if (entry.unconditional && (entry.conditional || entry.numeric)) return false;
         if (entry.conditional)
         {
             if (entry.numeric || !entry.predicate.valid()) return false;
@@ -50,7 +59,7 @@ fn bool NamedKeymap.valid(&self)
         else if (entry.predicate.count) { return false; }
         for (sz j = 0; j < index; j++)
         {
-            if (entry.keys.equals(self.entries[j].keys) && same_condition(entry, &self.entries[j])) return false;
+            if (!entry.layered && !self.entries[j].layered && entry.keys.equals(self.entries[j].keys) && same_condition(entry, &self.entries[j])) return false;
         }
     }
     return true;
@@ -62,6 +71,7 @@ fn bool NamedKeymap.same(&self, NamedKeymap* other)
     {
         ConditionalRule* left = &self.entries[i]; ConditionalRule* right = &other.entries[i];
         if (!left.keys.equals(right.keys) || left.action != right.action || left.repeatable != right.repeatable ||
+            left.layered != right.layered || left.kind != right.kind || left.source != right.source ||
             !same_condition(left, right)) return false;
     }
     return true;
@@ -76,7 +86,7 @@ fn bool? register_rule(NamedKeymap* map, Stroke[] keys, action::Id action, Conte
     uint index = map.count;
     for (uint i = 0; i < map.count; i++)
     {
-        if (map.entries[i].keys.equals(parsed) && same_condition(&map.entries[i], &rule)) { index = i; break; }
+        if (!map.entries[i].layered && map.entries[i].keys.equals(parsed) && same_condition(&map.entries[i], &rule)) { index = i; break; }
     }
     if (index < map.count && map.entries[index].action == action && map.entries[index].repeatable == repeatable) return false;
     if (map.revision == ulong::max) return REVISION_EXHAUSTED~;
@@ -113,7 +123,7 @@ fn bool? unregister_rule(NamedKeymap* map, Stroke[] keys, Context numeric, kc::P
     if (predicate) rule.predicate = *predicate;
     for (uint i = 0; i < map.count; i++)
     {
-        if (!map.entries[i].keys.equals(parsed) || !same_condition(&map.entries[i], &rule)) continue;
+        if (map.entries[i].layered || !map.entries[i].keys.equals(parsed) || !same_condition(&map.entries[i], &rule)) continue;
         if (map.revision == ulong::max) return REVISION_EXHAUSTED~;
         for (uint j = i + 1; j < map.count; j++) map.entries[j - 1] = map.entries[j];
         map.entries[--map.count] = {}; map.revision++; return true;
@@ -140,12 +150,33 @@ fn bool? NamedKeymap.clear(&self)
     if (self.revision == ulong::max) return REVISION_EXHAUSTED~;
     self.count = 0; self.revision++; return true;
 }
+fn uint? NamedKeymap.add_binding(&self, Stroke[] keys, BindingSpec spec)
+{
+    if (!self.valid()) return INVALID_MAP~;
+    Sequence parsed = sequence(keys)!;
+    if (!valid_rule(spec.kind, spec.action, spec.repeatable)) return INVALID_BINDING~;
+    ConditionalRule rule = {.keys = parsed, .action = spec.action, .repeatable = spec.repeatable,
+        .layered = true, .unconditional = !spec.condition.len, .kind = spec.kind, .source = spec.source};
+    if (spec.condition.len) { rule.predicate = kc::parse_predicate(spec.condition)!; rule.conditional = true; }
+    if (self.revision == ulong::max) return REVISION_EXHAUSTED~;
+    if (self.count == LIMIT) return CAPACITY~;
+    uint index = self.count; self.entries[self.count++] = rule; self.revision++; return index;
+}
+fn void? NamedKeymap.remove_at(&self, uint index)
+{
+    if (!self.valid()) return INVALID_MAP~;
+    if (index >= self.count) return INVALID_BINDING~;
+    if (self.revision == ulong::max) return REVISION_EXHAUSTED~;
+    for (uint i = index + 1; i < self.count; i++) self.entries[i - 1] = self.entries[i];
+    self.entries[--self.count] = {}; self.revision++;
+}
 struct ResolveScratch @private { kc::KeyContext[CONTEXT_LIMIT] contexts; ResolvedKeymap output; }
 fn void? NamedKeymap.resolve(&self, ScopePath* scopes, ResolvedKeymap* output)
 {
     if (!self.valid()) return INVALID_MAP~;
     if (!output || !scopes || !scopes.valid()) return INVALID_BINDING~;
     ResolveScratch* stage = mem::new(ResolveScratch); defer mem::free(stage);
+    foreach (rule : self.entries[:self.count]) { if (rule.layered) stage.output.map.ordered = true; }
     stage.output.contexts.count = scopes.count;
     for (uint i = 0; i < scopes.count; i++)
     {
@@ -161,12 +192,18 @@ fn void? NamedKeymap.resolve(&self, ScopePath* scopes, ResolvedKeymap* output)
             if (!matched.matched) continue;
             depth = matched.depth;
         }
+        else if (rule.unconditional) { depth = scopes.count; }
         else if (rule.numeric)
         {
             for (uint i = 0; i < scopes.count; i++) { if (scopes.storage[i].numeric == rule.numeric) depth = i + 1; }
             if (!depth) continue;
         }
-        (void)stage.output.map.bind_sequence(rule.keys.storage[:rule.keys.count], rule.action, (Context)depth, rule.repeatable)!;
+        if (stage.output.map.ordered)
+        {
+            stage.output.map.entries[stage.output.map.count++] = {.sequence = rule.keys, .action = rule.action, .context = (Context)depth,
+                .repeatable = rule.repeatable, .kind = rule.kind, .source = rule.source};
+        }
+        else { (void)stage.output.map.bind_sequence(rule.keys.storage[:rule.keys.count], rule.action, (Context)depth, rule.repeatable)!; }
     }
     stage.output.map.revision = self.revision;
     *output = stage.output;

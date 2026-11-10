@@ -33,8 +33,9 @@ fn Sequence? sequence(Stroke[] strokes)
     }
     return result;
 }
-struct Binding { Sequence sequence; Context context; action::Id action; bool repeatable; }
-struct Keymap { Binding[LIMIT] entries; uint count; ulong revision; }
+enum RuleKind : uint { ACTION, NO_ACTION, UNBIND }
+struct Binding { Sequence sequence; Context context; action::Id action; bool repeatable; RuleKind kind; uint source; }
+struct Keymap { Binding[LIMIT] entries; uint count; ulong revision; bool ordered; }
 struct ContextPath { Context[CONTEXT_LIMIT] storage; uint count; }
 struct Match { action::Id action; Context context; bool consumed; }
 struct Prefix { Match exact; Context context; bool consumed, pending; }
@@ -44,10 +45,11 @@ fn bool Keymap.valid(&self)
     for (uint i = 0; i < self.count; i++)
     {
         Binding binding = self.entries[i];
-        if (!binding.sequence.valid() || !binding.action) return false;
+        if (!binding.sequence.valid() || !valid_rule(binding.kind, binding.action, binding.repeatable)) return false;
+        if (!self.ordered && (binding.kind != RuleKind.ACTION || binding.source)) return false;
         for (uint j = 0; j < i; j++)
         {
-            if (self.entries[j].context == binding.context && self.entries[j].sequence.equals(binding.sequence)) return false;
+            if (!self.ordered && self.entries[j].context == binding.context && self.entries[j].sequence.equals(binding.sequence)) return false;
         }
     }
     return true;
@@ -60,6 +62,7 @@ fn bool? Keymap.bind(&self, Stroke stroke, action::Id command, Context context =
 fn bool? Keymap.bind_sequence(&self, Stroke[] strokes, action::Id command, Context context = (Context)0, bool repeatable = false)
 {
     if (!self.valid()) return INVALID_MAP~;
+    if (self.ordered) return INVALID_MAP~;
     Sequence keys = sequence(strokes)!;
     if (!command) return INVALID_BINDING~;
     uint index = self.count;
@@ -70,7 +73,7 @@ fn bool? Keymap.bind_sequence(&self, Stroke[] strokes, action::Id command, Conte
     if (index < self.count && self.entries[index].action == command && self.entries[index].repeatable == repeatable) return false;
     if (self.revision == ulong::max) return REVISION_EXHAUSTED~;
     if (index == LIMIT) return CAPACITY~;
-    self.entries[index] = {keys, context, command, repeatable};
+    self.entries[index] = {.sequence = keys, .context = context, .action = command, .repeatable = repeatable};
     if (index == self.count) self.count++;
     self.revision++;
     return true;
@@ -83,6 +86,7 @@ fn bool? Keymap.unbind(&self, Stroke stroke, Context context = (Context)0)
 fn bool? Keymap.unbind_sequence(&self, Stroke[] strokes, Context context = (Context)0)
 {
     if (!self.valid()) return INVALID_MAP~;
+    if (self.ordered) return INVALID_MAP~;
     Sequence keys = sequence(strokes)!;
     for (uint i = 0; i < self.count; i++)
     {
@@ -115,6 +119,13 @@ fn Prefix? lookup(Keymap* self, Sequence keys, Context[] contexts, bool repeat, 
 {
     if (!self.valid()) return INVALID_MAP~;
     if (!keys.valid() || !valid_contexts(contexts)) return INVALID_BINDING~;
+    if (self.ordered)
+    {
+        Candidates candidates = ordered_candidates(self, keys, contexts, repeat, prefixes, pinned, scope)!;
+        Prefix result = {.pending = candidates.pending, .consumed = candidates.count != 0 || candidates.pending};
+        if (candidates.count) { result.exact = candidates.storage[0]; result.context = result.exact.context; }
+        return result;
+    }
     Prefix result;
     int selected = -1;
     foreach (binding : self.entries[:self.count])
@@ -153,11 +164,11 @@ fn Prefix? Keymap.prefix_in(&self, Sequence keys, Context scope, bool repeat = f
 }
 fn bool Keymap.same(&self, Keymap* other)
 {
-    if (!other || !self.valid() || !other.valid() || self.revision != other.revision || self.count != other.count) return false;
+    if (!other || !self.valid() || !other.valid() || self.revision != other.revision || self.count != other.count || self.ordered != other.ordered) return false;
     for (uint i = 0; i < self.count; i++)
     {
         Binding a = self.entries[i]; Binding b = other.entries[i];
-        if (a.context != b.context || a.action != b.action || a.repeatable != b.repeatable || !a.sequence.equals(b.sequence)) return false;
+        if (a.context != b.context || a.action != b.action || a.repeatable != b.repeatable || a.kind != b.kind || a.source != b.source || !a.sequence.equals(b.sequence)) return false;
     }
     return true;
 }

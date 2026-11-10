@@ -244,3 +244,24 @@ explicit differences. Upstream unconditional bindings use the deepest active
 depth, and source metadata/no-action/Unbind affect exact and pending precedence.
 Those remaining semantics are recorded as T46, rather than claimed complete by
 this adapter. [T45 validation](validation-t45.md) records headless execution only.
+
+## T46 layered runtime keymap resolution
+
+The same pinned `keymap.rs` reference supplies runtime `bindings_for_input` exact
+ordering, source-sensitive no-action suppression, targeted Unbind and separate
+pending sequence precedence. Its selected regression cases were read for deeper
+contexts, stronger-source survival, targeted actions with different predicates
+and later pending registrations. The pinned
+[keymap/binding.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/binding.rs)
+reference, blob `1ca888b67bc592a742e6ab684e319872c91de420`, describes copied binding
+metadata and prefix matching. Existing pinned `window.rs` references show trying
+bindings until handled, followed by ordinary input dispatch if none handles it.
+
+Original C3 code implements bounded ordered candidates, explicit BindingSpec
+registration, checked candidate iteration and copied unhandled input. It copies
+no Rust implementation text. Legacy map/global/scope policies remain explicitly
+available. The owned native-ticket transport requires an explicit default replay
+buffer when candidates are exhausted; this C3 buffer preserves all admitted
+prefix packets without another native translation. See
+[T46 validation](validation-t46.md). Inspection/superset APIs, keystroke parsing,
+layout equivalents and timer pause/modifier behavior remain separate requirements.
