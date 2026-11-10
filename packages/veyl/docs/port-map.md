@@ -446,3 +446,23 @@ Final lease release retires weak identity and invokes typed cleanup. Resource
 state is never implicitly copied through the value facade. Reservations and
 broader contexts remain separate work. [T53 validation](validation-t53.md) records
 the executed ownership/rollback evidence and current boundaries.
+
+## T54 entity reservations and construction
+
+Read pinned GPUI
+[gpui.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gpui.rs)
+through the GitHub connector, Git blob
+`5b31a3557fb436c818a162254650087441b3645f`. Its Reservation facade exposes identity
+before creation. The previously read pinned app.rs blob
+`75da2eb6e50723fabc6a0864f3707225d92454c9` supplies reserve_entity/insert_entity and
+builder context handoff; entity_map.rs blob
+`93e5be0bfa34bca96e73a21005c7339f1396daaa` supplies Slot reserve/insert and shared
+identity storage. Source details were reviewed at the pinned commit.
+
+Original C3 code adds explicit cancellation, lease transfer, construction scope
+validation, candidate adoption and pending/cancelled payload rejection. No Rust
+implementation text is copied. Explicit take/cancel/adopt replace Rust ownership
+and Drop conventions; abandoned future handles remain explicitly releasable.
+Construction is a selected identity facade, not full Context or entity-created
+observer parity. [T54 validation](validation-t54.md) records actual checked and
+unchecked headless evidence and remaining scope.

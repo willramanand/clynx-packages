@@ -4,7 +4,7 @@ import image, kit, kit::theme, platform, input::context, input::keyboard, gpui::
 alias el = module ui::elements;
 alias edit = module text::editing;
 
-struct Counter { uint clicks, selected; bool reversed; }
+struct Counter { uint clicks, selected; bool reversed; gpui::EntityId identity; }
 struct Metrics { uint notifications, last_clicks, events; }
 struct CounterChange { uint clicks; ui::Action action; }
 struct DemoAssets { image::Owner logo; }
@@ -323,7 +323,13 @@ fn void? run(bool smoke)
     CounterStore entities;
     entities.init(&app)!;
     defer entities.close()!!;
-    CounterEntity counter = entities.new({})!;
+    entity::Reservation{Counter} counter_slot = entities.reserve()!;
+    defer counter_slot.cancel()!!;
+    Counter initial_counter;
+    CounterEntity counter = counter_slot.@construct(&initial_counter; entity::Construction{Counter} construction)
+    {
+        initial_counter.identity = construction.id()!;
+    }!;
     defer counter.release()!!;
     MetricsStore metric_store;
     metric_store.init(&app)!;

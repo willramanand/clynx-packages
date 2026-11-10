@@ -27,6 +27,7 @@ $fixtures = @(
     @{ File = 'entity_resource.c3'; Sources = $appSources; Diagnostic = 'Disposable entity state requires explicit adopt or typed resource operations' },
     @{ File = 'entity_resource_read.c3'; Sources = $appSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'entity_resource_set.c3'; Sources = $appSources; Diagnostic = 'Disposable entity state requires explicit adopt or typed resource operations' },
+    @{ File = 'reservation_resource_insert.c3'; Sources = $appSources; Diagnostic = 'Disposable reserved state requires explicit insert_adopt or checked construction' },
     @{ File = 'global_resource_set.c3'; Sources = $appSources; Diagnostic = 'Disposable globals require explicit adopt/take or typed service operations' },
     @{ File = 'global_resource_read.c3'; Sources = $appSources; Diagnostic = 'Disposable globals require explicit clone_owned or typed service operations' },
     @{ File = 'event_resource_emit.c3'; Sources = $appSources; Diagnostic = 'Disposable events require explicit adopt or typed event operations' },

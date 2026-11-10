@@ -22,7 +22,7 @@ has not run. The validation reports contain the actual evidence.
 
 | Behavior family | State and remaining work |
 |---|---|
-| Entity/context/weak ownership | Partial: checked explicit leases, value/resource scopes, owned state adopt/clone/take/replacement/final cleanup and copied final-release watches checked headlessly; reservation and broader contexts remain |
+| Entity/context/weak ownership | Partial: checked explicit leases, value/resource scopes, owned state lifecycle, reservation/cancel/insert with checked construction identity scopes, weak self references and copied final-release watches checked headlessly; broader construction/app/async contexts remain |
 | Notifications/subscriptions/events | Partial: coalesced weak observations, distinct copied/adopted typed events, checked payload views, explicit discard and registration-order weak delivery through shared FIFO effects checked headlessly; window-bound callbacks, broader subscriptions and executor/deferred activation parity remain |
 | App globals and services | Partial: typed per-app storage, checked read/update, coalesced weak observers, explicit service adopt/clone/take/erase and reverse teardown checked headlessly; concrete native services, richer contexts and upstream deferred subscription activation parity remain |
 | Dependency invalidation | Partial: demand dirty flag; entity-to-window dependency tracking and retained subtree invalidation remain |

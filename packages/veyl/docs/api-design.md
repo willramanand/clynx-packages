@@ -196,6 +196,59 @@ pointers would refer to the source address; use checked handles to stable storag
 Nested fields/slices are not recursively checked for ownership, and the convention
 does not prove memory safety. See [T53 validation](validation-t53.md).
 
+### Entity reservations and construction identity
+
+`Store.reserve()` allocates a typed entity identity and one explicit reservation
+lease before installing any state. `Reservation.id()` returns that full identity.
+The reservation consumes an object slot and keeps its store/app alive under their
+existing lifetime preconditions. Use explicit `take` or `cancel`; assignment
+aliases its lease and does not retain.
+
+`Store.insert(&reservation, value)` copies an ordinary value into the reserved
+slot. `Store.insert_adopt(&reservation, &source)` transfers declared resource
+state and clears source on success. Both consume and clear the reservation,
+returning its original lease as an Entity. Insertion needs no extra object or
+lease capacity, does not queue an ordinary change notification, and invalidates
+the app for redraw. Copying insertion rejects disposable state at compile time.
+
+```c3
+entity::Reservation{Counter} slot = counters.reserve()!;
+defer slot.cancel()!!;
+Counter candidate;
+entity::Entity{Counter} counter = slot.@construct(&candidate;
+    entity::Construction{Counter} construction)
+{
+    candidate.identity = construction.id()!;
+}!;
+defer counter.release()!!;
+```
+
+`Reservation.@construct` holds a writer scope and temporary pin while its body
+builds the caller-owned candidate. Construction provides checked `id`, `app`,
+`entity` and `weak_entity` methods. Future entity handles may be cloned/released
+and used as identity, but ordinary reads/updates reject unfinished state. Typed
+weak references can therefore be stored before insertion without owning a cycle.
+There is no ordinary state read/set or emit method on Construction.
+
+After a successful body, construction explicitly adopts the candidate and
+consumes the reservation; the copied construction context expires on exit.
+An ordinary fault/early return ends the scope and leaves the reservation pending
+and candidate ownership with the caller. User changes to the candidate or other
+app state are not rolled back. Explicitly dispose partially built resources when
+abandoning them. Recursive insert/cancel during construction rejects.
+
+Cancellation marks a still-pending identity unusable and releases its reservation
+lease. Escaped future handles remain releasable and keep the store alive, while
+state access/upgrades reject the cancelled identity. Final escaped-handle release
+retires weak identity and signals release watches. No disposer is called for
+state that was never installed. A copied consumed Reservation cannot cancel or
+replace a ready Entity; reused slots/leases cannot revive old authority.
+
+These explicit C3 operations adapt the selected reservation/build behavior.
+Construction is an identity scope, not the complete GPUI Context facade.
+App/store lifetime, main-thread and shallow-value ownership conventions remain.
+See [T54 validation](validation-t54.md).
+
 ### Weak observers and redraw scheduling
 
 `observation::observe{Source, Target}(app, source, target, callback)` returns a

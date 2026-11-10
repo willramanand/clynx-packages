@@ -70,6 +70,8 @@ also counts counter events. Headless evidence is in [T52](docs/validation-t52.md
 Entities can now own declared resources through explicit adoption, scoped cloning
 and state transfer. The demo image uses this lifecycle. Checked/unchecked
 ownership evidence is in [T53](docs/validation-t53.md).
+Typed reservations now establish identity before construction, with explicit
+insertion/cancellation and checked builder scopes. See [T54](docs/validation-t54.md).
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

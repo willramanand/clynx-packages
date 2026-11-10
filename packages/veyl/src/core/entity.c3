@@ -3,6 +3,7 @@
 module gpui::entity <Type>;
 import gpui @public, ownership::lease @public;
 
+enum State : uint { RESERVED, BUILDING, READY, CANCELLED }
 struct Cell
 {
     Type value;
@@ -11,6 +12,7 @@ struct Cell
     ulong revision;
     uint readers;
     bool writing;
+    State state;
 }
 fn void drop_state(gpui::App* app, Type* state) @private
 {
@@ -22,7 +24,7 @@ fn void drop_state(gpui::App* app, Type* state) @private
 fn void Cell.dispose(&self)
 {
     gpui::retire_entity(self.app, self.id);
-    drop_state(self.app, &self.value);
+    if (self.state == State.READY) drop_state(self.app, &self.value);
 }
 alias Storage = lease::Registry{Cell};
 alias Pin = lease::Owner{Cell};
@@ -38,6 +40,8 @@ struct Store
 struct Entity { Store* store; Pin pin; }
 struct WeakEntity { Store* store; WeakPin pin; }
 struct Context { Store* store; Pin pin; gpui::ScopeToken scope; }
+struct Reservation { Store* store; Pin pin; }
+struct Construction { Context context; }
 
 fn void? validate_store(Store* store) @private
 {
@@ -72,12 +76,12 @@ macro Entity? Store.new(&self, Type value)
     $assert !$defined(Type.dispose) : "Disposable entity state requires explicit adopt or typed resource operations";
     return create(self, value);
 }
-fn Entity? create(Store* store, Type value) @private
+fn Entity? create(Store* store, Type value, State state = State.READY) @private
 {
     validate_store(store)!;
     if (store.app.global_mutating) return gpui::GLOBAL_BUSY~;
     if (store.app.live_entities == uint::max) return gpui::CAPACITY~;
-    Pin pin = store.storage.new({ .value = value, .app = store.app })!;
+    Pin pin = store.storage.new({ .value = value, .app = store.app, .state = state })!;
     Cell* cell = lease::access{Cell}(pin)!;
     cell.id = { (uptr)store, Type, pin.registry_identity,
                 pin.registry.slots[pin.registry.leases[pin.lease - 1].slot].generation,
@@ -105,7 +109,9 @@ fn Cell*? data_for(Entity entity, gpui::App* app) @private
 {
     validate_store(entity.store)!;
     if (entity.store.app != app || entity.pin.registry != &entity.store.storage) return gpui::WRONG_APP~;
-    return lease::access{Cell}(entity.pin);
+    Cell* cell = lease::access{Cell}(entity.pin)!;
+    if (cell.state == State.CANCELLED) return gpui::ENTITY_CANCELLED~;
+    return cell;
 }
 
 fn gpui::EntityId? Entity.id(self, gpui::App* app) => data_for(self, app)!.id;
@@ -133,12 +139,15 @@ fn Entity? WeakEntity.upgrade(self)
 {
     validate_store(self.store)!;
     if (self.pin.registry != &self.store.storage) return gpui::WRONG_APP~;
-    return {self.store, self.pin.upgrade()!};
+    Pin pin = self.pin.upgrade()!; defer catch pin.release()!!;
+    if (lease::access{Cell}(pin)!.state == State.CANCELLED) return gpui::ENTITY_CANCELLED~;
+    return {self.store, pin};
 }
 
 fn Context? begin(Entity entity, gpui::App* app, bool writing) @private
 {
     Cell* cell = data_for(entity, app)!;
+    if (cell.state != State.READY) return gpui::ENTITY_UNINITIALIZED~;
     if (cell.writing || (writing && cell.readers)) return gpui::BORROW_CONFLICT~;
     Pin pin = entity.pin.clone()!;
     defer catch pin.release()!!;
@@ -148,17 +157,23 @@ fn Context? begin(Entity entity, gpui::App* app, bool writing) @private
     return {entity.store, pin, scope};
 }
 
-fn Cell*? scoped_data(Context context, bool writing = false) @private
+fn Cell*? checked_cell(Context context, bool writing = false) @private
 {
     gpui::ScopeRecord* scope = gpui::validate_scope(context.scope, writing)!;
     Cell* cell = data_for({context.store, context.pin}, context.scope.app)!;
     if (!scope.entity.equals(cell.id)) return gpui::STALE_CONTEXT~;
     return cell;
 }
+fn Cell*? scoped_data(Context context, bool writing = false) @private
+{
+    Cell* cell = checked_cell(context, writing)!;
+    if (cell.state != State.READY) return gpui::ENTITY_UNINITIALIZED~;
+    return cell;
+}
 
 fn void? finish(Context* context) @private
 {
-    Cell* cell = scoped_data(*context)!;
+    Cell* cell = checked_cell(*context)!;
     gpui::ScopeRecord* scope = gpui::validate_scope(context.scope)!;
     if (scope.writing) { cell.writing = false; }
     else { cell.readers--; }
@@ -237,4 +252,98 @@ macro Type? WeakEntity.read(self, gpui::App* app)
     Entity entity = self.upgrade()!;
     defer entity.release()!!;
     return entity.read(app);
+}
+
+// Original typed reservation/construction adaptation of pinned GPUI
+// gpui.rs Reservation, app.rs reserve/insert and entity_map.rs Slot behavior.
+fn Reservation? Store.reserve(&self) @nodiscard
+{
+    Entity entity = create(self, {}, State.RESERVED)!;
+    return {entity.store, entity.pin};
+}
+fn Cell*? reserved_cell(Reservation reservation, bool building = false) @private
+{
+    Cell* cell = data_for({reservation.store, reservation.pin}, reservation.store ? reservation.store.app : null)!;
+    if (cell.state == State.BUILDING && !building) return gpui::BORROW_CONFLICT~;
+    if (cell.state != State.RESERVED && !(building && cell.state == State.BUILDING)) return gpui::RESERVATION_USED~;
+    return cell;
+}
+fn gpui::EntityId? Reservation.id(self) => reserved_cell(self, true)!.id;
+fn Reservation Reservation.take(&self) { Reservation result = *self; *self = {}; return result; }
+fn void? Reservation.cancel(&self)
+{
+    if (!self.store) return;
+    Cell* cell = reserved_cell(*self)!;
+    cell.state = State.CANCELLED;
+    self.pin.release()!; *self = {};
+}
+fn Cell*? insertion(Store* store, Reservation* reservation, Type* source, bool building = false) @private
+{
+    validate_store(store)!;
+    if (store.app.global_mutating) return gpui::GLOBAL_BUSY~;
+    if (!reservation) return gpui::INVALID_ENTITY_STATE~;
+    if (reservation.store != store || reservation.pin.registry != &store.storage) return gpui::WRONG_APP~;
+    Cell* cell = reserved_cell(*reservation, building)!;
+    admit_source(store, source)!;
+    return cell;
+}
+fn Entity publish_reserved(Reservation* reservation, Type* source, Cell* cell) @private
+{
+    cell.value = *source; *source = {}; cell.state = State.READY;
+    Entity result = {reservation.store, reservation.pin};
+    *reservation = {}; result.store.app.dirty = true; return result;
+}
+macro Entity? Store.insert(&self, Reservation* reservation, Type value)
+{
+    $assert !$defined(Type.dispose) : "Disposable reserved state requires explicit insert_adopt or checked construction";
+    Cell* cell = insertion(self, reservation, &value)!;
+    return publish_reserved(reservation, &value, cell);
+}
+fn Entity? Store.insert_adopt(&self, Reservation* reservation, Type* source) @nodiscard
+{
+    Cell* cell = insertion(self, reservation, source)!;
+    return publish_reserved(reservation, source, cell);
+}
+fn Construction? begin_construction(Reservation reservation) @private
+{
+    Cell* cell = reserved_cell(reservation)!;
+    if (reservation.store.app.global_mutating) return gpui::GLOBAL_BUSY~;
+    if (cell.writing || cell.readers) return gpui::BORROW_CONFLICT~;
+    Pin pin = reservation.pin.clone()!; defer catch pin.release()!!;
+    gpui::ScopeToken scope = gpui::begin_scope(reservation.store.app, cell.id, true)!;
+    cell.state = State.BUILDING; cell.writing = true;
+    return {{reservation.store, pin, scope}};
+}
+fn Cell*? construction_cell(Construction construction) @private
+{
+    Cell* cell = checked_cell(construction.context, true)!;
+    if (cell.state != State.BUILDING) return gpui::RESERVATION_USED~;
+    return cell;
+}
+fn void end_construction(Construction* construction) @private
+{
+    Cell* cell = checked_cell(construction.context)!!;
+    if (cell.state == State.BUILDING) cell.state = State.RESERVED;
+    finish(&construction.context)!!;
+}
+fn gpui::EntityId? Construction.id(self) => construction_cell(self)!.id;
+fn gpui::App*? Construction.app(self) { (void)construction_cell(self)!; return self.context.scope.app; }
+fn Entity? Construction.entity(self)
+{
+    (void)construction_cell(self)!;
+    return {self.context.store, self.context.pin.clone()!};
+}
+fn WeakEntity? Construction.weak_entity(self)
+{
+    (void)construction_cell(self)!;
+    return {self.context.store, self.context.pin.downgrade()!};
+}
+macro Entity? Reservation.@construct(&self, Type* source; @body(Construction construction))
+{
+    (void)insertion(self.store, self, source)!;
+    Construction construction = begin_construction(*self)!;
+    defer end_construction(&construction);
+    @body(construction);
+    Cell* cell = insertion(self.store, self, source, true)!;
+    return publish_reserved(self, source, cell);
 }

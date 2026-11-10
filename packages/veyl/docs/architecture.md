@@ -92,6 +92,14 @@ holding self-anchored registries must instead reference stable external storage.
 The counter's image-owning entity demonstrates explicit state adoption and a
 scoped independent resource clone. See [T53 validation](validation-t53.md).
 
+Reserved entity cells distinguish pending construction, installed state and
+cancelled future identity. Construction holds a normal checked scope/pin, exposes
+typed identity methods, and publishes caller-owned state only after its body
+succeeds. Normal state access requires installation; cancellation does not invoke
+an uninstalled payload's disposer. The original reservation lease becomes the
+inserted entity lease, and consumed reservation copies lose cancellation authority.
+See [T54 validation](validation-t54.md).
+
 | Seam | Values and responsibility |
 |---|---|
 | `platform` | `OperatingSystem`, implemented `Capabilities`, thread identity and monotonic milliseconds |
