@@ -2,7 +2,7 @@
 // Reference: Zed f0d896f2c18a543335eb155f729d36b624695591, crates/gpui/src/element.rs.
 // Built-in measured rows/columns/labels; no Taffy or Rust trait/API parity.
 module ui::elements;
-import ui, gpu, gpui @public, std::math, input, text;
+import ui, gpu, gpui @public, std::math, input, text, text::editing;
 
 excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
          WRONG_PHASE, INVALID_ELEMENT, DUPLICATE_KEY, CAPACITY, STALE_ELEMENT,
@@ -33,12 +33,13 @@ struct Element
     Align alignment;
     Justify justification;
     uint font_size;
+    editing::Selection selection;
     ui::Color background, hover, pressed, foreground, focus_color;
     ui::Action action;
     String text;
     bool is_container, is_row, has_background, has_hover, has_pressed, clips, scrolls;
     bool accepts_focus, disabled, has_focus_color;
-    bool shaped;
+    bool shaped, editable;
 }
 fn Element box(Key key, float height) => { .key = key, .height_size = px(height) };
 fn Element Element.column(self, float padding, float gap)
@@ -63,11 +64,16 @@ fn Element Element.enabled(self, bool value = true) { self.disabled = !value; re
 fn Element Element.focus_ring(self, ui::Color color) { self.focus_color = color; self.has_focus_color = true; return self; }
 fn Element Element.label(self, String text, float scale, ui::Color color)
 {
-    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; return self;
+    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; return self;
 }
 fn Element Element.shaped_label(self, String value, uint pixels, ui::Color color)
 {
-    self.text = value; self.font_size = pixels; self.foreground = color; self.shaped = true; return self;
+    self.text = value; self.font_size = pixels; self.foreground = color; self.shaped = true; self.editable = false; return self;
+}
+fn Element Element.text_field(self, ui::Action action, String value, uint pixels, editing::Selection selection, ui::Color color)
+{
+    self = self.shaped_label(value, pixels, color).on_click(action).clip();
+    self.selection = selection; self.editable = true; return self;
 }
 fn Element Element.inset(self, float padding) { self.padding = padding; return self; }
 fn Element Element.clip(self) { self.clips = true; return self; }
@@ -76,9 +82,10 @@ fn Element Element.scroll_y(self) { self.scrolls = true; self.clips = true; retu
 const LIMIT = 64;
 const DEPTH = 16;
 struct Path { Key[DEPTH] keys; uint depth; }
-struct Slot { Path path; ulong generation, activations; bool alive, scrollable; float offset, scroll_max; }
+struct Slot { Path path; ulong generation, activations; bool alive, scrollable; float offset, scroll_max, text_scroll; }
 struct Hit { ElementId id; ui::Rect bounds; ui::Action action; }
-struct FocusEntry { ElementId id; ui::Rect bounds; ui::Action action; }
+struct FocusEntry { ElementId id; ui::Rect bounds; ui::Action action; bool editable; }
+struct TextField { ElementId id; ui::Rect clip; float x, y; sz offset, length; uint font_size; }
 struct KeyArm { ElementId id; ui::Action action; input::Key key; }
 struct ScrollRegion { ElementId id; ui::Rect bounds; uint parent; }
 struct ScrollInfo { float offset, limit; }
@@ -104,6 +111,7 @@ struct State @private
     NodeData[LIMIT] nodes;
     uint node_count;
     char[4096] text;
+    char[4096] committed_text;
     sz text_count;
     Slot[LIMIT] slots, candidate;
     ulong[LIMIT] issued; // generations consumed by aborted frames must never revive
@@ -113,6 +121,8 @@ struct State @private
     uint scroll_count, candidate_scroll_count;
     FocusEntry[LIMIT] focus_entries, candidate_focus;
     uint focus_count, candidate_focus_count;
+    TextField[LIMIT] fields, candidate_fields;
+    uint field_count, candidate_field_count;
     ElementId focused;
     KeyArm key_arm;
     bool window_active;
@@ -138,6 +148,12 @@ fn bool valid_length(Length length) @private =>
     math::is_finite(length.value) && length.value >= 0 &&
     math::is_finite(length.min) && length.min >= 0 && math::is_finite(length.max) && length.max >= 0 &&
     (!length.constrained || length.max >= length.min);
+fn bool selection_valid(Element e) @private
+{
+    if ((sz)e.selection.anchor > e.text.len || (sz)e.selection.caret > e.text.len) return false;
+    if ((sz)e.selection.anchor < e.text.len && (e.text[e.selection.anchor] & 0xc0) == 0x80) return false;
+    return (sz)e.selection.caret == e.text.len || (e.text[e.selection.caret] & 0xc0) != 0x80;
+}
 fn bool valid_element(Element e) @private =>
     e.key != (Key)0 && valid_length(e.width_size) && valid_length(e.height_size) &&
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
@@ -145,6 +161,7 @@ fn bool valid_element(Element e) @private =>
     e.alignment >= Align.STRETCH && e.alignment <= Align.END &&
     e.justification >= Justify.START && e.justification <= Justify.SPACE_BETWEEN &&
     math::is_finite(e.scale) && (e.shaped ? (e.font_size > 0 && e.font_size <= 128) : (!e.text.len || e.scale > 0)) &&
+    (!e.editable || (e.shaped && e.action && e.accepts_focus && selection_valid(e))) &&
     (!e.scrolls || e.is_container) &&
     finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color);
 
@@ -270,11 +287,19 @@ fn void? prepare_regions(State* state, uint index, float shift, ui::Rect inherit
     node.bounds.y -= shift;
     if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
     node.clip_bounds = node.style.clips ? inherited.intersection(node.bounds)! : inherited;
+    update_text_scroll(state, node)!;
     ui::Rect hit = node.bounds.intersection(node.clip_bounds)!;
     if (node.style.action && !node.style.disabled && hit.width && hit.height)
     {
         state.candidate_hits[state.candidate_hit_count++] = {node.id, hit, node.style.action};
-        if (node.style.accepts_focus) state.candidate_focus[state.candidate_focus_count++] = {node.id, hit, node.style.action};
+        if (node.style.accepts_focus) state.candidate_focus[state.candidate_focus_count++] = {node.id, hit, node.style.action, node.style.editable};
+        if (node.style.editable)
+        {
+            ui::Rect clip = node.clip_bounds.intersection(content_bounds(node))!;
+            state.candidate_fields[state.candidate_field_count++] = {node.id, clip,
+                text_origin_x(state, node), node.bounds.y + (node.bounds.height - node.text_run.height) / 2,
+                node.text_offset, node.text_length, node.style.font_size};
+        }
     }
     ui::Rect child_clip = node.clip_bounds;
     float child_shift = shift;
@@ -338,6 +363,7 @@ fn void? Frame.prepaint(self)
     state.candidate_hit_count = 0;
     state.candidate_scroll_count = 0;
     state.candidate_focus_count = 0;
+    state.candidate_field_count = 0;
     prepare_regions(state, 0, 0, state.nodes[0].layout_bounds, 0)!;
     state.phase = Phase.PREPAINT;
 }
@@ -362,16 +388,7 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
             }
             state.staging.quad(node.bounds, color)!;
         }
-        if (node.text_length)
-        {
-            float x = node.bounds.x + node.style.padding;
-            float height = node.style.shaped ? node.text_run.height : 7 * node.style.scale;
-            float width = node.style.shaped ? node.text_run.width : (float)node.text_length * 6 * node.style.scale;
-            float y = node.bounds.y + (node.bounds.height - height) / 2;
-            if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(x + width)) return INVALID_ELEMENT~;
-            if (node.style.shaped) { state.staging.shaped_run(node.text_run, x, y, node.style.foreground)!; }
-            else { state.staging.text((String)state.text[node.text_offset:node.text_length], x, y, node.style.scale, node.style.foreground)!; }
-        }
+        paint_text(state, node)!;
         for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling) paint_node(state, child - 1, hovered)!;
         paint_focus(state, node)!;
     }!;
@@ -407,9 +424,11 @@ fn void? Frame.commit(self)
     state.hits = state.candidate_hits; state.hit_count = state.candidate_hit_count;
     state.scroll_regions = state.candidate_scroll_regions; state.scroll_count = state.candidate_scroll_count;
     state.focus_entries = state.candidate_focus; state.focus_count = state.candidate_focus_count;
+    state.fields = state.candidate_fields; state.field_count = state.candidate_field_count;
+    state.committed_text = state.text;
     FocusEntry focused = focus_entry(state.focus_entries[:state.focus_count], state.focused);
     if (!focused.action) { state.focused = {}; state.key_arm = {}; }
-    if (state.key_arm.action && (state.key_arm.action != focused.action || !state.key_arm.id.equals(state.focused))) state.key_arm = {};
+    if (state.key_arm.action && (focused.editable || state.key_arm.action != focused.action || !state.key_arm.id.equals(state.focused))) state.key_arm = {};
     ui::Scene* prior = state.scene; state.scene = state.staging; state.staging = prior;
     state.active = false;
     state.layout_dirty = false;

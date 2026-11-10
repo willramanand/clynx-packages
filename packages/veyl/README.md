@@ -47,6 +47,12 @@ Button identity/local counts survive swapping order. See
 [T7 validation](docs/validation-t7.md), [T8 validation](docs/validation-t8.md) and
 [T9 validation](docs/validation-t9.md) and [T10 validation](docs/validation-t10.md).
 
+The demo also contains an editable text field: click or Tab to focus, type, drag
+to select, and use Ctrl+A/Z/Y. Its model, shaping geometry and component behavior
+have headless regression coverage; live typing/visual review is pending. See
+[T14](docs/validation-t14.md), [T15](docs/validation-t15.md),
+[T16](docs/validation-t16.md) and [T17](docs/validation-t17.md).
+
 Rows and columns support measured content, pixel/percentage sizes, min/max bounds,
 weighted grow and alignment. See [T11 validation](docs/validation-t11.md).
 
@@ -58,8 +64,8 @@ row/column layout and rectangular pointer targets. GPU descriptors, device setup
 pipelines, frame submission and cleanup now run in C3 through generated bindings.
 The native C adapter handles only Win32 windows/input; generated C verification
 code independently checks ABI layouts/defaults. This is a renderer-sized wgpu
-subset, not a complete C3 wgpu binding or GPUI-compatible port. Text editing,
-IME, full keyboard/text input, accessibility, Kit components and macOS/Linux
+subset, not a complete C3 wgpu binding or GPUI-compatible port. Broader editing,
+IME, full keyboard/input, accessibility, Kit components and macOS/Linux
 adapters remain
 follow-up work. See [T4 validation](docs/validation-t4.md) and
 [third-party notices](docs/third-party-notices.md).

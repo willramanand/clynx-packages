@@ -6,8 +6,8 @@ excuse { INVALID_TEXT, TEXT_FULL, TEXT_FAILED, WRONG_THREAD }
 const WIDTH = 2048;
 const HEIGHT = 1024;
 const MAX_TEXT = 2048;
-struct Run { float width, height; uint x, y, pixel_width, pixel_height; float offset_x, offset_y; }
-struct CachedRun { Run run; sz offset, length; uint font_size; }
+struct Run { float width, height; uint x, y, pixel_width, pixel_height; float offset_x, offset_y; uint span; }
+struct CachedRun { Run run; sz offset, length; uint font_size, start, span; bool region; }
 struct Atlas
 {
     char[WIDTH * HEIGHT] pixels;
@@ -32,16 +32,20 @@ fn void? valid(String value, uint size)
     if (!value.len) return;
     if (!unicode::single_line(value)) return INVALID_TEXT~;
 }
-fn Run? Atlas.prepare(&self, String value, uint size)
+fn Run? prepare(Atlas* self, String value, uint size, uint start, uint requested_span, bool region) @private
 {
     valid(value, size)!;
     if (self.thread != platform::thread_id()) return WRONG_THREAD~;
     if (!value.len) return {};
+    if (region && !requested_span) return INVALID_TEXT~;
+    sz string_offset = -1;
     foreach (entry : self.cache[:self.count])
     {
-        if (entry.font_size == size && entry.length == value.len && (String)self.strings[entry.offset:entry.length] == value) return entry.run;
+        if (entry.font_size != size || entry.length != value.len || (String)self.strings[entry.offset:entry.length] != value) continue;
+        string_offset = entry.offset;
+        if (entry.region == region && entry.start == start && entry.span == requested_span) return entry.run;
     }
-    if (self.count == self.cache.len || value.len > self.strings.len - self.string_count) return TEXT_FULL~;
+    if (self.count == self.cache.len || (string_offset < 0 && value.len > self.strings.len - self.string_count)) return TEXT_FULL~;
     n::Layout layout;
     defer layout.close();
     if (!layout.open(value, size)) return TEXT_FAILED~;
@@ -50,6 +54,15 @@ fn Run? Atlas.prepare(&self, String value, uint size)
     float right = math::ceil(layout.overhang.right > 0 ? layout.overhang.right : 0) + 1;
     float bottom = math::ceil(layout.overhang.bottom > 0 ? layout.overhang.bottom : 0) + 1;
     float raster_width = math::ceil(layout.metrics.trailing_width + left + right);
+    uint span = 0;
+    if (region)
+    {
+        if ((float)start > math::ceil(layout.metrics.trailing_width + right)) return INVALID_TEXT~;
+        float available = WIDTH - left - right;
+        if (!math::is_finite(available) || available < 1) return TEXT_FULL~;
+        span = requested_span > (uint)available ? (uint)available : requested_span;
+        raster_width = (float)span + left + right;
+    }
     float raster_height = math::ceil(layout.metrics.height + top + bottom);
     if (!math::is_finite(raster_width) || !math::is_finite(raster_height) || raster_width < 1 || raster_height < 1 || raster_width > WIDTH || raster_height > HEIGHT) return TEXT_FULL~;
     uint width = (uint)raster_width;
@@ -61,17 +74,32 @@ fn Run? Atlas.prepare(&self, String value, uint size)
     if (y + height > HEIGHT) return TEXT_FULL~;
     char[] bitmap = mem::new_array(char, (sz)(width * height));
     defer mem::free(bitmap);
-    if (!layout.raster(bitmap, width, height, left, top)) return TEXT_FAILED~;
+    if (!layout.raster(bitmap, width, height, left - (float)start, top)) return TEXT_FAILED~;
     // Publish only after all fallible native work succeeds.
     for (uint row = 0; row < height; row++)
     {
         for (uint col = 0; col < width; col++) self.pixels[(y + row) * WIDTH + x + col] = bitmap[row * width + col];
     }
-    Run run = {layout.metrics.trailing_width, layout.metrics.height, x, y, width, height, left, top};
-    self.cache[self.count++] = {run, self.string_count, value.len, size};
-    foreach (index, c : value) self.strings[self.string_count + index] = c;
-    self.string_count += value.len;
+    Run run = {layout.metrics.trailing_width, layout.metrics.height, x, y, width, height, left - (float)start, top, span};
+    if (string_offset < 0)
+    {
+        string_offset = self.string_count;
+        foreach (index, c : value) self.strings[self.string_count + index] = c;
+        self.string_count += value.len;
+    }
+    self.cache[self.count++] = {run, string_offset, value.len, size, start, requested_span, region};
     self.x = x + width; self.y = y; self.shelf_height = height > shelf ? height : shelf;
     return run;
+}
+fn Run? Atlas.prepare(&self, String value, uint size) => prepare(self, value, size, 0, 0, false);
+fn Run? Atlas.prepare_region(&self, String value, uint size, uint start, uint span) => prepare(self, value, size, start, span, true);
+fn Run? Atlas.measure(&self, String value, uint size)
+{
+    valid(value, size)!;
+    if (self.thread != platform::thread_id()) return WRONG_THREAD~;
+    n::Layout layout;
+    defer layout.close();
+    if (!layout.open(value, size)) return TEXT_FAILED~;
+    return {.width = layout.metrics.trailing_width, .height = layout.metrics.height};
 }
 fn char[] Atlas.data(&self) => self.pixels[..];

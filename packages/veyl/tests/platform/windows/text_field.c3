@@ -1,0 +1,119 @@
+module text_field_checks;
+import ui, ui::elements, ui::text_input, text::editing, gpui, input, gpu, std::io, libc;
+alias el = module ui::elements;
+alias edit = module text::editing;
+const ROOT = (el::Key)1;
+const FIELD = (el::Key)2;
+const ACTION = (ui::Action)50;
+fn void check(bool value, String message)
+{
+    if (!value) { io::eprintfn("FIELD CHECK FAILED: %s", message); libc::exit(1); }
+}
+macro bool @fault_is(#expression, fault expected)
+{
+    if (catch err = #expression) return err == expected;
+    return false;
+}
+fn el::ElementId? field(el::Tree* tree)
+{
+    el::Key[2] path = {ROOT, FIELD}; return tree.find(path[..]);
+}
+fn void? build(el::Tree* tree, edit::Buffer* value, bool commit = true, bool enabled = true, float width = 200)
+{
+    tree.@frame({0, 0, width, 80}, el::box(ROOT, 0).column(0, 0); el::Frame f)
+    {
+        (void)f.add(f.root()!, el::box(FIELD, 56).inset(8).bg(ui::rgb(0x123456))
+            .text_field(ACTION, value.value()!, 20, value.selection()!, ui::rgb(0xffffff)).enabled(enabled))!;
+        f.layout()!; f.prepaint()!; f.paint()!;
+        if (commit) f.commit()!;
+    }!;
+}
+fn void run()
+{
+    gpui::App app; app.init()!!;
+    el::Tree tree; tree.init(&app)!!;
+    edit::Buffer value = edit::buffer("Hello 😀")!!;
+    text_input::Controller* controller = mem::new(text_input::Controller);
+    defer mem::free(controller);
+    tree.@frame({0, 0, 200, 80}, el::box(ROOT, 0).column(0, 0); el::Frame frame)
+    {
+        check(@fault_is(frame.add(frame.root()!!, el::box(FIELD, 56)
+            .text_field(ACTION, "A😀", 20, {2, 2}, ui::rgb(0xffffff))), el::INVALID_ELEMENT),
+            "Editable description rejects selection inside encoded scalar before insertion");
+    }!!;
+    build(&tree, &value)!!;
+    el::ElementId id = field(&tree)!!;
+    tree.focus(id)!!; build(&tree, &value)!!;
+    check(tree.edit_action()!! == ACTION && tree.text_value(id)!! == value.value()!!, "Only committed focused text field exposes editing action");
+    check(tree.key(input::Key.SPACE, true)!! == (ui::Action)0 && tree.key(input::Key.SPACE, false)!! == (ui::Action)0,
+        "Space in text target cannot arm button activation");
+    input::Event event = {.kind = input::Kind.TEXT, .scalar = (input::Scalar)'!'};
+    (void)tree.dispatch(event)!!;
+    check(controller.dispatch(&tree, id, &value, event)!!.text_changed && value.value()!! == "Hello 😀!", "Focused controller edits its model");
+    check(@fault_is(controller.dispatch(&tree, id, &value, event), text_input::STALE_TEXT), "Further input requires geometry rebuilt from current text");
+    build(&tree, &value)!!;
+    event = {.kind = input::Kind.PRESS, .x = 9, .y = 25};
+    (void)tree.dispatch(event)!!; (void)controller.dispatch(&tree, id, &value, event)!!;
+    check(value.selection()!!.caret == 0, "Click hit testing places caret using shaped geometry");
+    build(&tree, &value)!!;
+    event = {.kind = input::Kind.MOVE, .x = 250, .y = 25};
+    (void)tree.dispatch(event)!!; (void)controller.dispatch(&tree, id, &value, event)!!;
+    check(value.selection()!!.anchor == 0 && value.selection()!!.caret == value.length, "Captured drag extends selection to nearest text edge");
+    build(&tree, &value)!!;
+    bool highlight = false;
+    foreach (quad : tree.quads()!!)
+    {
+        if (quad.r == ui::rgb(0x355a88).r)
+        {
+            highlight = true;
+            check(quad.x >= 8 && quad.x + quad.width <= 192 && quad.y >= 8 && quad.y + quad.height <= 48,
+                "Selection highlight shares field content clip");
+        }
+    }
+    check(highlight, "Selected field emits highlighted regions");
+    edit::Buffer unpublished = edit::buffer("Different unpublished text")!!;
+    build(&tree, &unpublished, false)!!;
+    check(tree.text_value(id)!! == value.value()!!, "Aborted rebuild preserves committed text hit source");
+    tree.window_focus(false)!!;
+    check(!controller.dispatch(&tree, id, &value, {.kind = input::Kind.TEXT, .scalar = (input::Scalar)'X'})!!.changed(), "Window blur prevents editing");
+    tree.window_focus(true)!!;
+    controller.history.clear(); value = edit::buffer()!!;
+    build(&tree, &value)!!;
+    bool caret = false;
+    foreach (quad : tree.quads()!!) if (quad.width == 1 && quad.height > 1) caret = true;
+    check(caret, "Empty focused field paints font-height caret");
+    char[edit::LIMIT] long_text;
+    foreach (&c : long_text) *c = 'W';
+    value = edit::buffer((String)long_text[..])!!;
+    build(&tree, &value)!!;
+    caret = false;
+    foreach (quad : tree.quads()!!)
+    {
+        if (quad.width == 1 && quad.height > 1 && quad.r == 1)
+        {
+            caret = true;
+            check(quad.x >= 8 && quad.x + quad.width <= 192, "Long-line caret stays within field content");
+        }
+    }
+    check(caret && tree.text_hit(id, 190, 25)!!.offset >= edit::LIMIT - 4, "Long line exceeds one atlas tile while caret reveal and hit testing share offset");
+    build(&tree, &value, true, true, 5000)!!;
+    uint tiles = 0;
+    float prior_right = 8;
+    foreach (quad : tree.quads()!!)
+    {
+        if (!quad.uw) continue;
+        tiles++;
+        check(quad.x >= prior_right - 0.01f && quad.x + quad.width <= 4992, "Visible atlas tiles cannot double-blend adjacent chunks");
+        prior_right = quad.x + quad.width;
+    }
+    check(tiles >= 3, "Wide field supports several atlas tiles without duplicating cached text capacity");
+    gpu::validate_scene(tree.quads()!!, tree.text_pixels()!!)!!;
+    unpublished = edit::buffer("short")!!;
+    build(&tree, &unpublished, false, true, 5000)!!;
+    check(tree.text_hit(id, 4990, 25)!!.offset >= edit::LIMIT - 4, "Aborted shrink cannot replace committed horizontal hit offset");
+    build(&tree, &value, true, false)!!;
+    check(!tree.edit_action()!! && !tree.focused()!!.slot, "Disabling field retires editing focus");
+    check(@fault_is(tree.text_hit(id, 10, 20), el::NOT_EDITABLE), "Disabled field cannot expose live editing hit target");
+    tree.close()!!; app.close()!!;
+    io::printn("Text field checks passed: focus routing, shaped caret/click/drag selection, clipped highlight, horizontal reveal, stale-text guard, atomic hit source, empty/disabled/blur");
+}

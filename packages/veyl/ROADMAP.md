@@ -69,8 +69,12 @@ T16 adds shaping-backed caret positions and text/selection hit testing, with cop
 C3 results and checked UTF8/UTF16 offset conversion. This supplies geometry for the
 text-field element; native text resources do not escape query scopes.
 
-Next continue T5 with text-field caret/selection rendering and focus binding,
-shaping-aware movement, clipboard and IME.
+T17 adds an editable element/controller with clipped caret/selection, committed
+shape hit testing, horizontal reveal and visible atlas tiles. The demo retains its
+buffer in a typed entity and stages history with entity publication. Headless
+component/long-line checks run; live typing/visual review remains pending.
+
+Next continue T5 with clipboard, shaping/grapheme-aware movement and IME.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
 deferred until then; task numbers do not put Kit ahead of unfinished T5 work.
@@ -87,7 +91,7 @@ not an exhaustive GPUI/Kit API-parity count; that inventory has not been complet
 
 | Area | Current position |
 |---|---|
-| Text fields and editing | UTF8 model/history implemented; widget, caret, selection, clipboard and grapheme/bidi behavior remain |
+| Text fields and editing | Model/history, widget/caret/selection implemented with headless checks; live review, clipboard and grapheme/bidi behavior remain |
 | Keyboard/shortcuts/actions | Activation/edit-key subset + scalar packets; full map, bindings and propagation remain |
 | IME | Composition lifecycle and candidate integration remain |
 | Advanced layout | Rows/columns/measurement/grow implemented; wrapping, positioning and broader sizing remain |

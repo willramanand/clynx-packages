@@ -1,15 +1,20 @@
 module demo;
-import gpu, ui, ui::elements, gpui, gpui::entity, gpui::observation, std::io, input;
+import gpu, ui, ui::elements, ui::text_input, text::editing, gpui, gpui::entity, gpui::observation, std::io, input;
 alias el = module ui::elements;
+alias edit = module text::editing;
 
 struct Counter { uint clicks, selected; bool reversed; }
 struct Metrics { uint notifications, last_clicks; }
+struct EditorState { edit::Buffer buffer; }
 alias CounterStore = entity::Store{Counter};
 alias CounterEntity = entity::Entity{Counter};
 alias CounterContext = entity::Context{Counter};
 alias MetricsStore = entity::Store{Metrics};
 alias MetricsEntity = entity::Entity{Metrics};
 alias MetricsContext = entity::Context{Metrics};
+alias EditorStore = entity::Store{EditorState};
+alias EditorEntity = entity::Entity{EditorState};
+alias EditorContext = entity::Context{EditorState};
 const INCREMENT = (ui::Action)1;
 const RESET = (ui::Action)2;
 const SWAP = (ui::Action)3;
@@ -17,6 +22,8 @@ const ROOT = (el::Key)1;
 const INCREMENT_KEY = (el::Key)20;
 const RESET_KEY = (el::Key)21;
 const ROW_BASE = (ui::Action)100;
+const EDIT_ACTION = (ui::Action)50;
+const EDIT_KEY = (el::Key)50;
 
 fn void? counter_changed(entity::WeakEntity{Counter} subject, MetricsContext context)
 {
@@ -43,7 +50,7 @@ fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action
     (void)frame.add(parent, description)!;
 }
 
-fn void? render(el::Tree* tree, Counter state, Metrics metrics, input::Size size)
+fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState editor, input::Size size)
 {
     ui::Color white = ui::rgb(0xe9eef8);
     ui::Color muted = ui::rgb(0x93a4bd);
@@ -62,6 +69,10 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, input::Size size
         el::Node counter = frame.add(root, el::box((el::Key)4, 72).column(12, 8).bg(ui::rgb(0x1c2b46)))!;
         (void)frame.add(counter, el::box((el::Key)1, 14).shaped_label("Clicks", 14, muted))!;
         (void)frame.add(counter, el::box((el::Key)2, 21).shaped_label((String)io::bprintf(&digits, "%d", state.clicks)!, 24, white))!;
+        (void)frame.add(root, el::box(EDIT_KEY, 50).inset(10).bg(ui::rgb(0x0e1729))
+            .text_field(EDIT_ACTION, editor.buffer.value()!, 18, editor.buffer.selection()!, white))!;
+        (void)frame.add(root, el::box((el::Key)51, 0).height(el::content())
+            .shaped_label("Click to edit · drag to select · Ctrl+A/Z/Y", 14, muted))!;
         el::Node controls = frame.add(root, el::box((el::Key)40, 0).height(el::content()).row(0, 12).align(el::Align.CENTER))!;
         if (state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, 42, 0x293b58, true)!;
         button(frame, controls, INCREMENT_KEY, INCREMENT, (String)io::bprintf(&digits, "+ ADD %d", increments)!, 50, 0x419bad, true)!;
@@ -85,7 +96,7 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, input::Size size
 
 fn void? apply_action(CounterEntity counter, gpui::App* app, ui::Action action)
 {
-    if (!action) return;
+    if (!action || action == EDIT_ACTION) return;
     counter.@update(app; CounterContext context)
     {
         Counter state = context.read()!;
@@ -97,11 +108,25 @@ fn void? apply_action(CounterEntity counter, gpui::App* app, ui::Action action)
         io::printfn("Click state: %d; reversed: %s; selected row: %d", state.clicks, state.reversed ? "yes" : "no", state.selected);
     }!;
 }
-fn bool? rebuild(el::Tree* tree, gpui::App* app, CounterEntity counter, MetricsEntity metrics, input::Size size)
+fn void? apply_edit(el::Tree* tree, gpui::App* app, EditorEntity editor, text_input::Controller* controller, input::Event event)
+{
+    el::Key[2] path = {ROOT, EDIT_KEY};
+    el::ElementId id = tree.find(path[..])!;
+    editor.@update(app; EditorContext context)
+    {
+        EditorState state = context.read()!;
+        // Stage the pure value session too: failed notification admission must
+        // not advance undo history beyond the entity's still-committed buffer.
+        text_input::Controller candidate = *controller;
+        if (candidate.dispatch(tree, id, &state.buffer, event)!.changed()) context.set(state)!;
+        *controller = candidate;
+    }!;
+}
+fn bool? rebuild(el::Tree* tree, gpui::App* app, CounterEntity counter, MetricsEntity metrics, EditorEntity editor, input::Size size)
 {
     (void)app.flush()!;
     if (!app.take_redraw()!) return false;
-    @pool() { render(tree, counter.read(app)!, metrics.read(app)!, size)!; };
+    @pool() { render(tree, counter.read(app)!, metrics.read(app)!, editor.read(app)!, size)!; };
     return true;
 }
 
@@ -123,14 +148,22 @@ fn void? run(bool smoke)
     defer metric_store.close()!!;
     MetricsEntity metrics = metric_store.new({})!;
     defer metrics.release()!!;
+    EditorStore* editor_store = mem::new(EditorStore);
+    defer mem::free(editor_store);
+    editor_store.init(&app)!;
+    defer editor_store.close()!!;
+    EditorEntity editor = editor_store.new({edit::buffer("Edit this text · café 😀")!})!;
+    defer editor.release()!!;
     gpui::Subscription subscription = observation::observe{Counter, Metrics}(&app, counter, metrics, &counter_changed)!;
     defer subscription.cancel()!!;
     el::Tree tree;
     tree.init(&app)!;
     defer tree.close()!!;
+    text_input::Controller* edit_controller = mem::new(text_input::Controller);
+    defer mem::free(edit_controller);
     gpu::Input batch;
     input::Size size = {960, 640};
-    (void)rebuild(&tree, &app, counter, metrics, size)!;
+    (void)rebuild(&tree, &app, counter, metrics, editor, size)!;
     bool quit = false;
     uint frames = 0;
     ulong start = gpu::ticks();
@@ -148,11 +181,15 @@ fn void? run(bool smoke)
                 quit = true; break;
             }
             apply_action(counter, &app, action)!;
+            if (catch err = apply_edit(&tree, &app, editor, edit_controller, event))
+            {
+                if (err != edit::CAPACITY) return err~;
+            }
             // Rebuild CPU geometry before the next ordered event; present once below.
-            if (rebuild(&tree, &app, counter, metrics, size)!) changed = true;
+            if (rebuild(&tree, &app, counter, metrics, editor, size)!) changed = true;
         }
         if (quit) break;
-        if (rebuild(&tree, &app, counter, metrics, size)!) changed = true;
+        if (rebuild(&tree, &app, counter, metrics, editor, size)!) changed = true;
         if (changed || smoke)
         {
             if (gpu::draw(renderer, tree.quads()!, tree.text_pixels()!)!) frames++;

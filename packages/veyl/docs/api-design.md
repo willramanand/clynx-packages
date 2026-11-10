@@ -563,3 +563,41 @@ and input bounds. SDK verification now checks 22 layout/offset/constant facts.
 
 This provides geometry for a widget; it does not itself render a caret, move by
 grapheme/visual-bidi position, retain an editing focus binding or perform IME work.
+
+### Editable elements and controller
+
+`box(...).text_field(action, utf8, pixel_size, selection, color)` describes a
+single-line editable element. It opts into focus and clipping. The application
+retains its `Buffer` separately and copies its current value/selection into each
+description. `Tree.edit_action()` identifies the focused, visible, enabled text
+target; Enter/Space do not arm button activation on that target.
+
+Focused fields paint a static caret and shaped selection regions through the same
+content clip as their glyphs. Keyed horizontal reveal keeps the caret visible.
+Long content is measured without allocating a full-line bitmap; only visible
+bounded atlas tiles are rasterized. Adjacent chunks use separate clip intervals,
+and tile cache entries reuse their copied source bytes. The 2048-byte editor
+capacity therefore works even when its line is wider than the atlas.
+
+`Tree.text_hit(id, x, y)` queries copied committed text/font/origin data and returns
+a UTF8 byte position. `text_value(id)` borrows those committed bytes until commit
+or close. Aborted work preserves both data and horizontal offsets. Queries reject
+active/stale-layout scopes, expired IDs and noneditable targets.
+
+`ui::text_input::Controller` is caller-owned value state containing bounded
+history and drag identity. Dispatch the event through `Tree` first, then through
+the controller with the expected field ID and model. It gates input on current
+focus, uses shape hit testing for click/drag selection and routes typing/shortcuts
+to history. It rejects model text that differs from committed hit geometry;
+rebuild between ordered events. A replaced keyed generation resets drag/history.
+
+The example stages a copy of both controller and entity buffer before dispatch.
+It publishes controller history only after `Context.set` admits/commits the buffer,
+so notification-capacity failure cannot advance history past entity state. Large
+stores/controllers are explicitly heap allocated, closed/freed in reverse order.
+
+The counter example now includes a field with click/drag selection, basic typing,
+navigation and Ctrl+A/Z/Y. Headless component checks have run; live typing and
+visual review remain pending computer availability. Caret blinking, clipboard,
+word/grapheme/visual-bidi movement, multiline editing, IME and accessibility are
+not part of this slice.

@@ -75,6 +75,7 @@ fn ui::Action? Tree.key(&self, input::Key key, bool down, bool repeat = false, i
     }
     if (key != input::Key.ENTER && key != input::Key.SPACE) return (ui::Action)0;
     FocusEntry focused = focus_entry(state.focus_entries[:state.focus_count], state.focused);
+    if (focused.editable) { state.key_arm = {}; return (ui::Action)0; }
     if (down)
     {
         if (!repeat && state.key_arm.key == input::Key.NONE && focused.action)

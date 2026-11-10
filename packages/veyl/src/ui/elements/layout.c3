@@ -40,7 +40,8 @@ fn void? measure(State* state, uint index) @private
     double text_height = node.text_length ? (double)7 * node.style.scale : 0;
     if (node.style.shaped)
     {
-        node.text_run = state.staging.atlas.prepare((String)state.text[node.text_offset:node.text_length], node.style.font_size)!;
+        String value = (String)state.text[node.text_offset:node.text_length];
+        node.text_run = node.style.editable ? state.staging.atlas.measure(value, node.style.font_size)! : state.staging.atlas.prepare(value, node.style.font_size)!;
         text_width = node.text_run.width; text_height = node.text_run.height;
     }
     if (text_width > width) width = text_width;
