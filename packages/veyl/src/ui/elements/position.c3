@@ -65,6 +65,11 @@ fn void? absolute_position(State* state, uint child, ui::Rect area) @private
     node.margin=resolve_margins(node.style.margin_edges,area.width)!;
     node.bounds = {.width = anchored_size(node.style.width_size, node.intrinsic_width, area.width, offsets.left, offsets.right,horizontal_margin(node.margin))!,
         .height = anchored_size(node.style.height_size, node.intrinsic_height, area.height, offsets.top, offsets.bottom,vertical_margin(node.margin))!};
+    if (!offsets.top.present || !offsets.bottom.present)
+    {
+        double available=(double)area.height-vertical_margin(node.margin)-inset_value(offsets.top,area.height)!-inset_value(offsets.bottom,area.height)!;
+        node.bounds.height=infer_uniform_height(node,node.bounds.height,available);
+    }
     bool stretched_cross = node.style.is_row ? offsets.top.present && offsets.bottom.present : offsets.left.present && offsets.right.present;
     resolve_wrapped_cross(state, child, stretched_cross)!;
     double left=inset_value(offsets.left,area.width)!;

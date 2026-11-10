@@ -5,9 +5,10 @@ module ui::elements;
 import ui, std::math;
 
 enum UniformWidth { FIT_LIST, UNCONSTRAINED }
-struct UniformListOptions { UniformWidth horizontal; float content_width; }
+struct UniformListOptions { UniformWidth horizontal; float content_width; UniformSizing sizing; }
 fn bool valid_uniform_options(UniformListOptions options) @private =>
     options.horizontal >= UniformWidth.FIT_LIST && options.horizontal <= UniformWidth.UNCONSTRAINED &&
+    options.sizing >= UniformSizing.AUTO && options.sizing <= UniformSizing.INFER &&
     math::is_finite(options.content_width) && options.content_width >= 0 &&
     (options.horizontal == UniformWidth.UNCONSTRAINED || options.content_width == 0);
 fn float uniform_natural_width(NodeData* node) @private

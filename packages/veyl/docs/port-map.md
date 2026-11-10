@@ -862,3 +862,23 @@ reveal, input and copied query paths. An explicit content minimum also supports
 the caller-height API. This selected intrinsic model does not claim complete
 MaxContent/Infer/Auto sizing parity or full UniformList facade/decorations/strategies.
 Variable-height List remains separate. See [T74 validation](validation-t74.md).
+
+## T75 uniform-list Auto and Infer sizing
+
+Reviewed ListSizingBehavior in pinned
+[list.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs),
+blob `070d4b081eadd13fde1726792b01d557f1964653`, and request_layout in
+[uniform_list.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/uniform_list.rs),
+blob `ad31cda493de9cbd6b7bc9a8bca60fa7288ac48e`. Auto is the upstream default and
+uses ordinary style layout. Infer provides a measured preferred size, taking the
+smaller of total item height and definite available height, with representative
+width as the intrinsic fallback. No Rust implementation text is copied.
+
+Original C3 adaptation adds an explicit sizing mode, upstream Auto default,
+available-height capping during placement and uncapped intrinsic measurement.
+Representative natural width participates in Infer box sizing. A bounded
+sample/source controller reuses one builder result to reconcile responsive width
+and height. Constraints, explicit dimensions, weighted flex and anchors reuse the
+common engine. This is selected behavior over the prototype, not full Taffy
+available-space/flexbox or UniformList facade parity. See
+[T75 validation](validation-t75.md).

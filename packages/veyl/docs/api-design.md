@@ -2243,13 +2243,16 @@ For lists whose intrinsic sizes affect one another, use the separate operations:
 initial layout, @measure_uniform(list; Frame frame,uint index,Node row) for each
 measured list, then @uniform_rows(list; uint index,Node row) for each list. Reuse
 the same application row-building function in those scopes. Measurement relayout
-incorporates the full model height into existing intrinsic/min/max/flex sizing.
-Measured width must stay stable; prepaint rejects any already materialized
+incorporates the full model height into existing intrinsic/min/max/flex sizing
+when UniformSizing.INFER is selected. Auto uses its styled/parent-allocated box.
+Final measured row width must stabilize; prepaint rejects any already materialized
 viewport whose dimensions subsequently change. Aborting retains the prior scene
 and queued requests. These checks report unsupported dependencies explicitly;
-there is no automatic callback retry or full upstream Infer/Auto sizing claim.
+there is no automatic callback retry. Sizing modes are described below; full
+Taffy sizing semantics remain unclaimed.
 
-ScrollHandle.uniform_info().measurement contains enabled, index, width and height.
+ScrollHandle.uniform_info().measurement contains enabled, index, width, height
+and natural_width.
 enabled distinguishes measured mode from explicit-height mode. Its index is the
 actual clamped sample index; size is zero for an empty measured model. Metadata,
 logical offsets and request consumption publish together only on commit. Row
@@ -2261,7 +2264,8 @@ backend; the portable test adapter deliberately has no shaper. See
 ## Uniform-list horizontal width modes
 
 Both uniform_list and measured_uniform_list accept a final optional
-UniformListOptions value with horizontal and content_width. The default
+UniformListOptions value with horizontal and content_width, plus sizing described
+below. The default
 UniformWidth.FIT_LIST retains the existing viewport-width layout and disables
 horizontal scrolling. UniformWidth.UNCONSTRAINED enables a shared wider row
 width and the existing horizontal scroll pipeline.
@@ -2286,8 +2290,8 @@ finite/nonnegative and may be positive only in unconstrained mode. Explicit-heig
 uniform_list has no representative measurement, so this minimum supplies its
 wider content width. In measured mode it can widen the natural result. Empty
 models contribute no natural/minimum overflow; rows otherwise fill at least the
-viewport. Natural width also contributes to a content-sized list's own width,
-subject to the existing description constraints and parent layout.
+viewport. In Infer mode, natural width also contributes to a content-sized list's
+own width, subject to the existing description constraints and parent layout.
 
 uniform_info contains options and resolved content_width. Its measurement.width
 reports natural width in unconstrained mode and assigned viewport width in fit-list
@@ -2315,3 +2319,59 @@ runtime extent/precision guards, stale-layout rules and the materialized frame
 budgets. No native ABI or input injection is added. Complete Infer/Auto sizing,
 decorations, variable-height lists and live/performance qualification remain.
 See [T74 validation](validation-t74.md).
+
+## Uniform-list Auto and Infer sizing
+
+UniformListOptions.sizing selects UniformSizing.AUTO or UniformSizing.INFER.
+Auto is the default, matching the pinned GPUI ListSizingBehavior. It supplies no
+model-derived intrinsic box dimensions: explicit lengths, constraints, parent
+cross stretch or flex growth determine the viewport. A column child with content
+height and no growth can therefore have zero content height even for many rows.
+
+Infer supplies the full model height as a preferred content size and representative
+natural width as a preferred width. A content-sized height is capped to the
+assigned containing box's available height after margins and unpaired absolute
+insets. List padding contributes to preferred border height. Intrinsic measurement
+does not impose that cap: a content-sized ancestor can carry the full preference
+until its own constraints or parent allocation resolve it.
+
+```c3
+el::UniformListOptions options={.sizing=el::UniformSizing.INFER};
+el::Node list=source.measured_uniform_list(source.root()!,
+    el::box((el::Key)2,0).height(el::content()),{.count=1000000},scroll,options)!;
+```
+
+Explicit pixel/percentage heights retain their ordinary meaning in both modes.
+Min/max constraints can override the content preference or available cap. Parent
+cross stretch and paired absolute anchors can fill a larger box; nonstretch
+alignment preserves a small inferred preference. Existing grow/shrink weights
+still govern sharing space with siblings. For example, an inferred list can use
+shrink() beside a header/footer, while an Auto list can use grow(). This engine's
+flex weights are opt-in; selecting Infer does not implement Taffy's default flex
+shrink or all available-space rules.
+
+This changes the earlier prototype's implicit item-sized behavior. Content-sized
+callers should select Infer explicitly. Existing fixed/percentage viewport styles
+continue to work in Auto. Empty content still honors padding, constraints and
+explicit allocation. Fixed caller-height lists know no representative width;
+their Infer width can use an unconstrained explicit content minimum or a styled
+width. Measured Infer lists obtain natural width in fit-list mode as well.
+
+Representative construction still invokes the callback once. A bounded controller
+can relayout that same sample graph and the source frame until assigned row width
+and height agree. It does not retry the user builder. This handles responsive
+feedback such as a wrapped parent changing the list's width after its height is
+known. Unsupported cycles report LAYOUT_UNSTABLE. Lists that affect one another
+should still be measured before any of them are materialized.
+
+measurement.natural_width reports the intrinsic sample width when measured in
+Infer or unconstrained horizontal mode; it is zero when that pass was unnecessary
+or the model is empty. measurement.width retains the horizontal-mode meaning
+described above. Sizing mode, natural width, final sample size and viewport/range
+publish with the existing snapshot at commit. Abort and failed admission preserve
+the previous scene, identities and pending scroll requests. Forged sizing values
+are rejected through normal runtime guards in both optimized modes.
+
+The frame budgets and local visibility rules remain. Selected Auto/Infer behavior
+does not establish full Taffy/GPUI layout/facade parity, live scrolling or broad
+performance qualification. See [T75 validation](validation-t75.md).

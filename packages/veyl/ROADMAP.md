@@ -446,6 +446,17 @@ diagonal residual routing, horizontal wheel events and aborted mode/width change
 have headless checked/unchecked checks. Full MaxContent/Infer/Auto sizing parity,
 decorations, variable heights and live/broad qualification remain.
 
+T75 adds uniform Auto/Infer sizing. Auto is now the pinned upstream default and
+uses styles/parent allocation without item-derived intrinsic box dimensions.
+Infer supplies model height and representative natural width, caps content height
+to assigned available space, and preserves explicit lengths/min-max/flex/stretch/
+anchor precedence. Intrinsic cross measurement stays unbounded until placement.
+One sample graph can be laid out repeatedly in a bounded width/height reconciliation
+loop; its callback still runs once. Existing content-sized fixtures now request
+Infer explicitly. Geometry, responsive wrapping, ownership and aborted sizing
+changes have portable/Windows headless checked/unchecked evidence. Full Taffy
+sizing parity, decorations, variable heights and live/broad qualification remain.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.

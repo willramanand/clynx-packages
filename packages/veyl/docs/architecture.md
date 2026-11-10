@@ -415,6 +415,24 @@ runtime numeric/enum/precision guards. This is an original behavioral adaptation
 not a full CSS/Taffy MaxContent or list sizing implementation. See
 [T74 validation](validation-t74.md).
 
+T75 separates uniform preferred sizing and measurement reconciliation into
+uniform_sizing.c3. UniformSizing.AUTO is the upstream default and contributes no
+model-derived intrinsic box. INFER contributes the full model height and the
+representative's natural width. Flow placement caps a content height to available
+border space after margins; absolute placement also accounts for unpaired insets.
+Explicit lengths, constraints, flex distribution, cross stretch and paired
+anchors retain the common layout engine's precedence. Wrapped intrinsic cross
+measurement marks height unavailable, so it does not apply a zero-height cap.
+
+Infer measurement obtains natural width before source relayout, including fit-list
+mode. A bounded controller reuses the sample graph while source width and measured
+row height reconcile. It never re-invokes the sample builder. Stable final row
+width admits actual rows; failure retains the ordinary frame abort contract.
+Natural width is copied with measurement metadata at commit. Existing content-sized
+fixtures now opt into Infer; fixed/percentage viewport styles continue in Auto.
+This implements selected Auto/Infer behavior over the bounded engine, not full
+Taffy available-space/flexbox semantics. See [T75 validation](validation-t75.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

@@ -113,7 +113,10 @@ responsive sizing through a shared sample/visible builder, with isolated layout
 and rollback evidence in [T73](docs/validation-t73.md). Fit-list and unconstrained
 natural-width modes now support horizontal scrolling, wide row queries and nested
 reveal/input routing, with headless evidence in [T74](docs/validation-t74.md).
-Variable-height lists remain.
+Uniform lists now expose upstream-default Auto and explicit Infer sizing, with
+content caps, style precedence and responsive sample reconciliation checked in
+[T75](docs/validation-t75.md). Content-sized callers select Infer explicitly.
+Decorations and variable-height lists remain.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

@@ -65,7 +65,7 @@ fn float? wrapped_cross(State* state, uint index) @private
     // child percentages resolve against the final box in the placement pass.
     ui::Rect area = {.width = row && inner > 0 ? inner : 0, .height = !row && inner > 0 ? inner : 0};
     FlexLine[LIMIT] lines;
-    uint count = prepare_lines(state, index, area, lines[..])!;
+    uint count = prepare_lines(state, index, area, lines[..], !row)!;
     double extent = count > 1 ? (double)(count - 1) * node.style.line_gap : 0;
     for (uint i = 0; i < count; i++) extent += lines[i].cross;
     double text_cross = row ? (node.style.shaped ? node.text_run.height : (node.text_length ? 7 * (double)node.style.scale : 0)) :
@@ -90,7 +90,7 @@ fn void? resolve_wrapped_cross(State* state, uint child, bool fixed_cross) @priv
     else { node.bounds.width = value; }
 }
 
-fn uint? prepare_lines(State* state, uint index, ui::Rect area, FlexLine[] lines) @private
+fn uint? prepare_lines(State* state, uint index, ui::Rect area, FlexLine[] lines, bool height_available=true) @private
 {
     NodeData* parent = &state.nodes[index];
     bool row = parent.style.is_row;
@@ -102,6 +102,7 @@ fn uint? prepare_lines(State* state, uint index, ui::Rect area, FlexLine[] lines
         node.margin=resolve_margins(node.style.margin_edges,area.width)!;
         float width = resolve_length(node.style.width_size, node.intrinsic_width, area.width)!;
         float height = resolve_length(node.style.height_size, node.intrinsic_height, area.height)!;
+        if (height_available) height=infer_uniform_height(node,height,(double)area.height-vertical_margin(node.margin));
         bool stretched = cross_stretched(parent, node);
         if (stretched)
         {

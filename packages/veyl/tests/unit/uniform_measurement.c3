@@ -176,7 +176,7 @@ fn void caught_and_two_phase(gpui::App* app)
     check(handle.uniform_info()!!.measurement.height == 20,"Failed/caught sample preserves previous committed measurement");
     tree.@frame({0,0,60,40},el::box((el::Key)1,0).column(0,0); el::Frame source)
     {
-        el::Node list=source.measured_uniform_list(source.root()!!,el::box((el::Key)2,0).height(el::content().between(0,40)),{100,50,0,false},handle)!!;
+        el::Node list=source.measured_uniform_list(source.root()!!,el::box((el::Key)2,0).height(el::content().between(0,40)),{100,50,0,false},handle,{.sizing=el::UniformSizing.INFER})!!;
         source.layout()!!;
         source.@measure_uniform(list; el::Frame frame, uint index, el::Node row)
         {
@@ -218,7 +218,7 @@ fn void? coupled(el::Tree* tree, el::ScrollHandle fixed, el::ScrollHandle measur
     tree.@frame({0,0,60,100},el::box((el::Key)1,0).column(0,0); el::Frame source)
     {
         el::Node a=source.uniform_list(source.root()!,el::box((el::Key)2,0).grow(),{100,10,0,false},fixed)!;
-        el::Node b=source.measured_uniform_list(source.root()!,el::box((el::Key)3,0).height(el::content()),{2,0,0,false},measured)!;
+        el::Node b=source.measured_uniform_list(source.root()!,el::box((el::Key)3,0).height(el::content()),{2,0,0,false},measured,{.sizing=el::UniformSizing.INFER})!;
         source.layout()!;
         if (late) source.@uniform_rows(a; uint index, el::Node row) { (void)index; (void)row; }!;
         source.@measure_uniform(b; el::Frame frame, uint index, el::Node row)

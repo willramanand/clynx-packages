@@ -43,7 +43,11 @@ fn bool? measure(State* state, uint index, bool responsive = false) @private
     if (count > 1) main += (double)(count - 1) * node.style.gap;
     double width = node.style.is_row ? main : cross;
     double height = node.style.is_row ? cross : main;
-    if (node.uniform) { width=uniform_natural_width(node); height=uniform_extent(node.uniform_spec); }
+    if (node.uniform)
+    {
+        width=uniform_intrinsic_width(node);
+        height=node.uniform_options.sizing == UniformSizing.INFER ? uniform_extent(node.uniform_spec) : 0;
+    }
     double text_width = (double)node.text_length * 6 * node.style.scale;
     double text_height = node.text_length ? (double)7 * node.style.scale : 0;
     if (node.style.shaped)

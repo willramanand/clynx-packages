@@ -197,7 +197,7 @@ fn void intrinsic_image(gpui::App* app)
         tree.@frame({10,20,120,40},el::box((el::Key)1,0).column(0,0).align(el::Align.START); el::Frame source)
         {
             el::Element description=el::box((el::Key)2,40).width(pass ? el::px(120) : el::content()).inset(2);
-            el::Node list=source.measured_uniform_list(source.root()!!,description,{1,0,0,false},handle,WIDE)!!;
+            el::Node list=source.measured_uniform_list(source.root()!!,description,{1,0,0,false},handle,{.horizontal=el::UniformWidth.UNCONSTRAINED,.sizing=el::UniformSizing.INFER})!!;
             source.layout()!!;
             source.@measured_uniform_rows(list; el::Frame frame, uint index, el::Node row)
             {
