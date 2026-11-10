@@ -29,16 +29,18 @@ fn void? counter_changed(entity::WeakEntity{Counter} subject, MetricsContext con
 
 fn ulong local_count(el::Tree* tree, el::Key key)
 {
-    el::Key[2] path = {ROOT, key};
+    el::Key[3] path = {ROOT, (el::Key)40, key};
     if (try id = tree.find(path[..])) return tree.activations(id)!!;
     return 0;
 }
 
-fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action, String label, float height, uint color)
+fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action, String label, float height, uint color, bool flexible = false)
 {
-    (void)frame.add(parent, el::box(key, height).inset(20)
+    el::Element description = el::box(key, height).inset(12)
         .bg(ui::rgb(color)).hover_bg(ui::rgb(0x53b4c5)).pressed_bg(ui::rgb(0x35748c))
-        .on_click(action).label(label, 2, ui::rgb(0xe9eef8)))!;
+        .on_click(action).label(label, 2, ui::rgb(0xe9eef8));
+    if (flexible) description = description.width(el::px(0)).grow();
+    (void)frame.add(parent, description)!;
 }
 
 fn void? render(el::Tree* tree, Counter state, Metrics metrics, input::Size size)
@@ -46,7 +48,7 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, input::Size size
     ui::Color white = ui::rgb(0xe9eef8);
     ui::Color muted = ui::rgb(0x93a4bd);
     float panel_width = (float)size.width - 80;
-    if (panel_width < 260) panel_width = 260;
+    if (panel_width < 0) panel_width = 0;
     char[64] digits;
     ulong increments = local_count(tree, INCREMENT_KEY);
     ulong resets = local_count(tree, RESET_KEY);
@@ -60,9 +62,10 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, input::Size size
         el::Node counter = frame.add(root, el::box((el::Key)4, 72).column(12, 8).bg(ui::rgb(0x1c2b46)))!;
         (void)frame.add(counter, el::box((el::Key)1, 14).label("CLICKS", 2, muted))!;
         (void)frame.add(counter, el::box((el::Key)2, 21).label((String)io::bprintf(&digits, "%d", state.clicks)!, 3, white))!;
-        if (state.reversed) button(frame, root, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET - %d", resets)!, 42, 0x293b58)!;
-        button(frame, root, INCREMENT_KEY, INCREMENT, (String)io::bprintf(&digits, "+ INCREMENT - %d", increments)!, 50, 0x419bad)!;
-        if (!state.reversed) button(frame, root, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET - %d", resets)!, 42, 0x293b58)!;
+        el::Node controls = frame.add(root, el::box((el::Key)40, 0).height(el::content()).row(0, 12).align(el::Align.CENTER))!;
+        if (state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, 42, 0x293b58, true)!;
+        button(frame, controls, INCREMENT_KEY, INCREMENT, (String)io::bprintf(&digits, "+ ADD %d", increments)!, 50, 0x419bad, true)!;
+        if (!state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, 42, 0x293b58, true)!;
         button(frame, root, (el::Key)22, SWAP, "SWAP BUTTON ORDER", 38, 0x293b58)!;
         (void)frame.add(root, el::box((el::Key)5, 14).label("WEAK OBSERVER NOTIFICATIONS", 2, muted))!;
         (void)frame.add(root, el::box((el::Key)6, 14).label((String)io::bprintf(&digits, "%d - LAST CLICKS %d", metrics.notifications, metrics.last_clicks)!, 2, white))!;

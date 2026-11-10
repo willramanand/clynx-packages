@@ -1,6 +1,6 @@
 // Original C3 behavioral adaptation of GPUI's element phases and keyed ID paths.
 // Reference: Zed f0d896f2c18a543335eb155f729d36b624695591, crates/gpui/src/element.rs.
-// Built-in fixed-height columns/labels only; no Taffy or Rust trait/API parity.
+// Built-in measured rows/columns/labels; no Taffy or Rust trait/API parity.
 module ui::elements;
 import ui, gpu, gpui @public, std::math, input;
 
@@ -9,6 +9,18 @@ excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
          GENERATION_EXHAUSTED, STALE_LAYOUT, NOT_SCROLLABLE, NOT_FOCUSABLE }
 typedef Key = ulong;
 enum Phase { BUILD, LAYOUT, PREPAINT, PAINTED }
+enum Sizing { CONTENT, PIXELS, PERCENT }
+enum Align { STRETCH, START, CENTER, END }
+enum Justify { START, CENTER, END, SPACE_BETWEEN }
+struct Length { Sizing kind; float value, min, max; bool constrained; }
+fn Length px(float value) => {.kind = Sizing.PIXELS, .value = value};
+// A fraction: percent(0.5) is half the parent's content dimension.
+fn Length percent(float value) => {.kind = Sizing.PERCENT, .value = value};
+fn Length content() => {};
+fn Length Length.between(self, float min, float max)
+{
+    self.min = min; self.max = max; self.constrained = true; return self;
+}
 struct ElementId { ulong tree, generation; uint slot; }
 fn bool ElementId.equals(self, ElementId other) =>
     self.tree == other.tree && self.generation == other.generation && self.slot == other.slot;
@@ -16,18 +28,30 @@ fn bool ElementId.equals(self, ElementId other) =>
 struct Element
 {
     Key key;
-    float height, padding, gap, scale;
+    Length width_size, height_size;
+    float padding, gap, scale, grow_weight;
+    Align alignment;
+    Justify justification;
     ui::Color background, hover, pressed, foreground, focus_color;
     ui::Action action;
     String text;
-    bool is_column, has_background, has_hover, has_pressed, clips, scrolls;
+    bool is_container, is_row, has_background, has_hover, has_pressed, clips, scrolls;
     bool accepts_focus, disabled, has_focus_color;
 }
-fn Element box(Key key, float height) => { .key = key, .height = height };
+fn Element box(Key key, float height) => { .key = key, .height_size = px(height) };
 fn Element Element.column(self, float padding, float gap)
 {
-    self.is_column = true; self.padding = padding; self.gap = gap; return self;
+    self.is_container = true; self.is_row = false; self.padding = padding; self.gap = gap; return self;
 }
+fn Element Element.row(self, float padding, float gap)
+{
+    self.is_container = true; self.is_row = true; self.padding = padding; self.gap = gap; return self;
+}
+fn Element Element.width(self, Length size) { self.width_size = size; return self; }
+fn Element Element.height(self, Length size) { self.height_size = size; return self; }
+fn Element Element.grow(self, float weight = 1) { self.grow_weight = weight; return self; }
+fn Element Element.align(self, Align alignment) { self.alignment = alignment; return self; }
+fn Element Element.justify(self, Justify justification) { self.justification = justification; return self; }
 fn Element Element.bg(self, ui::Color color) { self.background = color; self.has_background = true; return self; }
 fn Element Element.hover_bg(self, ui::Color color) { self.hover = color; self.has_hover = true; return self; }
 fn Element Element.pressed_bg(self, ui::Color color) { self.pressed = color; self.has_pressed = true; return self; }
@@ -60,6 +84,7 @@ struct NodeData
     Path path;
     ui::Rect bounds, layout_bounds, clip_bounds;
     float scroll_max;
+    float intrinsic_width, intrinsic_height;
     ElementId id;
     uint first_child, last_child, next_sibling;
     sz text_offset, text_length;
@@ -101,11 +126,19 @@ fn bool finite_rect(ui::Rect r) @private =>
     math::is_finite(r.x + r.width) && math::is_finite(r.y + r.height);
 fn bool finite_color(ui::Color c) @private =>
     math::is_finite(c.r) && math::is_finite(c.g) && math::is_finite(c.b) && math::is_finite(c.a);
+fn bool valid_length(Length length) @private =>
+    length.kind >= Sizing.CONTENT && length.kind <= Sizing.PERCENT &&
+    math::is_finite(length.value) && length.value >= 0 &&
+    math::is_finite(length.min) && length.min >= 0 && math::is_finite(length.max) && length.max >= 0 &&
+    (!length.constrained || length.max >= length.min);
 fn bool valid_element(Element e) @private =>
-    e.key != (Key)0 && math::is_finite(e.height) && e.height >= 0 &&
+    e.key != (Key)0 && valid_length(e.width_size) && valid_length(e.height_size) &&
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
+    math::is_finite(e.grow_weight) && e.grow_weight >= 0 &&
+    e.alignment >= Align.STRETCH && e.alignment <= Align.END &&
+    e.justification >= Justify.START && e.justification <= Justify.SPACE_BETWEEN &&
     math::is_finite(e.scale) && (!e.text.len || e.scale > 0) &&
-    (!e.scrolls || e.is_column) &&
+    (!e.scrolls || e.is_container) &&
     finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color);
 
 fn State*? validate_tree(Tree* tree) @private
@@ -204,7 +237,7 @@ fn Node? Frame.add(self, Node parent, Element element)
 {
     State* state = require_phase(self, Phase.BUILD)!;
     NodeData* owner = validate_node(self, parent)!;
-    if (!owner.style.is_column || !valid_element(element)) return INVALID_ELEMENT~;
+    if (!owner.style.is_container || !valid_element(element)) return INVALID_ELEMENT~;
     for (uint child = owner.first_child; child; child = state.nodes[child - 1].next_sibling)
     {
         if (state.nodes[child - 1].style.key == element.key) return DUPLICATE_KEY~;
@@ -221,31 +254,141 @@ fn Node? Frame.add(self, Node parent, Element element)
     owner.last_child = index + 1;
     return {self, index};
 }
+fn float bounded(Length length, float value) @private
+{
+    if (!length.constrained) return value;
+    if (value < length.min) return length.min;
+    return value > length.max ? length.max : value;
+}
+fn float? resolve_length(Length length, float intrinsic, float available, bool intrinsic_pass = false) @private
+{
+    double value = intrinsic;
+    if (length.kind == Sizing.PIXELS) value = length.value;
+    if (length.kind == Sizing.PERCENT) value = intrinsic_pass ? 0 : (double)length.value * available;
+    // Reject overflow even if a max constraint could conceal an invalid calculation.
+    if (!math::is_finite(value) || value > (double)math::FLOAT_MAX || value < 0) return INVALID_ELEMENT~;
+    return bounded(length, (float)value);
+}
+fn void? measure(State* state, uint index) @private
+{
+    NodeData* node = &state.nodes[index];
+    double main = 0;
+    double cross = 0;
+    uint count = 0;
+    for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
+    {
+        measure(state, child - 1)!;
+        NodeData* item = &state.nodes[child - 1];
+        float width = resolve_length(item.style.width_size, item.intrinsic_width, 0, true)!;
+        float height = resolve_length(item.style.height_size, item.intrinsic_height, 0, true)!;
+        main += node.style.is_row ? width : height;
+        float item_cross = node.style.is_row ? height : width;
+        if (item_cross > cross) cross = item_cross;
+        count++;
+    }
+    if (count > 1) main += (double)(count - 1) * node.style.gap;
+    double width = node.style.is_row ? main : cross;
+    double height = node.style.is_row ? cross : main;
+    double text_width = (double)node.text_length * 6 * node.style.scale;
+    double text_height = node.text_length ? (double)7 * node.style.scale : 0;
+    if (text_width > width) width = text_width;
+    if (text_height > height) height = text_height;
+    width += (double)2 * node.style.padding;
+    height += (double)2 * node.style.padding;
+    if (!math::is_finite(width) || !math::is_finite(height) || width > (double)math::FLOAT_MAX || height > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
+    node.intrinsic_width = (float)width; node.intrinsic_height = (float)height;
+}
 fn void? layout_children(State* state, uint index) @private
 {
     NodeData* parent = &state.nodes[index];
-    float cursor = parent.bounds.y + parent.style.padding;
-    float width = parent.bounds.width - 2 * parent.style.padding;
-    if (width < 0) width = 0;
+    ui::Rect area = content_bounds(parent);
+    if (!finite_rect(area)) return INVALID_ELEMENT~;
+    bool row = parent.style.is_row;
+    double available = row ? area.width : area.height;
+    double used = 0;
+    uint count = 0;
+    // Resolve bases first. Fixed items keep their sizes when content overflows.
     for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
     {
         NodeData* node = &state.nodes[child - 1];
-        node.bounds = {parent.bounds.x + parent.style.padding, cursor, width, node.style.height};
-        node.layout_bounds = node.bounds;
+        float width = resolve_length(node.style.width_size, node.intrinsic_width, area.width)!;
+        float height = resolve_length(node.style.height_size, node.intrinsic_height, area.height)!;
+        if (parent.style.alignment == Align.STRETCH)
+        {
+            if (row && node.style.height_size.kind == Sizing.CONTENT) height = bounded(node.style.height_size, area.height);
+            if (!row && node.style.width_size.kind == Sizing.CONTENT) width = bounded(node.style.width_size, area.width);
+        }
+        node.bounds = {.width = width, .height = height};
+        used += row ? width : height;
+        count++;
+    }
+    if (count > 1) used += (double)(count - 1) * parent.style.gap;
+    double remaining = available > used ? available - used : 0;
+    // Freeze max-constrained items and redistribute their unused share.
+    bool[LIMIT] frozen;
+    for (uint pass = 0; pass < count && remaining > 0; pass++)
+    {
+        double weights = 0;
+        for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
+        {
+            if (!frozen[child - 1]) weights += state.nodes[child - 1].style.grow_weight;
+        }
+        if (!weights) break;
+        double charged = 0;
+        bool hit_limit = false;
+        for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
+        {
+            NodeData* node = &state.nodes[child - 1];
+            if (frozen[child - 1] || !node.style.grow_weight) continue;
+            Length size = row ? node.style.width_size : node.style.height_size;
+            float prior = row ? node.bounds.width : node.bounds.height;
+            double target = prior + remaining * ((double)node.style.grow_weight / weights);
+            if (size.constrained && target >= size.max)
+            {
+                target = size.max; frozen[child - 1] = true; hit_limit = true;
+            }
+            float next = (float)target;
+            if (!math::is_finite(next)) return INVALID_ELEMENT~;
+            charged += (double)next - prior;
+            if (row) { node.bounds.width = next; }
+            else { node.bounds.height = next; }
+        }
+        remaining = remaining > charged ? remaining - charged : 0;
+        if (!hit_limit || charged <= 0) break;
+    }
+    double extra_gap = 0;
+    double offset = 0;
+    if (parent.style.justification == Justify.CENTER) offset = remaining / 2;
+    if (parent.style.justification == Justify.END) offset = remaining;
+    if (parent.style.justification == Justify.SPACE_BETWEEN && count > 1) extra_gap = remaining / (double)(count - 1);
+    double cursor = (row ? area.x : area.y) + offset;
+    double bottom = area.y;
+    for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
+    {
+        NodeData* node = &state.nodes[child - 1];
+        double cross_space = row ? (double)area.height - node.bounds.height : (double)area.width - node.bounds.width;
+        if (cross_space < 0) cross_space = 0;
+        double cross_offset = 0;
+        if (parent.style.alignment == Align.CENTER) cross_offset = cross_space / 2;
+        if (parent.style.alignment == Align.END) cross_offset = cross_space;
+        node.bounds.x = (float)(row ? cursor : area.x + cross_offset);
+        node.bounds.y = (float)(row ? area.y + cross_offset : cursor);
         if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
+        node.layout_bounds = node.bounds;
         layout_children(state, child - 1)!;
-        cursor += node.style.height + parent.style.gap;
+        double edge = (double)node.bounds.y + node.bounds.height;
+        if (edge > bottom) bottom = edge;
+        cursor += (row ? node.bounds.width : node.bounds.height) + (double)parent.style.gap + extra_gap;
         if (!math::is_finite(cursor)) return INVALID_ELEMENT~;
     }
-    float used = parent.first_child ? cursor - parent.bounds.y - parent.style.padding - parent.style.gap : 0;
-    float available = parent.bounds.height - 2 * parent.style.padding;
-    if (available < 0) available = 0;
-    parent.scroll_max = used > available ? used - available : 0;
-    if (!math::is_finite(parent.scroll_max)) return INVALID_ELEMENT~;
+    double overflow = bottom - ((double)area.y + area.height);
+    if (overflow > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
+    parent.scroll_max = overflow > 0 ? (float)overflow : 0;
 }
 fn void? Frame.layout(self)
 {
     State* state = require_phase(self, Phase.BUILD)!;
+    measure(state, 0)!;
     layout_children(state, 0)!;
     state.phase = Phase.LAYOUT;
 }

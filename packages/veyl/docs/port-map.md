@@ -92,3 +92,13 @@ copying GPUI's handle map, and dispatches direct action values instead of a full
 key-context or capture/bubble engine. The bounded queue, transactional native
 normalization, overflow policy, visible-only traversal and release-activation
 rules are explicit prototype contracts. No Rust implementation text was copied.
+
+## T11 behavior references
+
+The same pinned `elements/div.rs` reference describes requesting child layouts
+before resolving bounds and aggregating child extents during prepaint. T11 adds
+an original measured row/column engine behind those existing phases. It borrows
+the architectural split, not Taffy's implementation or full flexbox semantics.
+The deterministic intrinsic-percentage rule, explicit grow, fixed overflow and
+bounded storage are this prototype's contract. No Rust implementation text was
+copied. Textures, wrapping/shrink and general GPUI layout compatibility remain open.

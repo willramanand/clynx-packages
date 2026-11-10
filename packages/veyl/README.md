@@ -37,8 +37,11 @@ Button identity/local counts survive swapping order. See
 [T7 validation](docs/validation-t7.md), [T8 validation](docs/validation-t8.md) and
 [T9 validation](docs/validation-t9.md) and [T10 validation](docs/validation-t10.md).
 
-The UI remains intentionally limited: bitmap ASCII labels, simple
-column layout and rectangular pointer targets. GPU descriptors, device setup,
+Rows and columns support measured content, pixel/percentage sizes, min/max bounds,
+weighted grow and alignment. See [T11 validation](docs/validation-t11.md).
+
+The UI remains intentionally limited: bitmap ASCII labels, bounded
+row/column layout and rectangular pointer targets. GPU descriptors, device setup,
 pipelines, frame submission and cleanup now run in C3 through generated bindings.
 The native C adapter handles only Win32 windows/input; generated C verification
 code independently checks ABI layouts/defaults. This is a renderer-sized wgpu

@@ -41,9 +41,13 @@ Keyed visible/enabled controls support pointer focus, Tab/Shift+Tab traversal an
 Enter/Space release activation with clipped focus outlines. Four keys are mapped;
 this is not a text-input or general key-binding implementation.
 
-Next continue T5 with broader layout sizing (rows, constrained/flexible dimensions
-and content measurement) on this tree, then proven text shaping/rasterization and
-editing/IME. Keep renderer/entity boundaries small and reuse proven libraries
+T11 adds measured rows and columns, pixel/percentage/content dimensions, min/max
+constraints, weighted positive free-space growth and alignment/justification.
+The demo's keyed add/reset controls share a flexible row. This is a bounded layout
+engine for the built-in tree, not Taffy/CSS layout parity.
+
+Next continue T5 with proven text shaping/rasterization and editing/IME.
+Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
 deferred until then; task numbers do not put Kit ahead of unfinished T5 work.
 

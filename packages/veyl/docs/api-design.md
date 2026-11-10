@@ -428,3 +428,33 @@ the tree's thread/lifetime/phase checks, including in unchecked builds.
 This is direct focused-element action dispatch, not GPUI's full focus tree,
 capture/bubble key propagation, key-context registry, tab-index system, text
 editing, accessibility focus or focus trapping/modal framework.
+
+### Measured rows and columns
+
+`box(key, height)` keeps an explicit pixel height and content width. A column
+stretches content-width children by default; a row measures their intrinsic width.
+`.height(content())` opts into measured height. `width(px(120))`,
+`width(percent(0.5))` and `height(percent(0.25))` resolve against the parent's
+content box. Percent values are fractions, not numbers from 0 to 100.
+`px(120).between(80, 160)` applies inclusive bounds; `between(0, 0)` means zero.
+
+`row(padding, gap)` and `column(padding, gap)` set the main axis. Measurements
+include copied bitmap text, direct children, padding and gaps. Percentage children
+contribute zero before constraints during intrinsic measurement; their final size
+uses the assigned parent box. The root always uses the supplied viewport.
+
+`.grow(weight)` distributes positive free space along the parent's main axis.
+Items at a maximum freeze and their remaining share redistributes. A zero-pixel
+base plus grow gives proportional flexible space. Fixed items overflow when space
+is insufficient; this slice does not implement shrink or wrapping. Cross-axis
+`align(STRETCH|START|CENTER|END)` and main-axis
+`justify(START|CENTER|END|SPACE_BETWEEN)` belong to the parent. Content dimensions
+stretch; explicit pixel/percentage dimensions keep their resolved size.
+
+Layout validates finite calculations before advancing phases. Frame failure keeps
+the previous committed hits, focus, keyed state and scroll limits. Vertical scroll
+uses resolved child bottoms on either axis. Clipping and paint use those same
+resolved boxes. Limits remain 64 nodes and 16 keyed path levels.
+
+This engine is original C3 code; it does not provide Taffy, full CSS flexbox,
+baseline alignment, absolute positioning, text wrapping, grid or API parity.
