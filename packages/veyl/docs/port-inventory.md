@@ -29,7 +29,7 @@ has not run. The validation reports contain the actual evidence.
 | Views and custom elements | Partial: concrete built-in descriptions; extensible view/custom layout/prepaint/paint contracts remain |
 | Element identity and phases | Partial: keyed paths and atomic built-in frames; custom element integration remains |
 | Flex layout | Partial: row/column bases, bounds, grow/shrink, wrap, bounded intrinsic propagation, per-item cross alignment, align/justify and reversed main-axis/line placement, physical/flex-relative cross alignment and explicit no-wrap, wrapped-line edge/center/stretch/spacing distribution and signed vertical scroll ranges; RTL and wider flex sizing remain |
-| Other layout/style | Partial: relative/absolute edge insets; margins, grid, broader containing blocks/stacking, richer sizing and style inheritance/refinement remain |
+| Other layout/style | Partial: relative/absolute edge insets plus physical signed pixel/percentage/auto margins integrated with intrinsic/flex/wrap/scroll geometry; grid, writing modes, broader containing blocks/stacking, richer sizing and style inheritance/refinement remain |
 | Clipping and scrolling | Partial: rectangular masks, nested vertical wheel; horizontal/touch/pixel gesture behavior and scroll handles remain |
 | Focus | Partial: keyed controls/fields, Tab and activation; focus scopes/traps, programmatic broader focus and accessibility integration remain |
 | Pointer/gestures | Partial: primary clicks/drag selection; hover callbacks, secondary/middle buttons, gestures, drag/drop and cursors remain |

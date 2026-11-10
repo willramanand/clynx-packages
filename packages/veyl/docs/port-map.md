@@ -728,3 +728,24 @@ bounded overflow/default/intrinsic policies remain explicit rather than a full
 CSS/Taffy claim. [T67 validation](validation-t67.md) records all distributions,
 axes/reversals, fractional spacing, constrained stretch, input/scroll geometry
 and rollback evidence.
+
+
+## T68 physical margin edges
+
+Reviewed Style.margin in pinned GPUI
+[style.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/style.rs),
+blob `323c79e004fef41ffce959ac67eee2600ab50d39`: four Length edges separate from
+padding and border. No Rust or Taffy layout implementation text is copied.
+The [W3C flex item margin](https://www.w3.org/TR/css-flexbox-1/#item-margins)
+and [auto margin](https://www.w3.org/TR/css-flexbox-1/#auto-margins) contracts
+inform noncollapsing physical edges, width-based percentages and zero auto bases
+with post-flex free-space allocation. Cross auto behavior follows the
+[physical-leading overflow rule](https://www.w3.org/TR/css-flexbox-1/#cross-margins).
+
+Original C3 code adds typed signed pixel/percentage/auto edges, checked private
+resolution and outer sizing over the existing bounded engine. Main/cross auto,
+constrained stretch, reverse/relative/absolute placement and margin-aware scroll
+extents retain explicit C3 intrinsic, containing-block and publication policies.
+This is not full CSS/Taffy or writing-mode parity.
+[T68 validation](validation-t68.md) records executed sizing, ownership-boundary,
+input/scroll and rollback evidence.

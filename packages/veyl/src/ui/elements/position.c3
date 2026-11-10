@@ -35,25 +35,49 @@ fn void? relative_position(NodeData* node, ui::Rect area) @private
     node.bounds.x = (float)((double)node.bounds.x + x);
     node.bounds.y = (float)((double)node.bounds.y + y);
 }
-fn float? anchored_size(Length length, float intrinsic, float available, Inset start, Inset end) @private
+fn float? anchored_size(Length length, float intrinsic, float available, Inset start, Inset end, double margins) @private
 {
     if (length.kind != Sizing.CONTENT || !start.present || !end.present) return resolve_length(length, intrinsic, available);
-    double value = (double)available - inset_value(start, available)! - inset_value(end, available)!;
+    double value = (double)available - inset_value(start, available)! - inset_value(end, available)! - margins;
     if (!math::is_finite(value) || value > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
     return bounded(length, value > 0 ? (float)value : 0);
+}
+fn void? anchored_margins(Margin first, Margin last, double available, double inset_start, double inset_end,
+    float size, bool both, double* start, double* end) @private
+{
+    bool start_auto=first.kind == MarginKind.AUTO;
+    bool end_auto=last.kind == MarginKind.AUTO;
+    if (!both || (!start_auto && !end_auto)) return;
+    double free=available-inset_start-inset_end-size-*start-*end;
+    if (start_auto && end_auto)
+    {
+        *start=free > 0 ? free/2 : 0;
+        *end=free-*start;
+    }
+    else if (start_auto) { *start=free; }
+    else { *end=free; }
+    if (!math::is_finite(*start) || !math::is_finite(*end) || *start > (double)math::FLOAT_MAX || *start < -(double)math::FLOAT_MAX || *end > (double)math::FLOAT_MAX || *end < -(double)math::FLOAT_MAX) return INVALID_ELEMENT~;
 }
 fn void? absolute_position(State* state, uint child, ui::Rect area) @private
 {
     NodeData* node = &state.nodes[child - 1];
     Insets offsets = node.style.insets;
-    node.bounds = {.width = anchored_size(node.style.width_size, node.intrinsic_width, area.width, offsets.left, offsets.right)!,
-        .height = anchored_size(node.style.height_size, node.intrinsic_height, area.height, offsets.top, offsets.bottom)!};
+    node.margin=resolve_margins(node.style.margin_edges,area.width)!;
+    node.bounds = {.width = anchored_size(node.style.width_size, node.intrinsic_width, area.width, offsets.left, offsets.right,horizontal_margin(node.margin))!,
+        .height = anchored_size(node.style.height_size, node.intrinsic_height, area.height, offsets.top, offsets.bottom,vertical_margin(node.margin))!};
     bool stretched_cross = node.style.is_row ? offsets.top.present && offsets.bottom.present : offsets.left.present && offsets.right.present;
     resolve_wrapped_cross(state, child, stretched_cross)!;
-    double x = offsets.left.present ? inset_value(offsets.left, area.width)! :
-        (offsets.right.present ? (double)area.width - inset_value(offsets.right, area.width)! - node.bounds.width : 0);
-    double y = offsets.top.present ? inset_value(offsets.top, area.height)! :
-        (offsets.bottom.present ? (double)area.height - inset_value(offsets.bottom, area.height)! - node.bounds.height : 0);
+    double left=inset_value(offsets.left,area.width)!;
+    double right=inset_value(offsets.right,area.width)!;
+    double top=inset_value(offsets.top,area.height)!;
+    double bottom=inset_value(offsets.bottom,area.height)!;
+    Margins margins=node.style.margin_edges;
+    anchored_margins(margins.left,margins.right,area.width,left,right,node.bounds.width,offsets.left.present && offsets.right.present,&node.margin.left,&node.margin.right)!;
+    anchored_margins(margins.top,margins.bottom,area.height,top,bottom,node.bounds.height,offsets.top.present && offsets.bottom.present,&node.margin.top,&node.margin.bottom)!;
+    double x = offsets.left.present ? left+node.margin.left :
+        (offsets.right.present ? (double)area.width-right-node.bounds.width-node.margin.right : node.margin.left);
+    double y = offsets.top.present ? top+node.margin.top :
+        (offsets.bottom.present ? (double)area.height-bottom-node.bounds.height-node.margin.bottom : node.margin.top);
     node.bounds.x = (float)((double)area.x + x);
     node.bounds.y = (float)((double)area.y + y);
     if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;

@@ -51,7 +51,7 @@ fn double cross_offset(NodeData* parent, NodeData* node, double space) @private
     return 0;
 }
 fn bool cross_stretched(NodeData* parent, NodeData* node) @private =>
-    !parent.style.wraps && cross_alignment(parent, node) == Align.STRETCH &&
+    !parent.style.wraps && !cross_auto(node,parent.style.is_row) && cross_alignment(parent, node) == Align.STRETCH &&
     (parent.style.is_row ? node.style.height_size.kind == Sizing.CONTENT : node.style.width_size.kind == Sizing.CONTENT);
 
 fn float? wrapped_cross(State* state, uint index) @private
@@ -99,18 +99,19 @@ fn uint? prepare_lines(State* state, uint index, ui::Rect area, FlexLine[] lines
     for (uint child = first_flow(state, parent); child; child = flow_next(state, child))
     {
         NodeData* node = &state.nodes[child - 1];
+        node.margin=resolve_margins(node.style.margin_edges,area.width)!;
         float width = resolve_length(node.style.width_size, node.intrinsic_width, area.width)!;
         float height = resolve_length(node.style.height_size, node.intrinsic_height, area.height)!;
         bool stretched = cross_stretched(parent, node);
         if (stretched)
         {
-            if (row) { height = bounded(node.style.height_size, area.height); }
-            else { width = bounded(node.style.width_size, area.width); }
+            if (row) { height = margin_stretch(node.style.height_size,area.height,cross_margin(node,row))!; }
+            else { width = margin_stretch(node.style.width_size,area.width,cross_margin(node,row))!; }
         }
         node.bounds = {.width = width, .height = height};
         // Stretch fixes the child's own cross only when the two axes agree.
         resolve_wrapped_cross(state, child, stretched && row == node.style.is_row)!;
-        double main = row ? node.bounds.width : node.bounds.height;
+        double main = (row ? node.bounds.width : node.bounds.height)+main_margin(node,row);
         bool next = !count;
         if (count && parent.style.wraps) next = lines[count - 1].used + parent.style.gap + main > available;
         if (next)
@@ -127,13 +128,14 @@ fn uint? prepare_lines(State* state, uint index, ui::Rect area, FlexLine[] lines
     {
         FlexLine* line = &lines[i];
         line.remaining = flex_main(state, parent, row, available, line.used, line.count, line.first, line.end)!;
+        main_auto(state,row,line)!;
         for (uint child = line.first; child != line.end; child = flow_next(state, child))
         {
             NodeData* node = &state.nodes[child - 1];
             // A grow/shrink change to a nested wrapper's main size can change
             // its natural cross extent. Do not undo the parent's main sizing.
             if (row == node.style.is_row) resolve_wrapped_cross(state, child, cross_stretched(parent, node))!;
-            double cross = row ? node.bounds.height : node.bounds.width;
+            double cross = (row ? node.bounds.height : node.bounds.width)+cross_margin(node,row);
             if (cross > line.cross) line.cross = cross;
         }
         if (!parent.style.wraps) line.cross = row ? area.height : area.width;
@@ -151,11 +153,11 @@ fn uint? prepare_lines(State* state, uint index, ui::Rect area, FlexLine[] lines
             for (uint child = line.first; child != line.end; child = flow_next(state, child))
             {
                 NodeData* node = &state.nodes[child - 1];
-                if (cross_alignment(parent, node) != Align.STRETCH) continue;
+                if (cross_auto(node,row) || cross_alignment(parent, node) != Align.STRETCH) continue;
                 Length cross = row ? node.style.height_size : node.style.width_size;
                 if (cross.kind != Sizing.CONTENT) continue;
-                if (row) { node.bounds.height = bounded(cross, (float)line.cross); }
-                else { node.bounds.width = bounded(cross, (float)line.cross); }
+                if (row) { node.bounds.height = margin_stretch(cross,line.cross,cross_margin(node,row))!; }
+                else { node.bounds.width = margin_stretch(cross,line.cross,cross_margin(node,row))!; }
             }
         }
     }

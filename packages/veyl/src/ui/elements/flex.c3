@@ -51,7 +51,8 @@ fn double? flex_main(State* state, NodeData* parent, bool row, double available,
         used = count > 1 ? (double)(count - 1) * parent.style.gap : 0;
         for (uint child = first; child != end; child = flow_next(state, child))
         {
-            used += row ? state.nodes[child - 1].bounds.width : state.nodes[child - 1].bounds.height;
+            NodeData* node=&state.nodes[child-1];
+            used += (row ? node.bounds.width : node.bounds.height)+main_margin(node,row);
         }
     }
     double remaining = available > used ? available - used : 0;

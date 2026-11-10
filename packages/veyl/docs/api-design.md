@@ -1972,3 +1972,37 @@ allocated cross free space, so content-sized ancestors retain their natural
 extent. Existing responsive reconciliation, relative/absolute positioning,
 signed scroll ranges and transactional publication remain in force. See
 [T67 validation](validation-t67.md).
+
+
+## Physical margin values
+
+`margin_px(value)`, `margin_percent(fraction)` and `margin_auto()` create copied
+Margin values. `.margin(value)` sets all edges; `.margins(Margins)` accepts
+left/top/right/bottom values; `.margin_x/y` and `.margin_left/top/right/bottom`
+refine them. Pixel/percentage values may be negative and must be finite. Physical
+edges do not swap under main/wrap reversal. All percentage edges resolve against
+the direct parent's content width; intrinsic percentage/auto contributions are
+zero. Root viewport geometry ignores its own margins.
+
+Margins add without collapsing. Outer sizes determine intrinsic contributions,
+wrap membership, flex free space and line cross extent. Border dimensions keep
+their existing size/min/max contract and shrink weighting; numeric margins do
+not shrink. Negative margins can reduce reserved space and create overlap.
+
+Main-axis auto margins share positive free space after flexing and before
+justification. Cross auto margins override alignment/stretch and distribute
+space within the final line; overflowing items retain physical leading
+readability. Numeric cross margins are subtracted before constrained item
+stretch. Auto margins remain zero during intrinsic/flex base sizing.
+
+Relative offsets shift the final margin box after flow. Absolute opposing
+insets stretch border size inside numeric margins. When both anchors are
+present, auto margins absorb remaining space; otherwise absolute auto edges
+remain zero. The containing block remains the direct parent's content box.
+No broader CSS static-position/containing-block claim is introduced.
+
+Margin space is not painted or hit-tested, and does not enlarge focus outlines
+or content boxes. Both border and outer margin edges contribute to vertical
+scroll envelopes, including trailing space and supported reversed leading
+overflow. Keyed offsets/ranges, focus/identity and output retain existing
+transactional publication/rollback rules. See [T68 validation](validation-t68.md).

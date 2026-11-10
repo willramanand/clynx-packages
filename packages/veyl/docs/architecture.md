@@ -312,6 +312,18 @@ responsive content propagation remains independent. Default flex-start and
 nowrap preserve prior placement. Candidate scroll bounds and final paint/hit
 geometry use the same resulting positions. See [T67 validation](validation-t67.md).
 
+T68 keeps public margin values separate from size lengths. margins.c3 owns
+physical edge validation/resolution, auto distribution, constrained margin-aware
+stretch and outer scroll envelopes. Node staging stores private resolved double
+edges, refreshed before each sizing pass. Intrinsic measurement treats percent/
+auto margins as zero; actual percentages use parent content width. Flex/wrap
+planning uses outer sizes while shrink bases/min/max stay border-sized. Main
+auto runs after flex sizing, cross auto after final line allocation. Placement
+keeps physical edges across reversals and applies relative offsets afterward;
+absolute opposing anchors exclude margins from stretched border size. Border
+geometry still drives paint/hits, and candidate scroll state publishes only on
+commit. No native ABI changes are needed. See [T68 validation](validation-t68.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

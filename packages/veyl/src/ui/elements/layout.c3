@@ -30,8 +30,11 @@ fn bool? measure(State* state, uint index, bool responsive = false) @private
         if (item.style.placement == Placement.ABSOLUTE) continue;
         float width = resolve_length(item.style.width_size, item.intrinsic_width, 0, true)!;
         float height = resolve_length(item.style.height_size, item.intrinsic_height, 0, true)!;
-        main += node.style.is_row ? width : height;
-        float item_cross = node.style.is_row ? height : width;
+        ResolvedMargins margins=resolve_margins(item.style.margin_edges,0)!;
+        double outer_width=(double)width+horizontal_margin(margins);
+        double outer_height=(double)height+vertical_margin(margins);
+        main += node.style.is_row ? outer_width : outer_height;
+        double item_cross = node.style.is_row ? outer_height : outer_width;
         if (item_cross > cross) cross = item_cross;
         count++;
     }
@@ -97,22 +100,25 @@ fn void? layout_children(State* state, uint index) @private
         for (uint child = line.first; child != line.end; child = flow_next(state, child))
         {
             NodeData* node = &state.nodes[child - 1];
-            double cross_space = line.cross - (row ? node.bounds.height : node.bounds.width);
+            resolve_cross_auto(node,row,line.cross)!;
+            double cross_space = line.cross - (row ? node.bounds.height : node.bounds.width)-cross_margin(node,row);
             if (cross_space < 0) cross_space = 0;
-            double cross_shift = cross_offset(parent, node, cross_space);
+            double cross_shift = cross_auto(node,row) ? 0 : cross_offset(parent, node, cross_space);
+            cross_shift += row ? node.margin.top : node.margin.left;
             double main_size = row ? node.bounds.width : node.bounds.height;
-            if (reverse) cursor -= main_size;
-            node.bounds.x = (float)(row ? cursor : cross_cursor + cross_shift);
-            node.bounds.y = (float)(row ? cross_cursor + cross_shift : cursor);
+            double start_margin=row ? node.margin.left : node.margin.top;
+            double end_margin=row ? node.margin.right : node.margin.bottom;
+            double main_origin=reverse ? cursor-end_margin-main_size : cursor+start_margin;
+            node.bounds.x = (float)(row ? main_origin : cross_cursor + cross_shift);
+            node.bounds.y = (float)(row ? cross_cursor + cross_shift : main_origin);
             relative_position(node, area)!;
             if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
             node.layout_bounds = node.bounds;
             layout_children(state, child - 1)!;
-            double edge = (double)node.bounds.y + node.bounds.height;
-            if (edge > bottom) bottom = edge;
-            if (node.bounds.y < top) top = node.bounds.y;
+            scroll_extent(node,&top,&bottom);
             double gap = (double)parent.style.gap + extra_gap;
-            cursor += reverse ? -gap : main_size + gap;
+            double advance=main_size+start_margin+end_margin+gap;
+            cursor += reverse ? -advance : advance;
             if (!math::is_finite(cursor)) return INVALID_ELEMENT~;
         }
         double line_gap = parent.style.wraps ? (double)parent.style.line_gap + spacing.gap : 0;
@@ -126,9 +132,7 @@ fn void? layout_children(State* state, uint index) @private
         absolute_position(state, child, area)!;
         node.layout_bounds = node.bounds;
         layout_children(state, child - 1)!;
-        double edge = (double)node.bounds.y + node.bounds.height;
-        if (edge > bottom) bottom = edge;
-        if (node.bounds.y < top) top = node.bounds.y;
+        scroll_extent(node,&top,&bottom);
     }
     double overflow = bottom - ((double)area.y + area.height);
     if (overflow > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;

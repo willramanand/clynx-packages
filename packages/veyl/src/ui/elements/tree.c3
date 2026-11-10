@@ -37,6 +37,7 @@ struct Element
 {
     Key key;
     Length width_size, height_size;
+    Margins margin_edges;
     float padding, gap, line_gap, scale, grow_weight, shrink_weight, corner_radius, border_width;
     Align alignment;
     Align self_alignment;
@@ -159,6 +160,7 @@ struct NodeData
     Element style; // text slice is cleared after copying into the frame text arena
     Path path;
     ui::Rect bounds, layout_bounds, clip_bounds;
+    ResolvedMargins margin;
     float scroll_max, scroll_min;
     float intrinsic_width, intrinsic_height;
     float wrap_main, wrap_cross;
@@ -246,7 +248,7 @@ fn bool selection_valid(Element e) @private
     return false;
 }
 fn bool valid_element(Element e) @private =>
-    e.key != (Key)0 && valid_length(e.width_size) && valid_length(e.height_size) &&
+    e.key != (Key)0 && valid_length(e.width_size) && valid_length(e.height_size) && valid_margins(e.margin_edges) &&
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
     math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) &&
     (!e.wrap_reverses || e.wraps) && (!e.reverses || e.is_container) &&
