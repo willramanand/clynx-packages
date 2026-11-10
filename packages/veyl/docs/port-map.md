@@ -526,3 +526,27 @@ The existing C3 next-batch FIFO policy remains instead of claiming identical
 async-task executor scheduling. Background tasks, cross-thread wakes, idle
 dispatch, rendezvous/downcast/fallible Task facade variants and broader context
 parity remain open. [T57 validation](validation-t57.md) records executed scope.
+
+## T58 background CPU work and checked result delivery
+
+Reviewed BackgroundExecutor spawn and scheduling in the same pinned scheduler
+[executor.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/scheduler/src/executor.rs),
+blob `f655a5a19b14d3b49d348bfbb0eecce539c2d341`. Its background futures/results
+require Rust Send, schedule through a weak scheduler and return cancellable Task
+values. Foreground work has separate thread ownership. These behaviors motivate
+actual worker execution and result handoff; no Rust implementation text is copied.
+
+Original C3 code uses the pinned C3 standard-library bounded thread pool,
+explicit CPU payload transfer, checked worker scopes and foreground Task results.
+The selected Windows backend uses an unnamed manual-reset event per engine.
+[CreateEventW](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createeventw)
+documents persistent signal state until reset. The private window poll includes
+this event beside input through
+[MsgWaitForMultipleObjectsEx](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-msgwaitformultipleobjectsex).
+Reset and completion publication share the engine mutex. Shutdown joins workers
+before closing the event, preserving its wait lifetime.
+
+This implements CPU callbacks rather than claiming upstream background future,
+priority, dedicated/realtime session or Send semantics. No captured app pointer
+becomes safe to share. [T58 validation](validation-t58.md) separates real worker/
+event checks from compiled-only desktop polling and unrun broad qualification.

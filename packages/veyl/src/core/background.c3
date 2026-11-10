@@ -1,0 +1,158 @@
+// Original C3 adaptation of GPUI BackgroundExecutor's CPU-work/main-thread handoff.
+// Source identities and differences: docs/port-map.md. No Rust Send/Arc claim.
+module gpui;
+import std::thread, platform::wake @public;
+import platform;
+excuse { STALE_BACKGROUND, BACKGROUND_STOPPING, BACKGROUND_NO_RESULT }
+struct BackgroundToken { ulong app, engine, generation; uint slot, thread; }
+alias BackgroundRunFn = fn void?(void* capture, BackgroundToken context);
+struct BackgroundJob @private
+{
+    BackgroundEngine* engine;
+    void* capture;
+    void* input;
+    void* output;
+    DropFn drop_input, drop_output;
+    BackgroundRunFn run;
+    typeid input_type, result_type;
+    ulong generation;
+    uint slot, worker;
+    bool running, done, cancelled, has_output, receiver, notified;
+    fault error;
+    Waker target; // Main-thread metadata: worker entry never reads this field.
+}
+struct BackgroundEngine @private
+{
+    App* app; // Main-thread cleanup only, never accessed by worker callbacks.
+    ulong app_identity, identity;
+    uint thread;
+    thread::Mutex mx;
+    thread::ThreadPool pool;
+    wake::Signal signal;
+    BackgroundJob*[LIMIT] jobs;
+    ulong[LIMIT] generations;
+    bool stopping;
+}
+tlocal BackgroundJob* current_background @private;
+
+fn BackgroundEngine*? background_engine(App* app) @private
+{
+    validate_app(app)!;
+    if (app.global_mutating) return GLOBAL_BUSY~;
+    if (app.background) return app.background;
+    if (app.background_identity == ulong::max) return GENERATION_EXHAUSTED~;
+    BackgroundEngine* engine = mem::new(BackgroundEngine); defer catch mem::free(engine);
+    engine.mx.init()!; defer catch engine.mx.destroy();
+    engine.signal = wake::open()!; defer catch engine.signal.close();
+    engine.pool.init(mem, 2, LIMIT)!;
+    engine.app = app; engine.app_identity = app.identity; engine.identity = ++app.background_identity;
+    engine.thread = app.thread; app.background = engine; return engine;
+}
+fn BackgroundJob*? background_access(BackgroundToken token, typeid input_type, typeid result_type) @private
+{
+    // TLS is checked before any saved pointer is dereferenced: escaped contexts
+    // cannot reach a freed engine, even after shutdown/restart or slot reuse.
+    if (token.thread != platform::thread_id()) return WRONG_THREAD~;
+    BackgroundJob* job = current_background;
+    if (!job || token.app != job.engine.app_identity || token.engine != job.engine.identity ||
+        token.slot != job.slot || token.generation != job.generation ||
+        job.input_type != input_type || job.result_type != result_type) return STALE_BACKGROUND~;
+    return job;
+}
+fn void background_worker(void* value) @private
+{
+    BackgroundJob* job = value; BackgroundEngine* engine = job.engine;
+    engine.mx.lock()!!;
+    job.worker = platform::thread_id(); job.running = true;
+    bool skip = job.cancelled;
+    BackgroundToken token = {engine.app_identity, engine.identity, job.generation, job.slot, job.worker};
+    engine.mx.unlock();
+    fault error;
+    current_background = job;
+    if (!skip) { if (catch err = job.run(job.capture, token)) error = err; }
+    current_background = null;
+    engine.mx.lock()!!;
+    if (!skip && !error && !job.has_output) error = BACKGROUND_NO_RESULT;
+    job.error = error; job.running = false; job.done = true;
+    // Completion publication and signal reset share mx. A completion can never
+    // land between the pump's scan and reset and disappear without a wake.
+    engine.signal.set()!!;
+    engine.mx.unlock();
+    // No further job/engine access: the app may collect this record immediately.
+}
+fn void collect_background(BackgroundEngine* engine) @private
+{
+    BackgroundJob*[LIMIT] garbage; uint count = 0;
+    engine.mx.lock()!!;
+    foreach (index, job : engine.jobs)
+    {
+        if (!job || !job.done || job.receiver) continue;
+        garbage[count++] = job; engine.jobs[index] = null;
+    }
+    engine.mx.unlock();
+    bool previous = engine.app.global_mutating; engine.app.global_mutating = true;
+    defer engine.app.global_mutating = previous;
+    foreach (job : garbage[:count])
+    {
+        job.drop_input(job.capture);
+        if (job.has_output) { job.drop_output(job.output); }
+        else { mem::free(job.output); }
+        mem::free(job);
+    }
+}
+fn void release_background(void* value) @private
+{
+    BackgroundJob* job = value; BackgroundEngine* engine = job.engine;
+    engine.mx.lock()!!; job.cancelled = true; job.receiver = false; engine.mx.unlock();
+    collect_background(engine);
+}
+fn void? pump_background(App* app) @private
+{
+    if (!app.background) return;
+    BackgroundEngine* engine = app.background;
+    engine.mx.lock()!!;
+    // Keep the event set if capacity prevents an eligible notification.
+    // Retrying flush will retry these jobs without requiring another completion.
+    defer engine.mx.unlock();
+    foreach (job : engine.jobs)
+    {
+        if (!job || !job.done || !job.receiver || job.notified) continue;
+        (void)wake_task(job.target, true)!; job.notified = true;
+    }
+    engine.signal.reset()!;
+}
+fn bool? App.wait_background(&self, uint milliseconds = uint::max)
+{
+    validate_app(self)!;
+    if (self.global_mutating) return GLOBAL_BUSY~;
+    if (self.flushing) return REENTRANT_FLUSH~;
+    if (self.active_scopes) return BORROW_CONFLICT~;
+    if (!self.background) return false;
+    return self.background.signal.wait(milliseconds);
+}
+fn void? App.shutdown_background(&self)
+{
+    validate_app(self)!;
+    if (self.global_mutating) return GLOBAL_BUSY~;
+    if (self.flushing) return REENTRANT_FLUSH~;
+    if (self.active_scopes) return BORROW_CONFLICT~;
+    BackgroundEngine* engine = self.background; if (!engine) return;
+    engine.mx.lock()!!; engine.stopping = true;
+    Waker[LIMIT] targets; uint count = 0;
+    foreach (job : engine.jobs)
+    {
+        if (!job) continue;
+        job.cancelled = true;
+        if (job.receiver) targets[count++] = job.target;
+    }
+    engine.mx.unlock();
+    foreach (target : targets[:count])
+    {
+        if (try slot = waker_slot(target)) cancel_task(self, target.slot - 1);
+    }
+    // Process queued entries so each records completion; destroy_now would
+    // discard their callbacks and strand transferred payload ownership.
+    engine.pool.destroy();
+    collect_background(engine);
+    engine.signal.close(); engine.mx.destroy(); mem::free(engine); self.background = null;
+}

@@ -5,6 +5,7 @@ module gpui;
 alias os = module platform;
 import platform;
 import ownership;
+import platform::wake @public;
 
 excuse { APP_CLOSED, APP_MOVED, STORE_MOVED, WRONG_APP, WRONG_THREAD,
          BORROW_CONFLICT, READ_ONLY, STALE_CONTEXT, CAPACITY, REENTRANT_FLUSH,
@@ -74,6 +75,8 @@ struct App
     bool timer_clock_started;
     TaskRegistry* tasks;
     uint pending_tasks_count;
+    BackgroundEngine* background;
+    ulong background_identity;
 }
 
 fn void? validate_app(App* app) @private
@@ -118,6 +121,7 @@ fn void? App.close(&self)
     {
         return ownership::OWNERS_REMAIN~;
     }
+    self.shutdown_background()!;
     self.cancel_tasks()!;
     self.discard_deferred()!;
     self.discard_events()!;
@@ -148,7 +152,12 @@ fn void? attach_resource(App* app) @private
     app.live_resources++;
 }
 fn void detach_resource(App* app) @private { validate_app(app)!!; app.live_resources--; }
-fn bool? App.needs_work(&self) { validate_app(self)!; return self.dirty || self.effect_count > 0; }
+fn bool? App.needs_work(&self)
+{
+    validate_app(self)!;
+    if (self.dirty || self.effect_count > 0) return true;
+    return self.background ? self.background.signal.wait(0) : false;
+}
 fn bool? App.take_redraw(&self)
 {
     validate_app(self)!;
@@ -265,6 +274,8 @@ fn uint? App.flush(&self)
     if (self.active_scopes) return BORROW_CONFLICT~;
     validate_effects(self)!;
     if ((ulong)self.pending_events_count > ulong::max - self.event_generation) return GENERATION_EXHAUSTED~;
+    pump_background(self)!;
+    if (self.background) collect_background(self.background);
     promote_timers(self)!;
     self.flushing = true;
     defer self.flushing = false;

@@ -10,7 +10,7 @@ element / scene model, and wgpu-native rendering. Windows x64 first.
 ./tools/run.ps1 -Smoke  # render three actual GPU frames, then close
 ./tools/check.ps1       # focused API/input checks and native smoke
 ./tools/check.ps1 -Headless # focused checks without opening windows
-./tools/check-portable.ps1 # core/UI without native backend linkage
+./tools/check-portable.ps1 # core/UI with stdlib threads, no project window/graphics backend
 ```
 
 Requires Visual Studio C++ x64 build tools and pinned Windows SDK 10.0.26100.0.
@@ -79,7 +79,9 @@ composition now have headless checks. See [T56](docs/validation-t56.md); live
 wakeup review and full task/future executors remain open.
 Cooperative foreground tasks now provide checked poll state, explicit result
 ownership and timer/dependency wakeups. See [T57](docs/validation-t57.md);
-background execution and full scheduler parity remain open.
+background CPU jobs now provide checked result handoff and joined cancellation.
+See [T58](docs/validation-t58.md). Background futures and full scheduler parity
+remain open.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

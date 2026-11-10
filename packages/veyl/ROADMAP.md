@@ -287,7 +287,15 @@ headless checked/unchecked and eighteen compile-time rejections pass. The demo
 builds with task-based metrics initialization. Background execution, cross-thread
 handoff, full scheduling/context parity and new live/GPU review remain open.
 
-Next continue T5 with background execution/checked main-thread handoff, remaining app/context and input APIs
+T58 adds real bounded background CPU jobs, explicit owned input/results and
+checked delivery into foreground tasks. Worker completion sets a private signal;
+the app pumps it on its owning thread and desktop polling includes it beside
+native input. Cancellation preserves running job storage, and shutdown joins
+workers before cleanup. Portable/Windows headless checked/unchecked and 21
+compile-time rejections pass. The demo builds with a worker-backed metrics task;
+background futures/priorities, full scheduler contexts and live/GPU review remain.
+
+Next continue T5 with background future scheduling, remaining app/context and input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
@@ -317,7 +325,7 @@ API audit remains open.
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
-| Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks and cooperative foreground tasks/results/dependencies implemented; background execution, broader scheduler/context APIs, cross-thread handoff and dependency invalidation remain |
+| Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks, foreground tasks/results/dependencies and background CPU jobs with checked app-thread result delivery implemented; background futures/priorities, broader scheduler/context APIs and dependency invalidation remain |
 | Kit controls/themes | First label Button/theme slice and app-scoped theme storage implemented; Button expansion, theme behavior/native services and the remaining component ports remain |
 | Accessibility | Native accessibility tree/actions/focus remain |
 | macOS | Architecture seam defined; native adapter/qualification remain |

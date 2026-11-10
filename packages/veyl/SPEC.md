@@ -13,7 +13,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - GPU implementation reused as native binary, not rewritten. No browser.
 - First executed platform Windows x64; macOS/Linux adapters pending.
 - C3 owns GPU descriptors/device/pipeline/frame submission/cleanup through generated
-  private raw ABI subset. Native C only Win32 window/input + verification facts.
+  private raw ABI subset. Native C only Win32 window/input/completion signals + verification facts.
 - Raw ABI subset49functions/122types/40initializers ≠ complete wgpu API.
 - C3 no implicit destructor/copy hook; scoped cleanup ≠ compiler-enforced RAII.
 - First UI borrows GPUI architecture; no GPUI source/API/component parity claim.
@@ -58,6 +58,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.deferred: deferred_app::{Payload} schedule/adopt + deferred::{Target,Payload} weak entity schedule/adopt → checked Deferred status/cancel/take/detach; deferred_values::{Payload} View read/clone_owned valid only during callback; App.discard_deferred explicit cleanup, shared FIFO effect scheduling, no threads/futures/executor completion implied.
 - I.timers: deferred_app/deferred typed at/after + owned adopt_at/adopt_after; checked Deferred WAITING/deadline status + reschedule_at/reschedule_after; App.timer_wait and wait_ms combine finite native/chord wait, App.flush promotes due callbacks once per batch in deadline/registration order; injected App clock milliseconds, no independent thread/native timer or future implementation.
 - I.tasks: future::{State,Result} spawn/adopt + checked poll Context state/complete/waker/sleep; tasks::{Result} leased Task clone/take/release/detach/cancel/status, scoped result read/clone/take + ready values; checked weak Waker wake and task dependency registration; App.cancel_tasks + FIFO task polls, lazy app-owned registry, explicit main-thread state machine rather than Rust async syntax.
+- I.background: background::{Input,Result} spawn/adopt → foreground Task; worker-scoped input/result transfer + cooperative cancellation; App.wait_background/needs_work, completion pump and shutdown_background join; desktop.poll(App*,RendererOwner,Batch*,bool,uint) includes private manual-reset completion signal; CPU jobs first, broader background futures/priorities remain.
 
 ## §V
 
@@ -149,6 +150,8 @@ V85: deferred work ! explicit copied/adopted captured payload + app or weak enti
 V86: foreground timer ! same explicit capture/weak-target/generation lifecycle as deferred work, WAITING slots occupy bounded registry but no ready effect/dirty spin; monotonic app-clock deadline/delay and overflow/order admission before source/metadata mutation; flush atomically appends due callbacks by deadline then registration after existing effects, never early, callback-created timers next batch; wait query invokes no callback, min with external wait and uint::max reserved only for indefinite, long finite waits clamp; waiting reset retains capture/handle, cancellation/discard/close dispose once, stale resets reject; backward clock/overflow/capacity failure preserves ownership/queues/deadlines, no OS scheduling precision/future/thread claim.
 V87: foreground task ! bounded app-owned task/lease/waiter registry, explicit clone/take/release/detach; ordinary assignment aliases lease, last nondetached release cancels pending work, detached completion drops unclaimed output; checked app/type/task/poll/scope generations remain optimized; poll Context expires after return, wake coalesces + callback-requested polls next batch; Pending requires no staged output, Ready requires exactly one output, fault/cancel drops state/staged output once and retains terminal status for live owners; generic state/result copies reject declared dispose, explicit adopt/clone/take only; borrowed result pins task + rejects take, failed admission preserves caller source/result; timer/dependency wake registration bounded + cleanup, completion/cancel wakes dependents, stale/foreign wakers cannot redirect; app close rejects task leases and explicit cancellation permits dependent resource teardown, no cross-thread/Arc/implicit destructor guarantee.
 
+V88: background jobs use real bounded worker pool; workers never mutate App/task registries; synchronized completion + private wake signal → main-thread result delivery/disposal; cancellation preserves running payload until completion; shutdown joins before freeing jobs/signal; failed admission preserves caller ownership; escaped worker contexts reject outside matching active worker callback; transferred CPU data contract ≠ C3 Send proof or thread safety.
+
 ## §T
 
 id|status|task|cites
@@ -210,6 +213,8 @@ T54|x|T5 typed entity reservations + construction identity scopes: explicit canc
 T55|x|T5 typed deferred app/entity callbacks: copied/owned captures, checked views/status, explicit cancel/detach + weak target/future lifecycle, FIFO effects, fault/discard/capacity/generation checks; demo consumer builds; portable/Windows headless safe+unchecked + twelve compile-fail fixtures pass; full executors/timers/live/GPU remain|V1,V3,V4,V5,V6,V9,V12,V13,V14,V15,V32,V33,V79,V80,V81,V82,V83,V84,V85,I.deferred,I.events,I.entities,I.globals,I.architecture,I.check
 T56|x|T5 timed foreground callbacks: typed value/owned deadlines/delays, waiting status/reset/cancel, atomic due ordering + native/chord wait composition; injected-clock/no-early/order/ownership/failure checks + consumer build; portable/Windows headless safe+unchecked + thirteen compile-fail fixtures pass; live wakeup/GPU/full executors remain|V1,V3,V4,V5,V6,V9,V12,V13,V14,V15,V32,V33,V63,V77,V79,V80,V81,V82,V83,V84,V85,V86,I.timers,I.deferred,I.events,I.entities,I.globals,I.platform,I.architecture,I.check
 T57|x|T5 cooperative foreground tasks: typed poll state/owned results, explicit leases/cancel/detach, scoped result pins, weak/timed/dependency wakes and FIFO integration; lifetime/failure/capacity/dead-waker checks + demo consumer; portable/Windows headless safe+unchecked + eighteen compile-fail fixtures pass; background/cross-thread/full scheduler/live/GPU remain|V1,V2,V3,V4,V5,V6,V9,V12,V13,V14,V15,V32,V33,V63,V79,V80,V81,V82,V83,V84,V85,V86,V87,I.tasks,I.timers,I.deferred,I.events,I.entities,I.ownership,I.architecture,I.check
+
+T58|x|T5 background CPU jobs + checked main-thread Task handoff: bounded real workers, owned input/results, cancellation/join, private completion signal/native poll integration; portable/Windows headless checked+unchecked thread/lifetime/wakeup + full64job regressions and 21 intended compile rejections pass; background future scheduler/priorities and live/GPU qualification remain|V1,V2,V3,V4,V5,V6,V9,V12,V15,V32,V33,V63,V79,V80,V85,V86,V87,V88,I.background,I.tasks,I.platform,I.architecture,I.check
 
 ## §B
 
@@ -354,3 +359,6 @@ B137|2026-11-10|review found scoped Deferred cancellation could fault after a co
 B138|2026-11-10|integration regression found deferred work for a cancelled future entity skipped callback but reported complete|mark running registration cancelled when weak upgrade reports cancelled/expired target, then dispose capture; V84,V85 regression
 B139|2026-11-10|foreground task fixture referenced ownership fault without importing its module|add explicit ownership import; mechanical recurrence of B127, V87 unchanged
 B140|2026-11-10|dependency regression found a finished target waker could occupy a registration that can never resume it|reject terminal target before dependency allocation; V87 capacity/lifetime regression
+B141|2026-11-10|worker file resolved os alias to std thread backend; atomic increment literal inferred incompatible type|explicit platform module + uint increment; mechanical compile fix, V88 unchanged
+B142|2026-11-10|new worker fixture omitted required braces around if/else|explicit braces; mechanical compile fix, V88 unchanged
+B143|2026-11-10|shutdown fixture called nonexistent atomic load helper|read count after joined worker fence; mechanical test API fix, V88 unchanged

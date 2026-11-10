@@ -50,6 +50,7 @@ NativeWindow* platform_window_open(const char* title, uint32_t width, uint32_t h
 void platform_window_close(NativeWindow* window);
 int platform_window_poll(NativeWindow* window, int wait, Input* input);
 int platform_window_poll_timeout(NativeWindow* window, int wait, uint32_t timeout_ms, Input* input);
+int platform_window_poll_wake(NativeWindow* window, int wait, uint32_t timeout_ms, void* signal, Input* input);
 int platform_window_key_decision(NativeWindow* window, uint64_t identity, uint64_t sequence, int consumed);
 int platform_key_text_supported(void);
 int platform_window_handles(NativeWindow* window, WindowHandles* handles);

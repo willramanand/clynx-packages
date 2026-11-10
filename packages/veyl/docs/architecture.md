@@ -8,6 +8,7 @@ Linux have defined extension points and explicit unsupported-target diagnostics.
 config/targets.json         target/source/toolchain selection
 src/
   core/                     leases, app state, entities, globals/services, events/effects
+  runtime/                  desktop app/renderer polling integration
   assets/                   typed immutable RGBA resources and copied frame atlas
   input/                    portable normalized input values
   ui/
@@ -21,10 +22,11 @@ src/
   platform/
     contracts.c3            OS/capability values and runtime contract
     window.c3               private opaque window contract
+    wake.c3                 private manual-reset worker completion signal
     windows/                runtime, window, surface and text adapters
       dwrite.c3             private DirectWrite ABI/COM implementation
       generated/            pinned SDK method slots
-      native/               Win32 C window/input adapter
+      native/               Win32 C window/input/completion-signal adapter
     macos/                  adapter implementation notes, no support claim
     linux/                  adapter implementation notes, no support claim
 examples/counter/           application entrypoint and demo state
@@ -160,6 +162,33 @@ backend rejects those formats explicitly; native codec capability is separate
 from shared QOI decoding. SVG, other-OS codecs, file/asset providers and
 longer-lived GPU caches remain separate work.
 
+## Background execution boundary
+
+The lazy app engine owns a bounded two-worker standard-library pool. Typed
+background adapters explicitly transfer CPU input and completed results. Workers
+touch their job payload and synchronized completion metadata; they do not mutate
+app/task/entity registries. The app pumps completed jobs into foreground tasks
+and disposes retained input/unclaimed output on its own thread. Independent
+worker and foreground result allocations keep cancellation from freeing storage
+still in use. Context tokens validate against the current worker callback in TLS
+before accessing a job, so saved contexts cannot dereference a retired engine.
+
+`platform::wake` is a private manual-reset signal contract. Windows uses an
+unnamed event; portable checks use a standard-library mutex/condition variable.
+Signal reset and worker publication share the engine lock. `gpui::desktop.poll`
+in `src/runtime` composes this signal with the renderer's native input wait,
+without introducing a renderer dependency into core or leaking raw wait handles.
+Applications using another loop can wait through `App.wait_background`, then
+flush on the app thread. A running job alone does not keep `needs_work` true.
+
+Explicit background shutdown requests cancellation, joins the workers, then
+frees payloads and the signal. Queued callbacks skip cancelled work; running CPU
+callbacks must return or cooperatively observe cancellation. Caller-supplied
+data must obey its own thread rules. This convention supplies no C3 Send proof,
+implicit retain, general thread safety or panic-unwinding guarantee. Background
+future polling, priorities and dedicated sessions remain open. See
+[T58 validation](validation-t58.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.
@@ -172,7 +201,7 @@ compile-fail fixtures. Focused checks have their own executable.
 ./tools/build.ps1                         # counter application
 ./tools/build.ps1 -Checks                 # application + focused checks
 ./tools/check.ps1 -Headless               # no windows/input injection/GPU smoke
-./tools/check-portable.ps1                # core/UI, no native backend linkage
+./tools/check-portable.ps1                # core/UI, no project window/graphics backend
 ./tools/check-portable.ps1 -Unchecked
 ./tools/check.ps1                         # includes native window/input + GPU smoke
 ./tools/run.ps1                           # interactive demo
@@ -181,6 +210,8 @@ compile-fail fixtures. Focused checks have their own executable.
 Windows application output is under `build/windows-x64/`. The test-only portable
 executable is under `build/portable-checks/`. It runs on this host with a deterministic
 runtime and an unsupported text-raster adapter; it is not a macOS/Linux backend.
+Real worker tests use standard-library OS threads and synchronization. Their
+test signal backend uses a mutex/condition variable instead of project Win32 APIs.
 It exercises ownership, entities, tree phases, layout, clipping, scrolling,
 keyboard focus and Unicode validation without linking the Windows adapter,
 DirectWrite or wgpu DLL. Compiler safety enabled/disabled runs use ordinary
@@ -188,7 +219,7 @@ runtime checks in both cases.
 
 ## Adding an application platform
 
-1. Add the platform's runtime, window/input, surface, text and clipboard implementations under
+1. Add the platform's runtime, window/input, completion-signal, surface, text and clipboard implementations under
    `src/platform/<name>/`, satisfying the existing value/slice contracts.
 2. Add local pinned compiler/wgpu dependencies and a native build adapter. Select
    its source groups, link options, runtime files and platform tests in the target

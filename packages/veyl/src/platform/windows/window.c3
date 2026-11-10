@@ -1,5 +1,6 @@
 module platform::window;
 import platform, platform::windows::raw @public, input, libc;
+import platform::wake @public;
 fn Window? open(String title, uint width, uint height)
 {
     if (title.len >= 255 || !raw::verify_input_abi()) return WINDOW_FAILED~;
@@ -21,6 +22,11 @@ fn bool? poll(Window window, input::Batch* batch, bool wait, uint timeout_ms = u
     return raw::poll_input(window.state, wait, batch, timeout_ms);
 }
 fn void invalidate(Window window) { raw::invalidate(window.state); }
+fn bool? poll_signal(Window window, input::Batch* batch, bool wait, uint timeout_ms, wake::Signal signal)
+{
+    if (!window.state || window.thread != platform::thread_id()) return WINDOW_FAILED~;
+    return raw::poll_input(window.state, wait, batch, timeout_ms, signal.state);
+}
 fn void? key_decision(Window window, input::KeyTicket ticket, bool consumed)
 {
     if (!window.state || window.thread != platform::thread_id()) return WINDOW_FAILED~;

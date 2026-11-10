@@ -1,8 +1,15 @@
-// Deterministic test-only backend. No native window, GPU, text shaper or OS ABI.
+// Deterministic test-only backend. No project window, GPU or text backend. Standard-library threads use OS synchronization.
 module platform;
 fn OperatingSystem current() => OperatingSystem.WINDOWS;
 fn Capabilities capabilities() => {};
-fn uint thread_id() => 1;
+import std::atomic;
+tlocal uint local_thread;
+uint next_thread = 1;
+fn uint thread_id()
+{
+    if (!local_thread) local_thread = atomic::fetch_add(&next_thread, (uint)1);
+    return local_thread;
+}
 fn ulong ticks() => 0;
 
 module text::backend;

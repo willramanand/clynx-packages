@@ -1628,6 +1628,55 @@ can release future state owning app-dependent resources before their stores clos
 App memory must remain alive and address-stable for tasks/wakers. State/result
 wrappers follow the same shallow-copy and empty/dispose conventions as entities;
 arbitrary borrowed fields are not recursively retained or made memory-safe.
-Polling is synchronous on the app thread. Cross-thread waking/background work,
-idle/priority scheduling, complete Context/Task facade parity and native wakeup
-qualification remain separate work. See [T57 validation](validation-t57.md).
+Polling is synchronous on the app thread. T58 adds background CPU work and
+checked delivery below. Idle/priority scheduling, complete Context/Task facade
+parity and native message-loop wakeup qualification remain separate work. See
+[T57 validation](validation-t57.md).
+
+## Background CPU jobs
+
+T58 adds `gpui::background{Input,Result}`. `spawn` copies plain input;
+`adopt` explicitly transfers input with a declared `dispose` method. Both return
+a normal foreground `tasks::Task{Result}`. Worker callbacks receive a checked
+`background::Context` supporting `read`, `clone_owned`, `take_input`,
+`cancelled`, `complete` and `complete_adopt`. Generic read/completion reject
+declared disposable values. A trusted typed adapter can access checked payload
+data without turning the worker context into an app context.
+
+```c3
+fn void? compute(gpui::background::Context{uint,uint} job)
+{
+    job.complete(job.read()! * 2)!;
+}
+// app is an initialized, stable App on its owning thread.
+gpui::tasks::Task{uint} task = gpui::background::spawn{uint,uint}(&app, 21, &compute)!;
+defer task.release()!!;
+// Headless callers may wait for a completion, then flush on the app thread.
+while (!task.is_finished()!)
+{
+    (void)app.wait_background(5000)!;
+    app.flush()!;
+}
+uint value = task.take_result()!;
+```
+
+Foreground futures can instead register their checked waker on the returned
+task and suspend until its result is delivered. Desktop applications use
+`gpui::desktop.poll` with their typed renderer, input batch and existing wait
+interval, which includes the app's private completion signal beside native input.
+Other event loops must integrate app completion explicitly. A completion makes
+`App.needs_work` true; running work alone does not request continuous polling.
+
+Engine-owned input and result cleanup runs on the app thread. Cancelling a task
+requests cooperative cancellation and retires its receiver; it does not free
+data still used by the worker. `App.shutdown_background` cancels queued/running
+jobs and joins every worker before freeing the engine. Running callbacks must
+return or observe cancellation. Call explicit shutdown before closing services
+required by retained payload cleanup. App close retains its external-owner checks.
+
+Input must be transferred CPU data with suitable thread behavior. C3 supplies no
+Send proof, deep pointer inspection or implicit retain. Arbitrary captured app
+pointers and shared data are not made thread safe. Worker contexts expose no app
+API and expire after their callback. CPU callbacks are the current surface;
+background futures, priorities and dedicated sessions remain separate work. See
+[T58 validation](validation-t58.md).

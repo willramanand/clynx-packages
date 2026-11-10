@@ -1,6 +1,6 @@
 module demo;
-import gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input, input::bindings;
-import image, kit, kit::theme, platform, input::context, input::keyboard, gpui::globals, gpui::emission, gpui::event_values, gpui::event_subscription, gpui::future, gpui::tasks;
+import gpui::desktop, gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input, input::bindings;
+import image, kit, kit::theme, platform, input::context, input::keyboard, gpui::globals, gpui::emission, gpui::event_values, gpui::event_subscription, gpui::future, gpui::tasks, gpui::background;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
@@ -21,7 +21,9 @@ alias CounterContext = entity::Context{Counter};
 alias MetricsStore = entity::Store{Metrics};
 alias MetricsEntity = entity::Entity{Metrics};
 alias MetricsContext = entity::Context{Metrics};
-struct MetricsInit { WeakCounter counter; entity::WeakEntity{Metrics} target; bool waiting; }
+struct MetricsInit { entity::WeakEntity{Metrics} target; tasks::Task{uint} work; }
+fn void MetricsInit.dispose(&self) { if (self.work.token.app) self.work.release()!!; *self = {}; }
+fn MetricsInit? MetricsInit.clone(&self) => {.target = self.target, .work = self.work.clone()!};
 alias EditorStore = entity::Store{EditorState};
 alias EditorEntity = entity::Entity{EditorState};
 alias EditorContext = entity::Context{EditorState};
@@ -70,16 +72,21 @@ fn void? counter_event(entity::WeakEntity{Counter} subject, event_values::View{C
 }
 fn gpui::TaskPoll? initialize_metrics(future::Context{MetricsInit, uint} task)
 {
-    MetricsInit init = task.read()!;
-    if (!init.waiting) { init.waiting = true; task.set(init)!; task.sleep_for(1)!; return gpui::TaskPoll.PENDING; }
-    Counter state = init.counter.read(task.app()!)!;
+    MetricsInit init = task.clone_owned()!; defer init.dispose();
+    if (!init.work.is_finished()!)
+    {
+        (void)init.work.register_waker(task.waker()!)!;
+        return gpui::TaskPoll.PENDING;
+    }
+    uint initial_clicks = init.work.take_result()!;
     MetricsEntity target = init.target.upgrade()!; defer target.release()!!;
     target.@update(task.app()!; MetricsContext context)
     {
-        Metrics metrics = context.read()!; metrics.last_clicks = state.clicks; context.set(metrics)!;
+        Metrics metrics = context.read()!; metrics.last_clicks = initial_clicks; context.set(metrics)!;
     }!;
-    task.complete(state.clicks)!; return gpui::TaskPoll.READY;
+    task.complete(initial_clicks)!; return gpui::TaskPoll.READY;
 }
+fn void? prepare_metrics(background::Context{uint,uint} job) { job.complete(job.read()!)!; }
 
 fn ulong local_count(el::Tree* tree, el::Key key)
 {
@@ -350,8 +357,10 @@ fn void? run(bool smoke)
     defer metric_store.close()!!;
     MetricsEntity metrics = metric_store.new({})!;
     defer metrics.release()!!;
-    tasks::Task{uint} initial_metrics = future::spawn{MetricsInit, uint}(&app,
-        {.counter = counter.downgrade()!, .target = metrics.downgrade()!}, &initialize_metrics)!;
+    MetricsInit metrics_init = {.target = metrics.downgrade()!,
+        .work = background::spawn{uint,uint}(&app, counter.read(&app)!.clicks, &prepare_metrics)!};
+    defer metrics_init.dispose();
+    tasks::Task{uint} initial_metrics = future::adopt{MetricsInit, uint}(&app, &metrics_init, &initialize_metrics)!;
     defer initial_metrics.release()!!;
     EditorStore* editor_store = mem::new(EditorStore);
     defer mem::free(editor_store);
@@ -398,7 +407,7 @@ fn void? run(bool smoke)
     bool quit = false;
     uint frames = 0;
     ulong start = gpu::ticks();
-    while (gpu::poll(renderer, batch, smoke || !app.needs_work()!, app.wait_ms(smoke ? 20 : tree.chord_wait(gpu::ticks())!)!)!)
+    while (desktop::poll(&app, renderer, batch, smoke || !app.needs_work()!, app.wait_ms(smoke ? 20 : tree.chord_wait(gpu::ticks())!)!)!)
     {
         if (smoke && gpu::ticks() - start >= 10000) return TIMEOUT~;
         if (batch.dirty) app.invalidate()!;

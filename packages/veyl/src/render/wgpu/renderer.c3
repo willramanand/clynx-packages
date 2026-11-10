@@ -3,6 +3,7 @@ alias w = module wgpu::raw;
 alias win = module platform::window;
 import wgpu::raw @public, platform::window @public, gpu::surface @public, platform;
 import ownership::lease @public;
+import platform::wake @public;
 import std::atomic, std::io, std::math, libc, input, text, render::color, image;
 
 const char[*] SHADER = $embed("shaders/quad.wgsl");
@@ -322,6 +323,13 @@ fn void? key_decision(RendererOwner owner, input::KeyTicket ticket, bool consume
 {
     State* state = state_for(owner)!;
     win::key_decision(state.window, ticket, consumed)!;
+}
+fn bool? poll_signal(RendererOwner owner, Input* input, bool wait, uint timeout_ms, wake::Signal signal) @private
+{
+    State* state = state_for(owner)!;
+    if (!input) return INVALID_SCENE~;
+    bool alive = win::poll_signal(state.window, input, wait, timeout_ms, signal)!;
+    state.input = input.size; return alive;
 }
 
 fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] image_pixels = {}) @nodiscard

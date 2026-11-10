@@ -6,12 +6,14 @@
     "src/ui",
     "src/kit",
     "src/text",
-    "src/render"
+    "src/render",
+    "src/runtime"
   ],
   "commonFiles": [
     "src/platform/contracts.c3",
     "src/platform/window.c3",
-    "src/platform/clipboard.c3"
+    "src/platform/clipboard.c3",
+    "src/platform/wake.c3"
   ],
   "testDirectories": [
     "tests/unit",
@@ -30,7 +32,8 @@
       "text": "DirectWrite",
       "surface": "Win32 HWND",
       "nativeSources": [
-        "src/platform/windows/native/window.c"
+        "src/platform/windows/native/window.c",
+        "src/platform/windows/native/signal.c"
       ],
       "verificationSources": [
         "tests/abi/generated_wgpu.c",
@@ -78,6 +81,8 @@
     "src/render/color.c3",
     "tests/support/platform.c3",
     "tests/support/main.c3",
-    "src/platform/clipboard.c3"
+    "src/platform/clipboard.c3",
+    "src/platform/wake.c3",
+    "tests/support/wake.c3"
   ]
 }
