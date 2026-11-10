@@ -44,7 +44,7 @@ fn BackgroundJob*? claim_background_ready(BackgroundEngine* engine) @private
     BackgroundChoice choice = choose_background_ready(&engine.ready)!;
     if (choice.entry.slot >= LIMIT || !choice.entry.generation) return INVALID_BACKGROUND_QUEUE~;
     BackgroundJob* job = engine.jobs[choice.entry.slot];
-    if (!job || job.generation != choice.entry.generation || !job.queued || job.claimed || job.running || job.done ||
+    if (!job || job.session || job.generation != choice.entry.generation || !job.queued || job.claimed || job.running || job.done ||
         (uint)job.priority != choice.lane) return INVALID_BACKGROUND_QUEUE~;
     BackgroundLane* lane = &engine.ready.lanes[choice.lane];
     lane.entries[lane.start] = {}; lane.start = (lane.start + 1) % LIMIT; lane.count--;
@@ -53,9 +53,11 @@ fn BackgroundJob*? claim_background_ready(BackgroundEngine* engine) @private
 fn void? enqueue_background(BackgroundJob* job) @private
 {
     BackgroundEngine* engine = job.engine;
-    validate_background_priority(job.priority)!; validate_background_ready(&engine.ready)!;
+    validate_background_priority(job.priority)!;
     if (engine.stopping) return BACKGROUND_STOPPING~;
     if (job.queued || job.claimed || job.running || job.done || job.cancelled) return INVALID_BACKGROUND_QUEUE~;
+    if (job.session) return enqueue_dedicated(job);
+    validate_background_ready(&engine.ready)!;
     engine.pool.mx.lock()!!; bool stopped = engine.pool.state != thread::ThreadPoolState.RUNNING; engine.pool.mx.unlock();
     if (stopped) return thread::POOL_SHUTDOWN~;
     if (engine.ready.count == LIMIT) return CAPACITY~;

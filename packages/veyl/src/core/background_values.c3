@@ -35,7 +35,8 @@ fn gpui::TaskPoll? poll_result(void* value, gpui::PollToken token) @private
     *((ResultType*)job.output) = {}; job.has_output = false; slot.has_output = true;
     return gpui::TaskPoll.READY;
 }
-fn Task? adopt_job(gpui::App* app, InputType* source, RunFn run, PollFn poll, gpui::BackgroundPriority priority) @private
+fn Task? adopt_job(gpui::App* app, InputType* source, RunFn run, PollFn poll, gpui::BackgroundPriority priority,
+    gpui::DedicatedState* session = null) @private
 {
     gpui::validate_background_priority(priority)!;
     if (!source) return gpui::INVALID_ENTITY_STATE~;
@@ -44,6 +45,11 @@ fn Task? adopt_job(gpui::App* app, InputType* source, RunFn run, PollFn poll, gp
     gpui::BackgroundEngine* engine = gpui::background_engine(app)!;
     engine.mx.lock()!!; defer engine.mx.unlock();
     if (engine.stopping) return gpui::BACKGROUND_STOPPING~;
+    if (session)
+    {
+        if (session.engine != engine) return gpui::WRONG_APP~;
+        if (session.stopping || session.joined) return gpui::DEDICATED_CLOSED~;
+    }
     uint index = gpui::LIMIT;
     foreach (i, job : engine.jobs)
     {
@@ -51,13 +57,13 @@ fn Task? adopt_job(gpui::App* app, InputType* source, RunFn run, PollFn poll, gp
         if (!job && index == gpui::LIMIT && engine.generations[i] != ulong::max) index = (uint)i;
     }
     if (index == gpui::LIMIT) return gpui::CAPACITY~;
-    gpui::prepare_background_pool(engine)!;
+    if (!session) gpui::prepare_background_pool(engine)!;
     Capture* capture = mem::new(Capture); defer catch mem::free(capture);
     ResultType* output = mem::new(ResultType); defer catch mem::free(output);
     ResultType* delivered = mem::new(ResultType); defer catch mem::free(delivered);
     gpui::BackgroundJob* job = mem::new(gpui::BackgroundJob); defer catch mem::free(job);
     capture.input = *source; capture.run = run; capture.poll = poll;
-    *job = {.engine = engine, .capture = capture, .input = &capture.input, .output = output,
+    *job = {.engine = engine, .session = session, .capture = capture, .input = &capture.input, .output = output,
         .drop_input = &drop_input, .drop_output = &tasks::drop_output{ResultType},
         .run = run ? &run_capture : null, .poll = poll ? &poll_capture : null,
         .input_type = InputType, .result_type = ResultType, .slot = index,
@@ -69,10 +75,31 @@ fn Task? adopt_job(gpui::App* app, InputType* source, RunFn run, PollFn poll, gp
         &gpui::release_background, &tasks::drop_output{ResultType}, &poll_result);
     job.target = gpui::task_waker(app, admission.slot);
     engine.generations[index] = job.generation; engine.jobs[index] = job; *source = {};
+    if (session) session.jobs++;
     return {token};
 }
 fn Task? adopt(gpui::App* app, InputType* source, RunFn run, gpui::BackgroundPriority priority = gpui::BackgroundPriority.MEDIUM) => adopt_job(app, source, run, null, priority);
 fn Task? adopt_future(gpui::App* app, InputType* source, PollFn poll, gpui::BackgroundPriority priority = gpui::BackgroundPriority.MEDIUM) => adopt_job(app, source, null, poll, priority);
+fn Task? adopt_on(gpui::Dedicated dedicated, InputType* source, RunFn run)
+{
+    gpui::DedicatedState* session = gpui::dedicated_slot(dedicated)!;
+    return adopt_job(dedicated.app, source, run, null, gpui::BackgroundPriority.MEDIUM, session);
+}
+fn Task? adopt_future_on(gpui::Dedicated dedicated, InputType* source, PollFn poll)
+{
+    gpui::DedicatedState* session = gpui::dedicated_slot(dedicated)!;
+    return adopt_job(dedicated.app, source, null, poll, gpui::BackgroundPriority.MEDIUM, session);
+}
+macro Task? spawn_on(gpui::Dedicated dedicated, InputType value, RunFn run)
+{
+    $assert !$defined(InputType.dispose) : "Disposable background input requires explicit adopt or typed operations";
+    return adopt_on(dedicated, &value, run);
+}
+macro Task? spawn_future_on(gpui::Dedicated dedicated, InputType value, PollFn poll)
+{
+    $assert !$defined(InputType.dispose) : "Disposable background input requires explicit adopt or typed operations";
+    return adopt_future_on(dedicated, &value, poll);
+}
 macro Task? spawn_future(gpui::App* app, InputType value, PollFn poll, gpui::BackgroundPriority priority = gpui::BackgroundPriority.MEDIUM)
 {
     $assert !$defined(InputType.dispose) : "Disposable background input requires explicit adopt or typed operations";
@@ -114,6 +141,7 @@ fn gpui::BackgroundWaker? Context.waker(self)
     return gpui::background_waker(job);
 }
 fn gpui::BackgroundPriority? Context.priority(self) => access(self)!.priority;
+fn bool? Context.dedicated(self) => access(self)!.session != null;
 fn ulong? Context.now(self)
 {
     gpui::BackgroundJob* job = access(self)!;

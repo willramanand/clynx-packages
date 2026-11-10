@@ -2,7 +2,7 @@
 // Source identities and differences: docs/port-map.md. No Rust Send/Arc claim.
 module gpui;
 import std::thread, platform::wake @public;
-import platform;
+import platform, ownership;
 excuse { STALE_BACKGROUND, BACKGROUND_STOPPING, BACKGROUND_NO_RESULT }
 struct BackgroundToken { ulong app, engine, generation, poll; uint slot, thread; }
 alias BackgroundRunFn = fn void?(void* capture, BackgroundToken context);
@@ -10,6 +10,7 @@ alias BackgroundPollFn = fn TaskPoll?(void* capture, BackgroundToken context);
 struct BackgroundJob @private
 {
     BackgroundEngine* engine;
+    DedicatedState* session;
     void* capture;
     void* input;
     void* output;
@@ -50,6 +51,10 @@ struct BackgroundEngine @private
     wake::Signal signal;
     BackgroundJob*[LIMIT] jobs;
     ulong[LIMIT] generations;
+    DedicatedState*[DEDICATED_LIMIT] sessions;
+    ulong[DEDICATED_LIMIT] session_generations;
+    DedicatedLease[LIMIT] dedicated_leases;
+    uint live_dedicated_leases;
     bool stopping;
 }
 tlocal BackgroundJob* current_background @private;
@@ -160,10 +165,12 @@ fn void collect_background(BackgroundEngine* engine) @private
     defer engine.app.global_mutating = previous;
     foreach (job : garbage[:count])
     {
+        DedicatedState* session = job.session;
         job.drop_input(job.capture);
         if (job.has_output) { job.drop_output(job.output); }
         else { mem::free(job.output); }
         mem::free(job);
+        if (session) { session.jobs--; reclaim_dedicated(session); }
     }
 }
 fn void release_background(void* value) @private
@@ -207,6 +214,8 @@ fn void? App.shutdown_background(&self)
     if (self.flushing) return REENTRANT_FLUSH~;
     if (self.active_scopes) return BORROW_CONFLICT~;
     BackgroundEngine* engine = self.background; if (!engine) return;
+    if (engine.live_dedicated_leases) return ownership::OWNERS_REMAIN~;
+    foreach (session : engine.sessions) { if (session) { stop_dedicated(session); reclaim_dedicated(session); } }
     stop_background_engine(engine);
     Waker[LIMIT] targets; uint count = 0;
     foreach (job : engine.jobs)

@@ -611,3 +611,23 @@ retains C3 ownership conventions. This is not a claim of the upstream randomized
 policy, OS priority/preemption, dedicated audio support or full scheduler parity.
 [T61 validation](validation-t61.md) records actual gated dispatch, fairness,
 failure, priority inheritance and lifetime evidence.
+
+## T62 dedicated native sessions
+
+Reviewed DedicatedExecutor in pinned scheduler
+[executor.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/scheduler/src/executor.rs),
+blob `f655a5a19b14d3b49d348bfbb0eecce539c2d341`. It starts a persistent dedicated
+session, sends future runnables onto that session and returns normal Task values.
+The session owns a single executor thread; task cancellation/detach remains
+separate from the dedicated executor's lifetime. No Rust text is copied.
+
+Original C3 code adds explicit main-thread owner leases over a bounded native
+session record, a FIFO checked queue and typed background spawn_on/adopt_on/
+future variants. The existing checked worker Context, timer/waker routes and
+main-thread task delivery are reused. Closing the last session owner cancels and
+joins; completed task results remain independent. Session/job reference pins
+protect explicit cleanup ordering without claiming Arc/Drop/Send semantics.
+The pinned standard-library Thread and temporary allocation environment are
+reused directly. [T62 validation](validation-t62.md) records actual native thread,
+TLS, FIFO, producer/timer, owner-admission and shutdown evidence. Managed local
+resources, realtime/audio policy and broader scheduler facades remain open.

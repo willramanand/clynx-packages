@@ -233,8 +233,25 @@ All initial/self/external/timer queue admission goes through the same checked
 path and retains the job's immutable priority. Existing calls default to MEDIUM.
 Shutdown broadcasts ready/timer conditions and drains cancelled markers before
 joining/freeing the pool and engine synchronization. See
-[T61 validation](validation-t61.md). Dedicated/realtime sessions and broader
-scheduler/context facades remain incomplete.
+[T61 validation](validation-t61.md). T62 below adds dedicated sessions;
+realtime policy and broader scheduler/context facades remain incomplete.
+
+T62 adds up to eight native dedicated session threads per engine, with 64
+explicit main-thread owner leases. Typed background spawn_on/adopt_on and future
+variants attach jobs to an immutable session route. Each session has a checked
+FIFO queue and a condition-variable worker loop, independent of the shared pool.
+The existing Context/timer/weak-wake paths send later polls back to that thread.
+Shared-pool claims reject dedicated markers rather than violating affinity.
+
+Last owner release or explicit session cancel marks its jobs/timers cancelled,
+wakes and joins the native thread. Owner leases and uncollected job references
+pin session storage, including when an input disposer releases the final owner
+reentrantly during app-thread collection. Ready task outputs stay independent of
+session lifetime. App/background shutdown prechecks live session owners before
+unlinking engine state. Standard-library temporary allocation is initialized/
+destroyed on the worker, but arbitrary thread-bound user resources still need
+explicit worker operations; managed session-local resource APIs remain open.
+See [T62 validation](validation-t62.md).
 
 ## Build and verification
 

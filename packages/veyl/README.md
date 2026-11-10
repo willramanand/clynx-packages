@@ -84,8 +84,10 @@ See [T58](docs/validation-t58.md). Resumable background futures and checked weak
 cross-thread wakes now have headless evidence in [T59](docs/validation-t59.md).
 Independent background timers now have real/injected-clock headless checks in
 [T60](docs/validation-t60.md). Weighted background priorities now have headless
-dispatch/lifetime evidence in [T61](docs/validation-t61.md). Dedicated sessions
-and full scheduler parity remain open.
+dispatch/lifetime evidence in [T61](docs/validation-t61.md). Dedicated worker
+sessions now have native affinity/ownership evidence in [T62](docs/validation-t62.md).
+Managed thread-local resources, realtime/audio behavior and full scheduler
+parity remain open.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

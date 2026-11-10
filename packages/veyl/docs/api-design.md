@@ -1775,3 +1775,42 @@ See [T61 validation](validation-t61.md) for live weighted selection, priority
 inheritance, failure and ownership evidence. This is an explicit C3 scheduling
 policy, with no exact upstream random-selection, preemption or full scheduler
 compatibility claim.
+
+## Dedicated execution sessions
+
+`gpui::open_dedicated(App*)` returns a checked main-thread Dedicated handle.
+It starts one native thread with a FIFO queue, separate from the shared pool.
+background spawn_on/adopt_on/spawn_future_on/adopt_future_on take that handle
+instead of an App pointer; the returned Task uses the normal main-thread result
+API. The same checked background Context is used inside callbacks. Its
+dedicated query is true, and self/external/timer wakes retain the session route.
+Session jobs use MEDIUM metadata and FIFO ordering rather than weighted lanes.
+
+Repeated calls on a session share native thread identity and thread-local state.
+Different sessions have separate threads. The engine permits eight sessions,
+64 explicit session owner leases and 64 total background job records. Dedicated
+work does not prepare or occupy the shared pool.
+
+Assignment aliases a session lease. clone allocates an independent lease, take
+clears its source without retaining, and release consumes a lease. Last release
+cancels pending session jobs and joins its thread. cancel closes the shared
+session immediately but retains handle ownership and observable CLOSED status;
+later admissions reject without consuming caller input. Already delivered task
+results remain usable after session closure. A task does not implicitly retain
+the session; retain an explicit session owner for its intended lifetime.
+
+status returns copied STARTING/RUNNING/STOPPING/CLOSED phase, thread ID and owner/
+job counts. Session handles are main-thread values; worker use rejects. Session
+storage remains pinned by uncollected jobs while closing, so an owned input can
+release the last session lease from its disposer without reclaiming that record
+before job cleanup finishes. Retained input/unclaimed result disposal remains on
+the app thread; worker state cloning/replacement follows the existing CPU-data
+contract. App/background close rejects live session owner leases before teardown.
+
+Explicit worker callbacks may manage their own thread-local values; standard-
+library temporary allocation is initialized and retired with the native thread.
+There is no automatic initialization/destruction of arbitrary thread-bound user
+resources yet. Callbacks must return or observe cancellation for join to finish.
+App memory must outlive every session handle, including aliases. No implicit
+destructors, compiler-enforced moves, Send/Arc, realtime guarantees or general
+thread safety are inferred. See [T62 validation](validation-t62.md).
