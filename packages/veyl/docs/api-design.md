@@ -658,3 +658,36 @@ uses committed tables. Source identities and the complete Unicode license are
 retained. This pins one boundary algorithm/data version; visual bidi navigation,
 word tailoring, font coverage and IME remain separate work.
 Reference: [UAX #29 revision 47](https://www.unicode.org/reports/tr29/tr29-47.html).
+
+### Portable composition model
+
+`text::composition::Session` is a copied value holding a captured editing buffer
+and provisional UTF8 bytes. `begin(current)` captures content, revision and the
+directional selection. `update(current, preedit, anchor, caret)` replaces only
+provisional data; the live buffer and undo history stay unchanged. Updates are
+bounded by the available capacity after replacing the captured selection.
+Provisional selection offsets must be scalar boundaries; an input method may
+place its provisional caret inside an extended grapheme. Platform-specific cursor
+unit conversion belongs in the future native adapter.
+
+`preview(current)` returns independent presentation storage with the composed
+text, marked byte range and provisional selection. It is distinct from an editing
+buffer because provisional marks/carets need not be grapheme boundaries. Returned
+`value()`/`preedit()` strings borrow their receiver's storage. Keep that receiver
+alive and unchanged while using the slice.
+
+`commit(current, history, final_text)` replaces the captured selection through
+the existing history transaction and then clears the session. The final result
+can differ from preedit; all updates produce one content edit when the result
+changes text. An explicit empty result deletes the selection. `cancel()` simply
+discards provisional state. Malformed/over-capacity results, exhausted revisions
+or history rejection preserve the session and live model. Any external text,
+revision or selection change rejects further update/preview/commit until the
+caller cancels and starts a new session. Copied sessions are independent values;
+they do not coordinate finalization authority with each other.
+
+When integrating with entity admission, stage the session and history together
+with the buffer, and publish those values only after the entity write succeeds.
+The model is not yet connected to native IME messages, the text-field controller
+or candidate positioning. Its focused headless checks are recorded in
+[T20 validation](validation-t20.md).

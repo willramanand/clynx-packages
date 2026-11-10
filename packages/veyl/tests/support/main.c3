@@ -1,5 +1,6 @@
 module portable_main;
 import ownership_checks, entity_checks, element_checks, scroll_checks, input_checks, layout_checks, unicode_checks, grapheme_checks, editing_checks, edit_input_checks, clipboard_checks, platform, std::io;
+import composition_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -9,6 +10,7 @@ fn int main()
     editing_checks::run();
     edit_input_checks::run();
     clipboard_checks::run();
+    composition_checks::run();
     io::printn("Portable core/UI checks passed without Windows, DirectWrite or wgpu native linkage");
     return 0;
 }

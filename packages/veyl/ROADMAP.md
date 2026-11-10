@@ -83,7 +83,12 @@ boundary cases. Combining sequences, emoji ZWJ/flag sequences and Indic conjunct
 remain whole during logical movement/deletion. Candidate edits snap merged-cluster
 carets before publication. Visual bidi/word navigation and IME remain open.
 
-Next continue T5 with IME composition, then richer keyboard/action routing and
+T20 adds the portable composition value model: isolated preedit, a copied preview,
+captured replacement selection/revision, cancellation and one final history edit.
+Focused headless checks cover divergence and failure rollback. Native IME events,
+field presentation and candidate positioning remain open.
+
+Next continue T5 with native IME integration, then richer keyboard/action routing and
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
@@ -103,7 +108,7 @@ not an exhaustive GPUI/Kit API-parity count; that inventory has not been complet
 |---|---|
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; live review, word/visual-bidi behavior remain |
 | Keyboard/shortcuts/actions | Activation/edit-key subset + scalar packets; full map, bindings and propagation remain |
-| IME | Composition lifecycle and candidate integration remain |
+| IME | Portable provisional/commit/cancel model checked; native events, field presentation and candidate positioning remain |
 | Advanced layout | Rows/columns/measurement/grow implemented; wrapping, positioning and broader sizing remain |
 | Rich drawing | Quads, clipping and text atlas implemented; images/icons/paths/rounded shapes/shadows remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
