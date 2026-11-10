@@ -1,0 +1,114 @@
+# Project architecture
+
+The port is organized around ownership and responsibility. Common modules do not
+import an OS ABI. Windows is the only implemented application target; macOS and
+Linux have defined extension points and explicit unsupported-target diagnostics.
+
+```text
+config/targets.json         target/source/toolchain selection
+src/
+  core/                     leases, app state, entities, observation
+  input/                    portable normalized input values
+  ui/
+    scene.c3                clipped scene construction
+    elements/               tree/lifecycle, layout, pointer, focus, scrolling
+  text/                     Unicode validation, frame atlas, backend contract
+  render/
+    primitives.c3           C3 quad values and scene validation
+    wgpu/                   renderer, shader, private generated wgpu ABI
+  platform/
+    contracts.c3            OS/capability values and runtime contract
+    window.c3               private opaque window contract
+    windows/                runtime, window, surface and text adapters
+      dwrite.c3             private DirectWrite ABI/COM implementation
+      generated/            pinned SDK method slots
+      native/               Win32 C window/input adapter
+    macos/                  adapter implementation notes, no support claim
+    linux/                  adapter implementation notes, no support claim
+examples/counter/           application entrypoint and demo state
+tests/
+  unit/                     shared ownership/entity/element/layout/input checks
+  platform/windows/         Windows normalization and DirectWrite checks
+  abi/                      independent wgpu/Windows SDK verification
+  compile_fail/             intended ownership/typed-handle diagnostics
+  support/                  deterministic test-only runtime/text adapter
+  tools/                    binding-generator and architecture regressions
+tools/
+  build.ps1                 stable build entrypoint
+  build-project.ps1         target selection and C3 compilation
+  build/windows.ps1         Windows toolchain/native compilation/link settings
+  bindings/                 source-pinned binding generators/capabilities
+  lib/                      source selection and Python discovery
+```
+
+## Dependency direction
+
+Applications use core state and UI descriptions. UI creates C3 render primitives
+and text-atlas values. The renderer consumes those values through private wgpu
+bindings. Common code uses portable runtime/window/text contracts; selected
+platform implementations satisfy those contracts. The Windows surface adapter
+alone translates its private window into a Win32 wgpu surface descriptor.
+
+`src/core`, `src/input`, `src/ui`, `src/text` and `src/render/primitives.c3` must not
+import Windows/macOS/Linux ABIs or raw wgpu types. Architecture regressions enforce
+this rule. Raw declarations stay inside private modules. Module names intentionally
+remain stable while their files are grouped by responsibility.
+
+## Platform contracts
+
+| Seam | Values and responsibility |
+|---|---|
+| `platform` | `OperatingSystem`, implemented `Capabilities`, thread identity and monotonic milliseconds |
+| `platform::window` | Private opaque `Window`; open, explicit close, checked input poll, invalidation |
+| `text::backend` | Private `Layout`; open UTF8/font size, copied metrics/overhangs, raster into caller-owned grayscale slice, explicit close |
+| `gpu::surface` | Private renderer seam: selected window + wgpu instance → owned wgpu surface |
+
+Windows currently reports native window, GPU surface and shaped text. Text input,
+IME and accessibility are false. Capabilities describe implemented behavior, not
+portable-renderer aspirations or broad qualification.
+
+## Build and verification
+
+`config/targets.json` selects common source groups and exactly one platform backend.
+Unimplemented targets fail before compiler discovery or native compilation.
+Backend-specific compiler/link/runtime settings live in the selected build adapter.
+The application does not compile the test runner, ABI-verification sources or
+compile-fail fixtures. Focused checks have their own executable.
+
+```powershell
+./tools/build.ps1                         # counter application
+./tools/build.ps1 -Checks                 # application + focused checks
+./tools/check.ps1 -Headless               # no windows/input injection/GPU smoke
+./tools/check-portable.ps1                # core/UI, no native backend linkage
+./tools/check-portable.ps1 -Unchecked
+./tools/check.ps1                         # includes native window/input + GPU smoke
+./tools/run.ps1                           # interactive demo
+```
+
+Windows application output is under `build/windows-x64/`. The test-only portable
+executable is under `build/portable-checks/`. It runs on this host with a deterministic
+runtime and an unsupported text-raster adapter; it is not a macOS/Linux backend.
+It exercises ownership, entities, tree phases, layout, clipping, scrolling,
+keyboard focus and Unicode validation without linking the Windows adapter,
+DirectWrite or wgpu DLL. Compiler safety enabled/disabled runs use ordinary
+runtime checks in both cases.
+
+## Adding an application platform
+
+1. Add the platform's runtime, window/input, surface and text implementations under
+   `src/platform/<name>/`, satisfying the existing value/slice contracts.
+2. Add local pinned compiler/wgpu dependencies and a native build adapter. Select
+   its source groups, link options, runtime files and platform tests in the target
+   manifest. Keep the target unimplemented until it builds and executes.
+3. Extend private wgpu bindings with the needed surface descriptor and independent
+   ABI/default verification. Preserve source attribution and pinned identities.
+4. Normalize native events into `input::Event/Batch`, preserving ordering,
+   positions, cancellation and overflow behavior. Implement scoped text-resource
+   cleanup and copy raster results into the common transactional atlas.
+5. Run the shared regressions, platform-specific checks and real native GPU smoke.
+   Report each executed platform explicitly. IME/accessibility/performance/DPI
+   qualification requires its own evidence.
+
+Ownership remains explicit C3 clone/take/release with checked weak upgrades and
+normal/fault scoped cleanup. Assignment aliases leases; there are no implicit
+destructors, compiler-enforced moves, memory-safety or OS-sandboxing claims.

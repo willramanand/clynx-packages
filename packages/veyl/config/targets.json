@@ -1,0 +1,72 @@
+{
+  "commonDirectories": [
+    "src/core",
+    "src/input",
+    "src/ui",
+    "src/text",
+    "src/render"
+  ],
+  "commonFiles": [
+    "src/platform/contracts.c3",
+    "src/platform/window.c3"
+  ],
+  "testDirectories": [
+    "tests/unit",
+    "tests/abi"
+  ],
+  "example": "examples/counter/main.c3",
+  "testEntry": "tests/main.c3",
+  "targets": {
+    "windows-x64": {
+      "implemented": true,
+      "sourceDirectories": [
+        "src/platform/windows"
+      ],
+      "builder": "tools/build/windows.ps1",
+      "text": "DirectWrite",
+      "surface": "Win32 HWND",
+      "nativeSources": [
+        "src/platform/windows/native/window.c"
+      ],
+      "verificationSources": [
+        "tests/abi/generated_wgpu.c",
+        "tests/abi/dwrite.cpp"
+      ],
+      "buildFunction": "Build-WindowsNative",
+      "compiler": ".local/toolchain/c3/c3c.exe",
+      "testDirectories": [
+        "tests/platform/windows"
+      ]
+    },
+    "macos-arm64": {
+      "implemented": false,
+      "sourceDirectories": [
+        "src/platform/macos"
+      ],
+      "text": "CoreText (planned)",
+      "surface": "Metal layer (planned)",
+      "reason": "Cocoa window/input, CoreText, Metal surface and native toolchain adapter are not implemented."
+    },
+    "linux-x64": {
+      "implemented": false,
+      "sourceDirectories": [
+        "src/platform/linux"
+      ],
+      "text": "HarfBuzz/FreeType (planned)",
+      "surface": "Wayland/X11 (planned)",
+      "reason": "Linux window/input, text, surface and native toolchain adapter are not implemented."
+    }
+  },
+  "portableCheckDirectories": [
+    "src/core",
+    "src/input",
+    "src/ui",
+    "src/text"
+  ],
+  "portableCheckFiles": [
+    "src/platform/contracts.c3",
+    "src/render/primitives.c3",
+    "tests/support/platform.c3",
+    "tests/support/main.c3"
+  ]
+}

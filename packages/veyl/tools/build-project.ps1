@@ -1,0 +1,33 @@
+param([switch]$Unchecked, [switch]$Checks, [switch]$CheckWindow, [string]$Target = 'windows-x64')
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$config = Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json
+$property = $config.targets.PSObject.Properties[$Target]
+if (!$property) { throw "Unknown target '$Target'. See config/targets.json." }
+$backend = $property.Value
+if (!$backend.implemented) { throw "Target '$Target' is not implemented: $($backend.reason)" }
+. "$PSScriptRoot/lib/project.ps1"
+. (Join-Path $root $backend.builder)
+Push-Location $root
+try {
+    $compiler = Join-Path $root $backend.compiler
+    if (!(Test-Path $compiler)) { throw 'Run ./tools/bootstrap.ps1 first.' }
+    $output = Join-Path $root "build/$Target"
+    New-Item -ItemType Directory -Path $output -Force | Out-Null
+    $native = & $backend.buildFunction $root $output $backend ([bool]$Checks) ([bool]$CheckWindow)
+    $sources = @(Get-ProjectSources $root $config $backend)
+    $safety = if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
+    $link = $native.Link
+    $options = $native.CompilerOptions
+    & $compiler compile @sources (Join-Path $root $config.example) -O1 $safety @options -o "$output/gpui-c3" @link
+    if ($LASTEXITCODE) { throw 'C3 application compilation failed.' }
+    if ($Checks) {
+        $tests = @()
+        foreach ($directory in @($config.testDirectories) + @($backend.testDirectories)) { $tests += Get-ChildItem "$root/$directory" -Filter *.c3 -Recurse | Sort-Object FullName | ForEach-Object FullName }
+        $verification = $native.Verification
+        & $compiler compile @sources @tests (Join-Path $root $config.testEntry) -O1 $safety @options -o "$output/gpui-c3-checks" @link @verification
+        if ($LASTEXITCODE) { throw 'C3 focused-check compilation failed.' }
+    }
+    foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }
+    Write-Host "Built build/$Target/gpui-c3"
+} finally { Pop-Location }

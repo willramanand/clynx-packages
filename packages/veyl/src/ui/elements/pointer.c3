@@ -1,0 +1,41 @@
+module ui::elements;
+import ui, std::math;
+
+fn ui::Action? Tree.pointer(&self, Pointer pointer)
+{
+    State* state = validate_tree(self)!;
+    if (state.active) return FRAME_BUSY~;
+    if (!math::is_finite(pointer.x) || !math::is_finite(pointer.y)) return INVALID_ELEMENT~;
+    if (pointer.x != state.pointer.x || pointer.y != state.pointer.y || pointer.down != state.pointer.down || pointer.pressed || pointer.released || pointer.cancelled) self.app.invalidate()!;
+    state.pointer = pointer;
+    if (state.layout_dirty) return (ui::Action)0;
+    if (!state.window_active) return (ui::Action)0;
+    if (pointer.cancelled || (!pointer.down && !pointer.released))
+    {
+        state.armed = {}; state.armed_action = (ui::Action)0;
+    }
+    Hit hit = hit_at(state.hits[:state.hit_count], pointer.x, pointer.y);
+    if (pointer.pressed && !pointer.cancelled)
+    {
+        state.key_arm = {};
+        FocusEntry focus = focus_entry(state.focus_entries[:state.focus_count], hit.id);
+        self.focus(focus.id)!;
+        state.pointer = pointer;
+        state.armed = hit.id; state.armed_action = hit.action;
+    }
+    ui::Action action = (ui::Action)0;
+    if (pointer.released)
+    {
+        ElementId armed = state.armed;
+        ui::Action armed_action = state.armed_action;
+        state.armed = {}; state.armed_action = (ui::Action)0;
+        if (hit.action && hit.id.equals(armed) && hit.action == armed_action)
+        {
+            Slot* slot = resolve(self, armed)!;
+            if (slot.activations == ulong::max) return GENERATION_EXHAUSTED~;
+            slot.activations++;
+            action = hit.action;
+        }
+    }
+    return action;
+}

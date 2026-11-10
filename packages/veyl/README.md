@@ -8,19 +8,29 @@ element / scene model, and wgpu-native rendering. Windows x64 first.
 ./tools/run.ps1         # build and open the interactive counter
 ./tools/run.ps1 -Smoke  # render three actual GPU frames, then close
 ./tools/check.ps1       # focused API/input checks and native smoke
+./tools/check.ps1 -Headless # focused checks without opening windows
+./tools/check-portable.ps1 # core/UI without native backend linkage
 ```
 
-Requires Visual Studio C++ x64 build tools and Windows SDK. Toolchain and GPU
+Requires Visual Studio C++ x64 build tools and pinned Windows SDK 10.0.26100.0.
+Toolchain and GPU
 binaries stay under `.local`; build output stays under `build`. Application
 startup does not fetch dependencies or contact services. Python 3 and the Visual
 Studio LLVM component are needed to regenerate/check the committed raw bindings:
 
 ```powershell
-python tools/generate-wgpu.py          # regenerate from pinned local headers
-python tools/generate-wgpu.py --check  # detect generated-source drift
+python tools/bindings/wgpu.py          # regenerate from pinned local headers
+python tools/bindings/wgpu.py --check  # detect generated-source drift
+python tools/bindings/dwrite.py --check # verify pinned SDK method slots
 ```
 
 Read [API design](docs/api-design.md), [SPEC.md](SPEC.md) and [ROADMAP.md](ROADMAP.md).
+See [project architecture](docs/architecture.md) for source groups, platform
+contracts and adding a backend. Builds select sources from `config/targets.json`;
+the counter lives in `examples/counter`, and tests have a separate executable.
+Output is under `build/windows-x64/`. macOS/Linux targets reject explicitly until
+their adapters are implemented and executed.
+The reorganization's checks are recorded in [T13 validation](docs/validation-t13.md).
 Executed checks are recorded in [validation](docs/validation.md); the incremental
 upstream mapping is in [port boundaries](docs/port-map.md).
 C3 has no implicit destructors or assignment hooks. Ownership is explicit and

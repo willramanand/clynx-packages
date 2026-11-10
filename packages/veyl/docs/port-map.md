@@ -102,3 +102,16 @@ the architectural split, not Taffy's implementation or full flexbox semantics.
 The deterministic intrinsic-percentage rule, explicit grow, fixed overflow and
 bounded storage are this prototype's contract. No Rust implementation text was
 copied. Textures, wrapping/shrink and general GPUI layout compatibility remain open.
+
+## T12/T13 boundaries
+
+Text now uses an original C3 adapter to Windows DirectWrite layout/glyph analysis,
+with system fallback and copied grayscale coverage in a transactional GPU atlas.
+The native implementation lives under `src/platform/windows`; shared Unicode
+validation, cache admission and paint cropping live under `src/text`/`src/ui`.
+The GPU subset grew to include texture upload and binding. It remains private.
+
+The library is separated into core, input, UI, text, render and platform groups.
+Runtime/window/text/surface contracts and selected build adapters allow additional
+native backends without introducing OS ABIs into shared modules. This architecture
+work is independent of upstream API parity. See [architecture](architecture.md).

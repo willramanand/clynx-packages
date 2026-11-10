@@ -23,13 +23,13 @@ GPUI architecture/behavior port; small working demos before broad parity.
 
 ## §I
 
-- I.build: `./tools/build.ps1` → local pinned native executable.
+- I.build: `./tools/build.ps1 [-Target windows-x64] [-Checks]` → target-selected local executable(s) under build/target; library/example/test entrypoints separate.
 - I.run: `./tools/run.ps1` → interactive native demo; `-Smoke` → bounded real GPU frames then exit.
-- I.check: `./tools/check.ps1` → focused ownership/entity/element/scroll/input/focus checks + Win32 input regression + native smoke.
+- I.check: `./tools/check.ps1 [-Headless]` → separate focused checks + compile-fail/tooling/ABI checks, safe+unchecked; full mode adds Win32 input + native smoke; `./tools/check-portable.ps1` → core/UI without native backend linkage.
 - I.ownership: typed `Owner{T}`/`Weak{T}` + explicit clone/take/release/upgrade;
   registry owns stable slots + independent lease tokens; assignment aliases lease.
 - I.gpu: typed renderer wrapper, C3 quad slices, explicit close + scoped cleanup.
-- I.bindings: `python tools/generate-wgpu.py [--check]` → source-pinned raw C3 subset + independent C ABI/default verification; VS LLVM/Python development tools only.
+- I.bindings: `python tools/bindings/wgpu.py [--check]` → source-pinned raw C3 subset + independent C ABI/default verification; `python tools/bindings/dwrite.py [--check]` → SDK-pinned COM slots; VS LLVM/Python development tools only.
 - I.ui: retained typed state + transient element descriptions → layout/scene/hit testing.
 - I.entities: typed Store/Entity/WeakEntity + checked scoped Context read/set/notify; App flush/invalidation + cancellable typed weak observers. Initial value-state subset, no Rust lifetime guarantee.
 - I.elements: keyed value descriptions → scoped Frame build/layout/prepaint/paint/commit; typed transient Node + persistent ElementId; committed quad/hit output + identity-based pointer dispatch.
@@ -37,6 +37,8 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.input: typed Event/Batch + bounded native queue, validated ABI/normalization; Tree.dispatch, focus/focused/window_focus + key activation; same Action values as pointer input.
 - I.layout: row/column value descriptions; pixel/percentage/content lengths, min/max bounds, weighted grow, alignment/justification; measured bitmap text + nested content; root viewport authoritative.
 - I.text: UTF8 shaped_label values → private Windows DirectWrite shaping/rasterization → bounded frame-owned grayscale atlas; C3 owns native scoped cleanup + wgpu upload; legacy bitmap labels remain explicit.
+- I.platform: portable runtime/window/text/surface contracts + capability values; target-selected implementations, Windows first; absent backend rejects explicitly before building; no inferred macOS/Linux support.
+- I.architecture: responsibility-based source groups; examples + tests separate from library; target manifest selects backends; generated ABI code colocated with backend/verification consumers.
 
 ## §V
 
@@ -71,6 +73,8 @@ V28: layout ! finite nonnegative measured/resolved sizes; row/column gaps/paddin
 V29: content sizing ! bottom-up child/text measurement; percentages resolve against final parent content box, intrinsic percentage contribution zero before constraints; root uses viewport; layout failure/abort cannot publish geometry/identity/focus/scroll candidates.
 V30: shaped text ! strict UTF8→UTF16 validation, bounded size/input/raster/cache capacity, native shaping metrics/overhang used for layout/paint; no splitting UTF8 by bytes; COM layout/format/factory/glyph analysis released on ordinary/fault exits.
 V31: atlas ! frame-owned copied pixels + exact text/size cache keys; failed frame cannot mutate committed atlas; clipped text adjusts atlas coordinates with geometry; GPU descriptor/default ABI checks + finite bounded UV validation before native upload.
+V32: portable core/UI/input/scene/text-cache code ! no OS/raw ABI imports; native window/input/text/surface details isolated in selected backend; platform capabilities report implemented subset only.
+V33: source selection ! explicit common+target groups, one runtime/window/text/surface implementation; examples/test entrypoints excluded from library; unsupported target fails before compiler/native tool execution.
 
 ## §T
 
@@ -87,6 +91,7 @@ T9|x|T5 overflow slice: shared paint/hit clipping, keyed vertical scroll, nested
 T10|x|T5 input/focus slice: ordered native events, typed batch, keyed Tab focus/Enter/Space actions; safe+unchecked/native queue checks/GPU smoke + keyboard/pointer review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,V21,V23,V24,V25,V26,V27,I.input,I.elements,I.scroll,I.gpu,I.run
 T11|x|T5 layout slice: rows, constrained pixel/percentage/content sizing, measured nested content, weighted grow/alignment; focused geometry/transaction checks + safe/unchecked/native smoke + pointer/reorder review pass|V1,V16,V18,V19,V21,V22,V26,V28,V29,I.layout,I.elements,I.scroll,I.input,I.run
 T12|~|T5 text slice: private DirectWrite shaping/rasterization, strict Unicode decoding, transactional grayscale atlas + C3 GPU sampling; native text/ownership/geometry checks + safe/unchecked; visual review pending user computer availability|V1,V3,V5,V6,V7,V9,V11,V18,V19,V21,V28,V29,V30,V31,I.text,I.layout,I.gpu,I.bindings,I.check
+T13|x|Reorganize core/UI/input/text/render/platform modules, examples/tests/tooling; target-selected portable contracts + explicit capabilities; headless safe/unchecked + no-native-linkage core/UI + architecture/source-selection checks pass; native/visual review pending|V1,V3,V5,V6,V9,V11,V32,V33,I.architecture,I.platform,I.build,I.check
 
 ## §B
 
@@ -133,3 +138,5 @@ B39|2026-11-09|expanded bind-group defaults contain header struct-zero macro out
 B40|2026-11-09|texture-copy defaults add undefined-stride sentinel outside selected constant grammar|translate UINT32_MAX sentinel + independent C defaults; existing V11
 B41|2026-11-09|C3 rejects negative integer directly cast to Win32 error-sentinel pointer|cast pointer-width unsigned max; mechanical, no new invariant
 B42|2026-11-09|C3 compound uint raster dimensions require explicit widening for slice allocation/comparison|cast checked product to sz; mechanical, no new invariant
+B43|2026-11-09|all-uppercase OS identifier parsed as constant rather than type|use OperatingSystem type name; mechanical, no new invariant
+B44|2026-11-09|desktop process redirects LOCALAPPDATA away from installed Python|try user-profile install path + explicit GPUI_C3_PYTHON override; environment discovery, no new invariant

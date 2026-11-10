@@ -1,0 +1,37 @@
+function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$CheckWindow) {
+    $cl = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio' -Filter cl.exe -Recurse |
+        Where-Object { $_.FullName -match '\\bin\\Hostx64\\x64\\cl.exe$' } |
+        Sort-Object FullName -Descending | Select-Object -First 1
+    if (!$cl) { throw 'Visual Studio C++ x64 build tools are required.' }
+    $msvc = Split-Path (Split-Path (Split-Path (Split-Path $cl.FullName -Parent) -Parent) -Parent) -Parent
+    $sdk = 'C:\Program Files (x86)\Windows Kits\10'
+    $version = '10.0.26100.0'
+    if (!(Test-Path "$sdk/Include/$version/um/dwrite.h")) { throw "Pinned Windows SDK $version is required." }
+    $env:INCLUDE = "$msvc/include;$sdk/Include/$version/ucrt;$sdk/Include/$version/shared;$sdk/Include/$version/um"
+    $objects = @()
+    foreach ($file in $Backend.nativeSources) {
+        $name = [IO.Path]::GetFileNameWithoutExtension($file)
+        $object = Join-Path $Output "$name.obj"
+        & $cl.FullName /nologo /c /std:c11 /W4 /WX /O2 /MD "/Fo$object" (Join-Path $Root $file) | Out-Host
+        if ($LASTEXITCODE) { throw "Native adapter compilation failed: $file" }
+        $objects += @('-z', $object)
+    }
+    $verification = @()
+    if ($Checks) {
+        foreach ($file in $Backend.verificationSources) {
+            $name = [IO.Path]::GetFileNameWithoutExtension($file)
+            $object = Join-Path $Output "$name.obj"
+            $standard = if ($file.EndsWith('.cpp')) { '/std:c++17' } else { '/std:c11' }
+            & $cl.FullName /nologo /c $standard /W4 /WX /O2 /MD "/I$Root/.local/wgpu/include" "/Fo$object" (Join-Path $Root $file) | Out-Host
+            if ($LASTEXITCODE) { throw "ABI verification compilation failed: $file" }
+            $verification += @('-z', $object)
+        }
+    }
+    if ($CheckWindow) {
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-input-check.obj" "/Fe$Output/window-input-check.exe" "$Root/tests/platform/windows/window_input.c" "$Output/window.obj" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib | Out-Host
+        if ($LASTEXITCODE) { throw 'Native input check compilation failed.' }
+        & "$Output/window-input-check.exe" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native input check failed.' }
+    }
+    return @{ Link = $objects + @('-z', "$Root/.local/wgpu/lib/wgpu_native.dll.lib", '-l', 'user32', '-l', 'dwrite', '-l', 'gdi32'); Verification = $verification; CompilerOptions = @('--wincrt=dynamic'); RuntimeFiles = @("$Root/.local/wgpu/lib/wgpu_native.dll") }
+}

@@ -1,0 +1,17 @@
+module platform::windows::dwrite;
+extern fn uint fact(uint index) @cname("text_c_fact");
+fn bool verify()
+{
+    uint[18] expected = {Guid::size, Metrics::size, Overhang::size, GlyphRun::size, Matrix::size, Rect::size,
+        $reflect(Metrics.trailing_width).offset, $reflect(Metrics.height).offset, $reflect(Metrics.lines).offset,
+        $reflect(GlyphRun.indices).offset, $reflect(GlyphRun.advances).offset, $reflect(GlyphRun.bidi).offset,
+        1, 5, 1, 65001, 8, factory_guid.a};
+    foreach (index, value : expected) if (fact((uint)index) != value) return false;
+    Callback callback = {.table = &callback_table, .refs = 1, .active = true};
+    void* result;
+    if (query(&callback, &renderer_guid, &result) != 0 || result != &callback || callback.refs != 2) return false;
+    (void)retire(&callback);
+    if (query(&callback, &factory_guid, &result) >= 0 || result || callback.refs != 1) return false;
+    callback.active = false;
+    return query(&callback, &renderer_guid, &result) < 0;
+}

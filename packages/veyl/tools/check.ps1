@@ -1,33 +1,39 @@
+param([switch]$Headless, [string]$Target = 'windows-x64')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-python "$PSScriptRoot/generate-wgpu.py" --check
+. "$PSScriptRoot/lib/python.ps1"
+. "$PSScriptRoot/lib/project.ps1"
+$python = Get-ProjectPython
+& $python "$PSScriptRoot/bindings/wgpu.py" --check
 if ($LASTEXITCODE) { throw 'Generated wgpu bindings drifted from pinned headers.' }
-python "$PSScriptRoot/generate-dwrite.py" --check
+& $python "$PSScriptRoot/bindings/dwrite.py" --check
 if ($LASTEXITCODE) { throw 'DirectWrite declarations drifted from pinned SDK.' }
-python -m unittest discover -s "$root/tests" -p test_generator.py
-if ($LASTEXITCODE) { throw 'Backend capability regression failed.' }
-& "$PSScriptRoot/build.ps1" -CheckWindow
-& "$root/build/gpui-c3.exe" --check
-if ($LASTEXITCODE) { throw 'Ownership/scene check failed.' }
-$compileOutput = & "$root/.local/toolchain/c3/c3c.exe" compile-only "$root/src/ownership.c3" "$root/tests/resource-copy-invalid.c3" --obj-out "$root/build" 2>&1
-if (!$LASTEXITCODE -or ($compileOutput -join "`n") -notmatch 'Owned resources require their typed resource API') {
-    throw 'Disposable payload copy was not rejected by the intended constraint.'
+& $python -m unittest discover -s "$root/tests/tools" -p 'test_*.py'
+if ($LASTEXITCODE) { throw 'Tooling/architecture regression failed.' }
+& "$PSScriptRoot/build.ps1" -Target $Target -Checks -CheckWindow:(!$Headless)
+$output = "$root/build/$Target"
+& "$output/gpui-c3-checks.exe"
+if ($LASTEXITCODE) { throw 'Focused checks failed.' }
+$compiler = "$root/.local/toolchain/c3/c3c.exe"
+$fixtures = @(
+    @{ File = 'resource_copy.c3'; Sources = @("$root/src/core/ownership.c3"); Diagnostic = 'Owned resources require their typed resource API' },
+    @{ File = 'entity_resource.c3'; Sources = @("$root/src/core/ownership.c3", "$root/src/core/app.c3", "$root/src/core/entity.c3", "$root/src/input/events.c3", "$root/src/platform/contracts.c3", "$root/src/platform/windows/runtime.c3", "$root/src/platform/windows/raw.c3"); Diagnostic = 'Entity value state cannot own disposable resources yet' },
+    @{ File = 'raw_handle.c3'; Sources = @("$root/src/render/wgpu/generated/raw.c3"); Diagnostic = "Implicitly casting 'WGPUDevice' to 'WGPUBuffer'" }
+)
+New-Item -ItemType Directory -Path "$output/compile-fail" -Force | Out-Null
+foreach ($fixture in $fixtures) {
+    $sources = $fixture.Sources
+    $result = & $compiler compile-only @sources "$root/tests/compile_fail/$($fixture.File)" --obj-out "$output/compile-fail" 2>&1
+    if (!$LASTEXITCODE -or ($result -join "`n") -notmatch [regex]::Escape($fixture.Diagnostic)) {
+        throw "Compile-fail fixture did not produce its intended diagnostic: $($fixture.File): $result"
+    }
+    Write-Host "Compile-time rejection passed: $($fixture.File)"
 }
-Write-Host 'Disposable resource copy rejected at compile time.'
-$entityOutput = & "$root/.local/toolchain/c3/c3c.exe" compile-only "$root/src/ownership.c3" "$root/src/input.c3" "$root/src/platform.c3" "$root/src/app.c3" "$root/src/entity.c3" "$root/tests/entity-resource-invalid.c3" --obj-out "$root/build" 2>&1
-if (!$LASTEXITCODE -or ($entityOutput -join "`n") -notmatch 'Entity value state cannot own disposable resources yet') {
-    throw 'Disposable entity state was not rejected by the intended constraint.'
-}
-Write-Host 'Disposable entity value state rejected at compile time.'
-$handleOutput = & "$root/.local/toolchain/c3/c3c.exe" compile-only "$root/src/generated/wgpu_raw.c3" "$root/tests/raw-handle-invalid.c3" --obj-out "$root/build" 2>&1
-if (!$LASTEXITCODE -or ($handleOutput -join "`n") -notmatch "Implicitly casting 'WGPUDevice' to 'WGPUBuffer'") {
-    throw 'GPU resource families were not rejected by the intended type check.'
-}
-Write-Host 'Cross-family GPU handle misuse rejected at compile time.'
-& "$root/build/gpui-c3.exe" --smoke
-if ($LASTEXITCODE) { throw 'Native smoke failed.' }
-# Ownership validity must not depend on compiler-inserted assertions/contracts.
-& "$PSScriptRoot/build.ps1" -Unchecked
-& "$root/build/gpui-c3.exe" --check
-if ($LASTEXITCODE) { throw 'Unchecked-build ownership check failed.' }
-& "$PSScriptRoot/build.ps1"
+if (!$Headless) {
+    & "$output/gpui-c3.exe" --smoke
+    if ($LASTEXITCODE) { throw 'Native smoke failed.' }
+} else { Write-Host 'Headless mode: native window/input and GPU smoke deferred.' }
+& "$PSScriptRoot/build.ps1" -Target $Target -Checks -Unchecked
+& "$output/gpui-c3-checks.exe"
+if ($LASTEXITCODE) { throw 'Unchecked-build focused checks failed.' }
+& "$PSScriptRoot/build.ps1" -Target $Target -Checks

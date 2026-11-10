@@ -52,7 +52,12 @@ scopes and wgpu texture upload. Native mixed-script/cleanup/atlas checks and GPU
 smoke have run; visual review waits for computer availability. Bitmap labels
 remain available explicitly. Editing, wrapping and IME remain open.
 
-Next reorganize platform boundaries, then continue T5 with editing/IME.
+T13 groups library sources by responsibility and separates example/test entrypoints.
+Runtime/window/text/surface contracts isolate Windows implementations; explicit
+target selection and capability values prepare macOS/Linux extensions. A test-only
+backend runs shared core/UI regressions without native platform/GPU linkage.
+
+Next continue T5 with editing/IME.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
 deferred until then; task numbers do not put Kit ahead of unfinished T5 work.
