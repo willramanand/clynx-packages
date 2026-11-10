@@ -29,6 +29,12 @@ python tools/bindings/unicode.py --check # verify pinned Unicode tables/fixtures
 ```
 
 Read [API design](docs/api-design.md), [SPEC.md](SPEC.md) and [ROADMAP.md](ROADMAP.md).
+The accepted Windows-core-first plan and its first pinned API audit are in
+[API audit](docs/api-audit.md). An isolated exact-version Taffy bridge now has
+headless flex/grid/intrinsic checks; production layout migration remains next.
+Run `./tools/check-taffy.ps1 -Bootstrap` once for that experiment, then
+`./tools/check-taffy.ps1` or `-Unchecked` offline. This is a separate build with
+an already-installed Rust MSVC toolchain, not part of application startup.
 See [project architecture](docs/architecture.md) for source groups, platform
 contracts and adding a backend. Builds select sources from `config/targets.json`;
 the counter lives in `examples/counter`, and tests have a separate executable.

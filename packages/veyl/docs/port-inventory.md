@@ -8,6 +8,12 @@ modules. These are module counts, **not feature counts**. Conditional modules,
 private modules and facade reexports make an exported-symbol count different
 again. No module is claimed fully ported from its name or the checks below.
 
+T84 adds the first [API audit slice](api-audit.md) and its
+[contract ledger](api-audit.json): root reexports plus selected context,
+Element/View and layout contracts. It identifies missing behavior and records an
+isolated exact Taffy 0.15.0 dependency proof. Transitive public APIs still need
+further enumeration; no audited full-port percentage is available.
+
 The earlier 12-area estimate describes work streams. A full port contains many
 more behaviors within them. This checklist makes those behaviors explicit;
 splitting a row later does not mean the scope increased. C3 ownership and API

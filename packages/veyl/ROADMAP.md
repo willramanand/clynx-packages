@@ -569,14 +569,17 @@ full headless checks at completed milestones. Broad qualification still follows
 useful functional coverage. The earlier percentage is a rough planning estimate,
 not audited API coverage; use the audit for subsequent completion reporting.
 
-Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
-and printable integration review, plus
-remaining layout/rendering foundations.
-Keep renderer/entity boundaries small and reuse proven libraries
-where appropriate. Layout, shaping, styling and keyed action foundations now
-support a first scoped label Button/theme slice in T38. Grow useful Kit controls
-alongside the remaining core work; an initial control does not complete its
-upstream module or remove any remaining T5 requirements.
+T84 now records the first pinned root/Element/View/layout contract audit in
+[API audit](docs/api-audit.md), with unenumerated transitive exports explicit.
+The isolated C3/private-Rust bridge executes exact Taffy 0.15.0 flex/grid/intrinsic
+layout and rejected-packet checks. Proceed with its private production adapter:
+typed layout ownership/IDs, full existing-style mapping, dynamic measurement and
+device-pixel behavior, then frame/list reconciliation and rollback integration.
+Production still uses the existing layout path until those checks support a
+switch. Custom elements/views and window dependency tracking follow this boundary;
+rich text/drawing, multi-window services and accessibility remain breadth priorities.
+The first label Button/theme from T38 remains a partial Kit slice; Kit expansion
+is deferred under the accepted faster-completion approach.
 
 Windows x64 comes first because it is executable here. Add Metal/macOS and
 Vulkan/Linux adapters next; do not infer support from a portable renderer alone.

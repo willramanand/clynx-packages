@@ -1,0 +1,671 @@
+{
+  "schema_version": 1,
+  "as_of": "2026-11-10",
+  "repository": "zed-industries/zed",
+  "commit": "f0d896f2c18a543335eb155f729d36b624695591",
+  "scope": "Root facade ledger and selected AppContext/Element/View/Taffy contracts; transitive wildcard exports, full style API and platform APIs not exhaustively enumerated.",
+  "coverage_percentage": null,
+  "sources": [
+    {
+      "path": "crates/gpui/src/gpui.rs",
+      "git_blob": "5b31a3557fb436c818a162254650087441b3645f",
+      "line_count": 354
+    },
+    {
+      "path": "crates/gpui/src/element.rs",
+      "git_blob": "c9ec80acfa97f33def66f5361b22015871960aa3",
+      "line_count": 1001
+    },
+    {
+      "path": "crates/gpui/src/view.rs",
+      "git_blob": "733373aac182f14cbd4d3c119a59d2386f173e4d",
+      "line_count": 668
+    },
+    {
+      "path": "crates/gpui/src/taffy.rs",
+      "git_blob": "7c12b5cb8c1dc06e38d03ccc367a67c64bb6bd0d",
+      "line_count": 788
+    },
+    {
+      "path": "crates/gpui/src/elements/mod.rs",
+      "git_blob": "8a2a1b70a7bf28464547009020efa9caff8f0cff",
+      "line_count": 28
+    },
+    {
+      "path": "crates/gpui/Cargo.toml",
+      "git_blob": "f215c006fd68fe6651ee1c2fe7495c93a412f926",
+      "line_count": 306
+    },
+    {
+      "path": "Cargo.toml",
+      "git_blob": "2c21684341f797f064992c882ca8a1fdd0eaa0c9",
+      "line_count": 1218
+    },
+    {
+      "path": "Cargo.lock",
+      "git_blob": "9bd8b4cc56f6b6f255e23b5ffadfd220464e9e9b",
+      "line_count": 23101
+    }
+  ],
+  "root_reexports": [
+    {
+      "line": 66,
+      "export": "pub use debug_overlay::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "feature=profiler"
+    },
+    {
+      "line": 88,
+      "export": "pub use seeds::calculate_seeds;",
+      "review": "transitive exports not enumerated",
+      "condition": "test or test-support or bench-support"
+    },
+    {
+      "line": 93,
+      "export": "pub use test::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "test or test-support"
+    },
+    {
+      "line": 112,
+      "export": "pub use queue::{PriorityQueueReceiver, PriorityQueueSender};",
+      "review": "transitive exports not enumerated",
+      "condition": "windows or linux or wasm"
+    },
+    {
+      "line": 114,
+      "export": "pub use accesskit::{Action as AccessibleAction, Orientation, Role, Toggled};",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 115,
+      "export": "pub use action::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 116,
+      "export": "pub use anyhow::Result;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 117,
+      "export": "pub use app::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 118,
+      "export": "pub use asset_cache::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 119,
+      "export": "pub use assets::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 120,
+      "export": "pub use color::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 121,
+      "export": "pub use element::*;",
+      "review": "selected contracts reviewed",
+      "condition": "unconditional"
+    },
+    {
+      "line": 122,
+      "export": "pub use elements::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 123,
+      "export": "pub use executor::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 124,
+      "export": "pub use geometry::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 125,
+      "export": "pub use gestures::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 126,
+      "export": "pub use global::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 127,
+      "export": "pub use gpui_macros::{ AppContext, IntoElement, Render, VisualContext, bench, property_test, register_action, test, };",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 130,
+      "export": "pub use gpui_shared_string::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 131,
+      "export": "pub use gpui_util::arc_cow::ArcCow;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 132,
+      "export": "pub use input::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 133,
+      "export": "pub use inspector::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 134,
+      "export": "pub use interactive::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 135,
+      "export": "pub use keymap::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 136,
+      "export": "pub use path_builder::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 137,
+      "export": "pub use platform::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 138,
+      "export": "pub use profiler::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 139,
+      "export": "pub use refineable::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 140,
+      "export": "pub use scene::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 141,
+      "export": "pub use shared_uri::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 142,
+      "export": "pub use spring::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 143,
+      "export": "pub use style::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 144,
+      "export": "pub use styled::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 145,
+      "export": "pub use subscription::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 146,
+      "export": "pub use svg_renderer::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 147,
+      "export": "pub use taffy::{AvailableSpace, LayoutId};",
+      "review": "selected contracts reviewed",
+      "condition": "unconditional"
+    },
+    {
+      "line": 148,
+      "export": "pub use text_system::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 149,
+      "export": "pub use util::{FutureExt, Timeout};",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 150,
+      "export": "pub use view::*;",
+      "review": "selected contracts reviewed",
+      "condition": "unconditional"
+    },
+    {
+      "line": 151,
+      "export": "pub use window::*;",
+      "review": "transitive exports not enumerated",
+      "condition": "unconditional"
+    },
+    {
+      "line": 154,
+      "export": "pub use pollster::block_on;",
+      "review": "transitive exports not enumerated",
+      "condition": "not wasm"
+    }
+  ],
+  "contracts": [
+    {
+      "id": "CTX01",
+      "source": "crates/gpui/src/gpui.rs",
+      "owner": "AppContext",
+      "members": [
+        "new",
+        "reserve_entity",
+        "insert_entity"
+      ],
+      "status": "partial",
+      "implementation": "src/core/entity.c3",
+      "evidence": "tests/unit/reservations.c3",
+      "gap": "Explicit typed Store construction/reservation exists; common AppContext facade and arbitrary window-aware construction remain."
+    },
+    {
+      "id": "CTX02",
+      "source": "crates/gpui/src/gpui.rs",
+      "owner": "AppContext",
+      "members": [
+        "update_entity",
+        "as_mut",
+        "read_entity"
+      ],
+      "status": "partial",
+      "implementation": "src/core/entity.c3",
+      "evidence": "tests/unit/entity_resources.c3",
+      "gap": "Checked read/update scopes and explicit owned resource operations; no escaping Rust-style mutable borrow."
+    },
+    {
+      "id": "CTX03",
+      "source": "crates/gpui/src/gpui.rs",
+      "owner": "AppContext",
+      "members": [
+        "update_window",
+        "with_window",
+        "read_window"
+      ],
+      "status": "missing",
+      "gap": "No typed multi-window registry or entity-to-current-window dependency map."
+    },
+    {
+      "id": "CTX04",
+      "source": "crates/gpui/src/gpui.rs",
+      "owner": "AppContext",
+      "members": [
+        "background_spawn"
+      ],
+      "status": "partial",
+      "implementation": "src/core/background_values.c3",
+      "evidence": "tests/unit/background.c3",
+      "gap": "CPU callbacks and explicit resumable futures exist; arbitrary Rust Future/Send facade intentionally differs."
+    },
+    {
+      "id": "CTX05",
+      "source": "crates/gpui/src/gpui.rs",
+      "owner": "AppContext",
+      "members": [
+        "read_global"
+      ],
+      "status": "partial",
+      "implementation": "src/core/global_values.c3",
+      "evidence": "tests/unit/globals.c3",
+      "gap": "Typed app global read/update scopes exist; full shared context facade remains."
+    },
+    {
+      "id": "CTX06",
+      "source": "crates/gpui/src/gpui.rs",
+      "owner": "VisualContext",
+      "members": [
+        "window_handle",
+        "update_window_entity",
+        "new_window_entity",
+        "replace_root_view",
+        "focus"
+      ],
+      "status": "missing",
+      "gap": "One native window prototype and keyed focus do not implement entity-backed visual contexts."
+    },
+    {
+      "id": "CTX07",
+      "source": "crates/gpui/src/gpui.rs",
+      "owner": "BorrowAppContext",
+      "members": [
+        "set_global",
+        "update_global",
+        "update_default_global"
+      ],
+      "status": "partial",
+      "implementation": "src/core/global_values.c3",
+      "evidence": "tests/unit/globals.c3",
+      "gap": "Typed set/ensure/update available; no blanket context abstraction."
+    },
+    {
+      "id": "CTX08",
+      "source": "crates/gpui/src/gpui.rs",
+      "owner": "Reservation",
+      "members": [
+        "entity_id"
+      ],
+      "status": "partial",
+      "implementation": "src/core/entity.c3",
+      "evidence": "tests/unit/reservations.c3",
+      "gap": "Checked Reservation.id plus explicit construction/cancel/transfer; assignment does not retain."
+    },
+    {
+      "id": "CTX09",
+      "source": "crates/gpui/src/gpui.rs",
+      "owner": "EventEmitter",
+      "members": [
+        "typed event relationship"
+      ],
+      "status": "partial",
+      "implementation": "src/core/event_values.c3",
+      "evidence": "tests/unit/events.c3",
+      "gap": "Typed value/resource event registration and delivery exist; no full context/window-bound emitter facade."
+    },
+    {
+      "id": "CTX10",
+      "source": "crates/gpui/src/gpui.rs",
+      "owner": "GpuSpecs",
+      "members": [
+        "is_software_emulated",
+        "device_name",
+        "driver_name",
+        "driver_info"
+      ],
+      "status": "not audited",
+      "gap": "Renderer implementation details are not evidence of the complete public reporting value."
+    },
+    {
+      "id": "EL01",
+      "source": "crates/gpui/src/element.rs",
+      "owner": "Element",
+      "members": [
+        "id",
+        "source_location"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/elements/tree.c3",
+      "evidence": "tests/unit/elements.c3",
+      "gap": "Keyed paths/generation checked IDs exist; source-location inspector and arbitrary user element identity remain."
+    },
+    {
+      "id": "EL02",
+      "source": "crates/gpui/src/element.rs",
+      "owner": "Element",
+      "members": [
+        "RequestLayoutState",
+        "PrepaintState",
+        "request_layout",
+        "prepaint",
+        "paint"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/elements/tree.c3",
+      "evidence": "tests/unit/elements.c3",
+      "gap": "Built-in frame phases and transactional publication exist; no user-defined per-element phase state/callback contract."
+    },
+    {
+      "id": "EL03",
+      "source": "crates/gpui/src/element.rs",
+      "owner": "Element",
+      "members": [
+        "a11y_role",
+        "write_a11y_info",
+        "a11y_synthetic_children"
+      ],
+      "status": "missing",
+      "gap": "No accessibility roles/properties/synthetic subtree or native adapter."
+    },
+    {
+      "id": "EL04",
+      "source": "crates/gpui/src/element.rs",
+      "owner": "Element/IntoElement",
+      "members": [
+        "into_any",
+        "into_element",
+        "into_any_element"
+      ],
+      "status": "missing",
+      "gap": "Concrete built-in Element values do not provide checked arbitrary dynamic element storage/conversion."
+    },
+    {
+      "id": "EL05",
+      "source": "crates/gpui/src/element.rs",
+      "owner": "Render/RenderOnce",
+      "members": [
+        "render"
+      ],
+      "status": "missing",
+      "gap": "Counter manually builds a frame; generic stateful render and owned component render boundaries remain."
+    },
+    {
+      "id": "EL06",
+      "source": "crates/gpui/src/element.rs",
+      "owner": "ParentElement",
+      "members": [
+        "extend",
+        "child",
+        "children"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/elements/tree.c3",
+      "evidence": "tests/unit/elements.c3",
+      "gap": "Frame.add builds checked trees; general heterogeneous child composition remains."
+    },
+    {
+      "id": "EL07",
+      "source": "crates/gpui/src/element.rs",
+      "owner": "AnyElement",
+      "members": [
+        "downcast_mut",
+        "request_layout",
+        "prepaint",
+        "paint",
+        "layout_as_root",
+        "prepaint_at",
+        "prepaint_as_root"
+      ],
+      "status": "missing",
+      "gap": "Frame-level methods are not an AnyElement facade; root measurement/offset/focus result behavior remains."
+    },
+    {
+      "id": "VIEW01",
+      "source": "crates/gpui/src/view.rs",
+      "owner": "AnyView/AnyWeakView",
+      "members": [
+        "cached",
+        "downgrade",
+        "downcast",
+        "entity_type",
+        "entity_id",
+        "upgrade"
+      ],
+      "status": "missing",
+      "gap": "Entity weak handles alone are not view type erasure, checked rendering or retained subtree caches."
+    },
+    {
+      "id": "VIEW02",
+      "source": "crates/gpui/src/view.rs",
+      "owner": "View/ViewElement/EmptyView",
+      "members": [
+        "entity_id",
+        "render",
+        "new",
+        "cached",
+        "request_layout",
+        "prepaint",
+        "paint"
+      ],
+      "status": "missing",
+      "gap": "Entity-backed and stateless render boundaries, dependency capture/cache invalidation and empty view remain."
+    },
+    {
+      "id": "LAY01",
+      "source": "crates/gpui/src/taffy.rs",
+      "owner": "TaffyLayoutEngine",
+      "members": [
+        "new",
+        "clear"
+      ],
+      "status": "experiment only",
+      "implementation": "experiments/taffy-bridge/src/lib.rs",
+      "evidence": "experiments/taffy-bridge/c3/checks.c3",
+      "gap": "Each proof call owns/frees a fresh Taffy tree. Production has no persistent checked Taffy owner or clear lifecycle."
+    },
+    {
+      "id": "LAY02",
+      "source": "crates/gpui/src/taffy.rs",
+      "owner": "TaffyLayoutEngine",
+      "members": [
+        "request_layout"
+      ],
+      "status": "experiment only",
+      "implementation": "experiments/taffy-bridge/c3/layout.c3",
+      "evidence": "experiments/taffy-bridge/c3/checks.c3",
+      "gap": "Private generic flex/grid/block/hidden packets cover a small style subset; no full style conversion or production layout ID."
+    },
+    {
+      "id": "LAY03",
+      "source": "crates/gpui/src/taffy.rs",
+      "owner": "TaffyLayoutEngine",
+      "members": [
+        "request_measured_layout"
+      ],
+      "status": "experiment only",
+      "implementation": "experiments/taffy-bridge/src/lib.rs",
+      "evidence": "experiments/taffy-bridge/c3/checks.c3",
+      "gap": "Constant intrinsic leaf context measured by Taffy; C3 callback/available-space modes and wrapped rich text remain."
+    },
+    {
+      "id": "LAY04",
+      "source": "crates/gpui/src/taffy.rs",
+      "owner": "TaffyLayoutEngine",
+      "members": [
+        "stretch_auto_size_to_fill"
+      ],
+      "status": "missing",
+      "gap": "Explicit proof dimensions only; preserve explicit dimensions and fill root auto dimensions in production integration."
+    },
+    {
+      "id": "LAY05",
+      "source": "crates/gpui/src/taffy.rs",
+      "owner": "TaffyLayoutEngine",
+      "members": [
+        "compute_layout"
+      ],
+      "status": "experiment only",
+      "implementation": "experiments/taffy-bridge/src/lib.rs",
+      "evidence": "experiments/taffy-bridge/c3/checks.c3",
+      "gap": "Exact dependency and unrounded definite-space layout work. Incremental dirtying/cache, DPI authored-length snapping and rollback integration remain."
+    },
+    {
+      "id": "LAY06",
+      "source": "crates/gpui/src/taffy.rs",
+      "owner": "TaffyLayoutEngine",
+      "members": [
+        "layout_bounds"
+      ],
+      "status": "experiment only",
+      "implementation": "experiments/taffy-bridge/src/lib.rs",
+      "evidence": "experiments/taffy-bridge/c3/checks.c3",
+      "gap": "Proof returns parent-relative unrounded bounds. Upstream computes absolute device-space edge snapping then logical bounds."
+    },
+    {
+      "id": "LAY07",
+      "source": "crates/gpui/src/taffy.rs",
+      "owner": "AvailableSpace/LayoutId",
+      "members": [
+        "Definite",
+        "MinContent",
+        "MaxContent",
+        "min_size",
+        "opaque layout identity"
+      ],
+      "status": "missing",
+      "gap": "Public typed C3 available-space variants and generation/owner checked production IDs remain; no Rust NodeId may escape."
+    },
+    {
+      "id": "BUILTINS",
+      "source": "crates/gpui/src/elements/mod.rs",
+      "owner": "element reexports",
+      "members": [
+        "anchored",
+        "animation",
+        "canvas",
+        "container_query",
+        "deferred",
+        "div",
+        "image_cache",
+        "img",
+        "list",
+        "surface",
+        "svg",
+        "text",
+        "uniform_list"
+      ],
+      "status": "not audited",
+      "gap": "Reexports recorded; prior scoped list/div/image evidence is in port inventory, not full module parity."
+    }
+  ],
+  "next_priority": [
+    "Production typed layout contract and private Taffy adapter with C3 measurement callbacks, full existing-style conversion and DPI behavior",
+    "Custom element/view phase contracts and entity-to-window dependencies",
+    "Rich text/path drawing",
+    "Multi-window/native services/accessibility"
+  ],
+  "deferred": [
+    "Kit expansion",
+    "macOS and Linux implementation",
+    "broad platform/IME/accessibility/performance qualification"
+  ]
+}

@@ -6,6 +6,7 @@ Linux have defined extension points and explicit unsupported-target diagnostics.
 
 ```text
 config/targets.json         target/source/toolchain selection
+experiments/taffy-bridge/   isolated pinned layout dependency evaluation
 src/
   core/                     leases, app state, entities, globals/services, events/effects
   runtime/                  desktop app/renderer polling integration
@@ -47,6 +48,14 @@ tools/
 ```
 
 ## Dependency direction
+
+T84 evaluates Taffy 0.15.0 through an isolated private Rust/C ABI library and a
+C3 value/slice frontend. These sources are excluded from production target
+selection. Its offline check entrypoint and explicit local-only dependency
+bootstrap are in `tools/check-taffy.ps1`; native pointers/NodeIds do not appear in
+the frontend. The [audit](api-audit.md) defines the production migration work,
+including dynamic measurement, DPI snapping and transactional frame integration.
+No production layout switch or additional native platform support is claimed.
 
 Applications use core state, Kit controls and UI descriptions. Kit creates checked
 built-in element values and carries no native ABI or disposable resources. UI creates C3 render primitives

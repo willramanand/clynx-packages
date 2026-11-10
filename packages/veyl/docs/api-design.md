@@ -1,5 +1,12 @@
 # API design
 
+The [first pinned API audit](api-audit.md) records the remaining context,
+custom-element/view and layout contracts. The isolated Taffy proof uses C3
+values/slices and a private ABI; it has not replaced this document's production
+layout APIs. A production adapter must preserve runtime lifetime checks,
+transactional frame publication and checked ownership rather than expose Rust
+NodeIds or pointers.
+
 The public language is C3. Use modules, typed generics, hygienic trailing-body
 macros, optionals/faults, slices, distinct IDs and explicit allocator ownership.
 Use compile-time constraints to reject invalid type shapes. Runtime checks must

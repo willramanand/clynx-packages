@@ -1,0 +1,131 @@
+//! Isolated feasibility bridge; not selected by the production GPUI C3 build.
+//! Uses Taffy (MIT), https://github.com/DioxusLabs/taffy, pinned to GPUI's 0.15.0.
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use taffy::prelude::*;
+
+const LIMIT: usize = 4096;
+const DEPTH_LIMIT: usize = 256;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Node {
+    parent: u32, // Root is UINT32_MAX; every other parent precedes its children.
+    display: u32, // 0 flex, 1 grid, 2 none, 3 block
+    direction: u32, // 0 row, 1 column, 2 row-reverse, 3 column-reverse
+    columns: u32, // Equal fractional grid columns; zero outside grid.
+    width: f32, // -1 auto, otherwise nonnegative pixels
+    height: f32,
+    grow: f32,
+    shrink: f32,
+    gap_x: f32,
+    gap_y: f32,
+    padding: f32,
+    intrinsic_width: f32,
+    intrinsic_height: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Bounds {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+}
+
+fn nonnegative(value: f32) -> bool { value.is_finite() && value >= 0.0 }
+fn dimension(value: f32) -> Dimension {
+    if value == -1.0 { auto() } else { length(value) }
+}
+
+fn solve(nodes: &[Node], width: f32, height: f32) -> Result<Vec<Bounds>, i32> {
+    if nodes.is_empty() || nodes.len() > LIMIT || !nonnegative(width) || !nonnegative(height) {
+        return Err(1);
+    }
+    let mut depths = vec![0; nodes.len()];
+    let mut children = vec![Vec::new(); nodes.len()];
+    for (index, n) in nodes.iter().enumerate() {
+        if (index == 0 && n.parent != u32::MAX) || (index > 0 && n.parent as usize >= index)
+            || n.display > 3 || n.direction > 3 || n.columns > 64
+            || (n.display == 1 && n.columns == 0) || (n.display != 1 && n.columns != 0)
+            || ![n.width, n.height].iter().all(|v| *v == -1.0 || nonnegative(*v))
+            || ![n.grow, n.shrink, n.gap_x, n.gap_y, n.padding, n.intrinsic_width, n.intrinsic_height]
+                .iter().all(|v| nonnegative(*v)) {
+            return Err(1);
+        }
+        if index > 0 {
+            let parent = n.parent as usize;
+            depths[index] = depths[parent] + 1;
+            if depths[index] > DEPTH_LIMIT { return Err(1); }
+            children[parent].push(index);
+        }
+    }
+    let mut tree = TaffyTree::<Size<f32>>::new();
+    tree.disable_rounding();
+    let mut ids = vec![None; nodes.len()];
+    // Children are created before their parent; no native ID crosses the ABI.
+    for (index, n) in nodes.iter().enumerate().rev() {
+        let style = Style {
+            display: match n.display { 0 => Display::Flex, 1 => Display::Grid, 2 => Display::None, _ => Display::Block },
+            flex_direction: match n.direction { 0 => FlexDirection::Row, 1 => FlexDirection::Column,
+                2 => FlexDirection::RowReverse, _ => FlexDirection::ColumnReverse },
+            size: Size { width: dimension(n.width), height: dimension(n.height) },
+            flex_grow: n.grow,
+            flex_shrink: n.shrink,
+            gap: Size { width: length(n.gap_x), height: length(n.gap_y) },
+            padding: Rect { left: length(n.padding), right: length(n.padding), top: length(n.padding), bottom: length(n.padding) },
+            grid_template_columns: if n.columns > 0 { vec![fr(1.0); n.columns as usize] } else { vec![] },
+            ..Default::default()
+        };
+        let id = if children[index].is_empty() {
+            tree.new_leaf_with_context(style, Size { width: n.intrinsic_width, height: n.intrinsic_height })
+        } else {
+            let child_ids: Vec<_> = children[index].iter().map(|&i| ids[i].unwrap()).collect();
+            tree.new_with_children(style, &child_ids)
+        }.map_err(|_| 2)?;
+        ids[index] = Some(id);
+    }
+    tree.compute_layout_with_measure(ids[0].unwrap(), Size {
+        width: AvailableSpace::Definite(width), height: AvailableSpace::Definite(height),
+    }, |input, _, context, style| {
+        taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, _available| {
+            let intrinsic = context.copied().unwrap_or_default();
+            Size { width: known.width.unwrap_or(intrinsic.width), height: known.height.unwrap_or(intrinsic.height) }
+        })
+    }).map_err(|_| 2)?;
+    let mut output = Vec::with_capacity(nodes.len());
+    for id in ids {
+        let layout = tree.layout(id.unwrap()).map_err(|_| 2)?;
+        if ![layout.location.x, layout.location.y].iter().all(|v| v.is_finite())
+            || !nonnegative(layout.size.width) || !nonnegative(layout.size.height) { return Err(2); }
+        output.push(Bounds { x: layout.location.x, y: layout.location.y, width: layout.size.width, height: layout.size.height });
+    }
+    Ok(output)
+}
+
+/// Layout is computed in temporary owned storage, then copied atomically on success.
+/// Pointers must refer to valid, aligned, nonoverlapping C3-owned slices for this call.
+#[no_mangle]
+pub unsafe extern "C" fn gpui_taffy_probe_layout(nodes: *const Node, count: u32,
+    width: f32, height: f32, output: *mut Bounds, capacity: u32) -> i32 {
+    if nodes.is_null() || output.is_null() || count == 0 || count as usize > LIMIT || capacity < count { return 1; }
+    match catch_unwind(AssertUnwindSafe(|| solve(std::slice::from_raw_parts(nodes, count as usize), width, height))) {
+        Ok(Ok(bounds)) => { std::ptr::copy_nonoverlapping(bounds.as_ptr(), output, bounds.len()); 0 }
+        Ok(Err(code)) => code,
+        Err(_) => 3, // A Rust unwind never crosses the C ABI; allocation abort is not recoverable.
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gpui_taffy_probe_abi(field: u32) -> u32 {
+    match field {
+        0 => 1, // ABI revision
+        1 => std::mem::size_of::<Node>() as u32,
+        2 => std::mem::align_of::<Node>() as u32,
+        3 => std::mem::size_of::<Bounds>() as u32,
+        4 => std::mem::align_of::<Bounds>() as u32,
+        5 => std::mem::offset_of!(Node, width) as u32,
+        6 => std::mem::offset_of!(Node, intrinsic_height) as u32,
+        _ => 0,
+    }
+}

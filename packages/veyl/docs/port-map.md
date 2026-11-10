@@ -1,5 +1,12 @@
 # Port boundaries and source references
 
+T84's [API audit](api-audit.md) and [source/contract ledger](api-audit.json)
+record the root facade plus selected context, Element/View and Taffy contracts.
+The exact Taffy 0.15.0 bridge is an isolated dependency proof, not a production
+layout replacement. Its source/package identities and attribution are retained
+in `experiments/taffy-bridge/pin.json` and
+[layout dependency notices](../third_party/layout-dependencies.md).
+
 The expanded [full-port inventory](port-inventory.md) records the current partial
 coverage and remaining behavior families against the same pinned snapshots.
 
