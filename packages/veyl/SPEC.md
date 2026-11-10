@@ -96,6 +96,7 @@ V47: native IME settings ! copied target identity + finite clipped client caret 
 V48: colors ! packed sRGB decoded once into linear RGB; alpha/coverage remain linear; renderer selects supported sRGB surface explicitly for linear blending/output encoding; unsupported output rejects instead of silently changing transfer behavior.
 V49: keys ! portable named key values independent of text scalars; exact known modifiers + unknown rejection in unchecked builds; Win32 letters/digits/function/navigation mapping verified; system close/menu shortcuts preserved; Super-modified keys cannot trigger editor commands/button activation.
 V50: action routes ! listener/identity publication atomic with frame; capture root→target then bubble target→root, bubble stops unless explicitly propagated; route tied to tree + committed epoch + live target/handler generations; committed rebuild rejects old route, aborted rebuild preserves it; bounded duplicate-free listeners + runtime checks in unchecked builds.
+V51: key bindings ! copied bounded map + exact stroke/modifiers, nearest committed ancestor context before global; replacement/removal versioned atomically; consumed bindings cancel held activation; match→action checks frame/focus/map before delivery; no matching during composition, blur or stale layout; conservative text-entry stroke gate until key/text correlation exists.
 
 ## §T
 
@@ -104,7 +105,7 @@ T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
-T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T24; full keyboard/richer layout/render remain, real IME/clipboard review pending|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard,I.composition
+T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T27; remaining keyboard/chords/richer layout/render remain, real IME/clipboard review pending|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard,I.composition,I.actions
 T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
 T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
 T8|x|T5 element slice: checked phases, scoped builder, exact keyed identity + retained press/count state, committed hit/paint output; safe+unchecked/native checks + reorder/drag/resize review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,I.elements,I.entities,I.ui,I.gpu
@@ -126,6 +127,7 @@ T23|x|T5 IME focus/candidate adapter: committed clipped caret + typed target set
 T24|x|T5 color correctness: shared linear color values + packed sRGB decode, explicit sRGB surface selection; safe/unchecked byte-ramp/transfer/format regressions + GPU smoke/live palette/mixed-script/scroll review pass; broad color/output qualification deferred|V1,V9,V11,V31,V32,V48,I.ui,I.gpu,I.check
 T25|x|T5 broader named keyboard packets: A-Z/digits/F1-F24/navigation/locks + Super modifier, centralized validation, private native mapping/system-key delivery; safe/unchecked mapping/ABI/modifier/native Alt+Q/Alt+F4/GPU checks pass; layout-specific punctuation/numpad/IME keys remain|V1,V9,V11,V24,V25,V26,V27,V32,V38,V46,V49,I.input,I.editing,I.platform,I.check
 T26|x|T5 committed action routing: value listener descriptions, keyed capture/bubble path, explicit propagation + stale-snapshot checks, demo button adoption; safe/unchecked order/stop/rebuild/abort/identity/capacity + native/GPU/live click/key/reorder checks pass|V1,V5,V9,V16,V17,V18,V19,V26,V32,V50,I.actions,I.elements,I.entities,I.ui,I.check
+T27|x|T5 contextual command bindings: copied revisioned map, committed context tags, nearest-scope matching + repeat policy, checked match→action handoff, conservative text/composition guards + demo shortcuts; safe/unchecked/native/GPU/live scoped shortcuts/typing/undo pass; chords/DSL/key-text correlation remain|V1,V5,V9,V16,V17,V18,V25,V26,V27,V32,V46,V49,V50,V51,I.actions,I.input,I.elements,I.editing,I.check
 
 ## §B
 
@@ -191,3 +193,4 @@ B58|2026-11-09|packed sRGB channels passed as linear intensities to sRGB surface
 B59|2026-11-09|focus-outline regression identified its color through encoded-channel thresholds after colors became linear|compare semantic focus color; transfer correctness covered independently by V48 anchors/ramp
 B60|2026-11-09|negative key test constructed an out-of-range enum constant, rejected by C3 before runtime|keep unknown raw-key admission regression before enum conversion; existing V25,V49
 B61|2026-11-09|C named Up/Down key constants collided with existing key-up/key-down event constants|private ARROW_UP/ARROW_DOWN names + independent ABI comparisons; mechanical, no new invariant
+B62|2026-11-09|negative test passed null to C3 reference receiver, which checked builds reject before method body|exercise nullable tree-adapter admission instead; explicit pointer check before reference methods, existing V9,V51

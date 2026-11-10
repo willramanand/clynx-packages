@@ -59,6 +59,9 @@ also run. Broader input qualification remains pending. See
 clipboard interaction has not been exercised.
 Logical editing now uses Unicode 17 extended grapheme clusters; all 766 official
 boundary conformance cases pass. See [T19 validation](docs/validation-t19.md).
+Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
+F5 resets outside the editor and swaps button order while editing. See
+[T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).
 Composition now has owned Windows packets and provisional field presentation,
 cancellation and one-step finalization/undo. Typed caret/target settings now
 connect native candidate positioning and context association; real IME/language

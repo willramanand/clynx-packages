@@ -756,3 +756,26 @@ route after intentionally committing a new frame. Copying a route copies its
 cursor; it does not provide exclusive or exactly-once authority. Already committed
 handler effects are not rolled back by a later error. See
 [T26 validation](validation-t26.md).
+
+### Contextual command bindings
+
+`input::bindings::Keymap` is a copied value with at most 64 bindings. `bind`,
+`unbind` and `clear` validate before mutation and advance a checked revision only
+when values change. A binding contains an exact `Stroke`, typed context ID,
+`gpui::action::Id` and repeat policy. Context zero is global; duplicate registration
+replaces the same stroke/context. `Element.key_context(tag)` adds a committed
+ancestor scope. The closest matching scope wins before global fallback.
+
+Before default tree/editor dispatch, call `Tree.key_binding(&map, event, composing)`.
+A consumed repeat may have no action when repetition is disabled. For a nonzero
+matched action, `Tree.binding_route(&map, match, composing)` checks the current
+focus/frame/map again and returns the T26 route. A changed frame, origin, map or
+composition eligibility rejects stale delivery. Consumed commands cancel held
+tree activation; call `Controller.cancel_pointer()` when bypassing default text
+controller dispatch. Rebuild between ordered events as usual.
+
+The current tree consumer deliberately avoids possible text-producing strokes,
+including unmodified letters/digits/Space and AltGr combinations. Nontext named
+keys and Control+Latin letters can be command shortcuts. Arbitrary printable
+binding interception needs native key/text correlation; chords and string context
+predicates are separate work. See [T27 validation](validation-t27.md).

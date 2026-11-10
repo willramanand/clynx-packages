@@ -2,7 +2,7 @@
 // Reference: Zed f0d896f2c18a543335eb155f729d36b624695591, crates/gpui/src/element.rs.
 // Built-in measured rows/columns/labels; no Taffy or Rust trait/API parity.
 module ui::elements;
-import ui, gpu, gpui @public, std::math, input, text, text::editing, text::grapheme;
+import ui, gpu, gpui @public, std::math, input, input::bindings, text, text::editing, text::grapheme;
 
 excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
          WRONG_PHASE, INVALID_ELEMENT, DUPLICATE_KEY, CAPACITY, STALE_ELEMENT,
@@ -37,6 +37,7 @@ struct Element
     editing::Range marked_range;
     ActionListener[ACTION_LISTENERS] action_listeners;
     uint action_listener_count;
+    bindings::Context context_tag;
     ui::Color background, hover, pressed, foreground, focus_color;
     ui::Action action;
     String text;
@@ -391,10 +392,10 @@ fn void? Frame.prepaint(self)
     state.candidate_action_count = 0;
     foreach (node : state.nodes[:state.node_count])
     {
-        if (!node.style.disabled && node.style.action_listener_count)
+        if (!node.style.disabled && (node.style.action_listener_count || node.style.context_tag))
         {
             state.candidate_actions[state.candidate_action_count++] = {.id = node.id,
-                .listeners = node.style.action_listeners, .count = node.style.action_listener_count};
+                .listeners = node.style.action_listeners, .count = node.style.action_listener_count, .context = node.style.context_tag};
         }
     }
     prepare_regions(state, 0, 0, state.nodes[0].layout_bounds, 0)!;

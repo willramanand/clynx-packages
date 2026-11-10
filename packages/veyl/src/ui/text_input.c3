@@ -19,6 +19,7 @@ fn bool Controller.cancel_composition(&self)
     bool changed = self.composing || self.composition.active;
     self.composition.cancel(); self.composing = false; return changed;
 }
+fn void Controller.cancel_pointer(&self) { self.drag = {}; }
 fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target, edit::Buffer* buffer, input::Event event, clipboard::Service clipboard = {})
 {
     if (!event.valid()) return input::INVALID_EVENT~;

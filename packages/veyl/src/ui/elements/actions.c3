@@ -1,12 +1,12 @@
 // Original C3 adaptation of GPUI window.rs capture/bubble action dispatch.
 // Pinned source and deliberate differences: docs/port-map.md. No Rust copied.
 module ui::elements;
-import ui;
+import ui, input::bindings;
 excuse { INVALID_ACTION, INVALID_ROUTE, STALE_ROUTE }
 const ACTION_LISTENERS = 8;
 enum ActionPhase { CAPTURE, BUBBLE }
 struct ActionListener { ui::Action action; ActionPhase phase; }
-struct ActionNode { ElementId id; ActionListener[ACTION_LISTENERS] listeners; uint count; }
+struct ActionNode { ElementId id; ActionListener[ACTION_LISTENERS] listeners; uint count; bindings::Context context; }
 struct ActionEntry { ElementId handler; ui::Action action; ActionPhase phase; }
 struct ActionRoute
 {

@@ -1,10 +1,10 @@
 // GPUI architectural adaptation: retained entity state, ephemeral element/scene
 // descriptions, separate hit testing. Not an upstream-compatible GPUI port yet.
 module ui;
-import gpu, std::math, text, render::color;
+import gpu, std::math, text, render::color, gpui::action;
 
 excuse { SCENE_FULL, INVALID_RECT }
-typedef Action = uint;
+alias Action = action::Id;
 struct Rect { float x, y, width, height; }
 alias Color = color::Linear;
 struct Element { Rect bounds; Color background; Action action; }

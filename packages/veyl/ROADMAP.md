@@ -117,7 +117,12 @@ with explicit propagation and default bubble stop. Safe/unchecked route/identity
 transaction checks pass, and the demo's button actions work through the router
 in live click/keyboard/reorder review.
 
-Next continue T5 with contextual bindings/chords and
+T27 adds copied versioned command maps, committed context tags, nearest-scope
+matching, repeat policy and checked match-to-action handoff. Conservative text/
+composition gates preserve typing. Scoped Ctrl+I/F5 behavior and normal text undo
+were reviewed live; focused safe/unchecked context/capacity/staleness checks pass.
+
+Next continue T5 with remaining key/text correlation and chords, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
