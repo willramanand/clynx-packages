@@ -485,3 +485,21 @@ status are C3 contracts rather than a claim to port Task/future execution.
 Callback-generated work enters the next explicit flush under the existing C3
 batch policy; executor/drain scheduling parity remains open.
 [T55 validation](validation-t55.md) records executed evidence and boundaries.
+
+## T56 foreground timer behavior
+
+Read pinned GPUI
+[executor.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/executor.rs)
+through the GitHub connector, Git blob
+`18f45e7aac51710db5ed4a894454fdd6f3cc6a8c`. Selected behavior includes timer
+eligibility after an elapsed duration, zero-duration readiness, deterministic
+test clock advancement and foreground main-thread scheduling. Upstream notes
+that actual completion can occur after the requested duration.
+
+Original C3 code extends explicit deferred captures with bounded waiting slots,
+deadline/order promotion, reset/cancel and native wait composition. No Rust
+implementation text is copied. C3 callbacks are not upstream scheduler Task/future
+objects; registration tie order, next-flush batches and finite wait clamping are
+explicit C3 contracts. Default ticks remain behind the private platform seam.
+[T56 validation](validation-t56.md) separates executed deterministic timing/fake
+native checks from unreviewed live wakeup and full executor qualification.

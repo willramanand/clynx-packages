@@ -16,6 +16,7 @@ alias AssetContext = entity::Context{DemoAssets};
 struct EditorState { edit::Buffer buffer; }
 alias CounterStore = entity::Store{Counter};
 alias CounterEntity = entity::Entity{Counter};
+alias WeakCounter = entity::WeakEntity{Counter};
 alias CounterContext = entity::Context{Counter};
 alias MetricsStore = entity::Store{Metrics};
 alias MetricsEntity = entity::Entity{Metrics};
@@ -66,9 +67,10 @@ fn void? counter_event(entity::WeakEntity{Counter} subject, event_values::View{C
     CounterChange change = event.read()!; Metrics metrics = context.read()!;
     metrics.events++; metrics.last_clicks = change.clicks; context.set(metrics)!;
 }
-fn void? initialize_metrics(deferred_values::View{uint} capture, MetricsContext context)
+fn void? initialize_metrics(deferred_values::View{WeakCounter} capture, MetricsContext context)
 {
-    Metrics metrics = context.read()!; metrics.last_clicks = capture.read()!; context.set(metrics)!;
+    WeakCounter source = capture.read()!; Counter state = source.read(context.app()!)!;
+    Metrics metrics = context.read()!; metrics.last_clicks = state.clicks; context.set(metrics)!;
 }
 
 fn ulong local_count(el::Tree* tree, el::Key key)
@@ -340,7 +342,7 @@ fn void? run(bool smoke)
     defer metric_store.close()!!;
     MetricsEntity metrics = metric_store.new({})!;
     defer metrics.release()!!;
-    gpui::Deferred initial_metrics = deferred::schedule{Metrics, uint}(&app, metrics, 0, &initialize_metrics)!;
+    gpui::Deferred initial_metrics = deferred::after{Metrics, WeakCounter}(&app, metrics, 1, counter.downgrade()!, &initialize_metrics)!;
     defer initial_metrics.cancel()!!;
     EditorStore* editor_store = mem::new(EditorStore);
     defer mem::free(editor_store);
@@ -387,7 +389,7 @@ fn void? run(bool smoke)
     bool quit = false;
     uint frames = 0;
     ulong start = gpu::ticks();
-    while (gpu::poll(renderer, batch, smoke || !app.needs_work()!, smoke ? 20 : tree.chord_wait(gpu::ticks())!)!)
+    while (gpu::poll(renderer, batch, smoke || !app.needs_work()!, app.wait_ms(smoke ? 20 : tree.chord_wait(gpu::ticks())!)!)!)
     {
         if (smoke && gpu::ticks() - start >= 10000) return TIMEOUT~;
         if (batch.dirty) app.invalidate()!;

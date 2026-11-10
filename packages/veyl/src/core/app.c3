@@ -70,6 +70,8 @@ struct App
     ulong event_serial, event_generation, observer_order;
     DeferredSlot[LIMIT] deferred;
     uint pending_deferred_count;
+    ulong timer_order, timer_clock;
+    bool timer_clock_started;
 }
 
 fn void? validate_app(App* app) @private
@@ -259,6 +261,7 @@ fn uint? App.flush(&self)
     if (self.active_scopes) return BORROW_CONFLICT~;
     validate_effects(self)!;
     if ((ulong)self.pending_events_count > ulong::max - self.event_generation) return GENERATION_EXHAUSTED~;
+    promote_timers(self)!;
     self.flushing = true;
     defer self.flushing = false;
     EntityId[LIMIT] batch = self.pending;

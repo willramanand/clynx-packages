@@ -269,7 +269,16 @@ focused regressions. Portable/Windows headless checked/unchecked and twelve
 compile-time rejections pass. The demo's metrics initialization is deferred;
 full executors/futures/timers and live/GPU review remain separate.
 
-Next continue T5 with foreground scheduling/timers, remaining app/context and input APIs
+T56 adds typed foreground deadlines/delays and waiting timer status/reset/cancel
+through the deferred registry. Waiting timers do not manufacture ready work;
+flush appends due callbacks by deadline/registration order. App wait calculation
+combines timers with chord/native limits and preserves finite sentinel bounds.
+Injected-clock no-early/ordering/ownership/failure checks pass portable/Windows
+headless checked/unchecked with thirteen compile-time rejections. The demo builds
+with timed weak-target metrics initialization and wait composition; live native
+wakeup/GPU review and full task/future executors remain open.
+
+Next continue T5 with task/executor foundations, remaining app/context and input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
@@ -299,7 +308,7 @@ API audit remains open.
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
-| Async/resources/invalidation | Typed value/resource entities/reservations, weak observation, globals/services, owned events and deferred callbacks with FIFO effects implemented; executors/futures/timers, async handoff and dependency tracking remain |
+| Async/resources/invalidation | Typed value/resource entities/reservations, weak observation, globals/services, owned events and deferred/timed callbacks with FIFO effects implemented; full executors/futures, async handoff and dependency tracking remain |
 | Kit controls/themes | First label Button/theme slice and app-scoped theme storage implemented; Button expansion, theme behavior/native services and the remaining component ports remain |
 | Accessibility | Native accessibility tree/actions/focus remain |
 | macOS | Architecture seam defined; native adapter/qualification remain |

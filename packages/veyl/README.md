@@ -73,8 +73,10 @@ ownership evidence is in [T53](docs/validation-t53.md).
 Typed reservations now establish identity before construction, with explicit
 insertion/cancellation and checked builder scopes. See [T54](docs/validation-t54.md).
 Typed deferred app/entity callbacks now support explicit capture ownership,
-cancellation and checked delivery scopes. See [T55](docs/validation-t55.md);
-background executors, futures and timers remain open.
+cancellation and checked delivery scopes. See [T55](docs/validation-t55.md).
+Typed deadline/delay callbacks, waiting timer reset/cancel and native wait
+composition now have headless checks. See [T56](docs/validation-t56.md); live
+wakeup review and full task/future executors remain open.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

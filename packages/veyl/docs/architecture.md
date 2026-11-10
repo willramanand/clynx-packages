@@ -108,6 +108,14 @@ identity while allowing immediate pending capture cleanup. App shutdown cancels
 deferred work before events/globals after external-lifetime checks. This is
 main-thread callback scheduling, with executors/futures still separate.
 
+Waiting foreground timers share the deferred registry without entering the ready
+effect journal. Flush checks the monotonic app clock and atomically promotes due
+entries by deadline/registration order. Timer wait queries compose with other
+native/chord waits and preserve the native indefinite sentinel. The demo uses the
+same platform millisecond clock for timers and chords. Waiting cancellation frees
+its slot immediately; already queued cancellation retains the journal marker.
+See [T56 validation](validation-t56.md).
+
 | Seam | Values and responsibility |
 |---|---|
 | `platform` | `OperatingSystem`, implemented `Capabilities`, thread identity and monotonic milliseconds |

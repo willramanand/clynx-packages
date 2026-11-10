@@ -1518,6 +1518,52 @@ their dependent stores close. App shutdown preserves external-lifetime admission
 then cancels deferred work before discarding events/clearing globals. All tokens
 require app memory to remain alive and stable on its owning thread.
 
-This is synchronous main-thread deferred scheduling. Background/foreground task
-executors, futures, timers, wakeups and cross-thread app handoff remain separate
-work. See [T55 validation](validation-t55.md).
+This is synchronous main-thread deferred scheduling. T56 adds the timer/wait
+operations below; full task executors, futures and cross-thread app handoff remain
+separate work. See [T55 validation](validation-t55.md).
+
+## Foreground deadlines and delays
+
+`deferred_app::at{Payload}(app, deadline_ms, value, callback)` and `after(app,
+delay_ms, value, callback)` return the same checked Deferred handle. The typed
+entity variants additionally take the target after app. `adopt_at/adopt_after`
+take an explicit capture source pointer in place of the value. Disposable capture
+copying remains a compile-time rejection; capture views/clone and weak target
+lifetime follow the deferred API.
+
+Future work has WAITING status and a copied `has_deadline/deadline_ms`. Waiting
+registrations use the existing 64-slot deferred bound but do not enter the effect
+journal or invalidate redraw by themselves. `reschedule_at/reschedule_after`
+reset a waiting deadline without cloning/replacing its capture or handle. Reset
+takes a new registration order for equal deadlines. Ready/running/terminal work
+rejects reset, and stale generations cannot change reused slots.
+
+`App.flush` samples the clock and appends due timers after existing ready effects,
+ordered by deadline then registration. It never executes before a deadline;
+late pumping can execute later. Zero/past deadlines become eligible on the next
+flush, without inline callbacks. Callback-generated zero timers wait another batch.
+Due admission checks journal/capacity and timing before changing waiting metadata.
+Previously queued work/captures remain intact when preflight fails.
+
+`App.timer_wait()` reports zero for due timers, an unsigned finite millisecond
+interval for future work, or `uint::max` when no timer is waiting. Long finite
+intervals clamp to `uint::max - 1`, preserving the native indefinite sentinel.
+It never promotes or invokes callbacks. `App.wait_ms(external_wait = uint::max)`
+returns zero for immediate app work, otherwise the minimum timer/external bound.
+The demo passes this minimum with its chord timeout to the existing native poll.
+Its real deadline wakeup path is compiled but has not received live review.
+
+Scheduling/reset/promotion use the app's injected Clock in monotonic milliseconds,
+with the default platform clock also used by gpu::ticks. Clock providers are
+synchronous time sources and must not re-enter app operations. Backward clock,
+delay overflow and registration-order exhaustion reject before owned-source or
+deadline publication. Timer cancellation and explicit discard still permit
+cleanup after a clock fault.
+
+Waiting cancellation disposes its capture and immediately returns slot capacity;
+queued cancellation retains its marker until drain. App.discard_deferred also
+cancels waiting timers, and app shutdown follows the existing capture ownership
+preconditions. These are foreground callbacks, not futures, periodic timers,
+background threads or a native timer service. Repeating behavior can explicitly
+schedule another callback; drift/precision and platform qualification are open.
+See [T56 validation](validation-t56.md).
