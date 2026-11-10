@@ -466,3 +466,22 @@ and Drop conventions; abandoned future handles remain explicitly releasable.
 Construction is a selected identity facade, not full Context or entity-created
 observer parity. [T54 validation](validation-t54.md) records actual checked and
 unchecked headless evidence and remaining scope.
+
+## T55 typed deferred app and entity callbacks
+
+Reviewed App::defer and its ordered Effect::Defer application in the previously
+read pinned
+[app.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app.rs),
+Git blob `75da2eb6e50723fabc6a0864f3707225d92454c9`. The previously read
+[app/context.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/context.rs),
+blob `aba73617e38c094b09fe21e5b9fce6f449b48bc3`, informs weak entity context handoff.
+Selected behavior schedules after current entity access returns to the app and
+preserves app effect ordering.
+
+Original C3 code uses explicit typed captures/function pointers, generation-checked
+cancellation/status, weak target scopes and explicit resource adoption/clone.
+No Rust implementation text is copied. Cancellation handles and bounded registry
+status are C3 contracts rather than a claim to port Task/future execution.
+Callback-generated work enters the next explicit flush under the existing C3
+batch policy; executor/drain scheduling parity remains open.
+[T55 validation](validation-t55.md) records executed evidence and boundaries.

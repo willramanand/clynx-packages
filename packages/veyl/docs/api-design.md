@@ -1458,15 +1458,66 @@ state changes or emissions survive later faults; multiple separate operations ar
 not an atomic transaction.
 
 `App.discard_events()` disposes pending event payloads and preserves the order of
-other effects. App close checks external lifetimes, discards remaining events,
-then clears globals. Explicitly discard payloads that own app-dependent resources
+other effects. App close checks external lifetimes, cancels deferred captures,
+discards remaining events, then clears globals. Explicitly discard payloads that own app-dependent resources
 before closing their stores. Queue/disposal operations reject recursive flush,
 active borrows and reentrant mutation during owned cleanup as appropriate.
 
-There are up to 64 pending events alongside the 64 entity and 64 global changes,
-with 192 ordered effect references. A flush batch can coexist with newly queued
+There are up to 64 pending events alongside the 64 entity and 64 global changes.
+T55 adds 64 deferred registrations and expands the shared journal to 256 ordered
+effect references. A flush batch can coexist with newly queued
 work. The 64-subscription table is shared across all observer kinds. Capacity,
 emission serial, delivery generation and registration-order exhaustion are
 ordinary checked failures. This extends the selected app behavior; window-bound
 callbacks, generic closure captures and executor parity remain open.
 See [T52 validation](validation-t52.md).
+
+## Deferred app and entity work
+
+`deferred_app::schedule{Payload}(app, value, callback)` queues a one-shot C3
+callback with a copied capture. `deferred::schedule{Target, Payload}` additionally
+takes a typed target entity; that registration keeps only its weak identity.
+Their `adopt` variants transfer a declared disposable capture from an explicit
+source pointer and clear source after admission. Copying schedule/read rejects
+types declaring `dispose`; captured resources use explicit clone_owned or typed
+operations. Capture fields still follow the project's shallow-value conventions.
+
+App callbacks receive `deferred_values::View{Payload}` and App*. Entity callbacks
+receive the same capture view and a checked target update Context, with temporary
+endpoint/scope pins. Views validate app/type/registration generation and are only
+usable while delivery runs. They expire before capture cleanup. Typed callbacks
+are C3 function pointers with explicit payloads rather than arbitrary Rust closure
+captures. Successful writes/scheduling survive a later callback fault.
+
+The returned Deferred handle aliases its registration on assignment. `status()`
+returns copied PENDING, RUNNING, COMPLETE, CANCELLED or FAILED state plus an error.
+Terminal status is available until that bounded slot is reused, after which old
+status/view queries reject. `cancel()` clears the caller handle, cancels matching
+pending work and safely skips stale generations without affecting a replacement.
+Cancelling running work keeps its payload alive until return and does not undo
+effects. A callback fault records FAILED even if cancellation was also requested.
+`take()` clears a handle by explicit transfer; `detach()` clears it without cancel.
+No handle destructor cancels automatically.
+
+Deferred work runs in the shared FIFO effect order when App.flush is outside
+access/construction scopes. Callback-generated work waits another explicit flush.
+Callback faults clean guards/captures and allow the rest of the batch to execute.
+Weak target retirement cancels queued captures; a cancelled future entity also
+records cancellation without entering its callback. A still-pending uninitialized
+target rejects normal update-scope access.
+
+There are 64 deferred slots shared by pending and running/batched registrations.
+Cancelled queue entries hold their slot until flushed/discarded, preventing early
+reuse through an old journal reference. Owned capture cleanup occurs immediately
+on pending cancellation and after return for running work. Cleanup blocks new
+app-bound work and permits releasing owned dependencies.
+
+`App.discard_deferred()` cancels and disposes pending captures while retaining
+other effect order. Explicitly discard captures owning entities/resources before
+their dependent stores close. App shutdown preserves external-lifetime admission,
+then cancels deferred work before discarding events/clearing globals. All tokens
+require app memory to remain alive and stable on its owning thread.
+
+This is synchronous main-thread deferred scheduling. Background/foreground task
+executors, futures, timers, wakeups and cross-thread app handoff remain separate
+work. See [T55 validation](validation-t55.md).

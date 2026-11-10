@@ -43,7 +43,7 @@ has not run. The validation reports contain the actual evidence.
 | Paths/canvas/surfaces | Missing: path building/tessellation, custom canvas and platform surface elements |
 | Lists and virtualization | Missing: uniform/variable-size lists, anchored/deferred elements and container queries |
 | Animation | Missing: frame scheduling, animation and spring values |
-| Async/executors | Missing: foreground/background tasks, cancellation, timers and checked app handoff |
+| Async/executors | Partial: typed main-thread deferred app/entity callbacks with explicit capture ownership, cancellation/status and FIFO effects checked headlessly; foreground/background task executors, futures, timers and checked cross-thread app handoff remain |
 | Windows/displays | Partial: one native window; typed options/handles, multi-window lifecycle, display/DPI/fullscreen and close policy remain |
 | Native desktop integration | Missing: menus, prompts/dialogs, file/URL opening, drag/drop and application lifecycle services |
 | Accessibility | Missing: native tree, roles/values/actions, focus and selection integration |

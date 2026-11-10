@@ -1,6 +1,6 @@
 module demo;
 import gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input, input::bindings;
-import image, kit, kit::theme, platform, input::context, input::keyboard, gpui::globals, gpui::emission, gpui::event_values, gpui::event_subscription;
+import image, kit, kit::theme, platform, input::context, input::keyboard, gpui::globals, gpui::emission, gpui::event_values, gpui::event_subscription, gpui::deferred, gpui::deferred_values;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
@@ -65,6 +65,10 @@ fn void? counter_event(entity::WeakEntity{Counter} subject, event_values::View{C
     (void)subject;
     CounterChange change = event.read()!; Metrics metrics = context.read()!;
     metrics.events++; metrics.last_clicks = change.clicks; context.set(metrics)!;
+}
+fn void? initialize_metrics(deferred_values::View{uint} capture, MetricsContext context)
+{
+    Metrics metrics = context.read()!; metrics.last_clicks = capture.read()!; context.set(metrics)!;
 }
 
 fn ulong local_count(el::Tree* tree, el::Key key)
@@ -336,6 +340,8 @@ fn void? run(bool smoke)
     defer metric_store.close()!!;
     MetricsEntity metrics = metric_store.new({})!;
     defer metrics.release()!!;
+    gpui::Deferred initial_metrics = deferred::schedule{Metrics, uint}(&app, metrics, 0, &initialize_metrics)!;
+    defer initial_metrics.cancel()!!;
     EditorStore* editor_store = mem::new(EditorStore);
     defer mem::free(editor_store);
     editor_store.init(&app)!;

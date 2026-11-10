@@ -22,6 +22,7 @@ import global_checks;
 import emitted_event_checks;
 import entity_resource_checks;
 import reservation_checks;
+import deferred_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -55,6 +56,7 @@ fn void run()
     emitted_event_checks::run();
     entity_resource_checks::run();
     reservation_checks::run();
+    deferred_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

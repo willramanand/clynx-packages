@@ -68,6 +68,8 @@ struct App
     uint pending_events_count;
     QueuedEvent* current_event;
     ulong event_serial, event_generation, observer_order;
+    DeferredSlot[LIMIT] deferred;
+    uint pending_deferred_count;
 }
 
 fn void? validate_app(App* app) @private
@@ -112,6 +114,7 @@ fn void? App.close(&self)
     {
         return ownership::OWNERS_REMAIN~;
     }
+    self.discard_deferred()!;
     self.discard_events()!;
     self.clear_globals(false)!;
     for (uint i = 0; i < LIMIT; i++) cancel_slot(self, i);
@@ -172,6 +175,10 @@ fn void retire_entity(App* app, EntityId id) @private
     {
         ObserverSlot* slot = &app.observers[i];
         if (slot.state && (slot.subject.equals(id) || slot.target.equals(id))) cancel_slot(app, i);
+    }
+    for (uint i = 0; i < LIMIT; i++)
+    {
+        if (app.deferred[i].state && app.deferred[i].target.equals(id)) cancel_deferred(app, i);
     }
     app.dirty = true;
 }
@@ -262,6 +269,7 @@ fn uint? App.flush(&self)
     self.pending_events = {}; self.pending_events_count = 0;
     Effect[EFFECT_LIMIT] effects = self.effects;
     uint count = self.effect_count; self.effect_count = 0;
+    self.pending_deferred_count = 0;
     ulong[LIMIT] generations;
     uint[LIMIT] order; uint observer_count = 0;
     foreach (index, slot : self.observers)
@@ -279,6 +287,13 @@ fn uint? App.flush(&self)
     fault first_error;
     foreach (effect : effects[:count])
     {
+        if (effect.kind == EffectKind.DEFERRED)
+        {
+            uint? processed = run_deferred(self, effect.index);
+            if (catch err = processed) { if (!first_error) first_error = err; }
+            else { delivered += processed; }
+            continue;
+        }
         EventToken token;
         if (effect.kind == EffectKind.EVENT)
         {

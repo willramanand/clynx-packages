@@ -100,6 +100,14 @@ an uninstalled payload's disposer. The original reservation lease becomes the
 inserted entity lease, and consumed reservation copies lose cancellation authority.
 See [T54 validation](validation-t54.md).
 
+Deferred app/entity callbacks own typed copied/adopted captures in a separate
+64-slot generation registry and share the FIFO journal, now 256 references.
+Weak target delivery uses checked entity scopes; capture views expire before
+disposal. Cancellation leaves a queued marker until drain, preserving journal
+identity while allowing immediate pending capture cleanup. App shutdown cancels
+deferred work before events/globals after external-lifetime checks. This is
+main-thread callback scheduling, with executors/futures still separate.
+
 | Seam | Values and responsibility |
 |---|---|
 | `platform` | `OperatingSystem`, implemented `Capabilities`, thread identity and monotonic milliseconds |
