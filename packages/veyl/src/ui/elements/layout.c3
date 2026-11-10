@@ -1,5 +1,6 @@
 module ui::elements;
 import ui, std::math, text;
+import ui::list @public;
 
 fn float bounded(Length length, float value) @private
 {
@@ -48,6 +49,12 @@ fn bool? measure(State* state, uint index, bool responsive = false) @private
         width=uniform_intrinsic_width(node);
         height=node.uniform_options.sizing == UniformSizing.INFER ? uniform_extent(node.uniform_spec) : 0;
     }
+    if (node.variable)
+    {
+        ui::list::Summary summary=node.variable_capture.data.tree[1].summary;
+        width=node.variable_options.sizing == ListSizing.INFER ? summary.width : 0;
+        height=node.variable_options.sizing == ListSizing.INFER ? summary.height : 0;
+    }
     double text_width = (double)node.text_length * 6 * node.style.scale;
     double text_height = node.text_length ? (double)7 * node.style.scale : 0;
     if (node.style.shaped)
@@ -84,6 +91,7 @@ fn void? layout_children(State* state, uint index) @private
     ui::Rect area = content_bounds(parent);
     if (!finite_rect(area)) return INVALID_ELEMENT~;
     if (parent.uniform) { layout_uniform(state,index,area)!; return; }
+    if (parent.variable) { layout_variable(state,index,area)!; return; }
     bool row = parent.style.is_row;
     FlexLine[LIMIT] lines;
     uint count = prepare_lines(state, index, area, lines[..])!;

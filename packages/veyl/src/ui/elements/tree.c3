@@ -4,6 +4,7 @@
 module ui::elements;
 import ui, gpu, gpui @public, std::math, input, input::bindings, text, text::editing, text::grapheme;
 import image;
+import ui::list @public;
 import input::context;
 
 excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
@@ -185,6 +186,13 @@ struct NodeData
     ulong tracker_revision;
     fault tracker_error;
     bool tracker_keep;
+    bool variable, variable_planned, variable_ready, variable_started, variable_group;
+    ui::list::Capture* variable_capture;
+    ui::list::Data* variable_snapshot;
+    VariableListOptions variable_options;
+    UniformPlan variable_plan;
+    float variable_width;
+    uint variable_group_index, variable_index;
     bool uniform, uniform_planned, uniform_ready;
     UniformListSpec uniform_spec;
     UniformListOptions uniform_options;
@@ -401,7 +409,12 @@ fn void abort(Frame frame) @private
     State* state = validate_tree(frame.tree)!!;
     if (state.epoch == frame.epoch)
     {
-        foreach (&node : state.nodes[:state.node_count]) drop_scroll_capture(frame.tree,frame.epoch,&node.tracker);
+        foreach (&node : state.nodes[:state.node_count])
+        {
+            drop_scroll_capture(frame.tree,frame.epoch,&node.tracker);
+            ui::list::drop_capture(&node.variable_capture);
+            mem::free(node.variable_snapshot); node.variable_snapshot=null;
+        }
         state.active = false;
     }
 }
@@ -416,7 +429,7 @@ fn Node? Frame.add(self, Node parent, Element element)
 {
     State* state = require_phase(self, Phase.BUILD)!;
     NodeData* owner = validate_node(self, parent)!;
-    if (owner.uniform && !state.uniform_wrapper) return WRONG_PHASE~;
+    if ((owner.uniform || owner.variable || owner.variable_group) && !state.uniform_wrapper) return WRONG_PHASE~;
     if (owner.uniform_deco_group && !state.uniform_wrapper) return WRONG_PHASE~;
     if (owner.uniform_deco_root && !state.uniform_wrapper && !(state.uniform_build && state.uniform_row == parent.index)) return WRONG_PHASE~;
     if (state.uniform_build && !state.uniform_wrapper &&
@@ -480,7 +493,7 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
         scroll_parent = state.candidate_scroll_count;
         Slot slot=state.candidate[node.id.slot-1];
         child_shift.x += slot.offset_x;
-        child_shift.y += node.uniform ? (float)((double)slot.offset-node.uniform_plan.base) : slot.offset;
+        child_shift.y += (float)((double)slot.offset-virtual_base(node));
         if (!math::is_finite(child_shift.x) || !math::is_finite(child_shift.y)) return INVALID_ELEMENT~;
     }
     for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
@@ -497,7 +510,7 @@ fn void? Frame.prepaint(self)
 {
     State* state = require_phase(self, Phase.LAYOUT)!;
     if (state.measurement) return WRONG_PHASE~;
-    foreach (node : state.nodes[:state.node_count]) if (node.uniform && !node.uniform_ready) return WRONG_PHASE~;
+    foreach (node : state.nodes[:state.node_count]) if ((node.uniform && !node.uniform_ready) || (node.variable && !node.variable_ready)) return WRONG_PHASE~;
     prepare_candidates(self)!;
     for (uint n = 0; n < state.node_count; n++)
     {
@@ -518,6 +531,7 @@ fn void? Frame.prepaint(self)
     }
     apply_scroll_requests(self.tree)!;
     validate_uniform_coverage(state)!;
+    validate_variable_coverage(state)!;
     state.candidate_hit_count = 0;
     state.candidate_scroll_count = 0;
     state.candidate_focus_count = 0;
@@ -601,6 +615,7 @@ fn void? Frame.commit(self)
         }
     }
     publish_scrolls(self.tree);
+    foreach (&node : state.nodes[:state.node_count]) ui::list::drop_capture(&node.variable_capture,true);
     state.slots = state.candidate;
     state.hits = state.candidate_hits; state.hit_count = state.candidate_hit_count;
     state.scroll_regions = state.candidate_scroll_regions; state.scroll_count = state.candidate_scroll_count;

@@ -2,7 +2,7 @@
 module ui::list;
 import gpui @public, ownership, ownership::lease @public;
 
-struct Resource @private { Data* data; }
+struct Resource @private { Data* data; bool captured; }
 fn void Resource.dispose(&self) { mem::free(self.data); *self={}; }
 alias Leases=lease::Registry{Resource};
 alias Owner=lease::Owner{Resource};
@@ -10,6 +10,7 @@ alias WeakToken=lease::Weak{Resource};
 struct Registry { Registry* anchor; gpui::App* app; ulong app_identity; Leases leases; bool closed; }
 struct State { Registry* registry; Owner token; }
 struct Weak { Registry* registry; WeakToken token; }
+ulong next_model_identity=1;
 fn void? registry_ok(Registry* registry) @private
 {
     if (!registry || !registry.anchor || registry.closed) return REGISTRY_CLOSED~;
@@ -39,11 +40,14 @@ fn State? Registry.create(&self, uint count)
 {
     registry_ok(self)!;
     if (count > ITEM_LIMIT) return CAPACITY~;
+    if (next_model_identity == ulong::max) return GENERATION_EXHAUSTED~;
     Data* data=mem::new(Data); defer catch mem::free(data);
-    data.count=count; data.revision=1;
+    data.count=count; data.revision=1; data.reset_revision=1; data.identity=next_model_identity;
     for (uint i=0;i<count;i++) { data.serial++; data.items[i].id={(ulong)data.serial}; }
     rebuild(data)!;
-    return {self,self.leases.new((Resource){data})!};
+    Owner token=self.leases.new((Resource){data,false})!;
+    next_model_identity++;
+    return {self,token};
 }
 fn State? State.clone(self) { (void)access(self)!; return {self.registry,self.token.clone()!}; }
 fn State State.take(&self) { State value=*self; *self={}; return value; }

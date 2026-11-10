@@ -125,7 +125,11 @@ and reflect the viewport on direction changes using committed layout history,
 with identity/focus, rebinding and rollback evidence in
 [T78](docs/validation-t78.md). Variable-height lists now have an owned measurement
 index with cached heights, hints and stable insert/remove identities checked in
-[T79](docs/validation-t79.md); variable-row rendering remains.
+[T79](docs/validation-t79.md). Known or hinted variable-height models now render
+cached or freshly measured visible rows, with logical anchoring through edits,
+two-axis scrolling and commit-only cache feedback checked in
+[T80](docs/validation-t80.md). Unknown-height discovery, follow-tail and the full
+list facade remain.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

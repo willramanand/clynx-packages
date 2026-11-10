@@ -47,6 +47,7 @@ import uniform_deco_checks;
 import uniform_scroll_checks;
 import uniform_flip_checks;
 import list_index_checks;
+import variable_list_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -114,6 +115,7 @@ fn void run()
     uniform_scroll_checks::run();
     uniform_flip_checks::run();
     list_index_checks::run();
+    variable_list_checks::run();
     kit_button_checks::run();
     backend_checks::run();
     if (!abi::verify()) libc::exit(1);

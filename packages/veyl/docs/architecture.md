@@ -14,6 +14,7 @@ src/
   ui/
     scene.c3                clipped scene construction
     elements/               tree/lifecycle, layout, pointer, focus, scrolling
+    list/                   owned variable-height cache/index and private frame capture
   kit/                      reusable control descriptions and copied theme values
   text/                     Unicode validation, frame atlas, backend contract
   render/
@@ -493,6 +494,25 @@ bound. Float render/scroll precision will require separate admission when the
 model is connected to frames. No model pointer or borrowed row slice escapes.
 Variable-row rendering and ListState scroll/focus/follow behavior remain. See
 [T79 validation](validation-t79.md).
+
+T80 connects ui::list through the private frame.c3 bridge. A capture clones an
+explicit model lease, copies value storage and blocks public mutations/duplicate
+captures until commit or abort. Queries continue reading the old model. Measured
+rows update only the candidate; revision admission and index precision checks
+remain active. A separate value snapshot belongs to the scroll handle after
+commit, so querying committed geometry does not borrow a mutable model or retain
+its registry. Abort frees both candidate and staged geometry.
+
+variable_list.c3 handles layout/range selection, logical anchor seeding and cached
+row construction. variable_measurement.c3 provides isolated sample/visible builder
+reconciliation; variable_queries.c3 reads the copied full model. A model namespace
+separates equal local row IDs from different models. Rows use double prefix
+subtraction before float placement; full-range float precision is checked before
+publication. Shared ListSizing/ListWidth values retain UniformSizing/UniformWidth
+aliases for existing callers. The frame still has 64 nodes and measurement work
+is bounded; the model remains capped at 4096 rows. Known heights or hints are
+required; discovery of unknown rows and the complete scroll/focus/follow facade
+remain. See [T80 validation](validation-t80.md).
 
 ## Build and verification
 

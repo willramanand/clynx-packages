@@ -18,6 +18,7 @@ fn uint scroll_edge_item(ScrollData* data, ScrollAxis axis, ScrollEdge edge) @pr
 {
     if (!data.snapshot.children) return 0;
     if (data.uniform) return uniform_edge_item(data,axis,edge);
+    if (data.variable) return variable_edge_item(data,axis,edge);
     double position=rect_start(data.viewport,axis);
     if (edge == ScrollEdge.END) position+=rect_extent(data.viewport,axis);
     uint following=LIMIT; double following_start=0;
@@ -49,7 +50,7 @@ fn ScrollAnchor? ScrollHandle.logical_position(self, ScrollAxis axis=ScrollAxis.
     if (!valid_scroll_axis(axis) || !valid_scroll_edge(edge)) return INVALID_ELEMENT~;
     uint index=scroll_edge_item(data,axis,edge);
     if (!data.snapshot.children) return {index,0};
-    ui::Rect child=data.uniform ? uniform_child_bounds(data,index)! : data.children[index].bounds;
+    ui::Rect child=data.uniform ? uniform_child_bounds(data,index)! : data.variable ? variable_child_bounds(data,index)! : data.children[index].bounds;
     double offset=rect_start(child,axis)-rect_start(data.viewport,axis);
     if (edge == ScrollEdge.END) offset+=rect_extent(child,axis)-rect_extent(data.viewport,axis);
     if (!math::is_finite(offset) || offset > (double)math::FLOAT_MAX || offset < -(double)math::FLOAT_MAX) return INVALID_ELEMENT~;
@@ -68,6 +69,7 @@ fn uint? ScrollHandle.visible_items(self, uint[] output)
 {
     ScrollData* data=scroll_geometry(self)!; uint count=0;
     if (data.uniform) return uniform_visible_items(data,output);
+    if (data.variable) return variable_visible_items(data,output);
     for (uint i=0;i<data.snapshot.children;i++) if (local_visible(data.children[i].bounds,data.viewport)) count++;
     if (output.len < count) return CAPACITY~;
     uint cursor=0;

@@ -2573,8 +2573,9 @@ reflection outside their representable range is not claimed. See
 
 ## Variable-height measurement index
 
-ui::list starts the variable-height foundation independently of transient frames.
-It does not yet construct variable rows or replace the uniform-list API.
+ui::list provides the variable-height measurement foundation independently of
+transient frames. The element integration below consumes its known sizes/hints;
+the uniform-list API remains available for uniform models.
 
 ```c3
 import gpui, ui::list;
@@ -2644,6 +2645,99 @@ revive within a model. Queries are logarithmic; edits use bounded linear work an
 an extra candidate allocation. No borrowed row slice escapes and generic lease
 value reads reject the disposable allocation at compile time.
 
-Variable-row materialization, measurement scheduling/width invalidation, logical
-anchor adjustment, alignment/follow-tail, focus retention, scrollbars and complete
-upstream facade behavior remain. See [T79 validation](validation-t79.md).
+The index checks are recorded in [T79 validation](validation-t79.md). Frame
+integration adds a private candidate rather than publishing measurements during
+layout; the details and remaining facade work follow.
+
+## Variable-height row frames
+
+Frame.variable_list(parent,description,model,scroll,options={}) captures a known
+ui::list::State for one frame. Every item must have a size or hint: a model with
+unknown heights rejects UNKNOWN_HEIGHT before node admission. Populate dimensions
+with cache_measurements or supply hints with hint_uniform_height before rendering.
+Automatic discovery of an unknown model is still pending.
+
+```c3
+import ui, ui::list, ui::elements;
+alias el = module ui::elements;
+fn void? render_rows(el::Tree* tree, ui::list::State model, el::ScrollHandle scroll)
+{
+    tree.@frame({0, 0, 320, 240}, el::box((el::Key)1, 0).column(0, 0); el::Frame source)
+    {
+        el::Node list = source.variable_list(source.root()!,
+            el::box((el::Key)2, 240), model, scroll, {.overdraw = 32})!;
+        source.layout()!;
+        source.@measured_variable_rows(list; el::Frame frame, uint index, el::Node row)
+        {
+            (void)frame.add(row, el::box((el::Key)7, 10 + (float)(index % 3) * 5)
+                .bg(ui::rgb(0x225588)).on_click((ui::Action)(index + 1)))!;
+        }!;
+        source.prepaint()!; source.paint()!; source.commit()!;
+    }!;
+}
+```
+
+The shared builder first receives an isolated sample Frame, then the actual
+Frame for each selected row. Sample rows use content height at the assigned
+width; their descendants determine actual height. Newly exposed rows are sampled
+until coverage and width settle. Samples can run again if width changes; builders
+must not depend on a callback executing once. Natural width is measured for
+UNCONSTRAINED mode. At most 64 samples and 64 reconciliation passes are allowed;
+exhaustion rejects the frame. Sample trees do not consume the actual frame's node,
+text or atlas storage and close on normal/fault exits.
+
+For caller-maintained cached dimensions, use
+source.@variable_rows(list; uint index,Node row). The callback uses source to add
+descendants. Its wrapper height comes directly from the model; it does not write
+measurements back. Both builders clip rows, skip zero-height wrappers, enforce
+subtree build scopes and reject a retry after an incomplete builder. The 64-node
+frame budget includes root, list, one model namespace, row wrappers and children.
+The model budget remains 4096. These bounds are prototype limits, not upstream
+capacity or performance parity.
+
+VariableListOptions contains nonnegative pixel overdraw, horizontal of type
+ListWidth (FIT_LIST default / UNCONSTRAINED), content_width (unconstrained minimum
+only), and sizing of type ListSizing (AUTO default / INFER). AUTO contributes no model intrinsic
+size; INFER contributes cached model dimensions and caps content height to the
+available space under existing style constraints. FIT_LIST uses viewport width.
+UNCONSTRAINED takes the maximum viewport/cached natural/explicit minimum width and
+enables horizontal scrolling. Measured width/mode changes invalidate offscreen
+measurement flags while preserving size hints; visible rows are sampled afresh.
+UniformWidth/UniformSizing remain aliases of the shared values.
+
+Model edits are blocked with list::FRAME_BUSY while its capture exists. Duplicate
+capture in another list/frame also rejects. The frame owns a cloned lease, so the
+caller can explicitly release its own owner; the model remains alive through the
+frame. Public queries still read committed cache values. A successful commit
+publishes changed measurements in one revision together with scroll geometry and
+the scene. Aborted paint or sample/visible/layout/capacity/precision failure leaves
+the old cache and pending requests intact. This covers normal/fault exits, not
+panic unwinding or memory safety. There are no implicit retains or destructors.
+
+Rows use a model identity namespace and stable model-local IDs. A splice before
+the visible row preserves its identity and positive intra-row scroll distance.
+If the anchor is removed, the fallback starts after the nearest old predecessor
+that survives, including replacement rows. Reset returns to the start. Explicit
+queued requests take precedence. This retains currently materialized row IDs and
+focus; retaining an offscreen focused item is still pending.
+
+ScrollHandle children_count, child_bounds, visible_items, edge-item and signed
+logical-anchor queries cover the full model rather than the materialized subset.
+Queued physical offsets/endpoints, logical item/index anchors, keyed descendant
+reveal and future indices reuse the existing request/commit rules. Nested
+scrolling passes residual motion to ancestors. The geometry snapshot owns copied
+values and can remain readable after the model's final lease/registry closes.
+Stale world geometry after live scrolling rejects until a successful rebuild.
+variable_info returns copied count, coarse first/end materialized range (which can
+span skipped zeros), content width and model revision.
+
+Double prefixes are rebased before float row placement. Positive row heights must
+resolve at the aggregate float scale, and the maximum offset's spacing must fit
+the viewport. A double index can therefore be valid while rendering rejects its
+precision. Public scroll offsets remain floats. No arbitrary pixel-perfect
+large-coordinate behavior is claimed.
+
+Unknown-height discovery, measurement-readiness callbacks/all-item scheduling,
+proportional remeasurement anchors, bottom alignment/follow-tail, offscreen focus
+retention, scroll handlers/scrollbar drag and complete upstream facade behavior
+remain. See [T80 validation](validation-t80.md).

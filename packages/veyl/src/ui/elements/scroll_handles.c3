@@ -1,6 +1,7 @@
 // Original explicit-lease adaptation of pinned GPUI ScrollHandle requests.
 module ui::elements;
 import gpui @public, ui, ownership, ownership::lease @public, std::math;
+import ui::list @public;
 excuse { SCROLL_REGISTRY_CLOSED, SCROLL_ALREADY_TRACKED, SCROLL_NOT_BOUND, NOT_SCROLL_DESCENDANT }
 enum RevealAlign { NEAREST, START, CENTER, END }
 struct RevealOptions { RevealAlign x, y; }
@@ -30,6 +31,9 @@ struct ScrollData @private
     ScrollSnapshot snapshot;
     ui::Rect viewport;
     bool geometry_stale;
+    bool variable;
+    ui::list::Data* variable_data;
+    VariableListInfo variable_info;
     bool uniform;
     bool uniform_history, last_uniform_flipped;
     double last_uniform_height;
@@ -38,7 +42,7 @@ struct ScrollData @private
     ScrollChild[LIMIT] children;
 }
 struct ScrollResource @private { ScrollData* data; }
-fn void ScrollResource.dispose(&self) { mem::free(self.data); *self={}; }
+fn void ScrollResource.dispose(&self) { mem::free(self.data.variable_data); mem::free(self.data); *self={}; }
 alias ScrollLeases = lease::Registry{ScrollResource};
 alias ScrollOwner = lease::Owner{ScrollResource};
 alias ScrollWeak = lease::Weak{ScrollResource};
@@ -113,6 +117,7 @@ fn ui::Rect? ScrollHandle.child_bounds(self, uint index)
     ScrollData* data=scroll_geometry(self)!;
     if (index >= data.snapshot.children) return STALE_ELEMENT~;
     if (data.uniform) return uniform_child_bounds(data,index);
+    if (data.variable) return variable_child_bounds(data,index);
     return data.children[index].bounds;
 }
 fn bool valid_reveal(RevealOptions value) @private => value.x >= RevealAlign.NEAREST && value.x <= RevealAlign.END && value.y >= RevealAlign.NEAREST && value.y <= RevealAlign.END;
@@ -219,10 +224,11 @@ fn void? apply_scroll_requests(Tree* tree) @private
     {
         if (!node.tracker.registry) continue;
         ScrollData* data=scroll_data(node.tracker)!;
-        if (node.uniform)
+        if (node.uniform || node.variable)
         {
             Slot* slot=&state.candidate[node.id.slot-1];
-            slot.offset=node.uniform_plan.offset.y; slot.offset_x=node.uniform_plan.offset.x;
+            ScrollDelta offset=node.uniform ? node.uniform_plan.offset : node.variable_plan.offset;
+            slot.offset=offset.y; slot.offset_x=offset.x;
             continue;
         }
         if (data.bound_tree == tree && data.binding.equals(node.id)) continue;
@@ -236,7 +242,7 @@ fn void? apply_scroll_requests(Tree* tree) @private
     {
         NodeData* node=&state.nodes[i-1]; if (!node.tracker.registry) continue;
         ScrollData* data=scroll_data(node.tracker)!;
-        if (node.uniform && data.request != ScrollRequest.KEY) continue;
+        if ((node.uniform || node.variable) && data.request != ScrollRequest.KEY) continue;
         if (data.request == ScrollRequest.KEY)
         {
             node.tracker_keep=false; fault cleared; node.tracker_error=cleared;
@@ -280,7 +286,7 @@ fn void? apply_scroll_requests(Tree* tree) @private
             {
                 if (ancestor.uniform && uniform_decoration_path(&ancestor,target.path)) continue;
                 Slot current=state.candidate[ancestor.id.slot-1]; x-=current.offset_x;
-                y-=(double)current.offset-(ancestor.uniform ? ancestor.uniform_plan.base : 0);
+                y-=(double)current.offset-virtual_base(&ancestor);
             }
         }
         ui::Rect viewport=content_bounds(node);
@@ -307,6 +313,9 @@ fn void publish_scrolls(Tree* tree) @private
         ScrollData* data=scroll_data(node.tracker)!!; Slot slot=state.candidate[node.id.slot-1];
         data.bound_tree=tree; data.binding=node.id; data.staging_tree=null; data.staging_epoch=0;
         data.geometry_stale=false;
+        data.variable=node.variable;
+        mem::free(data.variable_data); data.variable_data=node.variable_snapshot; node.variable_snapshot=null;
+        data.variable_info=node.variable ? (VariableListInfo){node.variable_capture.data.count,node.variable_plan.first,node.variable_plan.end,node.variable_width,node.variable_capture.data.revision} : (VariableListInfo){};
         data.uniform=node.uniform;
         if (node.uniform)
         {
@@ -324,7 +333,8 @@ fn void publish_scrolls(Tree* tree) @private
             data.snapshot.error=node.tracker_error;
             if (!node.tracker_keep && data.revision == node.tracker_revision) data.request=ScrollRequest.NONE;
         }
-        if (node.uniform) { data.snapshot.children=node.uniform_spec.count; }
+        if (node.variable) { data.snapshot.children=node.variable_capture.data.count; }
+        else if (node.uniform) { data.snapshot.children=node.uniform_spec.count; }
         else
         {
             for (uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)

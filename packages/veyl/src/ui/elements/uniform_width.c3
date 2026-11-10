@@ -4,7 +4,7 @@
 module ui::elements;
 import ui, std::math;
 
-enum UniformWidth { FIT_LIST, UNCONSTRAINED }
+alias UniformWidth=ListWidth;
 struct UniformListOptions { UniformWidth horizontal; float content_width; UniformSizing sizing; }
 fn bool valid_uniform_options(UniformListOptions options) @private =>
     options.horizontal >= UniformWidth.FIT_LIST && options.horizontal <= UniformWidth.UNCONSTRAINED &&

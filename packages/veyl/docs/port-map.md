@@ -957,3 +957,27 @@ transactional conventions. Public range/position queries are a C3 foundation,
 not an upstream API compatibility claim. There is no variable-row renderer yet;
 logical scroll anchors, follow-tail, focused-item retention and full list facade
 behavior remain. See [T79 validation](validation-t79.md).
+
+## T80 variable-height row frames
+
+Reviewed ListState layout_items, splice anchoring, measurement caching and List
+layout/prepaint in the same pinned
+[list.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs),
+blob `070d4b081eadd13fde1726792b01d557f1964653`. The selected behavior builds rows
+around the logical viewport, supports overdraw, retains cached sizes and moves
+logical item position through edits. No Rust implementation text is copied.
+
+Original C3 adaptation requires a known/hinted bounded model and uses explicit
+frame pins plus private candidate copies. Shared sample/visible builders reconcile
+fresh heights before materialization; copied full-model scroll snapshots support
+queries without owning the model registry. Model identity namespaces and local
+row IDs preserve C3 element authority. Existing physical/index/keyed/anchor requests
+use full prefix geometry and commit transactionally with the scene. A removed
+anchor fallback includes replacement rows; double subtraction and float admission
+keep nearby geometry consistent.
+
+Unknown-height discovery, proportional remeasurement policy, readiness/all-item
+measurement, bottom alignment/follow-tail, offscreen focused-row retention and
+the full retained ListState facade remain. This is a scoped implementation with
+headless evidence, not API/source/performance parity. See
+[T80 validation](validation-t80.md).

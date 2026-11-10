@@ -5,7 +5,7 @@
 module ui::elements;
 import ui, std::math;
 
-enum UniformSizing { AUTO, INFER }
+alias UniformSizing=ListSizing;
 fn float uniform_intrinsic_width(NodeData* node) @private
 {
     if (node.uniform_options.sizing == UniformSizing.AUTO || !node.uniform_spec.count) return 0;
@@ -14,7 +14,9 @@ fn float uniform_intrinsic_width(NodeData* node) @private
 }
 fn float infer_uniform_height(NodeData* node, float height, double available) @private
 {
-    if (!node.uniform || node.uniform_options.sizing != UniformSizing.INFER || node.style.height_size.kind != Sizing.CONTENT) return height;
+    if ((!node.uniform || node.uniform_options.sizing != UniformSizing.INFER) &&
+        (!node.variable || node.variable_options.sizing != ListSizing.INFER)) return height;
+    if (node.style.height_size.kind != Sizing.CONTENT) return height;
     if (available < 0) available=0;
     if (height > available) height=(float)available;
     return bounded(node.style.height_size,height);

@@ -501,6 +501,21 @@ reference, fractional/subnormal geometry and the generic resource-copy rejection
 Variable-row frame integration, measurement scheduling, logical scroll anchors,
 follow-tail and focus retention remain; this is an index, not a complete list.
 
+T80 connects known/hinted variable-height models to frames. Cached or shared
+sample/visible builders materialize the viewport plus pixel overdraw. Fresh
+measurements reconcile coverage and natural width; width/mode changes retain
+offscreen hints while invalidating measurement flags. Model-local row IDs sit
+under a model namespace, so insertion/removal preserves surviving visible
+identity/focus without allowing another model's IDs to acquire old authority.
+Logical anchor seeding follows surviving rows and starts at replacement rows
+when the anchor is removed; reset returns to the start. Full-model queries and
+queued offsets/index/anchors/keyed reveal use prefix geometry and shared nested
+scrolling. Private frame pins/candidates publish cache, copied geometry, requests
+and scene together; abort/callback/capacity/precision failures preserve prior
+state. Portable/Windows headless checked/unchecked checks pass. Unknown-height
+discovery, proportional remeasurement anchors, bottom alignment/follow-tail,
+offscreen focused-row retention, callbacks/scrollbars and full facade remain.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.

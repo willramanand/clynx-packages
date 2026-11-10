@@ -5,7 +5,7 @@
 module ui::list;
 import std::math;
 
-excuse { REGISTRY_CLOSED, INVALID_RANGE, INVALID_SIZE, UNKNOWN_HEIGHT, PRECISION, CAPACITY, GENERATION_EXHAUSTED }
+excuse { REGISTRY_CLOSED, INVALID_RANGE, INVALID_SIZE, UNKNOWN_HEIGHT, PRECISION, CAPACITY, GENERATION_EXHAUSTED, FRAME_BUSY }
 const ITEM_LIMIT = 4096;
 struct ItemId { ulong value; } // Model-local identity, never access authority.
 fn bool ItemId.equals(self, ItemId other) => self.value == other.value;
@@ -20,7 +20,9 @@ struct Data @private
     Item[ITEM_LIMIT] items;
     Entry[ITEM_LIMIT*2] tree;
     uint count;
-    ulong serial, revision;
+    ulong serial, revision, identity, reset_revision;
+    float layout_width;
+    bool layout_known, layout_unconstrained;
 }
 fn bool valid_size(Size value) @private => math::is_finite(value.width) && math::is_finite(value.height) && value.width >= 0 && value.height >= 0;
 // Smallest binary unit in this positive finite float. Requiring the total's
