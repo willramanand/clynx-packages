@@ -1,0 +1,84 @@
+# Full-port inventory
+
+Reference scope: GPUI at `f0d896f2c18a543335eb155f729d36b624695591`
+and GPUI Kit at `0a2a64339c1821e9914e4c19603c0e543f618f7d`.
+The machine-readable [source inventory](upstream-inventory.json) records Git
+blob identities, 46 GPUI root module declarations and 70 public Kit component
+modules. These are module counts, **not feature counts**. Conditional modules,
+private modules and facade reexports make an exported-symbol count different
+again. No module is claimed fully ported from its name or the checks below.
+
+The earlier 12-area estimate describes work streams. A full port contains many
+more behaviors within them. This checklist makes those behaviors explicit;
+splitting a row later does not mean the scope increased. C3 ownership and API
+syntax intentionally differ from Rust. A working slice is not full compatibility.
+
+## Core behavior checklist
+
+`Partial` means a scoped C3 implementation has executed focused checks, with
+remaining behavior stated here. `Missing` means no implementation claim.
+`Unqualified` means a working adapter exists but the stated real-world check
+has not run. The validation reports contain the actual evidence.
+
+| Behavior family | State and remaining work |
+|---|---|
+| Entity/context/weak ownership | Partial: checked explicit leases/value scopes; resource-bearing entity state, reservation and broader contexts remain |
+| Notifications/subscriptions/events | Partial: coalesced weak observations; typed emitted events and broader subscription behavior remain |
+| App globals and services | Missing: typed app-scoped globals and service lifecycle |
+| Dependency invalidation | Partial: demand dirty flag; entity-to-window dependency tracking and retained subtree invalidation remain |
+| Views and custom elements | Partial: concrete built-in descriptions; extensible view/custom layout/prepaint/paint contracts remain |
+| Element identity and phases | Partial: keyed paths and atomic built-in frames; custom element integration remains |
+| Flex layout | Partial: row/column bases, bounds, grow/shrink, align/justify; wrapping, reverse and per-item alignment remain |
+| Other layout/style | Missing: position/inset/margins, grid, richer sizing and style inheritance/refinement |
+| Clipping and scrolling | Partial: rectangular masks, nested vertical wheel; horizontal/touch/pixel gesture behavior and scroll handles remain |
+| Focus | Partial: keyed controls/fields, Tab and activation; focus scopes/traps, programmatic broader focus and accessibility integration remain |
+| Pointer/gestures | Partial: primary clicks/drag selection; hover callbacks, secondary/middle buttons, gestures, drag/drop and cursors remain |
+| Keys/actions | Partial: named keys, exact contextual commands and capture/bubble; key/text correlation, chords, context predicates and replay remain |
+| Text shaping/fonts | Partial: DirectWrite single lines/fallback/grayscale; wrapping, rich runs, font selection/features and other OS backends remain |
+| Editing/selection/history | Partial: bounded single-line grapheme model/geometry; words, visual bidi, multiline and broader history remain |
+| IME | Unqualified: IMM composition/candidate adapter; actual language/IME review, TSF and richer clauses/reconversion remain |
+| Clipboard | Unqualified: strict Unicode adapter with fake-service/OS checks; actual cross-application text interoperability remains |
+| Colors and quads | Partial: linear colors and sRGB surface; richer backgrounds, borders, corner radii, shadows, opacity and blending remain |
+| Images/SVG/assets | Missing: typed image lifecycle/cache/decode/paint, SVG icons and asset source handling |
+| Paths/canvas/surfaces | Missing: path building/tessellation, custom canvas and platform surface elements |
+| Lists and virtualization | Missing: uniform/variable-size lists, anchored/deferred elements and container queries |
+| Animation | Missing: frame scheduling, animation and spring values |
+| Async/executors | Missing: foreground/background tasks, cancellation, timers and checked app handoff |
+| Windows/displays | Partial: one native window; typed options/handles, multi-window lifecycle, display/DPI/fullscreen and close policy remain |
+| Native desktop integration | Missing: menus, prompts/dialogs, file/URL opening, drag/drop and application lifecycle services |
+| Accessibility | Missing: native tree, roles/values/actions, focus and selection integration |
+| Windows platform | Partial: native window/input/DirectWrite/wgpu surface; broader platform services and qualification remain |
+| macOS platform | Missing: runtime/window/events/text/surface/native services; seam alone is not support |
+| Linux platform | Missing: runtime/window/events/text/surface/native services, Wayland/X11 policy and execution |
+| Test/inspection/profiling support | Partial: focused regression executables; reusable app UI test context, inspector and profiling remain |
+| Packaging/qualification | Missing: release packaging, broad accessibility/IME/performance/platform qualification |
+
+## Kit coverage
+
+No Kit component module is currently complete. The counter's rectangular buttons
+and editor demonstrate core primitives; they are not Kit Button/Input ports.
+The 70 public component module names are recorded individually in the JSON.
+This includes themes, common controls, menus/overlays, lists/tables/trees,
+forms/settings, rich text/editors, charts/plots, docking and speech. Additional
+public facade reexports include icons, calendar/date/time controls, virtual lists,
+title bars and window borders. Kit Base, assets, native menus and facade lifecycle
+need review alongside the components. Selected controls can be implemented first;
+completion of those controls must not be described as the entire Kit being done.
+
+## Execution order
+
+Continue the core foundation: wrapping and positioning; richer drawing/assets;
+keyboard/text correlation and remaining editor behavior; custom element/view
+contracts; resources/async/dependency invalidation; window/native services.
+Then grow themed Kit controls with keyboard/focus/accessibility behavior.
+Implement each platform through the existing private adapters and execute it on
+that OS before claiming support. Broader qualification remains explicitly
+deferred under AGENTS.md until useful behavior exists.
+
+Inventory sources were read through the GitHub connector at the pinned commits:
+[GPUI root](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gpui.rs),
+[GPUI elements](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/mod.rs),
+[Kit facade](https://github.com/longbridge/gpui-kit/blob/0a2a64339c1821e9914e4c19603c0e543f618f7d/crates/kit/src/lib.rs),
+[Kit components](https://github.com/longbridge/gpui-kit/blob/0a2a64339c1821e9914e4c19603c0e543f618f7d/crates/component/src/lib.rs).
+This is a planning inventory, not a line-by-line upstream API audit. No upstream
+implementation text is incorporated here.

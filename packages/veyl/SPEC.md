@@ -130,6 +130,7 @@ T25|x|T5 broader named keyboard packets: A-Z/digits/F1-F24/navigation/locks + Su
 T26|x|T5 committed action routing: value listener descriptions, keyed capture/bubble path, explicit propagation + stale-snapshot checks, demo button adoption; safe/unchecked order/stop/rebuild/abort/identity/capacity + native/GPU/live click/key/reorder checks pass|V1,V5,V9,V16,V17,V18,V19,V26,V32,V50,I.actions,I.elements,I.entities,I.ui,I.check
 T27|x|T5 contextual command bindings: copied revisioned map, committed context tags, nearest-scope matching + repeat policy, checked match→action handoff, conservative text/composition guards + demo shortcuts; safe/unchecked/native/GPU/live scoped shortcuts/typing/undo pass; chords/DSL/key-text correlation remain|V1,V5,V9,V16,V17,V18,V25,V26,V27,V32,V46,V49,V50,V51,I.actions,I.input,I.elements,I.editing,I.check
 T28|x|T5 opt-in flex shrink: scaled resolved-basis weights, min freezing/deficit redistribution, fixed/gap overflow policy; safe/unchecked row/column/percent/content/bounds/rollback, native/GPU + live narrow-window/hit review pass|V1,V9,V18,V19,V21,V22,V28,V29,V32,V52,I.layout,I.elements,I.scroll,I.check
+T29|x|Pinned full-port planning inventory:46GPUI root declarations/70public Kit modules +30core behavior families, explicit partial/missing/unqualified scope; source identities recorded; no API/parity claim|V1,I.architecture,I.platform
 
 ## §B
 

@@ -139,8 +139,11 @@ behavior. Keep a few ownership checks early because they define the public API.
 
 ## Remaining completion areas
 
-This working estimate contains 12 major areas, each with multiple features. It is
-not an exhaustive GPUI/Kit API-parity count; that inventory has not been completed.
+This summary contains 12 work streams, each with multiple features. The pinned
+[port inventory](docs/port-inventory.md) now lists 30 core behavior families and
+records 46 GPUI root module declarations plus 70 public Kit component modules.
+Those module counts are not feature or completed-port counts; a line-by-line
+API audit remains open.
 
 | Area | Current position |
 |---|---|
