@@ -39,7 +39,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.text: UTF8 shaped_label values → private Windows DirectWrite shaping/rasterization → bounded frame-owned grayscale atlas; C3 owns native scoped cleanup + wgpu upload; legacy bitmap labels remain explicit.
 - I.platform: portable runtime/window/text/surface contracts + capability values; target-selected implementations, Windows first; absent backend rejects explicitly before building; no inferred macOS/Linux support.
 - I.architecture: responsibility-based source groups; examples + tests separate from library; target manifest selects backends; generated ABI code colocated with backend/verification consumers.
-- I.editing: bounded copied UTF8 Buffer values + checked byte selections; atomic insert/replace/delete, scalar navigation, explicit edit result/revision; bounded explicit History undo/redo; no widget/IME/grapheme claim yet.
+- I.editing: bounded copied UTF8 Buffer values + checked byte selections; atomic insert/replace/delete, Unicode17 extended grapheme navigation, explicit edit result/revision; bounded explicit History undo/redo; IME/visual-bidi/word movement remain.
 - I.clipboard: thread-checked typed Service.read(caller_slice)/write(UTF8); selected Windows scoped Unicode adapter; copy/cut/paste via injected service, headless tests use mocks only.
 
 ## §V
@@ -77,8 +77,8 @@ V30: shaped text ! strict UTF8→UTF16 validation, bounded size/input/raster/cac
 V31: atlas ! frame-owned copied pixels + exact text/size cache keys; failed frame cannot mutate committed atlas; clipped text adjusts atlas coordinates with geometry; GPU descriptor/default ABI checks + finite bounded UV validation before native upload.
 V32: portable core/UI/input/scene/text-cache code ! no OS/raw ABI imports; native window/input/text/surface details isolated in selected backend; platform capabilities report implemented subset only.
 V33: source selection ! explicit common+target groups, one runtime/window/text/surface implementation; examples/test entrypoints excluded from library; unsupported target fails before compiler/native tool execution.
-V34: editing ! valid single-line UTF8 within capacity; anchor/caret only scalar byte boundaries; malformed/overflow/revision-exhausted edit preserves value+selection; replacement snapshots aliased source before mutation; copied buffer independent.
-V35: editing ! ordered selection bounds for replacement, directional anchor for extension; scalar navigation/deletion never splits encoded scalar; text revision changes only on changed content, no-op/selection-only operations preserve revision.
+V34: editing ! valid single-line UTF8 within capacity; anchor/caret only extended-grapheme byte boundaries; malformed/overflow/revision-exhausted edit preserves value+selection; replacement snapshots aliased source before mutation; copied buffer independent.
+V35: editing ! ordered selection bounds for replacement, directional anchor for extension; logical grapheme navigation/deletion never splits encoded scalar/cluster; text revision changes only on changed content, no-op/selection-only operations preserve revision.
 V36: single-line text admission ! reject C0/C1 controls + Unicode LS/PS consistently before layout/edit commit; malformed or multiline input cannot enter text atlas/editor.
 V37: edit history ! bounded snapshots + exact current content/revision validation; failed edit leaves buffer/history unchanged; new content edit drops redo branch; undo/redo restore selection but issue new text revision; untracked content edits reject history use.
 V38: native text ! ordered validated Unicode scalar events; UTF16 pairs combine, malformed units emit replacement; focus/cancel/resize/Escape clear pending surrogate; native text does not activate buttons; editing dispatch requires explicit active focus eligibility.
@@ -86,6 +86,7 @@ V39: text geometry ! checked UTF8 byte↔UTF16 scalar boundaries; shaping-backed
 V40: editable element ! keyed live visible enabled focus eligibility; Enter/Space text target cannot arm button activation; caret/selection/text share content clip + keyed horizontal reveal; text hit queries use copied committed text/geometry, aborted frame cannot replace them; empty/edge caret retains visible stroke when space permits.
 V41: editable text ! layout width independent of atlas tile width; raster only visible bounded regions, adjacent paint chunks cannot double-blend; tile cache identity includes region and exact text/size, shared text bytes not duplicated per tile.
 V42: clipboard ! scoped native clipboard/global-memory locks + explicit transfer only after successful set; bounded strict UTF16/UTF8 conversion + caller-owned output; cut deletes only after successful copy; failed clipboard operation leaves editor content/history unchanged; inactive targets never invoke service.
+V43: editing ! pinned Unicode17 UAX29r47 extended grapheme boundaries for selection/navigation/deletion; combining/ZWJ/RI/Indic sequences stay whole; edits snap merged-cluster caret before atomic publication; source hash/license + official conformance cases retained.
 
 ## §T
 
@@ -94,7 +95,7 @@ T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
-T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T18; grapheme/full keyboard/IME remain, live text/clipboard review pending|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard
+T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T19; full keyboard/IME remain, live text/clipboard review pending|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard
 T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
 T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
 T8|x|T5 element slice: checked phases, scoped builder, exact keyed identity + retained press/count state, committed hit/paint output; safe+unchecked/native checks + reorder/drag/resize review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,I.elements,I.entities,I.ui,I.gpu
@@ -108,6 +109,7 @@ T15|~|T5 text input: scalar events, extended edit keys, Win32 UTF16/UTF32 assemb
 T16|x|T5 text geometry: private DirectWrite caret/hit/selection queries, portable copied values + checked UTF8/UTF16 positions; Windows headless + portable safe/unchecked geometry/cleanup/Unicode regressions pass; widget integration follows|V1,V9,V30,V31,V32,V34,V39,I.text,I.editing,I.platform,I.check
 T17|~|T5 editable element: clipped caret/selection, committed hit geometry, focus-kind routing + demo typed editor/history integration, visible text tiles; headless safe/unchecked + portable regressions pass; live review pending computer availability|V1,V9,V18,V21,V26,V27,V34,V37,V38,V39,V40,V41,I.elements,I.input,I.text,I.editing,I.check
 T18|~|T5 clipboard: portable typed service + Win32 strict scoped text adapter, Ctrl+C/X/V controller/demo; mock-only safe/unchecked + native cleanup fault checks pass; real clipboard untouched, live review pending|V1,V5,V6,V9,V15,V32,V34,V37,V38,V40,V42,I.platform,I.input,I.editing,I.clipboard,I.check
+T19|x|T5 grapheme editing: pinned Unicode17 properties + 766 official conformance cases, portable extended boundaries, cluster-safe model/controller; offline generation + Windows headless/portable safe/unchecked checks pass; live widget review remains T17|V1,V9,V11,V30,V32,V34,V35,V37,V39,V40,V43,I.editing,I.text,I.bindings,I.check
 
 ## §B
 
@@ -166,3 +168,4 @@ B51|2026-11-09|64 editor entity slots exceed compiler stack-object limit|explici
 B52|2026-11-09|controller history could advance before entity notification admission failed|stage controller + buffer, publish controller only after Context.set success; existing V15,V37
 B53|2026-11-09|clipboard routing used multiline unbraced if body|add braces; mechanical recurrence of B3, no new invariant
 B54|2026-11-09|architecture source scan used host ANSI decoding on Unicode fixture|explicit UTF8 read; tooling locale correction, no new UI invariant
+B55|2026-11-09|single-letter uppercase aliases parsed as constants instead of grapheme property types|use Property/Indic aliases; mechanical recurrence of B43

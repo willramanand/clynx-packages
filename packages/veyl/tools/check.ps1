@@ -8,6 +8,8 @@ $python = Get-ProjectPython
 if ($LASTEXITCODE) { throw 'Generated wgpu bindings drifted from pinned headers.' }
 & $python "$PSScriptRoot/bindings/dwrite.py" --check
 if ($LASTEXITCODE) { throw 'DirectWrite declarations drifted from pinned SDK.' }
+& $python "$PSScriptRoot/bindings/unicode.py" --check
+if ($LASTEXITCODE) { throw 'Unicode tables/fixtures drifted from pinned data.' }
 & $python -m unittest discover -s "$root/tests/tools" -p 'test_*.py'
 if ($LASTEXITCODE) { throw 'Tooling/architecture regression failed.' }
 & "$PSScriptRoot/build.ps1" -Target $Target -Checks -CheckWindow:(!$Headless)

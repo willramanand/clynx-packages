@@ -78,7 +78,13 @@ T18 adds an injected typed clipboard service and Windows Unicode adapter, with
 Ctrl+C/X/V in the field/controller. Fake-service and fake-OS cleanup checks run
 without touching the user's clipboard; real interoperability review is pending.
 
-Next continue T5 with shaping/grapheme-aware movement and IME.
+T19 adds pinned Unicode 17 extended grapheme editing, passing all 766 official
+boundary cases. Combining sequences, emoji ZWJ/flag sequences and Indic conjuncts
+remain whole during logical movement/deletion. Candidate edits snap merged-cluster
+carets before publication. Visual bidi/word navigation and IME remain open.
+
+Next continue T5 with IME composition, then richer keyboard/action routing and
+remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
 deferred until then; task numbers do not put Kit ahead of unfinished T5 work.
@@ -95,7 +101,7 @@ not an exhaustive GPUI/Kit API-parity count; that inventory has not been complet
 
 | Area | Current position |
 |---|---|
-| Text fields and editing | Model/history, widget/caret/selection and clipboard implemented with headless checks; live review and grapheme/bidi behavior remain |
+| Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; live review, word/visual-bidi behavior remain |
 | Keyboard/shortcuts/actions | Activation/edit-key subset + scalar packets; full map, bindings and propagation remain |
 | IME | Composition lifecycle and candidate integration remain |
 | Advanced layout | Rows/columns/measurement/grow implemented; wrapping, positioning and broader sizing remain |

@@ -2,7 +2,7 @@
 // Reference: Zed f0d896f2c18a543335eb155f729d36b624695591, crates/gpui/src/element.rs.
 // Built-in measured rows/columns/labels; no Taffy or Rust trait/API parity.
 module ui::elements;
-import ui, gpu, gpui @public, std::math, input, text, text::editing;
+import ui, gpu, gpui @public, std::math, input, text, text::editing, text::grapheme;
 
 excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
          WRONG_PHASE, INVALID_ELEMENT, DUPLICATE_KEY, CAPACITY, STALE_ELEMENT,
@@ -152,7 +152,9 @@ fn bool selection_valid(Element e) @private
 {
     if ((sz)e.selection.anchor > e.text.len || (sz)e.selection.caret > e.text.len) return false;
     if ((sz)e.selection.anchor < e.text.len && (e.text[e.selection.anchor] & 0xc0) == 0x80) return false;
-    return (sz)e.selection.caret == e.text.len || (e.text[e.selection.caret] & 0xc0) != 0x80;
+    if ((sz)e.selection.caret < e.text.len && (e.text[e.selection.caret] & 0xc0) == 0x80) return false;
+    if (try stops = grapheme::boundaries(e.text)) return stops.contains(e.selection.anchor) && stops.contains(e.selection.caret);
+    return false;
 }
 fn bool valid_element(Element e) @private =>
     e.key != (Key)0 && valid_length(e.width_size) && valid_length(e.height_size) &&

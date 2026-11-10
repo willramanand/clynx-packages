@@ -496,14 +496,14 @@ accessibility remain follow-up work. Native visual review is pending.
 ### Editing values and history
 
 `text::editing::Buffer` copies up to 2048 bytes of single-line UTF8. Its selection
-has directional anchor/caret byte offsets, validated at scalar boundaries. Public
+has directional anchor/caret byte offsets, validated at extended grapheme boundaries. Public
 methods validate lengths and contents before slicing, including unchecked builds.
 `replace` snapshots borrowed insertion bytes before mutation, so inserting a slice
 of the same buffer works. Invalid encodings, control/line separators, capacity
 failure and revision exhaustion leave the buffer unchanged.
 
 `command(LEFT|RIGHT|HOME|END|BACKSPACE|DELETE|SELECT_ALL, extend)` provides logical
-scalar navigation and directional selection extension. A plain buffer copy owns
+logical grapheme navigation and directional selection extension. A plain buffer copy owns
 independent byte storage. `value()` borrows a slice only until that buffer changes
 or leaves scope. `Change` distinguishes content and selection changes; content
 revision advances only when bytes change.
@@ -516,8 +516,8 @@ selection between history operations. Keep this relatively large value outside
 per-entity stores; explicit heap allocation plus scoped free is suitable for an
 editing session. It owns no native resources.
 
-This is a model, not a text-field widget or full editor. Navigation/deletion is by
-Unicode scalar, not grapheme cluster, shaping cluster or visual bidi position.
+The value model is separate from its text-field widget. Navigation/deletion now
+uses pinned Unicode 17 extended grapheme clusters, with visual bidi movement still open.
 Caret/selection rendering, hit testing, clipboard, general shortcut routing,
 IME and edit coalescing remain open. Single-line admission includes
 Unicode NEL/LS/PS rejection; see [Unicode newline guidelines](https://www.unicode.org/standard/reports/tr13/tr13-5.html).
@@ -598,8 +598,8 @@ stores/controllers are explicitly heap allocated, closed/freed in reverse order.
 
 The counter example now includes a field with click/drag selection, basic typing,
 navigation and Ctrl+A/Z/Y. Headless component checks have run; live typing and
-visual review remain pending computer availability. Caret blinking, clipboard,
-word/grapheme/visual-bidi movement, multiline editing, IME and accessibility are
+visual review remain pending computer availability. Caret blinking,
+word/visual-bidi movement, multiline editing, IME and accessibility are
 not part of this slice.
 
 ### Text clipboard service
@@ -636,3 +636,25 @@ offers will need typed asynchronous completion support; no Wayland/X11 clipboard
 implementation is implied by this service. References:
 [clipboard ownership](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setclipboarddata),
 [strict UTF16 conversion](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-widechartomultibyte).
+
+### Extended grapheme boundaries
+
+Editing now uses the extended variant of Unicode 17.0.0 UAX #29 revision 47.
+Portable generated property tables cover Grapheme_Cluster_Break,
+Extended_Pictographic and Indic_Conjunct_Break. The C3 algorithm implements the
+ordered control, Hangul/conjoining, extension, Indic, emoji-ZWJ and RI-pair rules.
+All 766 official GraphemeBreakTest cases execute in the portable checks.
+
+The model rejects selections inside a cluster and moves/deletes complete clusters.
+Native hit-test byte offsets snap to a leading/trailing grapheme boundary. An
+insertion can merge old neighbors (for example, adding a base before a combining
+mark or a ZWJ between emoji); candidate text and its snapped caret are validated
+before publishing the buffer/history state. Undo restores the prior text and
+selection with its new content revision.
+
+`tools/bindings/unicode.py --fetch` explicitly retrieves hash-pinned development
+inputs under `.local`. Normal generation/checking is offline, and the application
+uses committed tables. Source identities and the complete Unicode license are
+retained. This pins one boundary algorithm/data version; visual bidi navigation,
+word tailoring, font coverage and IME remain separate work.
+Reference: [UAX #29 revision 47](https://www.unicode.org/reports/tr29/tr29-47.html).

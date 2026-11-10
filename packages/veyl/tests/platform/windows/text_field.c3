@@ -91,6 +91,17 @@ fn void run()
     bool caret = false;
     foreach (quad : tree.quads()!!) if (quad.width == 1 && quad.height > 1) caret = true;
     check(caret, "Empty focused field paints font-height caret");
+    controller.history.clear(); value = edit::buffer("á👨‍👩‍👧‍👦")!!;
+    (void)value.command(edit::Command.HOME)!!;
+    build(&tree, &value)!!;
+    event = {.kind = input::Kind.KEY_DOWN, .key = input::Key.RIGHT};
+    (void)tree.dispatch(event)!!;
+    (void)controller.dispatch(&tree, id, &value, event)!!;
+    check(value.selection()!!.caret == 3, "Field navigation follows extended cluster boundary");
+    build(&tree, &value)!!;
+    (void)tree.dispatch(event)!!;
+    (void)controller.dispatch(&tree, id, &value, event)!!;
+    check(value.selection()!!.caret == value.length, "Field navigation crosses joined emoji as one unit");
     char[edit::LIMIT] long_text;
     foreach (&c : long_text) *c = 'W';
     value = edit::buffer((String)long_text[..])!!;

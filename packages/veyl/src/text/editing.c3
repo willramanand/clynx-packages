@@ -1,7 +1,7 @@
 // Original value-state editing model. Offsets are UTF8 bytes, navigation is by
-// scalar; grapheme-aware movement and platform composition are separate layers.
+// extended grapheme; visual bidi movement and platform composition remain separate.
 module text::editing;
-import text::unicode;
+import text::unicode, text::grapheme;
 excuse { INVALID_BUFFER, INVALID_SELECTION, INVALID_TEXT, CAPACITY, REVISION_EXHAUSTED }
 const LIMIT = 2048;
 struct Selection { uint anchor, caret; }
@@ -27,6 +27,8 @@ fn void? validate(Buffer* buffer) @private
     if (!buffer || buffer.length > LIMIT) return INVALID_BUFFER~;
     String value = (String)buffer.storage[:buffer.length];
     if (!admitted(value) || !boundary(value, buffer.selected.anchor) || !boundary(value, buffer.selected.caret)) return INVALID_BUFFER~;
+    grapheme::Boundaries stops = grapheme::boundaries(value)!;
+    if (!stops.contains(buffer.selected.anchor) || !stops.contains(buffer.selected.caret)) return INVALID_BUFFER~;
 }
 fn String? Buffer.value(&self) { validate(self)!; return (String)self.storage[:self.length]; }
 fn Selection? Buffer.selection(&self) { validate(self)!; return self.selected; }
@@ -40,6 +42,8 @@ fn Change? Buffer.select(&self, uint anchor, uint caret)
 {
     String value = self.value()!;
     if (!boundary(value, anchor) || !boundary(value, caret)) return INVALID_SELECTION~;
+    grapheme::Boundaries stops = grapheme::boundaries(value)!;
+    if (!stops.contains(anchor) || !stops.contains(caret)) return INVALID_SELECTION~;
     bool changed = self.selected.anchor != anchor || self.selected.caret != caret;
     self.selected = {anchor, caret};
     return {.selection_changed = changed};
@@ -56,23 +60,30 @@ fn Change? Buffer.replace(&self, String insert)
     bool text_changed = prior != insert;
     if (text_changed && self.revision == ulong::max) return REVISION_EXHAUSTED~;
     uint caret = range.start + (uint)insert.len;
-    Change change = {text_changed, self.selected.anchor != caret || self.selected.caret != caret};
-    if (!text_changed) { self.selected = {caret, caret}; return change; }
-    // A caller may insert a borrowed slice of this buffer. Copy before shifting.
-    char[LIMIT] copied;
-    foreach (index, c : insert) copied[index] = c;
+    if (!text_changed)
+    {
+        Change change = {false, self.selected.anchor != caret || self.selected.caret != caret};
+        self.selected = {caret, caret}; return change;
+    }
+    // Stage independent value storage. Borrowed insertion bytes still refer to
+    // the original buffer, so candidate shifts cannot overwrite their source.
+    Buffer candidate = *self;
     uint next_length = self.length - removed + (uint)insert.len;
     if ((uint)insert.len > removed)
     {
-        for (uint i = self.length; i > range.end; i--) self.storage[i - 1 - removed + (uint)insert.len] = self.storage[i - 1];
+        for (uint i = self.length; i > range.end; i--) candidate.storage[i - 1 - removed + (uint)insert.len] = candidate.storage[i - 1];
     }
     else
     {
-        for (uint i = range.end; i < self.length; i++) self.storage[i - removed + (uint)insert.len] = self.storage[i];
+        for (uint i = range.end; i < self.length; i++) candidate.storage[i - removed + (uint)insert.len] = candidate.storage[i];
     }
-    foreach (index, c : copied[:insert.len]) self.storage[range.start + (uint)index] = c;
-    for (uint i = next_length; i < self.length; i++) self.storage[i] = 0;
-    self.length = next_length; self.selected = {caret, caret}; self.revision++;
+    foreach (index, c : insert) candidate.storage[range.start + (uint)index] = c;
+    for (uint i = next_length; i < self.length; i++) candidate.storage[i] = 0;
+    grapheme::Boundaries stops = grapheme::boundaries((String)candidate.storage[:next_length])!;
+    caret = stops.ceil(caret)!;
+    Change change = {true, self.selected.anchor != caret || self.selected.caret != caret};
+    candidate.length = next_length; candidate.selected = {caret, caret}; candidate.revision++;
+    *self = candidate;
     return change;
 }
 fn Buffer? buffer(String value = "")
@@ -81,19 +92,29 @@ fn Buffer? buffer(String value = "")
     (void)result.replace(value)!;
     return result;
 }
-fn uint previous(String value, uint offset) @private
+fn uint? previous(String value, uint offset) @private
 {
-    if (!offset) return 0;
-    offset--;
-    while (offset && (value[offset] & 0xc0) == 0x80) offset--;
-    return offset;
+    grapheme::Boundaries stops = grapheme::boundaries(value)!;
+    uint prior = 0;
+    foreach (stop : stops.offsets[:stops.count])
+    {
+        if (stop >= offset) return prior;
+        prior = stop;
+    }
+    return prior;
 }
-fn uint next(String value, uint offset) @private
+fn uint? next(String value, uint offset) @private
 {
-    if ((sz)offset == value.len) return offset;
-    offset++;
-    while ((sz)offset < value.len && (value[offset] & 0xc0) == 0x80) offset++;
-    return offset;
+    grapheme::Boundaries stops = grapheme::boundaries(value)!;
+    foreach (stop : stops.offsets[:stops.count]) if (stop > offset) return stop;
+    return (uint)value.len;
+}
+fn uint? Buffer.snap(&self, uint offset, bool forward)
+{
+    String value = self.value()!;
+    if (!boundary(value, offset)) return INVALID_SELECTION~;
+    grapheme::Boundaries stops = grapheme::boundaries(value)!;
+    return forward ? stops.ceil(offset) : stops.floor(offset);
 }
 fn Change? Buffer.command(&self, Command command, bool extend = false)
 {
@@ -102,8 +123,8 @@ fn Change? Buffer.command(&self, Command command, bool extend = false)
     uint caret = self.selected.caret;
     switch (command)
     {
-        case Command.LEFT: caret = !extend && range.start != range.end ? range.start : previous(value, caret);
-        case Command.RIGHT: caret = !extend && range.start != range.end ? range.end : next(value, caret);
+        case Command.LEFT: caret = !extend && range.start != range.end ? range.start : previous(value, caret)!;
+        case Command.RIGHT: caret = !extend && range.start != range.end ? range.end : next(value, caret)!;
         case Command.HOME: caret = 0;
         case Command.END: caret = self.length;
         case Command.SELECT_ALL: return self.select(0, self.length);
@@ -112,8 +133,8 @@ fn Change? Buffer.command(&self, Command command, bool extend = false)
             Buffer candidate = *self;
             if (range.start == range.end)
             {
-                if (command == Command.BACKSPACE) { candidate.selected.anchor = previous(value, caret); }
-                else { candidate.selected.anchor = next(value, caret); }
+                if (command == Command.BACKSPACE) { candidate.selected.anchor = previous(value, caret)!; }
+                else { candidate.selected.anchor = next(value, caret)!; }
             }
             Change change = candidate.replace("")!;
             *self = candidate;

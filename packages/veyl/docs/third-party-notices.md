@@ -43,3 +43,11 @@ are derived from Microsoft's Windows SDK 10.0.26100.0 `dwrite.h`. SDK copyright 
 license terms belong to Microsoft. No DirectWrite implementation or system fonts
 are copied into this repository or redistributed. Microsoft API documentation is
 linked from [the text API notes](api-design.md#shaped-text).
+
+Unicode 17.0.0 grapheme properties and conformance cases are derived from Unicode,
+Inc. data files, Copyright 2025 Unicode, Inc. The complete Unicode License V3
+notice is retained in [third_party/unicode/LICENSE.txt](../third_party/unicode/LICENSE.txt).
+Source URLs/SHA256 identities are recorded in [unicode-data.json](unicode-data.json).
+The C3 boundary algorithm is an original implementation of UAX #29 revision 47;
+no third-party implementation text was copied. Generated tables and test fixtures
+retain Unicode attribution. Runtime code does not download Unicode data.

@@ -17,16 +17,19 @@ fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target
     switch (event.kind)
     {
         case input::Kind.PRESS:
-            uint offset = tree.text_hit(target, event.x, event.y)!.offset;
+            text::TextHit hit = tree.text_hit(target, event.x, event.y)!;
+            uint offset = buffer.snap(hit.offset, hit.trailing)!;
             uint anchor = (event.modifiers & input::SHIFT) ? buffer.selection()!.anchor : offset;
             edit::Change change = buffer.select(anchor, offset)!;
             self.drag = target; self.anchor = anchor; return change;
         case input::Kind.MOVE:
             if (!self.drag.equals(target) || !tree.pointer_down()!) return {};
-            return buffer.select(self.anchor, tree.text_hit(target, event.x, event.y)!.offset);
+            text::TextHit hit = tree.text_hit(target, event.x, event.y)!;
+            return buffer.select(self.anchor, buffer.snap(hit.offset, hit.trailing)!);
         case input::Kind.RELEASE:
             if (!self.drag.equals(target)) return {};
-            uint offset = tree.text_hit(target, event.x, event.y)!.offset;
+            text::TextHit hit = tree.text_hit(target, event.x, event.y)!;
+            uint offset = buffer.snap(hit.offset, hit.trailing)!;
             edit::Change change = buffer.select(self.anchor, offset)!;
             self.drag = {}; return change;
         case input::Kind.CANCEL:
