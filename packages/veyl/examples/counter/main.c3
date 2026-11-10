@@ -86,7 +86,7 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
         (void)frame.add(root, field)!;
         (void)frame.add(root, el::box((el::Key)51, 0).height(el::content())
             .shaped_label("F5 swaps buttons while editing · Ctrl+A/C/X/V/Z/Y", 14, muted))!;
-        el::Node controls = frame.add(root, el::box((el::Key)40, 0).height(el::content()).row(0, 12).align(el::Align.CENTER))!;
+        el::Node controls = frame.add(root, el::box((el::Key)40, 0).height(el::content()).row(0, 12).wrap(10).align(el::Align.CENTER))!;
         if (state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, 42, 0x293b58, true)!;
         button(frame, controls, INCREMENT_KEY, INCREMENT, (String)io::bprintf(&digits, "+ ADD %d", increments)!, 50, 0x419bad, true)!;
         if (!state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, 42, 0x293b58, true)!;

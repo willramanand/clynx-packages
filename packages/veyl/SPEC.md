@@ -98,6 +98,7 @@ V49: keys ! portable named key values independent of text scalars; exact known m
 V50: action routes ! listener/identity publication atomic with frame; capture root→target then bubble target→root, bubble stops unless explicitly propagated; route tied to tree + committed epoch + live target/handler generations; committed rebuild rejects old route, aborted rebuild preserves it; bounded duplicate-free listeners + runtime checks in unchecked builds.
 V51: key bindings ! copied bounded map + exact stroke/modifiers, nearest committed ancestor context before global; replacement/removal versioned atomically; consumed bindings cancel held activation; match→action checks frame/focus/map before delivery; no matching during composition, blur or stale layout; conservative text-entry stroke gate until key/text correlation exists.
 V52: flex shrink ! explicit finite nonnegative weights scaled by resolved main-axis bases; min/zero floors freeze, remaining deficit redistributes; gaps/nonshrinking items retain size, unresolved deficit stays overflow; row/column and failed-frame publication rules unchanged.
+V53: wrapping ! finite nonnegative line gap, stable sibling-order lines split on resolved pre-flex bases; oversized first item stays on its line; flex/justify per line, cross-align within natural line extent; content cross sizing uses assigned main dimension, intrinsic cross percentages contribute zero; root viewport authoritative; scroll/hit/paint and aborted-frame publication remain consistent.
 
 ## §T
 
@@ -106,7 +107,7 @@ T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
-T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T28; remaining keyboard/chords/richer layout/render remain, real IME/clipboard review pending|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard,I.composition,I.actions
+T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T30; remaining keyboard/chords/richer layout/render remain, real IME/clipboard review pending; full-port inventory docs/port-inventory.md|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard,I.composition,I.actions
 T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
 T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
 T8|x|T5 element slice: checked phases, scoped builder, exact keyed identity + retained press/count state, committed hit/paint output; safe+unchecked/native checks + reorder/drag/resize review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,I.elements,I.entities,I.ui,I.gpu
@@ -131,6 +132,7 @@ T26|x|T5 committed action routing: value listener descriptions, keyed capture/bu
 T27|x|T5 contextual command bindings: copied revisioned map, committed context tags, nearest-scope matching + repeat policy, checked match→action handoff, conservative text/composition guards + demo shortcuts; safe/unchecked/native/GPU/live scoped shortcuts/typing/undo pass; chords/DSL/key-text correlation remain|V1,V5,V9,V16,V17,V18,V25,V26,V27,V32,V46,V49,V50,V51,I.actions,I.input,I.elements,I.editing,I.check
 T28|x|T5 opt-in flex shrink: scaled resolved-basis weights, min freezing/deficit redistribution, fixed/gap overflow policy; safe/unchecked row/column/percent/content/bounds/rollback, native/GPU + live narrow-window/hit review pass|V1,V9,V18,V19,V21,V22,V28,V29,V32,V52,I.layout,I.elements,I.scroll,I.check
 T29|x|Pinned full-port planning inventory:46GPUI root declarations/70public Kit modules +30core behavior families, explicit partial/missing/unqualified scope; source identities recorded; no API/parity claim|V1,I.architecture,I.platform
+T30|x|T5 explicit row/column wrapping: bounded stable line planning, per-line flex/justify/cross alignment, content cross measurement and shared scroll/hit/paint; focused safe/unchecked + native/GPU/live resize/click/reorder/wide-row review pass; broader intrinsic propagation remains|V1,V9,V16,V18,V19,V21,V22,V28,V29,V32,V52,V53,I.layout,I.elements,I.scroll,I.check
 
 ## §B
 
@@ -197,3 +199,4 @@ B59|2026-11-09|focus-outline regression identified its color through encoded-cha
 B60|2026-11-09|negative key test constructed an out-of-range enum constant, rejected by C3 before runtime|keep unknown raw-key admission regression before enum conversion; existing V25,V49
 B61|2026-11-09|C named Up/Down key constants collided with existing key-up/key-down event constants|private ARROW_UP/ARROW_DOWN names + independent ABI comparisons; mechanical, no new invariant
 B62|2026-11-09|negative test passed null to C3 reference receiver, which checked builds reject before method body|exercise nullable tree-adapter admission instead; explicit pointer check before reference methods, existing V9,V51
+B63|2026-11-09|new wrapping helper used unbraced if followed by else|brace both branches; mechanical recurrence of B19, no new invariant

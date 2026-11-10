@@ -57,50 +57,39 @@ fn void? layout_children(State* state, uint index) @private
     ui::Rect area = content_bounds(parent);
     if (!finite_rect(area)) return INVALID_ELEMENT~;
     bool row = parent.style.is_row;
-    double available = row ? area.width : area.height;
-    double used = 0;
-    uint count = 0;
-    // Resolve bases first. Only explicitly opted-in items may shrink.
-    for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
-    {
-        NodeData* node = &state.nodes[child - 1];
-        float width = resolve_length(node.style.width_size, node.intrinsic_width, area.width)!;
-        float height = resolve_length(node.style.height_size, node.intrinsic_height, area.height)!;
-        if (parent.style.alignment == Align.STRETCH)
-        {
-            if (row && node.style.height_size.kind == Sizing.CONTENT) height = bounded(node.style.height_size, area.height);
-            if (!row && node.style.width_size.kind == Sizing.CONTENT) width = bounded(node.style.width_size, area.width);
-        }
-        node.bounds = {.width = width, .height = height};
-        used += row ? width : height;
-        count++;
-    }
-    if (count > 1) used += (double)(count - 1) * parent.style.gap;
-    double remaining = flex_main(state, parent, row, available, used, count)!;
-    double extra_gap = 0;
-    double offset = 0;
-    if (parent.style.justification == Justify.CENTER) offset = remaining / 2;
-    if (parent.style.justification == Justify.END) offset = remaining;
-    if (parent.style.justification == Justify.SPACE_BETWEEN && count > 1) extra_gap = remaining / (double)(count - 1);
-    double cursor = (row ? area.x : area.y) + offset;
+    FlexLine[LIMIT] lines;
+    uint count = prepare_lines(state, index, area, lines[..])!;
+    double cross_cursor = row ? area.y : area.x;
     double bottom = area.y;
-    for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
+    for (uint i = 0; i < count; i++)
     {
-        NodeData* node = &state.nodes[child - 1];
-        double cross_space = row ? (double)area.height - node.bounds.height : (double)area.width - node.bounds.width;
-        if (cross_space < 0) cross_space = 0;
-        double cross_offset = 0;
-        if (parent.style.alignment == Align.CENTER) cross_offset = cross_space / 2;
-        if (parent.style.alignment == Align.END) cross_offset = cross_space;
-        node.bounds.x = (float)(row ? cursor : area.x + cross_offset);
-        node.bounds.y = (float)(row ? area.y + cross_offset : cursor);
-        if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
-        node.layout_bounds = node.bounds;
-        layout_children(state, child - 1)!;
-        double edge = (double)node.bounds.y + node.bounds.height;
-        if (edge > bottom) bottom = edge;
-        cursor += (row ? node.bounds.width : node.bounds.height) + (double)parent.style.gap + extra_gap;
-        if (!math::is_finite(cursor)) return INVALID_ELEMENT~;
+        FlexLine line = lines[i];
+        double extra_gap = 0;
+        double offset = 0;
+        if (parent.style.justification == Justify.CENTER) offset = line.remaining / 2;
+        if (parent.style.justification == Justify.END) offset = line.remaining;
+        if (parent.style.justification == Justify.SPACE_BETWEEN && line.count > 1) extra_gap = line.remaining / (double)(line.count - 1);
+        double cursor = (row ? area.x : area.y) + offset;
+        for (uint child = line.first; child != line.end; child = state.nodes[child - 1].next_sibling)
+        {
+            NodeData* node = &state.nodes[child - 1];
+            double cross_space = line.cross - (row ? node.bounds.height : node.bounds.width);
+            if (cross_space < 0) cross_space = 0;
+            double cross_offset = 0;
+            if (parent.style.alignment == Align.CENTER) cross_offset = cross_space / 2;
+            if (parent.style.alignment == Align.END) cross_offset = cross_space;
+            node.bounds.x = (float)(row ? cursor : cross_cursor + cross_offset);
+            node.bounds.y = (float)(row ? cross_cursor + cross_offset : cursor);
+            if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
+            node.layout_bounds = node.bounds;
+            layout_children(state, child - 1)!;
+            double edge = (double)node.bounds.y + node.bounds.height;
+            if (edge > bottom) bottom = edge;
+            cursor += (row ? node.bounds.width : node.bounds.height) + (double)parent.style.gap + extra_gap;
+            if (!math::is_finite(cursor)) return INVALID_ELEMENT~;
+        }
+        cross_cursor += line.cross + (parent.style.wraps ? parent.style.line_gap : 0);
+        if (!math::is_finite(cross_cursor)) return INVALID_ELEMENT~;
     }
     double overflow = bottom - ((double)area.y + area.height);
     if (overflow > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
@@ -111,6 +100,7 @@ fn void? Frame.layout(self)
     State* state = require_phase(self, Phase.BUILD)!;
     state.staging.reset_text()!;
     measure(state, 0)!;
+    for (uint i = 0; i < state.node_count; i++) state.nodes[i].wrap_measured = false;
     layout_children(state, 0)!;
     state.phase = Phase.LAYOUT;
 }

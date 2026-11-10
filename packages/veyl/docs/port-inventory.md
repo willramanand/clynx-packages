@@ -28,7 +28,7 @@ has not run. The validation reports contain the actual evidence.
 | Dependency invalidation | Partial: demand dirty flag; entity-to-window dependency tracking and retained subtree invalidation remain |
 | Views and custom elements | Partial: concrete built-in descriptions; extensible view/custom layout/prepaint/paint contracts remain |
 | Element identity and phases | Partial: keyed paths and atomic built-in frames; custom element integration remains |
-| Flex layout | Partial: row/column bases, bounds, grow/shrink, align/justify; wrapping, reverse and per-item alignment remain |
+| Flex layout | Partial: row/column bases, bounds, grow/shrink, wrap and align/justify; broader responsive intrinsic propagation, reverse and per-item alignment remain |
 | Other layout/style | Missing: position/inset/margins, grid, richer sizing and style inheritance/refinement |
 | Clipping and scrolling | Partial: rectangular masks, nested vertical wheel; horizontal/touch/pixel gesture behavior and scroll handles remain |
 | Focus | Partial: keyed controls/fields, Tab and activation; focus scopes/traps, programmatic broader focus and accessibility integration remain |
@@ -67,7 +67,7 @@ completion of those controls must not be described as the entire Kit being done.
 
 ## Execution order
 
-Continue the core foundation: wrapping and positioning; richer drawing/assets;
+Continue the core foundation: broader responsive sizing and positioning; richer drawing/assets;
 keyboard/text correlation and remaining editor behavior; custom element/view
 contracts; resources/async/dependency invalidation; window/native services.
 Then grow themed Kit controls with keyboard/focus/accessibility behavior.

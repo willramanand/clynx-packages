@@ -1,0 +1,112 @@
+// Original bounded line planning for the C3 built-in tree. Sizing policies are
+// explicit here; this does not implement Taffy's complete flexbox algorithm.
+module ui::elements;
+import ui, std::math;
+
+struct FlexLine @private
+{
+    uint first, end, count;
+    double used, cross, remaining;
+}
+
+fn bool cross_stretched(NodeData* parent, NodeData* node) @private =>
+    !parent.style.wraps && parent.style.alignment == Align.STRETCH &&
+    (parent.style.is_row ? node.style.height_size.kind == Sizing.CONTENT : node.style.width_size.kind == Sizing.CONTENT);
+
+fn float? wrapped_cross(State* state, uint index) @private
+{
+    NodeData* node = &state.nodes[index];
+    bool row = node.style.is_row;
+    float main = row ? node.bounds.width : node.bounds.height;
+    if (node.wrap_measured && node.wrap_main == main) return node.wrap_cross;
+    float inner = main - 2 * node.style.padding;
+    // Intrinsic cross percentages contribute zero, just as in measure(). Actual
+    // child percentages resolve against the final box in the placement pass.
+    ui::Rect area = {.width = row && inner > 0 ? inner : 0, .height = !row && inner > 0 ? inner : 0};
+    FlexLine[LIMIT] lines;
+    uint count = prepare_lines(state, index, area, lines[..])!;
+    double extent = count > 1 ? (double)(count - 1) * node.style.line_gap : 0;
+    for (uint i = 0; i < count; i++) extent += lines[i].cross;
+    double text_cross = row ? (node.style.shaped ? node.text_run.height : (node.text_length ? 7 * (double)node.style.scale : 0)) :
+        (node.style.shaped ? node.text_run.width : (double)node.text_length * 6 * node.style.scale);
+    if (text_cross > extent) extent = text_cross;
+    extent += 2 * (double)node.style.padding;
+    if (!math::is_finite(extent) || extent > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
+    Length cross = row ? node.style.height_size : node.style.width_size;
+    node.wrap_cross = bounded(cross, (float)extent);
+    node.wrap_main = main; node.wrap_measured = true;
+    return node.wrap_cross;
+}
+
+fn void? resolve_wrapped_cross(State* state, uint child, bool fixed_cross) @private
+{
+    NodeData* node = &state.nodes[child - 1];
+    if (!node.style.wraps || fixed_cross) return;
+    Length cross = node.style.is_row ? node.style.height_size : node.style.width_size;
+    if (cross.kind != Sizing.CONTENT) return;
+    float value = wrapped_cross(state, child - 1)!;
+    if (node.style.is_row) { node.bounds.height = value; }
+    else { node.bounds.width = value; }
+}
+
+fn uint? prepare_lines(State* state, uint index, ui::Rect area, FlexLine[] lines) @private
+{
+    NodeData* parent = &state.nodes[index];
+    bool row = parent.style.is_row;
+    double available = row ? area.width : area.height;
+    uint count = 0;
+    for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
+    {
+        NodeData* node = &state.nodes[child - 1];
+        float width = resolve_length(node.style.width_size, node.intrinsic_width, area.width)!;
+        float height = resolve_length(node.style.height_size, node.intrinsic_height, area.height)!;
+        bool stretched = cross_stretched(parent, node);
+        if (stretched)
+        {
+            if (row) { height = bounded(node.style.height_size, area.height); }
+            else { width = bounded(node.style.width_size, area.width); }
+        }
+        node.bounds = {.width = width, .height = height};
+        // Stretch fixes the child's own cross only when the two axes agree.
+        resolve_wrapped_cross(state, child, stretched && row == node.style.is_row)!;
+        double main = row ? node.bounds.width : node.bounds.height;
+        bool next = !count;
+        if (count && parent.style.wraps) next = lines[count - 1].used + parent.style.gap + main > available;
+        if (next)
+        {
+            if (count == lines.len) return CAPACITY~;
+            if (count) lines[count - 1].end = child;
+            lines[count++] = {.first = child};
+        }
+        FlexLine* line = &lines[count - 1];
+        if (line.count) line.used += parent.style.gap;
+        line.used += main; line.count++;
+    }
+    for (uint i = 0; i < count; i++)
+    {
+        FlexLine* line = &lines[i];
+        line.remaining = flex_main(state, parent, row, available, line.used, line.count, line.first, line.end)!;
+        for (uint child = line.first; child != line.end; child = state.nodes[child - 1].next_sibling)
+        {
+            NodeData* node = &state.nodes[child - 1];
+            // A grow/shrink change to a nested wrapper's main size can change
+            // its natural cross extent. Do not undo the parent's main sizing.
+            if (row == node.style.is_row) resolve_wrapped_cross(state, child, cross_stretched(parent, node))!;
+            double cross = row ? node.bounds.height : node.bounds.width;
+            if (cross > line.cross) line.cross = cross;
+        }
+        if (!parent.style.wraps) { line.cross = row ? area.height : area.width; }
+        else if (parent.style.alignment == Align.STRETCH)
+        {
+            for (uint child = line.first; child != line.end; child = state.nodes[child - 1].next_sibling)
+            {
+                NodeData* node = &state.nodes[child - 1];
+                Length cross = row ? node.style.height_size : node.style.width_size;
+                if (cross.kind != Sizing.CONTENT) continue;
+                if (row) { node.bounds.height = bounded(cross, (float)line.cross); }
+                else { node.bounds.width = bounded(cross, (float)line.cross); }
+            }
+        }
+    }
+    return count;
+}

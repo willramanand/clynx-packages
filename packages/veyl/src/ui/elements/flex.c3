@@ -2,11 +2,11 @@
 // explicit resolved-basis weighting, not CSS/Taffy's full flex sizing algorithm.
 module ui::elements;
 import std::math;
-fn void? shrink_main(State* state, NodeData* parent, bool row, double deficit, uint count) @private
+fn void? shrink_main(State* state, bool row, double deficit, uint count, uint first, uint end) @private
 {
     double[LIMIT] basis;
     bool[LIMIT] frozen;
-    for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
+    for (uint child = first; child != end; child = state.nodes[child - 1].next_sibling)
     {
         NodeData* node = &state.nodes[child - 1];
         basis[child - 1] = (double)(row ? node.bounds.width : node.bounds.height) * node.style.shrink_weight;
@@ -14,14 +14,14 @@ fn void? shrink_main(State* state, NodeData* parent, bool row, double deficit, u
     for (uint pass = 0; pass < count && deficit > 0; pass++)
     {
         double weights = 0;
-        for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
+        for (uint child = first; child != end; child = state.nodes[child - 1].next_sibling)
         {
             if (!frozen[child - 1]) weights += basis[child - 1];
         }
         if (!weights) break;
         double charged = 0;
         bool hit_limit = false;
-        for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
+        for (uint child = first; child != end; child = state.nodes[child - 1].next_sibling)
         {
             if (frozen[child - 1] || !basis[child - 1]) continue;
             NodeData* node = &state.nodes[child - 1];
@@ -43,13 +43,13 @@ fn void? shrink_main(State* state, NodeData* parent, bool row, double deficit, u
         if (!hit_limit || charged <= 0) break;
     }
 }
-fn double? flex_main(State* state, NodeData* parent, bool row, double available, double used, uint count) @private
+fn double? flex_main(State* state, NodeData* parent, bool row, double available, double used, uint count, uint first, uint end) @private
 {
     if (used > available)
     {
-        shrink_main(state, parent, row, used - available, count)!;
+        shrink_main(state, row, used - available, count, first, end)!;
         used = count > 1 ? (double)(count - 1) * parent.style.gap : 0;
-        for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
+        for (uint child = first; child != end; child = state.nodes[child - 1].next_sibling)
         {
             used += row ? state.nodes[child - 1].bounds.width : state.nodes[child - 1].bounds.height;
         }
@@ -59,14 +59,14 @@ fn double? flex_main(State* state, NodeData* parent, bool row, double available,
     for (uint pass = 0; pass < count && remaining > 0; pass++)
     {
         double weights = 0;
-        for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
+        for (uint child = first; child != end; child = state.nodes[child - 1].next_sibling)
         {
             if (!frozen[child - 1]) weights += state.nodes[child - 1].style.grow_weight;
         }
         if (!weights) break;
         double charged = 0;
         bool hit_limit = false;
-        for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
+        for (uint child = first; child != end; child = state.nodes[child - 1].next_sibling)
         {
             NodeData* node = &state.nodes[child - 1];
             if (frozen[child - 1] || !node.style.grow_weight) continue;

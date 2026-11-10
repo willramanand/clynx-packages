@@ -29,7 +29,7 @@ struct Element
 {
     Key key;
     Length width_size, height_size;
-    float padding, gap, scale, grow_weight, shrink_weight;
+    float padding, gap, line_gap, scale, grow_weight, shrink_weight;
     Align alignment;
     Justify justification;
     uint font_size;
@@ -41,7 +41,7 @@ struct Element
     ui::Color background, hover, pressed, foreground, focus_color;
     ui::Action action;
     String text;
-    bool is_container, is_row, has_background, has_hover, has_pressed, clips, scrolls;
+    bool is_container, is_row, wraps, has_background, has_hover, has_pressed, clips, scrolls;
     bool accepts_focus, disabled, has_focus_color;
     bool shaped, editable, composing;
 }
@@ -58,6 +58,8 @@ fn Element Element.width(self, Length size) { self.width_size = size; return sel
 fn Element Element.height(self, Length size) { self.height_size = size; return self; }
 fn Element Element.grow(self, float weight = 1) { self.grow_weight = weight; return self; }
 fn Element Element.shrink(self, float weight = 1) { self.shrink_weight = weight; return self; }
+// Split siblings before flex distribution; align applies within each line.
+fn Element Element.wrap(self, float line_gap = 0) { self.wraps = true; self.line_gap = line_gap; return self; }
 fn Element Element.align(self, Align alignment) { self.alignment = alignment; return self; }
 fn Element Element.justify(self, Justify justification) { self.justification = justification; return self; }
 fn Element Element.bg(self, ui::Color color) { self.background = color; self.has_background = true; return self; }
@@ -109,6 +111,8 @@ struct NodeData
     ui::Rect bounds, layout_bounds, clip_bounds;
     float scroll_max;
     float intrinsic_width, intrinsic_height;
+    float wrap_main, wrap_cross;
+    bool wrap_measured;
     text::Run text_run;
     ElementId id;
     uint first_child, last_child, next_sibling;
@@ -182,6 +186,7 @@ fn bool selection_valid(Element e) @private
 fn bool valid_element(Element e) @private =>
     e.key != (Key)0 && valid_length(e.width_size) && valid_length(e.height_size) &&
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
+    math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) &&
     math::is_finite(e.grow_weight) && e.grow_weight >= 0 &&
     math::is_finite(e.shrink_weight) && e.shrink_weight >= 0 &&
     e.alignment >= Align.STRETCH && e.alignment <= Align.END &&

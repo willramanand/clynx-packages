@@ -1,5 +1,8 @@
 # Port boundaries and source references
 
+The expanded [full-port inventory](port-inventory.md) records the current partial
+coverage and remaining behavior families against the same pinned snapshots.
+
 Reference snapshots selected on 2026-11-09:
 
 - GPUI in Zed: `f0d896f2c18a543335eb155f729d36b624695591`.

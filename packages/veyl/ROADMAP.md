@@ -126,6 +126,11 @@ T28 adds opt-in scaled main-axis shrinking with min/zero freezing and explicit
 overflow. Focused safe/unchecked row/column/percent/content/scroll checks pass.
 The demo's bounded flexible controls also worked in a narrowed live window.
 
+T29 records the pinned module/behavior inventory and explicit remaining scope.
+T30 adds row/column wrapping, independent line flex/justify/cross alignment and
+content cross measurement. Focused safe/unchecked/native/GPU checks pass; live
+resize, wrapped clicks, reorder and restoration to a wide row were reviewed.
+
 Next continue T5 with remaining key/text correlation and chords, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
@@ -150,7 +155,7 @@ API audit remains open.
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
 | Keyboard/shortcuts/actions | 80 named keys, contextual command maps and committed capture/bubble routes checked; chords, printable key/text correlation and broader map remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
-| Advanced layout | Rows/columns/measurement/grow/explicit shrink implemented; wrapping, positioning and broader sizing remain |
+| Advanced layout | Rows/columns/grow/shrink and bounded wrapping implemented; broader responsive intrinsic sizing, positioning and style remain |
 | Rich drawing | Quads, clipping and text atlas implemented; images/icons/paths/rounded shapes/shadows remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
 | Async/resources/invalidation | Typed value entities/weak observation implemented; async and resource/dependency scope remain |
