@@ -478,6 +478,22 @@ row rebasing, copied context and incremental prepaint reuse the result once per
 frame. Public float offsets still limit precision. See
 [T78 validation](validation-t78.md).
 
+T79 adds the portable variable-height measurement index under src/ui/list/.
+index.c3 holds copied public dimensions/items/summaries and the private segment
+tree; cache.c3 handles candidate edits and publication; ownership.c3 owns the
+App-thread registry, leases and weak upgrades. The target manifest already scans
+src/ui recursively, so platform implementations do not need a list-specific ABI.
+
+Each model is capped at 4096 rows. Queries are logarithmic over a fixed tree;
+mutations copy/rebuild bounded value storage before swapping the owned allocation.
+No performance qualification follows from this implementation. IDs are local to a
+model and identify surviving rows through splices; they are not access authority.
+Double totals retain exact cached-height sums under a checked binary-quantum
+bound. Float render/scroll precision will require separate admission when the
+model is connected to frames. No model pointer or borrowed row slice escapes.
+Variable-row rendering and ListState scroll/focus/follow behavior remain. See
+[T79 validation](validation-t79.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

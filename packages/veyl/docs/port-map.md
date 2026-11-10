@@ -937,3 +937,23 @@ height avoids reflecting about a rounded maximum; row placement keeps the existi
 local-base calculation. History survives detached/regular bindings without owning
 the old tree. This does not establish tail-following, retained handle facade,
 variable-height or broad/live parity. See [T78 validation](validation-t78.md).
+
+## T79 variable-height measurement index
+
+Reviewed ListItem, ListItemSummary, ListState.splice/reset, uniform hints and
+remeasure invalidation in pinned
+[list.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs),
+blob `070d4b081eadd13fde1726792b01d557f1964653`. Measured sizes and unmeasured size
+hints both contribute known height; entirely unknown rows remain distinct.
+Uniform hint application preserves existing hints while invalidating measurement.
+Remeasure retains hints; splice preserves unaffected cached items. No Rust
+implementation text is copied.
+
+Original C3 adaptation uses an explicitly leased App-thread index with a bounded
+segment tree rather than Rust Rc/RefCell/SumTree. Copied model-local row IDs make
+survival across splices explicit. Candidate edits, finite dimensions, exact double
+binary-quantum admission and checked serial/revision exhaustion fit the project's
+transactional conventions. Public range/position queries are a C3 foundation,
+not an upstream API compatibility claim. There is no variable-row renderer yet;
+logical scroll anchors, follow-tail, focused-item retention and full list facade
+behavior remain. See [T79 validation](validation-t79.md).

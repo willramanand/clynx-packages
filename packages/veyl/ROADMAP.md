@@ -489,6 +489,18 @@ Measured/fixed/capacity/decoration failure, rebinding and large-offset rounding
 pass portable/Windows headless checked/unchecked checks. Variable-height lists,
 retained facades and live/broad qualification remain.
 
+T79 starts the variable-height list foundation with an App-bound owned measurement
+index. It stores copied dimensions and distinguishes unknown, hinted and measured
+rows; splice retains surviving identities and reset allocates fresh identities.
+Range remeasurement preserves size hints. Bounded sum-index queries provide
+summaries, prefixes and half-open double pixel lookup, including zero-height rows.
+Edits publish atomically and invalidate the App; invalid dimensions, capacity,
+identity/revision exhaustion and unrepresentable height sums preserve old state.
+Portable/Windows headless checked/unchecked checks include an independent edit
+reference, fractional/subnormal geometry and the generic resource-copy rejection.
+Variable-row frame integration, measurement scheduling, logical scroll anchors,
+follow-tail and focus retention remain; this is an index, not a complete list.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.

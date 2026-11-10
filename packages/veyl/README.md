@@ -123,7 +123,9 @@ strict/non-strict alignment and row offsets, with request/rollback evidence in
 [T77](docs/validation-t77.md). Flipped lists now start at the logical beginning
 and reflect the viewport on direction changes using committed layout history,
 with identity/focus, rebinding and rollback evidence in
-[T78](docs/validation-t78.md). Variable-height lists remain.
+[T78](docs/validation-t78.md). Variable-height lists now have an owned measurement
+index with cached heights, hints and stable insert/remove identities checked in
+[T79](docs/validation-t79.md); variable-row rendering remains.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

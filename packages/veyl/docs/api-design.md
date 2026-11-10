@@ -2570,3 +2570,80 @@ maximum offset. Nearby row geometry still uses the existing double subtraction
 before float placement. Public offsets remain floats, so arbitrary pixel-perfect
 reflection outside their representable range is not claimed. See
 [T78 validation](validation-t78.md).
+
+## Variable-height measurement index
+
+ui::list starts the variable-height foundation independently of transient frames.
+It does not yet construct variable rows or replace the uniform-list API.
+
+```c3
+import gpui, ui::list;
+alias lists = module ui::list;
+gpui::App app; app.init()!!;
+defer app.close()!!;
+lists::Registry registry; registry.init(&app)!!;
+defer registry.close()!!;
+lists::State state = registry.create(3)!!;
+defer state.release()!!;
+state.hint_uniform_height(20)!!;
+lists::Size[3] sizes = {{100, 10}, {100, 35}, {80, 0}};
+state.cache_measurements(0, sizes[..])!!;
+lists::Position position = state.locate(15)!!; // item 1, offset 5
+double prefix = state.prefix_height(2)!!;      // 45
+state.splice(0, 0, 2)!!; // two unknown rows; existing IDs/sizes survive
+```
+
+Registry storage must stay at the same address and outlive handles. It attaches
+to one App and prevents App shutdown until explicitly closed. State.clone creates
+an independent lease; assignment aliases one lease. take clears its source;
+release retires that lease. downgrade/Weak.upgrade check generation and App thread
+without extending lifetime. Closed/foreign/moved/stale access rejects through
+ordinary runtime branches in checked and unchecked builds. There are no implicit
+destructors or compiler-enforced moves.
+
+The index stores up to ITEM_LIMIT (4096) rows. Item contains a model-local ItemId,
+Size with float width/height, and known/measured flags. Unknown means no size is
+available; it contributes zero to the known-height sum and increments unknown.
+A genuine measured or hinted zero-height row is known and does not increment
+unknown. Summary contains count, measured, unknown, double height and maximum
+known float width. Hints contribute geometry without claiming measurement.
+
+| Operation | Behavior |
+|---|---|
+| summary / range_summary(first,end) | Copied total or half-open range aggregate |
+| item(index) / copy_items(first,end,output) | Copied item metadata; short output rejects before writing |
+| prefix_height(before) | Sum before index; unknown prefix rejects UNKNOWN_HEIGHT |
+| locate(offset) | Half-open height lookup; exact boundary selects next positive-height row, skips zeros; total returns Position{count,0} |
+| pixel_offset(Position) | Positive distance from item top plus prefix; validates item/sentinel and known prefix |
+| cache_measurements(first,sizes,ready=true) | Copies dimensions; ready=false stores provisional hints |
+| hint_uniform_height(height) | Fills unknown sizes with width 0/height; retains every known size and marks all rows unmeasured |
+| remeasure_items(first,end) / remeasure | Marks selected/all rows unmeasured, preserving IDs and size hints |
+| splice(first,end,count) | Replaces range with fresh unknown rows; surviving IDs/measurements remain |
+| reset(count) / reset_with_uniform_height(count,height) | Replaces all rows and assigns fresh IDs; optional uniform hints |
+| revision | Monotonic model publication revision |
+
+Position.offset is a nonnegative distance into a row, unlike the existing
+elements::ScrollAnchor signed edge displacement. locate requires all heights
+known, accepts the closed interval [0,total], and returns the end sentinel for an
+empty/all-zero list. pixel_offset accepts an item offset in [0,item height] or
+the end sentinel with offset 0. These queries do not claim measured accuracy when
+the cache contains hints. No world viewport bounds are implied.
+
+Dimensions must be finite and nonnegative. The total's double spacing must not
+exceed the smallest binary quantum in any positive cached height, so all cached
+height sums remain exact. A row whose magnitude is large enough can still have an
+unrepresentable fractional part; that edit rejects PRECISION. This check also
+handles subnormal float heights. Index positions beyond float pixel precision do
+not establish frame/scroll renderability.
+
+Nonempty edits copy/rebuild private value storage and publish once and invalidate
+the App. Validation, precision, capacity and serial/revision exhaustion preserve
+old data, IDs and revision. Empty splice/measurement/remeasure ranges are no-ops;
+reset always replaces the model, including an empty reset. Row IDs never wrap or
+revive within a model. Queries are logarithmic; edits use bounded linear work and
+an extra candidate allocation. No borrowed row slice escapes and generic lease
+value reads reject the disposable allocation at compile time.
+
+Variable-row materialization, measurement scheduling/width invalidation, logical
+anchor adjustment, alignment/follow-tail, focus retention, scrollbars and complete
+upstream facade behavior remain. See [T79 validation](validation-t79.md).
