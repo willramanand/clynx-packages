@@ -86,6 +86,16 @@ fractional-scale checks. Real window DPI/text raster/GPU qualification remains.
 See [layout styles](layout-style.md), [T88 validation](validation-t88.md) and the
 [contract audit](api-audit.md). No macOS/Linux application support is inferred.
 
+T89 adds `src/ui/custom/lifecycle.c3` for typed payload/layout/prepaint-state
+admission and private erased callbacks in `src/ui/elements/custom.c3`. Element
+nodes own their admitted payload until commit/abort; callback output states are
+tracked independently for reverse disposal. Context tokens check frame epoch,
+callback serial/phase and App/thread before access. Reentrant frame mutation is
+blocked, and custom callback faults poison the frame. Native measurement reuses
+the T88 path. Custom prepaint waits for declared decorations' final geometry;
+scoped paint uses the inherited staging clip. Cleanup selects DROP phase before
+calling disposers so old copied contexts cannot revive. See [custom leaf API](custom-elements.md).
+
 Applications use core state, Kit controls and UI descriptions. Kit creates checked
 built-in element values and carries no native ABI or disposable resources. UI creates C3 render primitives
 and text-atlas values. The renderer consumes those values through private wgpu

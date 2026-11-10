@@ -606,8 +606,12 @@ preflight, mixed-content containers, inferred/Auto list viewports, materialized
 row/decorative subtrees and natural-width samples share that engine. Commit-only
 scene/input/model publication and explicit engine cleanup remain. Prototype
 overflow/containing-block/fractional expectations are reconciled to pinned native
-behavior; there is no custom fallback. Next cover custom element/view phase
-contracts and entity/window dependencies. Live DPI/rendering qualification is unrun.
+behavior; there is no custom fallback. T89 adds typed custom leaf request/measurement/prepaint/paint callbacks with
+separate owned phase states, checked ephemeral contexts, scoped clipped drawing
+and reverse disposal on commit/abort/fault. Native list samples and incremental
+decorations retain one request per node and final-geometry prepaint. General
+custom child graphs, dynamic AnyElement, stateful/stateless views and entity/window
+dependencies remain next. Live DPI/rendering qualification is unrun.
 The first label Button/theme from T38 remains a partial Kit slice; Kit expansion
 is deferred under the accepted faster-completion approach.
 

@@ -1,0 +1,128 @@
+// Original C3 adaptation of Element phase-state ownership. Reference: pinned
+// crates/gpui/src/element.rs, c9ec80acfa97f33def66f5361b22015871960aa3.
+module ui::elements;
+import ui, ui::layout;
+excuse { CUSTOM_INVALID, CUSTOM_FAILED, STALE_CUSTOM_SCOPE }
+enum CustomStep { REQUEST, MEASURE, PREPAINT, PAINT, DROP }
+struct CustomContext { Frame frame; ulong serial; uint index; CustomStep step; }
+alias CustomRequest @private = fn void?(void* payload, CustomContext context, ui::layout::Size* intrinsic);
+alias CustomMeasure @private = fn ui::layout::Size?(void* payload, CustomContext context, ui::layout::Measurement input);
+alias CustomPhase @private = fn void?(void* payload, CustomContext context);
+alias CustomDrop @private = fn void(void* payload);
+struct CustomRecord @private
+{
+    void* payload;
+    CustomRequest request;
+    CustomMeasure measure;
+    CustomPhase prepaint;
+    CustomPhase paint;
+    CustomDrop drop;
+    ui::layout::Size intrinsic;
+    bool requested, prepainted, painted;
+}
+fn NodeData*? custom_scope(CustomContext context) @private
+{
+    State* state=validate_frame(context.frame)!;
+    if (!state.custom_busy || state.custom_serial != context.serial || state.custom_node != context.index ||
+        state.custom_step != context.step || context.index >= state.node_count) return STALE_CUSTOM_SCOPE~;
+    return &state.nodes[context.index];
+}
+fn CustomContext? begin_custom(State* state, uint index, CustomStep step) @private
+{
+    if (state.custom_busy) return WRONG_PHASE~;
+    if (state.custom_failed) return CUSTOM_FAILED~;
+    if (state.custom_serial == ulong::max) return GENERATION_EXHAUSTED~;
+    state.custom_serial++; state.custom_node=index; state.custom_step=step; state.custom_busy=true;
+    return {{state.owner,state.epoch},state.custom_serial,index,step};
+}
+fn ui::Rect? CustomContext.bounds(self)
+{
+    NodeData* node=custom_scope(self)!;
+    if (self.step != CustomStep.PREPAINT && self.step != CustomStep.PAINT) return WRONG_PHASE~;
+    return node.bounds;
+}
+fn ElementId? CustomContext.id(self)
+{
+    NodeData* node=custom_scope(self)!;
+    if (self.step != CustomStep.PREPAINT && self.step != CustomStep.PAINT) return WRONG_PHASE~;
+    return node.id;
+}
+fn bool? CustomContext.is_measurement(self) { (void)custom_scope(self)!; return self.frame.tree.state.measurement; }
+fn void? CustomContext.quad(self, ui::Rect local, ui::Color color)
+{
+    NodeData* node=custom_scope(self)!;
+    if (self.step != CustomStep.PAINT) return WRONG_PHASE~;
+    if (!finite_rect(local) || !finite_color(color)) return CUSTOM_INVALID~;
+    local.x+=node.bounds.x; local.y+=node.bounds.y;
+    self.frame.tree.state.staging.quad(local,color)!;
+}
+fn void? CustomContext.rounded(self, ui::Rect local, ui::Color color, float radius, float stroke=0)
+{
+    NodeData* node=custom_scope(self)!;
+    if (self.step != CustomStep.PAINT) return WRONG_PHASE~;
+    if (!finite_rect(local) || !finite_color(color)) return CUSTOM_INVALID~;
+    local.x+=node.bounds.x; local.y+=node.bounds.y;
+    self.frame.tree.state.staging.rounded(local,color,radius,stroke)!;
+}
+fn void drop_customs(State* state) @private
+{
+    bool busy=state.custom_busy; state.custom_busy=true; defer state.custom_busy=busy;
+    state.custom_step=CustomStep.DROP;
+    for (uint i=state.node_count;i > 0;i--)
+    {
+        CustomRecord record=state.nodes[i-1].custom;
+        state.nodes[i-1].custom={};
+        if (record.payload) record.drop(record.payload);
+    }
+}
+fn void? prepare_customs(State* state) @private
+{
+    for (uint i=0;i < state.node_count;i++)
+    {
+        CustomRecord* record=&state.nodes[i].custom;
+        if (!record.payload || record.requested) continue;
+        CustomContext context=begin_custom(state,i,CustomStep.REQUEST)!;
+        defer state.custom_busy=false;
+        if (catch err=record.request(record.payload,context,&record.intrinsic)) { state.custom_failed=true; return err~; }
+        if (catch err=record.intrinsic.validate()) { state.custom_failed=true; return err~; }
+        record.requested=true;
+    }
+}
+fn ui::layout::Size? measure_custom(State* state, uint index, ui::layout::Measurement input) @private
+{
+    CustomRecord* record=&state.nodes[index].custom;
+    if (!record.requested) return WRONG_PHASE~;
+    if (!record.measure) return record.intrinsic;
+    CustomContext context=begin_custom(state,index,CustomStep.MEASURE)!;
+    defer state.custom_busy=false;
+    ui::layout::Size? result=record.measure(record.payload,context,input);
+    if (catch err=result) { state.custom_failed=true; return err~; }
+    if (catch err=result.validate()) { state.custom_failed=true; return err~; }
+    return result;
+}
+fn void? prepaint_customs(State* state) @private
+{
+    // Decoration construction can relayout existing nodes. Defer phase state
+    // until all declared decorations have supplied their final geometry.
+    foreach (node : state.nodes[:state.node_count]) if (node.uniform_deco_root && !node.uniform_deco_ready) return;
+    for (uint i=0;i < state.node_count;i++)
+    {
+        CustomRecord* record=&state.nodes[i].custom;
+        if (!record.payload || record.prepainted) continue;
+        if (!record.requested) return WRONG_PHASE~;
+        CustomContext context=begin_custom(state,i,CustomStep.PREPAINT)!;
+        defer state.custom_busy=false;
+        if (catch err=record.prepaint(record.payload,context)) { state.custom_failed=true; return err~; }
+        record.prepainted=true;
+    }
+}
+fn void? paint_custom(State* state, uint index) @private
+{
+    CustomRecord* record=&state.nodes[index].custom;
+    if (!record.payload) return;
+    if (!record.prepainted || record.painted) return WRONG_PHASE~;
+    CustomContext context=begin_custom(state,index,CustomStep.PAINT)!;
+    defer state.custom_busy=false;
+    if (catch err=record.paint(record.payload,context)) { state.custom_failed=true; return err~; }
+    record.painted=true;
+}

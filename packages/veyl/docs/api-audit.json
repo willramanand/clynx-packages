@@ -465,9 +465,9 @@
         "paint"
       ],
       "status": "partial",
-      "implementation": "src/ui/elements/tree.c3",
-      "evidence": "tests/unit/elements.c3",
-      "gap": "Built-in frame phases and transactional publication exist; no user-defined per-element phase state/callback contract."
+      "implementation": "src/ui/custom/lifecycle.c3",
+      "evidence": "tests/unit/custom_element.c3",
+      "gap": "T89 adds typed custom leaf request/measurement/prepaint/paint callbacks, owned phase states, checked ephemeral contexts and reverse commit/abort/fault cleanup. General custom child graphs, complete AnyElement/window context and accessibility remain."
     },
     {
       "id": "EL03",
@@ -491,7 +491,7 @@
         "into_any_element"
       ],
       "status": "missing",
-      "gap": "Concrete built-in Element values do not provide checked arbitrary dynamic element storage/conversion."
+      "gap": "Built-in values plus typed adopted custom leaves exist. Erased callback storage is private; no public checked AnyElement conversion/downcast or heterogeneous owned element collection yet."
     },
     {
       "id": "EL05",
@@ -747,7 +747,7 @@
     }
   ],
   "next_priority": [
-    "Custom element/view phase contracts and entity-to-window dependencies",
+    "Custom child graphs/dynamic elements, stateful/stateless views and entity-to-window dependencies",
     "Rich text/path drawing",
     "Multi-window/native services/accessibility",
     "Window DPI integration and retained layout/style/context breadth"

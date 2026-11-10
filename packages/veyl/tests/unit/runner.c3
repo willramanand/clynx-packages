@@ -3,6 +3,7 @@ import layout_measurement_checks;
 import layout_engine_checks;
 import layout_style_checks;
 import frame_layout_checks;
+import custom_element_checks;
 import layout_native_checks;
 import layout_style_native_checks;
 import wgpu::abi, ownership_checks, entity_checks, element_checks, scroll_checks;
@@ -60,7 +61,7 @@ import variable_pending_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
-    scroll_checks::run(); input_checks::run(); layout_checks::run(); frame_layout_checks::run(); unicode_checks::run();
+    scroll_checks::run(); input_checks::run(); layout_checks::run(); frame_layout_checks::run(); custom_element_checks::run(); unicode_checks::run();
     grapheme_checks::run();
     editing_checks::run();
     edit_input_checks::run();

@@ -171,6 +171,7 @@ struct ScrollResult2D { ScrollDelta consumed, remaining; }
 struct Pointer { float x, y; bool pressed, released, down, cancelled; }
 struct NodeData
 {
+    CustomRecord custom;
     Element style; // text slice is cleared after copying into the frame text arena
     Path path;
     ui::Rect bounds, layout_bounds, clip_bounds;
@@ -212,6 +213,11 @@ struct NodeData
 }
 struct State @private
 {
+    Tree* owner;
+    bool custom_busy, custom_failed;
+    ulong custom_serial;
+    uint custom_node;
+    CustomStep custom_step;
     ui::layout::Registry layout_registry;
     ui::layout::Engine layout_engine;
     bool active, layout_dirty, measurement, measure_max_width;
@@ -337,6 +343,7 @@ fn void? Tree.init(&self, gpui::App* app)
     self.anchor = self; self.app = app; self.app_identity = app.identity;
     self.identity = next_tree_identity++;
     self.state = state;
+    state.owner=self;
     self.state.window_active = true;
     self.state.binding_generation = 1;
     self.state.chords.resolver.timeout_ms = 1000;
@@ -363,6 +370,8 @@ fn State*? validate_frame(Frame frame) @private
 fn State*? require_phase(Frame frame, Phase phase) @private
 {
     State* state = validate_frame(frame)!;
+    if (state.custom_busy) return WRONG_PHASE~;
+    if (state.custom_failed) return CUSTOM_FAILED~;
     if (state.phase != phase) return WRONG_PHASE~;
     return state;
 }
@@ -403,6 +412,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     ScrollHandle tracker;
     if (root.has_tracker) tracker=capture_scroll(tree,root.tracker,state.epoch+1)!;
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
+    state.custom_failed=false;
     state.node_count = 1; state.text_count = 0; state.uniform_build = false; state.uniform_wrapper = false;
     state.candidate_started=false; state.reserved_candidates={};
     state.nodes[0] = {};
@@ -421,6 +431,7 @@ fn void abort(Frame frame) @private
     State* state = validate_tree(frame.tree)!!;
     if (state.epoch == frame.epoch)
     {
+        drop_customs(state);
         foreach (&node : state.nodes[:state.node_count])
         {
             drop_scroll_capture(frame.tree,frame.epoch,&node.tracker);
@@ -559,6 +570,7 @@ fn void? Frame.prepaint(self)
         }
     }
     prepare_regions(state, 0, {}, state.nodes[0].layout_bounds, 0)!;
+    prepaint_customs(state)!;
     state.phase = Phase.PREPAINT;
 }
 fn Hit hit_at(Hit[] hits, float x, float y) @private
@@ -585,6 +597,7 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
         paint_image(state, node)!;
         if (node.style.border_width) state.staging.rounded(node.bounds, node.style.border_color, node.style.corner_radius, node.style.border_width)!;
         paint_text(state, node)!;
+        paint_custom(state,index)!;
         for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
         {
             if (!state.nodes[child-1].uniform_deco_group) paint_node(state,child-1,hovered)!;
@@ -616,6 +629,7 @@ fn Slot*? resolve(Tree* tree, ElementId id) @private
 fn void? Frame.commit(self)
 {
     State* state = require_phase(self, Phase.PAINTED)!;
+    drop_customs(state);
     foreach (index, slot : state.candidate)
     {
         if (slot.alive && slot.generation == state.slots[index].generation &&

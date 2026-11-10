@@ -43,6 +43,8 @@ T88 makes Taffy the default element-frame layout for text/images, mixed-content
 containers, virtual-list viewports/rows and natural-width samples, preserving
 staged input/scene publication. See [T88 validation](docs/validation-t88.md).
 Frames currently use 1x logical coordinates; live DPI/render qualification remains.
+T89 adds [typed custom leaf callbacks](docs/custom-elements.md) with owned phase
+state, checked scope expiry and frame-fault cleanup. See [T89 evidence](docs/validation-t89.md).
 Normal builds use the locked dependency offline;
 application startup does not fetch it. The experimental frontends still run
 separately through `./tools/check-taffy.ps1` or `-Unchecked` against the same

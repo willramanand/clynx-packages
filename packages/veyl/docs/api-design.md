@@ -1,5 +1,17 @@
 # API design
 
+## Custom leaf elements (T89)
+
+`ui::custom` adapts the typed request-layout/prepaint/paint state relationship into
+frame-owned leaf payloads with explicit adoption and checked callback contexts.
+Optional native measurement uses the same Taffy engine as built-in elements.
+Local quad/rounded paint stays in staging and shares inherited clipping; failed
+callbacks poison the frame and preserve prior committed scene/input. Reverse
+cleanup releases each admitted phase state and payload exactly once. Plain
+payloads may use generic value `add`; disposable payloads require `adopt`.
+See [custom element API](custom-elements.md) and [T89 evidence](validation-t89.md).
+General child graphs, dynamic AnyElement, views and window contexts remain.
+
 ## Production layout engine (T86–T88)
 
 `ui::layout::Registry` is address-stable and bound to an App/thread. `create()`
