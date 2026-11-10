@@ -16,7 +16,9 @@ class Architecture(unittest.TestCase):
         paths.extend((ROOT/'src/render').glob('*.c3'))
         for path in paths:
             for imports in re.findall(r'\bimport\s+(.*?);', path.read_text(encoding='utf-8'), re.S):
-                self.assertNotRegex(imports, r'(?:windows|macos|linux|wgpu::raw|platform::raw|text::native|layout::taffy::raw)', str(path))
+                for imported in imports.split(','):
+                    # Match module roots; ui::windows is portable window state.
+                    self.assertNotRegex(imported.strip(), r'^(?:(?:platform::)?(?:windows|macos|linux)(?:::|\s|$)|wgpu::raw\b|platform::raw\b|text::native\b|layout::taffy::raw\b)', str(path))
 
     def test_v33_source_groups_exclude_other_backends_and_entrypoints(self):
         common = []

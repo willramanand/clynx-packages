@@ -20,6 +20,7 @@ src/
     dynamic/                prepared heterogeneous elements and checked payload scopes
     component/              consumed stateless subtree builders
     view/                   typed and erased view rendering, separate strong/weak controls
+    window/                 retained window/root identity, typed scopes and redraw dependencies
     elements/               tree/lifecycle, layout, pointer, focus, scrolling
     list/                   owned variable-height cache/index and private frame capture
   kit/                      reusable control descriptions and copied theme values
@@ -129,6 +130,15 @@ operations. One-shot attachment consumes a prepared owner; phase payloads move
 into frame ownership while components render and dispose before layout. Checked
 mutation scopes validate exact type and serial before payload access. See
 [dynamic elements](dynamic-elements.md).
+
+T93 adds `ui::windows` retained window records with independent Tree/root owners
+and copied nonowning typed/erased handles. Registry removal retires identities
+before disposal. Core App keeps private invalidation sinks and a scoped read
+capture; typed entity/global entry records full identities/types. Render commits
+captured dependencies with the scene and preserves old dependencies on failure.
+Notify/retirement/global changes dirty matching windows without observer quota.
+These are shared CPU windows; renderer/native-pump integration remains separate.
+See [window lifecycle](windows.md).
 
 Applications use core state, Kit controls and UI descriptions. Kit creates checked
 built-in element values and carries no native ABI or disposable resources. UI creates C3 render primitives

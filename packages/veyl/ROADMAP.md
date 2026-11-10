@@ -626,6 +626,12 @@ scopes and one-shot attachment. Custom request callbacks now build native child
 graphs through scoped builders. Reverse phase cleanup, retry/admission failure,
 renderer rollback and runtime ownership guards have headless evidence. Manual
 AnyElement phase/root APIs and retained Window/dependency integration remain.
+T93 adds retained shared window identities owning root views and independent CPU
+trees, typed read/update/replacement/removal and committed entity/global read
+dependencies. Matching changes redraw only dependent windows; failed renders
+preserve scene/dependencies. This shared lifecycle does not open native windows.
+Connect it next to desktop renderer ownership and the native multi-window pump,
+then complete Window/AppContext breadth and retained view-cache behavior.
 Live DPI/rendering qualification is unrun.
 The first label Button/theme from T38 remains a partial Kit slice; Kit expansion
 is deferred under the accepted faster-completion approach.
@@ -650,7 +656,7 @@ API audit remains open.
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
 | Advanced layout | Checked Taffy is default for frame text/image/list layout at 1x; rich Style/grid/device conversion has standalone CPU evidence; custom element/Style refinement facade, window DPI and broader qualification remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
-| Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
+| Windows and multi-window lifecycle | Shared retained typed window identities/root trees and dependency invalidation have headless CPU evidence; existing demo remains single-renderer, native multi-window ownership/routing and broader Window facade remain |
 | Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks, foreground tasks/results/dependencies, background CPU jobs/future polling, independent timers, weighted priorities, dedicated workers with managed session-local resources, delayed task rendezvous and weak cross-thread wakes with checked app-thread delivery implemented; realtime/device policy, broader task/scheduler/context APIs and dependency invalidation remain |
 | Kit controls/themes | First label Button/theme slice and app-scoped theme storage implemented; Button expansion, theme behavior/native services and the remaining component ports remain |
 | Accessibility | Native accessibility tree/actions/focus remain |

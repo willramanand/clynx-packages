@@ -3,7 +3,7 @@
   "as_of": "2026-11-10",
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
-  "scope": "Root facade ledger and selected context/Element/View/Taffy contracts plus pinned layout-style, device-pixel and grid-placement fields; transitive wildcard exports, full Style paint/refinement API and platform APIs not exhaustively enumerated.",
+  "scope": "Root facade ledger and selected context/Element/View/Window/Taffy contracts plus pinned layout-style, device-pixel and grid-placement fields; transitive wildcard exports, full Style paint/refinement API and platform APIs not exhaustively enumerated.",
   "coverage_percentage": null,
   "sources": [
     {
@@ -60,6 +60,11 @@
       "path": "crates/gpui/src/geometry.rs",
       "git_blob": "234299825c92fd53e05d284559d166cce0d33dac",
       "line_count": 4089
+    },
+    {
+      "path": "crates/gpui/src/window.rs",
+      "git_blob": "28752574dc8450390fb072f3abf3bbdfe1ebc7bb",
+      "line_count": 10682
     }
   ],
   "root_reexports": [
@@ -348,8 +353,10 @@
         "with_window",
         "read_window"
       ],
-      "status": "missing",
-      "gap": "No typed multi-window registry or entity-to-current-window dependency map."
+      "status": "partial",
+      "gap": "T93 adds retained shared window identities and checked typed root read/update scopes. Native multi-window transport, complete common AppContext facade and per-view cache invalidation remain.",
+      "implementation": "src/ui/window/typed.c3",
+      "evidence": "tests/unit/windows.c3"
     },
     {
       "id": "CTX04",
@@ -754,10 +761,55 @@
       "implementation": "src/ui/layout/style.c3",
       "evidence": "tests/platform/windows/layout_style.c3",
       "gap": "T87 supports explicit/negative lines, spans and auto placement as copied C3 values with capacity limits. Full geometry API and broader grid qualification remain."
+    },
+    {
+      "id": "WIN01",
+      "source": "crates/gpui/src/window.rs",
+      "owner": "WindowHandle/AnyWindowHandle",
+      "members": [
+        "window_id",
+        "downcast",
+        "update",
+        "read",
+        "read_with",
+        "entity"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/window/typed.c3",
+      "evidence": "tests/unit/windows.c3",
+      "gap": "T93 supplies copied nonowning identities, current-root type validation, explicit root clones and checked typed read/update scopes. Complete AppContext/native window integration remains."
+    },
+    {
+      "id": "WIN02",
+      "source": "crates/gpui/src/window.rs",
+      "owner": "Window",
+      "members": [
+        "window_handle",
+        "refresh",
+        "remove_window"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/window/registry.c3",
+      "evidence": "tests/unit/windows.c3",
+      "gap": "T93 retains independent root views/CPU trees, replaces roots and explicitly removes shared window identities. Registry create does not open a native window; desktop renderer ownership/native multi-window pump remain."
+    },
+    {
+      "id": "WIN03",
+      "source": "crates/gpui/src/window.rs",
+      "owner": "WindowInvalidator/window dependencies",
+      "members": [
+        "invalidate_view",
+        "is_dirty",
+        "set_dirty"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/window/context.c3",
+      "evidence": "tests/unit/windows.c3",
+      "gap": "T93 captures full entity and present/absent global reads, commits whole-window dependencies with scene and selectively invalidates matching windows including mid-render changes. Per-view dirty ranges/cached paint, native wakers and full invalidator breadth remain."
     }
   ],
   "next_priority": [
-    "Retained entity/window dependency integration and remaining AnyElement manual phase/root APIs",
+    "Native multi-window renderer/pump integration and remaining Window/AppContext/manual element APIs",
     "Rich text/path drawing",
     "Multi-window/native services/accessibility",
     "Window DPI integration and retained layout/style/context breadth"

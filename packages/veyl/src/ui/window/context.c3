@@ -1,0 +1,71 @@
+module ui::windows;
+import gpui @public, ui::views @public, ui::elements @public, ui, gpu, input;
+alias views=module ui::views;
+alias el=module ui::elements;
+fn Context? begin_context(AnyWindowHandle handle, gpui::App* app=null) @private
+{
+    Record* record=access(handle,app)!;
+    if (record.access != Access.NONE || handle.registry.mutating) return WINDOW_BUSY~;
+    if (record.serial == ulong::max) return gpui::GENERATION_EXHAUSTED~;
+    record.access=Access.UPDATE; record.serial++;
+    return {handle,record.serial};
+}
+fn Record*? context_data(Context context) @private
+{
+    Record* record=access(context.handle)!;
+    if (record.access != Access.UPDATE || record.serial != context.serial) return STALE_WINDOW_SCOPE~;
+    return record;
+}
+fn void end_context(Context context) @private
+{
+    Record* record=context_data(context)!!; record.access=Access.NONE;
+    if (record.remove_requested) context.handle.remove()!!;
+}
+macro void? AnyWindowHandle.@update(self, gpui::App* app; @body(Context window))
+{
+    Context context=begin_context(self,app)!; defer end_context(context);
+    @body(context);
+}
+fn Info? Context.info(self) { (void)context_data(self)!; return self.handle.info(); }
+fn gpui::App*? Context.app(self) { (void)context_data(self)!; return self.handle.registry.app; }
+fn views::AnyView? Context.root_clone(self) => context_data(self)!.root.clone();
+fn void? Context.refresh(self) { (void)context_data(self)!; self.handle.refresh()!; }
+fn void? Context.remove_window(self) { context_data(self)!.remove_requested=true; }
+fn bool? AnyWindowHandle.render(self)
+{
+    Record* record=access(self)!; gpui::App* app=self.registry.app;
+    if (record.access != Access.NONE || self.registry.mutating || app.capture.active) return WINDOW_BUSY~;
+    if (!record.dirty) return false;
+    if (app.global_mutating) return gpui::GLOBAL_BUSY~;
+    if (app.active_scopes || app.flushing) return gpui::BORROW_CONFLICT~;
+    record.access=Access.RENDER; defer record.access=Access.NONE;
+    record.dirty=false; defer catch record.dirty=true;
+    app.capture={.active=true,.recording=true}; defer app.capture={};
+    record.tree.@frame(record.bounds,el::box((el::Key)1,0).column(0,0); el::Frame frame)
+    {
+        (void)record.root.mount(frame,frame.root()!,el::box((el::Key)2,record.bounds.height).width(el::px(record.bounds.width)).column(0,0))!;
+        frame.layout()!; frame.prepaint()!; frame.paint()!;
+        if (app.capture.failed) return gpui::CAPACITY~;
+        // Cleanup is not a rendered read, but changes to captured values during
+        // commit must still schedule another frame.
+        app.capture.recording=false;
+        frame.commit()!;
+    }!;
+    record.dependencies=app.capture.reads;
+    record.dirty=record.dirty || app.capture.changed;
+    return true;
+}
+// Borrowed scene data expires at successful render or explicit window removal.
+fn gpu::Quad[]? AnyWindowHandle.quads(self) => access(self)!.tree.quads();
+fn char[]? AnyWindowHandle.text_pixels(self) => access(self)!.tree.text_pixels();
+fn char[]? AnyWindowHandle.image_pixels(self) => access(self)!.tree.image_pixels();
+fn el::ElementId? AnyWindowHandle.find(self, el::Key[] keys) => access(self)!.tree.find(keys);
+fn el::Hit? AnyWindowHandle.hit(self, float x, float y) => access(self)!.tree.hit(x,y);
+fn ui::Action? AnyWindowHandle.dispatch(self, input::Event event)
+{
+    Record* record=access(self)!;
+    if (record.access != Access.NONE || self.registry.mutating) return WINDOW_BUSY~;
+    ui::Action result=record.tree.dispatch(event)!;
+    self.refresh()!;
+    return result;
+}

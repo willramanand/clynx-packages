@@ -1,5 +1,16 @@
 # API design
 
+## Retained shared windows (T93)
+
+`ui::windows::Registry` owns root AnyViews and independent UI trees. Copied window
+handles are nonowning, with checked App/registry/generation/type access. Typed
+`ui::window::WindowHandle{Model}` opens scoped root reads/updates. Explicit root
+replacement/removal disposes owners while retiring identity authority. Rendered
+entity/global reads become commit-only per-window dependencies; matching changes
+schedule redraw without retaining those models. See [window API](windows.md) and
+[T93 evidence](validation-t93.md). Native renderer/pump integration follows this
+shared lifecycle; complete Window facade and per-view caches remain open.
+
 ## Dynamic elements and custom subtrees (T92)
 
 Prepared `ui::dynamic::AnyElement` owns copied descriptions and explicit resource

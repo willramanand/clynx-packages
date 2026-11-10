@@ -149,6 +149,7 @@ fn Context? begin(Entity entity, gpui::App* app, bool writing) @private
     Cell* cell = data_for(entity, app)!;
     if (cell.state != State.READY) return gpui::ENTITY_UNINITIALIZED~;
     if (cell.writing || (writing && cell.readers)) return gpui::BORROW_CONFLICT~;
+    gpui::record_dependency(app,cell.id)!;
     Pin pin = entity.pin.clone()!;
     defer catch pin.release()!!;
     gpui::ScopeToken scope = gpui::begin_scope(app, cell.id, writing)!;

@@ -38,7 +38,9 @@ T90 adds eager consumed components and typed entity-backed views with scoped
 subtree builders and exact type/entity namespace identity. T91 adds dynamic
 AnyView/AnyWeakView, checked downcasts and independent weak metadata lifetime.
 T92 adds prepared AnyElement collections, typed payload scopes and one-shot
-attachment. Manual phase/root APIs and retained cache/window dependencies remain.
+attachment. T93 adds retained shared window identities, typed root access and
+committed entity/global read invalidation. Native multi-window transport, manual
+element phase/root APIs and retained per-view caches remain.
 
 The earlier 12-area estimate describes work streams. A full port contains many
 more behaviors within them. This checklist makes those behaviors explicit;
@@ -58,7 +60,7 @@ has not run. The validation reports contain the actual evidence.
 | Notifications/subscriptions/events | Partial: coalesced weak observations, distinct copied/adopted typed events, checked payload views, explicit discard and registration-order weak delivery through shared FIFO effects checked headlessly; window-bound callbacks, broader subscriptions and executor/deferred activation parity remain |
 | App globals and services | Partial: typed per-app storage, checked read/update, coalesced weak observers, explicit service adopt/clone/take/erase and reverse teardown checked headlessly; concrete native services, richer contexts and upstream deferred subscription activation parity remain |
 | Dependency invalidation | Partial: demand dirty flag; entity-to-window dependency tracking and retained subtree invalidation remain |
-| Views and custom elements | Partial: built-in descriptions and typed custom leaf request/measure/prepaint/paint with owned phase states; eager consumed components and typed entity-backed views now compose subtrees; dynamic AnyView now has checked ownership/weak/downcast evidence; custom child graphs and prepared AnyElement now compose mixed subtrees; manual element phase/root APIs and retained dependencies remain |
+| Views and custom elements | Partial: built-in descriptions and typed custom leaf request/measure/prepaint/paint with owned phase states; eager consumed components and typed entity-backed views now compose subtrees; dynamic AnyView now has checked ownership/weak/downcast evidence; custom child graphs and prepared AnyElement now compose mixed subtrees; shared window dependencies have CPU evidence; manual element phase/root APIs, native windows and per-view caches remain |
 | Element identity and phases | Partial: keyed paths and atomic built-in/custom-leaf frames, checked callback scope expiry and fault cleanup; broader dynamic element/window facade remains |
 | Flex layout | Partial: row/column bases, bounds, grow/shrink, wrap, bounded intrinsic propagation, per-item cross alignment, align/justify and reversed main-axis/line placement, physical/flex-relative cross alignment and explicit no-wrap, wrapped-line edge/center/stretch/spacing distribution and signed two-axis scroll ranges; RTL and wider flex sizing remain |
 | Other layout/style | Partial: relative/absolute edge insets plus physical signed pixel/percentage/auto margins integrated with intrinsic/flex/wrap/scroll geometry; grid, writing modes, broader containing blocks/stacking, richer sizing and style inheritance/refinement remain |

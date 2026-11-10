@@ -84,6 +84,8 @@ GPUI architecture/behavior port; small working demos before broad parity.
 
 - I.dynamic_elements: scoped custom REQUEST child builders share checked ComposeContext/Taffy/commit pipeline; App-bound ui::dynamic::Registry/AnyElement holds prepared builtin/custom/component/view payloads, explicit take/release + one-shot attach, checked typed downcast scopes and owned description snapshots; callback state remains frame-owned after attachment, no standalone manual phase/cache/window facade claim.
 
+- I.windows: shared App-bound ui::windows::Registry owns retained root AnyView + Tree per window identity; copied nonowning AnyWindowHandle + typed ui::window::WindowHandle{Type}, checked scoped root update/read and root replacement; full identity/type/serial guards, explicit remove independent of handle copies; render captures entity/global reads and publishes dependencies with committed scene, matching notify/retire/global changes invalidate only dependent windows; native renderer transport/multi-window pump follows shared lifecycle.
+
 ## §V
 
 V1: every completion claim ! executed evidence; bootstrap ≠ full port.
@@ -236,6 +238,8 @@ V123: dynamic views ! App/thread/registry anchor + identity/token provenance bef
 
 V124: dynamic element graphs ! custom request child scope suspends/restores CustomContext, confines every BUILD Node API to parent subtree, layout reentrancy blocked, new custom descendants requested once and all states dispose reverse on fault/commit; child bounds query validates phase/frame/descendant; native containers size from child graph, optional own intrinsic overlays max extent, no duplicate solver; AnyElement prepared registry validates App/thread/anchor/token/type before payload, private heterogeneous attachment vtable; builtin snapshots copy text + clone image/tracker explicitly, failed preparation/admission keeps source, successful one-shot attachment consumes owner and transfers/captures payload into frame; copied aliases stale, no implicit clone; downcast scopes expire, owned read/set copies reject, explicit clone/adopt/take handles empty state and disposer reentrancy; callback fault poisons frame/prepared element, prior scene/input/IDs remain, pre-admission fault preserves retryable source; runtime quota/serial/provenance guards optimized, main-thread CPU evidence only; full manual AnyElement phase/root APIs, Window/cache/a11y/platform qualification remain open.
 
+V125: retained windows ! App/thread/registry identity + slot/generation/type before root access, copied handles nonowning and stale after explicit removal/reuse; retained root lease + independent Tree, typed downcasts/read/update validate current root type; scoped contexts expire on normal/fault exit, root replacement admits clone/source before release and blocks reentrant lifecycle mutation; create/remove/capacity/serial rollback balanced, registry/App close rejects live lifetimes; per-window entity/global read sets include absent globals and deduplicate full identities, commit only with successful scene, omitted dependencies retire, failed/caught-overflow render preserves prior dependencies/scene and dirty state; matching notify/retire/global changes invalidate all dependent windows without observer quota, unrelated windows remain clean, changes during render remain dirty; no model retain from dependencies or implicit handle retain; optimized CPU evidence, native multi-window transport/Window facade/cache/OS qualification remain separate.
+
 ## §T
 
 id|status|task|cites
@@ -363,6 +367,8 @@ T90|x|T5 typed stateless component and entity-backed view composition: scoped su
 T91|x|T5 dynamic AnyView/AnyWeakView: checked App-bound strong/control registries, private generic render/weak-upgrade bridge, explicit type-erasure and consuming/nonconsuming downcasts, mixed view collections preserving model identity and rollback; model-vs-metadata lifetime, capacity/provenance/thread/reentrant-render regressions|V1,V2,V3,V4,V5,V6,V9,V10,V12,V16,V17,V18,V32,V33,V122,V123,I.any_views,I.composition,I.entities,I.entity_resources,I.check
 
 T92|x|T5 dynamic element/subtree phase graph: scoped custom request children and native container measurement, prepared heterogeneous builtin/custom/component/view handles, owned description snapshots, typed mutation scopes and one-shot attachment with staged failure cleanup|V1,V2,V3,V5,V6,V9,V10,V16,V17,V18,V19,V21,V32,V33,V120,V121,V122,V123,V124,I.dynamic_elements,I.custom_elements,I.composition,I.any_views,I.check
+
+T93|x|T5 retained shared windows: App-bound registry/typed nonowning identities, retained root views + Tree, checked root read/update/replacement/remove, committed entity/global dependency capture and per-window invalidation; headless native CPU layout/scene ownership and rollback checks|V1,V2,V3,V4,V5,V6,V9,V10,V12,V16,V17,V18,V32,V33,V80,V83,V122,V123,V125,I.windows,I.entities,I.globals,I.composition,I.any_views,I.check
 
 ## §B
 
@@ -611,3 +617,9 @@ B240|2026-11-10|dynamic fixture initialized multiple C3 variables in one declara
 B241|2026-11-10|dynamic snapshot fixture assumed nonexistent glyph/image convenience accessors|use existing picture and copied scene image_pixels APIs; mechanical fixture fix, V124 unchanged
 B242|2026-11-10|dynamic image fixture assumed packed image length equals atlas backing length|verify copied RGBA bytes independently of atlas padding; fixture correction, V124 unchanged
 B243|2026-11-10|component disposer inside custom child builder temporarily restored busy flag and revived suspended request scope|custom_scope rejects active composition depth; failing nested-disposer regression then checked/unchecked; V124 suspension rule
+B244|2026-11-10|window dispatch adapter assumed nonexistent aggregate dispatch result|use existing Action and explicit window refresh; mechanical integration fix, V125 unchanged
+B245|2026-11-10|dependency helpers used void typeinfo as runtime typeid default|zero typeid sentinel for absent global; mechanical compile fix, V125 unchanged
+B246|2026-11-10|remove-all window identity omitted positional typeid initializer|named initializer for intentionally absent erased type metadata; mechanical compile fix, V125 unchanged
+B247|2026-11-10|window enumeration fixture declared forbidden zero-length C3 array|zero-length slice of real output storage; mechanical fixture fix, V125 unchanged
+B248|2026-11-10|dependency capture began only after global lookup succeeded, so fallback UI never redrew when absent global appeared|record attempted global read before lookup with App validation; installation/clear fallback regression; V125 includes absent globals
+B249|2026-11-10|architecture check matched windows substring anywhere and rejected portable ui::windows|match forbidden native module roots per import item; retain OS/raw exclusions, V32 unchanged

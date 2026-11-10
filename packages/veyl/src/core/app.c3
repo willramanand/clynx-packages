@@ -45,6 +45,12 @@ struct ObserverSlot
     ulong order, after_event;
 }
 struct Subscription { App* app; ulong app_identity, generation; uint slot; }
+// Private shared dependency boundary; UI/window types and native ABI stay out.
+enum ChangeKind @private { ENTITY, GLOBAL, ALL }
+struct Dependencies @private { EntityId[LIMIT] entities; typeid[LIMIT] globals; uint entity_count, global_count; }
+struct DependencyCapture @private { Dependencies reads; bool active, recording, failed, changed; }
+alias InvalidateFn @private = fn void(void* state, ChangeKind kind, EntityId entity, typeid global_type);
+struct InvalidationSink @private { void* state; InvalidateFn invalidate; }
 struct App
 {
     App* anchor;
@@ -77,6 +83,8 @@ struct App
     uint pending_tasks_count;
     BackgroundEngine* background;
     ulong background_identity;
+    DependencyCapture capture;
+    InvalidationSink[LIMIT] window_sinks;
 }
 
 fn void? validate_app(App* app) @private
@@ -136,7 +144,37 @@ fn void? App.close(&self)
     self.closed = true;
 }
 
-fn void? App.invalidate(&self) { validate_app(self)!; self.dirty = true; }
+fn void? App.invalidate(&self) { validate_app(self)!; self.dirty = true; invalidate_dependencies(self,ChangeKind.ALL); }
+fn bool matches_dependency(Dependencies* reads, ChangeKind kind, EntityId entity={}, typeid global_type={}) @private
+{
+    if (kind == ChangeKind.ALL) return true;
+    if (kind == ChangeKind.ENTITY)
+    { foreach (id : reads.entities[:reads.entity_count]) if (id.equals(entity)) return true; }
+    else { foreach (value_type : reads.globals[:reads.global_count]) if (value_type == global_type) return true; }
+    return false;
+}
+fn void invalidate_dependencies(App* app, ChangeKind kind, EntityId entity={}, typeid global_type={}) @private
+{
+    if (app.capture.active && matches_dependency(&app.capture.reads,kind,entity,global_type)) app.capture.changed=true;
+    foreach (sink : app.window_sinks) if (sink.state) sink.invalidate(sink.state,kind,entity,global_type);
+}
+fn void? record_dependency(App* app, EntityId entity={}, typeid global_type={}) @private
+{
+    if (!app.capture.active || !app.capture.recording) return;
+    Dependencies* reads=&app.capture.reads;
+    if (global_type)
+    {
+        foreach (value_type : reads.globals[:reads.global_count]) if (value_type == global_type) return;
+        if (reads.global_count == LIMIT) { app.capture.failed=true; return CAPACITY~; }
+        reads.globals[reads.global_count++]=global_type;
+    }
+    else
+    {
+        foreach (id : reads.entities[:reads.entity_count]) if (id.equals(entity)) return;
+        if (reads.entity_count == LIMIT) { app.capture.failed=true; return CAPACITY~; }
+        reads.entities[reads.entity_count++]=entity;
+    }
+}
 fn ulong? App.now(&self)
 {
     validate_app(self)!;
@@ -174,12 +212,13 @@ fn void? enqueue(App* app, EntityId id) @private
     if (app.pending_count > LIMIT) return CAPACITY~;
     for (uint index = 0; index < app.pending_count; index++)
     {
-        if (app.pending[index].equals(id)) { app.dirty = true; return; }
+        if (app.pending[index].equals(id)) { app.dirty = true; invalidate_dependencies(app,ChangeKind.ENTITY,id); return; }
     }
     if (app.pending_count == LIMIT) return CAPACITY~;
     effect_room(app)!;
     uint index = app.pending_count++; app.pending[index] = id;
     append_effect(app, EffectKind.ENTITY, index);
+    invalidate_dependencies(app,ChangeKind.ENTITY,id);
 }
 
 fn void retire_entity(App* app, EntityId id) @private
@@ -187,6 +226,7 @@ fn void retire_entity(App* app, EntityId id) @private
     validate_app(app)!!;
     app.live_entities--;
     record_release(app, id);
+    invalidate_dependencies(app,ChangeKind.ENTITY,id);
     for (uint i = 0; i < LIMIT; i++)
     {
         ObserverSlot* slot = &app.observers[i];

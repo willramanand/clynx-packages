@@ -1,0 +1,165 @@
+// Original retained C3 window lifecycle. Pinned window.rs selected contracts:
+// 28752574dc8450390fb072f3abf3bbdfe1ebc7bb, Zed f0d896f2c18a543335eb155f729d36b624695591.
+// Native transport is separate; these records own actual CPU UI trees and views.
+module ui::windows;
+import gpui @public, ui, ui::views @public, ui::elements @public, gpu, input, ownership, std::math;
+alias views=module ui::views;
+alias el=module ui::elements;
+excuse { REGISTRY_CLOSED, REGISTRY_MOVED, STALE_WINDOW, WINDOW_BUSY, TYPE_MISMATCH, STALE_WINDOW_SCOPE, INVALID_BOUNDS }
+enum Access @private { NONE, UPDATE, RENDER }
+struct Record @private
+{
+    views::AnyView root;
+    el::Tree tree;
+    gpui::Dependencies dependencies;
+    ui::Rect bounds;
+    ulong serial;
+    Access access;
+    bool dirty, remove_requested;
+}
+struct Slot @private { Record* record; ulong generation, order; }
+struct Registry
+{
+    Registry* anchor;
+    gpui::App* app;
+    ulong identity, app_identity, order;
+    uint sink, count;
+    bool closed, mutating;
+    Slot[64] slots;
+}
+struct WindowId { ulong registry, generation; uint slot; }
+struct AnyWindowHandle { Registry* registry; WindowId id; typeid state_type; }
+struct Context { AnyWindowHandle handle; ulong serial; }
+struct Info { WindowId id; gpui::EntityId root; ui::Rect bounds; typeid root_type; uint entity_dependencies, global_dependencies; bool dirty; }
+ulong next_registry=1;
+fn bool WindowId.equals(self, WindowId other) => self.registry == other.registry && self.generation == other.generation && self.slot == other.slot;
+fn void? registry_ok(Registry* registry) @private
+{
+    if (!registry || !registry.anchor || registry.closed) return REGISTRY_CLOSED~;
+    if (registry.anchor != registry) return REGISTRY_MOVED~;
+    gpui::validate_app(registry.app)!;
+    if (registry.app_identity != registry.app.identity) return gpui::WRONG_APP~;
+}
+fn Record*? access(AnyWindowHandle handle, gpui::App* app=null) @private
+{
+    registry_ok(handle.registry)!;
+    if (app && handle.registry.app != app) return gpui::WRONG_APP~;
+    if (handle.id.registry != handle.registry.identity || !handle.id.slot || handle.id.slot > 64 || !handle.id.generation) return STALE_WINDOW~;
+    Slot* slot=&handle.registry.slots[handle.id.slot-1];
+    if (!slot.record || slot.generation != handle.id.generation) return STALE_WINDOW~;
+    return slot.record;
+}
+fn void invalidate(void* payload, gpui::ChangeKind kind, gpui::EntityId entity, typeid global_type) @private
+{
+    Registry* registry=payload;
+    foreach (slot : registry.slots)
+    {
+        if (slot.record && gpui::matches_dependency(&slot.record.dependencies,kind,entity,global_type)) slot.record.dirty=true;
+    }
+}
+fn void? Registry.init(&self, gpui::App* app)
+{
+    gpui::validate_app(app)!;
+    if (self.anchor) return gpui::ALREADY_INITIALIZED~;
+    if (next_registry == ulong::max) return gpui::GENERATION_EXHAUSTED~;
+    uint free=64;
+    foreach (i,sink : app.window_sinks) if (!sink.state) { free=(uint)i; break; }
+    if (free == 64) return gpui::CAPACITY~;
+    gpui::attach_resource(app)!;
+    self.anchor=self; self.app=app; self.app_identity=app.identity; self.identity=next_registry++; self.sink=free;
+    app.window_sinks[free]={self,&invalidate};
+}
+fn void? Registry.close(&self)
+{
+    registry_ok(self)!;
+    if (self.mutating) return WINDOW_BUSY~;
+    if (self.count) return ownership::OWNERS_REMAIN~;
+    self.app.window_sinks[self.sink]={}; gpui::detach_resource(self.app); self.closed=true;
+}
+fn bool valid_bounds(ui::Rect bounds) @private => math::is_finite(bounds.x) && math::is_finite(bounds.y) &&
+    math::is_finite(bounds.width) && math::is_finite(bounds.height) && bounds.width >= 0 && bounds.height >= 0 &&
+    math::is_finite(bounds.x+bounds.width) && math::is_finite(bounds.y+bounds.height);
+fn AnyWindowHandle? Registry.create(&self, views::AnyView* root, ui::Rect bounds={0,0,960,640})
+{
+    registry_ok(self)!;
+    if (self.mutating) return WINDOW_BUSY~;
+    if (!root) return el::INVALID_VIEW~;
+    views::Info info=root.info()!;
+    if (root.registry.app != self.app) return gpui::WRONG_APP~;
+    if (!valid_bounds(bounds)) return INVALID_BOUNDS~;
+    if (self.order == ulong::max) return gpui::GENERATION_EXHAUSTED~;
+    uint free=64;
+    foreach (i,slot : self.slots) if (!slot.record && slot.generation != ulong::max) { free=(uint)i; break; }
+    if (free == 64) return gpui::CAPACITY~;
+    Record* record=mem::new(Record); defer catch mem::free(record);
+    record.tree.init(self.app)!;
+    record.bounds=bounds; record.dirty=true; record.root=root.take();
+    Slot* slot=&self.slots[free]; slot.record=record; slot.generation++; slot.order=++self.order; self.count++;
+    self.app.dirty=true;
+    return {self,{self.identity,slot.generation,free+1},info.value_type};
+}
+fn Info? AnyWindowHandle.info(self, gpui::App* app=null)
+{
+    Record* record=access(self,app)!;
+    views::Info root=record.root.info()!;
+    return {self.id,root.entity,record.bounds,root.value_type,record.dependencies.entity_count,record.dependencies.global_count,record.dirty};
+}
+fn views::AnyView? AnyWindowHandle.root_clone(self, gpui::App* app=null)
+{
+    Record* record=access(self,app)!;
+    if (record.access != Access.NONE || self.registry.mutating) return WINDOW_BUSY~;
+    return record.root.clone();
+}
+fn void? AnyWindowHandle.refresh(self)
+{
+    Record* record=access(self)!; record.dirty=true; self.registry.app.dirty=true;
+}
+fn void? AnyWindowHandle.set_bounds(self, ui::Rect bounds)
+{
+    Record* record=access(self)!;
+    if (record.access != Access.NONE || self.registry.mutating) return WINDOW_BUSY~;
+    if (!valid_bounds(bounds)) return INVALID_BOUNDS~;
+    record.bounds=bounds; self.refresh()!;
+}
+fn AnyWindowHandle? AnyWindowHandle.replace_root(self, views::AnyView* source)
+{
+    Record* record=access(self)!;
+    if (record.access != Access.NONE || self.registry.mutating) return WINDOW_BUSY~;
+    if (!source) return el::INVALID_VIEW~;
+    views::Info info=source.info()!;
+    if (source.registry.app != self.registry.app) return gpui::WRONG_APP~;
+    if (source == &record.root) return el::INVALID_VIEW~;
+    views::AnyView old=record.root; record.root=source.take(); record.dirty=true; self.registry.app.dirty=true;
+    self.registry.mutating=true; defer self.registry.mutating=false;
+    old.release()!;
+    self.state_type=info.value_type; return self;
+}
+fn void? AnyWindowHandle.remove(self)
+{
+    Record* record=access(self)!; Registry* registry=self.registry;
+    if (record.access != Access.NONE || registry.mutating) return WINDOW_BUSY~;
+    registry.mutating=true; defer registry.mutating=false;
+    registry.slots[self.id.slot-1].record=null; registry.count--;
+    record.tree.close()!!; record.root.release()!!; mem::free(record); registry.app.dirty=true;
+}
+fn void? Registry.remove_all(&self)
+{
+    registry_ok(self)!;
+    if (self.mutating) return WINDOW_BUSY~;
+    foreach (slot : self.slots) if (slot.record && slot.record.access != Access.NONE) return WINDOW_BUSY~;
+    while (self.count)
+    {
+        uint index=64; ulong latest=0;
+        foreach (i,slot : self.slots) if (slot.record && slot.order > latest) { latest=slot.order; index=(uint)i; }
+        AnyWindowHandle handle={.registry=self,.id={self.identity,self.slots[index].generation,index+1}};
+        handle.remove()!;
+    }
+}
+fn sz? Registry.handles(&self, AnyWindowHandle[] output)
+{
+    registry_ok(self)!;
+    if (output.len < self.count) return gpui::CAPACITY~;
+    uint count=0;
+    foreach (i,slot : self.slots) if (slot.record) output[count++]={self,{self.identity,slot.generation,(uint)i+1},slot.record.root.entity_type()!};
+    return count;
+}

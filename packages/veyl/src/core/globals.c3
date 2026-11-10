@@ -32,10 +32,11 @@ fn void enqueue_global(App* app, typeid value_type) @private
     global_queue_room(app, value_type)!!;
     foreach (queued : app.pending_globals[:app.pending_globals_count])
     {
-        if (queued == value_type) { app.dirty = true; return; }
+        if (queued == value_type) { app.dirty = true; invalidate_dependencies(app,ChangeKind.GLOBAL,{},value_type); return; }
     }
     uint index = app.pending_globals_count++; app.pending_globals[index] = value_type;
     append_effect(app, EffectKind.GLOBAL, index);
+    invalidate_dependencies(app,ChangeKind.GLOBAL,{},value_type);
 }
 fn uint? prepare_global(App* app, typeid value_type, void* source = null) @private
 {
@@ -130,12 +131,15 @@ fn void? App.clear_globals(&self, bool notify = true)
         if (latest == LIMIT) break;
         GlobalSlot* slot = &self.globals[latest]; void* payload = slot.payload; DropFn drop = slot.drop;
         slot.payload = null; slot.drop = null; slot.order = 0; slot.revision = 0;
+        invalidate_dependencies(self,ChangeKind.GLOBAL,{},slot.value_type);
         drop(payload);
     }
     self.dirty = true;
 }
 fn GlobalToken? begin_global(App* app, typeid value_type, bool writing) @private
 {
+    validate_app(app)!;
+    record_dependency(app,{},value_type)!;
     uint index = global_index(app, value_type)!;
     if (writing && app.global_mutating) return GLOBAL_BUSY~;
     GlobalSlot* global = &app.globals[index];
