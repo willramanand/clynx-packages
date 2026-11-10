@@ -35,6 +35,8 @@ struct ScrollData @private
     bool variable;
     ui::list::Data* variable_data;
     VariableListInfo variable_info;
+    VariablePending variable_pending;
+    ulong variable_pending_revision;
     bool uniform;
     bool uniform_history, last_uniform_flipped;
     double last_uniform_height;
@@ -244,6 +246,7 @@ fn void? apply_scroll_requests(Tree* tree) @private
         NodeData* node=&state.nodes[i-1]; if (!node.tracker.registry) continue;
         ScrollData* data=scroll_data(node.tracker)!;
         if ((node.uniform || node.variable) && data.request != ScrollRequest.KEY) continue;
+        if (node.variable && (node.variable_pending.anchor || node.variable_pending.end)) continue;
         if (data.request == ScrollRequest.KEY)
         {
             node.tracker_keep=false; fault cleared; node.tracker_error=cleared;
@@ -317,7 +320,9 @@ fn void publish_scrolls(Tree* tree) @private
         data.variable=node.variable;
         mem::free(data.variable_data); data.variable_data=node.variable_snapshot; node.variable_snapshot=null;
         data.variable_info=node.variable ? (VariableListInfo){node.variable_capture.data.count,node.variable_plan.first,node.variable_plan.end,node.variable_width,node.variable_capture.data.revision,
-            node.variable_capture.data.tree[1].summary.unknown,node.variable_capture.data.tree[1].summary.height,node.variable_capture.provisional} : (VariableListInfo){};
+            node.variable_capture.data.tree[1].summary.unknown,node.variable_capture.data.tree[1].summary.height,node.variable_capture.provisional,node.variable_pending} : (VariableListInfo){};
+        data.variable_pending=node.variable_pending;
+        data.variable_pending_revision=node.variable && (node.variable_pending.anchor || node.variable_pending.end) && node.tracker_keep ? node.tracker_revision : 0;
         data.uniform=node.uniform;
         if (node.uniform)
         {

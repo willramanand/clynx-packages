@@ -544,6 +544,31 @@ portable/Windows headless checked/unchecked checks. Provisional anchor/end-reque
 settling, retained readiness callback facade, undiscovered-frontier input policy,
 follow-tail/offscreen focus and full facade behavior remain.
 
+T83 retains provisional logical anchor identity/within offset separately from
+temporary pixel geometry. Unfinished viewports skip premature backfill; zero-size
+hints preserve intent and later ready measurements settle it. End requests fill
+with hints and stay pending until their required viewport is ready. Compatible
+rebind/cached frames preserve intent; reset/removal retire it. Actual vertical
+motion cancels matching old pending requests, while horizontal motion and newer
+explicit requests survive. Exact keyed alignment covers enough neighboring height
+after a tall row settles. Range/metadata/model/request/scene rollback passes
+portable/Windows headless checked/unchecked checks. Follow-tail, proportional
+anchors and full facade/input/platform qualification remain.
+
+## Accepted faster-completion approach
+
+Finish Windows GPUI core coverage first while keeping portable contracts. Defer
+Kit expansion and new macOS/Linux implementation until the shared core is useful;
+all remain part of the full-port objective. After T83, prioritize a pinned public
+API/behavior audit and evaluate reusing Taffy through a private C ABI before
+expanding the custom layout engine. Then cover custom elements/views, rich text/
+drawing, multi-window lifecycle, native services and accessibility. Do not keep
+deepening lists while these larger systems remain missing. Preserve required
+ownership/runtime checks, use focused checks while building a slice, and run the
+full headless checks at completed milestones. Broad qualification still follows
+useful functional coverage. The earlier percentage is a rough planning estimate,
+not audited API coverage; use the audit for subsequent completion reporting.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.

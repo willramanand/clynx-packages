@@ -54,8 +54,8 @@ fn void visible_hints_and_zero(gpui::App* app)
     li::Registry models; models.init(app)!!; li::State model=models.create(1000)!!;
     el::ScrollRegistry scrolls; scrolls.init(app)!!; el::ScrollHandle handle=scrolls.create()!!;
     el::Tree tree; tree.init(app)!!; Counts counts=draw(&tree,model,handle,{},1)!!;
-    check(counts.samples == 4 && counts.rows == 3 && model.item(1)!!.known && !model.item(1)!!.measured &&
-        model.item(1)!!.size.height == 20 && model.summary()!!.unknown == 996 && handle.variable_info()!!.provisional && handle.info()!!.estimated,
+    check(counts.samples == 3 && counts.rows == 3 && model.item(1)!!.known && !model.item(1)!!.measured &&
+        model.item(1)!!.size.height == 20 && model.summary()!!.unknown == 997 && handle.variable_info()!!.provisional && handle.info()!!.estimated,
         "Not-ready sample publishes known size hint without claiming a completed measurement or full-model extent");
     check(@fault_is(counts.frame.variable_row_ready(counts.row,true),el::STALE_FRAME),"Copied actual frame readiness authority expires after frame scope");
     uint thread=app.thread; app.thread++;

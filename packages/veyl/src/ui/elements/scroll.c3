@@ -64,6 +64,7 @@ fn ScrollResult2D? Tree.scroll_by(&self, float x, float y, ScrollDelta delta)
     }
     if (consumed_x || consumed_y)
     {
+        if (consumed_y) cancel_variable_pending(self,changed[..],offsets_y[..])!;
         foreach (i,value : changed)
         {
             if (!value) continue;

@@ -545,6 +545,17 @@ another App invalidation. Anchor/end deferral is still separate work; this slice
 does not establish upstream provisional scrolling behavior. See
 [T82 validation](validation-t82.md).
 
+T83 places pending intent/range policy in variable_pending.c3. VariablePending is
+a copied value, separate from the physical slot offset and copied model snapshot.
+Stable model-local identity maps it through compatible frames/rebinds, including
+zero-height hints. Required viewport readiness controls backfill/end settling;
+unrelated ALL samples do not defer a ready viewport. Temporary range extension is
+bounded by known content. Input validates affected tracked leases before retiring
+old intent and preserves newer request revisions. Cached-only frames can retain
+or settle intent from caller-supplied measurements. Exact keyed alignment expands
+coverage by neighboring height rather than one potentially short row. See
+[T83 validation](validation-t83.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

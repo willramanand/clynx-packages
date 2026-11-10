@@ -132,8 +132,10 @@ two-axis scrolling and commit-only cache feedback checked in
 discovery or explicit all-item measurement, with estimated extent metadata and
 rollback checks in [T81](docs/validation-t81.md). Scoped measurement readiness now
 keeps unfinished sizes as retryable hints, and ALL mode reuses completed offscreen
-measurements, checked in [T82](docs/validation-t82.md). Provisional anchor settling,
-follow-tail and the full list facade remain.
+measurements, checked in [T82](docs/validation-t82.md). Pending logical anchors now
+survive unfinished/zero-size rows and end requests settle when ready, with live
+input overrides checked in [T83](docs/validation-t83.md). Follow-tail and the full
+list facade remain.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

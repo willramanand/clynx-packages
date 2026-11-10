@@ -50,6 +50,7 @@ import list_index_checks;
 import variable_list_checks;
 import variable_discovery_checks;
 import variable_readiness_checks;
+import variable_pending_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -120,6 +121,7 @@ fn void run()
     variable_list_checks::run();
     variable_discovery_checks::run();
     variable_readiness_checks::run();
+    variable_pending_checks::run();
     kit_button_checks::run();
     backend_checks::run();
     if (!abi::verify()) libc::exit(1);

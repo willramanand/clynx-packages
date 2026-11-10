@@ -1021,3 +1021,19 @@ invalidated rows. Publication and cleanup reuse explicit frame leases.
 This does not port provisional anchor/pending-end settling or the retained
 readiness callback facade. Follow-tail, broader input/focus/list facade behavior
 and qualification remain. See [T82 validation](validation-t82.md).
+
+## T83 provisional scroll settling
+
+Reviewed provisional forward/backfill behavior and pending-end handling in pinned
+[list.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs),
+blob `070d4b081eadd13fde1726792b01d557f1964653`. Original C3 adaptation stores copied
+logical intent separately from float pixel geometry, retains it through zero-size
+hints, and settles only after required measurements are ready. End intent is
+one-shot; automatic following remains separate. No Rust source text is copied.
+
+Commit-only metadata, bounded temporary range extension, live-input revision
+cancellation and cached/rebound handles use existing explicit ownership rules.
+Keyed exact alignment covers neighboring height even when the selected row is much
+taller than adjacent rows. This does not establish follow-tail, proportional
+remeasurement anchors, full retained facade or broad/live parity. See
+[T83 validation](validation-t83.md).

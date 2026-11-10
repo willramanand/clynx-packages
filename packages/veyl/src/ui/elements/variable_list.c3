@@ -6,7 +6,8 @@ import ui, gpui, ui::list @public, std::math;
 
 enum ListMeasuring { VISIBLE, ALL }
 struct VariableListOptions { float overdraw; ListWidth horizontal; float content_width; ListSizing sizing; ListMeasuring measuring; }
-struct VariableListInfo { uint count, first, end; float content_width; ulong revision; uint unknown; double known_height; bool provisional; }
+struct VariablePending { bool anchor, end; uint index; double offset; }
+struct VariableListInfo { uint count, first, end; float content_width; ulong revision; uint unknown; double known_height; bool provisional; VariablePending pending; }
 struct VariableAnchor @private { uint index; double within; }
 fn double virtual_base(NodeData* node) @private => node.uniform ? node.uniform_plan.base : node.variable ? node.variable_plan.base : 0;
 fn double variable_prefix(ui::list::Data* data, uint index) @private => ui::list::range_entry(data,0,index).summary.height;
@@ -69,7 +70,7 @@ fn void? layout_variable(State* state, uint index, ui::Rect area) @private
     {
         if (data.items[i].size.height > 0 && step > data.items[i].size.height) return INVALID_ELEMENT~;
     }
-    parent.scroll_min=0; parent.scroll_max=uniform_max(height-area.height);
+    parent.scroll_min=0; parent.scroll_max=variable_limit(parent,height,area.height);
     parent.variable_width=variable_row_width(parent,area);
     parent.scroll_min_x=0; parent.scroll_max_x=uniform_max((double)parent.variable_width-area.width);
     if ((area.height > 0 && (double)parent.scroll_max.nexthigher()-(double)parent.scroll_max > area.height) ||
@@ -85,8 +86,9 @@ fn void? layout_variable(State* state, uint index, ui::Rect area) @private
         layout_children(state,child-1)!;
     }
 }
-fn VariableAnchor variable_logical_seed(NodeData* node, ScrollData* scroll, float current) @private
+fn VariableAnchor variable_logical_seed(NodeData* node, ScrollData* scroll, float current, bool* retained=null) @private
 {
+    if (retained) *retained=false;
     ui::list::Data* fresh=node.variable_capture.data; ui::list::Data* old=scroll.variable_data;
     if (!old || old.identity != fresh.identity)
     {
@@ -95,9 +97,10 @@ fn VariableAnchor variable_logical_seed(NodeData* node, ScrollData* scroll, floa
         return {index,index == fresh.count ? 0 : (double)current-variable_prefix(fresh,index)};
     }
     if (old.reset_revision != fresh.reset_revision) return {0,0};
-    uint anchor=variable_at(old,current);
+    bool held=scroll.variable_pending.anchor && current == scroll.snapshot.offset.y;
+    uint anchor=held ? scroll.variable_pending.index : variable_at(old,current);
     if (anchor == old.count) return {0,0};
-    double within=(double)current-variable_prefix(old,anchor);
+    double within=held ? scroll.variable_pending.offset : (double)current-variable_prefix(old,anchor);
     uint index=variable_find(fresh,old.items[anchor].id.value);
     if (index == fresh.count)
     {
@@ -108,7 +111,15 @@ fn VariableAnchor variable_logical_seed(NodeData* node, ScrollData* scroll, floa
             if (predecessor < fresh.count) { index=predecessor+1; break; }
         }
     }
-    else { within=math::min(within,(double)fresh.items[index].size.height); }
+    else
+    {
+        if (held)
+        {
+            if (retained) *retained=true;
+            if (fresh.items[index].measured) within=math::min(within,(double)fresh.items[index].size.height);
+        }
+        else { within=math::min(within,(double)fresh.items[index].size.height); }
+    }
     return {index,within};
 }
 fn float variable_seed(NodeData* node, ScrollData* scroll, float current) @private
@@ -181,8 +192,7 @@ fn void? plan_variable(Frame frame, Node list) @private
     if (plan.viewport.width > 0 && plan.viewport.height > 0) variable_range(model,start,height,&plan.first,&plan.end);
     if (scroll.request == ScrollRequest.KEY && plan.end > plan.first)
     {
-        while (plan.first && !model.items[--plan.first].size.height) {}
-        while (plan.end < model.count) { if (model.items[plan.end++].size.height) break; }
+        expand_variable_key(node,scroll,&plan);
     }
     plan.base=variable_prefix(model,plan.first); node.variable_plan=plan; node.variable_planned=true;
 }
@@ -220,7 +230,8 @@ macro void? Frame.@variable_rows(self, Node list; @body(uint index, Node row))
     NodeData* node=validate_node(self,list)!;
     if (!node.variable || node.variable_started) return WRONG_PHASE~;
     if (node.variable_capture.data.tree[1].summary.unknown) return ui::list::UNKNOWN_HEIGHT~;
-    node.variable_started=true; plan_variable(self,list)!;
+    node.variable_started=true; prepare_cached_pending(self,list)!; plan_variable(self,list)!;
+    if (node.variable_pending.anchor || node.variable_pending.end) finish_discovery(self,list,node.variable_hold);
     @build_variable_rows(self,list; uint index, Node row) { @body(index,row); }!;
 }
 fn void? validate_variable_coverage(State* state) @private

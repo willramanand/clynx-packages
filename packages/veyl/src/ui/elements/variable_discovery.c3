@@ -9,24 +9,29 @@ struct VariableGoal @private
     VariableAnchor anchor;
     VariableAnchor fallback;
     RevealAlign alignment;
-    bool aligned, anchor_end, end, pixel, nearest;
+    bool aligned, anchor_end, end, pixel, nearest, retained, explicit_anchor;
     double pixels;
 }
 fn VariableGoal? variable_goal(Frame frame, Node list) @private
 {
     NodeData* node=validate_node(frame,list)!; ScrollData* scroll=scroll_data(node.tracker)!;
     ui::list::Data* data=node.variable_capture.data;
-    VariableGoal result={.anchor=variable_logical_seed(node,scroll,node.tracker.info()!.offset.y)};
+    VariableGoal result; float current=node.tracker.info()!.offset.y;
+    result.anchor=variable_logical_seed(node,scroll,current,&result.retained);
+    if (scroll.variable_pending.end && scroll.variable_data && scroll.variable_data.identity == data.identity &&
+        scroll.variable_data.reset_revision == data.reset_revision && current == scroll.snapshot.offset.y)
+    { result.anchor={data.count,0}; result.end=true; }
     uint index=scroll.index;
     switch (scroll.request)
     {
-        case ScrollRequest.TOP: result.anchor={0,0}; return result;
-        case ScrollRequest.BOTTOM: result.anchor={data.count,0}; result.end=true; return result;
-        case ScrollRequest.OFFSET: result.pixel=true; result.pixels=math::max(0.0,(double)scroll.requested.y); return result;
+        case ScrollRequest.TOP: result.anchor={0,0}; result.end=false; result.retained=false; return result;
+        case ScrollRequest.BOTTOM: result.anchor={data.count,0}; result.end=true; result.retained=false; return result;
+        case ScrollRequest.OFFSET: result.pixel=true; result.end=false; result.retained=false; result.pixels=math::max(0.0,(double)scroll.requested.y); return result;
         case ScrollRequest.ANCHOR:
         {
             if (scroll.anchor_axis == ScrollAxis.HORIZONTAL || index >= data.count) return result;
             result.anchor={index,-(double)scroll.requested.x}; result.anchor_end=scroll.anchor_edge == ScrollEdge.END;
+            result.end=false; result.retained=false; result.explicit_anchor=true;
             return result;
         }
         case ScrollRequest.KEY:
@@ -47,7 +52,7 @@ fn VariableGoal? variable_goal(Frame frame, Node list) @private
         result.nearest=true;
         alignment=index <= result.anchor.index ? RevealAlign.START : RevealAlign.END;
     }
-    result.anchor={index,0}; result.aligned=true; result.alignment=alignment;
+    result.anchor={index,0}; result.aligned=true; result.alignment=alignment; result.end=false; result.retained=false;
     return result;
 }
 fn bool discovery_needs(ui::list::Data* data, uint index, bool[] sampled) @private =>
@@ -58,6 +63,7 @@ fn bool discovery_needs(ui::list::Data* data, uint index, bool[] sampled) @priva
 fn uint discovery_next(NodeData* node, VariableGoal goal, bool[] sampled, bool bootstrap, double* desired) @private
 {
     ui::list::Data* data=node.variable_capture.data; ui::Rect area=content_bounds(node);
+    node.variable_pending={}; node.variable_hold=0;
     uint index=goal.anchor.index; double within=goal.anchor.within;
     *desired=variable_prefix(data,index)+within;
     if (area.width <= 0 || area.height <= 0)
@@ -66,6 +72,8 @@ fn uint discovery_next(NodeData* node, VariableGoal goal, bool[] sampled, bool b
         {
             for (uint i=index;i<data.count;i++) if (!data.items[i].known) return i;
         }
+        if (goal.retained) return hold_variable(node,index,within,desired);
+        if (goal.end && data.tree[1].summary.measured < data.count) node.variable_pending={false,true,data.count,0};
         return data.count;
     }
     if (goal.pixel)
@@ -98,17 +106,24 @@ fn uint discovery_next(NodeData* node, VariableGoal goal, bool[] sampled, bool b
         if (goal.alignment == RevealAlign.END) within=item_height-(double)area.height;
     }
     if (goal.anchor_end) within+=item_height-(double)area.height;
+    if (!aligned && !goal.anchor_end && !goal.pixel && !goal.explicit_anchor && index < data.count && sampled[index] && data.items[index].measured)
+    { within=math::min(within,(double)data.items[index].size.height); }
+    double preserved=within; bool provisional=false;
     uint first=index; uint end=index; double after=0; double before=0;
     double trailing=(double)area.height+node.variable_options.overdraw;
     while (end < data.count && after-within < trailing)
     {
         if (discovery_needs(data,end,sampled)) return end;
+        provisional|=variable_unready(node,end);
         after+=data.items[end++].size.height;
     }
+    if (provisional && index < data.count) return hold_variable(node,index,preserved,desired);
     if (end == data.count && after-within < area.height) within=after-(double)area.height;
     while (first && before < (double)node.variable_options.overdraw-within)
     {
         if (discovery_needs(data,first-1,sampled)) return first-1;
+        provisional|=variable_unready(node,first-1);
+        if (provisional && index < data.count) return hold_variable(node,index,preserved,desired);
         before+=data.items[--first].size.height;
     }
     if (!first && within < -before)
@@ -117,22 +132,34 @@ fn uint discovery_next(NodeData* node, VariableGoal goal, bool[] sampled, bool b
         while (end < data.count && after-within < trailing)
         {
             if (discovery_needs(data,end,sampled)) return end;
+            provisional|=variable_unready(node,end);
             after+=data.items[end++].size.height;
         }
     }
-    // One additional positive row on each frontier admits real pixel motion at
-    // an exactly filled known viewport without assigning sizes to unknown rows.
+    if (provisional)
+    {
+        if (index < data.count) return hold_variable(node,index,preserved,desired);
+        node.variable_pending={false,true,data.count,0};
+        *desired=variable_prefix(data,index)+within;
+        return data.count;
+    }
+    // Ordinary discovery admits a real positive frontier. Exact keyed reveal
+    // additionally covers a viewport of neighbors around potentially tall rows.
+    double extra=0; bool keyed=scroll_data(node.tracker)!!.request == ScrollRequest.KEY;
     for (uint i=end;i<data.count;i++)
     {
         if (!data.items[i].known) return i;
-        if (data.items[i].size.height > 0 && scroll_data(node.tracker)!!.request == ScrollRequest.KEY && !sampled[i]) return i;
-        if (data.items[i].size.height > 0) break;
+        if (keyed && discovery_needs(data,i,sampled)) return i;
+        extra+=data.items[i].size.height;
+        if (extra >= (keyed ? (double)area.height : 0.0) && data.items[i].size.height > 0) break;
     }
+    extra=0;
     for (uint i=first;i>0;i--)
     {
         if (!data.items[i-1].known) return i-1;
-        if (data.items[i-1].size.height > 0 && scroll_data(node.tracker)!!.request == ScrollRequest.KEY && !sampled[i-1]) return i-1;
-        if (data.items[i-1].size.height > 0) break;
+        if (keyed && discovery_needs(data,i-1,sampled)) return i-1;
+        extra+=data.items[i-1].size.height;
+        if (extra >= (keyed ? (double)area.height : 0.0) && data.items[i-1].size.height > 0) break;
     }
     *desired=variable_prefix(data,index)+within;
     return data.count;
@@ -140,17 +167,22 @@ fn uint discovery_next(NodeData* node, VariableGoal goal, bool[] sampled, bool b
 fn void finish_discovery(Frame frame, Node list, double desired) @private
 {
     NodeData* node=&frame.tree.state.nodes[list.index]; ui::list::Data* data=node.variable_capture.data;
+    node.variable_hold=desired;
+    node.scroll_max=variable_limit(node,data.tree[1].summary.height,node.variable_plan.viewport.height);
     node.variable_plan.offset.y=clamp_scroll(desired,0,node.scroll_max);
     double start=math::max(0.0,(double)node.variable_plan.offset.y-node.variable_options.overdraw);
     double height=(double)node.variable_plan.viewport.height+node.variable_options.overdraw+(double)node.variable_plan.offset.y-start;
     node.variable_plan.first=0; node.variable_plan.end=0;
     if (node.variable_plan.viewport.width > 0 && node.variable_plan.viewport.height > 0)
     { variable_range(data,start,height,&node.variable_plan.first,&node.variable_plan.end); }
-    if (scroll_data(node.tracker)!!.request == ScrollRequest.KEY && node.variable_plan.end > node.variable_plan.first)
+    if (scroll_data(node.tracker)!!.request == ScrollRequest.KEY && node.variable_plan.end > node.variable_plan.first &&
+        !node.variable_pending.anchor && !node.variable_pending.end)
     {
-        while (node.variable_plan.first && !data.items[--node.variable_plan.first].size.height) {}
-        while (node.variable_plan.end < data.count) { if (data.items[node.variable_plan.end++].size.height) break; }
+        expand_variable_key(node,scroll_data(node.tracker)!!,&node.variable_plan);
     }
     node.variable_plan.base=variable_prefix(data,node.variable_plan.first);
     if (data.tree[1].summary.unknown && (node.variable_plan.viewport.height <= 0 || node.variable_plan.viewport.width <= 0)) node.tracker_keep=true;
+    ScrollData* scroll=scroll_data(node.tracker)!!;
+    if ((node.variable_pending.anchor || node.variable_pending.end) && !node.tracker_error &&
+        !(scroll.request == ScrollRequest.ANCHOR && scroll.anchor_axis == ScrollAxis.HORIZONTAL)) node.tracker_keep=true;
 }

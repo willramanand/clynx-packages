@@ -2831,9 +2831,43 @@ unchanged, publishing another such frame does not itself invalidate the App agai
 The consumer must request a frame when readiness or content changes; call
 remeasure_items for changed offscreen content whose completed cache is invalid.
 
-Readiness currently controls measurement hints/retry and metadata. Provisional
-logical-anchor preservation and pending-end settling are not yet implemented;
-ordinary frame clamping/request publication still applies. A retained readiness
+Readiness controls measurement hints/retry and metadata. T83 adds the provisional
+logical-anchor and pending-end behavior below. A retained readiness
 callback facade, proportional remeasurement anchors, bottom alignment/follow-tail,
 offscreen focus, undiscovered-frontier input policy, scroll handlers/scrollbar
 drag and full upstream facade remain. See [T82 validation](validation-t82.md).
+
+## Provisional logical positions
+
+variable_info().pending is a copied VariablePending value with anchor/end flags,
+logical index and double offset. An unfinished measured viewport can retain its
+logical row and within-row position instead of pulling earlier rows into view
+when temporary dimensions shrink. A zero-height hint keeps that model-local
+identity even though physical pixel lookup may identify another visible row.
+Once ready, the saved within distance clamps to the final row and normal backward
+fill/range clamping resumes. The offset is a logical intent before physical
+clamping; aligned requests can make it negative. Geometry queries continue to
+describe actual committed bounds, not the pending intent.
+
+To preserve a representable provisional position, the temporary maximum can
+extend beyond max(known_height-viewport_height,0), bounded by known content height.
+The model remains estimated; this is not native overscroll or complete gesture
+policy. Pending logical distance can survive even when current hint bounds force
+physical clamping. Compatible rebind and cached-only frames retain unfinished
+intent. Caller-completed cached dimensions settle it. Removal/reset or a different
+model cannot revive its old authority.
+
+An unfinished end viewport fills using measured hints and keeps its end request
+until required rows are ready. A provisional ALL sample outside that viewport does
+not keep an otherwise settled end pending. This is a one-shot end request, not
+automatic follow-tail. Other valid explicit vertical requests can also remain
+queued while their viewport is provisional. Exact keyed child alignment waits,
+then materializes enough neighboring height to cover its final placement.
+
+Consumed live vertical motion retires old pending intent and cancels its retained
+request only when the request revision still matches. Horizontal motion retains
+vertical intent, and a newer explicit request is preserved. Affected tracked
+leases are preflighted before input changes offsets or cancels intent. Faults or
+aborted frames preserve the old pending metadata/cache/requests/scene. Runtime
+App/thread/lease/frame guards remain active in unchecked builds. See
+[T83 validation](validation-t83.md).
