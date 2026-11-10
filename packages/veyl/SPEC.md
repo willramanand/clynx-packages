@@ -82,6 +82,8 @@ GPUI architecture/behavior port; small working demos before broad parity.
 
 - I.any_views: App-bound address-stable ui::views::Registry + AnyView/AnyWeakView with explicit clone/take/release; typed ui::view::{erase,erase_clone,erase_weak,clone_typed,downcast,downcast_entity}; private typed strong/weak payload vtable, mixed model types mount via existing checked view builders; weak metadata separately owned without retaining model, upgrades follow typed entity even after final erased strong release; identity/type introspection checked, type mismatch/capacity preserve sources.
 
+- I.dynamic_elements: scoped custom REQUEST child builders share checked ComposeContext/Taffy/commit pipeline; App-bound ui::dynamic::Registry/AnyElement holds prepared builtin/custom/component/view payloads, explicit take/release + one-shot attach, checked typed downcast scopes and owned description snapshots; callback state remains frame-owned after attachment, no standalone manual phase/cache/window facade claim.
+
 ## §V
 
 V1: every completion claim ! executed evidence; bootstrap ≠ full port.
@@ -232,6 +234,8 @@ V122: typed composition ! checked main-thread BUILD scope with bounded nested de
 
 V123: dynamic views ! App/thread/registry anchor + identity/token provenance before private payload access, metadata type tag before typed cast; AnyView clone owns independent wrapper lease, assignment aliases; AnyWeakView explicitly owns only weak metadata, clone/take/release balanced, final erased strong releases typed model lease while weak can upgrade if another entity owner remains; model expiry never revived by metadata/slot reuse; upgrade/erase/downcast object+lease capacity admits before consuming source, mismatch/fault preserves source and balances temporary entity/control pins; mount pins wrapper through callback, permits external release, rejects same-wrapper recursive render and registry close with owners, model/render fault uses existing staged rollback; heterogeneous model mounts keep exact entity identity across typed/erased conversion; consuming downcast returns independent typed View/entity lease then retires source only after admission; scoped cleanup reverse, optimized runtime guards and real headless scene/input evidence; no raw ABI/public void payload, no Arc/memory-safety/cache/window/platform completion claim.
 
+V124: dynamic element graphs ! custom request child scope suspends/restores CustomContext, confines every BUILD Node API to parent subtree, layout reentrancy blocked, new custom descendants requested once and all states dispose reverse on fault/commit; child bounds query validates phase/frame/descendant; native containers size from child graph, optional own intrinsic overlays max extent, no duplicate solver; AnyElement prepared registry validates App/thread/anchor/token/type before payload, private heterogeneous attachment vtable; builtin snapshots copy text + clone image/tracker explicitly, failed preparation/admission keeps source, successful one-shot attachment consumes owner and transfers/captures payload into frame; copied aliases stale, no implicit clone; downcast scopes expire, owned read/set copies reject, explicit clone/adopt/take handles empty state and disposer reentrancy; callback fault poisons frame/prepared element, prior scene/input/IDs remain, pre-admission fault preserves retryable source; runtime quota/serial/provenance guards optimized, main-thread CPU evidence only; full manual AnyElement phase/root APIs, Window/cache/a11y/platform qualification remain open.
+
 ## §T
 
 id|status|task|cites
@@ -357,6 +361,8 @@ T89|x|T5 custom leaf phase contract: typed frame-owned payload/layout/prepaint s
 T90|x|T5 typed stateless component and entity-backed view composition: scoped subtree builders, explicit consumed/value payloads, owned View/WeakView entity lifetimes, exact component/entity namespace identity, staged callback failure and runtime scope/borrow cleanup; actual layout/paint/input plus nested/sample ownership regressions|V1,V2,V3,V4,V5,V6,V9,V10,V12,V15,V16,V17,V18,V19,V21,V32,V33,V120,V121,V122,I.composition,I.elements,I.entities,I.custom_elements,I.check
 
 T91|x|T5 dynamic AnyView/AnyWeakView: checked App-bound strong/control registries, private generic render/weak-upgrade bridge, explicit type-erasure and consuming/nonconsuming downcasts, mixed view collections preserving model identity and rollback; model-vs-metadata lifetime, capacity/provenance/thread/reentrant-render regressions|V1,V2,V3,V4,V5,V6,V9,V10,V12,V16,V17,V18,V32,V33,V122,V123,I.any_views,I.composition,I.entities,I.entity_resources,I.check
+
+T92|x|T5 dynamic element/subtree phase graph: scoped custom request children and native container measurement, prepared heterogeneous builtin/custom/component/view handles, owned description snapshots, typed mutation scopes and one-shot attachment with staged failure cleanup|V1,V2,V3,V5,V6,V9,V10,V16,V17,V18,V19,V21,V32,V33,V120,V121,V122,V123,V124,I.dynamic_elements,I.custom_elements,I.composition,I.any_views,I.check
 
 ## §B
 
@@ -599,3 +605,9 @@ B234|2026-11-10|builder confinement guarded Frame.add only, permitting ancestor 
 B235|2026-11-10|dynamic weak-control reuse used invalid C3 else-catch syntax|explicit optional result with catch branch and admitted else; mechanical compile fix, V123 unchanged
 B236|2026-11-10|weak view metadata called another generic module helper without explicit Type arguments|explicit validate_store{Type}; mechanical compile fix, V123 unchanged
 B237|2026-11-10|heterogeneous view paint fixture counted backgrounds but omitted four focus-ring edge quads after retaining focus|account for existing focus paint order; identity/focus assertions retained, V123 unchanged
+B238|2026-11-10|prepared erased-view adapter omitted file-local elements import and alias|explicit import/alias; mechanical compile fix, V124 unchanged
+B239|2026-11-10|custom subtree fixture rethrew a fallible root from void runner|explicit checked unwrap at fixture boundary; mechanical compile fix, V124 unchanged
+B240|2026-11-10|dynamic fixture initialized multiple C3 variables in one declaration|separate initialized declarations; mechanical compile fix, V124 unchanged
+B241|2026-11-10|dynamic snapshot fixture assumed nonexistent glyph/image convenience accessors|use existing picture and copied scene image_pixels APIs; mechanical fixture fix, V124 unchanged
+B242|2026-11-10|dynamic image fixture assumed packed image length equals atlas backing length|verify copied RGBA bytes independently of atlas padding; fixture correction, V124 unchanged
+B243|2026-11-10|component disposer inside custom child builder temporarily restored busy flag and revived suspended request scope|custom_scope rejects active composition depth; failing nested-disposer regression then checked/unchecked; V124 suspension rule

@@ -1,9 +1,9 @@
-# Custom leaf elements
+# Custom elements
 
-T89 adds a scoped C3 adaptation of GPUI's `Element` phase-state contract. It is a
-leaf API integrated with the existing frame, Taffy layout, keyed identity and
-staged paint/input pipeline. General custom child graphs, dynamic AnyElement,
-view rendering and accessibility remain separate work.
+T89 adds a scoped C3 adaptation of GPUI's `Element` phase-state contract, integrated
+with frame, Taffy layout, keyed identity and staged paint/input. T92 extends it
+with request-time child construction and prepared dynamic elements. Window
+contexts, retained view dependencies and accessibility remain separate work.
 
 Import `ui::custom` and select three types at each generic call: element payload,
 layout state and prepaint state. `Callbacks{ElementType,LayoutState,PrepaintState}`
@@ -21,8 +21,9 @@ list layout solves. Native measurement may run several times or not run when
 dimensions are already known. Without a measure callback, the requested intrinsic
 size is returned. The normal copied Element description supplies dimensions,
 constraints, margins, alignment and optional background/action/focus/clip styling.
-The initial custom leaf API rejects container, text/image, shaped/editable and
-tracker descriptions. An ordinary parent can contain several custom leaves.
+Custom descriptions accept container styles but reject own text/image,
+shaped/editable and tracker fields. Add those as children through the request
+callback's scoped builder. See [custom subtrees](dynamic-elements.md#custom-child-construction).
 
 ```c3
 alias custom=module ui::custom;
@@ -70,4 +71,5 @@ Declared uniform-list decorations can cause additional layout. Custom prepaint
 waits until they all provide final geometry, then runs once. A request, measurement,
 prepaint or paint fault poisons the frame; retry/commit returns `CUSTOM_FAILED`.
 Old committed scene, input and keyed identity remain. Callback effects outside
-staged frame data are not rolled back. See [T89 evidence](validation-t89.md).
+staged frame data are not rolled back. See [T89 evidence](validation-t89.md) and
+[T92 subtree evidence](validation-t92.md).

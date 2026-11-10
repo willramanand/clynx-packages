@@ -620,6 +620,12 @@ metadata and consuming/nonconsuming typed downcasts. Weak controls own metadata
 without extending model lifetime, including recreation after erased strong
 retirement. Dynamic element phase/child graphs and retained Window dependencies
 remain; cached reactive views are not claimed.
+T92 adds prepared AnyElement collections spanning built-ins, custom payloads,
+components and typed/erased views, with copied snapshots, checked typed mutation
+scopes and one-shot attachment. Custom request callbacks now build native child
+graphs through scoped builders. Reverse phase cleanup, retry/admission failure,
+renderer rollback and runtime ownership guards have headless evidence. Manual
+AnyElement phase/root APIs and retained Window/dependency integration remain.
 Live DPI/rendering qualification is unrun.
 The first label Button/theme from T38 remains a partial Kit slice; Kit expansion
 is deferred under the accepted faster-completion approach.

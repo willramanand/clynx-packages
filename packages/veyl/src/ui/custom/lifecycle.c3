@@ -48,7 +48,7 @@ fn void? paint(void* payload, el::CustomContext context) @private
 fn el::Node? adopt(el::Frame frame, el::Node parent, el::Element description, Type* source, Callbacks callbacks)
 {
     (void)el::require_phase(frame,el::Phase.BUILD)!;
-    if (!source || !callbacks.request || !callbacks.prepaint || !callbacks.paint || description.is_container ||
+    if (!source || !callbacks.request || !callbacks.prepaint || !callbacks.paint ||
         description.text.len || description.has_image || description.shaped || description.editable || description.has_tracker) return el::CUSTOM_INVALID~;
     Box* box=mem::new(Box); defer catch mem::free(box);
     box.value=*source; box.callbacks=callbacks;

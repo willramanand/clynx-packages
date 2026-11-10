@@ -1,5 +1,16 @@
 # API design
 
+## Dynamic elements and custom subtrees (T92)
+
+Prepared `ui::dynamic::AnyElement` owns copied descriptions and explicit resource
+snapshots for built-ins, components, custom payloads and typed/erased views.
+Checked typed mutation scopes provide plain reads and explicit owned clone/adopt/
+take; one-shot attach consumes the prepared owner. Custom request callbacks build
+scoped subtrees through the existing native layout/phase pipeline. See
+[dynamic element API](dynamic-elements.md) and [T92 evidence](validation-t92.md).
+Independent manual element phases/root operations and retained Window dependencies
+remain open.
+
 ## Dynamic views (T91)
 
 `ui::views::{Registry,AnyView,AnyWeakView}` stores heterogeneous entity-backed
@@ -9,7 +20,7 @@ explicitly. Separate strong and weak metadata controls let an erased weak view
 upgrade after erased strong wrappers expire if another entity owner remains,
 without retaining the model. Type/identity and moved/foreign registry guards stay
 active unchecked. See [AnyView API](any-views.md) and [T91 evidence](validation-t91.md).
-Cached/reactive Window boundaries and dynamic AnyElement remain open.
+Cached/reactive Window boundaries remain open. T92 adds prepared AnyElement.
 
 ## Components and typed views (T90)
 
@@ -21,8 +32,8 @@ ComposeContext scopes confine construction to the current subtree; callback
 faults poison staging and preserve prior committed UI. Exact component-type and
 entity namespaces distinguish model replacement from ordinary rebuilds.
 See [composition API](composition.md) and [T90 evidence](validation-t90.md).
-This is eager uncached construction. T91 adds dynamic AnyView; AnyElement and
-retained window/cache/dependency integration remain.
+This is eager uncached construction. T91 adds dynamic AnyView and T92 adds
+prepared AnyElement. Retained window/cache/dependency integration remains.
 
 ## Custom leaf elements (T89)
 
@@ -34,8 +45,8 @@ callbacks poison the frame and preserve prior committed scene/input. Reverse
 cleanup releases each admitted phase state and payload exactly once. Plain
 payloads may use generic value `add`; disposable payloads require `adopt`.
 See [custom element API](custom-elements.md) and [T89 evidence](validation-t89.md).
-General custom child graphs, dynamic AnyElement and window contexts remain; T90
-adds typed eager view/component composition.
+T90 adds typed eager view/component composition; T92 adds scoped custom child
+graphs and prepared AnyElement. Full window contexts remain.
 
 ## Production layout engine (T86–T88)
 

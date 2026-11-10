@@ -4,6 +4,8 @@ import layout_engine_checks;
 import layout_style_checks;
 import frame_layout_checks;
 import custom_element_checks;
+import custom_children_checks;
+import dynamic_element_checks;
 import composition_checks_ui;
 import any_view_checks;
 import ownership_checks, entity_checks, element_checks, scroll_checks, input_checks, layout_checks, unicode_checks, grapheme_checks, editing_checks, edit_input_checks, clipboard_checks, platform, std::io;
@@ -63,6 +65,8 @@ fn int main()
     ownership_checks::run(); entity_checks::run(); element_checks::run();
     frame_layout_checks::run();
     custom_element_checks::run();
+    custom_children_checks::run();
+    dynamic_element_checks::run();
     composition_checks_ui::run();
     any_view_checks::run();
     scroll_checks::run(); input_checks::run(); layout_checks::run(); unicode_checks::run();

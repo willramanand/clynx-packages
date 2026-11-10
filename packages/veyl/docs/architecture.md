@@ -16,7 +16,8 @@ src/
   ui/
     scene.c3                clipped scene construction
     layout/                 checked engines/IDs, styles, measurement/device rules
-    custom/                 typed adopted custom leaf/phase-state callbacks
+    custom/                 typed adopted custom subtree/phase-state callbacks
+    dynamic/                prepared heterogeneous elements and checked payload scopes
     component/              consumed stateless subtree builders
     view/                   typed and erased view rendering, separate strong/weak controls
     elements/               tree/lifecycle, layout, pointer, focus, scrolling
@@ -118,6 +119,16 @@ clears strong authority before model disposal and keeps metadata referenced unti
 reentrant cleanup completes. Mount holds an explicit temporary control lease;
 checked type tags precede typed downcasts. No raw ABI enters public view values.
 See [dynamic views](any-views.md).
+
+T92 uses the same builder stack for scoped custom request children. Custom
+authority suspends throughout child construction, including nested disposers.
+Native child flow and optional own intrinsic size share Taffy composite layout;
+there is no second solver. The App-bound dynamic element registry owns copied
+descriptions and explicit resource clones, with private typed attach/drop/value
+operations. One-shot attachment consumes a prepared owner; phase payloads move
+into frame ownership while components render and dispose before layout. Checked
+mutation scopes validate exact type and serial before payload access. See
+[dynamic elements](dynamic-elements.md).
 
 Applications use core state, Kit controls and UI descriptions. Kit creates checked
 built-in element values and carries no native ABI or disposable resources. UI creates C3 render primitives

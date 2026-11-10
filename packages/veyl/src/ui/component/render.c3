@@ -13,6 +13,11 @@ fn el::Node? adopt(el::Frame frame, el::Node parent, el::Element description, Ty
     (void)el::require_phase(frame,el::Phase.BUILD)!;
     if (!source || !render) return el::INVALID_COMPOSITION~;
     el::ComposeContext context=el::begin_composition(frame,parent,description,el::NamespaceKind.COMPONENT,Type)!;
+    return render_admitted(context,source,render);
+}
+fn el::Node? render_admitted(el::ComposeContext context, Type* source, RenderFn render) @private
+{
+    el::Frame frame=context.frame;
     Type value=*source; *source={};
     el::State* state=el::validate_frame(frame)!!;
     defer dispose_value(&value,state);

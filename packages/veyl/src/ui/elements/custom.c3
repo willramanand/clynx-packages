@@ -23,7 +23,7 @@ struct CustomRecord @private
 fn NodeData*? custom_scope(CustomContext context) @private
 {
     State* state=validate_frame(context.frame)!;
-    if (!state.custom_busy || state.custom_serial != context.serial || state.custom_node != context.index ||
+    if (state.compose_depth || !state.custom_busy || state.custom_serial != context.serial || state.custom_node != context.index ||
         state.custom_step != context.step || context.index >= state.node_count) return STALE_CUSTOM_SCOPE~;
     return &state.nodes[context.index];
 }
@@ -48,6 +48,39 @@ fn ElementId? CustomContext.id(self)
     return node.id;
 }
 fn bool? CustomContext.is_measurement(self) { (void)custom_scope(self)!; return self.frame.tree.state.measurement; }
+fn ui::Rect? CustomContext.child_bounds(self, Node child)
+{
+    NodeData* parent=custom_scope(self)!;
+    if (self.step != CustomStep.PREPAINT && self.step != CustomStep.PAINT) return WRONG_PHASE~;
+    NodeData* node=validate_node(self.frame,child)!;
+    if (!path_ancestor(parent.path,node.path)) return CUSTOM_INVALID~;
+    return node.bounds;
+}
+fn ComposeContext? begin_custom_children(CustomContext context) @private
+{
+    (void)custom_scope(context)!;
+    if (context.step != CustomStep.REQUEST) return WRONG_PHASE~;
+    State* state=context.frame.tree.state;
+    if (state.compose_depth == DEPTH) return CAPACITY~;
+    if (state.compose_serial == ulong::max) return GENERATION_EXHAUSTED~;
+    ulong serial=++state.compose_serial;
+    state.compose_stack[state.compose_depth++]={serial,context.index};
+    state.custom_busy=false;
+    return {context.frame,serial,state.compose_depth};
+}
+fn void end_custom_children(CustomContext context, ComposeContext builder) @private
+{
+    end_composition(builder)!!;
+    State* state=validate_frame(context.frame)!!;
+    state.custom_busy=true;
+}
+macro void? CustomContext.@children(self; @body(ComposeContext builder))
+{
+    ComposeContext builder=begin_custom_children(self)!;
+    defer end_custom_children(self,builder);
+    defer catch validate_frame(self.frame)!!.custom_failed=true;
+    @body(builder);
+}
 fn void? CustomContext.quad(self, ui::Rect local, ui::Color color)
 {
     NodeData* node=custom_scope(self)!;
@@ -84,6 +117,8 @@ fn void? prepare_customs(State* state) @private
         CustomContext context=begin_custom(state,i,CustomStep.REQUEST)!;
         defer state.custom_busy=false;
         if (catch err=record.request(record.payload,context,&record.intrinsic)) { state.custom_failed=true; return err~; }
+        if (state.compose_failed) return COMPOSITION_FAILED~;
+        if (state.custom_failed) return CUSTOM_FAILED~;
         if (catch err=record.intrinsic.validate()) { state.custom_failed=true; return err~; }
         record.requested=true;
     }

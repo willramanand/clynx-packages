@@ -466,8 +466,8 @@
       ],
       "status": "partial",
       "implementation": "src/ui/custom/lifecycle.c3",
-      "evidence": "tests/unit/custom_element.c3",
-      "gap": "T89 adds typed custom leaf request/measurement/prepaint/paint callbacks, owned phase states, checked ephemeral contexts and reverse commit/abort/fault cleanup. General custom child graphs, complete AnyElement/window context and accessibility remain."
+      "evidence": "tests/unit/custom_children.c3",
+      "gap": "T89/T92 add typed custom phase states, scoped request-time child builders, native subtree/own-intrinsic layout and final child bounds with reverse fault/commit cleanup. Full Window context, manual root lifecycle and accessibility remain."
     },
     {
       "id": "EL03",
@@ -490,8 +490,10 @@
         "into_element",
         "into_any_element"
       ],
-      "status": "missing",
-      "gap": "Built-in values plus typed adopted custom leaves exist. Erased callback storage is private; no public checked AnyElement conversion/downcast or heterogeneous owned element collection yet."
+      "status": "partial",
+      "gap": "T92 adds owned prepared AnyElement adapters for built-ins/custom/components/typed and erased views, copied descriptions/resource snapshots and one-shot attachment. Independent manual phase/root operations and complete IntoElement facade remain.",
+      "implementation": "src/ui/dynamic/element.c3",
+      "evidence": "tests/unit/dynamic_element.c3"
     },
     {
       "id": "EL05",
@@ -515,9 +517,9 @@
         "children"
       ],
       "status": "partial",
-      "implementation": "src/ui/elements/tree.c3",
-      "evidence": "tests/unit/elements.c3",
-      "gap": "Frame.add plus T90 checked nested ComposeContext builders compose built-ins/custom leaves/views. Dynamic owned heterogeneous element collections and full ParentElement facade remain."
+      "implementation": "src/ui/elements/composition.c3",
+      "evidence": "tests/unit/custom_children.c3",
+      "gap": "Frame.add and checked ComposeContext builders compose built-ins, custom child graphs, components and views. T92 owned heterogeneous AnyElement collections attach through this path. Full ParentElement facade remains."
     },
     {
       "id": "EL07",
@@ -532,8 +534,10 @@
         "prepaint_at",
         "prepaint_as_root"
       ],
-      "status": "missing",
-      "gap": "Frame-level methods are not an AnyElement facade; root measurement/offset/focus result behavior remains."
+      "status": "partial",
+      "gap": "T92 adds exact-type checked mutation scopes with explicit owned clone/adopt/take and prepared one-shot frame attachment. Independent request_layout/prepaint/paint, layout_as_root and offset/focus result APIs remain missing.",
+      "implementation": "src/ui/dynamic/typed.c3",
+      "evidence": "tests/unit/dynamic_element.c3"
     },
     {
       "id": "VIEW01",
@@ -630,8 +634,8 @@
       ],
       "status": "partial",
       "implementation": "src/ui/layout/compute.c3",
-      "evidence": "tests/platform/windows/layout_style.c3",
-      "gap": "T88 replaces the default frame solver with checked Taffy and commit-only scene/input/list publication. Incremental native dirtying/cache, custom elements/views, Window/App text services and live DPI remain.",
+      "evidence": "tests/unit/frame_layout.c3",
+      "gap": "T88/T92 use checked Taffy for default frames, custom child/intrinsic graphs and commit-only scene/input/list publication. Incremental native dirtying/cache, Window/App text services and live DPI remain.",
       "frame_evidence": "tests/unit/frame_layout.c3"
     },
     {
@@ -753,7 +757,7 @@
     }
   ],
   "next_priority": [
-    "Dynamic AnyElement/custom child phase graphs and retained entity/window dependency integration",
+    "Retained entity/window dependency integration and remaining AnyElement manual phase/root APIs",
     "Rich text/path drawing",
     "Multi-window/native services/accessibility",
     "Window DPI integration and retained layout/style/context breadth"

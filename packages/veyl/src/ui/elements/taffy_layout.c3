@@ -34,6 +34,7 @@ fn void? prepare_content(State* state) @private
             width=math::max(width,(double)node.image_run.width);
             height=math::max(height,(double)node.image_run.height);
         }
+        if (node.custom.payload) { width=node.custom.intrinsic.width; height=node.custom.intrinsic.height; }
         if (!math::is_finite(width) || !math::is_finite(height) || width > (double)math::FLOAT_MAX || height > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
         node.content_width=(float)width; node.content_height=(float)height;
     }
@@ -100,7 +101,8 @@ fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
         // that domain instead of publishing normalized zero-sized overflow.
         if (grow > (double)math::FLOAT_MAX || shrink > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
     }
-    bool content=node.custom.payload || node.content_width > 0 || node.content_height > 0;
+    bool content=node.content_width > 0 || node.content_height > 0 ||
+        (node.custom.payload && (!count || node.custom.measure));
     bool inferred=(node.uniform && node.uniform_options.sizing == UniformSizing.INFER) || (node.variable && node.variable_options.sizing == ListSizing.INFER);
     // GPUI's inferred content viewport participates in ordinary flex shrinking.
     // Preserve this default without changing fixed-size C3 elements; an explicit

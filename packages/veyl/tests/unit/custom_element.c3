@@ -179,8 +179,8 @@ fn void admission_and_abort(gpui::App* app)
         (void)frame.add(frame.root()!!,el::box((el::Key)2,1))!!;
         check(@fault_is(custom::adopt{Value,LayoutState,PaintState}(frame,frame.root()!!,el::box((el::Key)2,0),&source,callbacks()),el::DUPLICATE_KEY) && source.live && !trace.dropped,
             "Failed node admission retains caller ownership without disposal");
-        check(@fault_is(custom::adopt{Value,LayoutState,PaintState}(frame,frame.root()!!,el::box((el::Key)3,0).column(0,0),&source,callbacks()),el::CUSTOM_INVALID) && source.live,
-            "Unsupported container descriptor rejects before source transfer");
+        check(@fault_is(custom::adopt{Value,LayoutState,PaintState}(frame,frame.root()!!,el::box((el::Key)3,0).label("unsupported",1,ui::rgb(0xffffff)),&source,callbacks()),el::CUSTOM_INVALID) && source.live,
+            "Unsupported builtin-content descriptor rejects before source transfer");
         (void)custom::adopt{Value,LayoutState,PaintState}(frame,frame.root()!!,el::box((el::Key)3,0),&source,callbacks())!!;
     }!!;
     check(!source.live && trace.dropped == 1 && !trace.requests,"Aborted unrequested custom element releases adopted payload");
