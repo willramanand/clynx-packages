@@ -2,10 +2,11 @@ module platform::windows::dwrite;
 extern fn uint fact(uint index) @cname("text_c_fact");
 fn bool verify()
 {
-    uint[18] expected = {Guid::size, Metrics::size, Overhang::size, GlyphRun::size, Matrix::size, Rect::size,
+    uint[22] expected = {Guid::size, Metrics::size, Overhang::size, GlyphRun::size, Matrix::size, Rect::size,
         $reflect(Metrics.trailing_width).offset, $reflect(Metrics.height).offset, $reflect(Metrics.lines).offset,
         $reflect(GlyphRun.indices).offset, $reflect(GlyphRun.advances).offset, $reflect(GlyphRun.bidi).offset,
-        1, 5, 1, 65001, 8, factory_guid.a};
+        1, 5, 1, 65001, 8, factory_guid.a, HitMetrics::size,
+        $reflect(HitMetrics.length).offset, $reflect(HitMetrics.x).offset, $reflect(HitMetrics.bidi).offset};
     foreach (index, value : expected) if (fact((uint)index) != value) return false;
     Callback callback = {.table = &callback_table, .refs = 1, .active = true};
     void* result;

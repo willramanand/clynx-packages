@@ -65,8 +65,12 @@ T15 adds Unicode scalar packets, Win32 UTF16/UTF32 decoding, editing/navigation
 keys and focused-model shortcut dispatch. Headless decoder/normalization/model
 checks pass; live message-pump/typing review remains pending computer availability.
 
-Next continue T5 with text-field caret/selection/hit testing, shaping-aware movement,
-clipboard and IME.
+T16 adds shaping-backed caret positions and text/selection hit testing, with copied
+C3 results and checked UTF8/UTF16 offset conversion. This supplies geometry for the
+text-field element; native text resources do not escape query scopes.
+
+Next continue T5 with text-field caret/selection rendering and focus binding,
+shaping-aware movement, clipboard and IME.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
 deferred until then; task numbers do not put Kit ahead of unfinished T5 work.

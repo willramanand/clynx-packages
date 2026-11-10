@@ -13,7 +13,7 @@ macro bool @fault_is(#expression, fault expected)
 }
 fn void native_text()
 {
-    check(n::verify(), "18 independent Windows SDK facts and COM callback identity");
+    check(n::verify(), "22 independent Windows SDK facts and COM callback identity");
     text::Atlas* atlas = mem::new(text::Atlas);
     defer mem::free(atlas);
     atlas.reset()!!;
@@ -100,5 +100,26 @@ fn void geometry_and_transaction()
 fn void run()
 {
     native_text(); geometry_and_transaction();
-    io::printn("Text checks passed: 18 SDK facts, COM identity/cleanup, strict UTF8, DirectWrite mixed-script shaping, grayscale raster/cache, measured geometry, atlas crop/rollback");
+    text::Atlas* atlas = mem::new(text::Atlas);
+    defer mem::free(atlas);
+    atlas.reset()!!;
+    text::Caret start = atlas.caret("abc", 20, 0)!!;
+    text::Caret middle = atlas.caret("abc", 20, 1)!!;
+    text::Caret end = atlas.caret("abc", 20, 3)!!;
+    check(start.x < middle.x && middle.x < end.x && start.height > 0, "DirectWrite provides actual caret geometry");
+    text::TextHit hit = atlas.hit_text("abc", 20, middle.x + 0.01f, middle.height / 2)!!;
+    check(hit.offset == 1 && hit.inside, "Hit geometry maps back to UTF8 byte position");
+    start = atlas.caret("A😀B", 20, 1)!!;
+    end = atlas.caret("A😀B", 20, 5)!!;
+    check(end.x > start.x, "Supplementary scalar maps through two UTF16 positions");
+    check(@fault_is(atlas.caret("A😀B", 20, 2), text::INVALID_TEXT), "Caret rejects inside UTF8 scalar");
+    String bidi = "abc مرحبا שלום";
+    text::Regions selected = atlas.selection_regions(bidi, 20, 0, (uint)bidi.len)!!;
+    check(selected.count >= 1 && selected.count <= 64, "Bidi selection returns bounded shaped regions");
+    foreach (region : selected.storage[:selected.count]) check(region.width >= 0 && region.height > 0, "Selection regions have valid geometry");
+    check(atlas.selection_regions("abc", 20, 1, 1)!!.count == 0, "Collapsed selection has no regions");
+    check(@fault_is(atlas.selection_regions("abc", 20, 2, 1), text::INVALID_TEXT), "Reversed text geometry range rejects");
+    check(atlas.caret("", 20, 0)!!.height > 0, "Empty editable line retains caret height");
+    check(n::live_objects == 0, "Caret/hit/selection queries release all tracked COM references");
+    io::printn("Text checks passed: 22 SDK facts, COM cleanup, DirectWrite raster/cache/caret/hit/selection, UTF8 positions, atlas crop/rollback");
 }

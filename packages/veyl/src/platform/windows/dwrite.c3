@@ -9,6 +9,7 @@ struct Overhang { float left, top, right, bottom; }
 struct Rect { int left, top, right, bottom; }
 struct Matrix { float a, b, c, d, x, y; }
 struct GlyphRun { Object* face; float size; uint count; ushort* indices; float* advances; void* offsets; int sideways; uint bidi; }
+struct HitMetrics { uint position, length; float x, y, width, height; uint bidi; int is_text, trimmed; }
 struct Layout { Object* factory; Object* format; Object* layout; Metrics metrics; Overhang overhang; }
 alias Release = fn uint(Object*);
 alias CreateFormat = fn int(Object*, ushort*, Object*, uint, uint, uint, float, ushort*, Object**);
@@ -21,6 +22,9 @@ alias Draw = fn int(Object*, void*, Callback*, float, float);
 alias Analyse = fn int(Object*, GlyphRun*, float, Matrix*, uint, uint, float, float, Object**);
 alias AlphaBounds = fn int(Object*, uint, Rect*);
 alias Alpha = fn int(Object*, uint, Rect*, char*, uint);
+alias HitPoint = fn int(Object*, float, float, int*, int*, HitMetrics*);
+alias HitPosition = fn int(Object*, uint, int, float*, float*, HitMetrics*);
+alias HitRange = fn int(Object*, uint, uint, float, float, HitMetrics*, uint, uint*);
 extern fn int create_factory(uint type, Guid* iid, Object** output) @cname("DWriteCreateFactory");
 extern fn int to_utf16(uint codepage, uint flags, char* source, int count, ushort* output, int capacity) @cname("MultiByteToWideChar");
 uint live_objects;
@@ -142,3 +146,9 @@ fn bool Layout.raster(&self, char[] bitmap, uint width, uint height, float x, fl
     callback.active = false;
     return status >= 0 && callback.refs == 1;
 }
+fn bool Layout.point(&self, float x, float y, int* trailing, int* inside, HitMetrics* hit) =>
+    ((HitPoint)self.layout.table[s::IDWRITETEXTLAYOUT_HITTESTPOINT])(self.layout, x, y, trailing, inside, hit) >= 0;
+fn bool Layout.position(&self, uint offset, float* x, float* y, HitMetrics* hit) =>
+    ((HitPosition)self.layout.table[s::IDWRITETEXTLAYOUT_HITTESTTEXTPOSITION])(self.layout, offset, 0, x, y, hit) >= 0;
+fn bool Layout.regions(&self, uint offset, uint length, HitMetrics[] output, uint* count) =>
+    ((HitRange)self.layout.table[s::IDWRITETEXTLAYOUT_HITTESTTEXTRANGE])(self.layout, offset, length, 0, 0, output.ptr, (uint)output.len, count) >= 0;

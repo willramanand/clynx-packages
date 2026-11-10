@@ -23,7 +23,10 @@
         "SetMaxHeight": 29,
         "Draw": 58,
         "GetMetrics": 60,
-        "GetOverhangMetrics": 61
+        "GetOverhangMetrics": 61,
+        "HitTestPoint": 64,
+        "HitTestTextPosition": 65,
+        "HitTestTextRange": 66
       }
     },
     "IDWriteGlyphRunAnalysis": {

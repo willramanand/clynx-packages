@@ -1,4 +1,5 @@
 module text::unicode;
+excuse { INVALID_OFFSET }
 // Strict scalar validation independent of any platform decoder or font engine.
 fn bool valid_utf8(String value)
 {
@@ -36,4 +37,32 @@ fn bool single_line(String value)
         if (c == 0xe2 && index + 2 < value.len && value[index + 1] == 0x80 && (value[index + 2] == 0xa8 || value[index + 2] == 0xa9)) return false;
     }
     return true;
+}
+fn uint? utf16_offset(String value, uint byte_offset)
+{
+    if (value.len > uint::max || !valid_utf8(value) || (sz)byte_offset > value.len || ((sz)byte_offset < value.len && (value[byte_offset] & 0xc0) == 0x80)) return INVALID_OFFSET~;
+    uint units = 0;
+    uint cursor = 0;
+    while (cursor < byte_offset)
+    {
+        char first = value[cursor];
+        units += first >= 0xf0 ? 2 : 1;
+        cursor += first < 0x80 ? 1 : first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4;
+    }
+    return units;
+}
+fn uint? utf8_offset(String value, uint utf16_offset)
+{
+    if (value.len > uint::max || !valid_utf8(value)) return INVALID_OFFSET~;
+    uint units = 0;
+    uint cursor = 0;
+    while (units < utf16_offset)
+    {
+        if ((sz)cursor >= value.len) return INVALID_OFFSET~;
+        char first = value[cursor];
+        units += first >= 0xf0 ? 2 : 1;
+        cursor += first < 0x80 ? 1 : first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4;
+    }
+    if (units != utf16_offset) return INVALID_OFFSET~;
+    return cursor;
 }

@@ -11,7 +11,7 @@ HASH = 'e991bb9037949bb1c03bdf34eee04a8dd8c0578d2504d41913a711ce77c697de'
 SELECTED = {
     'IDWriteFactory': ['CreateTextFormat', 'CreateTextLayout', 'CreateGlyphRunAnalysis'],
     'IDWriteTextFormat': ['SetWordWrapping'],
-    'IDWriteTextLayout': ['SetMaxWidth', 'SetMaxHeight', 'Draw', 'GetMetrics', 'GetOverhangMetrics'],
+    'IDWriteTextLayout': ['SetMaxWidth', 'SetMaxHeight', 'Draw', 'GetMetrics', 'GetOverhangMetrics', 'HitTestPoint', 'HitTestTextPosition', 'HitTestTextRange'],
     'IDWriteGlyphRunAnalysis': ['GetAlphaTextureBounds', 'CreateAlphaTexture'],
 }
 

@@ -13,7 +13,9 @@ extern "C" uint32_t text_c_fact(uint32_t index) {
         offsetof(DWRITE_GLYPH_RUN, glyphIndices), offsetof(DWRITE_GLYPH_RUN, glyphAdvances),
         offsetof(DWRITE_GLYPH_RUN, bidiLevel), DWRITE_WORD_WRAPPING_NO_WRAP,
         DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, DWRITE_TEXTURE_CLEARTYPE_3x1,
-        CP_UTF8, MB_ERR_INVALID_CHARS, __uuidof(IDWriteFactory).Data1
+        CP_UTF8, MB_ERR_INVALID_CHARS, __uuidof(IDWriteFactory).Data1,
+        sizeof(DWRITE_HIT_TEST_METRICS), offsetof(DWRITE_HIT_TEST_METRICS, length),
+        offsetof(DWRITE_HIT_TEST_METRICS, left), offsetof(DWRITE_HIT_TEST_METRICS, bidiLevel)
     };
     return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

@@ -546,3 +546,20 @@ focus binding remain follow-up work.
 The native decoder has a value-only headless regression. The real Win32 message
 pump regression contains text/focus cases but has only been compiled since the
 user reserved the computer; live execution and typing review remain pending.
+
+### Text geometry
+
+`Atlas.caret(text, size, byte_offset)`, `hit_text(text, size, x, y)` and
+`selection_regions(text, size, start, end)` return copied C3 geometry. Coordinates
+are relative to the text layout origin. The Windows backend calls DirectWrite's
+text-position, point and range hit tests. Bidi selections can produce multiple
+rectangles; results are bounded to 64 regions. Empty text retains a font-height
+caret. Callers must use the same text/font size as their rendered label.
+
+Positions use UTF8 bytes throughout the public API. Checked conversion to/from
+native UTF16 rejects offsets inside an encoded scalar or surrogate pair. No COM
+object escapes a query. Queries validate atlas thread ownership, finite geometry
+and input bounds. SDK verification now checks 22 layout/offset/constant facts.
+
+This provides geometry for a widget; it does not itself render a caret, move by
+grapheme/visual-bidi position, retain an editing focus binding or perform IME work.

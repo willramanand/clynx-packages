@@ -1,5 +1,10 @@
 module unicode_checks;
 import text::unicode, std::io, libc;
+macro bool @bad_offset(#expression)
+{
+    if (catch err = #expression) return err == unicode::INVALID_OFFSET;
+    return false;
+}
 fn void check(bool value) { if (!value) libc::exit(1); }
 fn void run()
 {
@@ -21,5 +26,13 @@ fn void run()
     check(!unicode::single_line("a b"));
     check(!unicode::single_line("a b"));
     check(unicode::single_line("مرحبا café 😀"));
+    check(unicode::utf16_offset("A😀éB", 5)!! == 3);
+    check(unicode::utf8_offset("A😀éB", 3)!! == 5);
+    check(unicode::utf16_offset("A😀éB", 8)!! == 5);
+    check(unicode::utf8_offset("A😀éB", 5)!! == 8);
+    check(@bad_offset(unicode::utf16_offset("A😀éB", 2)));
+    check(@bad_offset(unicode::utf8_offset("A😀éB", 2)));
+    check(@bad_offset(unicode::utf8_offset("A", 2)));
+    check(unicode::utf16_offset("", 0)!! == 0 && unicode::utf8_offset("", 0)!! == 0);
     io::printn("Portable Unicode scalar validation passed");
 }

@@ -1,5 +1,5 @@
 module text::backend;
-import platform::windows::dwrite @public;
+import platform::windows::dwrite @public, text::unicode, text::geometry;
 alias dw = module platform::windows::dwrite;
 fn void Layout.close(&self)
 {
@@ -9,10 +9,10 @@ fn void Layout.close(&self)
 }
 fn bool Layout.open(&self, String value, uint size)
 {
-    if (self.state || value.len > 2048 || !value.len) return false;
+    if (self.state || value.len > 2048) return false;
     ushort[2048] wide;
-    int length = dw::to_utf16(65001, 8, value.ptr, (int)value.len, &wide[0], 2048);
-    if (!length) return false;
+    int length = value.len ? dw::to_utf16(65001, 8, value.ptr, (int)value.len, &wide[0], 2048) : 0;
+    if (value.len && !length) return false;
     dw::Layout* state = mem::new(dw::Layout);
     self.state = state;
     if (!state.open(wide[:length], size)) { self.close(); return false; }
@@ -24,4 +24,47 @@ fn bool Layout.raster(&self, char[] bitmap, uint width, uint height, float x, fl
 {
     dw::Layout* state = self.state;
     return state && state.raster(bitmap, width, height, x, y);
+}
+fn bool Layout.caret(&self, String value, uint byte_offset, geometry::Caret* output)
+{
+    dw::Layout* state = self.state;
+    if (!state) return false;
+    if (try offset = unicode::utf16_offset(value, byte_offset))
+    {
+        dw::HitMetrics hit;
+        if (!state.position(offset, &output.x, &output.y, &hit)) return false;
+        output.height = hit.height; return true;
+    }
+    return false;
+}
+fn bool Layout.hit(&self, String value, float x, float y, geometry::Hit* output)
+{
+    dw::Layout* state = self.state;
+    if (!state) return false;
+    dw::HitMetrics hit;
+    int trailing;
+    int inside;
+    if (!state.point(x, y, &trailing, &inside, &hit)) return false;
+    if (try offset = unicode::utf8_offset(value, hit.position + (trailing ? hit.length : 0)))
+    {
+        *output = {offset, (bool)inside, (bool)trailing}; return true;
+    }
+    return false;
+}
+fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regions* output)
+{
+    dw::Layout* state = self.state;
+    if (!state || start > end) return false;
+    uint? first = unicode::utf16_offset(value, start);
+    uint? last = unicode::utf16_offset(value, end);
+    if (catch first) return false;
+    if (catch last) return false;
+    if (start == end) { *output = {}; return true; }
+    dw::HitMetrics[64] metrics;
+    uint count;
+    if (!state.regions((uint)first, (uint)last - (uint)first, metrics[..], &count) || count > 64) return false;
+    geometry::Regions candidate;
+    candidate.count = count;
+    for (uint i = 0; i < count; i++) candidate.storage[i] = {metrics[i].x, metrics[i].y, metrics[i].width, metrics[i].height};
+    *output = candidate; return true;
 }

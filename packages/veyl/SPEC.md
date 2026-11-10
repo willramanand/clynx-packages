@@ -81,6 +81,7 @@ V35: editing ! ordered selection bounds for replacement, directional anchor for 
 V36: single-line text admission ! reject C0/C1 controls + Unicode LS/PS consistently before layout/edit commit; malformed or multiline input cannot enter text atlas/editor.
 V37: edit history ! bounded snapshots + exact current content/revision validation; failed edit leaves buffer/history unchanged; new content edit drops redo branch; undo/redo restore selection but issue new text revision; untracked content edits reject history use.
 V38: native text ! ordered validated Unicode scalar events; UTF16 pairs combine, malformed units emit replacement; focus/cancel/resize/Escape clear pending surrogate; native text does not activate buttons; editing dispatch requires explicit active focus eligibility.
+V39: text geometry ! checked UTF8 byte↔UTF16 scalar boundaries; shaping-backed caret/hit/selection geometry returned as copied C3 values; finite fields + bounded regions; no position inside surrogate/UTF8 encoding; COM references released after queries.
 
 ## §T
 
@@ -100,6 +101,7 @@ T12|~|T5 text slice: private DirectWrite shaping/rasterization, strict Unicode d
 T13|x|Reorganize core/UI/input/text/render/platform modules, examples/tests/tooling; target-selected portable contracts + explicit capabilities; headless safe/unchecked + no-native-linkage core/UI + architecture/source-selection checks pass; native/visual review pending|V1,V3,V5,V6,V9,V11,V32,V33,I.architecture,I.platform,I.build,I.check
 T14|x|T5 editing model: bounded UTF8 value buffer, checked directional selection, alias-safe transactional replacement/deletion, scalar navigation/revision, bounded undo/redo; portable + Windows headless safe/unchecked regressions pass; widget/IME remain|V1,V9,V30,V32,V34,V35,V36,V37,I.editing,I.check
 T15|~|T5 text input: scalar events, extended edit keys, Win32 UTF16/UTF32 assembly, model command/undo routing; headless decoder/normalization/ABI + safe/unchecked regressions pass; live input/widget review pending|V1,V9,V24,V25,V26,V27,V32,V34,V35,V37,V38,I.input,I.editing,I.platform,I.check
+T16|x|T5 text geometry: private DirectWrite caret/hit/selection queries, portable copied values + checked UTF8/UTF16 positions; Windows headless + portable safe/unchecked geometry/cleanup/Unicode regressions pass; widget integration follows|V1,V9,V30,V31,V32,V34,V39,I.text,I.editing,I.platform,I.check
 
 ## §B
 
@@ -151,3 +153,4 @@ B44|2026-11-09|desktop process redirects LOCALAPPDATA away from installed Python
 B45|2026-11-09|editing candidate copied reference receiver rather than value|explicit dereference for snapshot/commit; mechanical, no new invariant
 B46|2026-11-09|ASCII-only control admission allowed Unicode NEL/LS/PS in single-line labels/editor|shared scalar-aware line policy + regressions; V36
 B47|2026-11-09|C3 distinct Scalar comparisons cannot implicitly accept integer constants|compare explicit uint view inside validator; mechanical, no new invariant
+B48|2026-11-09|bidi selection fixture hardcoded byte endpoint inside final encoded scalar|derive endpoint from admitted string length; validator correctly rejected; existing V39
