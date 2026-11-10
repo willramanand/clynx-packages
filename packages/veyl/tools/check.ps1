@@ -24,7 +24,9 @@ $compiler = "$root/.local/toolchain/c3/c3c.exe"
 $appSources = @("$root/src/core/ownership.c3", "$root/src/core/app.c3", "$root/src/core/release.c3", "$root/src/core/globals.c3", "$root/src/core/global_values.c3", "$root/src/core/entity.c3", "$root/src/core/effects.c3", "$root/src/core/emission.c3", "$root/src/core/event_values.c3", "$root/src/input/events.c3", "$root/src/input/keys.c3", "$root/src/input/key_text.c3", "$root/src/text/unicode.c3", "$root/src/platform/contracts.c3", "$root/src/platform/windows/runtime.c3", "$root/src/platform/windows/raw.c3")
 $fixtures = @(
     @{ File = 'resource_copy.c3'; Sources = @("$root/src/core/ownership.c3"); Diagnostic = 'Owned resources require their typed resource API' },
-    @{ File = 'entity_resource.c3'; Sources = $appSources; Diagnostic = 'Entity value state cannot own disposable resources yet' },
+    @{ File = 'entity_resource.c3'; Sources = $appSources; Diagnostic = 'Disposable entity state requires explicit adopt or typed resource operations' },
+    @{ File = 'entity_resource_read.c3'; Sources = $appSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
+    @{ File = 'entity_resource_set.c3'; Sources = $appSources; Diagnostic = 'Disposable entity state requires explicit adopt or typed resource operations' },
     @{ File = 'global_resource_set.c3'; Sources = $appSources; Diagnostic = 'Disposable globals require explicit adopt/take or typed service operations' },
     @{ File = 'global_resource_read.c3'; Sources = $appSources; Diagnostic = 'Disposable globals require explicit clone_owned or typed service operations' },
     @{ File = 'event_resource_emit.c3'; Sources = $appSources; Diagnostic = 'Disposable events require explicit adopt or typed event operations' },

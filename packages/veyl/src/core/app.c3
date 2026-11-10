@@ -8,7 +8,7 @@ import ownership;
 
 excuse { APP_CLOSED, APP_MOVED, STORE_MOVED, WRONG_APP, WRONG_THREAD,
          BORROW_CONFLICT, READ_ONLY, STALE_CONTEXT, CAPACITY, REENTRANT_FLUSH,
-         ALREADY_INITIALIZED, GENERATION_EXHAUSTED, INVALID_CALLBACK, STALE_WATCH }
+         ALREADY_INITIALIZED, GENERATION_EXHAUSTED, INVALID_CALLBACK, STALE_WATCH, INVALID_ENTITY_STATE }
 
 const LIMIT = 64;
 ulong next_app_identity = 1;
@@ -133,6 +133,7 @@ fn ulong? App.now(&self)
 fn void? attach_resource(App* app) @private
 {
     validate_app(app)!;
+    if (app.global_mutating) return GLOBAL_BUSY~;
     if (app.live_resources == uint::max) return CAPACITY~;
     app.live_resources++;
 }

@@ -245,7 +245,15 @@ coalesced changes. Portable/Windows headless checked/unchecked and seven intende
 compile-time rejections pass. The counter compiles with an event metrics consumer;
 new live/GPU review and window-bound callback/executor parity remain unverified.
 
-Next continue T5 with remaining app/context and input APIs
+T53 adds explicitly owned resource-bearing entity state. Store/context adoption
+clears the source after admission; scoped clone/take_state and typed adapters
+replace generic copying for disposable types. Final lease/scope-pin release
+disposes state once. Storage/lease/notification exhaustion, replacement failure,
+fault exits and cleanup guards pass portable/Windows headless checked/unchecked
+checks, alongside nine intended compile-time rejections. The demo image is now
+owned by an entity; new live/GPU review remains pending.
+
+Next continue T5 with entity reservations, remaining app/context and input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
@@ -275,7 +283,7 @@ API audit remains open.
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
-| Async/resources/invalidation | Typed value entities, weak observation, explicit global/service lifetimes and typed owned events with FIFO effects implemented; async and resource/dependency scope remain |
+| Async/resources/invalidation | Typed value/resource entities, weak observation, explicit global/service lifetimes and typed owned events with FIFO effects implemented; reservations, async and dependency tracking remain |
 | Kit controls/themes | First label Button/theme slice and app-scoped theme storage implemented; Button expansion, theme behavior/native services and the remaining component ports remain |
 | Accessibility | Native accessibility tree/actions/focus remain |
 | macOS | Architecture seam defined; native adapter/qualification remain |

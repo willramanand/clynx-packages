@@ -84,6 +84,14 @@ before disposal. Subscriptions store weak endpoints and registration order;
 slot reuse cannot reorder or redirect delivery. Explicit discard removes event
 effects while retaining other effect order. See [T52 validation](validation-t52.md).
 
+Resource-bearing entity state uses explicit adopt/clone/take operations behind
+the same checked scopes. Generic copying APIs reject declared disposable types.
+Final entity/scope-pin release invokes typed cleanup once; replacement first
+admits notification and installs the new state, then disposes the old one. Values
+holding self-anchored registries must instead reference stable external storage.
+The counter's image-owning entity demonstrates explicit state adoption and a
+scoped independent resource clone. See [T53 validation](validation-t53.md).
+
 | Seam | Values and responsibility |
 |---|---|
 | `platform` | `OperatingSystem`, implemented `Capabilities`, thread identity and monotonic milliseconds |

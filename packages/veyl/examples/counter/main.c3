@@ -7,6 +7,12 @@ alias edit = module text::editing;
 struct Counter { uint clicks, selected; bool reversed; }
 struct Metrics { uint notifications, last_clicks, events; }
 struct CounterChange { uint clicks; ui::Action action; }
+struct DemoAssets { image::Owner logo; }
+fn void DemoAssets.dispose(&self) { if (self.logo.registry) self.logo.release()!!; }
+fn DemoAssets? DemoAssets.clone(&self) { return {self.logo.clone()!}; }
+alias AssetStore = entity::Store{DemoAssets};
+alias AssetEntity = entity::Entity{DemoAssets};
+alias AssetContext = entity::Context{DemoAssets};
 struct EditorState { edit::Buffer buffer; }
 alias CounterStore = entity::Store{Counter};
 alias CounterEntity = entity::Entity{Counter};
@@ -302,12 +308,18 @@ fn void? run(bool smoke)
     defer renderer.release()!!;
     image::Registry images; images.init()!;
     defer images.close()!!;
-    image::Owner logo = make_logo(&images)!;
-    defer logo.release()!!;
+    DemoAssets initial_assets = {make_logo(&images)!};
+    defer initial_assets.dispose();
     gpui::App app;
     app.init()!;
     defer app.close()!!;
     globals::set{theme::Theme}(&app, theme::dark())!;
+    AssetStore asset_store; asset_store.init(&app)!; defer asset_store.close()!!;
+    AssetEntity assets = asset_store.adopt(&initial_assets)!; defer assets.release()!!;
+    DemoAssets render_assets;
+    assets.@read(&app; AssetContext context) { render_assets = context.clone_owned()!; }!;
+    defer render_assets.dispose();
+    image::Owner logo = render_assets.logo; // Borrowed alias; render_assets disposes this lease.
     CounterStore entities;
     entities.init(&app)!;
     defer entities.close()!!;

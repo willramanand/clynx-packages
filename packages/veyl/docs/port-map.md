@@ -424,3 +424,25 @@ replaces the Rust marker trait; explicit cleanup replaces Drop. Registration
 serials implement the selected no-earlier-event observation behavior without
 claiming general deferred callback activation parity. [T52 validation](validation-t52.md)
 records actual execution and the remaining window/executor/context scope.
+
+## T53 resource-bearing entity state
+
+Read pinned GPUI
+[app/entity_map.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs)
+through the GitHub connector, Git blob
+`93e5be0bfa34bca96e73a21005c7339f1396daaa`. Selected behaviors include typed
+stored state, checked lease/read/update exclusion, explicit end-of-update
+restoration, entity handle identity and final state release. The already recorded
+app/context references provide write/notify and scope behavior.
+
+Original C3 code extends its existing checked entity registry with explicit state
+adoption, replacement, scoped clone and transfer. It copies no Rust implementation
+text. C3 assignment is an ordinary shallow value copy; the port uses declared
+dispose/clone conventions and explicit source clearing rather than Rust moves,
+Drop or upstream atomic reference counting. App/store checks remain main-thread
+runtime operations in both optimized modes.
+
+Final lease release retires weak identity and invokes typed cleanup. Resource
+state is never implicitly copied through the value facade. Reservations and
+broader contexts remain separate work. [T53 validation](validation-t53.md) records
+the executed ownership/rollback evidence and current boundaries.

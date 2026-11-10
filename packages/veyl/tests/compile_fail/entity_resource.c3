@@ -1,4 +1,4 @@
-// Must fail at the entity API: scoped value state cannot copy an owning resource.
+// Must fail at the copying constructor; declared resources require adoption.
 module entity_resource_invalid;
 import gpui, gpui::entity;
 struct Resource { int value; }

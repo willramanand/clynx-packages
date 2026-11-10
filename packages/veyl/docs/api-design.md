@@ -108,7 +108,7 @@ generics/constraints/interfaces when they simplify actual renderer/entity APIs.
 ### Typed entities and access scopes
 
 `gpui::App` owns scope validation, pending notifications and subscriptions.
-`entity::Store{T}` owns stable cells for one plain value type. Initialize the app
+`entity::Store{T}` owns stable cells for one value or explicitly adopted resource type. Initialize the app
 first, initialize each store against it, then create `Entity{T}` handles. Release
 entities, close stores, and close the app in reverse order. App and stores must
 stay at their initialized addresses and outlive every token, including weak
@@ -122,7 +122,7 @@ reads are permitted; a writer excludes all other reads/writers of that entity.
 Access to a different entity can nest. Wrong app/thread, expired leases and copied
 contexts used after scope exit return faults even with compiler safety disabled.
 
-`Entity.read(app)` and `Context.read()` return value copies. `@read` and `@update`
+For types without `dispose`, `Entity.read(app)` and `Context.read()` return value copies. `@read` and `@update`
 expose a checked context through a trailing-body macro. `Context.set(value)` is
 available only in an update scope and automatically queues a notification before
 committing the value. `notify()` queues one without replacement. Revisions advance
@@ -157,11 +157,44 @@ fn void? example()
 }
 ```
 
-This initial entity API rejects `T.dispose` at construction. State must contain
-copyable values; owning resources belong in typed resource adapters. Pointer fields
-and shallow copies do not gain borrow protection. No raw state pointer is returned
-by the normal entity API. Struct internals and C3's explicit privacy override are
-implementation escape hatches, not a security boundary.
+`Store.new`, `Context.set`, and copying read operations reject `T.dispose`.
+Resource-bearing state instead uses explicit adoption and checked typed access,
+described below. Pointer fields and shallow copies do not gain borrow protection.
+No raw state pointer is returned by the normal entity API. Struct internals and
+C3's explicit privacy override are implementation escape hatches, not a security
+boundary.
+
+### Explicit resource-bearing entity state
+
+`Store.adopt(&source)` creates an entity from an explicitly transferred state and
+clears source only after successful storage/lease admission. `Context.adopt`
+requires a writer scope, admits notification/revision first, installs the new
+state, clears source and disposes the previous state. `Context.take_state()`
+admits notification first, transfers the state out and replaces it with `{}`.
+Resource wrappers must define a valid empty state and tolerate empty disposal.
+Rejected operations preserve caller ownership and the installed state.
+
+`Context.clone_owned()` invokes the state's explicit `clone` operation inside a
+checked read/update scope. It creates an independent resource value according to
+that operation. `Entity.clone()` instead retains the same entity with a new lease;
+it never clones its state. Generic read/set operations remain compile-time
+rejections for disposable types, including copying reads through a WeakEntity.
+Typed adapters may use private `scoped_data` for checked operations on particular
+fields; they must admit notifications before their own fallible mutations.
+
+Final entity lease release disposes its state through the explicit ownership
+registry. A checked scope's pin delays this until its scope cleanup releases the
+last lease. Weak identity retires before typed state disposal. Cleanup can read
+surviving app dependencies and release owned dependencies, while app-bound
+creation/mutation and recursive flush/close reject. Already committed replacement
+or transfer persists on a subsequent ordinary fault; scope guards still retire.
+
+These are explicit main-thread ownership conventions. State transfer performs
+ordinary C3 value copies internally; assignment never retains and moves are not
+compiler-enforced. Do not adopt an address-anchored inline registry whose self
+pointers would refer to the source address; use checked handles to stable storage.
+Nested fields/slices are not recursively checked for ownership, and the convention
+does not prove memory safety. See [T53 validation](validation-t53.md).
 
 ### Weak observers and redraw scheduling
 
