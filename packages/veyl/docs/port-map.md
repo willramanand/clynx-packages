@@ -791,3 +791,20 @@ fixed capacity, active-frame guards and atomic publication remain explicit C3
 policies rather than Rc/RefCell or full facade parity claims.
 [T70 validation](validation-t70.md) records ownership, prebind/queued requests,
 reordering/retirement, rebinding, nested projection and native caret evidence.
+
+
+## T71 scroll edge and logical position queries
+
+Reviewed ScrollHandle.top_item/bottom_item, logical_scroll_top/bottom and
+children_count in pinned GPUI
+[div.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/div.rs),
+blob `ce038047780c04b7888cb64ce305557f0ec6244c`. The upstream sorted child-bound
+search returns an edge item and signed item-relative scroll position, with empty
+index/offset zero. No Rust implementation text is copied.
+
+Original C3 queries scan bounded committed geometry to support unsorted/reversed
+layouts. Tie/edge/gap rules are explicit; strict local visible indices are a
+separate caller-slice query. Both axes and queued anchor restoration extend the
+selected behavior over existing commit-only requests. This is not an occlusion,
+global visibility or virtualized-list parity claim. See
+[T71 validation](validation-t71.md).

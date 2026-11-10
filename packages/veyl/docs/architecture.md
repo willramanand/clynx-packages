@@ -354,6 +354,14 @@ requests remain pending. Logical offset metadata is separate from checked copied
 world geometry. This adds no native ABI or worker access path. See
 [T70 validation](validation-t70.md).
 
+T71 separates committed scroll geometry queries into scroll_queries.c3. Bounded
+interval scans handle arbitrary child order; local visibility preflights caller
+capacity before writes. Geometry freshness stays centralized. Logical anchors
+are copied index/edge displacements; restore requests reuse inner-to-outer
+prepaint projection, modifying only the selected axis. Snapshot publication and
+request consumption retain existing abort/commit rules. See
+[T71 validation](validation-t71.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

@@ -11,7 +11,7 @@ struct ScrollSnapshot
     bool horizontal, vertical, bound, pending;
     fault error;
 }
-enum ScrollRequest @private { NONE, OFFSET, TOP, BOTTOM, INDEX, KEY }
+enum ScrollRequest @private { NONE, OFFSET, TOP, BOTTOM, INDEX, KEY, ANCHOR }
 struct ScrollChild @private { ElementId id; ui::Rect bounds; }
 struct ScrollData @private
 {
@@ -22,6 +22,8 @@ struct ScrollData @private
     ScrollRequest request;
     ScrollDelta requested;
     RevealOptions alignment;
+    ScrollAxis anchor_axis;
+    ScrollEdge anchor_edge;
     uint index;
     ElementId target;
     ScrollSnapshot snapshot;
@@ -96,15 +98,13 @@ fn ScrollSnapshot? ScrollHandle.info(self)
 fn ScrollDelta? ScrollHandle.offset(self) => self.info()!.offset;
 fn ui::Rect? ScrollHandle.bounds(self)
 {
-    ScrollData* data=scroll_data(self)!;
-    if (data.geometry_stale || (data.bound_tree && validate_tree(data.bound_tree)!.layout_dirty)) return STALE_LAYOUT~;
+    ScrollData* data=scroll_geometry(self)!;
     return data.viewport;
 }
 fn uint? ScrollHandle.children_count(self) => scroll_data(self)!.snapshot.children;
 fn ui::Rect? ScrollHandle.child_bounds(self, uint index)
 {
-    ScrollData* data=scroll_data(self)!;
-    if (data.geometry_stale || (data.bound_tree && validate_tree(data.bound_tree)!.layout_dirty)) return STALE_LAYOUT~;
+    ScrollData* data=scroll_geometry(self)!;
     if (index >= data.snapshot.children) return STALE_ELEMENT~;
     return data.children[index].bounds;
 }
@@ -238,7 +238,7 @@ fn void? apply_scroll_requests(Tree* tree) @private
             continue;
         }
         NodeData* target;
-        if (data.request == ScrollRequest.INDEX)
+        if (data.request == ScrollRequest.INDEX || data.request == ScrollRequest.ANCHOR)
         {
             uint index=0;
             for (uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)
@@ -261,6 +261,16 @@ fn void? apply_scroll_requests(Tree* tree) @private
             }
         }
         ui::Rect viewport=content_bounds(node);
+        if (data.request == ScrollRequest.ANCHOR)
+        {
+            ScrollAxis axis=data.anchor_axis;
+            double projected=axis == ScrollAxis.VERTICAL ? y : x;
+            double delta=projected-rect_start(viewport,axis)-data.requested.x;
+            if (data.anchor_edge == ScrollEdge.END) delta+=rect_extent(target.layout_bounds,axis)-rect_extent(viewport,axis);
+            if (axis == ScrollAxis.VERTICAL && slot.scrollable) slot.offset=clamp_scroll((double)slot.offset+delta,slot.scroll_min,slot.scroll_max);
+            if (axis == ScrollAxis.HORIZONTAL && slot.scrollable_x) slot.offset_x=clamp_scroll((double)slot.offset_x+delta,slot.scroll_min_x,slot.scroll_max_x);
+            continue;
+        }
         if (slot.scrollable_x) slot.offset_x=clamp_scroll((double)slot.offset_x+reveal_delta(x,target.layout_bounds.width,viewport.x,viewport.width,data.alignment.x),slot.scroll_min_x,slot.scroll_max_x);
         if (slot.scrollable) slot.offset=clamp_scroll((double)slot.offset+reveal_delta(y,target.layout_bounds.height,viewport.y,viewport.height,data.alignment.y),slot.scroll_min,slot.scroll_max);
     }

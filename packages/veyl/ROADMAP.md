@@ -407,6 +407,15 @@ unchecked ownership/capacity/geometry/DirectWrite tests and 32 compile-time
 rejections pass. Visible/logical index helpers, virtualized lists, scrollbars,
 gesture policy and live/GPU review remain open.
 
+T71 adds physical edge-item queries, strict local visible indices and signed
+logical anchors on both axes. Bounded scans support reverse/unsorted/overlapping
+children with deterministic gap/tie rules. Caller-slice capacity failure is
+atomic. Queued anchor restoration preserves index-relative edge positions across
+fresh layout changes, with commit-only consumption, missing-index retention and
+range clamps. Portable/Windows headless checked/unchecked geometry/runtime guards
+and 32 compile-time rejections pass. Virtualized lists, scrollbars, gesture policy
+and live/GPU qualification remain open.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.

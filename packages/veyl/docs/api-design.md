@@ -2089,5 +2089,30 @@ foreign-app/tree and stale admission rejects before publication. Request mutatio
 is blocked in relevant active frames, including one omitting the old tracker;
 clone/release and committed-state reads remain available. Capacity is 64 objects/
 256 leases per registry. No implicit destructor, enforced move, Arc or general
-memory/thread-safety claim is made. Visible/logical item-index helpers, virtualized
-lists and full upstream scroll facades remain. See [T70 validation](validation-t70.md).
+memory/thread-safety claim is made. Query/anchor extensions are described below;
+virtualized lists and full upstream scroll facades remain. See [T70 validation](validation-t70.md).
+
+
+## Visible indices and logical scroll anchors
+
+ScrollHandle.edge_item(ScrollAxis,ScrollEdge) and top_item/bottom_item/left_item/
+right_item query physical viewport edges. Leading intervals include start and
+exclude end; trailing intervals exclude start and include end. First declaration
+index wins overlapping coverage. Gaps choose the closest physical following
+child, or the furthest preceding edge when none follows. Empty content returns
+zero. These scans support arbitrary declaration order and reverse layouts.
+
+visible_items(uint[] output) returns a count and fills only that prefix with
+strict positive-area border/viewport intersections in declaration order. A short
+slice rejects before writes. It describes the full local rectangular viewport,
+not ancestor clipping, occlusion or global visibility. Geometry queries reject
+stale layout under the same checked handle/thread contract as bounds.
+
+logical_position(axis=VERTICAL,edge=START), logical_scroll_top/bottom/left/right
+return ScrollAnchor { index, offset }, where offset is the signed child edge
+minus viewport edge. max_offset returns the retained maximum offset value.
+restore_anchor(anchor,axis=VERTICAL,edge=START) queues restoration against fresh
+layout on that axis only. Other axes remain unchanged; the usual range clamp,
+missing-index wait and commit-only publication apply. An anchor follows current
+index order; keyed reveal remains the identity-based operation. See
+[T71 validation](validation-t71.md).
