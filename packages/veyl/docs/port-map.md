@@ -285,3 +285,25 @@ This is a stated C3 contract, not a claim of line-for-line source/API equivalenc
 Tree wrappers use committed scopes and never advance pending input. No Rust
 implementation text is copied. [T47 validation](validation-t47.md) records executed
 scope; keystroke/layout/timing and broader qualification remain open.
+
+## T48 logical keystroke grammar and named input
+
+Read pinned GPUI
+[platform/keystroke.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs)
+through the GitHub connector. Git blob identity:
+`b995508cc3f554e82bf3990708e248671b5c90aa`. Selected behavior includes explicit
+modifiers, OS-sensitive secondary alias, ASCII uppercase normalization,
+modifier-only keys, literal hyphen, optional simulation input and canonical
+serialization. Original C3 code copies bounded UTF8 values and rejects ambiguous
+or unsupported named conversion explicitly. Simulation suffixes may contain
+hyphens; malformed/empty key forms reject rather than inheriting parser quirks.
+No Rust implementation text is copied.
+
+Native OEM/numpad mapping uses private SDK constants, with copied typed values and
+independent C/C3 facts. Microsoft documents
+[virtual-key meanings](https://learn.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes)
+and the [extended-key flag](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-keydown)
+used to distinguish Numpad Enter. OEM identities do not determine a character for
+every layout. Logical/native keyboard equivalents and standalone modifier
+transport remain separate work. [T48 validation](validation-t48.md) records the
+executed headless scope.

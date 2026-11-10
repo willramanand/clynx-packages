@@ -10,6 +10,7 @@ import key_context_checks;
 import conditional_binding_checks;
 import precedence_checks;
 import binding_inspection_checks;
+import keystroke_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -33,6 +34,7 @@ fn int main()
     conditional_binding_checks::run();
     precedence_checks::run();
     binding_inspection_checks::run();
+    keystroke_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

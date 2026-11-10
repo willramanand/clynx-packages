@@ -1217,3 +1217,67 @@ outputs reject through ordinary checks in both safety modes. No native state or
 borrowed caller strings escape. See [T47 validation](validation-t47.md). Keystroke parsing,
 layout equivalents, timer/modifier compatibility and full upstream API/platform
 qualification remain open.
+
+### Logical keystroke text and named-key conversion
+
+`input::keystroke::parse(source)` returns a copied `Keystroke {modifiers, key,
+input}`. `key` owns up to 64 UTF8 bytes; optional `input` owns up to 256 bytes of
+simulation text. Logical names can include Unicode and punctuation without
+assuming a native key position. `parse_with_os(source, os)` additionally resolves
+`secondary-` to Super on macOS and Control on Windows/Linux. The OS argument is
+format/parser policy and does not imply that its native backend is implemented.
+
+Modifiers use case-insensitive `ctrl`, `alt`, `shift`, `fn`, `cmd`, `super` and
+`win`, separated by hyphens. Duplicates are idempotent. A single uppercase ASCII
+key adds Shift and becomes lowercase; longer names fold ASCII case without adding
+Shift. Unicode case is preserved. Examples include `ctrl-A`, `fn-ctrl-tab`,
+`cmd-shift-p`, `ctrl--` and `ctrl-a->é😀`. A bare `-` is the hyphen key. The optional
+`->text` suffix copies simulation input, including hyphens, and never inserts it
+into an editor. Modifier-only expressions select Shift, Control, Alt, Platform or
+Function in that order, clearing the selected key's own modifier flag. Thus
+`ctrl-shift` is the Shift key with Control held. This is a bounded C3 grammar;
+empty keys, malformed separators and whitespace in a single logical key reject.
+
+`parse_sequence` and `parse_sequence_with_os` accept one to four keystrokes split
+on Unicode whitespace. Single-source and sequence-source bounds are 384 and 1536
+bytes. All UTF8 and lengths are checked before publication. Values copy their key
+and optional input bytes; `key.value()` and `input.value()` borrow the receiving
+value's storage, so keep that value alive while using those slices.
+
+`Keystroke.format(output, os, include_input = false)` writes canonical text into a
+caller slice only after successful validation/capacity checks. Order is Function,
+Control, Alt, platform modifier, Shift; platform spelling is `win`, `cmd` or
+`super` for Windows/macOS/Linux. Default formatting omits simulation input, as in
+the upstream binding serialization. Pass `include_input=true` to retain it.
+`Sequence.format` uses single spaces and rejects whitespace-bearing simulation
+suffixes when included, because those cannot round-trip as one sequence token.
+The modifier-only grammar cannot represent certain manually constructed Shift
+and Alt key/modifier combinations without changing identity; those formats return
+`UNREPRESENTABLE` before touching output rather than dropping modifiers.
+
+`Keystroke.to_named()` converts only supported canonical names into the existing
+typed `input::bindings::Stroke`. Unsupported logical characters such as `@` fault;
+there is no hard-coded US punctuation map. Optional simulation input also rejects
+conversion until explicitly cleared with `without_input()`. `from_named(stroke)`
+copies the canonical logical description of a supported named value.
+`bindings::parse_keys(source, os)` converts a complete supported sequence, and
+`NamedKeymap.add_binding_text(source, spec, os)` admits a layered registration only
+after the entire sequence converts. Unsupported/malformed input leaves the map
+unchanged. The demo uses this path for F5, Ctrl+K Ctrl+R and g h.
+
+There are now 116 typed named-key values, preserving all prior numeric values.
+Canonical additions include `oem1` through the selected OEM slots, `oemplus`,
+`oemcomma`, `numpad0`–`numpad9`, `numpadmultiply`, `numpadadd`, `numpadseparator`,
+`numpadsubtract`, `numpaddecimal`, `numpaddivide`, `numpadenter` and `menu`. OEM names
+identify slots, not US characters. The Windows adapter maps the supported SDK
+virtual keys privately and distinguishes Numpad Enter using the extended-key bit.
+Num Lock/layout-dependent native behavior is not inferred from those identities.
+
+OEM and printable numpad strokes require copied preview/ticket evidence before
+shortcut admission. Numpad Enter has normal default button activation. Function
+joins the known modifier mask, blocks default edit/clipboard/button/composition
+commands, and does not block owned literal replay. The five modifier-key identities
+are available as parsed/portable values; Windows still does not emit standalone
+modifier key packets or claim capture of a hardware Fn key. Layout-aware logical
+matching is T49; modifier-change/timer integration and real layout/IME qualification
+remain open. See [T48 validation](validation-t48.md).

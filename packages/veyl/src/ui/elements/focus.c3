@@ -49,7 +49,7 @@ fn ui::Action? Tree.key(&self, input::Key key, bool down, bool repeat = false, i
     if (state.layout_dirty) return STALE_LAYOUT~;
     if (!state.window_active) return (ui::Action)0;
     if (down && state.chords.resolver.buffered.count) retire_chords(state);
-    if ((uint)modifiers & ((uint)input::CONTROL | (uint)input::ALT | (uint)input::SUPER))
+    if ((uint)modifiers & ((uint)input::CONTROL | (uint)input::ALT | (uint)input::SUPER | (uint)input::FUNCTION))
     {
         state.key_arm = {}; return (ui::Action)0;
     }
@@ -74,7 +74,7 @@ fn ui::Action? Tree.key(&self, input::Key key, bool down, bool repeat = false, i
         self.focus(state.focus_entries[target].id)!;
         return (ui::Action)0;
     }
-    if (key != input::Key.ENTER && key != input::Key.SPACE) return (ui::Action)0;
+    if (!input::enter_key(key) && key != input::Key.SPACE) return (ui::Action)0;
     FocusEntry focused = focus_entry(state.focus_entries[:state.focus_count], state.focused);
     if (focused.editable) { state.key_arm = {}; return (ui::Action)0; }
     if (down)

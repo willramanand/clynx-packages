@@ -28,10 +28,10 @@ fn void normalization()
     native.events[1].kind = 999;
     check(@fault_is(raw::normalize(native, batch), input::INVALID_EVENT), "Invalid later packet rejects whole batch");
     native.events[1].kind = 3;
-    native.events[1].modifiers = 16;
+    native.events[1].modifiers = 32;
     check(@fault_is(raw::normalize(native, batch), input::INVALID_EVENT), "Unknown modifiers reject");
     native.events[1].modifiers = 0;
-    native.events[1].kind = 6; native.events[1].key = 99;
+    native.events[1].kind = 6; native.events[1].key = (uint)input::LAST_KEY + 1;
     check(@fault_is(raw::normalize(native, batch), input::INVALID_EVENT), "Unknown key rejects before enum conversion");
     native.count = 129;
     check(@fault_is(raw::normalize(native, batch), input::INVALID_EVENT), "Raw count is checked before array access");

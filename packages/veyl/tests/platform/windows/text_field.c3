@@ -164,6 +164,16 @@ fn void run()
         check(!controller.dispatch(&tree, id, &value, event, clipboard_checks::service())!!.changed() && value.value()!! == "A" &&
             !clipboard_checks::writes && !clipboard_checks::reads, "Character-preferred key bypasses default clipboard commands");
     }
+    foreach (key : clipboard_keys)
+    {
+        event = {.kind = input::Kind.KEY_DOWN, .key = key, .modifiers = input::CONTROL | input::FUNCTION};
+        check(!controller.dispatch(&tree, id, &value, event, clipboard_checks::service())!!.changed() && value.value()!! == "A" &&
+            !clipboard_checks::writes && !clipboard_checks::reads, "Function modifier cannot invoke default copy/cut/paste");
+    }
+    event = {.kind = input::Kind.KEY_DOWN, .key = input::Key.C, .modifiers = input::CONTROL | input::FUNCTION,
+        .key_text = input::key_text(input::KeyTextMode.REPLAY, "λ")!!};
+    check(controller.dispatch(&tree, id, &value, event, clipboard_checks::service())!!.text_changed && value.value()!! == "λ" &&
+        !clipboard_checks::writes && !clipboard_checks::reads, "Function-modified owned literal still replays without clipboard interpretation");
     tree.close()!!; app.close()!!;
     io::printn("Text field checks passed: focus routing, shaped caret/click/drag selection, clipped highlight, horizontal reveal, stale-text guard, atomic hit source, empty/disabled/blur");
 }

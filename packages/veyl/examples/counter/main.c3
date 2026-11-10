@@ -198,7 +198,7 @@ fn void? EventContext.refresh(&self, bool* changed, bool sync_input = true)
 fn bool? EventContext.ordinary(&self, input::Event event)
 {
     ui::Action action = self.tree.dispatch(event)!;
-    if (event.kind == input::Kind.KEY_DOWN && event.key == input::Key.ESCAPE && !self.controller.composing &&
+    if (event.kind == input::Kind.KEY_DOWN && event.key == input::Key.ESCAPE && !event.modifiers && !self.controller.composing &&
         event.key_text.mode != input::KeyTextMode.PREFER_CHARACTER) return true;
     dispatch_action(self.tree, self.counter, self.app, action)!;
     if (catch err = apply_edit(self.tree, self.app, self.editor, self.controller, event))
@@ -317,15 +317,12 @@ fn void? run(bool smoke)
     defer mem::free(keymap);
     (void)keymap.bind({input::Key.I, input::CONTROL}, INCREMENT, APP_CONTEXT)!;
     (void)keymap.bind({input::Key.F5, (input::Modifiers)0}, RESET, APP_CONTEXT)!;
-    bindings::Stroke[1] editor_shortcut = {{input::Key.F5, (input::Modifiers)0}};
-    (void)keymap.add_binding(editor_shortcut[..], {.action = SWAP, .condition = "Demo > Editor && mode == single-line"})!;
-    bindings::Stroke[2] reset_chord = {{input::Key.K, input::CONTROL}, {input::Key.R, input::CONTROL}};
+    (void)keymap.add_binding_text("F5", {.action = SWAP, .condition = "Demo > Editor && mode == single-line"}, platform::current())!;
     // Register the fallback before its longer sequence so the later pending
     // binding retains precedence under ordered resolution.
     (void)keymap.bind({input::Key.K, input::CONTROL}, SWAP, APP_CONTEXT)!;
-    (void)keymap.bind_sequence(reset_chord[..], RESET, APP_CONTEXT)!;
-    bindings::Stroke[2] text_chord = {{input::Key.G, (input::Modifiers)0}, {input::Key.H, (input::Modifiers)0}};
-    (void)keymap.bind_sequence_when(text_chord[..], SWAP, "Demo")!;
+    (void)keymap.add_binding_text("ctrl-k ctrl-r", {.action = RESET, .condition = "Demo"}, platform::current())!;
+    (void)keymap.add_binding_text("g h", {.action = SWAP, .condition = "Demo"}, platform::current())!;
     input::Size size = {960, 640};
     el::ChordResult* chord_result = mem::new(el::ChordResult);
     defer mem::free(chord_result);

@@ -11,6 +11,7 @@ import key_context_checks;
 import conditional_binding_checks;
 import precedence_checks;
 import binding_inspection_checks;
+import keystroke_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -33,6 +34,7 @@ fn void run()
     conditional_binding_checks::run();
     precedence_checks::run();
     binding_inspection_checks::run();
+    keystroke_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

@@ -37,6 +37,7 @@ fn bindings::ContextPath? Tree.key_contexts(&self, ElementId target)
 }
 fn bool text_stroke(bindings::Stroke stroke) @private
 {
+    if (input::extended_text_key(stroke.key)) return true;
     bool letter = stroke.key == input::Key.A || stroke.key == input::Key.Z || stroke.key == input::Key.Y || stroke.key == input::Key.C ||
         stroke.key == input::Key.V || stroke.key == input::Key.X || (stroke.key >= input::Key.B && stroke.key <= input::Key.W);
     bool digit = stroke.key >= input::Key.DIGIT_0 && stroke.key <= input::Key.DIGIT_9;

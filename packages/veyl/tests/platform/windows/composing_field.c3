@@ -75,6 +75,10 @@ fn void run()
     check(underline, "Marked range emits a visible underline");
     (void)send(&tree, controller, &value, {.kind = input::Kind.KEY_DOWN, .key = input::Key.BACKSPACE})!!;
     check(value.value()!! == "abc" && controller.composition.preedit()!! == "に😀", "Composition owns edit keys");
+    (void)send(&tree, controller, &value, {.kind = input::Kind.KEY_DOWN, .key = input::Key.ESCAPE, .modifiers = input::FUNCTION})!!;
+    (void)send(&tree, controller, &value, {.kind = input::Kind.KEY_DOWN, .key = input::Key.TAB, .modifiers = input::FUNCTION})!!;
+    check(controller.composing && controller.composition.preedit()!! == "に😀" && tree.focused()!!.equals(id),
+        "Function-modified Escape/Tab cannot leak into composition cancellation or focus traversal");
     (void)send(&tree, controller, &value, update("new", 3, 3))!!;
     show(&tree, &value, controller, false)!!;
     check(tree.text_value(id)!! == "aに😀", "Aborted frame preserves previous display/geometry");
