@@ -49,7 +49,7 @@ fn KeyMatch? Tree.key_binding(&self, bindings::Keymap* map, input::Event event, 
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
     if (state.layout_dirty) return STALE_LAYOUT~;
-    if (!state.window_active || composing || event.kind != input::Kind.KEY_DOWN) return {};
+    if (!state.window_active || composing || event.kind != input::Kind.KEY_DOWN || event.key_text.mode == input::KeyTextMode.PREFER_CHARACTER) return {};
     if (!map) return bindings::INVALID_MAP~;
     ElementId origin = state.focused.slot ? state.focused : state.action_root;
     bindings::Stroke stroke = {event.key, event.modifiers};

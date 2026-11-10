@@ -128,13 +128,15 @@ fn ui::Action? Tree.dispatch(&self, input::Event event)
         case input::Kind.WHEEL:
             (void)self.scroll(event.x, event.y, -event.delta * 48)!;
             state.pointer.x = event.x; state.pointer.y = event.y;
-        case input::Kind.CANCEL: cancel_held(state); self.app.invalidate()!;
+        case input::Kind.CANCEL: retire_chords(state); cancel_held(state); self.app.invalidate()!;
         case input::Kind.KEY_DOWN: return self.key(event.key, true, event.repeat, event.modifiers);
         case input::Kind.KEY_UP: return self.key(event.key, false, false, event.modifiers);
         case input::Kind.FOCUS_IN: self.window_focus(true)!;
         case input::Kind.FOCUS_OUT: self.window_focus(false)!;
         case input::Kind.RESIZE: self.invalidate_layout()!;
         case input::Kind.TEXT: return (ui::Action)0; // Editing belongs to the focused model/controller.
+        case input::Kind.TEXT_BOUNDARY:
+            retire_chords(state); state.key_arm = {}; self.app.invalidate()!; return (ui::Action)0;
         case input::Kind.COMPOSITION_START: case input::Kind.COMPOSITION_UPDATE:
         case input::Kind.COMPOSITION_COMMIT: case input::Kind.COMPOSITION_END:
             self.app.invalidate()!; return (ui::Action)0;

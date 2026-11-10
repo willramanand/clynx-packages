@@ -9,6 +9,7 @@
 #include "input_ime.h"
 #include "input_keys.h"
 #include "input_wait.h"
+#include "input_key_text.h"
 
 struct NativeWindow {
     HWND window;
@@ -19,13 +20,33 @@ struct NativeWindow {
     int composing, input_error;
     TextInput text_input;
     int text_input_configured, ime_available, ime_cancelling, association_ready;
+    uint64_t identity, key_sequence, pending_key, dispatch_key;
+    MSG key_message;
+    KeyText key_preview;
+    int key_dead, dead_key;
 };
-_Static_assert(sizeof(InputEvent) == 2100, "C3 event ABI");
-_Static_assert(sizeof(Input) == 268836, "C3 Input ABI");
+_Static_assert(sizeof(InputEvent) == 2384, "C3 event ABI");
+_Static_assert(sizeof(Input) == 305192, "C3 Input ABI");
 _Static_assert(sizeof(WindowHandles) == 16, "C3 handles ABI");
 
 static int on_thread(NativeWindow* app) {
     return app && app->thread == GetCurrentThreadId();
+}
+static volatile LONG64 window_identity;
+static volatile LONG identity_exhausted;
+int platform_key_text_supported(void) {
+    // Flag 4 is defined from Windows 10 1607. Query the real OS version without
+    // relying on an application compatibility manifest or changing any setting.
+    typedef LONG (WINAPI *VersionFn)(OSVERSIONINFOW*);
+    HMODULE module = GetModuleHandleW(L"ntdll.dll");
+    FARPROC address = module ? GetProcAddress(module, "RtlGetVersion") : NULL;
+    if (!address) return 0;
+    VersionFn version;
+    _Static_assert(sizeof(version) == sizeof(address), "Windows function pointer size");
+    memcpy(&version, &address, sizeof(version));
+    OSVERSIONINFOW value = {0}; value.dwOSVersionInfoSize = sizeof(value);
+    return version(&value) >= 0 && (value.dwMajorVersion > 10 ||
+        (value.dwMajorVersion == 10 && value.dwBuildNumber >= 14393));
 }
 static uint32_t modifiers(void) {
     return (GetKeyState(VK_SHIFT) & 0x8000 ? INPUT_SHIFT : 0U) |
@@ -144,6 +165,10 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         event.key = key; event.modifiers = modifiers();
         if (system && ((ULONG_PTR)lp & (1ULL << 29))) event.modifiers |= INPUT_ALT;
         event.repeat = down && ((ULONG_PTR)lp & (1ULL << 30)) ? 1U : 0U;
+        if (down && app->dispatch_key) {
+            event.key_ticket.window = app->identity; event.key_ticket.sequence = app->dispatch_key;
+            event.key_text = app->key_preview;
+        }
         enqueue(app, event); return 0;
     }
     case WM_CHAR:
@@ -153,6 +178,11 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == UNICODE_NOCHAR) return TRUE;
         if (app->composing) return 0;
         text_events(app, input_decode_scalar(&app->text, (uint32_t)wp)); return 0;
+    case WM_DEADCHAR:
+    case WM_SYSDEADCHAR:
+        simple_event(app, INPUT_TEXT_BOUNDARY); return 0;
+    case WM_INPUTLANGCHANGE:
+        app->dead_key = 0; simple_event(app, INPUT_TEXT_BOUNDARY); break;
     case WM_IME_SETCONTEXT:
         return DefWindowProcW(window, msg, wp, lp & ~(LPARAM)ISC_SHOWUICOMPOSITIONWINDOW);
     case WM_IME_STARTCOMPOSITION:
@@ -198,6 +228,10 @@ NativeWindow* platform_window_open(const char* title, uint32_t width, uint32_t h
     if (!title || !width || !height || width > 16384 || height > 16384) return NULL;
     NativeWindow* app = calloc(1, sizeof(*app));
     if (!app) return NULL;
+    if (InterlockedCompareExchange(&identity_exhausted, 0, 0)) { free(app); return NULL; }
+    LONG64 identity = InterlockedIncrement64(&window_identity);
+    if (identity <= 0) { InterlockedExchange(&identity_exhausted, 1); free(app); return NULL; }
+    app->identity = (uint64_t)identity;
     app->thread = GetCurrentThreadId();
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = window_proc;
@@ -230,20 +264,55 @@ int platform_window_poll(NativeWindow* app, int wait, Input* input) {
     return platform_window_poll_timeout(app, wait, INFINITE, input);
 }
 int platform_window_poll_timeout(NativeWindow* app, int wait, uint32_t timeout_ms, Input* input) {
+    const InputKeyTextApi key_text_api = {&GetKeyboardState, &GetKeyboardLayout, &ToUnicodeEx};
     if (!on_thread(app) || !input) return -2;
     if (app->input.overflow) return -1;
     if (app->input_error) return -2;
     if (app->closed) return 0;
+    if (app->pending_key) return -3;
     if (!input_wait(&MsgWaitForMultipleObjectsEx, wait, app->input.dirty, app->input.count, timeout_ms)) return -2;
     MSG msg;
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+        int down = msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN;
+        int system_reserved = msg.message == WM_SYSKEYDOWN && (msg.wParam == VK_F4 || msg.wParam == VK_SPACE ||
+            msg.wParam == VK_TAB || msg.wParam == VK_RETURN || msg.wParam == VK_ESCAPE);
+        int owned = msg.hwnd == app->window && down && msg.wParam <= 255 && !system_reserved;
+        KeyText preview = {0}; int dead = 0;
+        if (owned && !app->composing && platform_key_text_supported()) {
+            UINT scan = (UINT)(((ULONG_PTR)msg.lParam >> 16) & 0xff);
+            if (!input_key_preview(&key_text_api, (UINT)msg.wParam, scan, app->dead_key, &preview, &dead)) { app->input_error = 1; return -2; }
+        }
+        if (owned && input_key_code((uint32_t)msg.wParam) && !(app->composing && msg.wParam == VK_ESCAPE)) {
+            if (app->key_sequence == UINT64_MAX) { app->input_error = 1; return -2; }
+            app->pending_key = ++app->key_sequence; app->key_message = msg;
+            app->key_preview = preview; app->key_dead = dead; app->dispatch_key = app->pending_key;
+            DispatchMessageW(&msg); app->dispatch_key = 0;
+            if (app->input.overflow) return -1;
+            if (app->input_error) return -2;
+            break; // Application decides this key before another native message.
+        }
+        if (owned && dead) { app->dead_key = 1; simple_event(app, INPUT_TEXT_BOUNDARY); }
         TranslateMessage(&msg); DispatchMessageW(&msg);
+        if (owned && !dead && preview.length) app->dead_key = 0;
         if (app->input.overflow) return -1;
         if (app->input_error) return -2;
     }
     *input = app->input;
     app->input.count = app->input.dirty = 0;
     return !app->closed;
+}
+int platform_window_key_decision(NativeWindow* app, uint64_t identity, uint64_t sequence, int consumed) {
+    if (!on_thread(app)) return -2;
+    if (app->closed || !sequence || identity != app->identity || sequence != app->pending_key || (consumed != 0 && consumed != 1)) return 0;
+    MSG message = app->key_message;
+    int dead = app->key_dead; uint32_t text_length = app->key_preview.length;
+    app->pending_key = 0; app->key_message = (MSG){0}; app->key_preview = (KeyText){0}; app->key_dead = 0;
+    if (!consumed) {
+        if (dead) app->dead_key = 1;
+        TranslateMessage(&message);
+        if (!dead && text_length) app->dead_key = 0;
+    }
+    return 1;
 }
 
 int platform_window_handles(NativeWindow* app, WindowHandles* handles) {
@@ -358,7 +427,10 @@ uint32_t platform_input_fact(uint32_t index) {
         INPUT_KEY_F22,
         INPUT_KEY_F23,
         INPUT_KEY_F24,
-        INPUT_SUPER
+        INPUT_SUPER,
+        sizeof(KeyText), offsetof(KeyText, storage), INPUT_KEY_TEXT_LIMIT,
+        INPUT_KEY_TEXT_NONE, INPUT_KEY_TEXT_PREVIEW, INPUT_KEY_TEXT_PREFER_CHARACTER, INPUT_KEY_TEXT_REPLAY,
+        sizeof(KeyTicket), offsetof(KeyTicket, sequence), offsetof(InputEvent, key_text), offsetof(InputEvent, key_ticket), INPUT_TEXT_BOUNDARY
     };
     return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

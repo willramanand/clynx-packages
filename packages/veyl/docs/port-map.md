@@ -183,3 +183,19 @@ Lifecycle generations extend the existing frame/identity checks rather than
 reproducing Rust focus handles. Possibly text-producing sequences remain excluded
 until native key/text correlation exists; full upstream keymap compatibility and
 broader qualification are not claimed.
+
+## T42 Windows key preview and translation decision
+
+Read through the GitHub connector at the same pinned GPUI commit:
+
+| Source | Selected behavior | Git blob identity |
+|---|---|---|
+| [gpui_windows/src/events.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui_windows/src/events.rs) | `process_key` nonmutating text preview, dead-key and modifier-dependent character preference | `4dd0c38c0304643c7017f04082d8c36d7984b596` |
+| [gpui_windows/src/platform.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui_windows/src/platform.rs) | Input handling before translating an unconsumed native key | `4cf4b6be35f0952e5d6b2d12a7a21dae361d9faf` |
+
+The code is an original C/C3 behavioral adaptation. Instead of a synchronous Rust
+input callback, a checked typed ticket pauses native polling and gives the C3
+application an explicit translation decision. The bounded strict UTF16/UTF8
+conversion, API injection tests and window/sequence validation are project code.
+No Rust implementation text is copied. Printable replay/admission and broader
+keyboard/language compatibility remain separate requirements.

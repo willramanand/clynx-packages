@@ -2,12 +2,15 @@ module platform::windows::raw @private;
 import input, std::math;
 struct NativeWindow { char opaque; }
 struct CompositionText { uint length, anchor, caret; char[2048] storage; }
+struct KeyText { uint mode, length; char[256] storage; }
 struct Event
 {
     uint kind;
     float x, y, delta;
     uint key, modifiers, repeat, width, height, scalar;
     CompositionText composition;
+    KeyText key_text;
+    input::KeyTicket key_ticket;
 }
 struct Input
 {
@@ -25,6 +28,8 @@ extern fn int poll(NativeWindow* window, int wait, uint timeout_ms, Input* input
 extern fn int handles(NativeWindow* window, WindowHandles* handles) @cname("platform_window_handles");
 extern fn void invalidate(NativeWindow* window) @cname("platform_window_invalidate");
 extern fn int text_input(NativeWindow* window, TextInput* settings) @cname("platform_window_text_input");
+extern fn int key_decision(NativeWindow* window, ulong identity, ulong sequence, int consumed) @cname("platform_window_key_decision");
+extern fn int key_text_supported() @cname("platform_key_text_supported");
 extern fn ulong ticks() @cname("platform_ticks");
 extern fn uint thread_id() @cname("platform_thread_id");
 extern fn uint input_fact(uint index) @cname("platform_input_fact");
@@ -114,7 +119,11 @@ const uint[] INPUT_FACTS = {
     (uint)input::Key.F22,
     (uint)input::Key.F23,
     (uint)input::Key.F24,
-    (uint)input::SUPER
+    (uint)input::SUPER,
+    (uint)KeyText::size, (uint)$reflect(KeyText.storage).offset, input::KEY_TEXT_LIMIT,
+    (uint)input::KeyTextMode.NONE, (uint)input::KeyTextMode.PREVIEW, (uint)input::KeyTextMode.PREFER_CHARACTER, (uint)input::KeyTextMode.REPLAY,
+    (uint)input::KeyTicket::size, (uint)$reflect(input::KeyTicket.sequence).offset,
+    (uint)$reflect(Event.key_text).offset, (uint)$reflect(Event.key_ticket).offset, (uint)input::Kind.TEXT_BOUNDARY
 };
 fn bool verify_input_abi()
 {
@@ -123,11 +132,13 @@ fn bool verify_input_abi()
 }
 fn input::Event? decode(Event raw)
 {
-    if (raw.kind < 1 || raw.kind > (uint)input::Kind.COMPOSITION_END || raw.key > (uint)input::LAST_KEY || raw.repeat > 1 ||
+    if (raw.kind < 1 || raw.kind > (uint)input::Kind.TEXT_BOUNDARY || raw.key > (uint)input::LAST_KEY || raw.repeat > 1 ||
+        raw.key_text.mode > (uint)input::KeyTextMode.PREFER_CHARACTER ||
         (raw.modifiers & ~(uint)input::ALL_MODIFIERS)) return input::INVALID_EVENT~;
     input::Event result = {(input::Kind)raw.kind, raw.x, raw.y, raw.delta,
         (input::Key)raw.key, (input::Modifiers)raw.modifiers, (bool)raw.repeat, {raw.width, raw.height}, (input::Scalar)raw.scalar,
-        {raw.composition.length, raw.composition.anchor, raw.composition.caret, raw.composition.storage}};
+        {raw.composition.length, raw.composition.anchor, raw.composition.caret, raw.composition.storage},
+        {(input::KeyTextMode)raw.key_text.mode, raw.key_text.length, raw.key_text.storage}, raw.key_ticket};
     if (!result.valid()) return input::INVALID_EVENT~;
     return result;
 }
@@ -150,6 +161,7 @@ fn bool? poll_input(NativeWindow* window, bool wait, input::Batch* output, uint 
     Input* raw = mem::new(Input);
     defer mem::free(raw);
     int status = poll(window, (int)wait, timeout_ms, raw);
+    if (status == -3) return input::KEY_PENDING~;
     if (status == -1) return input::OVERFLOW~;
     if (status < 0) return input::PLATFORM_ERROR~;
     if (!status) return false;

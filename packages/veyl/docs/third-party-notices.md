@@ -54,6 +54,12 @@ and attributed in [port-map.md](port-map.md#t38-kit-button-and-theme-references)
 Its C3 palettes and bounded value API are project choices; no upstream palette,
 theme configuration or Rust implementation text is incorporated.
 
+The Windows key-preview adapter follows selected GPUI Windows preview/translation
+behavior from the same pinned Zed reference. Source identities and attribution
+are recorded in [port-map.md](port-map.md#t42-windows-key-preview-and-translation-decision).
+Its native/C3 ticket protocol and conversion code are original implementations;
+no Rust implementation text is copied.
+
 The Windows text adapter uses the operating system's DirectWrite implementation
 and font collection. Private ABI declarations and generated method-slot metadata
 are derived from Microsoft's Windows SDK 10.0.26100.0 `dwrite.h`. SDK copyright and

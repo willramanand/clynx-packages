@@ -12,6 +12,7 @@ macro bool @fault_is(#expression, fault expected)
 fn void normalization()
 {
     check(raw::verify_input_abi(), "Independent native/C3 facts must match");
+    check(platform::capabilities().key_text_preview == (raw::key_text_supported() != 0), "Preview capability follows the native nonmutating-flag requirement");
     check(platform::capabilities().ime && platform::capabilities().text_input, "Windows reports the implemented IMM adapter; per-window availability is separate");
     raw::Input* native = mem::new(raw::Input);
     defer mem::free(native);
@@ -61,6 +62,19 @@ fn void normalization()
     native.events[1].composition.length = input::COMPOSITION_LIMIT + 1;
     check(@fault_is(raw::normalize(native, batch), input::INVALID_EVENT) && batch.storage[0].composition.value()!! == "に" && batch.count == 2,
         "Malformed later composition packet preserves the entire previously published batch");
+    native.count = 1;
+    native.events[0] = {.kind = (uint)input::Kind.KEY_DOWN, .key = (uint)input::Key.A,
+        .key_text = {.mode = (uint)input::KeyTextMode.PREVIEW, .length = 2}, .key_ticket = {9, 2}};
+    native.events[0].key_text.storage[0] = 0xc3; native.events[0].key_text.storage[1] = 0xa9;
+    raw::normalize(native, batch)!!;
+    native.events[0].key_text.storage[0] = 'x';
+    check(batch.storage[0].key_text.value()!! == "é" && batch.storage[0].key_ticket.window == 9,
+        "Preview and ticket publish as copied C3 values");
+    native.events[0].key_text.length = input::KEY_TEXT_LIMIT + 1;
+    check(@fault_is(raw::normalize(native, batch), input::INVALID_EVENT) && batch.storage[0].key_text.value()!! == "é",
+        "Malformed later native preview preserves the previous batch");
+    native.events[0].key_text.length = 0; native.events[0].key_text.mode = (uint)input::KeyTextMode.REPLAY;
+    check(@fault_is(raw::normalize(native, batch), input::INVALID_EVENT), "Native producer cannot forge a replay packet");
 }
 
 fn void run() { normalization(); io::printn("Windows input ABI/normalization checks passed"); }

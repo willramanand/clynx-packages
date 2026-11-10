@@ -21,6 +21,14 @@ fn bool? poll(Window window, input::Batch* batch, bool wait, uint timeout_ms = u
     return raw::poll_input(window.state, wait, batch, timeout_ms);
 }
 fn void invalidate(Window window) { raw::invalidate(window.state); }
+fn void? key_decision(Window window, input::KeyTicket ticket, bool consumed)
+{
+    if (!window.state || window.thread != platform::thread_id()) return WINDOW_FAILED~;
+    if (!ticket.present()) return input::STALE_KEY~;
+    int status = raw::key_decision(window.state, ticket.window, ticket.sequence, (int)consumed);
+    if (!status) return input::STALE_KEY~;
+    if (status < 0) return WINDOW_FAILED~;
+}
 fn bool? text_input(Window window, input::TextInput settings)
 {
     if (!window.state || window.thread != platform::thread_id() || !settings.valid()) return WINDOW_FAILED~;

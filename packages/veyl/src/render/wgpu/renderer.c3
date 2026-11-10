@@ -318,6 +318,11 @@ fn bool? poll(RendererOwner owner, Input* input, bool wait = true, uint timeout_
     state.input = input.size;
     return alive;
 }
+fn void? key_decision(RendererOwner owner, input::KeyTicket ticket, bool consumed)
+{
+    State* state = state_for(owner)!;
+    win::key_decision(state.window, ticket, consumed)!;
+}
 
 fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] image_pixels = {}) @nodiscard
 {

@@ -940,3 +940,43 @@ The demo uses Ctrl+K, Ctrl+R for Reset and Ctrl+K's one-second fallback for Swap
 Returned replay packets are owned values for immediate ordinary dispatch, not
 an exclusive capability to inject input later. Copies do not provide exactly-once
 authority across copied results. See [T41 validation](validation-t41.md).
+
+### Native key preview and acknowledgement
+
+A real Windows keydown now carries `Event.key_ticket`, a `KeyTicket` with opaque
+window/sequence identity. Native polling returns after that key and leaves its
+Windows message untranslated. After processing the event, call
+`gpu::key_decision(renderer, event.key_ticket, consumed)` exactly once. A consumed
+key is not translated; an unconsumed key runs normal native translation once and
+its WM_CHAR text arrives through the existing text path. A second poll before the
+decision returns `input::KEY_PENDING`. Foreign, stale and duplicate decisions
+return `input::STALE_KEY`. Renderer lease and window thread checks still apply.
+
+Ticket copies alias the same decision; they do not retain the renderer/window or
+create another decision. Do not release a ticket or treat copying as cloning.
+On an application error/quit path, explicitly consume/drop an unresolved key
+before unwinding its owner scope, or close the owning renderer/window. The demo
+uses deferred cleanup for this normal-error case. Raw MSG storage stays private.
+
+`Event.key_text` is copied UTF8, at most 256 bytes. `PREVIEW` contains the key's
+prospective printable text; it is metadata and is not inserted by the editor.
+`PREFER_CHARACTER` marks dead-key or character-producing modifier behavior that
+must stay on the native character path. Both command consumers currently bypass
+it. `NONE` carries no preview; `REPLAY` is reserved for native-independent replay
+values and cannot retain a native ticket. Native input normalization rejects a
+forged replay mode, malformed UTF8, invalid placement and partial ticket identity.
+
+The preview uses `ToUnicodeEx` flag 4 without changing native dead-key state. The
+backend checks the Windows 10 1607+ contract before using it and exposes
+`platform::capabilities().key_text_preview`; an unavailable probe leaves previews
+absent. Dead-character/layout messages produce a text boundary for pending-key
+cancellation. Unrelated WM_CHAR/WM_UNICHAR and IMM packets keep their separate
+delivery paths. [Microsoft's translation contract](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-tounicodeex)
+describes the nonmutating flag; [TranslateMessage](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-translatemessage)
+describes native character delivery after a pass decision.
+
+This is the native ownership protocol. The tree still excludes possibly printable
+bindings until its buffering/default-editor replay path carries preview text.
+The existing nontext shortcuts and ordinary typing use the new decision API.
+Real dead-key layouts, AltGr, IME/language and broad keyboard qualification remain
+unverified. See [T42 validation](validation-t42.md).

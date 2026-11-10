@@ -1,9 +1,9 @@
 // Public C3 event values. Native packets stay in the private platform adapter.
 module input;
 import std::math, text::unicode;
-excuse { OVERFLOW, INVALID_EVENT, PLATFORM_ERROR }
+excuse { OVERFLOW, INVALID_EVENT, PLATFORM_ERROR, KEY_PENDING, STALE_KEY }
 const CAPACITY = 128;
-enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END }
+enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END, TEXT_BOUNDARY }
 typedef Scalar = uint;
 fn bool valid_scalar(Scalar value) => (uint)value <= 0x10ffff && ((uint)value < 0xd800 || (uint)value > 0xdfff);
 struct Size { uint width, height; }
@@ -50,6 +50,8 @@ struct Event
     Size size;
     Scalar scalar;
     CompositionText composition;
+    KeyText key_text;
+    KeyTicket key_ticket;
 }
 struct Batch
 {
@@ -61,6 +63,10 @@ struct Batch
 }
 fn bool Event.valid(self)
 {
+    if (!self.key_text.valid() || !self.key_ticket.valid()) return false;
+    if (self.kind != Kind.KEY_DOWN && (self.key_text.mode != KeyTextMode.NONE || self.key_ticket.present())) return false;
+    if ((self.key_text.mode == KeyTextMode.PREVIEW || self.key_text.mode == KeyTextMode.PREFER_CHARACTER) && !self.key_ticket.present()) return false;
+    if (self.key_text.mode == KeyTextMode.REPLAY && self.key_ticket.present()) return false;
     if (!valid_modifiers(self.modifiers)) return false;
     if (!known_key(self.key) || !math::is_finite(self.x) || !math::is_finite(self.y) || !math::is_finite(self.delta)) return false;
     if (self.kind != Kind.TEXT && self.scalar) return false;
@@ -78,6 +84,7 @@ fn bool Event.valid(self)
         case Kind.RESIZE: return self.size.width <= 16384 && self.size.height <= 16384;
         case Kind.CANCEL: case Kind.FOCUS_IN: case Kind.FOCUS_OUT: return true;
         case Kind.COMPOSITION_START: case Kind.COMPOSITION_END: return self.key == Key.NONE;
+        case Kind.TEXT_BOUNDARY: return self.key == Key.NONE;
         default: return false;
     }
 }

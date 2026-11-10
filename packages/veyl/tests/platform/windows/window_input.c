@@ -9,12 +9,69 @@
 static void require(int condition, int code) {
     if (!condition) { fprintf(stderr, "INPUT CHECK FAILED: %d\n", code); exit(code); }
 }
+static KeyTicket retired_ticket;
 static uint32_t select_events(const Input* input, InputEvent* events, uint32_t first, uint32_t last) {
     uint32_t count = 0;
     for (uint32_t i = 0; i < input->count; ++i)
         if (input->events[i].kind >= first && input->events[i].kind <= last) events[count++] = input->events[i];
     return count;
 }
+static int poll_with_decisions(NativeWindow* window, int wait, uint32_t timeout, Input* input) {
+    Input* combined = calloc(1, sizeof(*combined)); require(combined != NULL, 97);
+    int status = platform_window_poll_timeout(window, wait, timeout, input);
+    while (status > 0) {
+        require(input->count <= INPUT_CAPACITY - combined->count, 98);
+        combined->width = input->width; combined->height = input->height;
+        combined->mouse_x = input->mouse_x; combined->mouse_y = input->mouse_y;
+        combined->down = input->down; combined->focused = input->focused; combined->dirty |= input->dirty;
+        int decided = 0;
+        for (uint32_t i = 0; i < input->count; ++i) {
+            combined->events[combined->count++] = input->events[i];
+            KeyTicket key = input->events[i].key_ticket;
+            if (key.sequence) { require(platform_window_key_decision(window, key.window, key.sequence, 0) == 1, 96); decided = 1; }
+        }
+        if (!decided) break;
+        status = platform_window_poll_timeout(window, 0, 0, input);
+    }
+    if (status > 0) *input = *combined;
+    free(combined);
+    return status;
+}
+static void key_protocol(NativeWindow* window, HWND hwnd, Input* input, InputEvent* events) {
+    require(platform_key_text_supported(), 100); // Executed host requires the preview contract.
+    for (int i = 0; i < 4; ++i) require(poll_with_decisions(window, 0, 0, input) == 1, 101);
+    require(PostMessageW(hwnd, WM_KEYDOWN, 'A', 1), 102);
+    require(PostMessageW(hwnd, WM_CHAR, '!', 1), 103);
+    require(PostMessageW(hwnd, WM_KEYDOWN, 'B', 1), 104);
+    require(platform_window_poll_timeout(window, 0, 0, input) == 1 && select_events(input, events, INPUT_KEY_DOWN, INPUT_KEY_DOWN) == 1, 105);
+    KeyTicket first = events[0].key_ticket;
+    retired_ticket = first;
+    require(first.window && first.sequence && events[0].key == INPUT_KEY_A && events[0].key_text.length, 106);
+    require(platform_window_poll_timeout(window, 0, 0, input) == -3, 107);
+    require(platform_window_key_decision(window, first.window + 1, first.sequence, 1) == 0, 108);
+    require(platform_window_key_decision(window, first.window, first.sequence, 2) == 0, 109);
+    require(platform_window_key_decision(window, first.window, first.sequence, 1) == 1, 110);
+    require(platform_window_key_decision(window, first.window, first.sequence, 1) == 0, 111);
+    require(platform_window_poll_timeout(window, 0, 0, input) == 1 && select_events(input, events, INPUT_TEXT, INPUT_TEXT) == 1 && events[0].scalar == '!', 112);
+    require(select_events(input, events, INPUT_KEY_DOWN, INPUT_KEY_DOWN) == 1 && events[0].key == INPUT_KEY_B, 113);
+    KeyTicket second = events[0].key_ticket;
+    require(second.window == first.window && second.sequence > first.sequence, 114);
+    require(platform_window_key_decision(window, first.window, first.sequence, 0) == 0, 115);
+    require(platform_window_key_decision(window, second.window, second.sequence, 0) == 1, 116);
+    require(platform_window_poll_timeout(window, 0, 0, input) == 1 && select_events(input, events, INPUT_TEXT, INPUT_TEXT) == 1 &&
+        (events[0].scalar == 'b' || events[0].scalar == 'B'), 117);
+    // No A text was translated; unrelated ! and the explicitly passed B survive.
+}
+static void foreign_key_ticket(NativeWindow* window, HWND hwnd, Input* input, InputEvent* events) {
+    require(PostMessageW(hwnd, WM_KEYDOWN, VK_F5, 1), 118);
+    require(platform_window_poll_timeout(window, 0, 0, input) == 1 && select_events(input, events, INPUT_KEY_DOWN, INPUT_KEY_DOWN) == 1, 119);
+    KeyTicket current = events[0].key_ticket;
+    require(current.window != retired_ticket.window && current.sequence, 120);
+    require(platform_window_key_decision(window, retired_ticket.window, current.sequence, 1) == 0, 121);
+    require(platform_window_key_decision(window, current.window, current.sequence, 1) == 1, 122);
+}
+#define platform_window_poll(window, wait, input) poll_with_decisions(window, wait, INFINITE, input)
+#define platform_window_poll_timeout(window, wait, timeout, input) poll_with_decisions(window, wait, timeout, input)
 static DWORD WINAPI post_wakeup(void* context) {
     Sleep(20);
     return !PostMessageW((HWND)context, WM_KEYDOWN, VK_F6, 1);
@@ -65,6 +122,7 @@ int main(void) {
     require(input != NULL && events != NULL, 60);
     require(platform_window_poll(window, 0, input) == 1, 3);
     timed_poll(window, hwnd, input, events);
+    key_protocol(window, hwnd, input, events);
     require(PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 11)), 4);
     require(PostMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(22, 23)), 5);
     require(PostMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(30, 31)), 6);
@@ -154,6 +212,7 @@ int main(void) {
     require(system_window != NULL && platform_window_handles(system_window, &handles), 78);
     hwnd = (HWND)handles.window; ShowWindow(hwnd, SW_HIDE);
     require(platform_window_poll(system_window, 0, input) == 1, 79);
+    foreign_key_ticket(system_window, hwnd, input, events);
     SendMessageW(hwnd, WM_SYSKEYDOWN, VK_F4, (LPARAM)(1ULL << 29));
     require(platform_window_poll(system_window, 0, input) == 0, 80);
     platform_window_close(system_window);

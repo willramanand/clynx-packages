@@ -5,7 +5,7 @@ typedef struct NativeWindow NativeWindow;
 enum { INPUT_CAPACITY = 128 };
 enum { INPUT_MOVE = 1, INPUT_PRESS, INPUT_RELEASE, INPUT_WHEEL, INPUT_CANCEL,
        INPUT_KEY_DOWN, INPUT_KEY_UP, INPUT_FOCUS_IN, INPUT_FOCUS_OUT, INPUT_RESIZE, INPUT_TEXT,
-       INPUT_COMPOSITION_START, INPUT_COMPOSITION_UPDATE, INPUT_COMPOSITION_COMMIT, INPUT_COMPOSITION_END };
+       INPUT_COMPOSITION_START, INPUT_COMPOSITION_UPDATE, INPUT_COMPOSITION_COMMIT, INPUT_COMPOSITION_END, INPUT_TEXT_BOUNDARY };
 enum { INPUT_KEY_NONE, INPUT_KEY_TAB, INPUT_KEY_ENTER, INPUT_KEY_SPACE, INPUT_KEY_ESCAPE,
        INPUT_KEY_LEFT, INPUT_KEY_RIGHT, INPUT_KEY_HOME, INPUT_KEY_END, INPUT_KEY_BACKSPACE,
        INPUT_KEY_DELETE, INPUT_KEY_A, INPUT_KEY_Z, INPUT_KEY_Y, INPUT_KEY_C, INPUT_KEY_V, INPUT_KEY_X,
@@ -23,11 +23,17 @@ enum { INPUT_KEY_NONE, INPUT_KEY_TAB, INPUT_KEY_ENTER, INPUT_KEY_SPACE, INPUT_KE
 enum { INPUT_SHIFT = 1, INPUT_CONTROL = 2, INPUT_ALT = 4, INPUT_SUPER = 8 };
 enum { INPUT_COMPOSITION_LIMIT = 2048 };
 typedef struct { uint32_t length, anchor, caret; char storage[INPUT_COMPOSITION_LIMIT]; } CompositionText;
+enum { INPUT_KEY_TEXT_LIMIT = 256, INPUT_KEY_TEXT_NONE = 0, INPUT_KEY_TEXT_PREVIEW,
+       INPUT_KEY_TEXT_PREFER_CHARACTER, INPUT_KEY_TEXT_REPLAY };
+typedef struct { uint32_t mode, length; char storage[INPUT_KEY_TEXT_LIMIT]; } KeyText;
+typedef struct { uint64_t window, sequence; } KeyTicket;
 typedef struct {
     uint32_t kind;
     float x, y, delta;
     uint32_t key, modifiers, repeat, width, height, scalar;
     CompositionText composition;
+    KeyText key_text;
+    KeyTicket key_ticket;
 } InputEvent;
 typedef struct {
     uint32_t width, height;
@@ -43,6 +49,8 @@ NativeWindow* platform_window_open(const char* title, uint32_t width, uint32_t h
 void platform_window_close(NativeWindow* window);
 int platform_window_poll(NativeWindow* window, int wait, Input* input);
 int platform_window_poll_timeout(NativeWindow* window, int wait, uint32_t timeout_ms, Input* input);
+int platform_window_key_decision(NativeWindow* window, uint64_t identity, uint64_t sequence, int consumed);
+int platform_key_text_supported(void);
 int platform_window_handles(NativeWindow* window, WindowHandles* handles);
 void platform_window_invalidate(NativeWindow* window);
 int platform_window_text_input(NativeWindow* window, const TextInput* settings);

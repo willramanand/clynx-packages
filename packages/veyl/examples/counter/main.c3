@@ -218,7 +218,18 @@ fn bool? EventContext.deliver(&self, el::ChordResult result, bool* changed)
 }
 fn bool? EventContext.handle(&self, input::Event event, bool* changed)
 {
+    bool decided = !event.key_ticket.present();
+    defer
+    {
+        // Error/quit cleanup drops an untranslated key instead of inserting text
+        // after a failed handler. Normal completion makes the explicit decision.
+        if (!decided)
+        {
+            if (catch err = gpu::key_decision(self.renderer, event.key_ticket, true)) io::eprintfn("Key decision cleanup failed: %s", err);
+        }
+    }
     bool retry;
+    bool consumed;
     do
     {
         el::ChordResult result = self.tree.key_chords(self.keymap, event, gpu::ticks(), self.controller.composing)!;
@@ -227,7 +238,9 @@ fn bool? EventContext.handle(&self, input::Event event, bool* changed)
         if (!result.consumed && self.ordinary(event)!) return true;
         self.refresh(changed)!;
         retry = result.retry;
+        consumed = result.consumed;
     } while (retry);
+    if (!decided) { gpu::key_decision(self.renderer, event.key_ticket, consumed)!; decided = true; }
     return false;
 }
 

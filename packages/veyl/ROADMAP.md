@@ -172,8 +172,13 @@ ordinary frame commits retain a matching prefix, while lifecycle changes retire
 it. Checked/unchecked/native/GPU checks pass. Live combined Ctrl+K/R reset,
 idle timeout swap, focused-editor commands and ordinary typing/undo ran.
 Printable native key/text correlation and broader keymap compatibility remain.
+T42 adds a nonmutating copied key-text preview and typed native decision ticket.
+Native polling pauses before translating a known key; C3 explicitly consumes or
+passes it, so unrelated text never needs heuristic suppression. Focused safe/
+unchecked, native queue, GPU and live typing/undo/chord regressions pass. The
+printable tree consumer/replay path still needs to carry the copied preview.
 
-Next continue T5 with remaining key/text correlation and broader keymap behavior, plus
+Next continue T5 with printable key-text replay/command admission and broader keymap behavior, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Layout, shaping, styling and keyed action foundations now
@@ -197,7 +202,7 @@ API audit remains open.
 | Area | Current position |
 |---|---|
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
-| Keyboard/shortcuts/actions | 80 named keys, contextual maps/action routes and nontext native chords with ordered replay checked; printable key/text correlation, context predicates and broader map remain |
+| Keyboard/shortcuts/actions | 80 named keys, contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission, context predicates and broader map remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |

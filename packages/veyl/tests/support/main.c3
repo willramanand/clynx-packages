@@ -4,6 +4,7 @@ import composition_checks, composition_packet_checks, color_checks, key_checks, 
 import shape_checks, position_checks, image_checks, qoi_checks, image_decode_checks, alignment_checks, kit_button_checks;
 import chord_checks;
 import tree_chord_checks;
+import key_text_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -21,6 +22,7 @@ fn int main()
     binding_checks::run();
     chord_checks::run();
     tree_chord_checks::run();
+    key_text_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

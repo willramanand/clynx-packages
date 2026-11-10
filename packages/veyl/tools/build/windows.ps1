@@ -33,6 +33,10 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         if ($LASTEXITCODE) { throw 'Native wait contract compilation failed.' }
         & "$Output/wait-packet-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native wait contract check failed.' }
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/key-text-check.obj" "/Fe$Output/key-text-check.exe" "$Root/tests/platform/windows/key_text_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native key preview check compilation failed.' }
+        & "$Output/key-text-check.exe" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native key preview check failed.' }
         foreach ($file in $Backend.verificationSources) {
             $name = [IO.Path]::GetFileNameWithoutExtension($file)
             $object = Join-Path $Output "$name.obj"

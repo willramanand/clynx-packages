@@ -104,7 +104,7 @@ fn void? append_key(ChordState* chords, input::Event event, uint index) @private
 fn bool cancellation_event(input::Kind kind) @private =>
     kind == input::Kind.PRESS || kind == input::Kind.CANCEL || kind == input::Kind.RESIZE || kind == input::Kind.FOCUS_OUT || kind == input::Kind.FOCUS_IN ||
     kind == input::Kind.WHEEL || kind == input::Kind.COMPOSITION_START || kind == input::Kind.COMPOSITION_UPDATE ||
-    kind == input::Kind.COMPOSITION_COMMIT || kind == input::Kind.COMPOSITION_END || kind == input::Kind.TEXT;
+    kind == input::Kind.COMPOSITION_COMMIT || kind == input::Kind.COMPOSITION_END || kind == input::Kind.TEXT || kind == input::Kind.TEXT_BOUNDARY;
 fn State*? chord_tree(Tree* tree, ulong now) @private
 {
     State* state = validate_tree(tree)!;
@@ -149,7 +149,7 @@ fn ChordResult? Tree.key_chords(&self, bindings::Keymap* map, input::Event event
     if (!event.valid()) return input::INVALID_EVENT~;
     State* state = chord_tree(self, now)!;
     bindings::Keymap eligible = command_map(map)!;
-    if (composing || !state.window_active || cancellation_event(event.kind))
+    if (composing || !state.window_active || cancellation_event(event.kind) || event.key_text.mode == input::KeyTextMode.PREFER_CHARACTER)
     {
         retire_chords(state); return {.cancelled = true};
     }
