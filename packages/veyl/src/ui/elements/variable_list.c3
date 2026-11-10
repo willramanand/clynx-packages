@@ -6,7 +6,7 @@ import ui, gpui, ui::list @public, std::math;
 
 enum ListMeasuring { VISIBLE, ALL }
 struct VariableListOptions { float overdraw; ListWidth horizontal; float content_width; ListSizing sizing; ListMeasuring measuring; }
-struct VariableListInfo { uint count, first, end; float content_width; ulong revision; uint unknown; double known_height; }
+struct VariableListInfo { uint count, first, end; float content_width; ulong revision; uint unknown; double known_height; bool provisional; }
 struct VariableAnchor @private { uint index; double within; }
 fn double virtual_base(NodeData* node) @private => node.uniform ? node.uniform_plan.base : node.variable ? node.variable_plan.base : 0;
 fn double variable_prefix(ui::list::Data* data, uint index) @private => ui::list::range_entry(data,0,index).summary.height;
@@ -204,7 +204,10 @@ macro void? @build_variable_rows(Frame self, Node list; @body(uint index, Node r
         state.uniform_wrapper=true;
         Node row=self.add({self,node.variable_group_index-1},box((Key)item.id.value,item.size.height).column(0,0).absolute().clip())!;
         state.uniform_wrapper=false; state.uniform_row=row.index; state.nodes[row.index].variable_index=index;
+        state.nodes[row.index].variable_row=true; state.nodes[row.index].variable_row_owner=list.index+1;
+        state.nodes[row.index].variable_ready_value=true;
         @body(index,row);
+        if (state.nodes[row.index].variable_ready_declared && state.nodes[row.index].variable_ready_value != data.items[index].measured) return LAYOUT_UNSTABLE~;
     }
     state.uniform_build=false; self.layout()!;
     ui::Rect area=content_bounds(node); ui::Rect planned=node.variable_plan.viewport;

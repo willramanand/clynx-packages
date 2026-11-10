@@ -2659,7 +2659,7 @@ estimates with hint_uniform_height. The cached-only builder requires known sizes
 ```c3
 import ui, ui::list, ui::elements;
 alias el = module ui::elements;
-fn void? render_rows(el::Tree* tree, ui::list::State model, el::ScrollHandle scroll)
+fn void? render_rows(el::Tree* tree, ui::list::State model, el::ScrollHandle scroll, bool ready=true)
 {
     tree.@frame({0, 0, 320, 240}, el::box((el::Key)1, 0).column(0, 0); el::Frame source)
     {
@@ -2668,6 +2668,7 @@ fn void? render_rows(el::Tree* tree, ui::list::State model, el::ScrollHandle scr
         source.layout()!;
         source.@measured_variable_rows(list; el::Frame frame, uint index, el::Node row)
         {
+            frame.variable_row_ready(row, ready)!;
             (void)frame.add(row, el::box((el::Key)7, 10 + (float)(index % 3) * 5)
                 .bg(ui::rgb(0x225588)).on_click((ui::Action)(index + 1)))!;
         }!;
@@ -2732,7 +2733,8 @@ values and can remain readable after the model's final lease/registry closes.
 Stale world geometry after live scrolling rejects until a successful rebuild.
 variable_info returns copied count, coarse first/end materialized range (which can
 span skipped zeros or unknown gaps), content width, model revision, unknown count
-and known_height. ScrollSnapshot.estimated is true when any row lacks a completed
+and known_height, plus provisional for the current measurement pass.
+ScrollSnapshot.estimated is true when any row lacks a completed
 measurement, including unknown rows or supplied size hints. Its numeric range is
 then based on currently known sizes, not a complete measured extent.
 
@@ -2763,9 +2765,10 @@ descendant alignment retains adjacent row materialization after discovery.
 Use {.measuring = ListMeasuring.ALL} to measure every item before constructing
 visible rows. It supports a complete measured extent without caller-supplied
 hints, at the cost of callbacks for the entire bounded model and possible width
-retries. The current ALL path samples all rows on each frame; cached all-item
-scheduling refinements and readiness callbacks remain. The actual frame node
-budget still applies only to materialized rows.
+retries. At unchanged width it reuses completed offscreen measurements, retries
+unmeasured/unfinished items and samples visible rows afresh. Width/mode changes,
+reset, splice and explicit remeasurement invalidate compatible portions of the
+cache. The actual frame node budget still applies only to materialized rows.
 
 Unknown status remains distinct from an actual zero-height measurement. A zero
 viewport skips lazy samples and retains unresolved requests. An Infer content
@@ -2788,6 +2791,49 @@ undiscovered content is not implemented. Use complete measurements when an exact
 full-model pixel range is needed. No full gesture policy or upstream list parity
 is implied by lazy discovery.
 
-Proportional remeasurement anchors, bottom alignment/follow-tail, offscreen focus
-retention, readiness/cached all-item scheduling, scroll handlers/scrollbar drag and
-complete upstream facade behavior remain. See [T81 validation](validation-t81.md).
+The discovery checks are in [T81 validation](validation-t81.md).
+
+## Measurement readiness and completed cache reuse
+
+Inside a shared measured row builder, call Frame.variable_row_ready(row,ready) to
+declare whether the measured dimensions are stable. The declaration defaults to
+true and can be made once per row scope. A false sample stores known dimensions
+with measured=false. These dimensions remain usable hints and the row retries
+when selected in a later frame. Known zero-height unfinished rows remain eligible
+for sampling, so a placeholder can eventually become ready or grow.
+
+The declaration belongs to the current row wrapper, not its descendants, siblings
+or the frame root. Wrong phase/provenance, expired authority, another App thread,
+duplicate declaration and cached-only builders reject through runtime checks.
+The actual builder may repeat the same declaration; if it declares a value that
+disagrees with the accepted sample/cache readiness, LAYOUT_UNSTABLE rejects the
+frame. An omitted actual declaration preserves the sample decision. A failed or
+aborted frame leaves old cache, metadata, scene and request consumption intact.
+
+variable_info().provisional means at least one latest fresh sample at the current
+width declared not-ready during this pass. ALL can therefore report provisional
+because of an offscreen retry. It differs from info().estimated, which covers the
+entire model's incomplete measurement state. A cached-only frame can have
+estimated=true and provisional=false because it made no fresh declarations.
+Superseded-width samples do not poison final pass status after reconciliation.
+
+At unchanged width ALL schedules missing/invalidated measurements, not every
+completed offscreen row. Visible rows still receive fresh samples. For example,
+the focused 96-item fixture performs 96 initial samples and three on the next
+unchanged frame. Invalidating one offscreen item schedules it alongside those
+three visible samples. A splice retains completed surviving sizes, and width or
+horizontal-mode changes force incompatible dimensions to be measured again.
+This is callback-count evidence, not broad performance qualification.
+
+The per-frame sampled set prevents a not-ready result from being polled repeatedly
+at the same width in one frame. When unfinished dimensions and readiness remain
+unchanged, publishing another such frame does not itself invalidate the App again.
+The consumer must request a frame when readiness or content changes; call
+remeasure_items for changed offscreen content whose completed cache is invalid.
+
+Readiness currently controls measurement hints/retry and metadata. Provisional
+logical-anchor preservation and pending-end settling are not yet implemented;
+ordinary frame clamping/request publication still applies. A retained readiness
+callback facade, proportional remeasurement anchors, bottom alignment/follow-tail,
+offscreen focus, undiscovered-frontier input policy, scroll handlers/scrollbar
+drag and full upstream facade remain. See [T82 validation](validation-t82.md).

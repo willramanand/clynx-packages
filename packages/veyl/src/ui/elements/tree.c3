@@ -187,6 +187,8 @@ struct NodeData
     fault tracker_error;
     bool tracker_keep;
     bool variable, variable_planned, variable_ready, variable_started, variable_group;
+    bool variable_measured_builder, variable_row, variable_sample, variable_ready_declared, variable_ready_value;
+    uint variable_row_owner;
     ui::list::Capture* variable_capture;
     ui::list::Data* variable_snapshot;
     VariableListOptions variable_options;

@@ -530,6 +530,20 @@ unchecked evidence. Partial models still scroll within currently known pixel
 extent; exact motion/endpoint routing through undiscovered frontiers, follow-tail,
 readiness/measurement scheduling refinements and full facade behavior remain.
 
+T82 adds scoped variable-row measurement readiness and ALL cache scheduling.
+Builders can declare ready once per row; false keeps a known size hint with
+measured=false, including zero-height placeholders. Selected unfinished rows retry
+on later frames, and contradictory actual declarations reject transactionally.
+ALL mode reuses completed offscreen dimensions at the same width, samples visible
+rows afresh, and retries invalidated/unfinished rows. Width/mode, splice/reset and
+explicit remeasurement invalidate the appropriate cache. Provisional pass metadata
+tracks latest fresh readiness at the current width, separately from whole-model
+estimated extent. Scope/thread guards, no repeated invalidation for an unchanged
+provisional frame, cache callback counts and fault/abort/mismatch rollback pass
+portable/Windows headless checked/unchecked checks. Provisional anchor/end-request
+settling, retained readiness callback facade, undiscovered-frontier input policy,
+follow-tail/offscreen focus and full facade behavior remain.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.

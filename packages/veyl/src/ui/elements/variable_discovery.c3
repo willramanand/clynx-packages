@@ -51,7 +51,7 @@ fn VariableGoal? variable_goal(Frame frame, Node list) @private
     return result;
 }
 fn bool discovery_needs(ui::list::Data* data, uint index, bool[] sampled) @private =>
-    !sampled[index] && (!data.items[index].known || data.items[index].size.height > 0);
+    !sampled[index] && (!data.items[index].known || !data.items[index].measured || data.items[index].size.height > 0);
 
 // Returns the next logical row requiring a fresh sample, or count once coverage
 // is ready. Unknown rows are visited by index, never replaced with invented hints.
@@ -125,11 +125,13 @@ fn uint discovery_next(NodeData* node, VariableGoal goal, bool[] sampled, bool b
     for (uint i=end;i<data.count;i++)
     {
         if (!data.items[i].known) return i;
+        if (data.items[i].size.height > 0 && scroll_data(node.tracker)!!.request == ScrollRequest.KEY && !sampled[i]) return i;
         if (data.items[i].size.height > 0) break;
     }
     for (uint i=first;i>0;i--)
     {
         if (!data.items[i-1].known) return i-1;
+        if (data.items[i-1].size.height > 0 && scroll_data(node.tracker)!!.request == ScrollRequest.KEY && !sampled[i-1]) return i-1;
         if (data.items[i-1].size.height > 0) break;
     }
     *desired=variable_prefix(data,index)+within;

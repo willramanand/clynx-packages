@@ -317,7 +317,7 @@ fn void publish_scrolls(Tree* tree) @private
         data.variable=node.variable;
         mem::free(data.variable_data); data.variable_data=node.variable_snapshot; node.variable_snapshot=null;
         data.variable_info=node.variable ? (VariableListInfo){node.variable_capture.data.count,node.variable_plan.first,node.variable_plan.end,node.variable_width,node.variable_capture.data.revision,
-            node.variable_capture.data.tree[1].summary.unknown,node.variable_capture.data.tree[1].summary.height} : (VariableListInfo){};
+            node.variable_capture.data.tree[1].summary.unknown,node.variable_capture.data.tree[1].summary.height,node.variable_capture.provisional} : (VariableListInfo){};
         data.uniform=node.uniform;
         if (node.uniform)
         {

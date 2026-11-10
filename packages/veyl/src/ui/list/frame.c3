@@ -2,7 +2,12 @@
 // model pointer is part of the public list API.
 module ui::list;
 import gpui @public, ownership::lease @public;
-struct Capture @private { State owner; Data* data; bool changed; }
+struct Capture @private
+{
+    State owner; Data* data; bool changed, provisional;
+    uint provisional_count;
+    bool[ITEM_LIMIT] provisional_rows;
+}
 fn Capture*? capture(State state, gpui::App* app) @private
 {
     Data* old=write_access(state)!;
@@ -26,16 +31,24 @@ fn void? capture_width(Capture* capture, float width, bool unconstrained) @priva
     if (capture.data.layout_known && capture.data.layout_width == width && capture.data.layout_unconstrained == unconstrained) return;
     capture_changed(capture)!;
     capture.data.layout_width=width; capture.data.layout_known=true; capture.data.layout_unconstrained=unconstrained;
+    capture.provisional=false; capture.provisional_count=0; capture.provisional_rows={};
     for (uint i=0;i<capture.data.count;i++) capture.data.items[i].measured=false;
     rebuild(capture.data)!;
 }
-fn void? capture_measure(Capture* capture, uint index, Size size) @private
+fn void? capture_measure(Capture* capture, uint index, Size size, bool ready=true) @private
 {
     if (!valid_size(size)) return INVALID_SIZE~;
+    if (capture.provisional_rows[index] != !ready)
+    {
+        if (ready) { capture.provisional_count--; }
+        else { capture.provisional_count++; }
+        capture.provisional_rows[index]=!ready;
+    }
+    capture.provisional=capture.provisional_count > 0;
     Item* item=&capture.data.items[index];
-    if (item.measured && item.size.width == size.width && item.size.height == size.height) return;
+    if (item.known && item.measured == ready && item.size.width == size.width && item.size.height == size.height) return;
     capture_changed(capture)!;
-    item.size=size; item.known=true; item.measured=true;
+    item.size=size; item.known=true; item.measured=ready;
     rebuild(capture.data)!;
 }
 fn void drop_capture(Capture** pointer, bool commit=false) @private

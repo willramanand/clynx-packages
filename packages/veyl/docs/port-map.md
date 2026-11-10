@@ -1001,3 +1001,23 @@ coverage. Candidate measurements, requests and scene remain commit-only.
 The current physical input range is the known extent; undiscovered-frontier
 motion/endpoint routing, readiness, cached all-item scheduling, follow-tail and
 full retained facade parity remain. See [T81 validation](validation-t81.md).
+
+## T82 measurement readiness and cache scheduling
+
+Reviewed ListItem.with_measurement, measurement-readiness values and completed
+size reuse in layout_all_items in pinned
+[list.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs),
+blob `070d4b081eadd13fde1726792b01d557f1964653`. Not-ready sizes remain hints,
+completed offscreen sizes can be reused, and consumers request a frame when
+readiness changes. No Rust source text is copied.
+
+Original C3 adaptation declares readiness inside checked sample/actual row scopes
+rather than retaining a raw closure. Actual declarations must agree with accepted
+sample/cache state. The private candidate preserves not-ready sizes, retries
+selected zero-size hints and tracks latest current-width provisional metadata.
+ALL skips completed offscreen dimensions while refreshing viewport samples and
+invalidated rows. Publication and cleanup reuse explicit frame leases.
+
+This does not port provisional anchor/pending-end settling or the retained
+readiness callback facade. Follow-tail, broader input/focus/list facade behavior
+and qualification remain. See [T82 validation](validation-t82.md).

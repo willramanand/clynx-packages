@@ -530,6 +530,21 @@ still limited by known extent, so richer undiscovered-frontier input/endpoint
 policy remains alongside follow-tail/readiness/full facade work. No new native
 ABI or platform adapter is added. See [T81 validation](validation-t81.md).
 
+T82 adds variable_readiness.c3 for the scoped variable_row_ready declaration. Sample
+and actual wrappers carry checked row-scope markers; cached builders cannot
+declare fresh readiness. Samples retain not-ready sizes as known hints rather than
+completed measurements, and actual declarations must agree before the frame can
+publish. No raw callback state or native ABI is retained.
+
+ALL scheduling now skips completed offscreen items at compatible width, retries
+unmeasured items and shares logical viewport sampling with VISIBLE mode. Zero-size
+unfinished hints remain eligible for retry. The capture records latest provisional
+results per row, clears superseded width-pass status, and publishes copied pass
+metadata alongside existing snapshots. Unchanged provisional data does not force
+another App invalidation. Anchor/end deferral is still separate work; this slice
+does not establish upstream provisional scrolling behavior. See
+[T82 validation](validation-t82.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.
