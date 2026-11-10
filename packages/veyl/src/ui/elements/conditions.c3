@@ -90,3 +90,17 @@ fn bool? Tree.next_binding_when(&self, bindings::NamedKeymap* map, KeyMatch* mat
     match.candidate_index = next; match.action = candidates.storage[next].action; match.context = candidates.storage[next].context;
     return true;
 }
+// Informational copied snapshots. These wrappers use committed focus/scopes but
+// do not dispatch or promise a handler; use the normal checked route to invoke.
+fn void? Tree.bindings_for_action_when(&self, bindings::NamedKeymap* map, ui::Action action, bindings::BindingList* output)
+{
+    if (!output) return bindings::INVALID_BINDING~;
+    ConditionalDispatch* stage = conditional_dispatch(self, map)!; defer mem::free(stage);
+    map.bindings_for_action_in(action, &stage.scopes, output)!;
+}
+fn void? Tree.possible_bindings_when(&self, bindings::NamedKeymap* map, bindings::Stroke[] prefix, bindings::BindingList* output)
+{
+    if (!output) return bindings::INVALID_BINDING~;
+    ConditionalDispatch* stage = conditional_dispatch(self, map)!; defer mem::free(stage);
+    map.possible_next(prefix, &stage.scopes, output)!;
+}

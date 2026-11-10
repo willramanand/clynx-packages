@@ -200,7 +200,13 @@ legacy scope pinning remains available. Checked candidate iteration and owned
 unhandled command input prevent swallowing text when no action handles a binding.
 Portable/native headless checked/unchecked suites pass; live/GPU review remains.
 
-Next continue T5 with keymap inspection/disabled visibility and printable integration review, plus
+T47 adds copied binding inspection: structural context coverage, stored/current
+shortcut visibility, highest display binding and possible next sequences. Focused
+tree queries use committed context and agree with executed action routing without
+advancing pending input. Portable/native headless checked/unchecked checks pass.
+This does not complete keymap parsing, keyboard layout equivalence or timing parity.
+
+Next continue T5 with keystroke parsing/named keyboard coverage and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Layout, shaping, styling and keyed action foundations now
@@ -224,7 +230,7 @@ API audit remains open.
 | Area | Current position |
 |---|---|
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
-| Keyboard/shortcuts/actions | 80 named keys, contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission headless checks pass, live review pending; named context conditions integrated with headless checks; layered runtime source/disabled precedence checked headlessly; inspection, parsing and broader map remain |
+| Keyboard/shortcuts/actions | 80 named keys, contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission headless checks pass, live review pending; named context conditions integrated with headless checks; layered runtime source/disabled precedence checked headlessly; inspection/current shortcut labels checked headlessly; parsing, timer/layout behavior and broader map remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |

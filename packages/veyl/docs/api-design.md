@@ -1158,7 +1158,62 @@ The demo uses layered Editor/F5 registration, tries another binding for an
 unhandled action, and supplies the owned default replay path. Its Ctrl+K fallback
 is registered before Ctrl+K Ctrl+R so the later longer binding remains pending.
 Headless checked/unchecked evidence is recorded in [T46 validation](validation-t46.md).
-Live/GPU review remains pending. Action/binding inspection, context-superset
-analysis, keystroke string parsing, layout equivalents, timer pause/modifier
-behavior and broader API/language qualification remain open; this is not full
-keymap parity.
+Live/GPU review remains pending. T47 adds inspection/context coverage below.
+Keystroke string parsing, layout equivalents, timer pause/modifier behavior and
+broader API/language qualification remain open; this is not full keymap parity.
+
+### Copied binding inspection
+
+`Predicate.is_superset(other)` provides the pinned structural context-coverage
+heuristic: equal expressions, a covering disjunction branch, a descendant's child
+or a conjunction member can establish coverage. It is not a complete Boolean
+implication solver; commuted conjunctions and some logically implied expressions
+remain unproven. Malformed/null operands fault before bounded memoized recursion.
+
+Allocate `input::bindings::BindingList` explicitly, preferably on the heap. Each
+entry copies a `BindingInfo {rule, registration, depth, has_depth}`; its rule
+includes owned predicate bytes and source/repeat metadata. `map_revision` records
+the queried revision. Registration indices shift after removal and are not stable
+handles. Results are informational snapshots, not dispatch authority or retained
+references to the map. Ordinary copying does not retain any resource.
+
+`NamedKeymap.all_bindings_for_input(strokes, output)` returns exact registrations
+in reverse registration order without checking context or disabling; controls are
+included. `bindings_for_action(action, output)` returns action registrations in
+increasing registration order after static visibility filtering. A later no-action
+or matching targeted unbind hides an earlier full sequence only if its context
+covers the earlier condition. An unrestricted control covers all scopes; numeric
+coverage requires the same numeric tag. A named expression does not prove coverage
+of an independent numeric tag. Like the pinned static query, this filter does not
+apply the runtime source threshold; static visibility and runtime stronger-source
+survival can differ. Narrow controls leave broader registrations visible.
+
+`bindings_for_action_in(action, scopes, output)` further requires the original
+registration to be active and its action to equal the highest runtime candidate's
+action for that sequence. This explicit eligibility check excludes an inactive
+registration even if an active sibling uses the same action/key. Entries keep
+registration order and report known matching depth. The
+`highest_binding_for_action_in(action, scopes, info_output)` helper copies the
+last visible entry; false leaves `info_output` unchanged. These queries do not
+promise that an action handler exists—invoke through the usual checked route.
+
+`possible_next(prefix, scopes, output)` accepts zero to four valid named strokes.
+It returns strict extensions whose completed full sequence survives runtime
+candidate resolution, sorted by depth and reverse registration. It preserves
+runtime alternatives, not only the first action. Controls remain in resolution
+but never appear as suggestions. This describes full-sequence visibility, not a
+guarantee that a timer or shorter exact binding will wait through every prefix.
+
+`Tree.bindings_for_action_when(map, action, output)` and
+`Tree.possible_bindings_when(map, prefix, output)` use committed focused ancestry.
+They reject during an active frame/stale layout and never mutate the map or pending
+resolver/deadline. Later focus/frame changes do not alter already copied results.
+`Candidates.indices` refer to entries in the compact queried `Keymap`;
+`ResolvedKeymap.registrations` maps those indices to original named registrations.
+
+Each list holds at most 64 copied entries. Queries stage large lists on the heap
+and publish output only on success; malformed maps/prefixes/actions/scopes and null
+outputs reject through ordinary checks in both safety modes. No native state or
+borrowed caller strings escape. See [T47 validation](validation-t47.md). Keystroke parsing,
+layout equivalents, timer/modifier compatibility and full upstream API/platform
+qualification remain open.

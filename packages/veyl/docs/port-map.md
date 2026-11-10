@@ -263,5 +263,25 @@ no Rust implementation text. Legacy map/global/scope policies remain explicitly
 available. The owned native-ticket transport requires an explicit default replay
 buffer when candidates are exhausted; this C3 buffer preserves all admitted
 prefix packets without another native translation. See
-[T46 validation](validation-t46.md). Inspection/superset APIs, keystroke parsing,
-layout equivalents and timer pause/modifier behavior remain separate requirements.
+[T46 validation](validation-t46.md). T47 adds inspection/superset APIs below;
+keystroke parsing, layout equivalents and timer pause/modifier behavior remain
+separate requirements.
+
+## T47 binding inspection and structural coverage
+
+The same pinned `keymap/context.rs`, `keymap.rs` and `key_dispatch.rs` sources
+describe `is_superset`, static action visibility, context-independent exact
+inspection, active action labels and possible next bindings. Stored action
+visibility uses later full-sequence controls with broader context; possible-next
+queries keep controls during runtime matching and return surviving candidates in
+depth/registration order. Static visibility intentionally differs from runtime
+source-sensitive suppression.
+
+Original C3 code uses validated backward AST indices with memoized subtree
+comparison/coverage, copied caller-owned lists and explicit compact-to-named
+registration indices. Current-context labels additionally require the original
+registration to be active, avoiding an inactive same-action sibling's appearance.
+This is a stated C3 contract, not a claim of line-for-line source/API equivalence.
+Tree wrappers use committed scopes and never advance pending input. No Rust
+implementation text is copied. [T47 validation](validation-t47.md) records executed
+scope; keystroke/layout/timing and broader qualification remain open.

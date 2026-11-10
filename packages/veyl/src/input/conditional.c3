@@ -17,7 +17,7 @@ struct ConditionalRule
     uint source;
 }
 struct NamedKeymap { ConditionalRule[LIMIT] entries; uint count; ulong revision; }
-struct ResolvedKeymap { Keymap map; ContextPath contexts; }
+struct ResolvedKeymap { Keymap map; ContextPath contexts; uint[LIMIT] registrations; }
 // Empty condition is unconditional at deepest active depth. Source zero is the
 // strongest/default source; larger indices have weaker disable precedence.
 struct BindingSpec { action::Id action; String condition; RuleKind kind; uint source; bool repeatable; }
@@ -183,7 +183,7 @@ fn void? NamedKeymap.resolve(&self, ScopePath* scopes, ResolvedKeymap* output)
         stage.contexts[i] = scopes.storage[i].named;
         stage.output.contexts.storage[i] = (Context)(i + 1);
     }
-    foreach (&rule : self.entries[:self.count])
+    foreach (registration, &rule : self.entries[:self.count])
     {
         uint depth = 0;
         if (rule.conditional)
@@ -200,10 +200,21 @@ fn void? NamedKeymap.resolve(&self, ScopePath* scopes, ResolvedKeymap* output)
         }
         if (stage.output.map.ordered)
         {
+            stage.output.registrations[stage.output.map.count] = (uint)registration;
             stage.output.map.entries[stage.output.map.count++] = {.sequence = rule.keys, .action = rule.action, .context = (Context)depth,
                 .repeatable = rule.repeatable, .kind = rule.kind, .source = rule.source};
         }
-        else { (void)stage.output.map.bind_sequence(rule.keys.storage[:rule.keys.count], rule.action, (Context)depth, rule.repeatable)!; }
+        else
+        {
+            (void)stage.output.map.bind_sequence(rule.keys.storage[:rule.keys.count], rule.action, (Context)depth, rule.repeatable)!;
+            for (uint i = 0; i < stage.output.map.count; i++)
+            {
+                if (stage.output.map.entries[i].context == (Context)depth && stage.output.map.entries[i].sequence.equals(rule.keys))
+                {
+                    stage.output.registrations[i] = (uint)registration;
+                }
+            }
+        }
     }
     stage.output.map.revision = self.revision;
     *output = stage.output;

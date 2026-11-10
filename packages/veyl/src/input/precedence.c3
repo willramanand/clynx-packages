@@ -2,7 +2,7 @@
 // source-sensitive NoAction and targeted Unbind. Source/behavior map: docs/port-map.md.
 module input::bindings;
 import gpui::action;
-struct Candidates { Match[LIMIT] storage; uint count; bool pending; }
+struct Candidates { Match[LIMIT] storage; uint[LIMIT] indices; uint count; bool pending; }
 fn bool valid_rule(RuleKind kind, action::Id action, bool repeatable) @private
 {
     switch (kind)
@@ -62,6 +62,7 @@ fn Candidates? ordered_candidates(Keymap* map, Sequence keys, Context[] contexts
         bool suppressed = false;
         foreach (target : unbound[:unbound_count]) { if (target == binding.action) suppressed = true; }
         if (suppressed) continue;
+        result.indices[result.count] = rank.index;
         result.storage[result.count++] = {repeat && !binding.repeatable ? (action::Id)0 : binding.action, binding.context, true};
         if (!selected) { first = rank.index; selected = true; }
     }
@@ -86,6 +87,13 @@ fn Candidates? Keymap.candidates(&self, Sequence keys, Context[] contexts = {}, 
     if (self.ordered) return ordered_candidates(self, keys, contexts, repeat, true);
     Prefix matched = self.prefix(keys, contexts, repeat)!;
     Candidates result = {.pending = matched.pending};
-    if (matched.exact.consumed) { result.storage[0] = matched.exact; result.count = 1; }
+    if (matched.exact.consumed)
+    {
+        result.storage[0] = matched.exact; result.count = 1;
+        for (uint i = 0; i < self.count; i++)
+        {
+            if (self.entries[i].sequence.equals(keys) && self.entries[i].context == matched.exact.context) { result.indices[0] = i; break; }
+        }
+    }
     return result;
 }
