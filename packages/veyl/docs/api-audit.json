@@ -557,10 +557,10 @@
         "new",
         "clear"
       ],
-      "status": "experiment only",
-      "implementation": "experiments/taffy-bridge/src/lib.rs",
-      "evidence": "experiments/taffy-bridge/c3/checks.c3",
-      "gap": "Each proof call owns/frees a fresh Taffy tree. Production has no persistent checked Taffy owner or clear lifecycle."
+      "status": "partial",
+      "implementation": "src/ui/layout/ownership.c3",
+      "evidence": "tests/unit/layout_engine.c3",
+      "gap": "T86 adds App-bound explicit engine leases and clear with epoch retirement. Native trees are call-owned; incremental native cache/dirtying and full context facade remain."
     },
     {
       "id": "LAY02",
@@ -569,10 +569,10 @@
       "members": [
         "request_layout"
       ],
-      "status": "experiment only",
-      "implementation": "experiments/taffy-bridge/c3/layout.c3",
-      "evidence": "experiments/taffy-bridge/c3/checks.c3",
-      "gap": "Private generic flex/grid/block/hidden packets cover a small style subset; no full style conversion or production layout ID."
+      "status": "partial",
+      "implementation": "src/ui/layout/ownership.c3",
+      "evidence": "tests/platform/windows/layout.c3",
+      "gap": "T86 requests copied styles and checked child-before-parent nodes through a production Taffy backend. Pixel/auto dimensions, flex direction/growth, uniform padding/gaps and equal-column grid work; full GPUI style conversion remains."
     },
     {
       "id": "LAY03",
@@ -581,10 +581,10 @@
       "members": [
         "request_measured_layout"
       ],
-      "status": "experiment only",
-      "implementation": "experiments/taffy-bridge/c3/measured.c3",
-      "evidence": "experiments/taffy-bridge/c3/measure_checks.c3",
-      "gap": "T85 routes dynamic C3 callbacks with known/definite/min/max-content constraints and original-fault/invalid-result rollback. Production font/text services, layout ownership and frame integration remain."
+      "status": "partial",
+      "implementation": "src/ui/layout/measured.c3",
+      "evidence": "tests/platform/windows/layout.c3",
+      "gap": "T86 routes typed measured-leaf callbacks through the production engine with checked LayoutId and known/definite/min/max constraints. Production font/text services and element-frame integration remain."
     },
     {
       "id": "LAY04",
@@ -593,8 +593,10 @@
       "members": [
         "stretch_auto_size_to_fill"
       ],
-      "status": "missing",
-      "gap": "Explicit proof dimensions only; preserve explicit dimensions and fill root auto dimensions in production integration."
+      "status": "partial",
+      "gap": "T86 fills only auto root dimensions and preserves explicit dimensions. Device-pixel authored-length snapping remains.",
+      "implementation": "src/ui/layout/ownership.c3",
+      "evidence": "tests/platform/windows/layout.c3"
     },
     {
       "id": "LAY05",
@@ -603,10 +605,10 @@
       "members": [
         "compute_layout"
       ],
-      "status": "experiment only",
-      "implementation": "experiments/taffy-bridge/src/lib.rs",
-      "evidence": "experiments/taffy-bridge/c3/checks.c3",
-      "gap": "Exact dependency and unrounded definite-space layout work. Incremental dirtying/cache, DPI authored-length snapping and rollback integration remain."
+      "status": "partial",
+      "implementation": "src/ui/layout/compute.c3",
+      "evidence": "tests/platform/windows/layout.c3",
+      "gap": "T86 computes selected roots through the native Taffy kernel with busy guards, candidate validation and atomic publication. Full style/DPI conversion, incremental dirtying/cache and element-frame/list routing remain."
     },
     {
       "id": "LAY06",
@@ -615,10 +617,10 @@
       "members": [
         "layout_bounds"
       ],
-      "status": "experiment only",
-      "implementation": "experiments/taffy-bridge/src/lib.rs",
-      "evidence": "experiments/taffy-bridge/c3/checks.c3",
-      "gap": "Proof returns parent-relative unrounded bounds. Upstream computes absolute device-space edge snapping then logical bounds."
+      "status": "partial",
+      "implementation": "src/ui/layout/compute.c3",
+      "evidence": "tests/platform/windows/layout.c3",
+      "gap": "T86 returns checked parent-relative or absolute unrounded bounds, retaining independent roots and rejecting stale model geometry. GPUI device-space absolute edge snapping remains."
     },
     {
       "id": "LAY07",
@@ -632,9 +634,9 @@
         "opaque layout identity"
       ],
       "status": "partial",
-      "gap": "T85 adds checked copied space/known-dimension/measurement values. Production owner/generation checked LayoutId and the complete AvailableSpace facade remain; no Rust NodeId may escape.",
-      "implementation": "src/ui/layout/measurement.c3",
-      "evidence": "tests/unit/layout_measurement.c3"
+      "gap": "T86 adds owner/epoch/index checked nonowning LayoutIds alongside typed copied known/space values. Complete context/graph-edit facade and default-space helper conventions remain; native NodeIds never escape.",
+      "implementation": "src/ui/layout/ownership.c3",
+      "evidence": "tests/unit/layout_engine.c3"
     },
     {
       "id": "BUILTINS",

@@ -1,8 +1,10 @@
 # Taffy bridge evaluation
 
-This is an isolated, executed layout dependency proof. Production builds do not
-select these sources and still use the existing C3 layout engine. It is not a
-second GPUI implementation or a completed layout port.
+This retains the isolated C3 frontends used to evaluate the layout dependency.
+T86 promotes their shared Rust kernel, Cargo files and package pin into
+`native/layout`, used by the production typed C3 engine. These experimental C3
+sources remain excluded from production source selection. The existing element
+frame still uses its previous layout path pending complete style/DPI integration.
 
 ```powershell
 ./tools/check-taffy.ps1 -Bootstrap # first setup: fetch locked build dependencies
@@ -12,14 +14,16 @@ second GPUI implementation or a completed layout port.
 
 Requires the existing local C3 compiler, an already-installed x64 MSVC Rust
 toolchain and Windows SDK/build tools. No global installation occurs. Cargo's
-cache is under `.local/cargo-probe`; the Rust DLL, import library and C3 executable
-are under `build/taffy-probe/release`. The script restores its environment changes.
+cache is under `.local/cargo-probe`. The shared native DLL/import library are
+built under `build/layout-native/release`; the C3 executable and a runtime DLL
+copy are under `build/taffy-probe/release`. The build helper restores environment
+changes.
 The proof currently builds on Windows x64 only. Its platform-independent packets
 do not establish macOS/Linux execution or packaging support.
 
-`pin.json` records the exact layout version, package checksum, enabled features
+`native/layout/pin.json` records the exact layout version, package checksum, enabled features
 and compiled supporting crate versions from GPUI's pinned Cargo files.
-`Cargo.lock` fixes the complete resolved graph. Cargo verifies downloads against
+`native/layout/Cargo.lock` fixes the complete resolved graph. Cargo verifies downloads against
 that lock; the check script also hashes the four compiled crate archives against
 `pin.json`. Serde and its macro dependencies occur in Cargo's resolution and
 bootstrap cache but are disabled and not compiled. Their resolved versions are
@@ -48,12 +52,13 @@ with a borrowed typed context and fallible C3 callback using shared
 reach the callback. Original C3 faults and invalid results reject the whole
 output and suppress later callbacks; callback side effects on the caller context
 are not rolled back. No callback or context pointer is retained after the call.
-The complete GPUI style conversion, root auto fill, device-pixel
-snapping, incremental IDs/cache, list reconciliation and production ownership/
-rollback integration are still required. See [the audit](../../docs/api-audit.md).
+The complete GPUI style conversion, device-pixel
+snapping, incremental cache, list reconciliation and full element-frame integration are
+still required. The production engine now has checked leases/IDs and
+transactional bounds publication. See [the audit](../../docs/api-audit.md).
 
-Dependency decision: proceed with a private Taffy adapter for production layout
-and preserve the public C3 contracts. Keep the existing layout path working while
+Dependency decision: T86 now supplies a private Taffy adapter through the
+production `ui::layout` engine, preserving public C3 contracts. Keep the existing layout path working while
 the adapter gains style and measured-leaf parity; switch production only with
 executed geometry/ownership evidence. The proof's DLL linkage is an evaluation
 choice; final packaging and static-versus-shared linking remain open.

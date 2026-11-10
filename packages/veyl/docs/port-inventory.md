@@ -15,6 +15,12 @@ isolated exact Taffy 0.15.0 dependency proof. Transitive public APIs still need
 further enumeration; no audited full-port percentage is available. T85 adds
 shared typed measurement values and dynamic C3 measured-leaf callback evidence
 through that bridge. Full production style/text/frame integration remains open.
+T86 promotes the kernel into the Windows build behind a checked C3 engine with
+explicit leases, scoped node identities, copied styles, root auto fill and
+transactional relative/absolute bounds. Its native flex/grid/measured geometry is
+executed; the existing element-frame path still uses its previous layout engine.
+Broader style/DPI/text/list integration remains, so this does not complete the
+layout families below.
 
 The earlier 12-area estimate describes work streams. A full port contains many
 more behaviors within them. This checklist makes those behaviors explicit;

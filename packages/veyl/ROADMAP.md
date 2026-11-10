@@ -583,6 +583,16 @@ routing through Taffy, including known/definite/min/max-content constraints,
 wrapped geometry, original faults and invalid-result rollback. This establishes
 the measurement boundary; full style/DPI conversion, layout ownership and
 production frame/text/list integration remain next.
+T86 now adds the production `ui::layout` engine with App-bound explicit leases,
+owner/epoch checked LayoutIds, atomic forest/style admission, root auto fill,
+busy guards and transactional parent-relative/absolute geometry. The Windows
+target selects a private Taffy adapter from `src/layout/taffy`, with the pinned
+shared kernel under `native/layout`; normal builds are offline. Real flex/grid/
+intrinsic/measured CPU geometry and ownership/fault checks pass in checked and
+unchecked builds. The existing element-frame path is still active. Next complete
+the current Element style mapping and GPUI device-pixel behavior, then connect
+text/image measurement and frame/list rollback before selecting that engine for
+element frames. This is partial core layout coverage, not full GPUI parity.
 The first label Button/theme from T38 remains a partial Kit slice; Kit expansion
 is deferred under the accepted faster-completion approach.
 

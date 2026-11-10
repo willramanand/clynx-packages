@@ -1,4 +1,4 @@
-"""Pin the isolated dependency experiment and keep it outside production builds."""
+"""Pin the shared native kernel and keep experimental frontends out of production."""
 import json
 from pathlib import Path
 import tomllib
@@ -6,13 +6,14 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 PROBE = ROOT / 'experiments/taffy-bridge'
+NATIVE = ROOT / 'native/layout'
 
 
 class LayoutProbe(unittest.TestCase):
     def test_v116_exact_upstream_dependency_and_feature_set(self):
-        pin = json.loads((PROBE / 'pin.json').read_text())
-        manifest = tomllib.loads((PROBE / 'Cargo.toml').read_text())
-        packages = tomllib.loads((PROBE / 'Cargo.lock').read_text())['package']
+        pin = json.loads((NATIVE / 'pin.json').read_text())
+        manifest = tomllib.loads((NATIVE / 'Cargo.toml').read_text())
+        packages = tomllib.loads((NATIVE / 'Cargo.lock').read_text())['package']
         taffy = manifest['dependencies']['taffy']
         self.assertEqual(taffy['version'], '=0.15.0')
         self.assertFalse(taffy['default-features'])
@@ -35,6 +36,12 @@ class LayoutProbe(unittest.TestCase):
             groups += backend.get('sourceDirectories', []) + backend.get('testDirectories', [])
         selected = {p.resolve() for group in groups for p in (ROOT / group).rglob('*.c3')}
         self.assertTrue(all(p.resolve() not in selected for p in (PROBE / 'c3').glob('*.c3')))
+        self.assertIn('src/layout/taffy', config['targets']['windows-x64']['sourceDirectories'])
+        self.assertNotIn('src/layout/taffy', config['commonDirectories'])
+        self.assertNotIn('src/layout/taffy', config['portableCheckDirectories'])
+        self.assertIn('tests/support/layout.c3', config['portableCheckFiles'])
+        for path in (ROOT / 'src/layout/taffy').glob('*.c3'):
+            self.assertRegex(path.read_text(), r'module\s+[\w:]+\s+@private;')
         audit = json.loads((ROOT / 'docs/api-audit.json').read_text())
         inventory = json.loads((ROOT / 'docs/upstream-inventory.json').read_text())
         self.assertEqual(audit['commit'], inventory['gpui']['commit'])

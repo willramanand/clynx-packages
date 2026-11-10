@@ -1,5 +1,60 @@
 # API design
 
+## Production layout engine (T86)
+
+`ui::layout::Registry` is address-stable and bound to an App/thread. `create()`
+returns an explicitly leased `Engine`; clone creates another lease, assignment
+aliases one, take clears its source, release retires it, and `WeakEngine.upgrade`
+checks lifetime. The registry must outlive all handles and rejects close while
+owners remain. The App must outlive the registry.
+
+`Engine.request(style, children)` copies a style and child IDs after validating
+that every child belongs to this engine/epoch and has no parent. Children are
+requested before parents. `request_measured(style)` creates a measured leaf.
+The returned `LayoutId` is nonowning; engine identity, clear epoch and index are
+checked whenever it is used. Clear retires the previous IDs even when indices
+are reused. Set-style admits the whole value before mutation and invalidates
+previous geometry. The initial style covers pixel/auto dimensions, flex
+direction/grow/shrink, uniform padding, gaps, equal-column grid, block/hidden
+display and intrinsic size. `flex_style()` supplies shrink 1; a zeroed C3 Style
+has shrink 0. Full GPUI style conversion remains open.
+The prototype admits 4096 nodes per engine, depth 256 per solve and 64 equal grid
+columns; a registry has 64 engine objects and 256 explicit leases. Capacity faults
+preserve accepted state. These bounds are not performance qualification.
+
+`Engine.compute(root, available)` computes an unparented root without measured
+leaves. `ui::layout::measured::compute{ContextType}` instead borrows typed context
+and a fallible callback for this solve. The callback receives a checked LayoutId
+and copied known/available dimensions. Only measured leaves call user code;
+ordinary intrinsic leaves are handled internally. The callback/context are never
+retained. Mutation and release reject `LAYOUT_BUSY` during solve. Read-only
+queries can observe previously committed geometry, never a partial candidate.
+Caller callback side effects are not rolled back.
+
+```c3
+ly::Registry registry; registry.init(app)!;
+defer registry.close()!!;
+ly::Engine engine=registry.create()!;
+defer engine.release()!!;
+ly::LayoutId child=engine.request({.width=ly::pixels(80),.height=ly::pixels(20)})!;
+ly::LayoutId[1] children={child};
+ly::LayoutId root=engine.request({.padding=4},children[..])!;
+engine.stretch_auto_size_to_fill(root,{200,100})!;
+engine.compute(root,{ly::definite(200),ly::definite(100)})!;
+ly::Bounds bounds=engine.bounds(child)!;
+```
+
+`stretch_auto_size_to_fill` resolves only auto dimensions and preserves explicit
+ones. Bounds are finite, unrounded logical values: `relative_bounds` is relative
+to the parent; `bounds` accumulates the selected root's ancestors. All selected
+rectangles publish together only after the whole solve succeeds. A failed
+recompute preserves prior valid geometry; model edits make it stale until a
+successful recompute. Independent roots computed at the same model revision
+retain their geometry. Windows builds select the private Taffy adapter; portable
+ownership checks use a deterministic test backend. The current element-frame
+layout still runs its previous path. Full style/DPI snapping, text/image and
+frame/list integration remain. See [T86 validation](validation-t86.md).
+
 `ui::layout` now defines copied `AvailableSpace`/`SpaceSize`, `KnownDimension`/
 `KnownSize`, `Measurement` and `Size` values. Helpers select definite, min-content
 and max-content space. Known zero is distinct from unknown. Validation rejects
@@ -12,11 +67,9 @@ Production layout/text/frame routing remains incomplete. See
 [T85 validation](validation-t85.md).
 
 The [first pinned API audit](api-audit.md) records the remaining context,
-custom-element/view and layout contracts. The isolated Taffy proof uses C3
-values/slices and a private ABI; it has not replaced this document's production
-layout APIs. A production adapter must preserve runtime lifetime checks,
-transactional frame publication and checked ownership rather than expose Rust
-NodeIds or pointers.
+custom-element/view and layout contracts. The production engine preserves C3
+runtime lifetime checks and private ABI separation; complete element-frame
+migration still needs transactional publication and text/list/style integration.
 
 The public language is C3. Use modules, typed generics, hygienic trailing-body
 macros, optionals/faults, slices, distinct IDs and explicit allocator ownership.

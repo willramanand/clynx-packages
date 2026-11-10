@@ -3,7 +3,7 @@
 version = 4
 
 [[package]]
-name = "gpui-c3-taffy-probe"
+name = "gpui-c3-layout"
 version = "0.1.0"
 dependencies = [
  "slotmap",

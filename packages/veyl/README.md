@@ -6,6 +6,7 @@ element / scene model, and wgpu-native rendering. Windows x64 first.
 ```powershell
 ./tools/bootstrap.ps1   # explicit development downloads, pinned SHA256
 ./tools/bootstrap-unicode.ps1 # pinned text data for regeneration/checking
+./tools/bootstrap-layout.ps1 # locked Taffy dependency; installed Rust MSVC toolchain
 ./tools/run.ps1         # build and open the interactive counter
 ./tools/run.ps1 -Smoke  # render three actual GPU frames, then close
 ./tools/check.ps1       # focused API/input checks and native smoke
@@ -13,7 +14,8 @@ element / scene model, and wgpu-native rendering. Windows x64 first.
 ./tools/check-portable.ps1 # core/UI with stdlib threads, no project window/graphics backend
 ```
 
-Requires Visual Studio C++ x64 build tools and pinned Windows SDK 10.0.26100.0.
+Requires Visual Studio C++ x64 build tools, pinned Windows SDK 10.0.26100.0 and
+an already-installed x64 MSVC Rust toolchain for the layout dependency.
 Toolchain and GPU
 binaries stay under `.local`; build output stays under `build`. Application
 startup does not fetch dependencies or contact services. Python 3 and the Visual
@@ -30,14 +32,16 @@ python tools/bindings/unicode.py --check # verify pinned Unicode tables/fixtures
 
 Read [API design](docs/api-design.md), [SPEC.md](SPEC.md) and [ROADMAP.md](ROADMAP.md).
 The accepted Windows-core-first plan and its first pinned API audit are in
-[API audit](docs/api-audit.md). An isolated exact-version Taffy bridge now has
-headless flex/grid/intrinsic checks; production layout migration remains next.
-Shared measurement values and dynamic C3 callbacks now have
-[T85 checked/unchecked evidence](docs/validation-t85.md), including known and
-min/max-content constraints, wrapping geometry and failure rollback.
-Run `./tools/check-taffy.ps1 -Bootstrap` once for that experiment, then
-`./tools/check-taffy.ps1` or `-Unchecked` offline. This is a separate build with
-an already-installed Rust MSVC toolchain, not part of application startup.
+[API audit](docs/api-audit.md). T86 adds a production typed C3 layout engine with
+explicit leases, checked node identities and a private Taffy 0.15.0 backend in
+the Windows build. Real headless flex/grid/intrinsic/measured geometry, root
+fill and ownership/failure checks are in [T86 validation](docs/validation-t86.md).
+The existing element-frame layout remains active until broader style/DPI/text/
+list integration is complete. Normal builds use the locked dependency offline;
+application startup does not fetch it. The experimental frontends still run
+separately through `./tools/check-taffy.ps1` or `-Unchecked` against the same
+kernel. Their original measurement boundary is recorded in
+[T85 validation](docs/validation-t85.md).
 See [project architecture](docs/architecture.md) for source groups, platform
 contracts and adding a backend. Builds select sources from `config/targets.json`;
 the counter lives in `examples/counter`, and tests have a separate executable.

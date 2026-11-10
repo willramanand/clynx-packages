@@ -1,8 +1,8 @@
-# Layout evaluation dependencies
+# Layout dependencies
 
-The isolated `experiments/taffy-bridge` build uses the following libraries. They
-are not currently linked into the production application. Source identities and
-checksums are in its `pin.json` and `Cargo.lock`; bootstrap downloads are confined
+The Windows production layout engine and isolated bridge checks use the following
+libraries. T86 promotes the shared kernel into `native/layout`; its `pin.json`
+and `Cargo.lock` record identities and checksums. Bootstrap downloads are confined
 to the project's ignored `.local` cache.
 
 | Library | Version | License selected | Notice |

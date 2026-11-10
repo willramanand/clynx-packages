@@ -6,7 +6,8 @@ Linux have defined extension points and explicit unsupported-target diagnostics.
 
 ```text
 config/targets.json         target/source/toolchain selection
-experiments/taffy-bridge/   isolated pinned layout dependency evaluation
+native/layout/             pinned private Rust/Taffy kernel and package identity
+experiments/taffy-bridge/   retained test frontends, excluded from production
 src/
   core/                     leases, app state, entities, globals/services, events/effects
   runtime/                  desktop app/renderer polling integration
@@ -14,11 +15,12 @@ src/
   input/                    portable normalized input values
   ui/
     scene.c3                clipped scene construction
-    layout/                 shared copied measurement/available-space contracts
+    layout/                 checked engines/IDs, copied style/measurement values
     elements/               tree/lifecycle, layout, pointer, focus, scrolling
     list/                   owned variable-height cache/index and private frame capture
   kit/                      reusable control descriptions and copied theme values
   text/                     Unicode validation, frame atlas, backend contract
+  layout/taffy/             target-selected private C3 packet/ABI adapter
   render/
     primitives.c3           C3 quad values and scene validation
     wgpu/                   renderer, shader, private generated wgpu ABI
@@ -50,17 +52,21 @@ tools/
 
 ## Dependency direction
 
-T84 evaluates Taffy 0.15.0 through an isolated private Rust/C ABI library and a
-C3 value/slice frontend. These sources are excluded from production target
-selection. Its offline check entrypoint and explicit local-only dependency
-bootstrap are in `tools/check-taffy.ps1`; native pointers/NodeIds do not appear in
-the frontend. The [audit](api-audit.md) defines the production migration work,
-including dynamic measurement, DPI snapping and transactional frame integration.
-T85 adds shared `ui::layout` measurement values to production source groups and
-routes typed C3 callbacks through the isolated bridge with synchronous borrowed
-context, validated copied constraints and whole-output rollback. Native callback
-packets remain private; production text/frame routing still needs integration.
-No production layout switch or additional native platform support is claimed.
+T84/T85 prove the pinned Taffy dependency and typed C3 measurement route. T86
+promotes the shared kernel into `native/layout` and selects `src/layout/taffy`
+only through the Windows target. Common `ui::layout` owns App-bound engine leases,
+owner/epoch checked node identities and copied forest/style/geometry state.
+The selected adapter translates private packets; native pointers/NodeIds never
+become public handles. Whole-tree bounds publish only after callback/result and
+absolute-coordinate validation. Portable checks use `tests/support/layout.c3`,
+a deterministic ownership-test backend with no Taffy correctness claim.
+
+`tools/bootstrap-layout.ps1` performs explicit locked local setup; normal Windows
+builds call `tools/build/layout.ps1` offline and copy the DLL beside executables.
+The experimental C3 frontends remain excluded and use the same kernel through
+`tools/check-taffy.ps1`. The [audit](api-audit.md) records remaining full style/DPI,
+text/image and frame/list integration. The old element-frame layout remains
+active; no new macOS/Linux implementation or qualification is claimed.
 
 Applications use core state, Kit controls and UI descriptions. Kit creates checked
 built-in element values and carries no native ABI or disposable resources. UI creates C3 render primitives
@@ -70,7 +76,7 @@ platform implementations satisfy those contracts. The Windows surface adapter
 alone translates its private window into a Win32 wgpu surface descriptor.
 
 `src/core`, `src/assets`, `src/input`, `src/ui`, `src/kit`, `src/text` and `src/render/primitives.c3` must not
-import Windows/macOS/Linux ABIs or raw wgpu types. Architecture regressions enforce
+import Windows/macOS/Linux ABIs, raw wgpu types or the private Taffy ABI. Architecture regressions enforce
 this rule. Raw declarations stay inside private modules. Module names intentionally
 remain stable while their files are grouped by responsibility.
 

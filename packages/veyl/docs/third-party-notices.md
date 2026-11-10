@@ -1,9 +1,10 @@
 # Third-party notices
 
-The isolated Taffy layout evaluation uses Taffy 0.15.0 and selected supporting
+The Windows layout engine and isolated bridge checks use Taffy 0.15.0 and selected supporting
 crates. Exact identities and retained licenses are recorded in
 [layout dependency notices](../third_party/layout-dependencies.md). This
-experiment is currently excluded from the production application build.
+kernel is selected in the Windows production build; the experimental C3
+frontends remain excluded.
 
 The QOI adapter reuses the C3 v0.8.5_1 standard-library codec. C3 is copyright
 2022–2026 Christoffer Lernö and contributors, MIT licensed; the pinned upstream

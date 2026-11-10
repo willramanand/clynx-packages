@@ -25,6 +25,7 @@ $appSources = @("$root/src/core/rendezvous.c3", "$root/src/core/task_rendezvous.
 $sourceConfig = Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json
 $uiSources = Get-ProjectSources $root $sourceConfig $sourceConfig.targets.$Target
 $fixtures = @(
+    @{ File = 'layout_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Owned resources require their typed resource API' },
     @{ File = 'list_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Owned resources require their typed resource API' },
     @{ File = 'scroll_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Owned resources require their typed resource API' },
     @{ File = 'resource_copy.c3'; Sources = @("$root/src/core/ownership.c3"); Diagnostic = 'Owned resources require their typed resource API' },

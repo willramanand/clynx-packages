@@ -1,10 +1,18 @@
 # Port boundaries and source references
 
+T86 promotes the pinned Taffy kernel and package identities into `native/layout`.
+Public C3 `ui::layout` owns engine leases and checked LayoutIds; the Windows-only
+selected adapter in `src/layout/taffy` keeps packets/native IDs private. The
+experimental C3 frontends remain excluded. This implements a production layout
+boundary with executed geometry/ownership evidence; full style/DPI and existing
+element-frame migration remain. See [T86 validation](validation-t86.md).
+
 T84's [API audit](api-audit.md) and [source/contract ledger](api-audit.json)
 record the root facade plus selected context, Element/View and Taffy contracts.
-The exact Taffy 0.15.0 bridge is an isolated dependency proof, not a production
-layout replacement. Its source/package identities and attribution are retained
-in `experiments/taffy-bridge/pin.json` and
+The exact Taffy 0.15.0 bridge began as an isolated dependency proof; T86 now
+selects the kernel through the production typed engine. The element-frame
+replacement remains open. Its source/package identities and attribution are retained
+in `native/layout/pin.json` (promoted from the experiment in T86) and
 [layout dependency notices](../third_party/layout-dependencies.md).
 
 The expanded [full-port inventory](port-inventory.md) records the current partial

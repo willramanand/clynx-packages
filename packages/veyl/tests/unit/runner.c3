@@ -1,5 +1,7 @@
 module checks;
 import layout_measurement_checks;
+import layout_engine_checks;
+import layout_native_checks;
 import wgpu::abi, ownership_checks, entity_checks, element_checks, scroll_checks;
 import input_checks, layout_checks, unicode_checks, grapheme_checks, editing_checks, edit_input_checks, clipboard_checks, backend_checks, libc;
 import composition_checks, composition_packet_checks, color_checks, key_checks, action_checks, binding_checks, shrink_checks, wrap_checks, responsive_checks;
@@ -125,6 +127,8 @@ fn void run()
     variable_pending_checks::run();
     kit_button_checks::run();
     layout_measurement_checks::run();
+    layout_engine_checks::run();
+    layout_native_checks::run();
     backend_checks::run();
     if (!abi::verify()) libc::exit(1);
 }

@@ -1,4 +1,4 @@
-//! Isolated feasibility bridge; not selected by the production GPUI C3 build.
+//! Private Taffy kernel selected by the Windows GPUI C3 layout engine.
 //! Uses Taffy (MIT), https://github.com/DioxusLabs/taffy, pinned to GPUI's 0.15.0.
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ffi::c_void;

@@ -1,5 +1,6 @@
 module portable_main;
 import layout_measurement_checks;
+import layout_engine_checks;
 import ownership_checks, entity_checks, element_checks, scroll_checks, input_checks, layout_checks, unicode_checks, grapheme_checks, editing_checks, edit_input_checks, clipboard_checks, platform, std::io;
 import composition_checks, composition_packet_checks, color_checks, key_checks, action_checks, binding_checks, shrink_checks, wrap_checks, responsive_checks;
 import shape_checks, position_checks, image_checks, qoi_checks, image_decode_checks, alignment_checks, kit_button_checks;
@@ -125,6 +126,7 @@ fn int main()
     variable_pending_checks::run();
     kit_button_checks::run();
     layout_measurement_checks::run();
+    layout_engine_checks::run();
     io::printn("Portable core/UI checks passed with standard-library threading; no project window, DirectWrite or wgpu backend");
     return 0;
 }

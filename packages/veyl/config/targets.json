@@ -26,7 +26,8 @@
     "windows-x64": {
       "implemented": true,
       "sourceDirectories": [
-        "src/platform/windows"
+        "src/platform/windows",
+        "src/layout/taffy"
       ],
       "builder": "tools/build/windows.ps1",
       "text": "DirectWrite",
@@ -83,6 +84,7 @@
     "tests/support/main.c3",
     "src/platform/clipboard.c3",
     "src/platform/wake.c3",
-    "tests/support/wake.c3"
+    "tests/support/wake.c3",
+    "tests/support/layout.c3"
   ]
 }
