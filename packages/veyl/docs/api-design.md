@@ -1281,3 +1281,56 @@ are available as parsed/portable values; Windows still does not emit standalone
 modifier key packets or claim capture of a hardware Fn key. Layout-aware logical
 matching is T49; modifier-change/timer integration and real layout/IME qualification
 remain open. See [T48 validation](validation-t48.md).
+
+## App globals and owned services
+
+`gpui::globals{Type}` provides `has`, `get`, `try_get`, `ensure`, `set`, `remove`
+and `erase` for one app-scoped typed payload. `get` copies an ordinary value;
+`try_get(app, output)` leaves output unchanged when absent. `ensure` installs
+only when absent. Types declaring `dispose` cannot use generic copying access.
+
+```c3
+import gpui::globals;
+struct Preferences { uint scale; }
+globals::set{Preferences}(&app, {100})!;
+globals::@update{Preferences}(&app; globals::Context{Preferences} context)
+{
+    Preferences value = context.read()!;
+    value.scale = 125;
+    context.set(value)!;
+}!;
+```
+
+`@read` permits simultaneous readers; `@update` excludes independent readers and
+writers of that type. `Context.read/set/notify/revision/app` check app identity,
+thread and scope generation. Copies of the context expire when its scope exits,
+including fault exits. Successful writes remain committed if a later operation
+faults. Notification capacity is admitted before value/revision publication.
+
+Services declare synchronous non-fallible `dispose`. `adopt(app, &source)` moves
+the value by explicit convention and clears source after admission; rejected
+admission preserves it. `take(app)` returns ownership without disposal; `erase`
+disposes. `Context.clone_owned()` requires an explicit `Type.clone` operation.
+Assignment has no retain hook. Typed service adapters may use the private checked
+payload accessor, following the same privileged adapter pattern as entities and
+leases. Generic value APIs do not recursively discover ownership in fields.
+
+`global_observation::observe{GlobalType, TargetType}(app, target, callback)`
+returns an explicit cancellable Subscription. Delivery holds a temporary checked
+target update scope and retains no target between callbacks. Type notifications
+coalesce until `App.flush`; callback-generated changes wait another flush.
+Observer generation snapshots prevent registrations/reused slots from joining a
+flush already in progress. Before flush, registration can observe a queued change.
+
+`App.clear_globals()` disposes in reverse last-publication order and normally
+notifies changes. `clear_globals(false)` skips new notifications and retains
+existing ones. Replacement first installs the new payload, then disposes the old
+one. Cleanup may read surviving globals; global mutation, flush and recursive
+close reject. App close checks external scopes/entities/stores/resources before
+teardown. Explicit clear allows services to release such dependencies first.
+Storage, pending type notifications and global scopes are each bounded at 64;
+global and entity observers share the existing 64-subscription table.
+
+These are checked explicit ownership conventions, not Rust lifetime guarantees
+or deep memory safety. Native services, executor scheduling and broader app
+context parity remain separate work. See [T51 validation](validation-t51.md).

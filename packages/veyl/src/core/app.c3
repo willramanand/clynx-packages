@@ -36,7 +36,8 @@ struct ObserverSlot
     void* state;
     DeliverFn deliver;
     DropFn drop;
-    bool active, running;
+    bool active, running, global;
+    typeid global_type;
 }
 struct Subscription { App* app; ulong app_identity, generation; uint slot; }
 struct App
@@ -51,6 +52,12 @@ struct App
     ObserverSlot[LIMIT] observers;
     ReleaseSlot[LIMIT] release_watches;
     Clock clock;
+    GlobalSlot[LIMIT] globals;
+    GlobalScope[LIMIT] global_scopes;
+    typeid[LIMIT] pending_globals;
+    uint pending_globals_count;
+    ulong global_order;
+    bool global_mutating;
 }
 
 fn void? validate_app(App* app) @private
@@ -90,12 +97,15 @@ fn void cancel_slot(App* app, uint index) @private
 fn void? App.close(&self)
 {
     validate_app(self)!;
+    if (self.global_mutating) return GLOBAL_BUSY~;
     if (self.active_scopes || self.flushing || self.live_entities || self.live_stores || self.live_resources)
     {
         return ownership::OWNERS_REMAIN~;
     }
+    self.clear_globals(false)!;
     for (uint i = 0; i < LIMIT; i++) cancel_slot(self, i);
     foreach (&watch : self.release_watches) watch.active = false;
+    self.pending_globals_count = 0;
     self.pending_count = 0;
     self.closed = true;
 }
@@ -116,7 +126,7 @@ fn void? attach_resource(App* app) @private
     app.live_resources++;
 }
 fn void detach_resource(App* app) @private { validate_app(app)!!; app.live_resources--; }
-fn bool? App.needs_work(&self) { validate_app(self)!; return self.dirty || self.pending_count > 0; }
+fn bool? App.needs_work(&self) { validate_app(self)!; return self.dirty || self.pending_count > 0 || self.pending_globals_count > 0; }
 fn bool? App.take_redraw(&self)
 {
     validate_app(self)!;
@@ -196,7 +206,7 @@ fn Subscription? subscribe(App* app, EntityId subject, EntityId target,
         slot.state = state;
         slot.deliver = deliver;
         slot.drop = drop;
-        slot.active = true;
+        slot.active = true; slot.global = false;
         return {app, app.identity, slot.generation, (uint)index + 1};
     }
     return CAPACITY~;
@@ -218,12 +228,16 @@ fn uint? App.flush(&self)
 {
     validate_app(self)!;
     if (self.flushing) return REENTRANT_FLUSH~;
+    if (self.global_mutating) return GLOBAL_BUSY~;
     if (self.active_scopes) return BORROW_CONFLICT~;
+    if (self.pending_count > LIMIT || self.pending_globals_count > LIMIT) return CAPACITY~;
     self.flushing = true;
     defer self.flushing = false;
     EntityId[LIMIT] batch = self.pending;
     uint count = self.pending_count;
     self.pending_count = 0;
+    typeid[LIMIT] global_batch = self.pending_globals;
+    uint global_count = self.pending_globals_count; self.pending_globals_count = 0;
     ulong[LIMIT] generations;
     foreach (index, slot : self.observers)
     {
@@ -236,12 +250,25 @@ fn uint? App.flush(&self)
         for (uint i = 0; i < LIMIT; i++)
         {
             ObserverSlot* slot = &self.observers[i];
-            if (!slot.active || slot.generation != generations[i] || !slot.subject.equals(batch[n])) continue;
+            if (!slot.active || slot.global || slot.generation != generations[i] || !slot.subject.equals(batch[n])) continue;
             slot.running = true;
             if (catch err = slot.deliver(slot.state, self))
             {
                 if (!first_error) first_error = err;
             }
+            slot.running = false;
+            if (!slot.active) cancel_slot(self, i);
+            delivered++;
+        }
+    }
+    for (uint n = 0; n < global_count; n++)
+    {
+        for (uint i = 0; i < LIMIT; i++)
+        {
+            ObserverSlot* slot = &self.observers[i];
+            if (!slot.active || !slot.global || slot.generation != generations[i] || slot.global_type != global_batch[n]) continue;
+            slot.running = true;
+            if (catch err = slot.deliver(slot.state, self)) { if (!first_error) first_error = err; }
             slot.running = false;
             if (!slot.active) cancel_slot(self, i);
             delivered++;

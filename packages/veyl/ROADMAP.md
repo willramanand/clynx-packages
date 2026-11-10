@@ -230,7 +230,14 @@ entity or storing tree callbacks. Staged resume preserves timing and watcher
 capacity on failure; map/focus/cancel/close retire ownership. Portable/native
 headless checked/unchecked tests pass. Live modifier/system/IME/GPU review remains.
 
-Next continue T5 with typed app globals/service lifecycle, remaining input APIs
+T51 adds typed per-app globals, checked value scopes and explicit owned-service
+adopt/clone/take/erase. Coalesced notifications target weak entities; clear and
+shutdown dispose services in reverse publication order. Capacity/borrow rollback,
+stale scope, observer generation and app-dependent service checks pass in portable
+and Windows headless checked/unchecked builds. The counter reads its theme from
+the app global. Concrete native services and live/GPU review remain separate.
+
+Next continue T5 with typed emitted events, remaining app/context and input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
@@ -260,8 +267,8 @@ API audit remains open.
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
-| Async/resources/invalidation | Typed value entities/weak observation implemented; async and resource/dependency scope remain |
-| Kit controls/themes | First label Button/theme slice implemented; Button expansion, themes/services and the remaining component ports remain |
+| Async/resources/invalidation | Typed value entities/weak observation and app globals/service lifetimes implemented; typed events, async and resource/dependency scope remain |
+| Kit controls/themes | First label Button/theme slice and app-scoped theme storage implemented; Button expansion, theme behavior/native services and the remaining component ports remain |
 | Accessibility | Native accessibility tree/actions/focus remain |
 | macOS | Architecture seam defined; native adapter/qualification remain |
 | Linux | Architecture seam defined; native adapter/qualification remain |

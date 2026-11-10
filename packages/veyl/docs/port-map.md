@@ -378,3 +378,24 @@ an entity or watch registration. Release-time arithmetic, atomic publication and
 cleanup behavior are recorded separately in [T50 validation](validation-t50.md).
 This is selected behavior adaptation, not a claim of identical executor scheduling
 or complete callback/observer API parity.
+
+## T51 app globals and services
+
+Read pinned GPUI
+[app.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app.rs)
+and [global.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/global.rs)
+through the GitHub connector. Git blob identities are respectively
+`75da2eb6e50723fabc6a0864f3707225d92454c9` and
+`a16934c129d70c3a7be5272dd8704a443b521f5b`.
+Selected behavior includes per-type app storage, optional/default reads,
+read/update access, change observation and set/remove notification. The pinned
+remove implementation queues notification despite its nearby comment.
+
+Original C3 code uses bounded app-owned slots, generation-checked scopes,
+explicit service ownership transfer/clone and deterministic reverse-publication
+cleanup. No Rust implementation text is copied. Immediate registration with
+flush-generation snapshots, explicit notifying clear, scoped payload access and
+service teardown are deliberate C3 contracts; upstream deferred activation and
+global lease implementation are not claimed identical. App-dependent services
+can be cleared before external stores close. [T51 validation](validation-t51.md)
+records actual portable/native headless execution and remaining scope.

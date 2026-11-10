@@ -18,6 +18,7 @@ import modifier_checks;
 import timeout_policy_checks;
 import release_checks;
 import paused_timeout_checks;
+import global_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -47,6 +48,7 @@ fn void run()
     timeout_policy_checks::run();
     release_checks::run();
     paused_timeout_checks::run();
+    global_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

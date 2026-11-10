@@ -61,6 +61,9 @@ also run. Broader input qualification remains pending. See
 clipboard interaction has not been exercised.
 Logical editing now uses Unicode 17 extended grapheme clusters; all 766 official
 boundary conformance cases pass. See [T19 validation](docs/validation-t19.md).
+Typed app globals now provide checked value scopes and explicit service ownership
+with deferred weak observation and reverse teardown. The demo stores its theme
+there. See [T51 validation](docs/validation-t51.md).
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

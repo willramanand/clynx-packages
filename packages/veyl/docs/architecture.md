@@ -7,7 +7,7 @@ Linux have defined extension points and explicit unsupported-target diagnostics.
 ```text
 config/targets.json         target/source/toolchain selection
 src/
-  core/                     leases, app state, entities, observation
+  core/                     leases, app state, entities, globals/services, observation
   assets/                   typed immutable RGBA resources and copied frame atlas
   input/                    portable normalized input values
   ui/
@@ -66,6 +66,15 @@ strings. Native previews/tickets and editor replay continue through the same
 portable transport. See [named condition API](api-design.md#committed-named-conditions).
 
 ## Platform contracts
+
+App globals use private erased payload storage behind `gpui::globals{Type}`.
+Ordinary values are copied; services declaring `dispose` use explicit ownership
+transfer and checked service scopes. Global observers share the app's bounded
+subscription table with entity observers and retain only weak target identity.
+Scope generations, app/thread identity and reader/writer exclusion are runtime
+checks in both optimized build modes. No native service is installed implicitly.
+See [global API](api-design.md#app-globals-and-owned-services) and
+[T51 validation](validation-t51.md).
 
 | Seam | Values and responsibility |
 |---|---|

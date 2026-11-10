@@ -24,7 +24,7 @@ has not run. The validation reports contain the actual evidence.
 |---|---|
 | Entity/context/weak ownership | Partial: checked explicit leases/value scopes and copied final-release watches; resource-bearing entity state, reservation and broader contexts remain |
 | Notifications/subscriptions/events | Partial: coalesced weak observations; typed emitted events and broader subscription behavior remain |
-| App globals and services | Missing: typed app-scoped globals and service lifecycle |
+| App globals and services | Partial: typed per-app storage, checked read/update, coalesced weak observers, explicit service adopt/clone/take/erase and reverse teardown checked headlessly; concrete native services, richer contexts and upstream deferred subscription activation parity remain |
 | Dependency invalidation | Partial: demand dirty flag; entity-to-window dependency tracking and retained subtree invalidation remain |
 | Views and custom elements | Partial: concrete built-in descriptions; extensible view/custom layout/prepaint/paint contracts remain |
 | Element identity and phases | Partial: keyed paths and atomic built-in frames; custom element integration remains |

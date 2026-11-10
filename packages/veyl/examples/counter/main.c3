@@ -1,6 +1,6 @@
 module demo;
 import gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input, input::bindings;
-import image, kit, kit::theme, platform, input::context, input::keyboard;
+import image, kit, kit::theme, platform, input::context, input::keyboard, gpui::globals;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
@@ -71,7 +71,7 @@ fn void? row_button(el::Frame frame, el::Node parent, el::Key key, ui::Action ac
 fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action, String label,
     kit::Size size, kit::ButtonVariant variant, bool flexible = false)
 {
-    el::Element description = kit::button(key, label, action).sized(size).styled(variant).element(theme::dark())!;
+    el::Element description = kit::button(key, label, action).sized(size).styled(variant).element(globals::get{theme::Theme}(frame.tree.app)!)!;
     description = description.on_action(action);
     if (flexible) description = description.width(el::px(240).between(96, 10000)).grow().shrink().align_self(el::Align.CENTER);
     (void)frame.add(parent, description)!;
@@ -299,6 +299,7 @@ fn void? run(bool smoke)
     gpui::App app;
     app.init()!;
     defer app.close()!!;
+    globals::set{theme::Theme}(&app, theme::dark())!;
     CounterStore entities;
     entities.init(&app)!;
     defer entities.close()!!;
