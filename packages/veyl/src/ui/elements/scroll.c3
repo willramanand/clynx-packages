@@ -1,49 +1,87 @@
 module ui::elements;
 import ui, std::math;
-
 fn ScrollInfo? Tree.scroll_info(&self, ElementId id)
 {
-    Slot* slot = resolve(self, id)!;
+    Slot* slot=resolve(self,id)!;
     if (!slot.scrollable) return NOT_SCROLLABLE~;
-    return {slot.offset, slot.scroll_max, slot.scroll_min};
+    return {slot.offset,slot.scroll_max,slot.scroll_min};
 }
-// Positive pixels move content up. Unconsumed distance bubbles to scroll ancestors.
+fn ScrollInfo? Tree.scroll_info_x(&self, ElementId id)
+{
+    Slot* slot=resolve(self,id)!;
+    if (!slot.scrollable_x) return NOT_SCROLLABLE~;
+    return {slot.offset_x,slot.scroll_max_x,slot.scroll_min_x};
+}
+fn double scroll_step(float current, float min, float max, double remaining, float* next) @private
+{
+    double value=(double)current+remaining;
+    if (value < min) value=min;
+    if (value > max) value=max;
+    *next=(float)value;
+    double moved=(double)*next-current;
+    // Float storage may round up a small step. Never reverse the residual sign.
+    if ((remaining > 0 && moved > remaining) || (remaining < 0 && moved < remaining)) moved=remaining;
+    return moved;
+}
+// Positive x/y pixels move content left/up. Both axes complete before geometry
+// becomes stale; disabled/saturated axes pass their residual to ancestors.
+fn ScrollResult2D? Tree.scroll_by(&self, float x, float y, ScrollDelta delta)
+{
+    State* state=validate_tree(self)!;
+    if (state.active) return FRAME_BUSY~;
+    if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(delta.x) || !math::is_finite(delta.y)) return INVALID_ELEMENT~;
+    if (state.layout_dirty) return STALE_LAYOUT~;
+    if (state.scroll_count > LIMIT) return INVALID_ELEMENT~;
+    uint target=0;
+    for (uint i=state.scroll_count;i>0;i--)
+    {
+        if (state.scroll_regions[i-1].bounds.contains(x,y)) { target=i; break; }
+    }
+    double remaining_x=delta.x; double remaining_y=delta.y;
+    double consumed_x=0; double consumed_y=0;
+    float[LIMIT] offsets_x; float[LIMIT] offsets_y; bool[LIMIT] changed;
+    while (target && (remaining_x || remaining_y))
+    {
+        if (target > state.scroll_count) return INVALID_ELEMENT~;
+        ScrollRegion region=state.scroll_regions[target-1];
+        // Published parents always precede children. Reject corrupted chains
+        // before any candidate offsets can reach the committed slots.
+        if (region.parent >= target) return INVALID_ELEMENT~;
+        Slot* slot=resolve(self,region.id)!; uint index=region.id.slot-1;
+        if (changed[index]) return INVALID_ELEMENT~;
+        changed[index]=true; offsets_x[index]=slot.offset_x; offsets_y[index]=slot.offset;
+        if (slot.scrollable_x && remaining_x)
+        {
+            double moved=scroll_step(slot.offset_x,slot.scroll_min_x,slot.scroll_max_x,remaining_x,&offsets_x[index]);
+            consumed_x+=moved; remaining_x-=moved;
+        }
+        if (slot.scrollable && remaining_y)
+        {
+            double moved=scroll_step(slot.offset,slot.scroll_min,slot.scroll_max,remaining_y,&offsets_y[index]);
+            consumed_y+=moved; remaining_y-=moved;
+        }
+        target=region.parent;
+    }
+    if (consumed_x || consumed_y)
+    {
+        foreach (i,value : changed)
+        {
+            if (!value) continue;
+            state.slots[i].offset_x=offsets_x[i]; state.slots[i].offset=offsets_y[i];
+        }
+        retire_chords(state); state.layout_dirty=true;
+        state.armed={}; state.armed_action=(ui::Action)0; state.key_arm={};
+        self.app.invalidate()!;
+    }
+    return {{(float)consumed_x,(float)consumed_y},{(float)remaining_x,(float)remaining_y}};
+}
 fn ScrollResult? Tree.scroll(&self, float x, float y, float delta)
 {
-    State* state = validate_tree(self)!;
-    if (state.active) return FRAME_BUSY~;
-    if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(delta)) return INVALID_ELEMENT~;
-    if (state.layout_dirty) return STALE_LAYOUT~;
-    uint target = 0;
-    for (uint i = state.scroll_count; i > 0; i--)
-    {
-        if (state.scroll_regions[i - 1].bounds.contains(x, y)) { target = i; break; }
-    }
-    double remaining = delta;
-    double consumed = 0;
-    while (target && remaining)
-    {
-        ScrollRegion region = state.scroll_regions[target - 1];
-        Slot* slot = resolve(self, region.id)!;
-        double offset = (double)slot.offset + remaining;
-        if (offset < slot.scroll_min) offset = slot.scroll_min;
-        if (offset > slot.scroll_max) offset = slot.scroll_max;
-        float next = (float)offset;
-        double moved = (double)next - (double)slot.offset;
-        slot.offset = next;
-        // Float storage can round a small step up by an ULP. Charge at most the
-        // supplied input distance so the residual cannot reverse direction.
-        if ((remaining > 0 && moved > remaining) || (remaining < 0 && moved < remaining)) moved = remaining;
-        consumed += moved; remaining -= moved;
-        target = region.parent;
-    }
-    if (consumed)
-    {
-        retire_chords(state);
-        state.layout_dirty = true;
-        state.armed = {}; state.armed_action = (ui::Action)0;
-        self.app.invalidate()!;
-        state.key_arm = {};
-    }
-    return {(float)consumed, (float)remaining};
+    ScrollResult2D result=self.scroll_by(x,y,{0,delta})!;
+    return {result.consumed.y,result.remaining.y};
+}
+fn ScrollResult? Tree.scroll_horizontal(&self, float x, float y, float delta)
+{
+    ScrollResult2D result=self.scroll_by(x,y,{delta,0})!;
+    return {result.consumed.x,result.remaining.x};
 }

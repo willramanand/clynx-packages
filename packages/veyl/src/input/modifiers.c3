@@ -42,7 +42,7 @@ fn Key? ModifierState.update(&self, Event event)
             if (stage.modifiers && event.modifiers && stage.modifiers != event.modifiers) stage.used = true;
             if (stage.caps_lock != event.caps_lock) stage.used = true;
             stage.modifiers = event.modifiers; stage.caps_lock = event.caps_lock;
-        case Kind.KEY_DOWN: case Kind.TEXT: case Kind.PRESS: case Kind.WHEEL:
+        case Kind.KEY_DOWN: case Kind.TEXT: case Kind.PRESS: case Kind.WHEEL: case Kind.WHEEL_HORIZONTAL:
             stage.used = true;
         case Kind.CANCEL: case Kind.KEYBOARD_LAYOUT: case Kind.RESIZE:
         case Kind.FOCUS_IN: case Kind.FOCUS_OUT:

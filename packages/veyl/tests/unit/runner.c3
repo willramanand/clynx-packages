@@ -36,6 +36,7 @@ import reverse_checks;
 import wrap_reverse_checks;
 import line_alignment_checks;
 import margin_checks;
+import scroll_xy_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -92,6 +93,7 @@ fn void run()
     wrap_reverse_checks::run();
     line_alignment_checks::run();
     margin_checks::run();
+    scroll_xy_checks::run();
     kit_button_checks::run();
     backend_checks::run();
     if (!abi::verify()) libc::exit(1);

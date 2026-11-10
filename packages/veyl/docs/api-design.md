@@ -1918,8 +1918,7 @@ initial edge, giving a negative minimum; initial offset remains zero. Physical
 positive distance moves content up, negative distance moves it down, clamped to
 [minimum,limit]. Deepest scroll routing preserves same-sign residuals. Rebuilds
 retain keyed signed offsets and clamp candidate state when content/direction
-changes; abort or failure publishes neither clamp nor new output. Horizontal
-scrolling remains open. See [T65 validation](validation-t65.md).
+changes; abort or failure publishes neither clamp nor new output. Horizontal support is described below under two-axis scrolling. See [T65 validation](validation-t65.md).
 
 
 ## Reversed wrap lines and cross alignment
@@ -1943,8 +1942,8 @@ declaration paint/hit precedence, Tab order and keyed paths remain intact.
 Relative offsets apply after line placement. Row wrap-reverse can overflow above
 its content box; scroll_info.minimum then becomes negative under the same signed
 physical scroll, nested residual and transactional clamp rules as reversed
-columns. Horizontal scroll, RTL, align-content and full CSS/Taffy behavior remain
-open. See [T66 validation](validation-t66.md).
+columns. RTL and full CSS/Taffy behavior remain open; line distribution and horizontal
+scroll support are described below. See [T66 validation](validation-t66.md).
 
 
 ## Wrapped-line distribution
@@ -2006,3 +2005,44 @@ or content boxes. Both border and outer margin edges contribute to vertical
 scroll envelopes, including trailing space and supported reversed leading
 overflow. Keyed offsets/ranges, focus/identity and output retain existing
 transactional publication/rollback rules. See [T68 validation](validation-t68.md).
+
+
+## Two-axis scrolling and wheel values
+
+`.scroll_x()`, `.scroll_y()` and `.scroll_xy()` opt containers into independent
+horizontal, vertical or both axes with rectangular clipping. Existing
+`scroll_info(id)` remains vertical; `scroll_info_x(id)` returns horizontal
+ScrollInfo { offset, limit, minimum }. Querying a disabled axis returns
+NOT_SCROLLABLE. Reversed rows and reversed wrapped columns may have negative
+horizontal minima, alongside existing reversed vertical cases.
+
+`scroll(x,y,delta)` retains its scalar vertical contract.
+`scroll_horizontal(x,y,delta)` is its horizontal counterpart.
+`scroll_by(x,y,ScrollDelta{x,y})` accepts a diagonal pixel request and returns
+ScrollResult2D { consumed, remaining }, each a copied ScrollDelta. Positive x/y
+moves content left/up. The deepest visible scroll region consumes each enabled
+component within its own bounds; remaining components bubble to eligible
+ancestors. Disabled axes pass their residual unchanged.
+
+The whole vector request stages offsets before publication. Invalid coordinates/
+components or malformed ancestor identity/chain preserve all offsets. Consumed
+motion invalidates geometry and cancels held activation; subsequent geometry
+input rejects until rebuild. Finite runtime guards remain active in optimized
+unchecked builds. Quantized stored movement may differ by an ULP, but charged
+input/residual never reverses component sign.
+
+Keyed offsets survive rebuilds; shrink, direction change or axis disable clamps
+candidate ranges/offsets only on commit. Cumulative x/y translation applies to
+descendants before common clipping, text/image origins, caret/IME target values,
+focus and hits. The scroller's own box stays in place. Border plus outer margins
+supply direct-child scroll extents. Abort/failure retains prior committed output.
+
+Input.Kind.WHEEL_HORIZONTAL appends to prior event IDs. Delta is a signed detent
+value, independent of the pixel ScrollDelta API. Positive horizontal detents
+scroll right; existing positive vertical detents scroll up. dispatch uses the
+prototype 48-pixel sensitivity with axis-appropriate sign. Private Windows
+conversion preserves signed screen/client coordinates and fractional detents;
+raw WPARAM/LPARAM/handles remain private. Both wheel kinds participate in
+modifier/chord cancellation; consumed motion cancels held activation. Native
+line/page settings, gesture latching/momentum, touch/precision packets and
+programmatic scroll handles/reveal remain. See [T69 validation](validation-t69.md).

@@ -324,6 +324,22 @@ absolute opposing anchors exclude margins from stretched border size. Border
 geometry still drives paint/hits, and candidate scroll state publishes only on
 commit. No native ABI changes are needed. See [T68 validation](validation-t68.md).
 
+T69 extends keyed slots and staging nodes with independent horizontal range/
+offset values. Diagonal requests stage componentwise clamped offsets along a
+checked visible ancestor chain before mutating committed slots. Disabled axes
+pass residuals. Prepaint accumulates both offsets into one descendant translation
+before clip, text/image, focus and hit preparation. Candidate shrink/axis-disable
+clamps still publish only on commit. Existing vertical APIs remain wrappers over
+the common vector path.
+
+Windows appends a horizontal-wheel kind without changing native packet size or
+prior IDs. The real window procedure and headless fake checks share a private
+signed-coordinate/client-conversion helper; normalization copies validated
+packets into public values. Modifier/chord lifecycle recognizes either wheel
+kind. No raw native types cross the public boundary. DirectWrite CPU checks also
+verify translated text hit/caret/copied IME target geometry without native input
+side effects. See [T69 validation](validation-t69.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

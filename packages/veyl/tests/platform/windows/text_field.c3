@@ -38,6 +38,37 @@ fn void? build(el::Tree* tree, edit::Buffer* value, bool commit = true, bool ena
         if (commit) f.commit()!;
     }!;
 }
+fn void? scroll_frame(el::Tree* tree)
+{
+    tree.@frame({0,0,100,80},el::box(ROOT,0).column(0,0).scroll_xy(); el::Frame frame)
+    {
+        (void)frame.add(frame.root()!,el::box(FIELD,120).width(el::px(160)).inset(8)
+            .text_field(ACTION,"Hello",20,{5,5},ui::rgb(0xffffff)))!;
+        frame.finish()!;
+    }!;
+}
+fn void diagonal_field(gpui::App* app)
+{
+    el::Tree tree; tree.init(app)!!; scroll_frame(&tree)!!;
+    el::ElementId id=field(&tree)!!; tree.focus(id)!!; scroll_frame(&tree)!!;
+    ui::Rect before=tree.text_caret(id)!!;
+    uint hit=tree.text_hit(id,before.x-1,before.y+before.height/2)!!.offset;
+    (void)tree.scroll_by(1,1,{20,10})!!;
+    check(@fault_is(tree.text_caret(id),el::STALE_LAYOUT), "Diagonal container scroll blocks stale shaped caret queries");
+    scroll_frame(&tree)!!;
+    ui::Rect after=tree.text_caret(id)!!;
+    float expected_x=before.x-20; float epsilon=0.01;
+    check(after.x > expected_x-epsilon && after.x < expected_x+epsilon && after.y == before.y-10 && after.height == before.height,
+        "Native shaped caret follows both container scroll axes without changing font metrics");
+    check(tree.text_hit(id,after.x-1,after.y+after.height/2)!!.offset == hit && tree.focused()!!.equals(id),
+        "Native shaped hit offset and keyed field focus survive two-axis translation");
+    input::TextInput target=tree.text_input(true)!!;
+    check(target.valid() && target.composing && target.target.tree == id.tree && target.target.slot == id.slot &&
+        target.x == after.x && target.y == after.y && target.width == after.width && target.height == after.height,
+        "Copied IME target geometry shares the translated clipped caret without native side effects");
+    gpu::validate_scene(tree.quads()!!,tree.text_pixels()!!)!!;
+    tree.close()!!;
+}
 fn void run()
 {
     gpui::App app; app.init()!!;
@@ -187,6 +218,6 @@ fn void run()
     tree.expire_chords(map, 1000, pending)!!;
     check(pending.count == 1 && pending.storage[0].key.text.value()!! == "j" && value.value()!! == "λ",
         "Required timeout returns owned literal without inserting preview directly");
-    tree.close()!!; app.close()!!;
+    tree.close()!!; diagonal_field(&app); app.close()!!;
     io::printn("Text field checks passed: focus routing, shaped caret/click/drag selection, clipped highlight, horizontal reveal, stale-text guard, atomic hit source, empty/disabled/blur");
 }

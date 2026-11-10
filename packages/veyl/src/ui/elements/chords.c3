@@ -131,7 +131,7 @@ fn bool text_intent(input::Event event) @private =>
     event.key_text.mode == input::KeyTextMode.PREFER_CHARACTER;
 fn bool cancellation_event(input::Kind kind) @private =>
     kind == input::Kind.PRESS || kind == input::Kind.CANCEL || kind == input::Kind.RESIZE || kind == input::Kind.FOCUS_OUT || kind == input::Kind.FOCUS_IN ||
-    kind == input::Kind.WHEEL || kind == input::Kind.KEYBOARD_LAYOUT || kind == input::Kind.COMPOSITION_UPDATE || kind == input::Kind.COMPOSITION_COMMIT || kind == input::Kind.COMPOSITION_END;
+    kind == input::Kind.WHEEL || kind == input::Kind.WHEEL_HORIZONTAL || kind == input::Kind.KEYBOARD_LAYOUT || kind == input::Kind.COMPOSITION_UPDATE || kind == input::Kind.COMPOSITION_COMMIT || kind == input::Kind.COMPOSITION_END;
 fn State*? chord_tree(Tree* tree, ulong now) @private
 {
     State* state = validate_tree(tree)!;

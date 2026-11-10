@@ -92,8 +92,15 @@ fn void? resolve_cross_auto(NodeData* node, bool row, double extent) @private
     if (row) { node.margin.top=start; node.margin.bottom=end; }
     else { node.margin.left=start; node.margin.right=end; }
 }
-fn void scroll_extent(NodeData* node, double* top, double* bottom) @private
+fn void scroll_extent(NodeData* node, double* left, double* right, double* top, double* bottom) @private
 {
+    double far_x=(double)node.bounds.x+node.bounds.width;
+    double outer_right=far_x+node.margin.right;
+    double outer_left=(double)node.bounds.x-node.margin.left;
+    if (far_x > *right) *right=far_x;
+    if (outer_right > *right) *right=outer_right;
+    if (node.bounds.x < *left) *left=node.bounds.x;
+    if (outer_left < *left) *left=outer_left;
     double end=(double)node.bounds.y+node.bounds.height;
     double outer_end=end+node.margin.bottom;
     double outer_start=(double)node.bounds.y-node.margin.top;

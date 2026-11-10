@@ -98,7 +98,9 @@ now have headless evidence in [T66](docs/validation-t66.md). Wrapped-line edge/
 center/stretch and spacing distribution now have evidence in
 [T67](docs/validation-t67.md). Signed pixel/percentage and auto margin edges now
 have sizing, placement, scroll/input and rollback evidence in
-[T68](docs/validation-t68.md).
+[T68](docs/validation-t68.md). Independent two-axis scrolling and Windows
+horizontal-wheel transport now have nested routing, rendering/input geometry and
+headless native evidence in [T69](docs/validation-t69.md).
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

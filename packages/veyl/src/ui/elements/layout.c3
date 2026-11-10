@@ -86,6 +86,7 @@ fn void? layout_children(State* state, uint index) @private
     cross_cursor += reverse_cross ? -spacing.offset : spacing.offset;
     double bottom = area.y;
     double top = area.y;
+    double left=area.x; double right=area.x;
     for (uint i = 0; i < count; i++)
     {
         FlexLine line = lines[i];
@@ -115,7 +116,7 @@ fn void? layout_children(State* state, uint index) @private
             if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
             node.layout_bounds = node.bounds;
             layout_children(state, child - 1)!;
-            scroll_extent(node,&top,&bottom);
+            scroll_extent(node,&left,&right,&top,&bottom);
             double gap = (double)parent.style.gap + extra_gap;
             double advance=main_size+start_margin+end_margin+gap;
             cursor += reverse ? -advance : advance;
@@ -132,7 +133,7 @@ fn void? layout_children(State* state, uint index) @private
         absolute_position(state, child, area)!;
         node.layout_bounds = node.bounds;
         layout_children(state, child - 1)!;
-        scroll_extent(node,&top,&bottom);
+        scroll_extent(node,&left,&right,&top,&bottom);
     }
     double overflow = bottom - ((double)area.y + area.height);
     if (overflow > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
@@ -140,6 +141,11 @@ fn void? layout_children(State* state, uint index) @private
     double leading = ((parent.style.reverses && !row) || (reverse_cross && row)) ? top - area.y : 0;
     if (leading < -(double)math::FLOAT_MAX) return INVALID_ELEMENT~;
     parent.scroll_min = (float)leading;
+    double overflow_x=right-((double)area.x+area.width);
+    double leading_x=((parent.style.reverses && row) || (reverse_cross && !row)) ? left-area.x : 0;
+    if (overflow_x > (double)math::FLOAT_MAX || leading_x < -(double)math::FLOAT_MAX) return INVALID_ELEMENT~;
+    parent.scroll_max_x=overflow_x > 0 ? (float)overflow_x : 0;
+    parent.scroll_min_x=(float)leading_x;
 }
 fn void? Frame.layout(self)
 {

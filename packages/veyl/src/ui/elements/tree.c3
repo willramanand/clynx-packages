@@ -58,7 +58,7 @@ struct Element
     ui::Color background, hover, pressed, foreground, focus_color, border_color;
     ui::Action action;
     String text;
-    bool is_container, is_row, reverses, wraps, wrap_reverses, has_background, has_hover, has_pressed, clips, scrolls;
+    bool is_container, is_row, reverses, wraps, wrap_reverses, has_background, has_hover, has_pressed, clips, scrolls, scrolls_x;
     bool accepts_focus, disabled, has_focus_color;
     bool shaped, editable, composing, has_image, has_self_alignment;
 }
@@ -142,11 +142,19 @@ fn Element Element.marked_text(self, editing::Range range)
 }
 fn Element Element.clip(self) { self.clips = true; return self; }
 fn Element Element.scroll_y(self) { self.scrolls = true; self.clips = true; return self; }
+fn Element Element.scroll_x(self) { self.scrolls_x = true; self.clips = true; return self; }
+fn Element Element.scroll_xy(self) => self.scroll_x().scroll_y();
 
 const LIMIT = 64;
 const DEPTH = 16;
 struct Path { Key[DEPTH] keys; uint depth; }
-struct Slot { Path path; ulong generation, activations; bool alive, scrollable; float offset, scroll_max, text_scroll, scroll_min; }
+struct Slot
+{
+    Path path; ulong generation, activations;
+    bool alive, scrollable, scrollable_x;
+    float offset, scroll_max, text_scroll, scroll_min;
+    float offset_x, scroll_max_x, scroll_min_x;
+}
 struct Hit { ElementId id; ui::Rect bounds; ui::Action action; }
 struct FocusEntry { ElementId id; ui::Rect bounds; ui::Action action; bool editable; }
 struct TextField { ElementId id; ui::Rect clip; float x, y; sz offset, length; uint font_size, caret; }
@@ -154,6 +162,8 @@ struct KeyArm { ElementId id; ui::Action action; input::Key key; }
 struct ScrollRegion { ElementId id; ui::Rect bounds; uint parent; }
 struct ScrollInfo { float offset, limit, minimum; }
 struct ScrollResult { float consumed, remaining; }
+struct ScrollDelta { float x, y; }
+struct ScrollResult2D { ScrollDelta consumed, remaining; }
 struct Pointer { float x, y; bool pressed, released, down, cancelled; }
 struct NodeData
 {
@@ -161,7 +171,7 @@ struct NodeData
     Path path;
     ui::Rect bounds, layout_bounds, clip_bounds;
     ResolvedMargins margin;
-    float scroll_max, scroll_min;
+    float scroll_max, scroll_min, scroll_max_x, scroll_min_x;
     float intrinsic_width, intrinsic_height;
     float wrap_main, wrap_cross;
     bool wrap_measured;
@@ -266,7 +276,7 @@ fn bool valid_element(Element e) @private =>
     math::is_finite(e.scale) && (e.shaped ? (e.font_size > 0 && e.font_size <= 128) : (!e.text.len || e.scale > 0)) &&
     (!e.editable || (e.shaped && e.action && e.accepts_focus && selection_valid(e))) &&
     (!e.composing || e.editable) && valid_action_listeners(e) &&
-    (!e.scrolls || e.is_container) &&
+    (!(e.scrolls || e.scrolls_x) || e.is_container) &&
     finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color) && finite_color(e.border_color);
 
 fn State*? validate_tree(Tree* tree) @private
@@ -393,11 +403,11 @@ fn Node? Frame.add(self, Node parent, Element element)
     owner.last_child = index + 1;
     return {self, index};
 }
-fn void? prepare_regions(State* state, uint index, float shift, ui::Rect inherited, uint scroll_parent) @private
+fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect inherited, uint scroll_parent) @private
 {
     NodeData* node = &state.nodes[index];
     node.bounds = node.layout_bounds;
-    node.bounds.y -= shift;
+    node.bounds.x -= shift.x; node.bounds.y -= shift.y;
     if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
     node.clip_bounds = node.style.clips ? inherited.intersection(node.bounds)! : inherited;
     update_text_scroll(state, node)!;
@@ -415,14 +425,15 @@ fn void? prepare_regions(State* state, uint index, float shift, ui::Rect inherit
         }
     }
     ui::Rect child_clip = node.clip_bounds;
-    float child_shift = shift;
-    if (node.style.scrolls)
+    ScrollDelta child_shift = shift;
+    if (node.style.scrolls || node.style.scrolls_x)
     {
         child_clip = child_clip.intersection(content_bounds(node))!;
         state.candidate_scroll_regions[state.candidate_scroll_count++] = {node.id, child_clip, scroll_parent};
         scroll_parent = state.candidate_scroll_count;
-        child_shift += state.candidate[node.id.slot - 1].offset;
-        if (!math::is_finite(child_shift)) return INVALID_ELEMENT~;
+        Slot slot=state.candidate[node.id.slot-1];
+        child_shift.x += slot.offset_x; child_shift.y += slot.offset;
+        if (!math::is_finite(child_shift.x) || !math::is_finite(child_shift.y)) return INVALID_ELEMENT~;
     }
     for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
     {
@@ -474,6 +485,12 @@ fn void? Frame.prepaint(self)
         if (slot.offset > slot.scroll_max) slot.offset = slot.scroll_max;
         if (slot.offset < slot.scroll_min) slot.offset = slot.scroll_min;
         if (!slot.scrollable) slot.offset = 0;
+        slot.scrollable_x=node.style.scrolls_x;
+        slot.scroll_max_x=slot.scrollable_x ? node.scroll_max_x : 0;
+        slot.scroll_min_x=slot.scrollable_x ? node.scroll_min_x : 0;
+        if (slot.offset_x > slot.scroll_max_x) slot.offset_x=slot.scroll_max_x;
+        if (slot.offset_x < slot.scroll_min_x) slot.offset_x=slot.scroll_min_x;
+        if (!slot.scrollable_x) slot.offset_x=0;
     }
     state.candidate_hit_count = 0;
     state.candidate_scroll_count = 0;
@@ -489,7 +506,7 @@ fn void? Frame.prepaint(self)
                 .named_index = node.context_index};
         }
     }
-    prepare_regions(state, 0, 0, state.nodes[0].layout_bounds, 0)!;
+    prepare_regions(state, 0, {}, state.nodes[0].layout_bounds, 0)!;
     state.phase = Phase.PREPAINT;
 }
 fn Hit hit_at(Hit[] hits, float x, float y) @private
@@ -541,7 +558,8 @@ fn void? Frame.commit(self)
     State* state = require_phase(self, Phase.PAINTED)!;
     foreach (index, slot : state.candidate)
     {
-        if (slot.alive && slot.generation == state.slots[index].generation && slot.offset != state.slots[index].offset)
+        if (slot.alive && slot.generation == state.slots[index].generation &&
+            (slot.offset != state.slots[index].offset || slot.offset_x != state.slots[index].offset_x))
         {
             state.armed = {}; state.armed_action = (ui::Action)0;
             state.key_arm = {};

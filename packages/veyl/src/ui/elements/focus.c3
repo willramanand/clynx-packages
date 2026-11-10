@@ -128,6 +128,9 @@ fn ui::Action? Tree.dispatch(&self, input::Event event)
         case input::Kind.WHEEL:
             (void)self.scroll(event.x, event.y, -event.delta * 48)!;
             state.pointer.x = event.x; state.pointer.y = event.y;
+        case input::Kind.WHEEL_HORIZONTAL:
+            (void)self.scroll_horizontal(event.x, event.y, event.delta * 48)!;
+            state.pointer.x = event.x; state.pointer.y = event.y;
         case input::Kind.CANCEL: case input::Kind.KEYBOARD_LAYOUT:
             retire_chords(state); cancel_held(state); self.app.invalidate()!;
         case input::Kind.KEY_DOWN:

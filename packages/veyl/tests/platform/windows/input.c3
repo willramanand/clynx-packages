@@ -94,6 +94,16 @@ fn void normalization()
     check(batch.storage[0].kind == input::Kind.MODIFIERS_SYNC && !batch.storage[0].caps_lock, "Focus sync stays distinct from a modifier transition");
     native.events[0].repeat = 1;
     check(@fault_is(raw::normalize(native, batch), input::INVALID_EVENT), "Modifier packet cannot borrow key repeat semantics");
+    native.count=2;
+    native.events[0]={.kind=(uint)input::Kind.WHEEL,.x=-3,.y=4,.delta=-0.25};
+    native.events[1]={.kind=(uint)input::Kind.WHEEL_HORIZONTAL,.x=9,.y=10,.delta=0.125,.modifiers=(uint)input::CONTROL};
+    raw::normalize(native,batch)!!;
+    check(batch.storage[0].kind == input::Kind.WHEEL && batch.storage[1].kind == input::Kind.WHEEL_HORIZONTAL &&
+        batch.storage[1].delta == 0.125 && batch.storage[1].x == 9 && batch.storage[1].modifiers == input::CONTROL,
+        "Independent wheel axes retain fractional detents, positions, modifiers and order");
+    native.events[1].delta=infinity;
+    check(@fault_is(raw::normalize(native,batch),input::INVALID_EVENT) && batch.storage[1].delta == 0.125,
+        "Malformed later horizontal wheel preserves previously published batch");
 }
 
 fn void run() { normalization(); io::printn("Windows input ABI/normalization checks passed"); }

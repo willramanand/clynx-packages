@@ -25,7 +25,7 @@ portions are adapted.
 | GPUI Entity / WeakEntity / Context | Typed stores, checked scopes, explicit leases, context expiry and runtime reentrancy faults | Resource-bearing state, broader context capabilities |
 | GPUI notify / observe / Subscription | Coalesced explicit flush, weak typed endpoints, generation-checked cancellation and global dirty flag | Per-window dependency invalidation, events and async integration |
 | GPUI Render / element descriptions | Counter builds keyed column/label tree using scoped Frame and value/fluent descriptions | Custom element interfaces and broader render contract |
-| GPUI layout/prepaint/paint | Checked phases, keyed identity, committed output, shared paint/hit clipping and vertical scroll state | General layout, masks/textures, richer scrolling |
+| GPUI layout/prepaint/paint | Checked phases, keyed identity, committed output, shared paint/hit clipping and signed two-axis scroll state | General layout, masks/textures, richer scrolling |
 | GPUI platform adapters | Separate private Win32 window/input module | macOS/Linux |
 | GPUI focus / input dispatch | Ordered named/scalar/composition packets, keyed focus, visible Tab order, committed action capture/bubble routes | Contextual bindings/chords, remaining key map and accessibility focus |
 | GPUI text | DirectWrite shaping/grayscale atlas, bounded editing/history/graphemes, provisional composition field and Windows IMM adapter | Wrapping, word/visual-bidi movement, real IME/language qualification |
@@ -749,3 +749,25 @@ extents retain explicit C3 intrinsic, containing-block and publication policies.
 This is not full CSS/Taffy or writing-mode parity.
 [T68 validation](validation-t68.md) records executed sizing, ownership-boundary,
 input/scroll and rollback evidence.
+
+
+## T69 two-axis scrolling and Windows horizontal wheel
+
+Reviewed independent overflow_x_scroll/overflow_y_scroll and retained element
+scroll offsets in pinned GPUI
+[div.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/div.rs),
+blob `ce038047780c04b7888cb64ce305557f0ec6244c`. This supports separate axis
+selection and shared descendant translation. No Rust implementation text is
+copied; typed values, bounded direct-child ranges, explicit residual routing and
+atomic C3 staging remain selected adaptation policies.
+
+[Microsoft WM_MOUSEHWHEEL](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-mousehwheel)
+defines signed screen coordinates, fractional WHEEL_DELTA units and positive
+horizontal rotation toward the right. The private C helper implements those
+packet conventions with injected coordinate conversion for headless checks.
+Public events carry copied axis kinds/detents rather than Win32 arguments;
+Tree pixel requests retain a separate typed vector contract.
+[T69 validation](validation-t69.md) records independent/diagonal/nested routing,
+render/text/caret geometry, packet normalization, ownership/lifecycle and rollback
+evidence. Real wheel/gesture/device qualification and full upstream scroll
+propagation remain open.

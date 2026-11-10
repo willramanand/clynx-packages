@@ -3,7 +3,7 @@ module input;
 import std::math, text::unicode;
 excuse { OVERFLOW, INVALID_EVENT, PLATFORM_ERROR, KEY_PENDING, STALE_KEY }
 const CAPACITY = 128;
-enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END, TEXT_BOUNDARY, KEYBOARD_LAYOUT, MODIFIERS_CHANGED, MODIFIERS_SYNC }
+enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END, TEXT_BOUNDARY, KEYBOARD_LAYOUT, MODIFIERS_CHANGED, MODIFIERS_SYNC, WHEEL_HORIZONTAL }
 typedef Scalar = uint;
 fn bool valid_scalar(Scalar value) => (uint)value <= 0x10ffff && ((uint)value < 0xd800 || (uint)value > 0xdfff);
 struct Size { uint width, height; }
@@ -79,7 +79,7 @@ fn bool Event.valid(self)
     if (self.composition.length || self.composition.anchor || self.composition.caret) return false;
     switch (self.kind)
     {
-        case Kind.MOVE: case Kind.PRESS: case Kind.RELEASE: case Kind.WHEEL:
+        case Kind.MOVE: case Kind.PRESS: case Kind.RELEASE: case Kind.WHEEL: case Kind.WHEEL_HORIZONTAL:
             return math::is_finite(self.x) && math::is_finite(self.y) && math::is_finite(self.delta);
         case Kind.KEY_DOWN: case Kind.KEY_UP: return self.key != Key.NONE;
         case Kind.TEXT: return valid_scalar(self.scalar) && self.key == Key.NONE;
