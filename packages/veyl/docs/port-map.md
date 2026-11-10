@@ -343,7 +343,7 @@ adapter retains forwarding, publishes a distinct value event and leaves TSF
 profile tracking as remaining work. Headless normalization/controller execution
 is separate from live window notification qualification.
 
-## T50 modifier recognition and timeout policy (in progress)
+## T50 modifier recognition and timeout policy
 
 Read the existing pinned Windows events reference (blob
 `4dd0c38c0304643c7017f04082d8c36d7984b596`), pinned core window reference (SHA256
@@ -356,8 +356,7 @@ baseline-sync events, copied retry input, policy/status values and checked
 publication. No Rust implementation text is copied.
 
 The pinned timeout owner pause/resume implementation and release regression cases
-were read. Their owner lifecycle behavior remains T50 work, not a completion
-claim of this checkpoint. Existing C3 ALWAYS timing remains explicit; NEEDED is
+were read. Their selected owner lifecycle behavior informs the completion increment below. Existing C3 ALWAYS timing remains explicit; NEEDED is
 opt-in. Pointer use, Caps changes and nonzero state switches also suppress a clean
 tap in the C3 policy, and native Caps Lock retains its prior named-key path.
 
@@ -368,3 +367,14 @@ and key repeat/transition flags in
 The adapter reads queued state, never installs hooks, changes keyboard state or
 synthesizes Fn hardware support. [T50 validation](validation-t50.md) separates fake
 adapter/portable execution from unreviewed live system shortcut behavior.
+
+T50 completion adapts preserved remainder, owner identity, automatic owner-release
+resume and paused advancement reset from the same pinned Window implementation
+and key_dispatch.rs tests. Original C3 code uses a bounded final-disposal watch,
+app clock injection and explicit cancellation instead of Rust subscription drops
+or captured closures. The next tree operation reconciles release from its recorded
+timestamp; no callback retains or accesses tree storage. Assignment never retains
+an entity or watch registration. Release-time arithmetic, atomic publication and
+cleanup behavior are recorded separately in [T50 validation](validation-t50.md).
+This is selected behavior adaptation, not a claim of identical executor scheduling
+or complete callback/observer API parity.

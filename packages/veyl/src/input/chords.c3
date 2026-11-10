@@ -18,7 +18,8 @@ struct Resolver
 {
     uint timeout_ms;
     ulong last_time, deadline;
-    bool clock_started, deadline_active;
+    bool clock_started, deadline_active, paused;
+    uint paused_remaining_ms;
     Sequence buffered;
     Evidence evidence;
     Keymap captured;
@@ -43,9 +44,14 @@ fn bool starts_with(Sequence value, Sequence prefix) @private
 fn bool Resolver.valid(&self)
 {
     if (!self || !self.timeout_ms || self.timeout_ms > 60000 || self.buffered.count > SEQUENCE_LIMIT || self.contexts.count > CONTEXT_LIMIT) return false;
-    if (!self.buffered.count) return !self.fallback.action && !self.evidence.count && !self.deadline_active;
-    if (!self.clock_started || (self.deadline_active ? self.deadline < self.last_time || self.deadline - self.last_time > self.timeout_ms : self.deadline != 0) || !self.buffered.valid() || !self.evidence.valid(self.buffered) || !self.captured.valid() ||
+    if (!self.buffered.count) return !self.fallback.action && !self.evidence.count && !self.deadline_active && !self.paused && !self.paused_remaining_ms;
+    if (!self.clock_started || !self.buffered.valid() || !self.evidence.valid(self.buffered) || !self.captured.valid() ||
         !valid_contexts(self.contexts.storage[:self.contexts.count])) return false;
+    if (self.paused)
+    {
+        if (!self.deadline_active || self.deadline || self.paused_remaining_ms > self.timeout_ms) return false;
+    }
+    else if (self.paused_remaining_ms || (self.deadline_active ? self.deadline < self.last_time || self.deadline - self.last_time > self.timeout_ms : self.deadline != 0)) return false;
     bool scope_present = !self.scope;
     foreach (context : self.contexts.storage[:self.contexts.count]) { if (context == self.scope) scope_present = true; }
     if (!scope_present) return false;
@@ -77,7 +83,7 @@ fn bool Resolver.cancel(&self)
 {
     bool pending = self.buffered.count != 0;
     self.buffered = {}; self.evidence = {}; self.captured = {}; self.contexts = {}; self.scope = (Context)0;
-    self.deadline = 0; self.deadline_active = false; self.fallback = {};
+    self.deadline = 0; self.deadline_active = false; self.paused = false; self.paused_remaining_ms = 0; self.fallback = {};
     return pending;
 }
 fn bool contexts_equal(ContextPath path, Context[] contexts) @private
@@ -114,7 +120,7 @@ fn void? prepare(Resolver* self, Keymap* map, Context[] contexts, ulong now, Res
     {
         (void)self.cancel(); result.cancelled = true;
     }
-    if (self.buffered.count && self.deadline_active && now >= self.deadline) flush(self, result);
+    if (self.buffered.count && self.deadline_active && !self.paused && now >= self.deadline) flush(self, result);
     self.last_time = now; self.clock_started = true;
 }
 fn void? accept(Resolver* self, Keymap* map, Sequence keys, Prefix matched, Context[] contexts, ulong now, bool repeat, Evidence* evidence, bool text_input, Resolution* result) @private
@@ -126,14 +132,16 @@ fn void? accept(Resolver* self, Keymap* map, Sequence keys, Prefix matched, Cont
     }
     bool standalone = keys.count == 1 && keys.storage[0].key >= input::Key.MODIFIER_SHIFT && keys.storage[0].key <= input::Key.MODIFIER_FUNCTION;
     bool timed = map.timeout_policy == TimeoutPolicy.ALWAYS || self.deadline_active || matched.exact.action || text_input || standalone;
-    if (timed && now > ulong::max - self.timeout_ms) return DEADLINE_EXHAUSTED~;
+    if (timed && !self.paused && now > ulong::max - self.timeout_ms) return DEADLINE_EXHAUSTED~;
     if (!self.buffered.count)
     {
         self.captured = *map; self.scope = map.ordered ? (Context)0 : matched.context;
         self.contexts = {.count = (uint)contexts.len};
         foreach (index, context : contexts) self.contexts.storage[index] = context;
     }
-    self.buffered = keys; self.evidence = *evidence; self.deadline_active = timed; self.deadline = timed ? now + self.timeout_ms : 0;
+    self.buffered = keys; self.evidence = *evidence; self.deadline_active = timed;
+    self.deadline = timed && !self.paused ? now + self.timeout_ms : 0;
+    self.paused_remaining_ms = self.paused ? self.timeout_ms : 0;
     if (matched.exact.action) self.fallback = {.keys = keys, .context = matched.exact.context, .action = matched.exact.action, .evidence = *evidence};
 }
 // Every returned delivery belongs to the caller: dispatch COMMAND or replay the
@@ -203,14 +211,34 @@ fn uint? Resolver.wait_ms(&self, ulong now)
 {
     if (!self.valid()) return INVALID_RESOLVER~;
     if (self.clock_started && now < self.last_time) return INVALID_CLOCK~;
-    if (!self.buffered.count || !self.deadline_active) return uint::max;
+    if (!self.buffered.count || !self.deadline_active || self.paused) return uint::max;
     if (now >= self.deadline) return 0;
     return (uint)(self.deadline - now);
 }
 
-struct PendingStatus { uint count, duration_ms, remaining_ms; bool has_timeout; }
+struct PendingStatus { uint count, duration_ms, remaining_ms; bool has_timeout, paused; }
 fn PendingStatus? Resolver.status(&self, ulong now)
 {
     uint remaining = self.wait_ms(now)!;
-    return {.count = self.buffered.count, .duration_ms = self.timeout_ms, .remaining_ms = remaining, .has_timeout = self.deadline_active};
+    return {.count = self.buffered.count, .duration_ms = self.timeout_ms, .remaining_ms = self.paused ? self.paused_remaining_ms : remaining, .has_timeout = self.deadline_active, .paused = self.paused};
+}
+
+// Timer arithmetic only. The tree adapter separately checks the live entity
+// owner and watches its final release; these values do not retain an entity.
+fn bool? Resolver.pause_timeout(&self, ulong now)
+{
+    if (!self.valid()) return INVALID_RESOLVER~;
+    if (self.clock_started && now < self.last_time) return INVALID_CLOCK~;
+    if (!self.deadline_active || self.paused) return false;
+    self.paused_remaining_ms = now >= self.deadline ? 0 : (uint)(self.deadline - now);
+    self.paused = true; self.deadline = 0; self.last_time = now; return true;
+}
+fn bool? Resolver.resume_timeout(&self, ulong now)
+{
+    if (!self.valid()) return INVALID_RESOLVER~;
+    if (self.clock_started && now < self.last_time) return INVALID_CLOCK~;
+    if (!self.paused) return false;
+    if (now > ulong::max - self.paused_remaining_ms) return DEADLINE_EXHAUSTED~;
+    self.deadline = now + self.paused_remaining_ms; self.last_time = now;
+    self.paused = false; self.paused_remaining_ms = 0; return true;
 }

@@ -75,6 +75,7 @@ fn Cell*? data_for(Entity entity, gpui::App* app) @private
 }
 
 fn gpui::EntityId? Entity.id(self, gpui::App* app) => data_for(self, app)!.id;
+fn gpui::ReleaseWatch? Entity.watch_release(self, gpui::App* app) => gpui::watch_release(app, self.id(app)!);
 fn Entity? Entity.clone(self)
 {
     validate_store(self.store)!;

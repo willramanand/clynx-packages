@@ -222,14 +222,15 @@ replay and explicit layout notification/controller cancellation have focused
 headless checks. A read-only host capture and 1,344 synthetic mapper cases run.
 Live layout/IME/GPU integration review, friendly names and TSF profiles remain.
 
-T50 is in progress: copied modifier/Caps changes and focus sync feed clean-release
-recognition, contextual commands, explicit interception and copied retries.
-Windows modifier keys bypass text tickets. Opt-in needed-timeout policy and
-copied pending status distinguish pure prefixes from text/ambiguous/modifier
-input. Portable/native headless checked/unchecked tests run; owner-scoped timeout
-pause/resume and live modifier/system behavior remain.
+T50 adds copied modifier/Caps changes, baseline sync, clean-release recognition,
+contextual commands, interception and copied retries. Needed/always timeout policy
+and copied status distinguish untimed/running/paused input. Checked typed entities
+own pauses; final-release watches record app-clock time without retaining the
+entity or storing tree callbacks. Staged resume preserves timing and watcher
+capacity on failure; map/focus/cancel/close retire ownership. Portable/native
+headless checked/unchecked tests pass. Live modifier/system/IME/GPU review remains.
 
-Next continue T5 with owner-scoped shortcut timeout pause/resume, remaining shortcut timer behavior
+Next continue T5 with typed app globals/service lifecycle, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
@@ -254,7 +255,7 @@ API audit remains open.
 | Area | Current position |
 |---|---|
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
-| Keyboard/shortcuts/actions | 117 typed named keys (four native modifier state bits; hardware Fn unclaimed), contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission headless checks pass, live review pending; named context conditions integrated with headless checks; layered runtime source/disabled precedence checked headlessly; inspection/current shortcut labels checked headlessly; logical parsing/named conversion checked headlessly; logical layout integration and standalone recognition/needed-timeout policy checked headlessly; owner-scoped timer pause, live layout/modifier review and broader map remain |
+| Keyboard/shortcuts/actions | 117 typed named keys (four native modifier state bits; hardware Fn unclaimed), contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission headless checks pass, live review pending; named context conditions integrated with headless checks; layered runtime source/disabled precedence checked headlessly; inspection/current shortcut labels checked headlessly; logical parsing/named conversion checked headlessly; logical layout integration and standalone recognition/needed-timeout policy checked headlessly; owner-scoped pause/final-release resume checked headlessly; live layout/modifier review and broader input APIs remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |

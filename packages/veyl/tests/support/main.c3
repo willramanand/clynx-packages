@@ -15,6 +15,8 @@ import keyboard_checks;
 import logical_binding_checks;
 import modifier_checks;
 import timeout_policy_checks;
+import release_checks;
+import paused_timeout_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -43,6 +45,8 @@ fn int main()
     logical_binding_checks::run();
     modifier_checks::run();
     timeout_policy_checks::run();
+    release_checks::run();
+    paused_timeout_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

@@ -55,6 +55,7 @@ fn void clear_chord_packets(ChordState* chords) @private
 }
 fn void retire_chords(State* state) @private
 {
+    clear_timeout_owner(state);
     state.modifiers.cancel();
     (void)state.chords.resolver.cancel(); clear_chord_packets(&state.chords);
     // Latch exhaustion instead of wrapping an old delivery token back to life.
@@ -150,6 +151,7 @@ fn bool? Tree.cancel_chords(&self)
 fn uint? Tree.chord_wait(&self, ulong now)
 {
     State* state = chord_tree(self, now)!;
+    reconcile_timeout_owner(state, now)!;
     return state.chords.resolver.wait_ms(now);
 }
 // Caller owns output storage. Heap staging avoids large value-return stack
@@ -163,7 +165,9 @@ fn void publish_chord(State* state, ChordState* candidate, ChordResult* result, 
         if (!issued) { state.issued_generation++; state.issued_map = *map; issued = true; }
         item.command.map_generation = state.issued_generation;
     }
-    state.chords = *candidate; *output = *result;
+    state.chords = *candidate;
+    if (!state.chords.resolver.paused) clear_timeout_owner(state);
+    *output = *result;
 }
 fn void? finish_before(ChordResult* result, Tree* tree, State* state, bindings::Keymap* map, ChordState* candidate,
     bindings::ContextPath path, ulong now) @private
@@ -195,6 +199,7 @@ fn void? expire_chords_impl(Tree* self, bindings::Keymap* map, ulong now, ChordR
     }
     ChordState* candidate = mem::new(ChordState); defer mem::free(candidate);
     *candidate = state.chords;
+    (void)refresh_paused_resolver(state, &candidate.resolver, now)!;
     bool domain_changed = change_domain(candidate, named_source);
     ElementId origin = state.focused.slot ? state.focused : state.action_root;
     bindings::ContextPath path;
@@ -224,6 +229,7 @@ fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, 
     }
     ChordState* candidate = mem::new(ChordState); defer mem::free(candidate);
     *candidate = state.chords;
+    (void)refresh_paused_resolver(state, &candidate.resolver, now)!;
     bool domain_changed = change_domain(candidate, named_source);
     ElementId origin = state.focused.slot ? state.focused : state.action_root;
     bindings::ContextPath path;
@@ -342,5 +348,6 @@ fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, 
 fn bindings::PendingStatus? Tree.chord_status(&self, ulong now)
 {
     State* state = chord_tree(self, now)!;
+    reconcile_timeout_owner(state, now)!;
     return state.chords.resolver.status(now);
 }

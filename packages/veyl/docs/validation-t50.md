@@ -1,9 +1,9 @@
-# T50 in progress: standalone modifiers and shortcut deadlines
+# T50: standalone modifiers and shortcut deadlines
 
-Headless Windows x64 checkpoint, 2026-11-10. T50 remains active: owner-scoped
-timeout pause/resume and release handling have not been implemented. This
-checkpoint adds native modifier snapshots, portable tap recognition, checked
-tree integration and explicit timeout policy/status.
+Executed headlessly on Windows x64, 2026-11-10. Checkpoint `86027dc` adds
+modifier transport/recognition and timeout policy. The completion increment
+adds checked owner-scoped pause/resume and final-release handling below. These
+are scoped keyboard/core behaviors, not broad platform or full-port completion.
 
 `tools/check-portable.ps1` passes with checked and unchecked optimized builds.
 `tools/check.ps1 -Headless` executes generated bindings/fixtures, five tooling
@@ -61,8 +61,57 @@ fallback ordering, advancement/reset, repeat preservation, modifier timeout,
 policy-change retirement, unknown policies, backward clocks and deadline
 overflow. The native DirectWrite field regression executes focused editable
 text acceptance through the tree and returns an owned literal on expiry without
-inserting preview metadata. Owner pause, automatic resume on release and related
-upstream lifecycle behavior remain outstanding.
+inserting preview metadata. Owner pause and automatic resume are implemented in
+the completion increment below.
+
+## Entity release watches and owner pause
+
+`Entity.watch_release(app)` validates the live typed entity and allocates one
+bounded app registration. A watch stores copied full entity identity and final
+disposal time; it does not retain the entity or store a callback into a tree.
+Assignment aliases the watch registration; explicit `cancel` retires only its
+matching generation. App/store lifetime preconditions remain. Closing the app
+invalidates remaining inline weak registrations.
+
+The app uses a C3 clock function, defaulting to platform ticks, and provides
+checked `now()`. Tests inject a deterministic clock. All explicit tree timestamps
+and the app clock must share a monotonic millisecond time base. Final entity
+disposal records that clock time and invalidates the app. Independent cloned
+leases and checked read/update scope pins delay disposal. The regression executes
+final-clone release, final scope-pin release, object and watch-slot reuse, stale
+cancellation, full registration capacity, foreign apps, thread checks, closed app
+rejection and null-clock admission. No release callback or task service is started.
+
+`timeout::set_paused{OwnerType}(&tree, entity, paused, now)` checks a live entity
+from the tree's app. One owner can pause an active timeout, preserving its exact
+remainder. Another entity cannot resume or replace that pause. Pure untimed input
+cannot acquire pause ownership. A real pending advance resets the full duration
+while preserving pause; invalid continuation still resolves fallback and replay.
+Repeats, raw modifier events and ordinary commits do not extend the timer.
+
+Final owner release is reconciled on the next tree chord wait/status/input/expiry
+operation. The resumed deadline starts at recorded disposal time, so delayed
+queries do not add extra time. Wait/status queries can reconcile this release
+but never deliver actions; expiry/input uses the existing checked routing path.
+The release signal does not keep the owner alive, and no background thread or
+callback accesses tree storage. Paused timers permit indefinite native poll;
+the normal app loop observes invalidation/recomputes its wait interval.
+
+Manual pause/resume and automatic input reconciliation stage resolver changes.
+Owner watch registration is admitted before publication. Map/focus/cancel/close
+retire the watch; failed dispatch cannot consume its release signal. A regression
+fills the watch table, releases the owner, rejects a malformed input map, and
+observes that registration capacity remains occupied until a successful query
+publishes resume. Tree closure while paused releases its slot before storage is
+freed; subsequent entity disposal only updates remaining copied watch records.
+
+Other executed cases include exact preserved remainder, due/zero remainder,
+backward clocks, overflow, duplicate pause, wrong/foreign owner, owner clone
+lifetime, late release observation, paused advancement, named-map change,
+registration-capacity rollback, active-frame rejection, aborted frame retention,
+focus cancellation and reused registrations. The headless suite also executes
+the existing three intended compile-time ownership rejections with the new core
+release module included in the entity fixture.
 
 This is focused evidence for the stated behavior. It does not establish broad
 IME/accessibility/performance, other OS execution, hardware-key coverage,

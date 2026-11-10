@@ -8,7 +8,7 @@ import ownership;
 
 excuse { APP_CLOSED, APP_MOVED, STORE_MOVED, WRONG_APP, WRONG_THREAD,
          BORROW_CONFLICT, READ_ONLY, STALE_CONTEXT, CAPACITY, REENTRANT_FLUSH,
-         ALREADY_INITIALIZED, GENERATION_EXHAUSTED, INVALID_CALLBACK }
+         ALREADY_INITIALIZED, GENERATION_EXHAUSTED, INVALID_CALLBACK, STALE_WATCH }
 
 const LIMIT = 64;
 ulong next_app_identity = 1;
@@ -28,6 +28,7 @@ struct ScopeRecord { EntityId entity; ulong generation; bool active, writing; }
 struct ScopeToken { App* app; ulong app_identity, generation; uint slot; }
 alias DeliverFn = fn void?(void* state, App* app);
 alias DropFn = fn void(void* state);
+alias Clock = fn ulong();
 struct ObserverSlot
 {
     EntityId subject, target;
@@ -48,6 +49,8 @@ struct App
     EntityId[LIMIT] pending;
     uint pending_count;
     ObserverSlot[LIMIT] observers;
+    ReleaseSlot[LIMIT] release_watches;
+    Clock clock;
 }
 
 fn void? validate_app(App* app) @private
@@ -57,13 +60,15 @@ fn void? validate_app(App* app) @private
     if (app.thread != os::thread_id()) return WRONG_THREAD~;
 }
 
-fn void? App.init(&self)
+fn void? App.init(&self, Clock clock = &os::ticks)
 {
     if (self.anchor) return ALREADY_INITIALIZED~;
+    if (!clock) return INVALID_CALLBACK~;
     if (next_app_identity == ulong::max) return GENERATION_EXHAUSTED~;
     self.anchor = self;
     self.identity = next_app_identity++;
     self.thread = os::thread_id();
+    self.clock = clock;
     self.dirty = true;
 }
 
@@ -90,11 +95,18 @@ fn void? App.close(&self)
         return ownership::OWNERS_REMAIN~;
     }
     for (uint i = 0; i < LIMIT; i++) cancel_slot(self, i);
+    foreach (&watch : self.release_watches) watch.active = false;
     self.pending_count = 0;
     self.closed = true;
 }
 
 fn void? App.invalidate(&self) { validate_app(self)!; self.dirty = true; }
+fn ulong? App.now(&self)
+{
+    validate_app(self)!;
+    if (!self.clock) return INVALID_CALLBACK~;
+    return self.clock();
+}
 
 // Internal adapters prevent app close until their explicit resource close.
 fn void? attach_resource(App* app) @private
@@ -129,6 +141,7 @@ fn void retire_entity(App* app, EntityId id) @private
 {
     validate_app(app)!!;
     app.live_entities--;
+    record_release(app, id);
     for (uint i = 0; i < LIMIT; i++)
     {
         ObserverSlot* slot = &app.observers[i];

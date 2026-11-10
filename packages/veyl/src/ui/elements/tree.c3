@@ -187,6 +187,8 @@ struct State @private
     input::context::KeyContext[LIMIT] named_contexts, candidate_named_contexts;
     KeyArm key_arm;
     ChordState chords;
+    gpui::ReleaseWatch pause_watch;
+    gpui::EntityId pause_owner;
     input::ModifierState modifiers;
     bindings::NamedKeymap command_map;
     ulong command_generation;
@@ -280,6 +282,7 @@ fn void? Tree.close(&self)
 {
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
+    clear_timeout_owner(state);
     mem::free(state.scene); mem::free(state.staging); mem::free(state);
     self.state = null;
     gpui::detach_resource(self.app);
