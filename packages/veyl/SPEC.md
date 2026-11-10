@@ -42,6 +42,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.editing: bounded copied UTF8 Buffer values + checked byte selections; atomic insert/replace/delete, Unicode17 extended grapheme navigation, explicit edit result/revision; bounded explicit History undo/redo; IME/visual-bidi/word movement remain.
 - I.clipboard: thread-checked typed Service.read(caller_slice)/write(UTF8); selected Windows scoped Unicode adapter; copy/cut/paste via injected service, headless tests use mocks only.
 - I.composition: copied portable Session.begin/update/preview/commit/cancel; bounded scalar-boundary preedit separate from grapheme-boundary committed Buffer; keyed widget + explicit History commit; scoped Windows IMM adapter, typed target/caret settings through renderer; actual IME/language review pending.
+- I.actions: value listener declarations in element descriptions; committed keyed ancestor capture/bubble routes; checked route iteration + explicit propagate/stop, bubble stops by default; no retained raw callback state.
 
 ## §V
 
@@ -94,6 +95,7 @@ V46: composing field ! keyed focus + explicit start gates provisional/result pac
 V47: native IME settings ! copied target identity + finite clipped client caret rectangle; disabled/changed target cancels native composition before context reassociation; scoped candidate/cancel context cleanup on all paths; no IMM handles escape backend; unavailable input method cannot block ordinary editing.
 V48: colors ! packed sRGB decoded once into linear RGB; alpha/coverage remain linear; renderer selects supported sRGB surface explicitly for linear blending/output encoding; unsupported output rejects instead of silently changing transfer behavior.
 V49: keys ! portable named key values independent of text scalars; exact known modifiers + unknown rejection in unchecked builds; Win32 letters/digits/function/navigation mapping verified; system close/menu shortcuts preserved; Super-modified keys cannot trigger editor commands/button activation.
+V50: action routes ! listener/identity publication atomic with frame; capture root→target then bubble target→root, bubble stops unless explicitly propagated; route tied to tree + committed epoch + live target/handler generations; committed rebuild rejects old route, aborted rebuild preserves it; bounded duplicate-free listeners + runtime checks in unchecked builds.
 
 ## §T
 
@@ -123,6 +125,7 @@ T22|x|T5 composing field/controller: keyed lifecycle gate, provisional display/u
 T23|x|T5 IME focus/candidate adapter: committed clipped caret + typed target settings, renderer/window seam, scoped native cancellation/association/candidate positioning; fake OS + safe/unchecked/native/GPU + live basic focus/edit checks pass; actual IME language/TSF qualification remains|V1,V3,V5,V6,V9,V11,V18,V21,V26,V32,V39,V40,V45,V46,V47,I.platform,I.input,I.text,I.composition,I.gpu,I.check
 T24|x|T5 color correctness: shared linear color values + packed sRGB decode, explicit sRGB surface selection; safe/unchecked byte-ramp/transfer/format regressions + GPU smoke/live palette/mixed-script/scroll review pass; broad color/output qualification deferred|V1,V9,V11,V31,V32,V48,I.ui,I.gpu,I.check
 T25|x|T5 broader named keyboard packets: A-Z/digits/F1-F24/navigation/locks + Super modifier, centralized validation, private native mapping/system-key delivery; safe/unchecked mapping/ABI/modifier/native Alt+Q/Alt+F4/GPU checks pass; layout-specific punctuation/numpad/IME keys remain|V1,V9,V11,V24,V25,V26,V27,V32,V38,V46,V49,I.input,I.editing,I.platform,I.check
+T26|x|T5 committed action routing: value listener descriptions, keyed capture/bubble path, explicit propagation + stale-snapshot checks, demo button adoption; safe/unchecked order/stop/rebuild/abort/identity/capacity + native/GPU/live click/key/reorder checks pass|V1,V5,V9,V16,V17,V18,V19,V26,V32,V50,I.actions,I.elements,I.entities,I.ui,I.check
 
 ## §B
 

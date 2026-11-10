@@ -733,3 +733,26 @@ repeat. Standard system close/menu shortcuts continue through the default window
 procedure. Existing editing commands ignore Super-modified keys; text scalars
 remain the OS's separate delivery path. This is a broader named subset, not a
 keyboard-layout/scancode/numpad API. See [T25 validation](validation-t25.md).
+
+### Committed action delivery
+
+`Element.capture_action(action)` and `on_action(action)` register value listeners,
+with at most eight action/phase pairs per description. Duplicate pairs and excess
+capacity reject frame admission. Disabled listener nodes are omitted. Listener
+publication is transactional with the rest of the frame.
+
+`Tree.action_route(action, optional_origin)` returns a copied route for the focused
+element, or root when none is focused, unless an explicit origin is supplied.
+`Tree.next_action(&route)` returns a copied handler/action/phase step or a step
+with `present == false`. Capture visits ancestors from root downward; bubble
+visits them upward. A bubble delivery blocks further steps unless the application
+calls `route.propagate()`. `route.stop()` stops permanently. The application runs
+its typed handler/context code between steps; no callback userdata is retained.
+
+The route captures its origin and committed frame epoch. Focus movement alone
+does not redirect it; committed rebuild/removal/close or foreign-tree use rejects
+it before delivery. Aborted work does not change the committed epoch. Recreate a
+route after intentionally committing a new frame. Copying a route copies its
+cursor; it does not provide exclusive or exactly-once authority. Already committed
+handler effects are not rolled back by a later error. See
+[T26 validation](validation-t26.md).

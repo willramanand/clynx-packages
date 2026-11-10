@@ -45,7 +45,7 @@ fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action
 {
     el::Element description = el::box(key, height).inset(12)
         .bg(ui::rgb(color)).hover_bg(ui::rgb(0x53b4c5)).pressed_bg(ui::rgb(0x35748c))
-        .on_click(action).shaped_label(label, 18, ui::rgb(0xe9eef8));
+        .on_click(action).on_action(action).shaped_label(label, 18, ui::rgb(0xe9eef8));
     if (flexible) description = description.width(el::px(0)).grow();
     (void)frame.add(parent, description)!;
 }
@@ -132,6 +132,17 @@ fn void? apply_edit(el::Tree* tree, gpui::App* app, EditorEntity editor, text_in
         *controller = candidate;
     }!;
 }
+fn void? dispatch_action(el::Tree* tree, CounterEntity counter, gpui::App* app, ui::Action action)
+{
+    if (!action || action == EDIT_ACTION) return;
+    el::ActionRoute route = tree.action_route(action)!;
+    while (true)
+    {
+        el::ActionStep step = tree.next_action(&route)!;
+        if (!step.present) return;
+        if (step.entry.phase == el::ActionPhase.BUBBLE) { apply_action(counter, app, step.entry.action)!; return; }
+    }
+}
 fn bool? rebuild(el::Tree* tree, gpui::App* app, CounterEntity counter, MetricsEntity metrics, EditorEntity editor, text_input::Controller* controller, input::Size size)
 {
     (void)app.flush()!;
@@ -192,7 +203,7 @@ fn void? run(bool smoke)
             {
                 quit = true; break;
             }
-            apply_action(counter, &app, action)!;
+            dispatch_action(&tree, counter, &app, action)!;
             if (catch err = apply_edit(&tree, &app, editor, edit_controller, event))
             {
                 if (err != edit::CAPACITY && err != edit::INVALID_TEXT && err != composition::INVALID_PREEDIT && err != clipboard::UNAVAILABLE &&

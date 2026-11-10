@@ -35,6 +35,8 @@ struct Element
     uint font_size;
     editing::Selection selection;
     editing::Range marked_range;
+    ActionListener[ACTION_LISTENERS] action_listeners;
+    uint action_listener_count;
     ui::Color background, hover, pressed, foreground, focus_color;
     ui::Action action;
     String text;
@@ -114,7 +116,7 @@ struct State @private
 {
     bool active, layout_dirty;
     Phase phase;
-    ulong epoch;
+    ulong epoch, committed_epoch;
     NodeData[LIMIT] nodes;
     uint node_count;
     char[4096] text;
@@ -131,6 +133,9 @@ struct State @private
     TextField[LIMIT] fields, candidate_fields;
     uint field_count, candidate_field_count;
     ElementId focused;
+    ElementId action_root;
+    ActionNode[LIMIT] actions, candidate_actions;
+    uint action_count, candidate_action_count;
     KeyArm key_arm;
     bool window_active;
     ui::Scene* scene;
@@ -180,7 +185,7 @@ fn bool valid_element(Element e) @private =>
     e.justification >= Justify.START && e.justification <= Justify.SPACE_BETWEEN &&
     math::is_finite(e.scale) && (e.shaped ? (e.font_size > 0 && e.font_size <= 128) : (!e.text.len || e.scale > 0)) &&
     (!e.editable || (e.shaped && e.action && e.accepts_focus && selection_valid(e))) &&
-    (!e.composing || e.editable) &&
+    (!e.composing || e.editable) && valid_action_listeners(e) &&
     (!e.scrolls || e.is_container) &&
     finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color);
 
@@ -383,6 +388,15 @@ fn void? Frame.prepaint(self)
     state.candidate_scroll_count = 0;
     state.candidate_focus_count = 0;
     state.candidate_field_count = 0;
+    state.candidate_action_count = 0;
+    foreach (node : state.nodes[:state.node_count])
+    {
+        if (!node.style.disabled && node.style.action_listener_count)
+        {
+            state.candidate_actions[state.candidate_action_count++] = {.id = node.id,
+                .listeners = node.style.action_listeners, .count = node.style.action_listener_count};
+        }
+    }
     prepare_regions(state, 0, 0, state.nodes[0].layout_bounds, 0)!;
     state.phase = Phase.PREPAINT;
 }
@@ -444,6 +458,8 @@ fn void? Frame.commit(self)
     state.scroll_regions = state.candidate_scroll_regions; state.scroll_count = state.candidate_scroll_count;
     state.focus_entries = state.candidate_focus; state.focus_count = state.candidate_focus_count;
     state.fields = state.candidate_fields; state.field_count = state.candidate_field_count;
+    state.actions = state.candidate_actions; state.action_count = state.candidate_action_count;
+    state.action_root = state.nodes[0].id; state.committed_epoch = self.epoch;
     state.committed_text = state.text;
     FocusEntry focused = focus_entry(state.focus_entries[:state.focus_count], state.focused);
     if (!focused.action) { state.focused = {}; state.key_arm = {}; }

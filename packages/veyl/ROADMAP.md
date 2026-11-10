@@ -112,7 +112,12 @@ T25 expands named keyboard packets to 80 keys plus Super, separate from text,
 with centralized validation and Windows system-key delivery. Focused raw/typed
 mapping, modifier, native Alt+Q and default Alt+F4 regression checks pass.
 
-Next continue T5 with contextual bindings/action routing and
+T26 adds committed keyed action listeners and checked capture/bubble routes,
+with explicit propagation and default bubble stop. Safe/unchecked route/identity/
+transaction checks pass, and the demo's button actions work through the router
+in live click/keyboard/reorder review.
+
+Next continue T5 with contextual bindings/chords and
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays

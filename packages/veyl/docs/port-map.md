@@ -18,8 +18,8 @@ portions are adapted.
 | GPUI Render / element descriptions | Counter builds keyed column/label tree using scoped Frame and value/fluent descriptions | Custom element interfaces and broader render contract |
 | GPUI layout/prepaint/paint | Checked phases, keyed identity, committed output, shared paint/hit clipping and vertical scroll state | General layout, masks/textures, richer scrolling |
 | GPUI platform adapters | Separate private Win32 window/input module | macOS/Linux |
-| GPUI focus / input dispatch | Ordered normalized events, keyed focus, visible Tab order, direct Enter/Space actions | Full key map/contexts, propagation, text/IME and accessibility focus |
-| GPUI text | Temporary 5x7 ASCII quads | Proven shaping/rasterization/cache + editing/IME |
+| GPUI focus / input dispatch | Ordered named/scalar/composition packets, keyed focus, visible Tab order, committed action capture/bubble routes | Contextual bindings/chords, remaining key map and accessibility focus |
+| GPUI text | DirectWrite shaping/grayscale atlas, bounded editing/history/graphemes, provisional composition field and Windows IMM adapter | Wrapping, word/visual-bidi movement, real IME/language qualification |
 | wgpu Rust/C API | Generated private C3 raw subset + C3 device/pipeline/frame lifecycle | Grow typed resource APIs on demand; broader surface/platform support |
 | GPUI Kit controls | Counter's two rectangular pointer targets | Actual behavioral/component ports after focus/text foundations |
 
@@ -115,3 +115,17 @@ The library is separated into core, input, UI, text, render and platform groups.
 Runtime/window/text/surface contracts and selected build adapters allow additional
 native backends without introducing OS ABIs into shared modules. This architecture
 work is independent of upstream API parity. See [architecture](architecture.md).
+
+## T26 action reference
+
+The pinned `window.rs` reference above defines `DispatchPhase` and
+`dispatch_action_on_node_inner`: capture walks the dispatch path toward the target,
+bubble reverses it and stops by default unless a handler propagates. Its verified
+SHA256 remains `65d9626dbaf1d18cc5f5ae6379991460e45acba04f9736b59b6b89eb82444663`.
+
+T26 is original C3 code using value listener declarations and checked copied route
+steps instead of Rust callback erasure/action trait objects. The caller applies
+typed state/context effects explicitly. Bounded registration and rejection after
+a newly committed frame are prototype contracts, not upstream API compatibility.
+No Rust implementation text was copied. Global handlers and contextual key
+bindings/chords remain separate increments.
