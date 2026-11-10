@@ -93,7 +93,7 @@ fn KeyMatch chord_match(Tree* tree, State* state, bindings::Keymap* map, Element
     {.tree = tree.identity, .committed_epoch = state.committed_epoch, .map_revision = map.revision, .origin = origin,
      .stroke = command.keys.storage[0], .context = command.context, .action = command.action, .consumed = true,
      .repeat = command.repeat, .keys = command.keys, .input_generation = state.binding_generation,
-     .paired_mask = paired & ((1u << command.keys.count) - 1)};
+     .paired_mask = paired & ((1u << command.keys.count) - 1), .evidence = command.evidence};
 fn void resolved_packets(ChordResult* result, Tree* tree, State* state, bindings::Keymap* map, ChordState* prior, bindings::Resolution resolved) @private
 {
     result.pending = resolved.pending; result.cancelled = resolved.cancelled;
@@ -126,13 +126,13 @@ fn bool text_intent(input::Event event) @private =>
     event.key_text.mode == input::KeyTextMode.PREFER_CHARACTER;
 fn bool cancellation_event(input::Kind kind) @private =>
     kind == input::Kind.PRESS || kind == input::Kind.CANCEL || kind == input::Kind.RESIZE || kind == input::Kind.FOCUS_OUT || kind == input::Kind.FOCUS_IN ||
-    kind == input::Kind.WHEEL || kind == input::Kind.COMPOSITION_UPDATE || kind == input::Kind.COMPOSITION_COMMIT || kind == input::Kind.COMPOSITION_END;
+    kind == input::Kind.WHEEL || kind == input::Kind.KEYBOARD_LAYOUT || kind == input::Kind.COMPOSITION_UPDATE || kind == input::Kind.COMPOSITION_COMMIT || kind == input::Kind.COMPOSITION_END;
 fn State*? chord_tree(Tree* tree, ulong now) @private
 {
     State* state = validate_tree(tree)!;
     if (state.active) return FRAME_BUSY~;
     if (state.layout_dirty) return STALE_LAYOUT~;
-    if (state.binding_exhausted) return GENERATION_EXHAUSTED~;
+    if (state.binding_exhausted || state.issued_generation == ulong::max) return GENERATION_EXHAUSTED~;
     if (state.chords.resolver.clock_started && now < state.chords.resolver.last_time) return bindings::INVALID_CLOCK~;
     return state;
 }
@@ -150,8 +150,15 @@ fn uint? Tree.chord_wait(&self, ulong now)
 }
 // Caller owns output storage. Heap staging avoids large value-return stack
 // amplification and leaves both output and pending packets intact on failure.
-fn void publish_chord(State* state, ChordState* candidate, ChordResult* result, ChordResult* output) @private
+fn void publish_chord(State* state, ChordState* candidate, ChordResult* result, ChordResult* output, bindings::Keymap* map) @private
 {
+    bool issued = false;
+    foreach (&item : result.storage[:result.count])
+    {
+        if (item.kind != ChordKind.COMMAND) continue;
+        if (!issued) { state.issued_generation++; state.issued_map = *map; issued = true; }
+        item.command.map_generation = state.issued_generation;
+    }
     state.chords = *candidate; *output = *result;
 }
 fn void? finish_before(ChordResult* result, Tree* tree, State* state, bindings::Keymap* map, ChordState* candidate,
@@ -193,7 +200,7 @@ fn void? expire_chords_impl(Tree* self, bindings::Keymap* map, ulong now, ChordR
     if (!resolved.pending) { resolved_packets(result, self, state, map, candidate, resolved); clear_chord_packets(candidate); }
     else { result.pending = true; }
     result.cancelled = result.cancelled || domain_changed;
-    publish_chord(state, candidate, result, output);
+    publish_chord(state, candidate, result, output, map);
 }
 fn void? Tree.key_chords(&self, bindings::Keymap* map, input::Event event, ulong now, ChordResult* output, bool composing = false)
 {
@@ -225,7 +232,7 @@ fn void? key_chords_impl(Tree* self, bindings::Keymap* map, input::Event event, 
     {
         resolved_packets(result, self, state, map, candidate, elapsed);
         clear_chord_packets(candidate); result.consumed = true; result.retry = true;
-        publish_chord(state, candidate, result, output); return;
+        publish_chord(state, candidate, result, output, map); return;
     }
     bool pending = candidate.resolver.buffered.count != 0;
     if (text_intent(event))
@@ -233,7 +240,7 @@ fn void? key_chords_impl(Tree* self, bindings::Keymap* map, input::Event event, 
         if (pending)
         {
             finish_before(result, self, state, &eligible, candidate, path, now)!;
-            publish_chord(state, candidate, result, output);
+            publish_chord(state, candidate, result, output, map);
         }
         else
         {
@@ -249,20 +256,20 @@ fn void? key_chords_impl(Tree* self, bindings::Keymap* map, input::Event event, 
             if (candidate.resolver.buffered.storage[i].key != event.key || candidate.released[i]) continue;
             append_key(candidate, event, i)!;
             candidate.released[i] = true; result.consumed = true; result.pending = true;
-            publish_chord(state, candidate, result, output); return;
+            publish_chord(state, candidate, result, output, map); return;
         }
     }
     if (event.kind != input::Kind.KEY_DOWN)
     {
         result.pending = pending; result.cancelled = elapsed.cancelled || domain_changed;
-        publish_chord(state, candidate, result, output); return;
+        publish_chord(state, candidate, result, output, map); return;
     }
     bindings::Stroke stroke = {event.key, event.modifiers};
     bool paired = event.key_text.mode == input::KeyTextMode.PREVIEW && event.key_ticket.present();
     bool permitted = !text_stroke(stroke) || paired;
     if (!pending && !permitted)
     {
-        result.cancelled = elapsed.cancelled || domain_changed; publish_chord(state, candidate, result, output); return;
+        result.cancelled = elapsed.cancelled || domain_changed; publish_chord(state, candidate, result, output, map); return;
     }
     uint repeat_index = bindings::SEQUENCE_LIMIT;
     bool extends = !pending;
@@ -280,20 +287,21 @@ fn void? key_chords_impl(Tree* self, bindings::Keymap* map, input::Event event, 
         {
             bindings::Sequence next = candidate.resolver.buffered;
             next.storage[next.count++] = stroke;
+            bindings::Evidence next_evidence = candidate.resolver.evidence; next_evidence.append(event)!;
             bindings::Prefix prefix;
-            if (eligible.ordered) { prefix = eligible.prefix(next, path.storage[:path.count])!; }
-            else { prefix = eligible.prefix_in(next, candidate.resolver.scope)!; }
+            if (eligible.ordered) { prefix = eligible.prefix(next, path.storage[:path.count], false, &next_evidence)!; }
+            else { prefix = eligible.prefix_in(next, candidate.resolver.scope, false, &next_evidence)!; }
             extends = permitted && prefix.consumed;
         }
         if (!extends)
         {
             finish_before(result, self, state, &eligible, candidate, path, now)!;
-            publish_chord(state, candidate, result, output); return;
+            publish_chord(state, candidate, result, output, map); return;
         }
     }
     uint paired_mask = candidate.paired_mask;
     if (paired && (!event.repeat || !pending)) paired_mask |= 1u << candidate.resolver.buffered.count;
-    bindings::Resolution resolved = candidate.resolver.step(&eligible, stroke, path.storage[:path.count], now, event.repeat)!;
+    bindings::Resolution resolved = candidate.resolver.step_event(&eligible, event, path.storage[:path.count], now)!;
     result.pending = resolved.pending; result.cancelled = elapsed.cancelled || domain_changed; result.consumed = true;
     if (resolved.count && resolved.storage[0].kind == bindings::DeliveryKind.REPLAY) result.consumed = false;
     if (resolved.pending)
@@ -324,5 +332,5 @@ fn void? key_chords_impl(Tree* self, bindings::Keymap* map, input::Event event, 
         clear_chord_packets(candidate);
     }
     if (result.consumed) { cancel_held(state); self.app.invalidate()!; }
-    publish_chord(state, candidate, result, output);
+    publish_chord(state, candidate, result, output, map);
 }

@@ -12,6 +12,7 @@ import precedence_checks;
 import binding_inspection_checks;
 import keystroke_checks;
 import keyboard_checks;
+import logical_binding_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -37,6 +38,7 @@ fn int main()
     binding_inspection_checks::run();
     keystroke_checks::run();
     keyboard_checks::run();
+    logical_binding_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

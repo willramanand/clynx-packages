@@ -89,6 +89,7 @@ fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target
         case input::Kind.CANCEL:
         case input::Kind.FOCUS_OUT:
         case input::Kind.RESIZE:
+        case input::Kind.KEYBOARD_LAYOUT:
             self.drag = {};
             if (self.cancel_composition()) tree.app.invalidate()!;
             return {};

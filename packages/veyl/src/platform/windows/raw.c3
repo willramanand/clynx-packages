@@ -124,7 +124,7 @@ const uint[] INPUT_FACTS = {
     (uint)input::KeyTextMode.NONE, (uint)input::KeyTextMode.PREVIEW, (uint)input::KeyTextMode.PREFER_CHARACTER, (uint)input::KeyTextMode.REPLAY,
     (uint)input::KeyTicket::size, (uint)$reflect(input::KeyTicket.sequence).offset,
     (uint)$reflect(Event.key_text).offset, (uint)$reflect(Event.key_ticket).offset, (uint)input::Kind.TEXT_BOUNDARY,
-    (uint)input::Key.OEM_1, (uint)input::Key.OEM_PLUS, (uint)input::Key.OEM_COMMA, (uint)input::Key.OEM_MINUS, (uint)input::Key.OEM_PERIOD, (uint)input::Key.OEM_2, (uint)input::Key.OEM_3, (uint)input::Key.OEM_4, (uint)input::Key.OEM_5, (uint)input::Key.OEM_6, (uint)input::Key.OEM_7, (uint)input::Key.OEM_8, (uint)input::Key.OEM_102, (uint)input::Key.NUMPAD_0, (uint)input::Key.NUMPAD_1, (uint)input::Key.NUMPAD_2, (uint)input::Key.NUMPAD_3, (uint)input::Key.NUMPAD_4, (uint)input::Key.NUMPAD_5, (uint)input::Key.NUMPAD_6, (uint)input::Key.NUMPAD_7, (uint)input::Key.NUMPAD_8, (uint)input::Key.NUMPAD_9, (uint)input::Key.NUMPAD_MULTIPLY, (uint)input::Key.NUMPAD_ADD, (uint)input::Key.NUMPAD_SEPARATOR, (uint)input::Key.NUMPAD_SUBTRACT, (uint)input::Key.NUMPAD_DECIMAL, (uint)input::Key.NUMPAD_DIVIDE, (uint)input::Key.NUMPAD_ENTER, (uint)input::Key.MODIFIER_SHIFT, (uint)input::Key.MODIFIER_CONTROL, (uint)input::Key.MODIFIER_ALT, (uint)input::Key.MODIFIER_SUPER, (uint)input::Key.MODIFIER_FUNCTION, (uint)input::Key.CONTEXT_MENU, (uint)input::FUNCTION, (uint)input::Key.ABNT_C1
+    (uint)input::Key.OEM_1, (uint)input::Key.OEM_PLUS, (uint)input::Key.OEM_COMMA, (uint)input::Key.OEM_MINUS, (uint)input::Key.OEM_PERIOD, (uint)input::Key.OEM_2, (uint)input::Key.OEM_3, (uint)input::Key.OEM_4, (uint)input::Key.OEM_5, (uint)input::Key.OEM_6, (uint)input::Key.OEM_7, (uint)input::Key.OEM_8, (uint)input::Key.OEM_102, (uint)input::Key.NUMPAD_0, (uint)input::Key.NUMPAD_1, (uint)input::Key.NUMPAD_2, (uint)input::Key.NUMPAD_3, (uint)input::Key.NUMPAD_4, (uint)input::Key.NUMPAD_5, (uint)input::Key.NUMPAD_6, (uint)input::Key.NUMPAD_7, (uint)input::Key.NUMPAD_8, (uint)input::Key.NUMPAD_9, (uint)input::Key.NUMPAD_MULTIPLY, (uint)input::Key.NUMPAD_ADD, (uint)input::Key.NUMPAD_SEPARATOR, (uint)input::Key.NUMPAD_SUBTRACT, (uint)input::Key.NUMPAD_DECIMAL, (uint)input::Key.NUMPAD_DIVIDE, (uint)input::Key.NUMPAD_ENTER, (uint)input::Key.MODIFIER_SHIFT, (uint)input::Key.MODIFIER_CONTROL, (uint)input::Key.MODIFIER_ALT, (uint)input::Key.MODIFIER_SUPER, (uint)input::Key.MODIFIER_FUNCTION, (uint)input::Key.CONTEXT_MENU, (uint)input::FUNCTION, (uint)input::Key.ABNT_C1, (uint)input::Kind.KEYBOARD_LAYOUT
 };
 fn bool verify_input_abi()
 {
@@ -133,7 +133,7 @@ fn bool verify_input_abi()
 }
 fn input::Event? decode(Event raw)
 {
-    if (raw.kind < 1 || raw.kind > (uint)input::Kind.TEXT_BOUNDARY || raw.key > (uint)input::LAST_KEY || raw.repeat > 1 ||
+    if (raw.kind < 1 || raw.kind > (uint)input::Kind.KEYBOARD_LAYOUT || raw.key > (uint)input::LAST_KEY || raw.repeat > 1 ||
         raw.key_text.mode > (uint)input::KeyTextMode.PREFER_CHARACTER ||
         (raw.modifiers & ~(uint)input::ALL_MODIFIERS)) return input::INVALID_EVENT~;
     input::Event result = {(input::Kind)raw.kind, raw.x, raw.y, raw.delta,

@@ -119,6 +119,11 @@ fn void run()
     (void)send(&tree, controller, &value, {.kind = input::Kind.RESIZE, .size = {200, 80}})!!; show(&tree, &value, controller)!!;
     check(!controller.composing && !send(&tree, controller, &value, result("late"))!!.changed(), "Resize rejects late results");
     (void)send(&tree, controller, &value, {.kind = input::Kind.COMPOSITION_START})!!; show(&tree, &value, controller)!!;
+    (void)send(&tree, controller, &value, update("に", 3, 3))!!; show(&tree, &value, controller)!!;
+    (void)send(&tree, controller, &value, {.kind = input::Kind.KEYBOARD_LAYOUT})!!; show(&tree, &value, controller)!!;
+    check(!controller.composing && value.value()!! == "abc" && !send(&tree, controller, &value, result("late"))!!.changed(),
+        "Keyboard layout notification discards only preedit and rejects late results");
+    (void)send(&tree, controller, &value, {.kind = input::Kind.COMPOSITION_START})!!; show(&tree, &value, controller)!!;
     (void)send(&tree, controller, &value, {.kind = input::Kind.KEY_DOWN, .key = input::Key.TAB})!!; show(&tree, &value, controller)!!;
     check(!controller.composing, "One-target Tab wrap cancels composition authority");
     (void)send(&tree, controller, &value, {.kind = input::Kind.COMPOSITION_START})!!; show(&tree, &value, controller)!!;

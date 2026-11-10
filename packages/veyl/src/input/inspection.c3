@@ -34,10 +34,12 @@ fn void? NamedKeymap.all_bindings_for_input(&self, Stroke[] keys, BindingList* o
     if (!self.valid()) return INVALID_MAP~;
     Sequence parsed = sequence(keys)!;
     BindingList* result = mem::new(BindingList); defer mem::free(result);
+    Keymap* keymap = mem::new(Keymap); defer mem::free(keymap); keymap.keyboard = self.keyboard;
     result.map_revision = self.revision;
     for (uint i = self.count; i > 0; i--)
     {
-        if (self.entries[i - 1].keys.equals(parsed)) append_info(result, self, i - 1)!;
+        Binding binding = rule_binding(&self.entries[i - 1]);
+        if (binding.length() == parsed.count && binding_begins(keymap, &binding, parsed, null)!) append_info(result, self, i - 1)!;
     }
     *output = *result;
 }
@@ -55,7 +57,7 @@ fn void? NamedKeymap.bindings_for_action(&self, action::Id action, BindingList* 
         for (uint j = i + 1; j < self.count; j++)
         {
             ConditionalRule* control = &self.entries[j];
-            if (control.kind == RuleKind.ACTION || !control.keys.equals(binding.keys)) continue;
+            if (control.kind == RuleKind.ACTION || !rule_keys_same(self, control, binding)) continue;
             if (control.kind == RuleKind.UNBIND && control.action != action) continue;
             if (covers_condition(control, binding)!) { hidden = true; break; }
         }
@@ -77,7 +79,7 @@ fn void? NamedKeymap.bindings_for_action_in(&self, action::Id action, ScopePath*
         for (uint i = 0; i < stage.resolved.map.count; i++)
         {
             if (stage.resolved.registrations[i] != info.registration) continue;
-            Candidates matches = stage.resolved.map.candidates(info.rule.keys,
+            Candidates matches = stage.resolved.map.pattern_candidates(i,
                 stage.resolved.contexts.storage[:stage.resolved.contexts.count])!;
             if (matches.count && matches.storage[0].action == action)
             {
@@ -111,8 +113,8 @@ fn void? NamedKeymap.possible_next(&self, Stroke[] prefix, ScopePath* scopes, Bi
     for (uint i = 0; i < stage.resolved.map.count; i++)
     {
         Binding* binding = &stage.resolved.map.entries[i];
-        if (binding.kind != RuleKind.ACTION || binding.sequence.count <= typed.count || !begins(binding.sequence, typed)) continue;
-        Candidates matches = stage.resolved.map.candidates(binding.sequence, stage.resolved.contexts.storage[:stage.resolved.contexts.count])!;
+        if (binding.kind != RuleKind.ACTION || binding.length() <= typed.count || !binding_begins(&stage.resolved.map, binding, typed, null)!) continue;
+        Candidates matches = stage.resolved.map.pattern_candidates(i, stage.resolved.contexts.storage[:stage.resolved.contexts.count])!;
         bool survives = false;
         foreach (index : matches.indices[:matches.count]) { if (index == i) survives = true; }
         if (survives) append_info(&stage.result, self, stage.resolved.registrations[i], (uint)binding.context, true, true)!;

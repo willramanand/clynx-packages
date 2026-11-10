@@ -51,28 +51,39 @@ fn ConditionalDispatch*? conditional_dispatch(Tree* tree, bindings::NamedKeymap*
     map.resolve(&stage.scopes, &stage.resolved)!;
     return stage;
 }
-fn void mark_named(ChordResult* output) @private
+fn void mark_named(Tree* tree, bindings::NamedKeymap* map, ChordResult* output) @private
 {
-    foreach (&item : output.storage[:output.count]) { if (item.kind == ChordKind.COMMAND) item.command.named = true; }
+    State* state = validate_tree(tree)!!;
+    bool issued = false;
+    foreach (&item : output.storage[:output.count])
+    {
+        if (item.kind != ChordKind.COMMAND) continue;
+        if (!issued) { state.command_generation++; state.command_map = *map; issued = true; }
+        item.command.named = true; item.command.named_generation = state.command_generation;
+    }
 }
 fn void? Tree.key_chords_when(&self, bindings::NamedKeymap* map, input::Event event, ulong now, ChordResult* output, bool composing = false)
 {
     if (!output || !event.valid()) return input::INVALID_EVENT~;
     ConditionalDispatch* stage = conditional_dispatch(self, map)!; defer mem::free(stage);
+    if (validate_tree(self)!!.command_generation == ulong::max) return GENERATION_EXHAUSTED~;
     key_chords_impl(self, &stage.resolved.map, event, now, output, composing, &stage.resolved.contexts, &stage.scopes, map)!;
-    mark_named(output);
+    mark_named(self, map, output);
 }
 fn void? Tree.expire_chords_when(&self, bindings::NamedKeymap* map, ulong now, ChordResult* output, bool composing = false)
 {
     if (!output) return input::INVALID_EVENT~;
     ConditionalDispatch* stage = conditional_dispatch(self, map)!; defer mem::free(stage);
+    if (validate_tree(self)!!.command_generation == ulong::max) return GENERATION_EXHAUSTED~;
     expire_chords_impl(self, &stage.resolved.map, now, output, composing, &stage.resolved.contexts, &stage.scopes, map)!;
-    mark_named(output);
+    mark_named(self, map, output);
 }
 fn ActionRoute? Tree.binding_route_when(&self, bindings::NamedKeymap* map, KeyMatch match, bool composing = false)
 {
     if (!match.named) return STALE_ROUTE~;
     ConditionalDispatch* stage = conditional_dispatch(self, map)!; defer mem::free(stage);
+    State* state = validate_tree(self)!;
+    if (!match.named_generation || match.named_generation != state.command_generation || !state.command_map.same(map)) return STALE_ROUTE~;
     return binding_route_impl(self, &stage.resolved.map, match, composing, &stage.resolved.contexts, true);
 }
 // Caller asks for another candidate only when dispatch did not handle the
@@ -81,10 +92,12 @@ fn bool? Tree.next_binding_when(&self, bindings::NamedKeymap* map, KeyMatch* mat
 {
     if (!match || !match.named) return STALE_ROUTE~;
     ConditionalDispatch* stage = conditional_dispatch(self, map)!; defer mem::free(stage);
+    State* state = validate_tree(self)!;
+    if (!match.named_generation || match.named_generation != state.command_generation || !state.command_map.same(map)) return STALE_ROUTE~;
     (void)binding_route_impl(self, &stage.resolved.map, *match, composing, &stage.resolved.contexts, true)!;
     if (!stage.resolved.map.ordered) return false;
     bindings::Sequence keys = match.keys;
-    bindings::Candidates candidates = stage.resolved.map.candidates(keys, stage.resolved.contexts.storage[:stage.resolved.contexts.count], match.repeat)!;
+    bindings::Candidates candidates = stage.resolved.map.candidates(keys, stage.resolved.contexts.storage[:stage.resolved.contexts.count], match.repeat, &match.evidence)!;
     uint next = match.candidate_index + 1;
     if (next >= candidates.count) return false;
     match.candidate_index = next; match.action = candidates.storage[next].action; match.context = candidates.storage[next].context;

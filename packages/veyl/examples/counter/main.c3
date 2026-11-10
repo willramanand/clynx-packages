@@ -1,6 +1,6 @@
 module demo;
 import gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input, input::bindings;
-import image, kit, kit::theme, platform, input::context;
+import image, kit, kit::theme, platform, input::context, input::keyboard;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
@@ -241,6 +241,16 @@ fn bool? EventContext.deliver(&self, el::ChordResult* result, bool* changed, boo
 }
 fn bool? EventContext.handle(&self, input::Event event, bool* changed)
 {
+    if (event.kind == input::Kind.KEYBOARD_LAYOUT || event.kind == input::Kind.FOCUS_IN)
+    {
+        input::keyboard::Snapshot* layout = mem::new(input::keyboard::Snapshot); defer mem::free(layout);
+        if (catch err = input::keyboard::capture(layout))
+        {
+            (void)self.keymap.suspend_keyboard()!;
+            io::eprintfn("Keyboard layout capture unavailable: %s", err);
+        }
+        else { (void)self.keymap.set_keyboard(layout)!; }
+    }
     bool decided = !event.key_ticket.present();
     defer
     {
@@ -315,6 +325,9 @@ fn void? run(bool smoke)
     defer mem::free(batch);
     bindings::NamedKeymap* keymap = mem::new(bindings::NamedKeymap);
     defer mem::free(keymap);
+    input::keyboard::Snapshot* keyboard = mem::new(input::keyboard::Snapshot); defer mem::free(keyboard);
+    if (catch err = input::keyboard::capture(keyboard)) { io::eprintfn("Keyboard layout capture unavailable: %s", err); }
+    else { (void)keymap.set_keyboard(keyboard)!; }
     (void)keymap.bind({input::Key.I, input::CONTROL}, INCREMENT, APP_CONTEXT)!;
     (void)keymap.bind({input::Key.F5, (input::Modifiers)0}, RESET, APP_CONTEXT)!;
     (void)keymap.add_binding_text("F5", {.action = SWAP, .condition = "Demo > Editor && mode == single-line"}, platform::current())!;
@@ -322,7 +335,12 @@ fn void? run(bool smoke)
     // binding retains precedence under ordered resolution.
     (void)keymap.bind({input::Key.K, input::CONTROL}, SWAP, APP_CONTEXT)!;
     (void)keymap.add_binding_text("ctrl-k ctrl-r", {.action = RESET, .condition = "Demo"}, platform::current())!;
-    (void)keymap.add_binding_text("g h", {.action = SWAP, .condition = "Demo"}, platform::current())!;
+    if (keymap.has_keyboard)
+    {
+        (void)keymap.add_logical_binding("g h", {.action = SWAP, .condition = "Demo"}, platform::current())!;
+        (void)keymap.add_logical_binding("ctrl-@", {.action = SWAP, .condition = "Demo"}, platform::current(), input::keyboard::Policy.US_EQUIVALENTS)!;
+    }
+    else { (void)keymap.add_binding_text("g h", {.action = SWAP, .condition = "Demo"}, platform::current())!; }
     input::Size size = {960, 640};
     el::ChordResult* chord_result = mem::new(el::ChordResult);
     defer mem::free(chord_result);

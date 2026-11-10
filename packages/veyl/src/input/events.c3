@@ -3,7 +3,7 @@ module input;
 import std::math, text::unicode;
 excuse { OVERFLOW, INVALID_EVENT, PLATFORM_ERROR, KEY_PENDING, STALE_KEY }
 const CAPACITY = 128;
-enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END, TEXT_BOUNDARY }
+enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END, TEXT_BOUNDARY, KEYBOARD_LAYOUT }
 typedef Scalar = uint;
 fn bool valid_scalar(Scalar value) => (uint)value <= 0x10ffff && ((uint)value < 0xd800 || (uint)value > 0xdfff);
 struct Size { uint width, height; }
@@ -84,7 +84,7 @@ fn bool Event.valid(self)
         case Kind.RESIZE: return self.size.width <= 16384 && self.size.height <= 16384;
         case Kind.CANCEL: case Kind.FOCUS_IN: case Kind.FOCUS_OUT: return true;
         case Kind.COMPOSITION_START: case Kind.COMPOSITION_END: return self.key == Key.NONE;
-        case Kind.TEXT_BOUNDARY: return self.key == Key.NONE;
+        case Kind.TEXT_BOUNDARY: case Kind.KEYBOARD_LAYOUT: return self.key == Key.NONE;
         default: return false;
     }
 }

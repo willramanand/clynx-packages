@@ -1,6 +1,6 @@
 // Original bounded value key map. No callbacks, borrowed strings or native state.
 module input::bindings;
-import input, gpui::action;
+import input, gpui::action, input::keyboard;
 excuse { INVALID_MAP, INVALID_BINDING, CAPACITY, REVISION_EXHAUSTED }
 const LIMIT = 64;
 const CONTEXT_LIMIT = 16;
@@ -34,18 +34,18 @@ fn Sequence? sequence(Stroke[] strokes)
     return result;
 }
 enum RuleKind : uint { ACTION, NO_ACTION, UNBIND }
-struct Binding { Sequence sequence; Context context; action::Id action; bool repeatable; RuleKind kind; uint source; }
-struct Keymap { Binding[LIMIT] entries; uint count; ulong revision; bool ordered; }
+struct Binding { Sequence sequence; Context context; action::Id action; bool repeatable; RuleKind kind; uint source; LogicalKeys logical; keyboard::Policy policy; }
+struct Keymap { Binding[LIMIT] entries; uint count; ulong revision; bool ordered; input::keyboard::Snapshot keyboard; bool has_keyboard; }
 struct ContextPath { Context[CONTEXT_LIMIT] storage; uint count; }
 struct Match { action::Id action; Context context; bool consumed; }
 struct Prefix { Match exact; Context context; bool consumed, pending; }
 fn bool Keymap.valid(&self)
 {
-    if (!self || self.count > LIMIT) return false;
+    if (!self || self.count > LIMIT || (self.has_keyboard && !self.keyboard.valid())) return false;
     for (uint i = 0; i < self.count; i++)
     {
         Binding binding = self.entries[i];
-        if (!binding.sequence.valid() || !valid_rule(binding.kind, binding.action, binding.repeatable)) return false;
+        if (!binding.keys_valid() || (binding.logical.count && (!self.has_keyboard || !self.ordered || (uint)binding.policy > (uint)keyboard::Policy.US_EQUIVALENTS)) || !valid_rule(binding.kind, binding.action, binding.repeatable)) return false;
         if (!self.ordered && (binding.kind != RuleKind.ACTION || binding.source)) return false;
         for (uint j = 0; j < i; j++)
         {
@@ -115,13 +115,13 @@ fn bool valid_contexts(Context[] contexts) @private
     foreach (context : contexts) { if (!context) return false; }
     return true;
 }
-fn Prefix? lookup(Keymap* self, Sequence keys, Context[] contexts, bool repeat, bool prefixes, bool pinned = false, Context scope = (Context)0) @private
+fn Prefix? lookup(Keymap* self, Sequence keys, Context[] contexts, bool repeat, bool prefixes, bool pinned = false, Context scope = (Context)0, Evidence* evidence = null) @private
 {
     if (!self.valid()) return INVALID_MAP~;
-    if (!keys.valid() || !valid_contexts(contexts)) return INVALID_BINDING~;
+    if (!keys.valid() || !valid_contexts(contexts) || (evidence && !evidence.valid(keys))) return INVALID_BINDING~;
     if (self.ordered)
     {
-        Candidates candidates = ordered_candidates(self, keys, contexts, repeat, prefixes, pinned, scope)!;
+        Candidates candidates = ordered_candidates(self, keys, contexts, repeat, prefixes, pinned, scope, evidence)!;
         Prefix result = {.pending = candidates.pending, .consumed = candidates.count != 0 || candidates.pending};
         if (candidates.count) { result.exact = candidates.storage[0]; result.context = result.exact.context; }
         return result;
@@ -155,20 +155,22 @@ fn Match? Keymap.match_sequence(&self, Sequence keys, Context[] contexts = {}, b
     lookup(self, keys, contexts, repeat, false)!.exact;
 // The closest context with any matching prefix wins as a scope. Ancestor/global
 // exact matches cannot steal a deeper scope's pending chord.
-fn Prefix? Keymap.prefix(&self, Sequence keys, Context[] contexts = {}, bool repeat = false) =>
-    lookup(self, keys, contexts, repeat, true);
-fn Prefix? Keymap.prefix_in(&self, Sequence keys, Context scope, bool repeat = false)
+fn Prefix? Keymap.prefix(&self, Sequence keys, Context[] contexts = {}, bool repeat = false, Evidence* evidence = null) =>
+    lookup(self, keys, contexts, repeat, true, false, (Context)0, evidence);
+fn Prefix? Keymap.prefix_in(&self, Sequence keys, Context scope, bool repeat = false, Evidence* evidence = null)
 {
     Context[1] contexts = {scope};
-    return lookup(self, keys, scope ? contexts[..] : (Context[]){}, repeat, true, true, scope);
+    return lookup(self, keys, scope ? contexts[..] : (Context[]){}, repeat, true, true, scope, evidence);
 }
 fn bool Keymap.same(&self, Keymap* other)
 {
-    if (!other || !self.valid() || !other.valid() || self.revision != other.revision || self.count != other.count || self.ordered != other.ordered) return false;
+    if (!other || !self.valid() || !other.valid() || self.revision != other.revision || self.count != other.count || self.ordered != other.ordered || self.has_keyboard != other.has_keyboard) return false;
+    if (self.has_keyboard && !self.keyboard.same(&other.keyboard)!!) return false;
     for (uint i = 0; i < self.count; i++)
     {
         Binding a = self.entries[i]; Binding b = other.entries[i];
-        if (a.context != b.context || a.action != b.action || a.repeatable != b.repeatable || a.kind != b.kind || a.source != b.source || !a.sequence.equals(b.sequence)) return false;
+        if (a.context != b.context || a.action != b.action || a.repeatable != b.repeatable || a.kind != b.kind || a.source != b.source || a.logical.count != b.logical.count || a.policy != b.policy) return false;
+        if (a.logical.count ? !a.logical.same(&b.logical) : !a.sequence.equals(b.sequence)) return false;
     }
     return true;
 }

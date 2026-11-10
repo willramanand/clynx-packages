@@ -327,3 +327,18 @@ activates or installs layouts. The new typed ABNT C1 value identifies the Brazil
 candidate slot without assigning it a fixed character. Public mapping/matching
 values provide no native consumption authority. [T49 validation](validation-t49.md)
 records current execution; logical map/tree integration remains unfinished.
+
+T49 integration retains original logical patterns, copied per-stroke text evidence
+and full map snapshots through the existing C3 precedence/resolver/tree contracts.
+No fake named key or hash substitutes for a logical character or layout identity.
+Public legacy named patterns preserve their explicit compatibility domain. Mapped
+logical aliases share normalized full-pattern controls and display base/Shift
+metadata. The same pinned keystroke/keymap references inform these selected
+semantics; no additional upstream implementation text is copied.
+
+Microsoft's [WM_INPUTLANGCHANGE documentation](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-inputlangchange)
+specifies post-change notification and DefWindowProc forwarding, and explicitly
+notes that some IME profile changes require TSF notifications. The private window
+adapter retains forwarding, publishes a distinct value event and leaves TSF
+profile tracking as remaining work. Headless normalization/controller execution
+is separate from live window notification qualification.

@@ -1,7 +1,7 @@
 // Original C3 condition-map adapter. Pinned context/keymap behavior references:
 // docs/port-map.md. Large copied rule values stay in caller-owned storage.
 module input::bindings;
-import input::context, gpui::action;
+import input::context, gpui::action, input::keyboard;
 alias kc = module input::context;
 struct ScopeFrame { Context numeric; kc::KeyContext named; bool has_named; }
 struct ScopePath { ScopeFrame[CONTEXT_LIMIT] storage; uint count; }
@@ -15,8 +15,9 @@ struct ConditionalRule
     bool layered, unconditional;
     RuleKind kind;
     uint source;
+    LogicalKeys logical; keyboard::Policy policy;
 }
-struct NamedKeymap { ConditionalRule[LIMIT] entries; uint count; ulong revision; }
+struct NamedKeymap { ConditionalRule[LIMIT] entries; uint count; ulong revision; keyboard::Snapshot keyboard; bool has_keyboard, keyboard_enabled; }
 struct ResolvedKeymap { Keymap map; ContextPath contexts; uint[LIMIT] registrations; }
 // Empty condition is unconditional at deepest active depth. Source zero is the
 // strongest/default source; larger indices have weaker disable precedence.
@@ -46,10 +47,11 @@ fn bool same_condition(ConditionalRule* left, ConditionalRule* right) @private =
     (left.conditional ? left.predicate.same(&right.predicate) : left.numeric == right.numeric);
 fn bool NamedKeymap.valid(&self)
 {
-    if (!self || self.count > LIMIT) return false;
+    if (!self || self.count > LIMIT || (self.keyboard_enabled && !self.has_keyboard) || (self.has_keyboard && !self.keyboard.valid())) return false;
     foreach (index, &entry : self.entries[:self.count])
     {
-        if (!entry.keys.valid() || !valid_rule(entry.kind, entry.action, entry.repeatable)) return false;
+        if ((entry.logical.count ? !entry.logical.valid() || entry.keys.count != 0 || !self.has_keyboard || !entry.layered ||
+            (uint)entry.policy > (uint)keyboard::Policy.US_EQUIVALENTS : !entry.keys.valid()) || !valid_rule(entry.kind, entry.action, entry.repeatable)) return false;
         if (!entry.layered && (entry.kind != RuleKind.ACTION || entry.source || entry.unconditional)) return false;
         if (entry.unconditional && (entry.conditional || entry.numeric)) return false;
         if (entry.conditional)
@@ -66,11 +68,13 @@ fn bool NamedKeymap.valid(&self)
 }
 fn bool NamedKeymap.same(&self, NamedKeymap* other)
 {
-    if (!other || !self.valid() || !other.valid() || self.revision != other.revision || self.count != other.count) return false;
+    if (!other || !self.valid() || !other.valid() || self.revision != other.revision || self.count != other.count || self.has_keyboard != other.has_keyboard || self.keyboard_enabled != other.keyboard_enabled) return false;
+    if (self.has_keyboard && !self.keyboard.same(&other.keyboard)!!) return false;
     for (uint i = 0; i < self.count; i++)
     {
         ConditionalRule* left = &self.entries[i]; ConditionalRule* right = &other.entries[i];
-        if (!left.keys.equals(right.keys) || left.action != right.action || left.repeatable != right.repeatable ||
+        if (left.logical.count != right.logical.count || left.policy != right.policy ||
+            (left.logical.count ? !left.logical.same(&right.logical) : !left.keys.equals(right.keys)) || left.action != right.action || left.repeatable != right.repeatable ||
             left.layered != right.layered || left.kind != right.kind || left.source != right.source ||
             !same_condition(left, right)) return false;
     }
@@ -176,6 +180,8 @@ fn void? NamedKeymap.resolve(&self, ScopePath* scopes, ResolvedKeymap* output)
     if (!self.valid()) return INVALID_MAP~;
     if (!output || !scopes || !scopes.valid()) return INVALID_BINDING~;
     ResolveScratch* stage = mem::new(ResolveScratch); defer mem::free(stage);
+    stage.output.map.has_keyboard = self.has_keyboard;
+    if (self.has_keyboard) stage.output.map.keyboard = self.keyboard;
     foreach (rule : self.entries[:self.count]) { if (rule.layered) stage.output.map.ordered = true; }
     stage.output.contexts.count = scopes.count;
     for (uint i = 0; i < scopes.count; i++)
@@ -185,6 +191,7 @@ fn void? NamedKeymap.resolve(&self, ScopePath* scopes, ResolvedKeymap* output)
     }
     foreach (registration, &rule : self.entries[:self.count])
     {
+        if (rule.logical.count && !self.keyboard_enabled) continue;
         uint depth = 0;
         if (rule.conditional)
         {
@@ -202,7 +209,7 @@ fn void? NamedKeymap.resolve(&self, ScopePath* scopes, ResolvedKeymap* output)
         {
             stage.output.registrations[stage.output.map.count] = (uint)registration;
             stage.output.map.entries[stage.output.map.count++] = {.sequence = rule.keys, .action = rule.action, .context = (Context)depth,
-                .repeatable = rule.repeatable, .kind = rule.kind, .source = rule.source};
+                .repeatable = rule.repeatable, .kind = rule.kind, .source = rule.source, .logical = rule.logical, .policy = rule.policy};
         }
         else
         {

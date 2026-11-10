@@ -187,6 +187,10 @@ struct State @private
     input::context::KeyContext[LIMIT] named_contexts, candidate_named_contexts;
     KeyArm key_arm;
     ChordState chords;
+    bindings::NamedKeymap command_map;
+    ulong command_generation;
+    bindings::Keymap issued_map;
+    ulong issued_generation;
     ulong binding_generation;
     bool binding_exhausted;
     bool window_active;

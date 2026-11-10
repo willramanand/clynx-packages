@@ -75,6 +75,12 @@ fn void normalization()
         "Malformed later native preview preserves the previous batch");
     native.events[0].key_text.length = 0; native.events[0].key_text.mode = (uint)input::KeyTextMode.REPLAY;
     check(@fault_is(raw::normalize(native, batch), input::INVALID_EVENT), "Native producer cannot forge a replay packet");
+    native.count = 1; native.events[0] = {.kind = (uint)input::Kind.KEYBOARD_LAYOUT};
+    raw::normalize(native, batch)!!;
+    check(batch.storage[0].kind == input::Kind.KEYBOARD_LAYOUT && batch.storage[0].valid(), "Layout notification is distinct from dead/text boundary");
+    native.events[0].key = (uint)input::Key.A;
+    check(@fault_is(raw::normalize(native, batch), input::INVALID_EVENT) && batch.storage[0].kind == input::Kind.KEYBOARD_LAYOUT,
+        "Malformed layout notification cannot publish a partial batch");
 }
 
 fn void run() { normalization(); io::printn("Windows input ABI/normalization checks passed"); }

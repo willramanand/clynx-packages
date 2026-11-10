@@ -51,6 +51,10 @@ fn void run()
     tree.key_chords(&map, event, 0, batch)!!;
     check(!batch.consumed && !tree.key_binding(&map, event)!!.consumed,
         "Character-preferred native input bypasses both command consumers");
+    event.key_text.mode = input::KeyTextMode.REPLAY; event.key_ticket = {};
+    tree.key_chords(&map, event, 0, batch)!!;
+    check(!batch.consumed && !tree.key_binding(&map, event)!!.consumed, "Owned replay bypasses both exact and chord command consumers");
+    event.key_text.mode = input::KeyTextMode.PREFER_CHARACTER; event.key_ticket = {1, 2};
     check(!tree.dispatch({.kind = input::Kind.TEXT_BOUNDARY})!!, "Dead-key boundary is a keyboard lifecycle event, not text/activation");
     (void)map.clear()!!;
     input::bindings::Stroke[2] keys = {{input::Key.K, input::CONTROL}, {input::Key.F5, (input::Modifiers)0}};

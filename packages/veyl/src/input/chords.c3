@@ -6,7 +6,7 @@ module input::bindings;
 import gpui::action;
 excuse { INVALID_RESOLVER, INVALID_CLOCK, DEADLINE_EXHAUSTED }
 enum DeliveryKind { COMMAND, REPLAY }
-struct Command { Sequence keys; Context context; action::Id action; bool repeat; }
+struct Command { Sequence keys; Context context; action::Id action; bool repeat; Evidence evidence; }
 struct Delivery { DeliveryKind kind; Command command; Stroke stroke; bool repeat; }
 struct Resolution
 {
@@ -20,6 +20,7 @@ struct Resolver
     ulong last_time, deadline;
     bool clock_started;
     Sequence buffered;
+    Evidence evidence;
     Keymap captured;
     ContextPath contexts;
     Context scope;
@@ -42,31 +43,38 @@ fn bool starts_with(Sequence value, Sequence prefix) @private
 fn bool Resolver.valid(&self)
 {
     if (!self || !self.timeout_ms || self.timeout_ms > 60000 || self.buffered.count > SEQUENCE_LIMIT || self.contexts.count > CONTEXT_LIMIT) return false;
-    if (!self.buffered.count) return !self.fallback.action;
-    if (!self.clock_started || self.deadline < self.last_time || self.deadline - self.last_time > self.timeout_ms || !self.buffered.valid() || !self.captured.valid() ||
+    if (!self.buffered.count) return !self.fallback.action && !self.evidence.count;
+    if (!self.clock_started || self.deadline < self.last_time || self.deadline - self.last_time > self.timeout_ms || !self.buffered.valid() || !self.evidence.valid(self.buffered) || !self.captured.valid() ||
         !valid_contexts(self.contexts.storage[:self.contexts.count])) return false;
     bool scope_present = !self.scope;
     foreach (context : self.contexts.storage[:self.contexts.count]) { if (context == self.scope) scope_present = true; }
     if (!scope_present) return false;
-    Prefix prefix = continuation(&self.captured, self.buffered, self.contexts.storage[:self.contexts.count], self.scope)!!;
+    Prefix prefix = continuation(&self.captured, self.buffered, self.contexts.storage[:self.contexts.count], self.scope, &self.evidence)!!;
     if (!prefix.pending) return false;
     if (self.fallback.action)
     {
-        if (self.fallback.repeat || !starts_with(self.buffered, self.fallback.keys) || (!self.captured.ordered && self.fallback.context != self.scope)) return false;
-        Match exact = continuation(&self.captured, self.fallback.keys, self.contexts.storage[:self.contexts.count], self.scope)!!.exact;
+        if (self.fallback.repeat || !starts_with(self.buffered, self.fallback.keys) || !self.fallback.evidence.valid(self.fallback.keys) ||
+            (!self.captured.ordered && self.fallback.context != self.scope)) return false;
+        for (uint i = 0; i < self.fallback.keys.count; i++)
+        {
+            input::KeyText* a = &self.fallback.evidence.text[i]; input::KeyText* b = &self.evidence.text[i];
+            input::KeyTicket x = self.fallback.evidence.tickets[i]; input::KeyTicket y = self.evidence.tickets[i];
+            if (a.mode != b.mode || a.value()!! != b.value()!! || x.window != y.window || x.sequence != y.sequence) return false;
+        }
+        Match exact = continuation(&self.captured, self.fallback.keys, self.contexts.storage[:self.contexts.count], self.scope, &self.fallback.evidence)!!.exact;
         if (exact.action != self.fallback.action || exact.context != self.fallback.context || !exact.consumed) return false;
     }
     return true;
 }
-fn Prefix? continuation(Keymap* map, Sequence keys, Context[] contexts, Context scope) @private
+fn Prefix? continuation(Keymap* map, Sequence keys, Context[] contexts, Context scope, Evidence* evidence = null) @private
 {
-    if (map.ordered) return map.prefix(keys, contexts);
-    return map.prefix_in(keys, scope);
+    if (map.ordered) return map.prefix(keys, contexts, false, evidence);
+    return map.prefix_in(keys, scope, false, evidence);
 }
 fn bool Resolver.cancel(&self)
 {
     bool pending = self.buffered.count != 0;
-    self.buffered = {}; self.captured = {}; self.contexts = {}; self.scope = (Context)0;
+    self.buffered = {}; self.evidence = {}; self.captured = {}; self.contexts = {}; self.scope = (Context)0;
     self.deadline = 0; self.fallback = {};
     return pending;
 }
@@ -107,11 +115,11 @@ fn void? prepare(Resolver* self, Keymap* map, Context[] contexts, ulong now, Res
     if (self.buffered.count && now >= self.deadline) flush(self, result);
     self.last_time = now; self.clock_started = true;
 }
-fn void? accept(Resolver* self, Keymap* map, Sequence keys, Prefix matched, Context[] contexts, ulong now, bool repeat, Resolution* result) @private
+fn void? accept(Resolver* self, Keymap* map, Sequence keys, Prefix matched, Context[] contexts, ulong now, bool repeat, Evidence* evidence, Resolution* result) @private
 {
     if (!matched.pending || repeat)
     {
-        if (matched.exact.action) append_command(result, {keys, matched.exact.context, matched.exact.action, repeat});
+        if (matched.exact.action) append_command(result, {.keys = keys, .context = matched.exact.context, .action = matched.exact.action, .repeat = repeat, .evidence = *evidence});
         (void)self.cancel(); return;
     }
     if (now > ulong::max - self.timeout_ms) return DEADLINE_EXHAUSTED~;
@@ -121,61 +129,69 @@ fn void? accept(Resolver* self, Keymap* map, Sequence keys, Prefix matched, Cont
         self.contexts = {.count = (uint)contexts.len};
         foreach (index, context : contexts) self.contexts.storage[index] = context;
     }
-    self.buffered = keys; self.deadline = now + self.timeout_ms;
-    if (matched.exact.action) self.fallback = {keys, matched.exact.context, matched.exact.action, false};
+    self.buffered = keys; self.evidence = *evidence; self.deadline = now + self.timeout_ms;
+    if (matched.exact.action) self.fallback = {.keys = keys, .context = matched.exact.context, .action = matched.exact.action, .evidence = *evidence};
 }
 // Every returned delivery belongs to the caller: dispatch COMMAND or replay the
 // named stroke once, in order. The resolver itself never invokes an application.
 fn Resolution? Resolver.step(&self, Keymap* map, Stroke stroke, Context[] contexts, ulong now, bool repeat = false)
 {
-    if (!stroke.valid()) return INVALID_BINDING~;
-    Resolver candidate = *self;
+    return self.step_event(map, {.kind = input::Kind.KEY_DOWN, .key = stroke.key, .modifiers = stroke.modifiers, .repeat = repeat}, contexts, now);
+}
+fn Resolution? Resolver.step_event(&self, Keymap* map, input::Event event, Context[] contexts, ulong now)
+{
+    if (!event.valid() || event.kind != input::Kind.KEY_DOWN || event.key_text.mode == input::KeyTextMode.PREFER_CHARACTER ||
+        event.key_text.mode == input::KeyTextMode.REPLAY) return INVALID_BINDING~;
+    Stroke stroke = {event.key, event.modifiers}; bool repeat = event.repeat;
+    Resolver* candidate = mem::new(Resolver); defer mem::free(candidate); *candidate = *self;
     Resolution result;
-    prepare(&candidate, map, contexts, now, &result)!;
+    prepare(candidate, map, contexts, now, &result)!;
     if (candidate.buffered.count && repeat)
     {
         // Auto-repeat cannot complete a chord or keep its deadline alive.
-        result.pending = true; *self = candidate; return result;
+        result.pending = true; *self = *candidate; return result;
     }
     if (candidate.buffered.count)
     {
         Sequence extended = candidate.buffered;
         extended.storage[extended.count++] = stroke;
-        Prefix matched = continuation(map, extended, contexts, candidate.scope)!;
+        Evidence extended_evidence = candidate.evidence; extended_evidence.append(event)!;
+        Prefix matched = continuation(map, extended, contexts, candidate.scope, &extended_evidence)!;
         if (matched.consumed)
         {
-            accept(&candidate, map, extended, matched, contexts, now, false, &result)!;
-            result.pending = candidate.buffered.count != 0; *self = candidate; return result;
+            accept(candidate, map, extended, matched, contexts, now, false, &extended_evidence, &result)!;
+            result.pending = candidate.buffered.count != 0; *self = *candidate; return result;
         }
         // The old prefix resolves first. Only the new stroke is considered as
         // a fresh shortcut; buffered unmatched suffixes replay without rematching.
-        flush(&candidate, &result);
+        flush(candidate, &result);
     }
     Stroke[1] strokes = {stroke};
     Sequence first = sequence(strokes[..])!;
-    Prefix matched = map.prefix(first, contexts, repeat)!;
-    if (matched.consumed) { accept(&candidate, map, first, matched, contexts, now, repeat, &result)!; }
+    Evidence first_evidence; first_evidence.append(event)!;
+    Prefix matched = map.prefix(first, contexts, repeat, &first_evidence)!;
+    if (matched.consumed) { accept(candidate, map, first, matched, contexts, now, repeat, &first_evidence, &result)!; }
     else { append_replay(&result, stroke, repeat); }
     result.pending = candidate.buffered.count != 0;
-    *self = candidate; return result;
+    *self = *candidate; return result;
 }
 fn Resolution? Resolver.expire(&self, Keymap* map, Context[] contexts, ulong now)
 {
-    Resolver candidate = *self;
+    Resolver* candidate = mem::new(Resolver); defer mem::free(candidate); *candidate = *self;
     Resolution result;
-    prepare(&candidate, map, contexts, now, &result)!;
+    prepare(candidate, map, contexts, now, &result)!;
     result.pending = candidate.buffered.count != 0;
-    *self = candidate; return result;
+    *self = *candidate; return result;
 }
 // Resolve a mismatched prefix before the caller processes the new input. This
 // permits replayed input/actions to change focus before that input is rematched.
 fn Resolution? Resolver.finish(&self, Keymap* map, Context[] contexts, ulong now)
 {
-    Resolver candidate = *self;
+    Resolver* candidate = mem::new(Resolver); defer mem::free(candidate); *candidate = *self;
     Resolution result;
-    prepare(&candidate, map, contexts, now, &result)!;
-    if (candidate.buffered.count) flush(&candidate, &result);
-    *self = candidate; return result;
+    prepare(candidate, map, contexts, now, &result)!;
+    if (candidate.buffered.count) flush(candidate, &result);
+    *self = *candidate; return result;
 }
 // Feed this interval to native poll. An empty resolver permits indefinite wait;
 // a due deadline requires expire() before waiting again. Query does not advance time.

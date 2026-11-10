@@ -21,21 +21,22 @@ fn bool begins(Sequence full, Sequence typed) @private
     return true;
 }
 fn Candidates? ordered_candidates(Keymap* map, Sequence keys, Context[] contexts, bool repeat, bool prefixes,
-    bool pinned = false, Context scope = (Context)0) @private
+    bool pinned = false, Context scope = (Context)0, Evidence* evidence = null, Binding* pattern = null) @private
 {
     if (!map || !map.valid()) return INVALID_MAP~;
-    if (!keys.valid() || !valid_contexts(contexts)) return INVALID_BINDING~;
+    if (!(pattern ? pattern.keys_valid() : keys.valid()) || !valid_contexts(contexts) || (evidence && !evidence.valid(keys))) return INVALID_BINDING~;
+    uint key_count = pattern ? pattern.length() : keys.count;
     Ranked[LIMIT] exact;
     bool[LIMIT] pending;
     uint exact_count = 0;
     for (uint i = 0; i < map.count; i++)
     {
         Binding* binding = &map.entries[i];
-        if ((pinned && binding.context != scope) || !begins(binding.sequence, keys)) continue;
+        if ((pinned && binding.context != scope) || !(pattern ? binding_pattern_begins(map, binding, pattern) : binding_begins(map, binding, keys, evidence)!)) continue;
         int depth = binding.context ? -1 : 0;
         foreach (index, context : contexts) { if (context == binding.context) depth = (int)index + 1; }
         if (depth < 0) continue;
-        if (binding.sequence.count > keys.count) { pending[i] = prefixes; continue; }
+        if (binding.length() > key_count) { pending[i] = prefixes; continue; }
         uint position = exact_count++;
         while (position && (exact[position - 1].depth < (uint)depth ||
             (exact[position - 1].depth == (uint)depth && exact[position - 1].index < i)))
@@ -76,16 +77,16 @@ fn Candidates? ordered_candidates(Keymap* map, Sequence keys, Context[] contexts
         pending[i] = false;
         for (uint j = 0; j < i; j++)
         {
-            if (pending[j] && map.entries[j].sequence.equals(map.entries[i].sequence)) pending[j] = false;
+            if (pending[j] && binding_keys_same(map, &map.entries[j], &map.entries[i])) pending[j] = false;
         }
     }
     foreach (value : pending[:map.count]) { if (value) result.pending = true; }
     return result;
 }
-fn Candidates? Keymap.candidates(&self, Sequence keys, Context[] contexts = {}, bool repeat = false)
+fn Candidates? Keymap.candidates(&self, Sequence keys, Context[] contexts = {}, bool repeat = false, Evidence* evidence = null)
 {
-    if (self.ordered) return ordered_candidates(self, keys, contexts, repeat, true);
-    Prefix matched = self.prefix(keys, contexts, repeat)!;
+    if (self.ordered) return ordered_candidates(self, keys, contexts, repeat, true, false, (Context)0, evidence);
+    Prefix matched = self.prefix(keys, contexts, repeat, evidence)!;
     Candidates result = {.pending = matched.pending};
     if (matched.exact.consumed)
     {
@@ -96,4 +97,14 @@ fn Candidates? Keymap.candidates(&self, Sequence keys, Context[] contexts = {}, 
         }
     }
     return result;
+}
+
+// Informational matching by stored normalized pattern, without synthesizing
+// physical future keys or native input. Does not supply route authority.
+fn Candidates? Keymap.pattern_candidates(&self, uint index, Context[] contexts = {})
+{
+    if (!self.valid()) return INVALID_MAP~;
+    if (index >= self.count) return INVALID_BINDING~;
+    if (!self.ordered) return self.candidates(self.entries[index].sequence, contexts);
+    return ordered_candidates(self, {}, contexts, false, true, false, (Context)0, null, &self.entries[index]);
 }
