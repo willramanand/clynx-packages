@@ -210,3 +210,21 @@ before independent text or composition start; physical focus/lifecycle changes
 retire them instead of redirecting input. The demonstration adds g h for Swap.
 Broader keymap precedence, context expressions and platform/language qualification
 remain separate work. See [T43 validation](validation-t43.md) for executed scope.
+
+## T44 named contexts and predicate values
+
+Read pinned GPUI [keymap/context.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/context.rs)
+through the GitHub connector. Git blob identity:
+`a29de173abe9f4772df5af833e1e39687b7554aa`.
+Selected behavior includes copied flag/value contexts, first-declaration wins,
+identifier/equality/inequality/negation/conjunction/disjunction/descendant parsing,
+operator precedence, full-scope negation, descendant child scope and deepest match.
+The nearby [key_dispatch.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/key_dispatch.rs)
+reference has blob `764f31f7d4f7228b370125ab9dc300e405d7e28e`; committed context
+stack/keymap dispatch integration remains T45.
+
+The implementation is original C3 with bounded copied byte storage, checked
+backward AST indices and a heap memo cache. No Rust implementation text is copied.
+Unicode17 Alphabetic, Number and White_Space data are pinned/generated under the
+existing Unicode license. See [UAX44 revision36](https://www.unicode.org/reports/tr44/tr44-36.html),
+[data identities](unicode-data.json) and [T44 validation](validation-t44.md).

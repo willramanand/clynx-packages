@@ -44,6 +44,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.composition: copied portable Session.begin/update/preview/commit/cancel; bounded scalar-boundary preedit separate from grapheme-boundary committed Buffer; keyed widget + explicit History commit; scoped Windows IMM adapter, typed target/caret settings through renderer; actual IME/language review pending.
 - I.actions: value listener declarations in element descriptions; committed keyed ancestor capture/bubble routes; checked route iteration + explicit propagate/stop, bubble stops by default; no retained raw callback state.
 - I.images: typed explicit image registry/owner/weak values; copied straight-alpha sRGB RGBA8 + strict QOI/selected Windows PNG/JPEG byte decode, frame-owned color atlas and clipped quads; no automatic file I/O/network service implied.
+- I.key_context: input::context copied KeyContext flags/values + parsed Predicate; checked UTF8 identifiers, Boolean/equality/descendant expressions and deepest matching depth; tree/keymap integration follows T44.
 
 ## §V
 
@@ -114,6 +115,7 @@ V64: tree chords ! captured keyed focus/context + checked lifecycle generation; 
 V65: native key text ! copied UTF8 preview from nonmutating translation; opaque window/sequence ticket pauses native message translation until explicit consumed/pass decision; consumed key never translated, pass translates once; stale/foreign/duplicate decision rejects, unacknowledged poll faults; independent text/IME untouched; dead/character-preferred input cannot be mistaken for safe printable command.
 V66: printable chord ! per-stroke preview proof + copied text; matched command suppresses only its keys, unmatched replay inserts owned text once without native ticket/rematching; unbound preview remains metadata until native pass; text/dead/composition-start intent resolves buffered literals before current input, but focus/authority changes never redirect them; pre-composition replay cannot publish false native composing state.
 V67: large chord buffers ! caller-owned output + heap staging; no per-key large value-return stack amplification; output/pending state publish together only after successful resolution; reusable buffers retain copied text until caller overwrites them.
+V68: key contexts/predicates ! copied bounded UTF8 + acyclic checked nodes; malformed/capacity inputs reject before mutation; equality local to tested context, negation spans active scope, descendant excludes same node + resets child scope; deepest-depth search preserves full-stack negation; parsing/evaluation ! bounded stack/work with no native dependency.
 
 ## §T
 
@@ -161,6 +163,8 @@ T40|x|T5 native deadline wakeup: typed optional millisecond poll bound through p
 T41|x|T5 committed tree chord transport/action delivery + native demo: copied ordered key down/up/repeat replay, deferred fresh-event retry, pending focus/context retention + lifecycle retirement, safe map filtering, deadline poll integration; portable/native safe+unchecked + GPU/live checks pass; printable text correlation remains|V1,V5,V9,V16,V17,V18,V19,V25,V26,V27,V32,V46,V49,V50,V51,V62,V63,V64,I.input,I.actions,I.elements,I.composition,I.gpu,I.run,I.check
 T42|x|T5 Windows key/text ownership protocol: copied preview + typed acknowledgement ticket, nonmutating ToUnicodeEx, deferred TranslateMessage/explicit drop, private native queue/lease guards + demo acknowledgement; portable/native safe+unchecked + native queue/GPU/live typing/chord checks pass; printable tree replay follows|V1,V3,V5,V6,V9,V11,V24,V25,V30,V32,V36,V38,V49,V62,V64,V65,I.input,I.platform,I.gpu,I.editing,I.run,I.check
 T43|~|T5 printable shortcut admission/replay: per-stroke native-preview proof, copied literal buffering, native-independent editor/history replay, text/IME-start ordering + demo printable chord; portable/native headless safe+unchecked pass; GPU/live integration review pending; broader keymap/layout/IME qualification remains|V1,V3,V5,V9,V15,V18,V25,V26,V32,V34,V35,V37,V38,V43,V44,V46,V50,V51,V62,V63,V64,V65,V66,V67,I.input,I.actions,I.editing,I.elements,I.composition,I.gpu,I.run,I.check
+T44|x|T5 copied named key contexts + full predicate operator parser/evaluator; Unicode17 lexer, checked bounds/AST, memoized ancestor/negation/depth semantics, portable/native headless safe+unchecked pass; tree/map integration T45 remains|V1,V9,V11,V25,V32,V68,I.key_context,I.input,I.check
+T45|.|T5 named context predicates in committed tree + keymap/resolver: frame publication, deepest condition matching, route revalidation, pending snapshot retirement + demo; preserve legacy numeric contexts and literal replay; focused checked/unchecked evidence|V1,V9,V16,V18,V25,V26,V32,V50,V51,V62,V64,V65,V66,V67,V68,I.key_context,I.input,I.elements,I.actions,I.check
 
 ## §B
 
@@ -252,3 +256,9 @@ B84|2026-11-10|map revision cancellation removed pending literal then admitted c
 B85|2026-11-10|new regressions used invalid leading-dot argument + flag namespace syntax|positional optional arguments + module flag constant; mechanical, V9 unchanged
 B86|2026-11-10|default editor/clipboard/activation paths ignored character preference after command matcher bypass|preserve native character path through default consumers; V65 regressions
 B87|2026-11-10|native regression assigned signed foreach index to unsigned ticket sequence|explicit bounded index conversion; mechanical, V65 unchanged
+B88|2026-11-10|context lexer used multi-variable initialized declaration + catch instead of try value unwrap|separate initialized declarations + try unwrap; mechanical, V68 unchanged
+B89|2026-11-10|identifier lookup omitted C3 public import annotation used by private generated property tables|match existing grapheme data import pattern; mechanical, V11,V68 unchanged
+B90|2026-11-10|context parser used unsupported String slice assignment + ambiguous cursor widening|copy bytes explicitly + cast cursor before length comparison; mechanical, V68 unchanged
+B91|2026-11-10|context fault conversion used invalid optional branch/unwrap shape; forged enum fixture constant rejected statically|explicit fault branch + narrowed value return + runtime forged fixture; mechanical, V68 unchanged
+B92|2026-11-10|context parser treated C3 start:length slices as start:end, corrupting noninitial words and overflowing suffix bounds|use checked byte lengths for context/AST tokens; V68 multi-word/equality regressions
+B93|2026-11-10|forged AST test used checked enum conversion, panicking before validator ran|test-only representation corruption with explicit uint enum storage; V9,V68 validator check

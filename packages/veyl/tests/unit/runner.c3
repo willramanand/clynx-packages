@@ -7,6 +7,7 @@ import chord_checks;
 import tree_chord_checks;
 import key_text_checks;
 import printable_chord_checks;
+import key_context_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -25,6 +26,7 @@ fn void run()
     tree_chord_checks::run();
     key_text_checks::run();
     printable_chord_checks::run();
+    key_context_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

@@ -184,8 +184,12 @@ and heap staging avoid large value-return stack amplification. Portable/native
 checked/unchecked headless regressions pass, including text/composition-start
 ordering and character-preferred default dispatch. Live integration and GPU review
 of this increment remain pending; T42's earlier evidence does not cover it.
+T44 adds copied named key contexts and a predicate parser/evaluator with all seven
+predicate forms, Unicode17 identifier/whitespace properties and memoized scoped
+ancestor/negation semantics. Portable/native headless checked/unchecked tests pass.
+These values are not yet used by committed tree/keymap dispatch; T45 connects them.
 
-Next continue T5 with broader keymap behavior and printable integration review, plus
+Next continue T5 with named context integration, broader keymap behavior and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Layout, shaping, styling and keyed action foundations now

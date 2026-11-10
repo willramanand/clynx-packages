@@ -6,6 +6,7 @@ import chord_checks;
 import tree_chord_checks;
 import key_text_checks;
 import printable_chord_checks;
+import key_context_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -25,6 +26,7 @@ fn int main()
     tree_chord_checks::run();
     key_text_checks::run();
     printable_chord_checks::run();
+    key_context_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

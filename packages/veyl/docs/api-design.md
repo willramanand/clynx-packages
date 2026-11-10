@@ -1003,3 +1003,45 @@ literal replay; the legacy exact consumer remains conservative. Nontext shortcut
 and ordinary typing also use the decision API.
 Real dead-key layouts, AltGr, IME/language and broad keyboard qualification remain
 unverified. See [T42 validation](validation-t42.md).
+
+### Named key context and predicate values
+
+`input::context` provides copied `KeyContext` flags and key/value entries. Create
+them with `parse_context("Editor mode=insert")`, or use `add("Editor")` and
+`set("mode", "insert")`. First declaration of each key wins; duplicate additions
+are no-ops. Construct a new value to change a condition. `contains` distinguishes
+key presence; `get` returns a copied `Value {word, present}`, with `present` true
+only for a key/value entry. `Word.value()` borrows the receiving word's bytes;
+keep that word value alive while using its returned slice. Ordinary assignments
+copy these bounded values and do not retain resources.
+
+`parse_predicate("Workspace > Editor && mode == insert")` creates a copied
+`Predicate`. It supports identifiers, `==`, `!=`, `!`, `&&`, `||`, parentheses
+and strict descendant `>`. Precedence, strongest first, is negation, equality,
+conjunction, disjunction, descendant; operators at equal precedence associate
+left. Separate infix `>` from adjacent names with spaces: the upstream predicate
+lexer permits Vim operator characters inside identifier tokens. Standalone Vim
+operator values are also accepted, for example `operator == >`.
+
+`predicate.eval(contexts)` tests the last context of a root-to-target stack.
+Equality is local to that context; inequality is true for an absent value.
+Negation rejects if its operand matches anywhere in the active scope. Descendant
+matching excludes the same node, scans ancestors from the root, and evaluates its
+child in the suffix below the first matching parent. That child starts a fresh
+negation scope. `depth_of(contexts)` returns `Depth {depth, matched}` for the
+deepest matching prefix, keeping the full original scope visible to negation.
+An empty stack never matches, including a negated predicate.
+
+Limits are 16 context entries, 64 bytes per word, 512 source bytes, 64 AST nodes,
+32 parser nesting levels and 16 contexts per evaluated path. Words use pinned
+Unicode17 Alphabetic/Number characters plus underscore, hyphen and the selected
+Vim tokens; whitespace uses Unicode White_Space. Malformed/forged values reject
+through ordinary runtime checks in both safety modes. AST edges must reference
+earlier nodes, so recursive evaluation is bounded. A temporary heap memo cache
+shares repeated scope queries instead of expanding nested negation exponentially;
+it is freed before returning. These APIs retain no input slices or native state.
+
+T44 supplies the value engine only. The existing committed tree/keymap still uses
+numeric context tags; named predicate integration is T45. Predicate formatting,
+superset analysis for disabled/source precedence and broader upstream API parity
+remain separate work. See [T44 validation](validation-t44.md).

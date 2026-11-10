@@ -14,6 +14,14 @@
       "url": "https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt",
       "sha256": "24c7fed1195c482faaefd5c1e7eb821c5ee1fb6de07ecdbaa64b56a99da22c08"
     },
+    "UnicodeData.txt": {
+      "url": "https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt",
+      "sha256": "2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c"
+    },
+    "PropList.txt": {
+      "url": "https://www.unicode.org/Public/17.0.0/ucd/PropList.txt",
+      "sha256": "130dcddcaadaf071008bdfce1e7743e04fdfbc910886f017d9f9ac931d8c64dd"
+    },
     "GraphemeBreakTest.txt": {
       "url": "https://www.unicode.org/Public/17.0.0/ucd/auxiliary/GraphemeBreakTest.txt",
       "sha256": "e2d134d2c52919bace503ebb6a551c1855fe1a1faec18478c78fff254a1793ec"
@@ -26,5 +34,7 @@
   "gcb_ranges": 1386,
   "indic_ranges": 473,
   "pictographic_ranges": 156,
-  "conformance_cases": 766
+  "conformance_cases": 766,
+  "alphanumeric_ranges": 844,
+  "whitespace_ranges": 10
 }
