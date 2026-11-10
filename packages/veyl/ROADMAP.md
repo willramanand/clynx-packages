@@ -151,6 +151,9 @@ T36 adds selected Windows WIC PNG/JPEG decoding behind C3 values, with 66 SDK fa
 35 original fixtures and scoped failure/apartment checks. Safe/unchecked/native/
 GPU and live embedded-PNG review pass; broader profiles, animation, providers and
 other OS codecs remain.
+T37 adds per-item cross alignment, including content-size stretch constraints and
+natural wrapped-line extents. Portable/native safe/unchecked geometry and frame
+rollback checks pass, along with native input and three-frame GPU smoke.
 
 Next continue T5 with remaining key/text correlation and chords, plus
 remaining layout/rendering foundations.
@@ -176,7 +179,7 @@ API audit remains open.
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
 | Keyboard/shortcuts/actions | 80 named keys, contextual command maps and committed capture/bubble routes checked; chords, printable key/text correlation and broader map remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
-| Advanced layout | Flex/wrap/responsive intrinsic sizing and relative/absolute anchors implemented; margins/grid/reverse/per-item alignment and broader style remain |
+| Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
 | Async/resources/invalidation | Typed value entities/weak observation implemented; async and resource/dependency scope remain |

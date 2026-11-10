@@ -36,6 +36,7 @@ struct Element
     Length width_size, height_size;
     float padding, gap, line_gap, scale, grow_weight, shrink_weight, corner_radius, border_width;
     Align alignment;
+    Align self_alignment;
     Justify justification;
     Placement placement;
     Insets insets;
@@ -53,7 +54,7 @@ struct Element
     String text;
     bool is_container, is_row, wraps, has_background, has_hover, has_pressed, clips, scrolls;
     bool accepts_focus, disabled, has_focus_color;
-    bool shaped, editable, composing, has_image;
+    bool shaped, editable, composing, has_image, has_self_alignment;
 }
 fn Element box(Key key, float height) => { .key = key, .height_size = px(height) };
 fn Element Element.column(self, float padding, float gap)
@@ -71,6 +72,7 @@ fn Element Element.shrink(self, float weight = 1) { self.shrink_weight = weight;
 // Split siblings before flex distribution; align applies within each line.
 fn Element Element.wrap(self, float line_gap = 0) { self.wraps = true; self.line_gap = line_gap; return self; }
 fn Element Element.align(self, Align alignment) { self.alignment = alignment; return self; }
+fn Element Element.align_self(self, Align alignment) { self.self_alignment = alignment; self.has_self_alignment = true; return self; }
 fn Element Element.justify(self, Justify justification) { self.justification = justification; return self; }
 fn Element Element.relative(self) { self.placement = Placement.RELATIVE; return self; }
 fn Element Element.absolute(self) { self.placement = Placement.ABSOLUTE; return self; }
@@ -228,6 +230,7 @@ fn bool valid_element(Element e) @private =>
     math::is_finite(e.shrink_weight) && e.shrink_weight >= 0 &&
     math::is_finite(e.corner_radius) && e.corner_radius >= 0 && math::is_finite(e.border_width) && e.border_width >= 0 &&
     e.alignment >= Align.STRETCH && e.alignment <= Align.END &&
+    (!e.has_self_alignment || (e.self_alignment >= Align.STRETCH && e.self_alignment <= Align.END)) &&
     e.justification >= Justify.START && e.justification <= Justify.SPACE_BETWEEN &&
     math::is_finite(e.scale) && (e.shaped ? (e.font_size > 0 && e.font_size <= 128) : (!e.text.len || e.scale > 0)) &&
     (!e.editable || (e.shaped && e.action && e.accepts_focus && selection_valid(e))) &&

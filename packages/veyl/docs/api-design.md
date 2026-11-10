@@ -792,3 +792,18 @@ Shrinking affects the box, not the font or glyph layout. Apply clipping/reveal a
 appropriate; editable fields already do so. Percentage/content bases retain their
 existing resolution rules. This does not implement CSS automatic minimum sizing
 or wrapping. See [T28 validation](validation-t28.md).
+
+### Per-item cross alignment
+
+`Element.align_self(Align.START/CENTER/END/STRETCH)` overrides the parent's
+`align` for that item. Without an override the item inherits the parent setting.
+This affects the cross axis: height in a row, width in a column. Main-axis flex,
+gaps and sibling order retain their existing rules.
+
+Stretch expands only content-sized cross dimensions, honoring their min/max
+constraints. Explicit pixel/percentage dimensions retain their resolved sizes.
+Center/end use nonnegative remaining space; oversized children start at the
+content origin. Wrapped items align inside their own natural line extent, rather
+than the whole viewport. A content-sized row with `align_self(START)` can keep a
+control's natural label/icon width inside a stretching column. Absolute children
+continue to use their explicit edge positioning. See [T37 validation](validation-t37.md).

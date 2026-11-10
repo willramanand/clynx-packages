@@ -93,8 +93,9 @@ fn void? layout_children(State* state, uint index) @private
             double cross_space = line.cross - (row ? node.bounds.height : node.bounds.width);
             if (cross_space < 0) cross_space = 0;
             double cross_offset = 0;
-            if (parent.style.alignment == Align.CENTER) cross_offset = cross_space / 2;
-            if (parent.style.alignment == Align.END) cross_offset = cross_space;
+            Align alignment = cross_alignment(parent, node);
+            if (alignment == Align.CENTER) cross_offset = cross_space / 2;
+            if (alignment == Align.END) cross_offset = cross_space;
             node.bounds.x = (float)(row ? cursor : cross_cursor + cross_offset);
             node.bounds.y = (float)(row ? cross_cursor + cross_offset : cursor);
             relative_position(node, area)!;

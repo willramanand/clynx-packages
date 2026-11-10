@@ -9,8 +9,10 @@ struct FlexLine @private
     double used, cross, remaining;
 }
 
+fn Align cross_alignment(NodeData* parent, NodeData* node) @private =>
+    node.style.has_self_alignment ? node.style.self_alignment : parent.style.alignment;
 fn bool cross_stretched(NodeData* parent, NodeData* node) @private =>
-    !parent.style.wraps && parent.style.alignment == Align.STRETCH &&
+    !parent.style.wraps && cross_alignment(parent, node) == Align.STRETCH &&
     (parent.style.is_row ? node.style.height_size.kind == Sizing.CONTENT : node.style.width_size.kind == Sizing.CONTENT);
 
 fn float? wrapped_cross(State* state, uint index) @private
@@ -96,11 +98,12 @@ fn uint? prepare_lines(State* state, uint index, ui::Rect area, FlexLine[] lines
             if (cross > line.cross) line.cross = cross;
         }
         if (!parent.style.wraps) { line.cross = row ? area.height : area.width; }
-        else if (parent.style.alignment == Align.STRETCH)
+        else
         {
             for (uint child = line.first; child != line.end; child = flow_next(state, child))
             {
                 NodeData* node = &state.nodes[child - 1];
+                if (cross_alignment(parent, node) != Align.STRETCH) continue;
                 Length cross = row ? node.style.height_size : node.style.width_size;
                 if (cross.kind != Sizing.CONTENT) continue;
                 if (row) { node.bounds.height = bounded(cross, (float)line.cross); }
