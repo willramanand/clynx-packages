@@ -119,14 +119,14 @@ macro InputType? Context.clone_owned(self)
 {
     $assert $defined(InputType.clone) : "Background input cloning requires an explicit clone method";
     gpui::BackgroundJob* job = access(self)!;
-    if (job.input_busy) return gpui::BORROW_CONFLICT~;
+    gpui::background_mutation(job)!;
     job.input_busy = true; defer job.input_busy = false;
     return ((InputType*)job.input).clone();
 }
 fn InputType? Context.take_input(self) @nodiscard
 {
     gpui::BackgroundJob* job = access(self)!;
-    if (job.input_busy) return gpui::BORROW_CONFLICT~;
+    gpui::background_mutation(job)!;
     InputType* input = job.input; InputType result = *input; *input = {}; return result;
 }
 fn bool? Context.cancelled(self)
@@ -159,7 +159,7 @@ fn gpui::BackgroundSleepStatus? Context.sleep_status(self)
 fn bool? Context.cancel_sleep(self)
 {
     gpui::BackgroundJob* job = access(self)!;
-    if (job.input_busy) return gpui::BORROW_CONFLICT~;
+    gpui::background_mutation(job)!;
     job.engine.mx.lock()!!; defer job.engine.mx.unlock();
     bool waiting = job.timer_waiting; gpui::background_timer_clear(job); return waiting;
 }
@@ -167,15 +167,15 @@ macro void? Context.set(self, InputType value)
 {
     $assert !$defined(InputType.dispose) : "Disposable background input requires explicit adopt_input or typed operations";
     gpui::BackgroundJob* job = access(self)!;
-    if (job.input_busy) return gpui::BORROW_CONFLICT~;
+    gpui::background_mutation(job)!;
     *((InputType*)job.input) = value;
 }
 fn void? Context.adopt_input(self, InputType* source)
 {
     gpui::BackgroundJob* job = access(self)!;
-    if (job.input_busy) return gpui::BORROW_CONFLICT~;
+    gpui::background_mutation(job)!;
     if (!source) return gpui::INVALID_ENTITY_STATE~;
-    if (source == job.input || source == job.output) return gpui::TASK_ALIAS~;
+    if (source == job.input || source == job.output || (job.session && source == job.session.setup.local)) return gpui::TASK_ALIAS~;
     InputType old = *((InputType*)job.input); *((InputType*)job.input) = *source; *source = {};
     $if $defined(InputType.dispose):
         job.input_busy = true; defer job.input_busy = false; old.dispose();
@@ -184,10 +184,10 @@ fn void? Context.adopt_input(self, InputType* source)
 fn void? Context.complete_adopt(self, ResultType* source)
 {
     gpui::BackgroundJob* job = access(self)!;
-    if (job.input_busy) return gpui::BORROW_CONFLICT~;
+    gpui::background_mutation(job)!;
     if (!source) return gpui::INVALID_ENTITY_STATE~;
     if (job.has_output) return gpui::RESULT_ALREADY_SET~;
-    if (source == job.input || source == job.output) return gpui::TASK_ALIAS~;
+    if (source == job.input || source == job.output || (job.session && source == job.session.setup.local)) return gpui::TASK_ALIAS~;
     *((ResultType*)job.output) = *source; *source = {}; job.has_output = true;
 }
 macro void? Context.complete(self, ResultType value)

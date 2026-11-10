@@ -85,7 +85,7 @@ fn int background_timer_main(void* value) @private
 }
 fn void? background_sleep(BackgroundJob* job, ulong value, bool relative) @private
 {
-    if (job.input_busy) return BORROW_CONFLICT~;
+    background_mutation(job)!;
     if (!job.poll) return INVALID_POLL~;
     BackgroundEngine* engine = job.engine;
     engine.mx.lock()!!; defer engine.mx.unlock();

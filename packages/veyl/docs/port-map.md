@@ -631,3 +631,22 @@ The pinned standard-library Thread and temporary allocation environment are
 reused directly. [T62 validation](validation-t62.md) records actual native thread,
 TLS, FIFO, producer/timer, owner-admission and shutdown evidence. Managed local
 resources, realtime/audio policy and broader scheduler facades remain open.
+
+## T63 worker-created session-local state
+
+Reviewed dedicated factory construction in pinned scheduler
+[executor.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/scheduler/src/executor.rs),
+blob `f655a5a19b14d3b49d348bfbb0eecce539c2d341`. spawn_dedicated accepts a
+factory taking LocalExecutor; its produced Future lacks a Send bound even though
+the factory crosses threads. This motivates constructing retained thread-bound
+work on the destination thread. No Rust implementation text is copied.
+
+Original C3 code adds typed CPU seed/worker-local initialization, per-poll local
+contexts and explicit worker teardown hooks to existing dedicated sessions.
+Local resources are created/retained/disposed on that worker; accepted CPU seed
+storage is disposed on the app thread after join. Managed initialization faults
+join and dispose partial local state before returning the caller's unchanged
+seed ownership. Checked TLS/type/generation scopes and explicit clone/take/adopt
+replace any assumption of Rust Send, Drop or compiler-enforced lifetime rules.
+[T63 validation](validation-t63.md) records actual owned-resource thread checks,
+scope failures, failed-startup generation regression and teardown evidence.

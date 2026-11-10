@@ -1810,7 +1810,47 @@ contract. App/background close rejects live session owner leases before teardown
 Explicit worker callbacks may manage their own thread-local values; standard-
 library temporary allocation is initialized and retired with the native thread.
 There is no automatic initialization/destruction of arbitrary thread-bound user
-resources yet. Callbacks must return or observe cancellation for join to finish.
+resources through raw dedicated open. T63 below adds explicit managed setup.
+Callbacks must return or observe cancellation for join to finish.
 App memory must outlive every session handle, including aliases. No implicit
 destructors, compiler-enforced moves, Send/Arc, realtime guarantees or general
 thread safety are inferred. See [T62 validation](validation-t62.md).
+
+## Managed session-local resources
+
+`session_local::open{Seed,Local}` copies plain CPU seed data and
+`session_local::adopt` explicitly accepts disposable seed data. Both take an
+initializer callback and return the normal Dedicated owner. Managed open waits
+for that callback to run on the new native worker before returning. The
+initializer's checked Initializer context supports seed/clone_seed and local
+read/set/adopt; disposable values require explicit ownership operations.
+
+The initializer constructs the local value on the destination thread and must
+install it before successful return. A fault or missing value fails open. Any
+installed partial local state is disposed and the worker joined before failure
+returns; an adopted caller seed remains caller-owned. On success the source is
+cleared and its accepted seed remains owned by session capture storage. Callback
+side effects and deep aliases are the caller's responsibility, not rolled-back
+transactions.
+
+Inside a background callback targeting that session, call
+`session_state::current{Local}(worker.token)` to obtain a checked local Context.
+It expires at the job/poll boundary. read/set copy plain values; clone_owned
+invokes an explicit clone; take returns ownership and leaves local state
+uninitialized; adopt restores/replaces it and clears its source. Disposable
+copies reject at compile time. Type mismatch, unmanaged/shared jobs, wrong
+thread and expired startup/job scopes reject before payload access.
+
+Local clone/replacement cleanup excludes reentrant local/input/result/timer
+mutation, with ordinary/fault-exit guard reset. Initializer seed cloning and
+replacement have the same local mutation exclusion. Explicit local clones/taken
+resources must be disposed or re-adopted on a suitable thread. Do not export a
+thread-bound value into an app-thread task result unless that value has a valid
+transfer contract; C3 supplies no Send or deep ownership proof.
+
+Cancellation/last session release still waits for running work to return and
+skips cancelled queued callbacks. Retained local state then disposes on its
+native thread before thread exit; accepted seed storage disposes on the app
+thread after join. Existing ready task results remain independent. Initializers
+must return too; there is no forced cancellation, finite startup/close promise
+or panic-unwinding cleanup guarantee. See [T63 validation](validation-t63.md).

@@ -332,7 +332,16 @@ unchecked affinity/TLS/FIFO/ownership and 25 compile-time rejections pass.
 Managed session-local resources, realtime/audio and broader scheduler/context
 facades remain open; no live/GPU review is added.
 
-Next continue T5 with session-local resources/remaining scheduler APIs, remaining app/context and input APIs
+T63 adds typed managed session initialization and local state, with retained
+resources created/disposed on the dedicated thread. Synchronous startup publishes
+an owner only after initialization; failure joins partial-local cleanup and
+preserves caller seed ownership. Per-poll local contexts check TLS/type/generation
+and support explicit clone/take/adopt with reentrancy guards. Native startup now
+reserves scope generation even on initializer failure. Portable/Windows headless
+checked/unchecked and 31 compile-time rejections pass. Realtime/device policy,
+broader task/context facades and live/GPU review remain open.
+
+Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
@@ -362,7 +371,7 @@ API audit remains open.
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
-| Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks, foreground tasks/results/dependencies, background CPU jobs/future polling, independent timers, weighted priorities, dedicated worker sessions and weak cross-thread wakes with checked app-thread delivery implemented; managed session-local resources/realtime policy, broader scheduler/context APIs and dependency invalidation remain |
+| Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks, foreground tasks/results/dependencies, background CPU jobs/future polling, independent timers, weighted priorities, dedicated workers with managed session-local resources and weak cross-thread wakes with checked app-thread delivery implemented; realtime/device policy, broader task/scheduler/context APIs and dependency invalidation remain |
 | Kit controls/themes | First label Button/theme slice and app-scoped theme storage implemented; Button expansion, theme behavior/native services and the remaining component ports remain |
 | Accessibility | Native accessibility tree/actions/focus remain |
 | macOS | Architecture seam defined; native adapter/qualification remain |

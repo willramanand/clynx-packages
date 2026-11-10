@@ -250,8 +250,26 @@ reentrantly during app-thread collection. Ready task outputs stay independent of
 session lifetime. App/background shutdown prechecks live session owners before
 unlinking engine state. Standard-library temporary allocation is initialized/
 destroyed on the worker, but arbitrary thread-bound user resources still need
-explicit worker operations; managed session-local resource APIs remain open.
+explicit worker operations. T63 below adds managed session-local resource APIs.
 See [T62 validation](validation-t62.md).
+
+T63 adds private typed seed/local capture storage and worker startup/teardown
+hooks. Managed open waits for initializer completion before publishing an owner.
+Failure stops/joins before freeing capture storage and retains caller seed
+ownership; any installed local value drops on the worker. A generation is
+reserved at native startup even if initialization fails, preventing escaped
+initializer tokens from matching a retried session. Unmanaged open keeps its
+existing asynchronous startup behavior.
+
+Initializer scopes validate worker TLS/type/session identity. Job local scopes
+reuse the background job/poll token and check managed local type before access.
+Explicit local clone/replacement uses one worker-local busy guard shared with
+input/result/timer mutation checks. Retained local cleanup precedes temporary
+allocator teardown/native thread exit; accepted CPU seed cleanup happens during
+joined app-thread reclamation. Capture storage is private and cannot be freed
+until owner/job pins and native join permit normal session reclamation. User
+resource contents still require explicit ownership/thread contracts; no Send,
+Arc or panic-unwind proof is supplied. See [T63 validation](validation-t63.md).
 
 ## Build and verification
 

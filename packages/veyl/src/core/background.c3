@@ -96,15 +96,20 @@ fn BackgroundEngine*? background_engine(App* app) @private
     register_background_engine(engine)!;
     app.background = engine; return engine;
 }
-fn BackgroundJob*? background_access(BackgroundToken token, typeid input_type, typeid result_type) @private
+fn BackgroundJob*? background_scope(BackgroundToken token) @private
 {
     // TLS is checked before any saved pointer is dereferenced: escaped contexts
     // cannot reach a freed engine, even after shutdown/restart or slot reuse.
     if (token.thread != platform::thread_id()) return WRONG_THREAD~;
     BackgroundJob* job = current_background;
     if (!job || token.app != job.engine.app_identity || token.engine != job.engine.identity ||
-        token.slot != job.slot || token.generation != job.generation || token.poll != job.poll_generation ||
-        job.input_type != input_type || job.result_type != result_type) return STALE_BACKGROUND~;
+        token.slot != job.slot || token.generation != job.generation || token.poll != job.poll_generation) return STALE_BACKGROUND~;
+    return job;
+}
+fn BackgroundJob*? background_access(BackgroundToken token, typeid input_type, typeid result_type) @private
+{
+    BackgroundJob* job = background_scope(token)!;
+    if (job.input_type != input_type || job.result_type != result_type) return STALE_BACKGROUND~;
     return job;
 }
 fn void background_worker(void* value) @private

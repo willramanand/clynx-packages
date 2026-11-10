@@ -18,6 +18,9 @@ struct DedicatedState @private
     ulong generation;
     uint slot, owners, jobs, worker;
     bool stopping, joined, closing;
+    SessionSetup setup;
+    bool init_complete, initializing, local_present, local_busy;
+    fault init_error;
 }
 fn DedicatedState*? dedicated_slot(Dedicated handle) @private
 {
@@ -34,6 +37,12 @@ fn void reclaim_dedicated(DedicatedState* session) @private
 {
     if (session.owners || session.jobs || !session.joined || session.closing) return;
     session.engine.sessions[session.slot] = null;
+    if (session.setup.drop_capture)
+    {
+        App* app = session.engine.app; bool previous = app.global_mutating; app.global_mutating = true;
+        defer app.global_mutating = previous;
+        session.setup.drop_capture(session.setup.capture);
+    }
     session.changed.destroy()!!; mem::free(session);
 }
 fn BackgroundJob*? claim_dedicated(DedicatedState* session) @private
@@ -64,6 +73,11 @@ fn int dedicated_main(void* value) @private
     defer allocators::destroy_temp_allocators();
     DedicatedState* session = value; BackgroundEngine* engine = session.engine;
     engine.mx.lock()!!; session.worker = platform::thread_id(); engine.mx.unlock();
+    defer dispose_session_local(session);
+    fault error;
+    if (catch err = initialize_session_local(session)) error = err;
+    engine.mx.lock()!!; session.init_error = error; session.init_complete = true; session.changed.broadcast()!!; engine.mx.unlock();
+    if (error) return 0;
     while (true)
     {
         engine.mx.lock()!!;
@@ -73,7 +87,7 @@ fn int dedicated_main(void* value) @private
         engine.mx.unlock(); background_worker(job);
     }
 }
-fn Dedicated? open_dedicated(App* app)
+fn Dedicated? open_dedicated_with(App* app, SessionSetup setup) @private
 {
     validate_app(app)!;
     if (app.global_mutating) return GLOBAL_BUSY~;
@@ -98,13 +112,27 @@ fn Dedicated? open_dedicated(App* app)
     if (lease_index == LIMIT) return exhausted ? GENERATION_EXHAUSTED~ : CAPACITY~;
     DedicatedState* session = mem::new(DedicatedState); defer catch mem::free(session);
     session.changed.init()!; defer catch session.changed.destroy()!!;
-    session.engine = engine; session.slot = slot; session.generation = engine.session_generations[slot] + 1; session.owners = 1;
+    session.engine = engine; session.slot = slot; session.generation = engine.session_generations[slot] + 1; session.owners = 1; session.setup = setup;
     session.native_thread.create(&dedicated_main, session)!;
-    engine.sessions[slot] = session; engine.session_generations[slot] = session.generation;
+    // The initializer can expose a scoped token even if it later fails. Reserve
+    // its identity once the native thread starts, so a retry cannot reuse it.
+    engine.session_generations[slot] = session.generation;
+    defer catch
+    {
+        session.stopping = true; session.changed.broadcast()!!;
+        engine.mx.unlock(); (void)session.native_thread.join()!!; engine.mx.lock()!!;
+    }
+    if (setup.initialize)
+    {
+        while (!session.init_complete) session.changed.wait(&engine.mx)!;
+        if (session.init_error) return session.init_error~;
+    }
+    engine.sessions[slot] = session;
     DedicatedLease* lease = &engine.dedicated_leases[lease_index]; lease.generation++; lease.slot = slot; lease.active = true;
     engine.live_dedicated_leases++;
     return {app, app.identity, engine.identity, lease.generation, lease_index + 1};
 }
+fn Dedicated? open_dedicated(App* app) => open_dedicated_with(app, {});
 fn Dedicated? Dedicated.clone(self)
 {
     DedicatedState* session = dedicated_slot(self)!;
