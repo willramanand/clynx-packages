@@ -103,6 +103,12 @@ fn void? paint_focus(State* state, NodeData* node) @private
     if (thickness > r.width) thickness = r.width;
     if (thickness > r.height) thickness = r.height;
     ui::Color color = node.style.has_focus_color ? node.style.focus_color : ui::rgb(0xf3ca65);
+    if (node.style.corner_radius)
+    {
+        float edge = node.bounds.width < 4 || node.bounds.height < 4 ? 1 : 2;
+        state.staging.rounded(node.bounds, color, node.style.corner_radius, edge)!;
+        return;
+    }
     state.staging.quad({r.x, r.y, r.width, thickness}, color)!;
     state.staging.quad({r.x, r.y + r.height - thickness, r.width, thickness}, color)!;
     state.staging.quad({r.x, r.y, thickness, r.height}, color)!;

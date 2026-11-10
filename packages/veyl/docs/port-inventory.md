@@ -38,7 +38,7 @@ has not run. The validation reports contain the actual evidence.
 | Editing/selection/history | Partial: bounded single-line grapheme model/geometry; words, visual bidi, multiline and broader history remain |
 | IME | Unqualified: IMM composition/candidate adapter; actual language/IME review, TSF and richer clauses/reconversion remain |
 | Clipboard | Unqualified: strict Unicode adapter with fake-service/OS checks; actual cross-application text interoperability remains |
-| Colors and quads | Partial: linear colors and sRGB surface; richer backgrounds, borders, corner radii, shadows, opacity and blending remain |
+| Colors and quads | Partial: linear colors/sRGB, uniform rounded fills/inward borders; per-corner/asymmetric styles, rounded masks, gradients, shadows and richer opacity/blending remain |
 | Images/SVG/assets | Missing: typed image lifecycle/cache/decode/paint, SVG icons and asset source handling |
 | Paths/canvas/surfaces | Missing: path building/tessellation, custom canvas and platform surface elements |
 | Lists and virtualization | Missing: uniform/variable-size lists, anchored/deferred elements and container queries |

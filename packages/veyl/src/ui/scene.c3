@@ -73,6 +73,21 @@ fn void? Scene.quad(&self, Rect r, Color color)
         .r = color.r, .g = color.g, .b = color.b, .a = color.a};
 }
 
+// A border is an inward stroke; zero stroke paints the whole rounded box.
+// Rectangular cropping changes only the drawn quad, retaining the full shape.
+fn void? Scene.rounded(&self, Rect original, Color color, float radius, float stroke = 0)
+{
+    if (!original.valid() || !math::is_finite(radius) || !math::is_finite(stroke) || radius < 0 || stroke < 0) return INVALID_RECT~;
+    Rect bounds = self.clipping ? original.intersection(self.clip_bounds)! : original;
+    if (!bounds.width || !bounds.height) return;
+    if (self.count == self.quads.len) return SCENE_FULL~;
+    float half = (original.width < original.height ? original.width : original.height) / 2;
+    self.quads[self.count++] = {.x = bounds.x, .y = bounds.y, .width = bounds.width, .height = bounds.height,
+        .r = color.r, .g = color.g, .b = color.b, .a = color.a,
+        .shape_x = original.x, .shape_y = original.y, .shape_width = original.width, .shape_height = original.height,
+        .radius = radius > half ? half : radius, .stroke = stroke > half ? half : stroke};
+}
+
 fn void? Scene.shaped_run(&self, text::Run run, float x, float y, Color color)
 {
     if (!run.pixel_width || !run.pixel_height) return;

@@ -2,17 +2,40 @@ module gpu;
 import std::math, input, text;
 
 excuse { INITIALIZATION_FAILED, RENDER_FAILED, INVALID_SCENE, WRONG_THREAD }
-struct Quad { float x, y, width, height, r, g, b, a, u, v, uw, vh; }
+// Five float4 instance attributes: rect, linear color, atlas, original shape,
+// radius/stroke/reserved. Shape coordinates remain in client pixels when rect
+// coordinates are converted to clip space by the renderer.
+struct Quad
+{
+    float x, y, width, height, r, g, b, a, u, v, uw, vh;
+    float shape_x, shape_y, shape_width, shape_height, radius, stroke, reserved0, reserved1;
+}
+$assert Quad::size == 80 && $reflect(Quad.r).offset == 16 && $reflect(Quad.u).offset == 32 &&
+    $reflect(Quad.shape_x).offset == 48 && $reflect(Quad.radius).offset == 64 : "Quad must match five shader float4 attributes";
 alias Input = input::Batch;
 const QUAD_CAPACITY = 8192;
 
+fn bool valid_shape(Quad q) @private
+{
+    if (!math::is_finite(q.shape_x) || !math::is_finite(q.shape_y) ||
+        !math::is_finite(q.shape_width) || !math::is_finite(q.shape_height) ||
+        !math::is_finite(q.radius) || !math::is_finite(q.stroke) || q.radius < 0 || q.stroke < 0 ||
+        q.shape_width < 0 || q.shape_height < 0 || q.reserved0 || q.reserved1) return false;
+    if (!q.radius && !q.stroke) return true;
+    float half = (q.shape_width < q.shape_height ? q.shape_width : q.shape_height) / 2;
+    return q.radius <= half && q.stroke <= half &&
+        math::is_finite(q.shape_x + q.shape_width) && math::is_finite(q.shape_y + q.shape_height) &&
+        q.x >= q.shape_x && q.y >= q.shape_y &&
+        q.x + q.width <= q.shape_x + q.shape_width && q.y + q.height <= q.shape_y + q.shape_height &&
+        !q.u && !q.v && !q.uw && !q.vh;
+}
 fn bool valid_quad(Quad q) @private =>
     math::is_finite(q.x) && math::is_finite(q.y) && math::is_finite(q.width) && math::is_finite(q.height) &&
     q.width >= 0 && q.height >= 0 && math::is_finite(q.x + q.width) && math::is_finite(q.y + q.height) &&
     math::is_finite(q.r) && math::is_finite(q.g) && math::is_finite(q.b) && math::is_finite(q.a) &&
     math::is_finite(q.u) && math::is_finite(q.v) && math::is_finite(q.uw) && math::is_finite(q.vh) &&
     q.u >= 0 && q.v >= 0 && q.u < text::WIDTH && q.v < text::HEIGHT &&
-    q.uw >= 0 && q.vh >= 0 && q.u + q.uw <= text::WIDTH && q.v + q.vh <= text::HEIGHT;
+    q.uw >= 0 && q.vh >= 0 && q.u + q.uw <= text::WIDTH && q.v + q.vh <= text::HEIGHT && valid_shape(q);
 fn void? validate_scene(Quad[] quads, char[] pixels = {})
 {
     if (quads.len > QUAD_CAPACITY) return INVALID_SCENE~;

@@ -100,6 +100,7 @@ V51: key bindings ! copied bounded map + exact stroke/modifiers, nearest committ
 V52: flex shrink ! explicit finite nonnegative weights scaled by resolved main-axis bases; min/zero floors freeze, remaining deficit redistributes; gaps/nonshrinking items retain size, unresolved deficit stays overflow; row/column and failed-frame publication rules unchanged.
 V53: wrapping ! finite nonnegative line gap, stable sibling-order lines split on resolved pre-flex bases; oversized first item stays on its line; flex/justify per line, cross-align within natural line extent; content cross sizing uses assigned main dimension, intrinsic cross percentages contribute zero; root viewport authoritative; scroll/hit/paint and aborted-frame publication remain consistent.
 V54: responsive intrinsic sizing ! wrapping cross extents propagate through content-sized ancestors before publication; recompute natural bases independent of allocated grow/stretch and zero intrinsic percentage contribution; deterministic bounded reconciliation, explicit failure on nonconvergence; final geometry alone drives hits/paint/scroll; failure preserves prior commit.
+V55: rounded fills/borders ! finite nonnegative radius/stroke, clamp to half smallest dimension; clipping preserves original shape coordinates, not a newly rounded crop; analytic coverage multiplies linear alpha; zero-radius solids/text retain behavior; checked C3 quad/shader layout and failed-frame publication; child clips/hits remain explicitly rectangular.
 
 ## §T
 
@@ -135,6 +136,7 @@ T28|x|T5 opt-in flex shrink: scaled resolved-basis weights, min freezing/deficit
 T29|x|Pinned full-port planning inventory:46GPUI root declarations/70public Kit modules +30core behavior families, explicit partial/missing/unqualified scope; source identities recorded; no API/parity claim|V1,I.architecture,I.platform
 T30|x|T5 explicit row/column wrapping: bounded stable line planning, per-line flex/justify/cross alignment, content cross measurement and shared scroll/hit/paint; focused safe/unchecked + native/GPU/live resize/click/reorder/wide-row review pass; broader intrinsic propagation remains|V1,V9,V16,V18,V19,V21,V22,V28,V29,V32,V52,V53,I.layout,I.elements,I.scroll,I.check
 T31|x|T5 responsive intrinsic reconciliation: wrapping cross measurements through content ancestors, bounded convergence and final-only publication; nested/transposed/deep resize, final hit/paint/scroll and safe/unchecked/native/GPU checks pass|V1,V9,V16,V18,V19,V21,V22,V28,V29,V32,V53,V54,I.layout,I.elements,I.scroll,I.check
+T32|x|T5 rounded fills/inset borders: portable shape descriptors, crop-preserving analytic GPU coverage, element styling and clipped focus outlines; focused safe/unchecked/native/GPU + live visual/mouse/key/scroll review pass; pixel-readback/broad rendering qualification remains|V1,V6,V7,V9,V18,V19,V21,V31,V32,V48,V55,I.gpu,I.ui,I.elements,I.check
 
 ## §B
 
@@ -202,3 +204,4 @@ B60|2026-11-09|negative key test constructed an out-of-range enum constant, reje
 B61|2026-11-09|C named Up/Down key constants collided with existing key-up/key-down event constants|private ARROW_UP/ARROW_DOWN names + independent ABI comparisons; mechanical, no new invariant
 B62|2026-11-09|negative test passed null to C3 reference receiver, which checked builds reject before method body|exercise nullable tree-adapter admission instead; explicit pointer check before reference methods, existing V9,V51
 B63|2026-11-09|new wrapping helper used unbraced if followed by else|brace both branches; mechanical recurrence of B19, no new invariant
+B64|2026-11-09|initial inset-border coverage multiplied outer and inverse-inner alpha, overstating subpixel strokes|subtract nested coverages; existing V55, GPU visual/coverage qualification scoped

@@ -29,7 +29,7 @@ struct Element
 {
     Key key;
     Length width_size, height_size;
-    float padding, gap, line_gap, scale, grow_weight, shrink_weight;
+    float padding, gap, line_gap, scale, grow_weight, shrink_weight, corner_radius, border_width;
     Align alignment;
     Justify justification;
     uint font_size;
@@ -38,7 +38,7 @@ struct Element
     ActionListener[ACTION_LISTENERS] action_listeners;
     uint action_listener_count;
     bindings::Context context_tag;
-    ui::Color background, hover, pressed, foreground, focus_color;
+    ui::Color background, hover, pressed, foreground, focus_color, border_color;
     ui::Action action;
     String text;
     bool is_container, is_row, wraps, has_background, has_hover, has_pressed, clips, scrolls;
@@ -63,6 +63,8 @@ fn Element Element.wrap(self, float line_gap = 0) { self.wraps = true; self.line
 fn Element Element.align(self, Align alignment) { self.alignment = alignment; return self; }
 fn Element Element.justify(self, Justify justification) { self.justification = justification; return self; }
 fn Element Element.bg(self, ui::Color color) { self.background = color; self.has_background = true; return self; }
+fn Element Element.rounded(self, float radius) { self.corner_radius = radius; return self; }
+fn Element Element.border(self, float width, ui::Color color) { self.border_width = width; self.border_color = color; return self; }
 fn Element Element.hover_bg(self, ui::Color color) { self.hover = color; self.has_hover = true; return self; }
 fn Element Element.pressed_bg(self, ui::Color color) { self.pressed = color; self.has_pressed = true; return self; }
 fn Element Element.on_click(self, ui::Action action) { self.action = action; self.accepts_focus = true; return self; }
@@ -189,13 +191,14 @@ fn bool valid_element(Element e) @private =>
     math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) &&
     math::is_finite(e.grow_weight) && e.grow_weight >= 0 &&
     math::is_finite(e.shrink_weight) && e.shrink_weight >= 0 &&
+    math::is_finite(e.corner_radius) && e.corner_radius >= 0 && math::is_finite(e.border_width) && e.border_width >= 0 &&
     e.alignment >= Align.STRETCH && e.alignment <= Align.END &&
     e.justification >= Justify.START && e.justification <= Justify.SPACE_BETWEEN &&
     math::is_finite(e.scale) && (e.shaped ? (e.font_size > 0 && e.font_size <= 128) : (!e.text.len || e.scale > 0)) &&
     (!e.editable || (e.shaped && e.action && e.accepts_focus && selection_valid(e))) &&
     (!e.composing || e.editable) && valid_action_listeners(e) &&
     (!e.scrolls || e.is_container) &&
-    finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color);
+    finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color) && finite_color(e.border_color);
 
 fn State*? validate_tree(Tree* tree) @private
 {
@@ -427,8 +430,9 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
                 if (node.style.has_hover) color = node.style.hover;
                 if (node.style.has_pressed && state.pointer.down && node.id.equals(state.armed) && node.style.action == state.armed_action) color = node.style.pressed;
             }
-            state.staging.quad(node.bounds, color)!;
+            state.staging.rounded(node.bounds, color, node.style.corner_radius)!;
         }
+        if (node.style.border_width) state.staging.rounded(node.bounds, node.style.border_color, node.style.corner_radius, node.style.border_width)!;
         paint_text(state, node)!;
         for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling) paint_node(state, child - 1, hovered)!;
         paint_focus(state, node)!;
