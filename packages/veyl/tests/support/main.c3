@@ -43,6 +43,7 @@ import uniform_measure_checks;
 import uniform_width_checks;
 import uniform_sizing_checks;
 import uniform_deco_checks;
+import uniform_scroll_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -108,6 +109,7 @@ fn int main()
     uniform_width_checks::run();
     uniform_sizing_checks::run();
     uniform_deco_checks::run();
+    uniform_scroll_checks::run();
     kit_button_checks::run();
     io::printn("Portable core/UI checks passed with standard-library threading; no project window, DirectWrite or wgpu backend");
     return 0;

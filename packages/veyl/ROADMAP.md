@@ -468,6 +468,16 @@ model offset. Pointer/paint, image/text atlas, nested ownership, capacity and
 rollback checks pass headlessly in both optimized modes. Retained trait/entity
 facades, variable-height lists and live/broad qualification remain.
 
+T77 adds vertical-only uniform scroll requests with nearest/top/center/bottom,
+strict/non-strict behavior and offsets measured in rows. Evaluation uses current
+keyed position, fresh measured height and flipped logical-to-physical mapping.
+The pinned leading-margin eligibility and bottom-placement rules remain explicit.
+Prebind/future targets, latest-request replacement and checked nonuniform mismatch
+handling reuse owned handles; requests publish only on commit. Callback/capacity
+failure, measured-height change, input between queue/render and incremental
+decoration prepaint have headless checked/unchecked evidence. Flipped viewport
+transition policy, variable heights and full facade/live qualification remain.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.

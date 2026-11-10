@@ -2451,3 +2451,65 @@ local root and row_bounds/positive offset to express scrolled decorations withou
 large-coordinate cancellation. It does not retain GPUI trait/entity callbacks or
 claim full facade, variable-height, live or performance parity. See
 [T76 validation](validation-t76.md).
+
+## Uniform-list vertical scroll strategies
+
+ScrollHandle.scroll_uniform_to(index, UniformScrollOptions) queues a uniform-list
+request. Options contain strategy, offset_rows and strict. The default strategy
+is UniformScrollStrategy.NEAREST, with zero row offset and non-strict behavior.
+Other strategies are TOP, CENTER and BOTTOM.
+
+```c3
+scroll.scroll_uniform_to(42,{
+    .strategy=el::UniformScrollStrategy.TOP,
+    .offset_rows=2,
+    .strict=true,
+})!;
+```
+
+This API requests only a vertical change. It preserves x when the current layout
+still admits it; ordinary range/axis changes can still clamp x. It uses the fresh
+measured row height and current keyed offset at the next frame, rather than stale
+world geometry. Flipped lists map the logical target to its physical row first.
+
+Let T be the physical item top, H its height, V the viewport height, S the current
+positive scroll position and M=H*offset_rows. A non-strict request leaves the
+position unchanged when T >= S+M and T+H <= S+V. Otherwise the selected target is
+clamped to the actual list range:
+
+| Strategy | Target vertical position |
+|---|---|
+| TOP | T-M |
+| CENTER | T+H/2-(V+M)/2 |
+| BOTTOM | T+H-V |
+| NEAREST | TOP if above the leading threshold, otherwise BOTTOM if below the viewport; unchanged if neither applies |
+
+strict applies the requested placement even when an item is already eligible.
+NEAREST still leaves an eligible row in place under strict mode. Its leading
+check wins when both edges are outside, including oversized-row cases. These are
+the pinned uniform-list rules, distinct from generic reveal's unconditional
+oversized-start policy. The pinned implementation uses row offset for leading
+eligibility and top/center placement; BOTTOM itself uses the actual viewport end.
+
+| Operation | Axis/placement behavior |
+|---|---|
+| scroll_uniform_to | Uniform-only vertical policy above, optional strict alignment and row offset |
+| reveal_item / scroll_to_item | Existing generic full-row reveal on both enabled axes |
+| scroll_to_top / scroll_to_bottom | Existing physical vertical range endpoints |
+| restore_anchor | Restores the selected axis and preserves the other |
+
+Requests may be queued before binding. An empty model or missing future index
+retains the request until that model row exists; this follows the project's
+existing future-index contract. A bound regular scroller rejects immediately with
+NOT_UNIFORM_LIST. If an unknown prebind target later commits to a regular scroller,
+the request is consumed with that fault in info().error rather than reinterpreted
+as a generic child index.
+
+The latest queued request replaces the previous kind. Queue validation checks
+lease/App/thread, active-frame exclusion, revision and strategy before mutation.
+Row-offset multiplication and placement use double intermediates. Failed/aborted
+frames preserve the old scene, measured size, offset and request. Consumption and
+snapshot publication happen only at commit, including frames with multiple
+decoration prepaint passes. Existing clone/take/release and weak-upgrade rules
+apply; no extra owner wrapper or implicit retain is introduced. See
+[T77 validation](validation-t77.md).

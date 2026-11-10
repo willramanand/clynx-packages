@@ -11,7 +11,7 @@ struct ScrollSnapshot
     bool horizontal, vertical, bound, pending;
     fault error;
 }
-enum ScrollRequest @private { NONE, OFFSET, TOP, BOTTOM, INDEX, KEY, ANCHOR }
+enum ScrollRequest @private { NONE, OFFSET, TOP, BOTTOM, INDEX, KEY, ANCHOR, UNIFORM_ITEM }
 struct ScrollChild @private { ElementId id; ui::Rect bounds; }
 struct ScrollData @private
 {
@@ -22,6 +22,7 @@ struct ScrollData @private
     ScrollRequest request;
     ScrollDelta requested;
     RevealOptions alignment;
+    UniformScrollOptions uniform_scroll;
     ScrollAxis anchor_axis;
     ScrollEdge anchor_edge;
     uint index;
@@ -240,6 +241,7 @@ fn void? apply_scroll_requests(Tree* tree) @private
         if (data.request == ScrollRequest.NONE) continue;
         node.tracker_revision=data.revision;
         Slot* slot=&state.candidate[node.id.slot-1];
+        if (data.request == ScrollRequest.UNIFORM_ITEM) { node.tracker_error=NOT_UNIFORM_LIST; continue; }
         if (data.request == ScrollRequest.OFFSET)
         {
             slot.offset_x=clamp_scroll(data.requested.x,slot.scroll_min_x,slot.scroll_max_x);

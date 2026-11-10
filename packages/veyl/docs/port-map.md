@@ -899,3 +899,22 @@ subtree reservations, enabling ordinary interactive elements, nested virtual lis
 and commit-only keyed reveal. This selected value/scoped API does not implement
 the retained trait/entity facade or complete list parity. See
 [T76 validation](validation-t76.md).
+
+## T77 uniform-list deferred scroll strategies
+
+Reviewed ScrollStrategy, DeferredScrollToItem, UniformListScrollHandle queue
+methods and deferred request evaluation in pinned
+[uniform_list.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/uniform_list.rs),
+blob `ad31cda493de9cbd6b7bc9a8bca60fa7288ac48e`. The selected behavior covers
+vertical top/center/bottom/nearest, strict visibility gating and row offsets.
+The pinned code applies the offset to leading eligibility and top/center targets;
+bottom target uses the actual viewport end despite broader offset prose in that
+source. No Rust implementation text is copied.
+
+Original C3 adaptation queues typed options on existing explicit scroll leases
+and evaluates against fresh uniform layout before virtualization. It preserves x,
+uses double intermediates and commits requests with the scene. Missing future
+indices retain the project's existing wait contract; nonuniform targets have an
+explicit checked diagnostic. This does not complete the retained upstream handle
+facade, flipped viewport transition policy, variable-height lists or broad/live
+qualification. See [T77 validation](validation-t77.md).

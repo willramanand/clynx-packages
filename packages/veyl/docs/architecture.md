@@ -451,6 +451,19 @@ Normal frame abort releases captures and leaves the committed scene untouched.
 No retained callback object or native ABI is added. See
 [T76 validation](validation-t76.md).
 
+T77 places uniform strategy policy in uniform_scroll.c3. Existing owned handles
+queue a distinct request kind with typed strategy, row offset and strict flag.
+Uniform planning evaluates it after representative measurement, before row range
+selection. Double arithmetic and existing clamping produce a vertical candidate;
+x is not requested to change. Generic reveal retains its separate two-axis rules.
+
+The same request revision/capture/commit path handles prebind and missing future
+indices. Bound nonuniform handles reject before queue mutation; an unknown prebind
+target that commits to a regular scroller records an explicit mismatch diagnostic.
+Incremental decoration prepaint reuses the planned result rather than applying a
+relative policy twice. No new public owner or native ABI is added. See
+[T77 validation](validation-t77.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

@@ -101,6 +101,11 @@ fn void? plan_uniform(Frame frame, Node list) @private
         }
         case ScrollRequest.TOP: plan.offset.y=0;
         case ScrollRequest.BOTTOM: plan.offset.y=node.scroll_max;
+        case ScrollRequest.UNIFORM_ITEM:
+        {
+            if (data.index >= spec.count) { node.tracker_keep=true; break; }
+            plan.offset.y=uniform_strategy_offset(spec,data.index,plan.offset.y,plan.viewport.height,node.scroll_max,data.uniform_scroll);
+        }
         case ScrollRequest.INDEX:
         case ScrollRequest.ANCHOR:
         {

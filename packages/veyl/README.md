@@ -118,7 +118,9 @@ content caps, style precedence and responsive sample reconciliation checked in
 [T75](docs/validation-t75.md). Content-sized callers select Infer explicitly.
 Keyed list decorations now build from resolved visible-range context, with clipped
 element overlays, nested lists and stable incremental frame IDs checked in
-[T76](docs/validation-t76.md). Variable-height lists remain.
+[T76](docs/validation-t76.md). Vertical-only uniform scroll strategies now support
+strict/non-strict alignment and row offsets, with request/rollback evidence in
+[T77](docs/validation-t77.md). Variable-height lists remain.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).
