@@ -2,6 +2,8 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 python "$PSScriptRoot/generate-wgpu.py" --check
 if ($LASTEXITCODE) { throw 'Generated wgpu bindings drifted from pinned headers.' }
+python "$PSScriptRoot/generate-dwrite.py" --check
+if ($LASTEXITCODE) { throw 'DirectWrite declarations drifted from pinned SDK.' }
 python -m unittest discover -s "$root/tests" -p test_generator.py
 if ($LASTEXITCODE) { throw 'Backend capability regression failed.' }
 & "$PSScriptRoot/build.ps1" -CheckWindow

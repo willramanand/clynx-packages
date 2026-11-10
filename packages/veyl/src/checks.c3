@@ -6,6 +6,7 @@ import element_checks;
 import scroll_checks;
 import input_checks;
 import layout_checks;
+import text_checks;
 import platform::raw @public;
 
 // Ordinary branches deliberately remain active in --safe=no builds.
@@ -48,6 +49,7 @@ fn void run()
     scroll_checks::run();
     input_checks::run();
     layout_checks::run();
+    text_checks::run();
     check(abi::verify(), "Generated wgpu ABI/defaults must match C headers");
     uint drops = 0;
     ProbeRegistry registry;

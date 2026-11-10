@@ -1,0 +1,37 @@
+{
+  "sdk": "10.0.26100.0",
+  "header_sha256": "e991bb9037949bb1c03bdf34eee04a8dd8c0578d2504d41913a711ce77c697de",
+  "interfaces": {
+    "IDWriteFactory": {
+      "guid": "b859ee5a-d838-4b5b-a2e8-1adc7d93db48",
+      "slots": {
+        "CreateTextFormat": 15,
+        "CreateTextLayout": 18,
+        "CreateGlyphRunAnalysis": 23
+      }
+    },
+    "IDWriteTextFormat": {
+      "guid": "9c906818-31d7-4fd3-a151-7c5e225db55a",
+      "slots": {
+        "SetWordWrapping": 5
+      }
+    },
+    "IDWriteTextLayout": {
+      "guid": "53737037-6d14-410b-9bfe-0b182bb70961",
+      "slots": {
+        "SetMaxWidth": 28,
+        "SetMaxHeight": 29,
+        "Draw": 58,
+        "GetMetrics": 60,
+        "GetOverhangMetrics": 61
+      }
+    },
+    "IDWriteGlyphRunAnalysis": {
+      "guid": "7d97dbf7-e085-42d4-81e3-6a883bded118",
+      "slots": {
+        "GetAlphaTextureBounds": 3,
+        "CreateAlphaTexture": 4
+      }
+    }
+  }
+}

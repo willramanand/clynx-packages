@@ -8,6 +8,42 @@ const ulong[] FACTS = {
     (ulong)(WGPUAdapter::alignment),
     (ulong)(WGPUBackendType::size),
     (ulong)(WGPUBackendType::alignment),
+    (ulong)(WGPUBindGroup::size),
+    (ulong)(WGPUBindGroup::alignment),
+    (ulong)(WGPUBindGroupDescriptor::size),
+    (ulong)(WGPUBindGroupDescriptor::alignment),
+    (ulong)($reflect(WGPUBindGroupDescriptor.nextInChain).offset),
+    (ulong)($reflect(WGPUBindGroupDescriptor.label).offset),
+    (ulong)($reflect(WGPUBindGroupDescriptor.layout).offset),
+    (ulong)($reflect(WGPUBindGroupDescriptor.entryCount).offset),
+    (ulong)($reflect(WGPUBindGroupDescriptor.entries).offset),
+    (ulong)(WGPUBindGroupEntry::size),
+    (ulong)(WGPUBindGroupEntry::alignment),
+    (ulong)($reflect(WGPUBindGroupEntry.nextInChain).offset),
+    (ulong)($reflect(WGPUBindGroupEntry.binding).offset),
+    (ulong)($reflect(WGPUBindGroupEntry.buffer).offset),
+    (ulong)($reflect(WGPUBindGroupEntry.offset).offset),
+    (ulong)($reflect(WGPUBindGroupEntry.size).offset),
+    (ulong)($reflect(WGPUBindGroupEntry.sampler).offset),
+    (ulong)($reflect(WGPUBindGroupEntry.textureView).offset),
+    (ulong)(WGPUBindGroupLayout::size),
+    (ulong)(WGPUBindGroupLayout::alignment),
+    (ulong)(WGPUBindGroupLayoutDescriptor::size),
+    (ulong)(WGPUBindGroupLayoutDescriptor::alignment),
+    (ulong)($reflect(WGPUBindGroupLayoutDescriptor.nextInChain).offset),
+    (ulong)($reflect(WGPUBindGroupLayoutDescriptor.label).offset),
+    (ulong)($reflect(WGPUBindGroupLayoutDescriptor.entryCount).offset),
+    (ulong)($reflect(WGPUBindGroupLayoutDescriptor.entries).offset),
+    (ulong)(WGPUBindGroupLayoutEntry::size),
+    (ulong)(WGPUBindGroupLayoutEntry::alignment),
+    (ulong)($reflect(WGPUBindGroupLayoutEntry.nextInChain).offset),
+    (ulong)($reflect(WGPUBindGroupLayoutEntry.binding).offset),
+    (ulong)($reflect(WGPUBindGroupLayoutEntry.visibility).offset),
+    (ulong)($reflect(WGPUBindGroupLayoutEntry.bindingArraySize).offset),
+    (ulong)($reflect(WGPUBindGroupLayoutEntry.buffer).offset),
+    (ulong)($reflect(WGPUBindGroupLayoutEntry.sampler).offset),
+    (ulong)($reflect(WGPUBindGroupLayoutEntry.texture).offset),
+    (ulong)($reflect(WGPUBindGroupLayoutEntry.storageTexture).offset),
     (ulong)(WGPUBlendComponent::size),
     (ulong)(WGPUBlendComponent::alignment),
     (ulong)($reflect(WGPUBlendComponent.operation).offset),
@@ -25,6 +61,14 @@ const ulong[] FACTS = {
     (ulong)(WGPUBool::alignment),
     (ulong)(WGPUBuffer::size),
     (ulong)(WGPUBuffer::alignment),
+    (ulong)(WGPUBufferBindingLayout::size),
+    (ulong)(WGPUBufferBindingLayout::alignment),
+    (ulong)($reflect(WGPUBufferBindingLayout.nextInChain).offset),
+    (ulong)($reflect(WGPUBufferBindingLayout.type).offset),
+    (ulong)($reflect(WGPUBufferBindingLayout.hasDynamicOffset).offset),
+    (ulong)($reflect(WGPUBufferBindingLayout.minBindingSize).offset),
+    (ulong)(WGPUBufferBindingType::size),
+    (ulong)(WGPUBufferBindingType::alignment),
     (ulong)(WGPUBufferDescriptor::size),
     (ulong)(WGPUBufferDescriptor::alignment),
     (ulong)($reflect(WGPUBufferDescriptor.nextInChain).offset),
@@ -113,6 +157,11 @@ const ulong[] FACTS = {
     (ulong)(WGPUDeviceLostReason::alignment),
     (ulong)(WGPUErrorType::size),
     (ulong)(WGPUErrorType::alignment),
+    (ulong)(WGPUExtent3D::size),
+    (ulong)(WGPUExtent3D::alignment),
+    (ulong)($reflect(WGPUExtent3D.width).offset),
+    (ulong)($reflect(WGPUExtent3D.height).offset),
+    (ulong)($reflect(WGPUExtent3D.depthOrArrayLayers).offset),
     (ulong)(WGPUFeatureLevel::size),
     (ulong)(WGPUFeatureLevel::alignment),
     (ulong)(WGPUFeatureName::size),
@@ -196,6 +245,11 @@ const ulong[] FACTS = {
     (ulong)(WGPUNativeSurfaceGetCurrentTextureStatus::alignment),
     (ulong)(WGPUOptionalBool::size),
     (ulong)(WGPUOptionalBool::alignment),
+    (ulong)(WGPUOrigin3D::size),
+    (ulong)(WGPUOrigin3D::alignment),
+    (ulong)($reflect(WGPUOrigin3D.x).offset),
+    (ulong)($reflect(WGPUOrigin3D.y).offset),
+    (ulong)($reflect(WGPUOrigin3D.z).offset),
     (ulong)(WGPUPassTimestampWrites::size),
     (ulong)(WGPUPassTimestampWrites::alignment),
     (ulong)($reflect(WGPUPassTimestampWrites.nextInChain).offset),
@@ -204,6 +258,13 @@ const ulong[] FACTS = {
     (ulong)($reflect(WGPUPassTimestampWrites.endOfPassWriteIndex).offset),
     (ulong)(WGPUPipelineLayout::size),
     (ulong)(WGPUPipelineLayout::alignment),
+    (ulong)(WGPUPipelineLayoutDescriptor::size),
+    (ulong)(WGPUPipelineLayoutDescriptor::alignment),
+    (ulong)($reflect(WGPUPipelineLayoutDescriptor.nextInChain).offset),
+    (ulong)($reflect(WGPUPipelineLayoutDescriptor.label).offset),
+    (ulong)($reflect(WGPUPipelineLayoutDescriptor.bindGroupLayoutCount).offset),
+    (ulong)($reflect(WGPUPipelineLayoutDescriptor.bindGroupLayouts).offset),
+    (ulong)($reflect(WGPUPipelineLayoutDescriptor.immediateSize).offset),
     (ulong)(WGPUPowerPreference::size),
     (ulong)(WGPUPowerPreference::alignment),
     (ulong)(WGPUPresentMode::size),
@@ -298,6 +359,14 @@ const ulong[] FACTS = {
     (ulong)(WGPURequestDeviceStatus::alignment),
     (ulong)(WGPUSType::size),
     (ulong)(WGPUSType::alignment),
+    (ulong)(WGPUSampler::size),
+    (ulong)(WGPUSampler::alignment),
+    (ulong)(WGPUSamplerBindingLayout::size),
+    (ulong)(WGPUSamplerBindingLayout::alignment),
+    (ulong)($reflect(WGPUSamplerBindingLayout.nextInChain).offset),
+    (ulong)($reflect(WGPUSamplerBindingLayout.type).offset),
+    (ulong)(WGPUSamplerBindingType::size),
+    (ulong)(WGPUSamplerBindingType::alignment),
     (ulong)(WGPUShaderModule::size),
     (ulong)(WGPUShaderModule::alignment),
     (ulong)(WGPUShaderModuleDescriptor::size),
@@ -308,6 +377,8 @@ const ulong[] FACTS = {
     (ulong)(WGPUShaderSourceWGSL::alignment),
     (ulong)($reflect(WGPUShaderSourceWGSL.chain).offset),
     (ulong)($reflect(WGPUShaderSourceWGSL.code).offset),
+    (ulong)(WGPUShaderStage::size),
+    (ulong)(WGPUShaderStage::alignment),
     (ulong)(WGPUStatus::size),
     (ulong)(WGPUStatus::alignment),
     (ulong)(WGPUStencilFaceState::size),
@@ -318,6 +389,14 @@ const ulong[] FACTS = {
     (ulong)($reflect(WGPUStencilFaceState.passOp).offset),
     (ulong)(WGPUStencilOperation::size),
     (ulong)(WGPUStencilOperation::alignment),
+    (ulong)(WGPUStorageTextureAccess::size),
+    (ulong)(WGPUStorageTextureAccess::alignment),
+    (ulong)(WGPUStorageTextureBindingLayout::size),
+    (ulong)(WGPUStorageTextureBindingLayout::alignment),
+    (ulong)($reflect(WGPUStorageTextureBindingLayout.nextInChain).offset),
+    (ulong)($reflect(WGPUStorageTextureBindingLayout.access).offset),
+    (ulong)($reflect(WGPUStorageTextureBindingLayout.format).offset),
+    (ulong)($reflect(WGPUStorageTextureBindingLayout.viewDimension).offset),
     (ulong)(WGPUStoreOp::size),
     (ulong)(WGPUStoreOp::alignment),
     (ulong)(WGPUStringView::size),
@@ -366,12 +445,45 @@ const ulong[] FACTS = {
     (ulong)($reflect(WGPUSurfaceTexture.nextInChain).offset),
     (ulong)($reflect(WGPUSurfaceTexture.texture).offset),
     (ulong)($reflect(WGPUSurfaceTexture.status).offset),
+    (ulong)(WGPUTexelCopyBufferLayout::size),
+    (ulong)(WGPUTexelCopyBufferLayout::alignment),
+    (ulong)($reflect(WGPUTexelCopyBufferLayout.offset).offset),
+    (ulong)($reflect(WGPUTexelCopyBufferLayout.bytesPerRow).offset),
+    (ulong)($reflect(WGPUTexelCopyBufferLayout.rowsPerImage).offset),
+    (ulong)(WGPUTexelCopyTextureInfo::size),
+    (ulong)(WGPUTexelCopyTextureInfo::alignment),
+    (ulong)($reflect(WGPUTexelCopyTextureInfo.texture).offset),
+    (ulong)($reflect(WGPUTexelCopyTextureInfo.mipLevel).offset),
+    (ulong)($reflect(WGPUTexelCopyTextureInfo.origin).offset),
+    (ulong)($reflect(WGPUTexelCopyTextureInfo.aspect).offset),
     (ulong)(WGPUTexture::size),
     (ulong)(WGPUTexture::alignment),
     (ulong)(WGPUTextureAspect::size),
     (ulong)(WGPUTextureAspect::alignment),
+    (ulong)(WGPUTextureBindingLayout::size),
+    (ulong)(WGPUTextureBindingLayout::alignment),
+    (ulong)($reflect(WGPUTextureBindingLayout.nextInChain).offset),
+    (ulong)($reflect(WGPUTextureBindingLayout.sampleType).offset),
+    (ulong)($reflect(WGPUTextureBindingLayout.viewDimension).offset),
+    (ulong)($reflect(WGPUTextureBindingLayout.multisampled).offset),
+    (ulong)(WGPUTextureDescriptor::size),
+    (ulong)(WGPUTextureDescriptor::alignment),
+    (ulong)($reflect(WGPUTextureDescriptor.nextInChain).offset),
+    (ulong)($reflect(WGPUTextureDescriptor.label).offset),
+    (ulong)($reflect(WGPUTextureDescriptor.usage).offset),
+    (ulong)($reflect(WGPUTextureDescriptor.dimension).offset),
+    (ulong)($reflect(WGPUTextureDescriptor.size).offset),
+    (ulong)($reflect(WGPUTextureDescriptor.format).offset),
+    (ulong)($reflect(WGPUTextureDescriptor.mipLevelCount).offset),
+    (ulong)($reflect(WGPUTextureDescriptor.sampleCount).offset),
+    (ulong)($reflect(WGPUTextureDescriptor.viewFormatCount).offset),
+    (ulong)($reflect(WGPUTextureDescriptor.viewFormats).offset),
+    (ulong)(WGPUTextureDimension::size),
+    (ulong)(WGPUTextureDimension::alignment),
     (ulong)(WGPUTextureFormat::size),
     (ulong)(WGPUTextureFormat::alignment),
+    (ulong)(WGPUTextureSampleType::size),
+    (ulong)(WGPUTextureSampleType::alignment),
     (ulong)(WGPUTextureUsage::size),
     (ulong)(WGPUTextureUsage::alignment),
     (ulong)(WGPUTextureView::size),
@@ -458,6 +570,12 @@ const ulong[] FACTS = {
     (ulong)((ulong)raw::BLEND_OPERATION_MIN),
     (ulong)((ulong)raw::BLEND_OPERATION_MAX),
     (ulong)((ulong)raw::BLEND_OPERATION_FORCE32),
+    (ulong)((ulong)raw::BUFFER_BINDING_TYPE_BINDING_NOT_USED),
+    (ulong)((ulong)raw::BUFFER_BINDING_TYPE_UNDEFINED),
+    (ulong)((ulong)raw::BUFFER_BINDING_TYPE_UNIFORM),
+    (ulong)((ulong)raw::BUFFER_BINDING_TYPE_STORAGE),
+    (ulong)((ulong)raw::BUFFER_BINDING_TYPE_READ_ONLY_STORAGE),
+    (ulong)((ulong)raw::BUFFER_BINDING_TYPE_FORCE32),
     (ulong)((ulong)raw::CALLBACK_MODE_WAIT_ANY_ONLY),
     (ulong)((ulong)raw::CALLBACK_MODE_ALLOW_PROCESS_EVENTS),
     (ulong)((ulong)raw::CALLBACK_MODE_ALLOW_SPONTANEOUS),
@@ -586,6 +704,12 @@ const ulong[] FACTS = {
     (ulong)((ulong)raw::S_TYPE_COMPATIBILITY_MODE_LIMITS),
     (ulong)((ulong)raw::S_TYPE_TEXTURE_BINDING_VIEW_DIMENSION),
     (ulong)((ulong)raw::S_TYPE_FORCE32),
+    (ulong)((ulong)raw::SAMPLER_BINDING_TYPE_BINDING_NOT_USED),
+    (ulong)((ulong)raw::SAMPLER_BINDING_TYPE_UNDEFINED),
+    (ulong)((ulong)raw::SAMPLER_BINDING_TYPE_FILTERING),
+    (ulong)((ulong)raw::SAMPLER_BINDING_TYPE_NON_FILTERING),
+    (ulong)((ulong)raw::SAMPLER_BINDING_TYPE_COMPARISON),
+    (ulong)((ulong)raw::SAMPLER_BINDING_TYPE_FORCE32),
     (ulong)((ulong)raw::STATUS_SUCCESS),
     (ulong)((ulong)raw::STATUS_ERROR),
     (ulong)((ulong)raw::STATUS_FORCE32),
@@ -599,6 +723,12 @@ const ulong[] FACTS = {
     (ulong)((ulong)raw::STENCIL_OPERATION_INCREMENT_WRAP),
     (ulong)((ulong)raw::STENCIL_OPERATION_DECREMENT_WRAP),
     (ulong)((ulong)raw::STENCIL_OPERATION_FORCE32),
+    (ulong)((ulong)raw::STORAGE_TEXTURE_ACCESS_BINDING_NOT_USED),
+    (ulong)((ulong)raw::STORAGE_TEXTURE_ACCESS_UNDEFINED),
+    (ulong)((ulong)raw::STORAGE_TEXTURE_ACCESS_WRITE_ONLY),
+    (ulong)((ulong)raw::STORAGE_TEXTURE_ACCESS_READ_ONLY),
+    (ulong)((ulong)raw::STORAGE_TEXTURE_ACCESS_READ_WRITE),
+    (ulong)((ulong)raw::STORAGE_TEXTURE_ACCESS_FORCE32),
     (ulong)((ulong)raw::STORE_OP_UNDEFINED),
     (ulong)((ulong)raw::STORE_OP_STORE),
     (ulong)((ulong)raw::STORE_OP_DISCARD),
@@ -615,6 +745,11 @@ const ulong[] FACTS = {
     (ulong)((ulong)raw::TEXTURE_ASPECT_STENCIL_ONLY),
     (ulong)((ulong)raw::TEXTURE_ASPECT_DEPTH_ONLY),
     (ulong)((ulong)raw::TEXTURE_ASPECT_FORCE32),
+    (ulong)((ulong)raw::TEXTURE_DIMENSION_UNDEFINED),
+    (ulong)((ulong)raw::TEXTURE_DIMENSION_1_D),
+    (ulong)((ulong)raw::TEXTURE_DIMENSION_2_D),
+    (ulong)((ulong)raw::TEXTURE_DIMENSION_3_D),
+    (ulong)((ulong)raw::TEXTURE_DIMENSION_FORCE32),
     (ulong)((ulong)raw::TEXTURE_FORMAT_UNDEFINED),
     (ulong)((ulong)raw::TEXTURE_FORMAT_R8_UNORM),
     (ulong)((ulong)raw::TEXTURE_FORMAT_R8_SNORM),
@@ -718,6 +853,14 @@ const ulong[] FACTS = {
     (ulong)((ulong)raw::TEXTURE_FORMAT_ASTC12X12_UNORM),
     (ulong)((ulong)raw::TEXTURE_FORMAT_ASTC12X12_UNORM_SRGB),
     (ulong)((ulong)raw::TEXTURE_FORMAT_FORCE32),
+    (ulong)((ulong)raw::TEXTURE_SAMPLE_TYPE_BINDING_NOT_USED),
+    (ulong)((ulong)raw::TEXTURE_SAMPLE_TYPE_UNDEFINED),
+    (ulong)((ulong)raw::TEXTURE_SAMPLE_TYPE_FLOAT),
+    (ulong)((ulong)raw::TEXTURE_SAMPLE_TYPE_UNFILTERABLE_FLOAT),
+    (ulong)((ulong)raw::TEXTURE_SAMPLE_TYPE_DEPTH),
+    (ulong)((ulong)raw::TEXTURE_SAMPLE_TYPE_SINT),
+    (ulong)((ulong)raw::TEXTURE_SAMPLE_TYPE_UINT),
+    (ulong)((ulong)raw::TEXTURE_SAMPLE_TYPE_FORCE32),
     (ulong)((ulong)raw::TEXTURE_VIEW_DIMENSION_UNDEFINED),
     (ulong)((ulong)raw::TEXTURE_VIEW_DIMENSION_1_D),
     (ulong)((ulong)raw::TEXTURE_VIEW_DIMENSION_2_D),
@@ -778,6 +921,42 @@ const String[] LABELS = {
 "WGPUAdapter.alignment",
 "WGPUBackendType.size",
 "WGPUBackendType.alignment",
+"WGPUBindGroup.size",
+"WGPUBindGroup.alignment",
+"WGPUBindGroupDescriptor.size",
+"WGPUBindGroupDescriptor.alignment",
+"WGPUBindGroupDescriptor.nextInChain",
+"WGPUBindGroupDescriptor.label",
+"WGPUBindGroupDescriptor.layout",
+"WGPUBindGroupDescriptor.entryCount",
+"WGPUBindGroupDescriptor.entries",
+"WGPUBindGroupEntry.size",
+"WGPUBindGroupEntry.alignment",
+"WGPUBindGroupEntry.nextInChain",
+"WGPUBindGroupEntry.binding",
+"WGPUBindGroupEntry.buffer",
+"WGPUBindGroupEntry.offset",
+"WGPUBindGroupEntry.size",
+"WGPUBindGroupEntry.sampler",
+"WGPUBindGroupEntry.textureView",
+"WGPUBindGroupLayout.size",
+"WGPUBindGroupLayout.alignment",
+"WGPUBindGroupLayoutDescriptor.size",
+"WGPUBindGroupLayoutDescriptor.alignment",
+"WGPUBindGroupLayoutDescriptor.nextInChain",
+"WGPUBindGroupLayoutDescriptor.label",
+"WGPUBindGroupLayoutDescriptor.entryCount",
+"WGPUBindGroupLayoutDescriptor.entries",
+"WGPUBindGroupLayoutEntry.size",
+"WGPUBindGroupLayoutEntry.alignment",
+"WGPUBindGroupLayoutEntry.nextInChain",
+"WGPUBindGroupLayoutEntry.binding",
+"WGPUBindGroupLayoutEntry.visibility",
+"WGPUBindGroupLayoutEntry.bindingArraySize",
+"WGPUBindGroupLayoutEntry.buffer",
+"WGPUBindGroupLayoutEntry.sampler",
+"WGPUBindGroupLayoutEntry.texture",
+"WGPUBindGroupLayoutEntry.storageTexture",
 "WGPUBlendComponent.size",
 "WGPUBlendComponent.alignment",
 "WGPUBlendComponent.operation",
@@ -795,6 +974,14 @@ const String[] LABELS = {
 "WGPUBool.alignment",
 "WGPUBuffer.size",
 "WGPUBuffer.alignment",
+"WGPUBufferBindingLayout.size",
+"WGPUBufferBindingLayout.alignment",
+"WGPUBufferBindingLayout.nextInChain",
+"WGPUBufferBindingLayout.type",
+"WGPUBufferBindingLayout.hasDynamicOffset",
+"WGPUBufferBindingLayout.minBindingSize",
+"WGPUBufferBindingType.size",
+"WGPUBufferBindingType.alignment",
 "WGPUBufferDescriptor.size",
 "WGPUBufferDescriptor.alignment",
 "WGPUBufferDescriptor.nextInChain",
@@ -883,6 +1070,11 @@ const String[] LABELS = {
 "WGPUDeviceLostReason.alignment",
 "WGPUErrorType.size",
 "WGPUErrorType.alignment",
+"WGPUExtent3D.size",
+"WGPUExtent3D.alignment",
+"WGPUExtent3D.width",
+"WGPUExtent3D.height",
+"WGPUExtent3D.depthOrArrayLayers",
 "WGPUFeatureLevel.size",
 "WGPUFeatureLevel.alignment",
 "WGPUFeatureName.size",
@@ -966,6 +1158,11 @@ const String[] LABELS = {
 "WGPUNativeSurfaceGetCurrentTextureStatus.alignment",
 "WGPUOptionalBool.size",
 "WGPUOptionalBool.alignment",
+"WGPUOrigin3D.size",
+"WGPUOrigin3D.alignment",
+"WGPUOrigin3D.x",
+"WGPUOrigin3D.y",
+"WGPUOrigin3D.z",
 "WGPUPassTimestampWrites.size",
 "WGPUPassTimestampWrites.alignment",
 "WGPUPassTimestampWrites.nextInChain",
@@ -974,6 +1171,13 @@ const String[] LABELS = {
 "WGPUPassTimestampWrites.endOfPassWriteIndex",
 "WGPUPipelineLayout.size",
 "WGPUPipelineLayout.alignment",
+"WGPUPipelineLayoutDescriptor.size",
+"WGPUPipelineLayoutDescriptor.alignment",
+"WGPUPipelineLayoutDescriptor.nextInChain",
+"WGPUPipelineLayoutDescriptor.label",
+"WGPUPipelineLayoutDescriptor.bindGroupLayoutCount",
+"WGPUPipelineLayoutDescriptor.bindGroupLayouts",
+"WGPUPipelineLayoutDescriptor.immediateSize",
 "WGPUPowerPreference.size",
 "WGPUPowerPreference.alignment",
 "WGPUPresentMode.size",
@@ -1068,6 +1272,14 @@ const String[] LABELS = {
 "WGPURequestDeviceStatus.alignment",
 "WGPUSType.size",
 "WGPUSType.alignment",
+"WGPUSampler.size",
+"WGPUSampler.alignment",
+"WGPUSamplerBindingLayout.size",
+"WGPUSamplerBindingLayout.alignment",
+"WGPUSamplerBindingLayout.nextInChain",
+"WGPUSamplerBindingLayout.type",
+"WGPUSamplerBindingType.size",
+"WGPUSamplerBindingType.alignment",
 "WGPUShaderModule.size",
 "WGPUShaderModule.alignment",
 "WGPUShaderModuleDescriptor.size",
@@ -1078,6 +1290,8 @@ const String[] LABELS = {
 "WGPUShaderSourceWGSL.alignment",
 "WGPUShaderSourceWGSL.chain",
 "WGPUShaderSourceWGSL.code",
+"WGPUShaderStage.size",
+"WGPUShaderStage.alignment",
 "WGPUStatus.size",
 "WGPUStatus.alignment",
 "WGPUStencilFaceState.size",
@@ -1088,6 +1302,14 @@ const String[] LABELS = {
 "WGPUStencilFaceState.passOp",
 "WGPUStencilOperation.size",
 "WGPUStencilOperation.alignment",
+"WGPUStorageTextureAccess.size",
+"WGPUStorageTextureAccess.alignment",
+"WGPUStorageTextureBindingLayout.size",
+"WGPUStorageTextureBindingLayout.alignment",
+"WGPUStorageTextureBindingLayout.nextInChain",
+"WGPUStorageTextureBindingLayout.access",
+"WGPUStorageTextureBindingLayout.format",
+"WGPUStorageTextureBindingLayout.viewDimension",
 "WGPUStoreOp.size",
 "WGPUStoreOp.alignment",
 "WGPUStringView.size",
@@ -1136,12 +1358,45 @@ const String[] LABELS = {
 "WGPUSurfaceTexture.nextInChain",
 "WGPUSurfaceTexture.texture",
 "WGPUSurfaceTexture.status",
+"WGPUTexelCopyBufferLayout.size",
+"WGPUTexelCopyBufferLayout.alignment",
+"WGPUTexelCopyBufferLayout.offset",
+"WGPUTexelCopyBufferLayout.bytesPerRow",
+"WGPUTexelCopyBufferLayout.rowsPerImage",
+"WGPUTexelCopyTextureInfo.size",
+"WGPUTexelCopyTextureInfo.alignment",
+"WGPUTexelCopyTextureInfo.texture",
+"WGPUTexelCopyTextureInfo.mipLevel",
+"WGPUTexelCopyTextureInfo.origin",
+"WGPUTexelCopyTextureInfo.aspect",
 "WGPUTexture.size",
 "WGPUTexture.alignment",
 "WGPUTextureAspect.size",
 "WGPUTextureAspect.alignment",
+"WGPUTextureBindingLayout.size",
+"WGPUTextureBindingLayout.alignment",
+"WGPUTextureBindingLayout.nextInChain",
+"WGPUTextureBindingLayout.sampleType",
+"WGPUTextureBindingLayout.viewDimension",
+"WGPUTextureBindingLayout.multisampled",
+"WGPUTextureDescriptor.size",
+"WGPUTextureDescriptor.alignment",
+"WGPUTextureDescriptor.nextInChain",
+"WGPUTextureDescriptor.label",
+"WGPUTextureDescriptor.usage",
+"WGPUTextureDescriptor.dimension",
+"WGPUTextureDescriptor.size",
+"WGPUTextureDescriptor.format",
+"WGPUTextureDescriptor.mipLevelCount",
+"WGPUTextureDescriptor.sampleCount",
+"WGPUTextureDescriptor.viewFormatCount",
+"WGPUTextureDescriptor.viewFormats",
+"WGPUTextureDimension.size",
+"WGPUTextureDimension.alignment",
 "WGPUTextureFormat.size",
 "WGPUTextureFormat.alignment",
+"WGPUTextureSampleType.size",
+"WGPUTextureSampleType.alignment",
 "WGPUTextureUsage.size",
 "WGPUTextureUsage.alignment",
 "WGPUTextureView.size",
@@ -1228,6 +1483,12 @@ const String[] LABELS = {
 "WGPUBlendOperation_Min",
 "WGPUBlendOperation_Max",
 "WGPUBlendOperation_Force32",
+"WGPUBufferBindingType_BindingNotUsed",
+"WGPUBufferBindingType_Undefined",
+"WGPUBufferBindingType_Uniform",
+"WGPUBufferBindingType_Storage",
+"WGPUBufferBindingType_ReadOnlyStorage",
+"WGPUBufferBindingType_Force32",
 "WGPUCallbackMode_WaitAnyOnly",
 "WGPUCallbackMode_AllowProcessEvents",
 "WGPUCallbackMode_AllowSpontaneous",
@@ -1356,6 +1617,12 @@ const String[] LABELS = {
 "WGPUSType_CompatibilityModeLimits",
 "WGPUSType_TextureBindingViewDimension",
 "WGPUSType_Force32",
+"WGPUSamplerBindingType_BindingNotUsed",
+"WGPUSamplerBindingType_Undefined",
+"WGPUSamplerBindingType_Filtering",
+"WGPUSamplerBindingType_NonFiltering",
+"WGPUSamplerBindingType_Comparison",
+"WGPUSamplerBindingType_Force32",
 "WGPUStatus_Success",
 "WGPUStatus_Error",
 "WGPUStatus_Force32",
@@ -1369,6 +1636,12 @@ const String[] LABELS = {
 "WGPUStencilOperation_IncrementWrap",
 "WGPUStencilOperation_DecrementWrap",
 "WGPUStencilOperation_Force32",
+"WGPUStorageTextureAccess_BindingNotUsed",
+"WGPUStorageTextureAccess_Undefined",
+"WGPUStorageTextureAccess_WriteOnly",
+"WGPUStorageTextureAccess_ReadOnly",
+"WGPUStorageTextureAccess_ReadWrite",
+"WGPUStorageTextureAccess_Force32",
 "WGPUStoreOp_Undefined",
 "WGPUStoreOp_Store",
 "WGPUStoreOp_Discard",
@@ -1385,6 +1658,11 @@ const String[] LABELS = {
 "WGPUTextureAspect_StencilOnly",
 "WGPUTextureAspect_DepthOnly",
 "WGPUTextureAspect_Force32",
+"WGPUTextureDimension_Undefined",
+"WGPUTextureDimension_1D",
+"WGPUTextureDimension_2D",
+"WGPUTextureDimension_3D",
+"WGPUTextureDimension_Force32",
 "WGPUTextureFormat_Undefined",
 "WGPUTextureFormat_R8Unorm",
 "WGPUTextureFormat_R8Snorm",
@@ -1488,6 +1766,14 @@ const String[] LABELS = {
 "WGPUTextureFormat_ASTC12x12Unorm",
 "WGPUTextureFormat_ASTC12x12UnormSrgb",
 "WGPUTextureFormat_Force32",
+"WGPUTextureSampleType_BindingNotUsed",
+"WGPUTextureSampleType_Undefined",
+"WGPUTextureSampleType_Float",
+"WGPUTextureSampleType_UnfilterableFloat",
+"WGPUTextureSampleType_Depth",
+"WGPUTextureSampleType_Sint",
+"WGPUTextureSampleType_Uint",
+"WGPUTextureSampleType_Force32",
 "WGPUTextureViewDimension_Undefined",
 "WGPUTextureViewDimension_1D",
 "WGPUTextureViewDimension_2D",
@@ -1558,1006 +1844,1366 @@ fn bool verify()
 }
 fn bool verify_defaults()
 {
-    WGPUBlendComponent value0 = raw::init_blend_component();
-    WGPUBlendState value1 = raw::init_blend_state();
-    WGPUBufferDescriptor value2 = raw::init_buffer_descriptor();
-    WGPUColor value3 = raw::init_color();
-    WGPUColorTargetState value4 = raw::init_color_target_state();
-    WGPUDeviceDescriptor value5 = raw::init_device_descriptor();
-    WGPUDeviceLostCallbackInfo value6 = raw::init_device_lost_callback_info();
-    WGPUFragmentState value7 = raw::init_fragment_state();
-    WGPUMultisampleState value8 = raw::init_multisample_state();
-    WGPUPrimitiveState value9 = raw::init_primitive_state();
-    WGPUQueueDescriptor value10 = raw::init_queue_descriptor();
-    WGPURenderPassColorAttachment value11 = raw::init_render_pass_color_attachment();
-    WGPURenderPassDescriptor value12 = raw::init_render_pass_descriptor();
-    WGPURenderPipelineDescriptor value13 = raw::init_render_pipeline_descriptor();
-    WGPURequestAdapterCallbackInfo value14 = raw::init_request_adapter_callback_info();
-    WGPURequestAdapterOptions value15 = raw::init_request_adapter_options();
-    WGPURequestDeviceCallbackInfo value16 = raw::init_request_device_callback_info();
-    WGPUShaderModuleDescriptor value17 = raw::init_shader_module_descriptor();
-    WGPUShaderSourceWGSL value18 = raw::init_shader_source_wgsl();
-    WGPUStringView value19 = raw::init_string_view();
-    WGPUSurfaceCapabilities value20 = raw::init_surface_capabilities();
-    WGPUSurfaceConfiguration value21 = raw::init_surface_configuration();
-    WGPUSurfaceDescriptor value22 = raw::init_surface_descriptor();
-    WGPUSurfaceSourceWindowsHWND value23 = raw::init_surface_source_windows_hwnd();
-    WGPUSurfaceTexture value24 = raw::init_surface_texture();
-    WGPUTextureViewDescriptor value25 = raw::init_texture_view_descriptor();
-    WGPUUncapturedErrorCallbackInfo value26 = raw::init_uncaptured_error_callback_info();
-    WGPUVertexAttribute value27 = raw::init_vertex_attribute();
-    WGPUVertexBufferLayout value28 = raw::init_vertex_buffer_layout();
-    WGPUVertexState value29 = raw::init_vertex_state();
-    if (wgpu_c_default(0) != (ulong)(value0.operation))
+    WGPUBindGroupDescriptor value0 = raw::init_bind_group_descriptor();
+    WGPUBindGroupEntry value1 = raw::init_bind_group_entry();
+    WGPUBindGroupLayoutDescriptor value2 = raw::init_bind_group_layout_descriptor();
+    WGPUBindGroupLayoutEntry value3 = raw::init_bind_group_layout_entry();
+    WGPUBlendComponent value4 = raw::init_blend_component();
+    WGPUBlendState value5 = raw::init_blend_state();
+    WGPUBufferDescriptor value6 = raw::init_buffer_descriptor();
+    WGPUColor value7 = raw::init_color();
+    WGPUColorTargetState value8 = raw::init_color_target_state();
+    WGPUDeviceDescriptor value9 = raw::init_device_descriptor();
+    WGPUDeviceLostCallbackInfo value10 = raw::init_device_lost_callback_info();
+    WGPUExtent3D value11 = raw::init_extent3_d();
+    WGPUFragmentState value12 = raw::init_fragment_state();
+    WGPUMultisampleState value13 = raw::init_multisample_state();
+    WGPUOrigin3D value14 = raw::init_origin3_d();
+    WGPUPipelineLayoutDescriptor value15 = raw::init_pipeline_layout_descriptor();
+    WGPUPrimitiveState value16 = raw::init_primitive_state();
+    WGPUQueueDescriptor value17 = raw::init_queue_descriptor();
+    WGPURenderPassColorAttachment value18 = raw::init_render_pass_color_attachment();
+    WGPURenderPassDescriptor value19 = raw::init_render_pass_descriptor();
+    WGPURenderPipelineDescriptor value20 = raw::init_render_pipeline_descriptor();
+    WGPURequestAdapterCallbackInfo value21 = raw::init_request_adapter_callback_info();
+    WGPURequestAdapterOptions value22 = raw::init_request_adapter_options();
+    WGPURequestDeviceCallbackInfo value23 = raw::init_request_device_callback_info();
+    WGPUShaderModuleDescriptor value24 = raw::init_shader_module_descriptor();
+    WGPUShaderSourceWGSL value25 = raw::init_shader_source_wgsl();
+    WGPUStringView value26 = raw::init_string_view();
+    WGPUSurfaceCapabilities value27 = raw::init_surface_capabilities();
+    WGPUSurfaceConfiguration value28 = raw::init_surface_configuration();
+    WGPUSurfaceDescriptor value29 = raw::init_surface_descriptor();
+    WGPUSurfaceSourceWindowsHWND value30 = raw::init_surface_source_windows_hwnd();
+    WGPUSurfaceTexture value31 = raw::init_surface_texture();
+    WGPUTexelCopyBufferLayout value32 = raw::init_texel_copy_buffer_layout();
+    WGPUTexelCopyTextureInfo value33 = raw::init_texel_copy_texture_info();
+    WGPUTextureDescriptor value34 = raw::init_texture_descriptor();
+    WGPUTextureViewDescriptor value35 = raw::init_texture_view_descriptor();
+    WGPUUncapturedErrorCallbackInfo value36 = raw::init_uncaptured_error_callback_info();
+    WGPUVertexAttribute value37 = raw::init_vertex_attribute();
+    WGPUVertexBufferLayout value38 = raw::init_vertex_buffer_layout();
+    WGPUVertexState value39 = raw::init_vertex_state();
+    if (wgpu_c_default(0) != (ulong)((bool)value0.nextInChain))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_DESCRIPTOR_INIT.nextInChain");
+        return false;
+    }
+    if (wgpu_c_default(1) != (ulong)((bool)value0.label.data))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_DESCRIPTOR_INIT.label.data");
+        return false;
+    }
+    if (wgpu_c_default(2) != (ulong)(value0.label.length))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_DESCRIPTOR_INIT.label.length");
+        return false;
+    }
+    if (wgpu_c_default(3) != (ulong)((bool)value0.layout))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_DESCRIPTOR_INIT.layout");
+        return false;
+    }
+    if (wgpu_c_default(4) != (ulong)(value0.entryCount))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_DESCRIPTOR_INIT.entryCount");
+        return false;
+    }
+    if (wgpu_c_default(5) != (ulong)((bool)value0.entries))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_DESCRIPTOR_INIT.entries");
+        return false;
+    }
+    if (wgpu_c_default(6) != (ulong)((bool)value1.nextInChain))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_ENTRY_INIT.nextInChain");
+        return false;
+    }
+    if (wgpu_c_default(7) != (ulong)(value1.binding))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_ENTRY_INIT.binding");
+        return false;
+    }
+    if (wgpu_c_default(8) != (ulong)((bool)value1.buffer))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_ENTRY_INIT.buffer");
+        return false;
+    }
+    if (wgpu_c_default(9) != (ulong)(value1.offset))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_ENTRY_INIT.offset");
+        return false;
+    }
+    if (wgpu_c_default(10) != (ulong)(value1.size))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_ENTRY_INIT.size");
+        return false;
+    }
+    if (wgpu_c_default(11) != (ulong)((bool)value1.sampler))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_ENTRY_INIT.sampler");
+        return false;
+    }
+    if (wgpu_c_default(12) != (ulong)((bool)value1.textureView))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_ENTRY_INIT.textureView");
+        return false;
+    }
+    if (wgpu_c_default(13) != (ulong)((bool)value2.nextInChain))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT.nextInChain");
+        return false;
+    }
+    if (wgpu_c_default(14) != (ulong)((bool)value2.label.data))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT.label.data");
+        return false;
+    }
+    if (wgpu_c_default(15) != (ulong)(value2.label.length))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT.label.length");
+        return false;
+    }
+    if (wgpu_c_default(16) != (ulong)(value2.entryCount))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT.entryCount");
+        return false;
+    }
+    if (wgpu_c_default(17) != (ulong)((bool)value2.entries))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT.entries");
+        return false;
+    }
+    if (wgpu_c_default(18) != (ulong)((bool)value3.nextInChain))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.nextInChain");
+        return false;
+    }
+    if (wgpu_c_default(19) != (ulong)(value3.binding))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.binding");
+        return false;
+    }
+    if (wgpu_c_default(20) != (ulong)(value3.visibility))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.visibility");
+        return false;
+    }
+    if (wgpu_c_default(21) != (ulong)(value3.bindingArraySize))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.bindingArraySize");
+        return false;
+    }
+    if (wgpu_c_default(22) != (ulong)((bool)value3.buffer.nextInChain))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.buffer.nextInChain");
+        return false;
+    }
+    if (wgpu_c_default(23) != (ulong)(value3.buffer.type))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.buffer.type");
+        return false;
+    }
+    if (wgpu_c_default(24) != (ulong)(value3.buffer.hasDynamicOffset))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.buffer.hasDynamicOffset");
+        return false;
+    }
+    if (wgpu_c_default(25) != (ulong)(value3.buffer.minBindingSize))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.buffer.minBindingSize");
+        return false;
+    }
+    if (wgpu_c_default(26) != (ulong)((bool)value3.sampler.nextInChain))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.sampler.nextInChain");
+        return false;
+    }
+    if (wgpu_c_default(27) != (ulong)(value3.sampler.type))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.sampler.type");
+        return false;
+    }
+    if (wgpu_c_default(28) != (ulong)((bool)value3.texture.nextInChain))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.texture.nextInChain");
+        return false;
+    }
+    if (wgpu_c_default(29) != (ulong)(value3.texture.sampleType))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.texture.sampleType");
+        return false;
+    }
+    if (wgpu_c_default(30) != (ulong)(value3.texture.viewDimension))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.texture.viewDimension");
+        return false;
+    }
+    if (wgpu_c_default(31) != (ulong)(value3.texture.multisampled))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.texture.multisampled");
+        return false;
+    }
+    if (wgpu_c_default(32) != (ulong)((bool)value3.storageTexture.nextInChain))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.storageTexture.nextInChain");
+        return false;
+    }
+    if (wgpu_c_default(33) != (ulong)(value3.storageTexture.access))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.storageTexture.access");
+        return false;
+    }
+    if (wgpu_c_default(34) != (ulong)(value3.storageTexture.format))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.storageTexture.format");
+        return false;
+    }
+    if (wgpu_c_default(35) != (ulong)(value3.storageTexture.viewDimension))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT.storageTexture.viewDimension");
+        return false;
+    }
+    if (wgpu_c_default(36) != (ulong)(value4.operation))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BLEND_COMPONENT_INIT.operation");
         return false;
     }
-    if (wgpu_c_default(1) != (ulong)(value0.srcFactor))
+    if (wgpu_c_default(37) != (ulong)(value4.srcFactor))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BLEND_COMPONENT_INIT.srcFactor");
         return false;
     }
-    if (wgpu_c_default(2) != (ulong)(value0.dstFactor))
+    if (wgpu_c_default(38) != (ulong)(value4.dstFactor))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BLEND_COMPONENT_INIT.dstFactor");
         return false;
     }
-    if (wgpu_c_default(3) != (ulong)(value1.color.operation))
+    if (wgpu_c_default(39) != (ulong)(value5.color.operation))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BLEND_STATE_INIT.color.operation");
         return false;
     }
-    if (wgpu_c_default(4) != (ulong)(value1.color.srcFactor))
+    if (wgpu_c_default(40) != (ulong)(value5.color.srcFactor))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BLEND_STATE_INIT.color.srcFactor");
         return false;
     }
-    if (wgpu_c_default(5) != (ulong)(value1.color.dstFactor))
+    if (wgpu_c_default(41) != (ulong)(value5.color.dstFactor))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BLEND_STATE_INIT.color.dstFactor");
         return false;
     }
-    if (wgpu_c_default(6) != (ulong)(value1.alpha.operation))
+    if (wgpu_c_default(42) != (ulong)(value5.alpha.operation))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BLEND_STATE_INIT.alpha.operation");
         return false;
     }
-    if (wgpu_c_default(7) != (ulong)(value1.alpha.srcFactor))
+    if (wgpu_c_default(43) != (ulong)(value5.alpha.srcFactor))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BLEND_STATE_INIT.alpha.srcFactor");
         return false;
     }
-    if (wgpu_c_default(8) != (ulong)(value1.alpha.dstFactor))
+    if (wgpu_c_default(44) != (ulong)(value5.alpha.dstFactor))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BLEND_STATE_INIT.alpha.dstFactor");
         return false;
     }
-    if (wgpu_c_default(9) != (ulong)((bool)value2.nextInChain))
+    if (wgpu_c_default(45) != (ulong)((bool)value6.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BUFFER_DESCRIPTOR_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(10) != (ulong)((bool)value2.label.data))
+    if (wgpu_c_default(46) != (ulong)((bool)value6.label.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BUFFER_DESCRIPTOR_INIT.label.data");
         return false;
     }
-    if (wgpu_c_default(11) != (ulong)(value2.label.length))
+    if (wgpu_c_default(47) != (ulong)(value6.label.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BUFFER_DESCRIPTOR_INIT.label.length");
         return false;
     }
-    if (wgpu_c_default(12) != (ulong)(value2.usage))
+    if (wgpu_c_default(48) != (ulong)(value6.usage))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BUFFER_DESCRIPTOR_INIT.usage");
         return false;
     }
-    if (wgpu_c_default(13) != (ulong)(value2.size))
+    if (wgpu_c_default(49) != (ulong)(value6.size))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BUFFER_DESCRIPTOR_INIT.size");
         return false;
     }
-    if (wgpu_c_default(14) != (ulong)(value2.mappedAtCreation))
+    if (wgpu_c_default(50) != (ulong)(value6.mappedAtCreation))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_BUFFER_DESCRIPTOR_INIT.mappedAtCreation");
         return false;
     }
-    if (wgpu_c_default(15) != (ulong)(value3.r))
+    if (wgpu_c_default(51) != (ulong)(value7.r))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_COLOR_INIT.r");
         return false;
     }
-    if (wgpu_c_default(16) != (ulong)(value3.g))
+    if (wgpu_c_default(52) != (ulong)(value7.g))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_COLOR_INIT.g");
         return false;
     }
-    if (wgpu_c_default(17) != (ulong)(value3.b))
+    if (wgpu_c_default(53) != (ulong)(value7.b))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_COLOR_INIT.b");
         return false;
     }
-    if (wgpu_c_default(18) != (ulong)(value3.a))
+    if (wgpu_c_default(54) != (ulong)(value7.a))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_COLOR_INIT.a");
         return false;
     }
-    if (wgpu_c_default(19) != (ulong)((bool)value4.nextInChain))
+    if (wgpu_c_default(55) != (ulong)((bool)value8.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_COLOR_TARGET_STATE_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(20) != (ulong)(value4.format))
+    if (wgpu_c_default(56) != (ulong)(value8.format))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_COLOR_TARGET_STATE_INIT.format");
         return false;
     }
-    if (wgpu_c_default(21) != (ulong)((bool)value4.blend))
+    if (wgpu_c_default(57) != (ulong)((bool)value8.blend))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_COLOR_TARGET_STATE_INIT.blend");
         return false;
     }
-    if (wgpu_c_default(22) != (ulong)(value4.writeMask))
+    if (wgpu_c_default(58) != (ulong)(value8.writeMask))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_COLOR_TARGET_STATE_INIT.writeMask");
         return false;
     }
-    if (wgpu_c_default(23) != (ulong)((bool)value5.nextInChain))
+    if (wgpu_c_default(59) != (ulong)((bool)value9.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(24) != (ulong)((bool)value5.label.data))
+    if (wgpu_c_default(60) != (ulong)((bool)value9.label.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.label.data");
         return false;
     }
-    if (wgpu_c_default(25) != (ulong)(value5.label.length))
+    if (wgpu_c_default(61) != (ulong)(value9.label.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.label.length");
         return false;
     }
-    if (wgpu_c_default(26) != (ulong)(value5.requiredFeatureCount))
+    if (wgpu_c_default(62) != (ulong)(value9.requiredFeatureCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.requiredFeatureCount");
         return false;
     }
-    if (wgpu_c_default(27) != (ulong)((bool)value5.requiredFeatures))
+    if (wgpu_c_default(63) != (ulong)((bool)value9.requiredFeatures))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.requiredFeatures");
         return false;
     }
-    if (wgpu_c_default(28) != (ulong)((bool)value5.requiredLimits))
+    if (wgpu_c_default(64) != (ulong)((bool)value9.requiredLimits))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.requiredLimits");
         return false;
     }
-    if (wgpu_c_default(29) != (ulong)((bool)value5.defaultQueue.nextInChain))
+    if (wgpu_c_default(65) != (ulong)((bool)value9.defaultQueue.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.defaultQueue.nextInChain");
         return false;
     }
-    if (wgpu_c_default(30) != (ulong)((bool)value5.defaultQueue.label.data))
+    if (wgpu_c_default(66) != (ulong)((bool)value9.defaultQueue.label.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.defaultQueue.label.data");
         return false;
     }
-    if (wgpu_c_default(31) != (ulong)(value5.defaultQueue.label.length))
+    if (wgpu_c_default(67) != (ulong)(value9.defaultQueue.label.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.defaultQueue.label.length");
         return false;
     }
-    if (wgpu_c_default(32) != (ulong)((bool)value5.deviceLostCallbackInfo.nextInChain))
+    if (wgpu_c_default(68) != (ulong)((bool)value9.deviceLostCallbackInfo.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.deviceLostCallbackInfo.nextInChain");
         return false;
     }
-    if (wgpu_c_default(33) != (ulong)(value5.deviceLostCallbackInfo.mode))
+    if (wgpu_c_default(69) != (ulong)(value9.deviceLostCallbackInfo.mode))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.deviceLostCallbackInfo.mode");
         return false;
     }
-    if (wgpu_c_default(34) != (ulong)((bool)value5.deviceLostCallbackInfo.callback))
+    if (wgpu_c_default(70) != (ulong)((bool)value9.deviceLostCallbackInfo.callback))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.deviceLostCallbackInfo.callback");
         return false;
     }
-    if (wgpu_c_default(35) != (ulong)((bool)value5.deviceLostCallbackInfo.userdata1))
+    if (wgpu_c_default(71) != (ulong)((bool)value9.deviceLostCallbackInfo.userdata1))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.deviceLostCallbackInfo.userdata1");
         return false;
     }
-    if (wgpu_c_default(36) != (ulong)((bool)value5.deviceLostCallbackInfo.userdata2))
+    if (wgpu_c_default(72) != (ulong)((bool)value9.deviceLostCallbackInfo.userdata2))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.deviceLostCallbackInfo.userdata2");
         return false;
     }
-    if (wgpu_c_default(37) != (ulong)((bool)value5.uncapturedErrorCallbackInfo.nextInChain))
+    if (wgpu_c_default(73) != (ulong)((bool)value9.uncapturedErrorCallbackInfo.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.uncapturedErrorCallbackInfo.nextInChain");
         return false;
     }
-    if (wgpu_c_default(38) != (ulong)((bool)value5.uncapturedErrorCallbackInfo.callback))
+    if (wgpu_c_default(74) != (ulong)((bool)value9.uncapturedErrorCallbackInfo.callback))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.uncapturedErrorCallbackInfo.callback");
         return false;
     }
-    if (wgpu_c_default(39) != (ulong)((bool)value5.uncapturedErrorCallbackInfo.userdata1))
+    if (wgpu_c_default(75) != (ulong)((bool)value9.uncapturedErrorCallbackInfo.userdata1))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.uncapturedErrorCallbackInfo.userdata1");
         return false;
     }
-    if (wgpu_c_default(40) != (ulong)((bool)value5.uncapturedErrorCallbackInfo.userdata2))
+    if (wgpu_c_default(76) != (ulong)((bool)value9.uncapturedErrorCallbackInfo.userdata2))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_DESCRIPTOR_INIT.uncapturedErrorCallbackInfo.userdata2");
         return false;
     }
-    if (wgpu_c_default(41) != (ulong)((bool)value6.nextInChain))
+    if (wgpu_c_default(77) != (ulong)((bool)value10.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_LOST_CALLBACK_INFO_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(42) != (ulong)(value6.mode))
+    if (wgpu_c_default(78) != (ulong)(value10.mode))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_LOST_CALLBACK_INFO_INIT.mode");
         return false;
     }
-    if (wgpu_c_default(43) != (ulong)((bool)value6.callback))
+    if (wgpu_c_default(79) != (ulong)((bool)value10.callback))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_LOST_CALLBACK_INFO_INIT.callback");
         return false;
     }
-    if (wgpu_c_default(44) != (ulong)((bool)value6.userdata1))
+    if (wgpu_c_default(80) != (ulong)((bool)value10.userdata1))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_LOST_CALLBACK_INFO_INIT.userdata1");
         return false;
     }
-    if (wgpu_c_default(45) != (ulong)((bool)value6.userdata2))
+    if (wgpu_c_default(81) != (ulong)((bool)value10.userdata2))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_DEVICE_LOST_CALLBACK_INFO_INIT.userdata2");
         return false;
     }
-    if (wgpu_c_default(46) != (ulong)((bool)value7.nextInChain))
+    if (wgpu_c_default(82) != (ulong)(value11.width))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_EXTENT_3D_INIT.width");
+        return false;
+    }
+    if (wgpu_c_default(83) != (ulong)(value11.height))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_EXTENT_3D_INIT.height");
+        return false;
+    }
+    if (wgpu_c_default(84) != (ulong)(value11.depthOrArrayLayers))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_EXTENT_3D_INIT.depthOrArrayLayers");
+        return false;
+    }
+    if (wgpu_c_default(85) != (ulong)((bool)value12.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_FRAGMENT_STATE_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(47) != (ulong)((bool)value7.module_))
+    if (wgpu_c_default(86) != (ulong)((bool)value12.module_))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_FRAGMENT_STATE_INIT.module");
         return false;
     }
-    if (wgpu_c_default(48) != (ulong)((bool)value7.entryPoint.data))
+    if (wgpu_c_default(87) != (ulong)((bool)value12.entryPoint.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_FRAGMENT_STATE_INIT.entryPoint.data");
         return false;
     }
-    if (wgpu_c_default(49) != (ulong)(value7.entryPoint.length))
+    if (wgpu_c_default(88) != (ulong)(value12.entryPoint.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_FRAGMENT_STATE_INIT.entryPoint.length");
         return false;
     }
-    if (wgpu_c_default(50) != (ulong)(value7.constantCount))
+    if (wgpu_c_default(89) != (ulong)(value12.constantCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_FRAGMENT_STATE_INIT.constantCount");
         return false;
     }
-    if (wgpu_c_default(51) != (ulong)((bool)value7.constants))
+    if (wgpu_c_default(90) != (ulong)((bool)value12.constants))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_FRAGMENT_STATE_INIT.constants");
         return false;
     }
-    if (wgpu_c_default(52) != (ulong)(value7.targetCount))
+    if (wgpu_c_default(91) != (ulong)(value12.targetCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_FRAGMENT_STATE_INIT.targetCount");
         return false;
     }
-    if (wgpu_c_default(53) != (ulong)((bool)value7.targets))
+    if (wgpu_c_default(92) != (ulong)((bool)value12.targets))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_FRAGMENT_STATE_INIT.targets");
         return false;
     }
-    if (wgpu_c_default(54) != (ulong)((bool)value8.nextInChain))
+    if (wgpu_c_default(93) != (ulong)((bool)value13.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_MULTISAMPLE_STATE_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(55) != (ulong)(value8.count))
+    if (wgpu_c_default(94) != (ulong)(value13.count))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_MULTISAMPLE_STATE_INIT.count");
         return false;
     }
-    if (wgpu_c_default(56) != (ulong)(value8.mask))
+    if (wgpu_c_default(95) != (ulong)(value13.mask))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_MULTISAMPLE_STATE_INIT.mask");
         return false;
     }
-    if (wgpu_c_default(57) != (ulong)(value8.alphaToCoverageEnabled))
+    if (wgpu_c_default(96) != (ulong)(value13.alphaToCoverageEnabled))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_MULTISAMPLE_STATE_INIT.alphaToCoverageEnabled");
         return false;
     }
-    if (wgpu_c_default(58) != (ulong)((bool)value9.nextInChain))
+    if (wgpu_c_default(97) != (ulong)(value14.x))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_ORIGIN_3D_INIT.x");
+        return false;
+    }
+    if (wgpu_c_default(98) != (ulong)(value14.y))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_ORIGIN_3D_INIT.y");
+        return false;
+    }
+    if (wgpu_c_default(99) != (ulong)(value14.z))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_ORIGIN_3D_INIT.z");
+        return false;
+    }
+    if (wgpu_c_default(100) != (ulong)((bool)value15.nextInChain))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT.nextInChain");
+        return false;
+    }
+    if (wgpu_c_default(101) != (ulong)((bool)value15.label.data))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT.label.data");
+        return false;
+    }
+    if (wgpu_c_default(102) != (ulong)(value15.label.length))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT.label.length");
+        return false;
+    }
+    if (wgpu_c_default(103) != (ulong)(value15.bindGroupLayoutCount))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT.bindGroupLayoutCount");
+        return false;
+    }
+    if (wgpu_c_default(104) != (ulong)((bool)value15.bindGroupLayouts))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT.bindGroupLayouts");
+        return false;
+    }
+    if (wgpu_c_default(105) != (ulong)(value15.immediateSize))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT.immediateSize");
+        return false;
+    }
+    if (wgpu_c_default(106) != (ulong)((bool)value16.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_PRIMITIVE_STATE_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(59) != (ulong)(value9.topology))
+    if (wgpu_c_default(107) != (ulong)(value16.topology))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_PRIMITIVE_STATE_INIT.topology");
         return false;
     }
-    if (wgpu_c_default(60) != (ulong)(value9.stripIndexFormat))
+    if (wgpu_c_default(108) != (ulong)(value16.stripIndexFormat))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_PRIMITIVE_STATE_INIT.stripIndexFormat");
         return false;
     }
-    if (wgpu_c_default(61) != (ulong)(value9.frontFace))
+    if (wgpu_c_default(109) != (ulong)(value16.frontFace))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_PRIMITIVE_STATE_INIT.frontFace");
         return false;
     }
-    if (wgpu_c_default(62) != (ulong)(value9.cullMode))
+    if (wgpu_c_default(110) != (ulong)(value16.cullMode))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_PRIMITIVE_STATE_INIT.cullMode");
         return false;
     }
-    if (wgpu_c_default(63) != (ulong)(value9.unclippedDepth))
+    if (wgpu_c_default(111) != (ulong)(value16.unclippedDepth))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_PRIMITIVE_STATE_INIT.unclippedDepth");
         return false;
     }
-    if (wgpu_c_default(64) != (ulong)((bool)value10.nextInChain))
+    if (wgpu_c_default(112) != (ulong)((bool)value17.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_QUEUE_DESCRIPTOR_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(65) != (ulong)((bool)value10.label.data))
+    if (wgpu_c_default(113) != (ulong)((bool)value17.label.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_QUEUE_DESCRIPTOR_INIT.label.data");
         return false;
     }
-    if (wgpu_c_default(66) != (ulong)(value10.label.length))
+    if (wgpu_c_default(114) != (ulong)(value17.label.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_QUEUE_DESCRIPTOR_INIT.label.length");
         return false;
     }
-    if (wgpu_c_default(67) != (ulong)((bool)value11.nextInChain))
+    if (wgpu_c_default(115) != (ulong)((bool)value18.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(68) != (ulong)((bool)value11.view))
+    if (wgpu_c_default(116) != (ulong)((bool)value18.view))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT.view");
         return false;
     }
-    if (wgpu_c_default(69) != (ulong)(value11.depthSlice))
+    if (wgpu_c_default(117) != (ulong)(value18.depthSlice))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT.depthSlice");
         return false;
     }
-    if (wgpu_c_default(70) != (ulong)((bool)value11.resolveTarget))
+    if (wgpu_c_default(118) != (ulong)((bool)value18.resolveTarget))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT.resolveTarget");
         return false;
     }
-    if (wgpu_c_default(71) != (ulong)(value11.loadOp))
+    if (wgpu_c_default(119) != (ulong)(value18.loadOp))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT.loadOp");
         return false;
     }
-    if (wgpu_c_default(72) != (ulong)(value11.storeOp))
+    if (wgpu_c_default(120) != (ulong)(value18.storeOp))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT.storeOp");
         return false;
     }
-    if (wgpu_c_default(73) != (ulong)(value11.clearValue.r))
+    if (wgpu_c_default(121) != (ulong)(value18.clearValue.r))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT.clearValue.r");
         return false;
     }
-    if (wgpu_c_default(74) != (ulong)(value11.clearValue.g))
+    if (wgpu_c_default(122) != (ulong)(value18.clearValue.g))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT.clearValue.g");
         return false;
     }
-    if (wgpu_c_default(75) != (ulong)(value11.clearValue.b))
+    if (wgpu_c_default(123) != (ulong)(value18.clearValue.b))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT.clearValue.b");
         return false;
     }
-    if (wgpu_c_default(76) != (ulong)(value11.clearValue.a))
+    if (wgpu_c_default(124) != (ulong)(value18.clearValue.a))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT.clearValue.a");
         return false;
     }
-    if (wgpu_c_default(77) != (ulong)((bool)value12.nextInChain))
+    if (wgpu_c_default(125) != (ulong)((bool)value19.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_DESCRIPTOR_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(78) != (ulong)((bool)value12.label.data))
+    if (wgpu_c_default(126) != (ulong)((bool)value19.label.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_DESCRIPTOR_INIT.label.data");
         return false;
     }
-    if (wgpu_c_default(79) != (ulong)(value12.label.length))
+    if (wgpu_c_default(127) != (ulong)(value19.label.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_DESCRIPTOR_INIT.label.length");
         return false;
     }
-    if (wgpu_c_default(80) != (ulong)(value12.colorAttachmentCount))
+    if (wgpu_c_default(128) != (ulong)(value19.colorAttachmentCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_DESCRIPTOR_INIT.colorAttachmentCount");
         return false;
     }
-    if (wgpu_c_default(81) != (ulong)((bool)value12.colorAttachments))
+    if (wgpu_c_default(129) != (ulong)((bool)value19.colorAttachments))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_DESCRIPTOR_INIT.colorAttachments");
         return false;
     }
-    if (wgpu_c_default(82) != (ulong)((bool)value12.depthStencilAttachment))
+    if (wgpu_c_default(130) != (ulong)((bool)value19.depthStencilAttachment))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_DESCRIPTOR_INIT.depthStencilAttachment");
         return false;
     }
-    if (wgpu_c_default(83) != (ulong)((bool)value12.occlusionQuerySet))
+    if (wgpu_c_default(131) != (ulong)((bool)value19.occlusionQuerySet))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_DESCRIPTOR_INIT.occlusionQuerySet");
         return false;
     }
-    if (wgpu_c_default(84) != (ulong)((bool)value12.timestampWrites))
+    if (wgpu_c_default(132) != (ulong)((bool)value19.timestampWrites))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PASS_DESCRIPTOR_INIT.timestampWrites");
         return false;
     }
-    if (wgpu_c_default(85) != (ulong)((bool)value13.nextInChain))
+    if (wgpu_c_default(133) != (ulong)((bool)value20.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(86) != (ulong)((bool)value13.label.data))
+    if (wgpu_c_default(134) != (ulong)((bool)value20.label.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.label.data");
         return false;
     }
-    if (wgpu_c_default(87) != (ulong)(value13.label.length))
+    if (wgpu_c_default(135) != (ulong)(value20.label.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.label.length");
         return false;
     }
-    if (wgpu_c_default(88) != (ulong)((bool)value13.layout))
+    if (wgpu_c_default(136) != (ulong)((bool)value20.layout))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.layout");
         return false;
     }
-    if (wgpu_c_default(89) != (ulong)((bool)value13.vertex.nextInChain))
+    if (wgpu_c_default(137) != (ulong)((bool)value20.vertex.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.vertex.nextInChain");
         return false;
     }
-    if (wgpu_c_default(90) != (ulong)((bool)value13.vertex.module_))
+    if (wgpu_c_default(138) != (ulong)((bool)value20.vertex.module_))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.vertex.module");
         return false;
     }
-    if (wgpu_c_default(91) != (ulong)((bool)value13.vertex.entryPoint.data))
+    if (wgpu_c_default(139) != (ulong)((bool)value20.vertex.entryPoint.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.vertex.entryPoint.data");
         return false;
     }
-    if (wgpu_c_default(92) != (ulong)(value13.vertex.entryPoint.length))
+    if (wgpu_c_default(140) != (ulong)(value20.vertex.entryPoint.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.vertex.entryPoint.length");
         return false;
     }
-    if (wgpu_c_default(93) != (ulong)(value13.vertex.constantCount))
+    if (wgpu_c_default(141) != (ulong)(value20.vertex.constantCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.vertex.constantCount");
         return false;
     }
-    if (wgpu_c_default(94) != (ulong)((bool)value13.vertex.constants))
+    if (wgpu_c_default(142) != (ulong)((bool)value20.vertex.constants))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.vertex.constants");
         return false;
     }
-    if (wgpu_c_default(95) != (ulong)(value13.vertex.bufferCount))
+    if (wgpu_c_default(143) != (ulong)(value20.vertex.bufferCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.vertex.bufferCount");
         return false;
     }
-    if (wgpu_c_default(96) != (ulong)((bool)value13.vertex.buffers))
+    if (wgpu_c_default(144) != (ulong)((bool)value20.vertex.buffers))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.vertex.buffers");
         return false;
     }
-    if (wgpu_c_default(97) != (ulong)((bool)value13.primitive.nextInChain))
+    if (wgpu_c_default(145) != (ulong)((bool)value20.primitive.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.primitive.nextInChain");
         return false;
     }
-    if (wgpu_c_default(98) != (ulong)(value13.primitive.topology))
+    if (wgpu_c_default(146) != (ulong)(value20.primitive.topology))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.primitive.topology");
         return false;
     }
-    if (wgpu_c_default(99) != (ulong)(value13.primitive.stripIndexFormat))
+    if (wgpu_c_default(147) != (ulong)(value20.primitive.stripIndexFormat))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.primitive.stripIndexFormat");
         return false;
     }
-    if (wgpu_c_default(100) != (ulong)(value13.primitive.frontFace))
+    if (wgpu_c_default(148) != (ulong)(value20.primitive.frontFace))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.primitive.frontFace");
         return false;
     }
-    if (wgpu_c_default(101) != (ulong)(value13.primitive.cullMode))
+    if (wgpu_c_default(149) != (ulong)(value20.primitive.cullMode))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.primitive.cullMode");
         return false;
     }
-    if (wgpu_c_default(102) != (ulong)(value13.primitive.unclippedDepth))
+    if (wgpu_c_default(150) != (ulong)(value20.primitive.unclippedDepth))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.primitive.unclippedDepth");
         return false;
     }
-    if (wgpu_c_default(103) != (ulong)((bool)value13.depthStencil))
+    if (wgpu_c_default(151) != (ulong)((bool)value20.depthStencil))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.depthStencil");
         return false;
     }
-    if (wgpu_c_default(104) != (ulong)((bool)value13.multisample.nextInChain))
+    if (wgpu_c_default(152) != (ulong)((bool)value20.multisample.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.multisample.nextInChain");
         return false;
     }
-    if (wgpu_c_default(105) != (ulong)(value13.multisample.count))
+    if (wgpu_c_default(153) != (ulong)(value20.multisample.count))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.multisample.count");
         return false;
     }
-    if (wgpu_c_default(106) != (ulong)(value13.multisample.mask))
+    if (wgpu_c_default(154) != (ulong)(value20.multisample.mask))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.multisample.mask");
         return false;
     }
-    if (wgpu_c_default(107) != (ulong)(value13.multisample.alphaToCoverageEnabled))
+    if (wgpu_c_default(155) != (ulong)(value20.multisample.alphaToCoverageEnabled))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.multisample.alphaToCoverageEnabled");
         return false;
     }
-    if (wgpu_c_default(108) != (ulong)((bool)value13.fragment))
+    if (wgpu_c_default(156) != (ulong)((bool)value20.fragment))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT.fragment");
         return false;
     }
-    if (wgpu_c_default(109) != (ulong)((bool)value14.nextInChain))
+    if (wgpu_c_default(157) != (ulong)((bool)value21.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(110) != (ulong)(value14.mode))
+    if (wgpu_c_default(158) != (ulong)(value21.mode))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT.mode");
         return false;
     }
-    if (wgpu_c_default(111) != (ulong)((bool)value14.callback))
+    if (wgpu_c_default(159) != (ulong)((bool)value21.callback))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT.callback");
         return false;
     }
-    if (wgpu_c_default(112) != (ulong)((bool)value14.userdata1))
+    if (wgpu_c_default(160) != (ulong)((bool)value21.userdata1))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT.userdata1");
         return false;
     }
-    if (wgpu_c_default(113) != (ulong)((bool)value14.userdata2))
+    if (wgpu_c_default(161) != (ulong)((bool)value21.userdata2))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT.userdata2");
         return false;
     }
-    if (wgpu_c_default(114) != (ulong)((bool)value15.nextInChain))
+    if (wgpu_c_default(162) != (ulong)((bool)value22.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_ADAPTER_OPTIONS_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(115) != (ulong)(value15.featureLevel))
+    if (wgpu_c_default(163) != (ulong)(value22.featureLevel))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_ADAPTER_OPTIONS_INIT.featureLevel");
         return false;
     }
-    if (wgpu_c_default(116) != (ulong)(value15.powerPreference))
+    if (wgpu_c_default(164) != (ulong)(value22.powerPreference))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_ADAPTER_OPTIONS_INIT.powerPreference");
         return false;
     }
-    if (wgpu_c_default(117) != (ulong)(value15.forceFallbackAdapter))
+    if (wgpu_c_default(165) != (ulong)(value22.forceFallbackAdapter))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_ADAPTER_OPTIONS_INIT.forceFallbackAdapter");
         return false;
     }
-    if (wgpu_c_default(118) != (ulong)(value15.backendType))
+    if (wgpu_c_default(166) != (ulong)(value22.backendType))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_ADAPTER_OPTIONS_INIT.backendType");
         return false;
     }
-    if (wgpu_c_default(119) != (ulong)((bool)value15.compatibleSurface))
+    if (wgpu_c_default(167) != (ulong)((bool)value22.compatibleSurface))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_ADAPTER_OPTIONS_INIT.compatibleSurface");
         return false;
     }
-    if (wgpu_c_default(120) != (ulong)((bool)value16.nextInChain))
+    if (wgpu_c_default(168) != (ulong)((bool)value23.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(121) != (ulong)(value16.mode))
+    if (wgpu_c_default(169) != (ulong)(value23.mode))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT.mode");
         return false;
     }
-    if (wgpu_c_default(122) != (ulong)((bool)value16.callback))
+    if (wgpu_c_default(170) != (ulong)((bool)value23.callback))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT.callback");
         return false;
     }
-    if (wgpu_c_default(123) != (ulong)((bool)value16.userdata1))
+    if (wgpu_c_default(171) != (ulong)((bool)value23.userdata1))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT.userdata1");
         return false;
     }
-    if (wgpu_c_default(124) != (ulong)((bool)value16.userdata2))
+    if (wgpu_c_default(172) != (ulong)((bool)value23.userdata2))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT.userdata2");
         return false;
     }
-    if (wgpu_c_default(125) != (ulong)((bool)value17.nextInChain))
+    if (wgpu_c_default(173) != (ulong)((bool)value24.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SHADER_MODULE_DESCRIPTOR_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(126) != (ulong)((bool)value17.label.data))
+    if (wgpu_c_default(174) != (ulong)((bool)value24.label.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SHADER_MODULE_DESCRIPTOR_INIT.label.data");
         return false;
     }
-    if (wgpu_c_default(127) != (ulong)(value17.label.length))
+    if (wgpu_c_default(175) != (ulong)(value24.label.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SHADER_MODULE_DESCRIPTOR_INIT.label.length");
         return false;
     }
-    if (wgpu_c_default(128) != (ulong)((bool)value18.chain.next))
+    if (wgpu_c_default(176) != (ulong)((bool)value25.chain.next))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SHADER_SOURCE_WGSL_INIT.chain.next");
         return false;
     }
-    if (wgpu_c_default(129) != (ulong)(value18.chain.sType))
+    if (wgpu_c_default(177) != (ulong)(value25.chain.sType))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SHADER_SOURCE_WGSL_INIT.chain.sType");
         return false;
     }
-    if (wgpu_c_default(130) != (ulong)((bool)value18.code.data))
+    if (wgpu_c_default(178) != (ulong)((bool)value25.code.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SHADER_SOURCE_WGSL_INIT.code.data");
         return false;
     }
-    if (wgpu_c_default(131) != (ulong)(value18.code.length))
+    if (wgpu_c_default(179) != (ulong)(value25.code.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SHADER_SOURCE_WGSL_INIT.code.length");
         return false;
     }
-    if (wgpu_c_default(132) != (ulong)((bool)value19.data))
+    if (wgpu_c_default(180) != (ulong)((bool)value26.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_STRING_VIEW_INIT.data");
         return false;
     }
-    if (wgpu_c_default(133) != (ulong)(value19.length))
+    if (wgpu_c_default(181) != (ulong)(value26.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_STRING_VIEW_INIT.length");
         return false;
     }
-    if (wgpu_c_default(134) != (ulong)((bool)value20.nextInChain))
+    if (wgpu_c_default(182) != (ulong)((bool)value27.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CAPABILITIES_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(135) != (ulong)(value20.usages))
+    if (wgpu_c_default(183) != (ulong)(value27.usages))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CAPABILITIES_INIT.usages");
         return false;
     }
-    if (wgpu_c_default(136) != (ulong)(value20.formatCount))
+    if (wgpu_c_default(184) != (ulong)(value27.formatCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CAPABILITIES_INIT.formatCount");
         return false;
     }
-    if (wgpu_c_default(137) != (ulong)((bool)value20.formats))
+    if (wgpu_c_default(185) != (ulong)((bool)value27.formats))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CAPABILITIES_INIT.formats");
         return false;
     }
-    if (wgpu_c_default(138) != (ulong)(value20.presentModeCount))
+    if (wgpu_c_default(186) != (ulong)(value27.presentModeCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CAPABILITIES_INIT.presentModeCount");
         return false;
     }
-    if (wgpu_c_default(139) != (ulong)((bool)value20.presentModes))
+    if (wgpu_c_default(187) != (ulong)((bool)value27.presentModes))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CAPABILITIES_INIT.presentModes");
         return false;
     }
-    if (wgpu_c_default(140) != (ulong)(value20.alphaModeCount))
+    if (wgpu_c_default(188) != (ulong)(value27.alphaModeCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CAPABILITIES_INIT.alphaModeCount");
         return false;
     }
-    if (wgpu_c_default(141) != (ulong)((bool)value20.alphaModes))
+    if (wgpu_c_default(189) != (ulong)((bool)value27.alphaModes))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CAPABILITIES_INIT.alphaModes");
         return false;
     }
-    if (wgpu_c_default(142) != (ulong)((bool)value21.nextInChain))
+    if (wgpu_c_default(190) != (ulong)((bool)value28.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CONFIGURATION_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(143) != (ulong)((bool)value21.device))
+    if (wgpu_c_default(191) != (ulong)((bool)value28.device))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CONFIGURATION_INIT.device");
         return false;
     }
-    if (wgpu_c_default(144) != (ulong)(value21.format))
+    if (wgpu_c_default(192) != (ulong)(value28.format))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CONFIGURATION_INIT.format");
         return false;
     }
-    if (wgpu_c_default(145) != (ulong)(value21.usage))
+    if (wgpu_c_default(193) != (ulong)(value28.usage))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CONFIGURATION_INIT.usage");
         return false;
     }
-    if (wgpu_c_default(146) != (ulong)(value21.width))
+    if (wgpu_c_default(194) != (ulong)(value28.width))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CONFIGURATION_INIT.width");
         return false;
     }
-    if (wgpu_c_default(147) != (ulong)(value21.height))
+    if (wgpu_c_default(195) != (ulong)(value28.height))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CONFIGURATION_INIT.height");
         return false;
     }
-    if (wgpu_c_default(148) != (ulong)(value21.viewFormatCount))
+    if (wgpu_c_default(196) != (ulong)(value28.viewFormatCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CONFIGURATION_INIT.viewFormatCount");
         return false;
     }
-    if (wgpu_c_default(149) != (ulong)((bool)value21.viewFormats))
+    if (wgpu_c_default(197) != (ulong)((bool)value28.viewFormats))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CONFIGURATION_INIT.viewFormats");
         return false;
     }
-    if (wgpu_c_default(150) != (ulong)(value21.alphaMode))
+    if (wgpu_c_default(198) != (ulong)(value28.alphaMode))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CONFIGURATION_INIT.alphaMode");
         return false;
     }
-    if (wgpu_c_default(151) != (ulong)(value21.presentMode))
+    if (wgpu_c_default(199) != (ulong)(value28.presentMode))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_CONFIGURATION_INIT.presentMode");
         return false;
     }
-    if (wgpu_c_default(152) != (ulong)((bool)value22.nextInChain))
+    if (wgpu_c_default(200) != (ulong)((bool)value29.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_DESCRIPTOR_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(153) != (ulong)((bool)value22.label.data))
+    if (wgpu_c_default(201) != (ulong)((bool)value29.label.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_DESCRIPTOR_INIT.label.data");
         return false;
     }
-    if (wgpu_c_default(154) != (ulong)(value22.label.length))
+    if (wgpu_c_default(202) != (ulong)(value29.label.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_DESCRIPTOR_INIT.label.length");
         return false;
     }
-    if (wgpu_c_default(155) != (ulong)((bool)value23.chain.next))
+    if (wgpu_c_default(203) != (ulong)((bool)value30.chain.next))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT.chain.next");
         return false;
     }
-    if (wgpu_c_default(156) != (ulong)(value23.chain.sType))
+    if (wgpu_c_default(204) != (ulong)(value30.chain.sType))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT.chain.sType");
         return false;
     }
-    if (wgpu_c_default(157) != (ulong)((bool)value23.hinstance))
+    if (wgpu_c_default(205) != (ulong)((bool)value30.hinstance))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT.hinstance");
         return false;
     }
-    if (wgpu_c_default(158) != (ulong)((bool)value23.hwnd))
+    if (wgpu_c_default(206) != (ulong)((bool)value30.hwnd))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT.hwnd");
         return false;
     }
-    if (wgpu_c_default(159) != (ulong)((bool)value24.nextInChain))
+    if (wgpu_c_default(207) != (ulong)((bool)value31.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_TEXTURE_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(160) != (ulong)((bool)value24.texture))
+    if (wgpu_c_default(208) != (ulong)((bool)value31.texture))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_TEXTURE_INIT.texture");
         return false;
     }
-    if (wgpu_c_default(161) != (ulong)(value24.status))
+    if (wgpu_c_default(209) != (ulong)(value31.status))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_SURFACE_TEXTURE_INIT.status");
         return false;
     }
-    if (wgpu_c_default(162) != (ulong)((bool)value25.nextInChain))
+    if (wgpu_c_default(210) != (ulong)(value32.offset))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT.offset");
+        return false;
+    }
+    if (wgpu_c_default(211) != (ulong)(value32.bytesPerRow))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT.bytesPerRow");
+        return false;
+    }
+    if (wgpu_c_default(212) != (ulong)(value32.rowsPerImage))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT.rowsPerImage");
+        return false;
+    }
+    if (wgpu_c_default(213) != (ulong)((bool)value33.texture))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXEL_COPY_TEXTURE_INFO_INIT.texture");
+        return false;
+    }
+    if (wgpu_c_default(214) != (ulong)(value33.mipLevel))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXEL_COPY_TEXTURE_INFO_INIT.mipLevel");
+        return false;
+    }
+    if (wgpu_c_default(215) != (ulong)(value33.origin.x))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXEL_COPY_TEXTURE_INFO_INIT.origin.x");
+        return false;
+    }
+    if (wgpu_c_default(216) != (ulong)(value33.origin.y))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXEL_COPY_TEXTURE_INFO_INIT.origin.y");
+        return false;
+    }
+    if (wgpu_c_default(217) != (ulong)(value33.origin.z))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXEL_COPY_TEXTURE_INFO_INIT.origin.z");
+        return false;
+    }
+    if (wgpu_c_default(218) != (ulong)(value33.aspect))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXEL_COPY_TEXTURE_INFO_INIT.aspect");
+        return false;
+    }
+    if (wgpu_c_default(219) != (ulong)((bool)value34.nextInChain))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_DESCRIPTOR_INIT.nextInChain");
+        return false;
+    }
+    if (wgpu_c_default(220) != (ulong)((bool)value34.label.data))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_DESCRIPTOR_INIT.label.data");
+        return false;
+    }
+    if (wgpu_c_default(221) != (ulong)(value34.label.length))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_DESCRIPTOR_INIT.label.length");
+        return false;
+    }
+    if (wgpu_c_default(222) != (ulong)(value34.usage))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_DESCRIPTOR_INIT.usage");
+        return false;
+    }
+    if (wgpu_c_default(223) != (ulong)(value34.dimension))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_DESCRIPTOR_INIT.dimension");
+        return false;
+    }
+    if (wgpu_c_default(224) != (ulong)(value34.size.width))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_DESCRIPTOR_INIT.size.width");
+        return false;
+    }
+    if (wgpu_c_default(225) != (ulong)(value34.size.height))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_DESCRIPTOR_INIT.size.height");
+        return false;
+    }
+    if (wgpu_c_default(226) != (ulong)(value34.size.depthOrArrayLayers))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_DESCRIPTOR_INIT.size.depthOrArrayLayers");
+        return false;
+    }
+    if (wgpu_c_default(227) != (ulong)(value34.format))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_DESCRIPTOR_INIT.format");
+        return false;
+    }
+    if (wgpu_c_default(228) != (ulong)(value34.mipLevelCount))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_DESCRIPTOR_INIT.mipLevelCount");
+        return false;
+    }
+    if (wgpu_c_default(229) != (ulong)(value34.sampleCount))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_DESCRIPTOR_INIT.sampleCount");
+        return false;
+    }
+    if (wgpu_c_default(230) != (ulong)(value34.viewFormatCount))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_DESCRIPTOR_INIT.viewFormatCount");
+        return false;
+    }
+    if (wgpu_c_default(231) != (ulong)((bool)value34.viewFormats))
+    {
+        io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_DESCRIPTOR_INIT.viewFormats");
+        return false;
+    }
+    if (wgpu_c_default(232) != (ulong)((bool)value35.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(163) != (ulong)((bool)value25.label.data))
+    if (wgpu_c_default(233) != (ulong)((bool)value35.label.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT.label.data");
         return false;
     }
-    if (wgpu_c_default(164) != (ulong)(value25.label.length))
+    if (wgpu_c_default(234) != (ulong)(value35.label.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT.label.length");
         return false;
     }
-    if (wgpu_c_default(165) != (ulong)(value25.format))
+    if (wgpu_c_default(235) != (ulong)(value35.format))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT.format");
         return false;
     }
-    if (wgpu_c_default(166) != (ulong)(value25.dimension))
+    if (wgpu_c_default(236) != (ulong)(value35.dimension))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT.dimension");
         return false;
     }
-    if (wgpu_c_default(167) != (ulong)(value25.baseMipLevel))
+    if (wgpu_c_default(237) != (ulong)(value35.baseMipLevel))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT.baseMipLevel");
         return false;
     }
-    if (wgpu_c_default(168) != (ulong)(value25.mipLevelCount))
+    if (wgpu_c_default(238) != (ulong)(value35.mipLevelCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT.mipLevelCount");
         return false;
     }
-    if (wgpu_c_default(169) != (ulong)(value25.baseArrayLayer))
+    if (wgpu_c_default(239) != (ulong)(value35.baseArrayLayer))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT.baseArrayLayer");
         return false;
     }
-    if (wgpu_c_default(170) != (ulong)(value25.arrayLayerCount))
+    if (wgpu_c_default(240) != (ulong)(value35.arrayLayerCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT.arrayLayerCount");
         return false;
     }
-    if (wgpu_c_default(171) != (ulong)(value25.aspect))
+    if (wgpu_c_default(241) != (ulong)(value35.aspect))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT.aspect");
         return false;
     }
-    if (wgpu_c_default(172) != (ulong)(value25.usage))
+    if (wgpu_c_default(242) != (ulong)(value35.usage))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT.usage");
         return false;
     }
-    if (wgpu_c_default(173) != (ulong)((bool)value26.nextInChain))
+    if (wgpu_c_default(243) != (ulong)((bool)value36.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_UNCAPTURED_ERROR_CALLBACK_INFO_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(174) != (ulong)((bool)value26.callback))
+    if (wgpu_c_default(244) != (ulong)((bool)value36.callback))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_UNCAPTURED_ERROR_CALLBACK_INFO_INIT.callback");
         return false;
     }
-    if (wgpu_c_default(175) != (ulong)((bool)value26.userdata1))
+    if (wgpu_c_default(245) != (ulong)((bool)value36.userdata1))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_UNCAPTURED_ERROR_CALLBACK_INFO_INIT.userdata1");
         return false;
     }
-    if (wgpu_c_default(176) != (ulong)((bool)value26.userdata2))
+    if (wgpu_c_default(246) != (ulong)((bool)value36.userdata2))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_UNCAPTURED_ERROR_CALLBACK_INFO_INIT.userdata2");
         return false;
     }
-    if (wgpu_c_default(177) != (ulong)((bool)value27.nextInChain))
+    if (wgpu_c_default(247) != (ulong)((bool)value37.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_ATTRIBUTE_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(178) != (ulong)(value27.format))
+    if (wgpu_c_default(248) != (ulong)(value37.format))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_ATTRIBUTE_INIT.format");
         return false;
     }
-    if (wgpu_c_default(179) != (ulong)(value27.offset))
+    if (wgpu_c_default(249) != (ulong)(value37.offset))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_ATTRIBUTE_INIT.offset");
         return false;
     }
-    if (wgpu_c_default(180) != (ulong)(value27.shaderLocation))
+    if (wgpu_c_default(250) != (ulong)(value37.shaderLocation))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_ATTRIBUTE_INIT.shaderLocation");
         return false;
     }
-    if (wgpu_c_default(181) != (ulong)((bool)value28.nextInChain))
+    if (wgpu_c_default(251) != (ulong)((bool)value38.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_BUFFER_LAYOUT_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(182) != (ulong)(value28.stepMode))
+    if (wgpu_c_default(252) != (ulong)(value38.stepMode))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_BUFFER_LAYOUT_INIT.stepMode");
         return false;
     }
-    if (wgpu_c_default(183) != (ulong)(value28.arrayStride))
+    if (wgpu_c_default(253) != (ulong)(value38.arrayStride))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_BUFFER_LAYOUT_INIT.arrayStride");
         return false;
     }
-    if (wgpu_c_default(184) != (ulong)(value28.attributeCount))
+    if (wgpu_c_default(254) != (ulong)(value38.attributeCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_BUFFER_LAYOUT_INIT.attributeCount");
         return false;
     }
-    if (wgpu_c_default(185) != (ulong)((bool)value28.attributes))
+    if (wgpu_c_default(255) != (ulong)((bool)value38.attributes))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_BUFFER_LAYOUT_INIT.attributes");
         return false;
     }
-    if (wgpu_c_default(186) != (ulong)((bool)value29.nextInChain))
+    if (wgpu_c_default(256) != (ulong)((bool)value39.nextInChain))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_STATE_INIT.nextInChain");
         return false;
     }
-    if (wgpu_c_default(187) != (ulong)((bool)value29.module_))
+    if (wgpu_c_default(257) != (ulong)((bool)value39.module_))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_STATE_INIT.module");
         return false;
     }
-    if (wgpu_c_default(188) != (ulong)((bool)value29.entryPoint.data))
+    if (wgpu_c_default(258) != (ulong)((bool)value39.entryPoint.data))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_STATE_INIT.entryPoint.data");
         return false;
     }
-    if (wgpu_c_default(189) != (ulong)(value29.entryPoint.length))
+    if (wgpu_c_default(259) != (ulong)(value39.entryPoint.length))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_STATE_INIT.entryPoint.length");
         return false;
     }
-    if (wgpu_c_default(190) != (ulong)(value29.constantCount))
+    if (wgpu_c_default(260) != (ulong)(value39.constantCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_STATE_INIT.constantCount");
         return false;
     }
-    if (wgpu_c_default(191) != (ulong)((bool)value29.constants))
+    if (wgpu_c_default(261) != (ulong)((bool)value39.constants))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_STATE_INIT.constants");
         return false;
     }
-    if (wgpu_c_default(192) != (ulong)(value29.bufferCount))
+    if (wgpu_c_default(262) != (ulong)(value39.bufferCount))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_STATE_INIT.bufferCount");
         return false;
     }
-    if (wgpu_c_default(193) != (ulong)((bool)value29.buffers))
+    if (wgpu_c_default(263) != (ulong)((bool)value39.buffers))
     {
         io::eprintfn("wgpu default mismatch: %s", "WGPU_VERTEX_STATE_INIT.buffers");
         return false;
     }
-    io::printn("wgpu C/C3 descriptor defaults verified: 194 fields");
+    io::printn("wgpu C/C3 descriptor defaults verified: 264 fields");
     return true;
 }

@@ -2,7 +2,7 @@
 // Reference: Zed f0d896f2c18a543335eb155f729d36b624695591, crates/gpui/src/element.rs.
 // Built-in measured rows/columns/labels; no Taffy or Rust trait/API parity.
 module ui::elements;
-import ui, gpu, gpui @public, std::math, input;
+import ui, gpu, gpui @public, std::math, input, text;
 
 excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
          WRONG_PHASE, INVALID_ELEMENT, DUPLICATE_KEY, CAPACITY, STALE_ELEMENT,
@@ -32,11 +32,13 @@ struct Element
     float padding, gap, scale, grow_weight;
     Align alignment;
     Justify justification;
+    uint font_size;
     ui::Color background, hover, pressed, foreground, focus_color;
     ui::Action action;
     String text;
     bool is_container, is_row, has_background, has_hover, has_pressed, clips, scrolls;
     bool accepts_focus, disabled, has_focus_color;
+    bool shaped;
 }
 fn Element box(Key key, float height) => { .key = key, .height_size = px(height) };
 fn Element Element.column(self, float padding, float gap)
@@ -61,7 +63,11 @@ fn Element Element.enabled(self, bool value = true) { self.disabled = !value; re
 fn Element Element.focus_ring(self, ui::Color color) { self.focus_color = color; self.has_focus_color = true; return self; }
 fn Element Element.label(self, String text, float scale, ui::Color color)
 {
-    self.text = text; self.scale = scale; self.foreground = color; return self;
+    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; return self;
+}
+fn Element Element.shaped_label(self, String value, uint pixels, ui::Color color)
+{
+    self.text = value; self.font_size = pixels; self.foreground = color; self.shaped = true; return self;
 }
 fn Element Element.inset(self, float padding) { self.padding = padding; return self; }
 fn Element Element.clip(self) { self.clips = true; return self; }
@@ -85,6 +91,7 @@ struct NodeData
     ui::Rect bounds, layout_bounds, clip_bounds;
     float scroll_max;
     float intrinsic_width, intrinsic_height;
+    text::Run text_run;
     ElementId id;
     uint first_child, last_child, next_sibling;
     sz text_offset, text_length;
@@ -137,7 +144,7 @@ fn bool valid_element(Element e) @private =>
     math::is_finite(e.grow_weight) && e.grow_weight >= 0 &&
     e.alignment >= Align.STRETCH && e.alignment <= Align.END &&
     e.justification >= Justify.START && e.justification <= Justify.SPACE_BETWEEN &&
-    math::is_finite(e.scale) && (!e.text.len || e.scale > 0) &&
+    math::is_finite(e.scale) && (e.shaped ? (e.font_size > 0 && e.font_size <= 128) : (!e.text.len || e.scale > 0)) &&
     (!e.scrolls || e.is_container) &&
     finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color);
 
@@ -207,6 +214,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     State* state = validate_tree(tree)!;
     if (state.active) return FRAME_BUSY~;
     if (!finite_rect(viewport) || !valid_element(root)) return INVALID_ELEMENT~;
+    if (root.shaped) text::valid(root.text, root.font_size)!;
     if (root.text.len > state.text.len) return CAPACITY~;
     if (state.epoch == ulong::max) return GENERATION_EXHAUSTED~;
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
@@ -238,6 +246,7 @@ fn Node? Frame.add(self, Node parent, Element element)
     State* state = require_phase(self, Phase.BUILD)!;
     NodeData* owner = validate_node(self, parent)!;
     if (!owner.style.is_container || !valid_element(element)) return INVALID_ELEMENT~;
+    if (element.shaped) text::valid(element.text, element.font_size)!;
     for (uint child = owner.first_child; child; child = state.nodes[child - 1].next_sibling)
     {
         if (state.nodes[child - 1].style.key == element.key) return DUPLICATE_KEY~;
@@ -291,6 +300,11 @@ fn void? measure(State* state, uint index) @private
     double height = node.style.is_row ? cross : main;
     double text_width = (double)node.text_length * 6 * node.style.scale;
     double text_height = node.text_length ? (double)7 * node.style.scale : 0;
+    if (node.style.shaped)
+    {
+        node.text_run = state.staging.atlas.prepare((String)state.text[node.text_offset:node.text_length], node.style.font_size)!;
+        text_width = node.text_run.width; text_height = node.text_run.height;
+    }
     if (text_width > width) width = text_width;
     if (text_height > height) height = text_height;
     width += (double)2 * node.style.padding;
@@ -388,6 +402,7 @@ fn void? layout_children(State* state, uint index) @private
 fn void? Frame.layout(self)
 {
     State* state = require_phase(self, Phase.BUILD)!;
+    state.staging.reset_text()!;
     measure(state, 0)!;
     layout_children(state, 0)!;
     state.phase = Phase.LAYOUT;
@@ -501,9 +516,12 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
         if (node.text_length)
         {
             float x = node.bounds.x + node.style.padding;
-            float y = node.bounds.y + (node.bounds.height - 7 * node.style.scale) / 2;
-            if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(x + (float)node.text_length * 6 * node.style.scale)) return INVALID_ELEMENT~;
-            state.staging.text((String)state.text[node.text_offset:node.text_length], x, y, node.style.scale, node.style.foreground)!;
+            float height = node.style.shaped ? node.text_run.height : 7 * node.style.scale;
+            float width = node.style.shaped ? node.text_run.width : (float)node.text_length * 6 * node.style.scale;
+            float y = node.bounds.y + (node.bounds.height - height) / 2;
+            if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(x + width)) return INVALID_ELEMENT~;
+            if (node.style.shaped) { state.staging.shaped_run(node.text_run, x, y, node.style.foreground)!; }
+            else { state.staging.text((String)state.text[node.text_offset:node.text_length], x, y, node.style.scale, node.style.foreground)!; }
         }
         for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling) paint_node(state, child - 1, hovered)!;
         paint_focus(state, node)!;
@@ -579,6 +597,7 @@ fn ElementId? Tree.find(&self, Key[] keys)
     return STALE_ELEMENT~;
 }
 fn ulong? Tree.activations(&self, ElementId id) => resolve(self, id)!.activations;
+fn char[]? Tree.text_pixels(&self) => validate_tree(self)!.scene.atlas.data();
 fn Hit? Tree.hit(&self, float x, float y)
 {
     State* state = validate_tree(self)!;

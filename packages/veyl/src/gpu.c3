@@ -3,10 +3,10 @@ alias w = module wgpu::raw;
 alias win = module platform::raw;
 import wgpu::raw @public, platform::raw @public;
 import ownership::lease @public;
-import std::atomic, std::io, libc, input;
+import std::atomic, std::io, std::math, libc, input, text;
 
 excuse { INITIALIZATION_FAILED, RENDER_FAILED, INVALID_SCENE, WRONG_THREAD }
-struct Quad { float x, y, width, height, r, g, b, a; }
+struct Quad { float x, y, width, height, r, g, b, a, u, v, uw, vh; }
 alias Input = input::Batch;
 const QUAD_CAPACITY = 8192;
 const char[*] SHADER = $embed("quad.wgsl");
@@ -24,6 +24,9 @@ struct State @private
     w::WGPUQueue queue;
     w::WGPURenderPipeline pipeline;
     w::WGPUBuffer buffer;
+    w::WGPUTexture atlas;
+    w::WGPUTextureView atlas_view;
+    w::WGPUBindGroup atlas_group;
     w::WGPUSurfaceConfiguration config;
     Atomic{uint} errors;
     bool configured;
@@ -69,6 +72,9 @@ fn void destroy(State* state) @private
     if (state.device) (void)w::wgpuDevicePoll(state.device, 1, null);
     if (state.buffer) w::wgpuBufferRelease(state.buffer);
     if (state.pipeline) w::wgpuRenderPipelineRelease(state.pipeline);
+    if (state.atlas_group) w::wgpuBindGroupRelease(state.atlas_group);
+    if (state.atlas_view) w::wgpuTextureViewRelease(state.atlas_view);
+    if (state.atlas) w::wgpuTextureRelease(state.atlas);
     if (state.surface)
     {
         if (state.configured) w::wgpuSurfaceUnconfigure(state.surface);
@@ -144,7 +150,7 @@ fn void? create_pipeline(State* state) @private
     if (!shader) return INITIALIZATION_FAILED~;
     defer w::wgpuShaderModuleRelease(shader);
 
-    w::WGPUVertexAttribute[2] attributes;
+    w::WGPUVertexAttribute[3] attributes;
     foreach (index, &attribute : attributes)
     {
         *attribute = w::init_vertex_attribute();
@@ -155,7 +161,7 @@ fn void? create_pipeline(State* state) @private
     w::WGPUVertexBufferLayout layout = w::init_vertex_buffer_layout();
     layout.arrayStride = Quad::size;
     layout.stepMode = w::VERTEX_STEP_MODE_INSTANCE;
-    layout.attributeCount = 2;
+    layout.attributeCount = 3;
     layout.attributes = &attributes[0];
     w::WGPUBlendState blend = w::init_blend_state();
     blend.color.srcFactor = w::BLEND_FACTOR_SRC_ALPHA;
@@ -176,6 +182,38 @@ fn void? create_pipeline(State* state) @private
     desc.vertex.bufferCount = 1;
     desc.vertex.buffers = &layout;
     desc.fragment = &fragment;
+
+    w::WGPUTextureDescriptor texture_desc = w::init_texture_descriptor();
+    texture_desc.size = {text::WIDTH, text::HEIGHT, 1};
+    texture_desc.dimension = w::TEXTURE_DIMENSION_2_D;
+    texture_desc.format = w::TEXTURE_FORMAT_R8_UNORM;
+    texture_desc.usage = w::TEXTURE_USAGE_TEXTURE_BINDING | w::TEXTURE_USAGE_COPY_DST;
+    state.atlas = w::wgpuDeviceCreateTexture(state.device, &texture_desc);
+    if (!state.atlas) return INITIALIZATION_FAILED~;
+    state.atlas_view = w::wgpuTextureCreateView(state.atlas, null);
+    if (!state.atlas_view) return INITIALIZATION_FAILED~;
+    w::WGPUBindGroupLayoutEntry entry = w::init_bind_group_layout_entry();
+    entry.visibility = w::SHADER_STAGE_FRAGMENT;
+    entry.texture.sampleType = w::TEXTURE_SAMPLE_TYPE_FLOAT;
+    entry.texture.viewDimension = w::TEXTURE_VIEW_DIMENSION_2_D;
+    w::WGPUBindGroupLayoutDescriptor group_desc = w::init_bind_group_layout_descriptor();
+    group_desc.entryCount = 1; group_desc.entries = &entry;
+    w::WGPUBindGroupLayout group = w::wgpuDeviceCreateBindGroupLayout(state.device, &group_desc);
+    if (!group) return INITIALIZATION_FAILED~;
+    defer w::wgpuBindGroupLayoutRelease(group);
+    w::WGPUPipelineLayoutDescriptor pipeline_layout_desc = w::init_pipeline_layout_descriptor();
+    pipeline_layout_desc.bindGroupLayoutCount = 1;
+    pipeline_layout_desc.bindGroupLayouts = &group;
+    w::WGPUPipelineLayout pipeline_layout = w::wgpuDeviceCreatePipelineLayout(state.device, &pipeline_layout_desc);
+    if (!pipeline_layout) return INITIALIZATION_FAILED~;
+    defer w::wgpuPipelineLayoutRelease(pipeline_layout);
+    desc.layout = pipeline_layout;
+    w::WGPUBindGroupEntry binding = w::init_bind_group_entry();
+    binding.textureView = state.atlas_view;
+    w::WGPUBindGroupDescriptor binding_desc = w::init_bind_group_descriptor();
+    binding_desc.layout = group; binding_desc.entryCount = 1; binding_desc.entries = &binding;
+    state.atlas_group = w::wgpuDeviceCreateBindGroup(state.device, &binding_desc);
+    if (!state.atlas_group) return INITIALIZATION_FAILED~;
     state.pipeline = w::wgpuDeviceCreateRenderPipeline(state.device, &desc);
     if (!state.pipeline || state.errors.load()) return INITIALIZATION_FAILED~;
 
@@ -267,10 +305,27 @@ fn bool? poll(RendererOwner owner, Input* input, bool wait = true) @nodiscard
     return alive;
 }
 
-fn bool? draw(RendererOwner owner, Quad[] quads) @nodiscard
+fn bool valid_quad(Quad q) @private =>
+    math::is_finite(q.x) && math::is_finite(q.y) && math::is_finite(q.width) && math::is_finite(q.height) &&
+    q.width >= 0 && q.height >= 0 && math::is_finite(q.x + q.width) && math::is_finite(q.y + q.height) &&
+    math::is_finite(q.r) && math::is_finite(q.g) && math::is_finite(q.b) && math::is_finite(q.a) &&
+    math::is_finite(q.u) && math::is_finite(q.v) && math::is_finite(q.uw) && math::is_finite(q.vh) &&
+    q.u >= 0 && q.v >= 0 && q.u < text::WIDTH && q.v < text::HEIGHT &&
+    q.uw >= 0 && q.vh >= 0 && q.u + q.uw <= text::WIDTH && q.v + q.vh <= text::HEIGHT;
+fn void? validate_scene(Quad[] quads, char[] pixels = {})
+{
+    if (quads.len > QUAD_CAPACITY) return INVALID_SCENE~;
+    if (pixels.len && pixels.len != text::WIDTH * text::HEIGHT) return INVALID_SCENE~;
+    if (pixels.len && pixels[0] != 255) return INVALID_SCENE~;
+    foreach (quad : quads)
+    {
+        if (!valid_quad(quad) || (!pixels.len && (quad.u || quad.v || quad.uw || quad.vh))) return INVALID_SCENE~;
+    }
+}
+fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}) @nodiscard
 {
     State* state = state_for(owner)!;
-    if (quads.len > QUAD_CAPACITY) return INVALID_SCENE~;
+    validate_scene(quads, pixels)!;
     uint width = state.input.width;
     uint height = state.input.height;
     if (!width || !height) return false;
@@ -301,6 +356,15 @@ fn bool? draw(RendererOwner owner, Quad[] quads) @nodiscard
         return RENDER_FAILED~;
     }
     state.retries = 0;
+    w::WGPUTexelCopyTextureInfo destination = w::init_texel_copy_texture_info();
+    destination.texture = state.atlas;
+    w::WGPUTexelCopyBufferLayout copy_layout = w::init_texel_copy_buffer_layout();
+    copy_layout.bytesPerRow = pixels.len ? text::WIDTH : 1;
+    copy_layout.rowsPerImage = pixels.len ? text::HEIGHT : 1;
+    w::WGPUExtent3D copy_size = {pixels.len ? text::WIDTH : 1, pixels.len ? text::HEIGHT : 1, 1};
+    char white = 255;
+    w::wgpuQueueWriteTexture(state.queue, &destination, pixels.len ? pixels.ptr : &white,
+        pixels.len ? (usz)pixels.len : 1, &copy_layout, &copy_size);
     foreach (index, quad : quads)
     {
         state.staging[index] = quad;
@@ -326,6 +390,7 @@ fn bool? draw(RendererOwner owner, Quad[] quads) @nodiscard
     if (!frame.pass) return RENDER_FAILED~;
     frame.pass_open = true;
     w::wgpuRenderPassEncoderSetPipeline(frame.pass, state.pipeline);
+    w::wgpuRenderPassEncoderSetBindGroup(frame.pass, 0, state.atlas_group, 0, null);
     w::wgpuRenderPassEncoderSetVertexBuffer(frame.pass, 0, state.buffer, 0, (ulong)(quads.len ? quads.len : 1) * Quad::size);
     if (quads.len) w::wgpuRenderPassEncoderDraw(frame.pass, 6, (uint)quads.len, 0, 0);
     w::wgpuRenderPassEncoderEnd(frame.pass);

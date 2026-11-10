@@ -32,6 +32,9 @@ wgpuCommandEncoderBeginRenderPass wgpuCommandEncoderFinish wgpuCommandEncoderRel
 wgpuRenderPassEncoderSetPipeline wgpuRenderPassEncoderSetVertexBuffer
 wgpuRenderPassEncoderDraw wgpuRenderPassEncoderEnd wgpuRenderPassEncoderRelease
 wgpuCommandBufferRelease wgpuDeviceDestroy
+wgpuDeviceCreateTexture wgpuQueueWriteTexture
+wgpuDeviceCreateBindGroupLayout wgpuDeviceCreatePipelineLayout wgpuDeviceCreateBindGroup
+wgpuRenderPassEncoderSetBindGroup wgpuBindGroupRelease wgpuBindGroupLayoutRelease wgpuPipelineLayoutRelease
 '''.split()
 INITIALIZERS = '''
 WGPU_REQUEST_ADAPTER_OPTIONS_INIT WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT
@@ -43,6 +46,9 @@ WGPU_VERTEX_ATTRIBUTE_INIT WGPU_VERTEX_BUFFER_LAYOUT_INIT WGPU_BLEND_STATE_INIT
 WGPU_COLOR_TARGET_STATE_INIT WGPU_FRAGMENT_STATE_INIT WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT
 WGPU_BUFFER_DESCRIPTOR_INIT WGPU_SURFACE_TEXTURE_INIT WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT
 WGPU_RENDER_PASS_DESCRIPTOR_INIT WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT
+WGPU_TEXTURE_DESCRIPTOR_INIT WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT
+WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT WGPU_BIND_GROUP_ENTRY_INIT WGPU_BIND_GROUP_DESCRIPTOR_INIT
+WGPU_TEXEL_COPY_TEXTURE_INFO_INIT WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT
 '''.split()
 PRIMITIVES = {
     'void': 'void', 'char': 'char', 'int': 'int', 'unsigned int': 'uint',
@@ -195,6 +201,9 @@ def main():
 
     def init_expr(expression, expected=None):
         expression = expression.strip()
+        if expression == '_wgpu_STRUCT_ZERO_INIT':
+            if expected not in records: raise RuntimeError(f'Zero initializer requires a known record: {expected}')
+            return '(' + expected + '){}'
         if expression.startswith('_wgpu_MAKE_INIT_STRUCT'):
             typ, fields = parse_init(expression)
             return '(' + typ + '){ ' + ', '.join('.' + ident(n) + ' = ' + init_expr(v, dict(records[typ])[n]) for n, v in fields) + ' }'
@@ -204,7 +213,7 @@ def main():
         if match := re.fullmatch(r'_wgpu_ENUM_ZERO_INIT\((\w+)\)', expression): return '(' + match[1] + ')0'
         if expression.startswith('WGPU'):
             if expression in {'WGPU_STRLEN'}: return 'usz::max'
-            if expression in {'WGPU_DEPTH_SLICE_UNDEFINED', 'WGPU_MIP_LEVEL_COUNT_UNDEFINED', 'WGPU_ARRAY_LAYER_COUNT_UNDEFINED'}: return 'uint::max'
+            if expression in {'WGPU_DEPTH_SLICE_UNDEFINED', 'WGPU_MIP_LEVEL_COUNT_UNDEFINED', 'WGPU_ARRAY_LAYER_COUNT_UNDEFINED', 'WGPU_COPY_STRIDE_UNDEFINED'}: return 'uint::max'
             if expression == 'WGPU_WHOLE_SIZE': return 'ulong::max'
             if expression == 'WGPU_TRUE': return '1'
             if expression == 'WGPU_FALSE': return '0'

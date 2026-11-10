@@ -36,3 +36,10 @@ their upstream license and dependency notices also apply to any future packaged
 distribution. The entity/context slice is an original C3 behavioral adaptation
 using the pinned GPUI references in [port-map.md](port-map.md). No Rust
 implementation text or GPUI Kit implementation source was copied.
+
+The Windows text adapter uses the operating system's DirectWrite implementation
+and font collection. Private ABI declarations and generated method-slot metadata
+are derived from Microsoft's Windows SDK 10.0.26100.0 `dwrite.h`. SDK copyright and
+license terms belong to Microsoft. No DirectWrite implementation or system fonts
+are copied into this repository or redistributed. Microsoft API documentation is
+linked from [the text API notes](api-design.md#shaped-text).

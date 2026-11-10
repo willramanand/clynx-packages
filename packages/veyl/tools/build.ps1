@@ -24,9 +24,11 @@ try {
     }
     & $cl.FullName /nologo /c /std:c11 /W4 /WX /O2 /MD /I.local/wgpu/include /Fobuild/wgpu_abi.obj native/generated_wgpu_abi.c
     if ($LASTEXITCODE) { throw 'C ABI verification compilation failed.' }
+    & $cl.FullName /nologo /c /std:c++17 /W4 /WX /O2 /MD /Fobuild/text_abi.obj native/text_abi.cpp
+    if ($LASTEXITCODE) { throw 'Text SDK verification compilation failed.' }
     $sources = @(Get-ChildItem src -Filter *.c3 -Recurse | ForEach-Object FullName)
     $safety = if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
-    & $compiler compile @sources -O1 $safety --wincrt=dynamic -o build/gpui-c3 -z build/window.obj -z build/wgpu_abi.obj -z .local/wgpu/lib/wgpu_native.dll.lib -l user32 -l gdi32
+    & $compiler compile @sources -O1 $safety --wincrt=dynamic -o build/gpui-c3 -z build/window.obj -z build/wgpu_abi.obj -z build/text_abi.obj -z .local/wgpu/lib/wgpu_native.dll.lib -l user32 -l dwrite -l gdi32
     if ($LASTEXITCODE) { throw 'C3 compilation failed.' }
     Copy-Item -LiteralPath .local/wgpu/lib/wgpu_native.dll -Destination build/wgpu_native.dll
     Write-Host 'Built build/gpui-c3.exe'

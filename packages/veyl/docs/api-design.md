@@ -458,3 +458,36 @@ resolved boxes. Limits remain 64 nodes and 16 keyed path levels.
 
 This engine is original C3 code; it does not provide Taffy, full CSS flexbox,
 baseline alignment, absolute positioning, text wrapping, grid or API parity.
+
+### Shaped text
+
+`shaped_label(utf8, pixel_size, color)` uses Windows DirectWrite. The current
+default is Segoe UI with system fallback and an `en-us` format locale. Strict UTF8
+conversion rejects malformed scalars and surrogate encodings. The single-line
+API rejects controls, limits a label to 2048 bytes and limits font size to 1–128.
+
+DirectWrite text layouts provide natural widths, line height and overhangs.
+A C3 `IDWriteTextRenderer` callback obtains glyph-run alpha masks through
+`IDWriteGlyphRunAnalysis`. Antialiased subpixel coverage is averaged to grayscale;
+this path does not claim display-specific ClearType, gamma or color-emoji parity.
+The existing wgpu renderer uploads an R8 atlas and samples it while preserving
+paint order. Solid quads use a reserved opaque texel. Cropping adjusts geometry
+and atlas coordinates together.
+
+Each staging scene owns its copied 2048×1024 atlas, 64 exact text/size cache entries
+and 4096 cached string bytes. Layout resets staging storage; aborted work cannot
+alter the committed scene. This is a per-frame cache, without cross-frame glyph
+eviction or a performance claim. Factory, format, layout and glyph-analysis COM
+references are explicitly released on normal/fault exits. The renderer callback
+is synchronous and does not escape its drawing scope.
+
+Method slots are generated from the pinned SDK inheritance declarations. Eighteen
+independent C++ SDK facts check structs, offsets, constants and factory identity.
+The GPU subset now contains 49 functions, 122 types and 40 initializers, checked
+against 911 layout/enum facts and 264 default fields.
+
+References: [DirectWrite rendering interfaces](https://learn.microsoft.com/en-us/windows/win32/direct2d/direct2d-and-directwrite),
+[glyph analysis](https://learn.microsoft.com/en-us/windows/win32/api/dwrite/nf-dwrite-idwritefactory-createglyphrunanalysis),
+[alpha textures](https://learn.microsoft.com/en-us/windows/win32/api/dwrite/nf-dwrite-idwriteglyphrunanalysis-createalphatexture).
+Wrapping, editing/caret/selection, IME, font/style selection, DPI qualification and
+accessibility remain follow-up work. Native visual review is pending.

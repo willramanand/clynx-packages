@@ -38,7 +38,7 @@ fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action
 {
     el::Element description = el::box(key, height).inset(12)
         .bg(ui::rgb(color)).hover_bg(ui::rgb(0x53b4c5)).pressed_bg(ui::rgb(0x35748c))
-        .on_click(action).label(label, 2, ui::rgb(0xe9eef8));
+        .on_click(action).shaped_label(label, 18, ui::rgb(0xe9eef8));
     if (flexible) description = description.width(el::px(0)).grow();
     (void)frame.add(parent, description)!;
 }
@@ -57,27 +57,28 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, input::Size size
     tree.@frame({40, 40, panel_width, panel_height}, el::box(ROOT, 0).column(24, 14).scroll_y().bg(ui::rgb(0x152037)); el::Frame frame)
     {
         el::Node root = frame.root()!;
-        (void)frame.add(root, el::box((el::Key)2, 28).label("GPUI C3", 4, white))!;
-        (void)frame.add(root, el::box((el::Key)3, 14).label("TAB FOCUS - ENTER OR SPACE TO ACTIVATE", 2, muted))!;
+        (void)frame.add(root, el::box((el::Key)2, 0).height(el::content()).shaped_label("GPUI C3", 32, white))!;
+        (void)frame.add(root, el::box((el::Key)3, 0).height(el::content()).shaped_label("Tab focus · Enter or Space to activate", 16, muted))!;
         el::Node counter = frame.add(root, el::box((el::Key)4, 72).column(12, 8).bg(ui::rgb(0x1c2b46)))!;
-        (void)frame.add(counter, el::box((el::Key)1, 14).label("CLICKS", 2, muted))!;
-        (void)frame.add(counter, el::box((el::Key)2, 21).label((String)io::bprintf(&digits, "%d", state.clicks)!, 3, white))!;
+        (void)frame.add(counter, el::box((el::Key)1, 14).shaped_label("Clicks", 14, muted))!;
+        (void)frame.add(counter, el::box((el::Key)2, 21).shaped_label((String)io::bprintf(&digits, "%d", state.clicks)!, 24, white))!;
         el::Node controls = frame.add(root, el::box((el::Key)40, 0).height(el::content()).row(0, 12).align(el::Align.CENTER))!;
         if (state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, 42, 0x293b58, true)!;
         button(frame, controls, INCREMENT_KEY, INCREMENT, (String)io::bprintf(&digits, "+ ADD %d", increments)!, 50, 0x419bad, true)!;
         if (!state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, 42, 0x293b58, true)!;
         button(frame, root, (el::Key)22, SWAP, "SWAP BUTTON ORDER", 38, 0x293b58)!;
-        (void)frame.add(root, el::box((el::Key)5, 14).label("WEAK OBSERVER NOTIFICATIONS", 2, muted))!;
-        (void)frame.add(root, el::box((el::Key)6, 14).label((String)io::bprintf(&digits, "%d - LAST CLICKS %d", metrics.notifications, metrics.last_clicks)!, 2, white))!;
-        (void)frame.add(root, el::box((el::Key)7, 7).label("WHEEL OVER ROWS - THEN OVER PANEL TO SCROLL OUTER", 1, muted))!;
-        (void)frame.add(root, el::box((el::Key)9, 14).label((String)io::bprintf(&digits, "SELECTED ROW %d", state.selected)!, 2, white))!;
+        (void)frame.add(root, el::box((el::Key)5, 0).height(el::content()).shaped_label("Weak observer notifications", 14, muted))!;
+        (void)frame.add(root, el::box((el::Key)6, 0).height(el::content()).shaped_label((String)io::bprintf(&digits, "%d · Last clicks %d", metrics.notifications, metrics.last_clicks)!, 16, white))!;
+        (void)frame.add(root, el::box((el::Key)7, 0).height(el::content()).shaped_label("Wheel over the list or the surrounding panel", 14, muted))!;
+        (void)frame.add(root, el::box((el::Key)9, 0).height(el::content()).shaped_label((String)io::bprintf(&digits, "Selected row %d", state.selected)!, 16, white))!;
         el::Node list = frame.add(root, el::box((el::Key)30, 130).column(8, 6).scroll_y().bg(ui::rgb(0x1c2b46)))!;
         for (uint i = 0; i < 12; i++)
         {
             button(frame, list, (el::Key)(i + 1), (ui::Action)((uint)ROW_BASE + i),
                 (String)io::bprintf(&digits, "ROW %d - SELECT", i + 1)!, 30, i % 2 ? 0x293b58 : 0x334d6b)!;
         }
-        (void)frame.add(root, el::box((el::Key)8, 7).label("BITMAP TEXT PROTOTYPE - ESC TO CLOSE", 1, muted))!;
+        (void)frame.add(root, el::box((el::Key)8, 0).height(el::content()).shaped_label("café · Ελληνικά · مرحبا · שלום · 世界 · 😀", 20, white))!;
+        (void)frame.add(root, el::box((el::Key)10, 0).height(el::content()).shaped_label("System-shaped text · Escape to close", 14, muted))!;
         frame.finish()!;
     }!;
 }
@@ -154,7 +155,7 @@ fn void? run(bool smoke)
         if (rebuild(&tree, &app, counter, metrics, size)!) changed = true;
         if (changed || smoke)
         {
-            if (gpu::draw(renderer, tree.quads()!)!) frames++;
+            if (gpu::draw(renderer, tree.quads()!, tree.text_pixels()!)!) frames++;
         }
         if (smoke && frames >= 3) break;
     }

@@ -46,7 +46,13 @@ constraints, weighted positive free-space growth and alignment/justification.
 The demo's keyed add/reset controls share a flexible row. This is a bounded layout
 engine for the built-in tree, not Taffy/CSS layout parity.
 
-Next continue T5 with proven text shaping/rasterization and editing/IME.
+T12 adds Windows DirectWrite single-line shaping, fallback, measured overhangs and
+glyph rasterization through a transactional grayscale atlas. C3 manages the COM
+scopes and wgpu texture upload. Native mixed-script/cleanup/atlas checks and GPU
+smoke have run; visual review waits for computer availability. Bitmap labels
+remain available explicitly. Editing, wrapping and IME remain open.
+
+Next reorganize platform boundaries, then continue T5 with editing/IME.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
 deferred until then; task numbers do not put Kit ahead of unfinished T5 work.

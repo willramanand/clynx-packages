@@ -14,10 +14,10 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - First executed platform Windows x64; macOS/Linux adapters pending.
 - C3 owns GPU descriptors/device/pipeline/frame submission/cleanup through generated
   private raw ABI subset. Native C only Win32 window/input + verification facts.
-- Raw ABI subset40functions/99types/30initializers ≠ complete wgpu API.
+- Raw ABI subset49functions/122types/40initializers ≠ complete wgpu API.
 - C3 no implicit destructor/copy hook; scoped cleanup ≠ compiler-enforced RAII.
 - First UI borrows GPUI architecture; no GPUI source/API/component parity claim.
-- First text bitmap ASCII; shaping/Unicode/IME/accessibility deferred.
+- First text bitmap ASCII; T12 DirectWrite shaped single lines + grayscale atlas; editing/IME/accessibility deferred.
 - Native input ! bounded ordered normalized events; four navigation/activation keys initially; text/IME/full key map deferred.
 - No runtime network services, telemetry, package fetching or incidental downloads.
 
@@ -36,6 +36,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.scroll: Element.clip/scroll_y + scoped Scene clip; keyed scroll_info and Tree.scroll pixel deltas; nested residual routing + native vertical-wheel events.
 - I.input: typed Event/Batch + bounded native queue, validated ABI/normalization; Tree.dispatch, focus/focused/window_focus + key activation; same Action values as pointer input.
 - I.layout: row/column value descriptions; pixel/percentage/content lengths, min/max bounds, weighted grow, alignment/justification; measured bitmap text + nested content; root viewport authoritative.
+- I.text: UTF8 shaped_label values → private Windows DirectWrite shaping/rasterization → bounded frame-owned grayscale atlas; C3 owns native scoped cleanup + wgpu upload; legacy bitmap labels remain explicit.
 
 ## §V
 
@@ -68,6 +69,8 @@ V26: focus ! live keyed visible enabled action target, committed tree order Tab/
 V27: Enter/Space ! one activation on matching initial-down/up identity/action/key; repeat cannot multiply activation; unfocused window/modifier shortcuts/keyup without arm cannot activate; focus ring clipped with content, failed frame cannot publish focus candidates.
 V28: layout ! finite nonnegative measured/resolved sizes; row/column gaps/padding + explicit pixel/percentage/content sizing; min/max before weighted positive free-space distribution; bounded items freeze, residual redistributes; overflow never silently shrinks fixed sizes.
 V29: content sizing ! bottom-up child/text measurement; percentages resolve against final parent content box, intrinsic percentage contribution zero before constraints; root uses viewport; layout failure/abort cannot publish geometry/identity/focus/scroll candidates.
+V30: shaped text ! strict UTF8→UTF16 validation, bounded size/input/raster/cache capacity, native shaping metrics/overhang used for layout/paint; no splitting UTF8 by bytes; COM layout/format/factory/glyph analysis released on ordinary/fault exits.
+V31: atlas ! frame-owned copied pixels + exact text/size cache keys; failed frame cannot mutate committed atlas; clipped text adjusts atlas coordinates with geometry; GPU descriptor/default ABI checks + finite bounded UV validation before native upload.
 
 ## §T
 
@@ -76,13 +79,14 @@ T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
-T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T11; text shaping/full keyboard/IME remain|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout
+T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T12; editing/full keyboard/IME remain|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text
 T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
 T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
 T8|x|T5 element slice: checked phases, scoped builder, exact keyed identity + retained press/count state, committed hit/paint output; safe+unchecked/native checks + reorder/drag/resize review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,I.elements,I.entities,I.ui,I.gpu
 T9|x|T5 overflow slice: shared paint/hit clipping, keyed vertical scroll, nested wheel routing + native wheel adapter; safe+unchecked checks/GPU smoke/native scroll+selection review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,V21,V22,V23,V24,I.scroll,I.elements,I.ui,I.gpu,I.run
 T10|x|T5 input/focus slice: ordered native events, typed batch, keyed Tab focus/Enter/Space actions; safe+unchecked/native queue checks/GPU smoke + keyboard/pointer review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,V21,V23,V24,V25,V26,V27,I.input,I.elements,I.scroll,I.gpu,I.run
 T11|x|T5 layout slice: rows, constrained pixel/percentage/content sizing, measured nested content, weighted grow/alignment; focused geometry/transaction checks + safe/unchecked/native smoke + pointer/reorder review pass|V1,V16,V18,V19,V21,V22,V26,V28,V29,I.layout,I.elements,I.scroll,I.input,I.run
+T12|~|T5 text slice: private DirectWrite shaping/rasterization, strict Unicode decoding, transactional grayscale atlas + C3 GPU sampling; native text/ownership/geometry checks + safe/unchecked; visual review pending user computer availability|V1,V3,V5,V6,V7,V9,V11,V18,V19,V21,V28,V29,V30,V31,I.text,I.layout,I.gpu,I.bindings,I.check
 
 ## §B
 
@@ -125,3 +129,7 @@ B35|2026-11-09|normalization checked event coordinates but not batch summary coo
 B36|2026-11-09|pointer press survived a committed disable because slot was alive; re-enable revived activation|commit validates armed identity/action against eligible hits + disable/re-enable regression; V19,V26
 B37|2026-11-09|C3 rejects initialized multi-variable declarations in layout code|split declarations; mechanical, no new invariant
 B38|2026-11-09|C3 integer-expression widening to double ambiguous in spacing division|explicit double cast; mechanical, no new invariant
+B39|2026-11-09|expanded bind-group defaults contain header struct-zero macro outside old generator grammar|typed record-zero translation + independent C default comparisons; existing V11
+B40|2026-11-09|texture-copy defaults add undefined-stride sentinel outside selected constant grammar|translate UINT32_MAX sentinel + independent C defaults; existing V11
+B41|2026-11-09|C3 rejects negative integer directly cast to Win32 error-sentinel pointer|cast pointer-width unsigned max; mechanical, no new invariant
+B42|2026-11-09|C3 compound uint raster dimensions require explicit widening for slice allocation/comparison|cast checked product to sz; mechanical, no new invariant

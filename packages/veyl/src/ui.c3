@@ -1,7 +1,7 @@
 // GPUI architectural adaptation: retained entity state, ephemeral element/scene
 // descriptions, separate hit testing. Not an upstream-compatible GPUI port yet.
 module ui;
-import gpu, std::math;
+import gpu, std::math, text;
 
 excuse { SCENE_FULL, INVALID_RECT }
 typedef Action = uint;
@@ -17,6 +17,7 @@ struct Scene
     sz element_count;
     Rect clip_bounds;
     bool clipping;
+    text::Atlas atlas;
 }
 
 fn Color rgb(uint color) => {
@@ -64,6 +65,7 @@ fn Element Element.bg(self, Color background) { self.background = background; re
 fn Element Element.on_click(self, Action action) { self.action = action; return self; }
 
 fn void Scene.reset(&self) { self.count = 0; self.element_count = 0; }
+fn void? Scene.reset_text(&self) { self.reset(); self.atlas.reset()!; }
 
 fn void? Scene.quad(&self, Rect r, Color color)
 {
@@ -71,7 +73,22 @@ fn void? Scene.quad(&self, Rect r, Color color)
     if (self.clipping) r = r.intersection(self.clip_bounds)!;
     if (!r.width || !r.height) return;
     if (self.count == self.quads.len) return SCENE_FULL~;
-    self.quads[self.count++] = { r.x, r.y, r.width, r.height, color.r, color.g, color.b, color.a };
+    self.quads[self.count++] = {.x = r.x, .y = r.y, .width = r.width, .height = r.height,
+        .r = color.r, .g = color.g, .b = color.b, .a = color.a};
+}
+
+fn void? Scene.shaped_run(&self, text::Run run, float x, float y, Color color)
+{
+    if (!run.pixel_width || !run.pixel_height) return;
+    Rect original = {x - run.offset_x, y - run.offset_y, (float)run.pixel_width, (float)run.pixel_height};
+    if (!original.valid()) return INVALID_RECT~;
+    Rect bounds = self.clipping ? original.intersection(self.clip_bounds)! : original;
+    if (!bounds.width || !bounds.height) return;
+    if (self.count == self.quads.len) return SCENE_FULL~;
+    self.quads[self.count++] = {.x = bounds.x, .y = bounds.y, .width = bounds.width, .height = bounds.height,
+        .r = color.r, .g = color.g, .b = color.b, .a = color.a,
+        .u = (float)run.x + bounds.x - original.x, .v = (float)run.y + bounds.y - original.y,
+        .uw = bounds.width, .vh = bounds.height};
 }
 
 fn void? Scene.add(&self, Element element)

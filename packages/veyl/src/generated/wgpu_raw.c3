@@ -19,6 +19,48 @@ const WGPUBackendType BACKEND_TYPE_OPEN_GL = (WGPUBackendType)7;
 const WGPUBackendType BACKEND_TYPE_OPEN_GLES = (WGPUBackendType)8;
 const WGPUBackendType BACKEND_TYPE_FORCE32 = (WGPUBackendType)2147483647;
 
+typedef WGPUBindGroup = void*;
+struct WGPUBindGroupDescriptor
+{
+    WGPUChainedStruct* nextInChain;
+    WGPUStringView label;
+    WGPUBindGroupLayout layout;
+    usz entryCount;
+    WGPUBindGroupEntry* entries;
+}
+
+struct WGPUBindGroupEntry
+{
+    WGPUChainedStruct* nextInChain;
+    uint binding;
+    WGPUBuffer buffer;
+    ulong offset;
+    ulong size;
+    WGPUSampler sampler;
+    WGPUTextureView textureView;
+}
+
+typedef WGPUBindGroupLayout = void*;
+struct WGPUBindGroupLayoutDescriptor
+{
+    WGPUChainedStruct* nextInChain;
+    WGPUStringView label;
+    usz entryCount;
+    WGPUBindGroupLayoutEntry* entries;
+}
+
+struct WGPUBindGroupLayoutEntry
+{
+    WGPUChainedStruct* nextInChain;
+    uint binding;
+    WGPUShaderStage visibility;
+    uint bindingArraySize;
+    WGPUBufferBindingLayout buffer;
+    WGPUSamplerBindingLayout sampler;
+    WGPUTextureBindingLayout texture;
+    WGPUStorageTextureBindingLayout storageTexture;
+}
+
 struct WGPUBlendComponent
 {
     WGPUBlendOperation operation;
@@ -64,6 +106,22 @@ struct WGPUBlendState
 
 alias WGPUBool = uint;
 typedef WGPUBuffer = void*;
+struct WGPUBufferBindingLayout
+{
+    WGPUChainedStruct* nextInChain;
+    WGPUBufferBindingType type;
+    WGPUBool hasDynamicOffset;
+    ulong minBindingSize;
+}
+
+typedef WGPUBufferBindingType = uint;
+const WGPUBufferBindingType BUFFER_BINDING_TYPE_BINDING_NOT_USED = (WGPUBufferBindingType)0;
+const WGPUBufferBindingType BUFFER_BINDING_TYPE_UNDEFINED = (WGPUBufferBindingType)1;
+const WGPUBufferBindingType BUFFER_BINDING_TYPE_UNIFORM = (WGPUBufferBindingType)2;
+const WGPUBufferBindingType BUFFER_BINDING_TYPE_STORAGE = (WGPUBufferBindingType)3;
+const WGPUBufferBindingType BUFFER_BINDING_TYPE_READ_ONLY_STORAGE = (WGPUBufferBindingType)4;
+const WGPUBufferBindingType BUFFER_BINDING_TYPE_FORCE32 = (WGPUBufferBindingType)2147483647;
+
 struct WGPUBufferDescriptor
 {
     WGPUChainedStruct* nextInChain;
@@ -203,6 +261,13 @@ const WGPUErrorType ERROR_TYPE_OUT_OF_MEMORY = (WGPUErrorType)3;
 const WGPUErrorType ERROR_TYPE_INTERNAL = (WGPUErrorType)4;
 const WGPUErrorType ERROR_TYPE_UNKNOWN = (WGPUErrorType)5;
 const WGPUErrorType ERROR_TYPE_FORCE32 = (WGPUErrorType)2147483647;
+
+struct WGPUExtent3D
+{
+    uint width;
+    uint height;
+    uint depthOrArrayLayers;
+}
 
 typedef WGPUFeatureLevel = uint;
 const WGPUFeatureLevel FEATURE_LEVEL_UNDEFINED = (WGPUFeatureLevel)0;
@@ -346,6 +411,13 @@ const WGPUOptionalBool OPTIONAL_BOOL_TRUE = (WGPUOptionalBool)1;
 const WGPUOptionalBool OPTIONAL_BOOL_UNDEFINED = (WGPUOptionalBool)2;
 const WGPUOptionalBool OPTIONAL_BOOL_FORCE32 = (WGPUOptionalBool)2147483647;
 
+struct WGPUOrigin3D
+{
+    uint x;
+    uint y;
+    uint z;
+}
+
 struct WGPUPassTimestampWrites
 {
     WGPUChainedStruct* nextInChain;
@@ -355,6 +427,15 @@ struct WGPUPassTimestampWrites
 }
 
 typedef WGPUPipelineLayout = void*;
+struct WGPUPipelineLayoutDescriptor
+{
+    WGPUChainedStruct* nextInChain;
+    WGPUStringView label;
+    usz bindGroupLayoutCount;
+    WGPUBindGroupLayout* bindGroupLayouts;
+    uint immediateSize;
+}
+
 typedef WGPUPowerPreference = uint;
 const WGPUPowerPreference POWER_PREFERENCE_UNDEFINED = (WGPUPowerPreference)0;
 const WGPUPowerPreference POWER_PREFERENCE_LOW_POWER = (WGPUPowerPreference)1;
@@ -508,6 +589,21 @@ const WGPUSType S_TYPE_COMPATIBILITY_MODE_LIMITS = (WGPUSType)15;
 const WGPUSType S_TYPE_TEXTURE_BINDING_VIEW_DIMENSION = (WGPUSType)16;
 const WGPUSType S_TYPE_FORCE32 = (WGPUSType)2147483647;
 
+typedef WGPUSampler = void*;
+struct WGPUSamplerBindingLayout
+{
+    WGPUChainedStruct* nextInChain;
+    WGPUSamplerBindingType type;
+}
+
+typedef WGPUSamplerBindingType = uint;
+const WGPUSamplerBindingType SAMPLER_BINDING_TYPE_BINDING_NOT_USED = (WGPUSamplerBindingType)0;
+const WGPUSamplerBindingType SAMPLER_BINDING_TYPE_UNDEFINED = (WGPUSamplerBindingType)1;
+const WGPUSamplerBindingType SAMPLER_BINDING_TYPE_FILTERING = (WGPUSamplerBindingType)2;
+const WGPUSamplerBindingType SAMPLER_BINDING_TYPE_NON_FILTERING = (WGPUSamplerBindingType)3;
+const WGPUSamplerBindingType SAMPLER_BINDING_TYPE_COMPARISON = (WGPUSamplerBindingType)4;
+const WGPUSamplerBindingType SAMPLER_BINDING_TYPE_FORCE32 = (WGPUSamplerBindingType)2147483647;
+
 typedef WGPUShaderModule = void*;
 struct WGPUShaderModuleDescriptor
 {
@@ -521,6 +617,7 @@ struct WGPUShaderSourceWGSL
     WGPUStringView code;
 }
 
+alias WGPUShaderStage = WGPUFlags;
 typedef WGPUStatus = uint;
 const WGPUStatus STATUS_SUCCESS = (WGPUStatus)1;
 const WGPUStatus STATUS_ERROR = (WGPUStatus)2;
@@ -545,6 +642,22 @@ const WGPUStencilOperation STENCIL_OPERATION_DECREMENT_CLAMP = (WGPUStencilOpera
 const WGPUStencilOperation STENCIL_OPERATION_INCREMENT_WRAP = (WGPUStencilOperation)7;
 const WGPUStencilOperation STENCIL_OPERATION_DECREMENT_WRAP = (WGPUStencilOperation)8;
 const WGPUStencilOperation STENCIL_OPERATION_FORCE32 = (WGPUStencilOperation)2147483647;
+
+typedef WGPUStorageTextureAccess = uint;
+const WGPUStorageTextureAccess STORAGE_TEXTURE_ACCESS_BINDING_NOT_USED = (WGPUStorageTextureAccess)0;
+const WGPUStorageTextureAccess STORAGE_TEXTURE_ACCESS_UNDEFINED = (WGPUStorageTextureAccess)1;
+const WGPUStorageTextureAccess STORAGE_TEXTURE_ACCESS_WRITE_ONLY = (WGPUStorageTextureAccess)2;
+const WGPUStorageTextureAccess STORAGE_TEXTURE_ACCESS_READ_ONLY = (WGPUStorageTextureAccess)3;
+const WGPUStorageTextureAccess STORAGE_TEXTURE_ACCESS_READ_WRITE = (WGPUStorageTextureAccess)4;
+const WGPUStorageTextureAccess STORAGE_TEXTURE_ACCESS_FORCE32 = (WGPUStorageTextureAccess)2147483647;
+
+struct WGPUStorageTextureBindingLayout
+{
+    WGPUChainedStruct* nextInChain;
+    WGPUStorageTextureAccess access;
+    WGPUTextureFormat format;
+    WGPUTextureViewDimension viewDimension;
+}
 
 typedef WGPUStoreOp = uint;
 const WGPUStoreOp STORE_OP_UNDEFINED = (WGPUStoreOp)0;
@@ -615,6 +728,21 @@ struct WGPUSurfaceTexture
     WGPUSurfaceGetCurrentTextureStatus status;
 }
 
+struct WGPUTexelCopyBufferLayout
+{
+    ulong offset;
+    uint bytesPerRow;
+    uint rowsPerImage;
+}
+
+struct WGPUTexelCopyTextureInfo
+{
+    WGPUTexture texture;
+    uint mipLevel;
+    WGPUOrigin3D origin;
+    WGPUTextureAspect aspect;
+}
+
 typedef WGPUTexture = void*;
 typedef WGPUTextureAspect = uint;
 const WGPUTextureAspect TEXTURE_ASPECT_UNDEFINED = (WGPUTextureAspect)0;
@@ -622,6 +750,35 @@ const WGPUTextureAspect TEXTURE_ASPECT_ALL = (WGPUTextureAspect)1;
 const WGPUTextureAspect TEXTURE_ASPECT_STENCIL_ONLY = (WGPUTextureAspect)2;
 const WGPUTextureAspect TEXTURE_ASPECT_DEPTH_ONLY = (WGPUTextureAspect)3;
 const WGPUTextureAspect TEXTURE_ASPECT_FORCE32 = (WGPUTextureAspect)2147483647;
+
+struct WGPUTextureBindingLayout
+{
+    WGPUChainedStruct* nextInChain;
+    WGPUTextureSampleType sampleType;
+    WGPUTextureViewDimension viewDimension;
+    WGPUBool multisampled;
+}
+
+struct WGPUTextureDescriptor
+{
+    WGPUChainedStruct* nextInChain;
+    WGPUStringView label;
+    WGPUTextureUsage usage;
+    WGPUTextureDimension dimension;
+    WGPUExtent3D size;
+    WGPUTextureFormat format;
+    uint mipLevelCount;
+    uint sampleCount;
+    usz viewFormatCount;
+    WGPUTextureFormat* viewFormats;
+}
+
+typedef WGPUTextureDimension = uint;
+const WGPUTextureDimension TEXTURE_DIMENSION_UNDEFINED = (WGPUTextureDimension)0;
+const WGPUTextureDimension TEXTURE_DIMENSION_1_D = (WGPUTextureDimension)1;
+const WGPUTextureDimension TEXTURE_DIMENSION_2_D = (WGPUTextureDimension)2;
+const WGPUTextureDimension TEXTURE_DIMENSION_3_D = (WGPUTextureDimension)3;
+const WGPUTextureDimension TEXTURE_DIMENSION_FORCE32 = (WGPUTextureDimension)2147483647;
 
 typedef WGPUTextureFormat = uint;
 const WGPUTextureFormat TEXTURE_FORMAT_UNDEFINED = (WGPUTextureFormat)0;
@@ -727,6 +884,16 @@ const WGPUTextureFormat TEXTURE_FORMAT_ASTC12X10_UNORM_SRGB = (WGPUTextureFormat
 const WGPUTextureFormat TEXTURE_FORMAT_ASTC12X12_UNORM = (WGPUTextureFormat)100;
 const WGPUTextureFormat TEXTURE_FORMAT_ASTC12X12_UNORM_SRGB = (WGPUTextureFormat)101;
 const WGPUTextureFormat TEXTURE_FORMAT_FORCE32 = (WGPUTextureFormat)2147483647;
+
+typedef WGPUTextureSampleType = uint;
+const WGPUTextureSampleType TEXTURE_SAMPLE_TYPE_BINDING_NOT_USED = (WGPUTextureSampleType)0;
+const WGPUTextureSampleType TEXTURE_SAMPLE_TYPE_UNDEFINED = (WGPUTextureSampleType)1;
+const WGPUTextureSampleType TEXTURE_SAMPLE_TYPE_FLOAT = (WGPUTextureSampleType)2;
+const WGPUTextureSampleType TEXTURE_SAMPLE_TYPE_UNFILTERABLE_FLOAT = (WGPUTextureSampleType)3;
+const WGPUTextureSampleType TEXTURE_SAMPLE_TYPE_DEPTH = (WGPUTextureSampleType)4;
+const WGPUTextureSampleType TEXTURE_SAMPLE_TYPE_SINT = (WGPUTextureSampleType)5;
+const WGPUTextureSampleType TEXTURE_SAMPLE_TYPE_UINT = (WGPUTextureSampleType)6;
+const WGPUTextureSampleType TEXTURE_SAMPLE_TYPE_FORCE32 = (WGPUTextureSampleType)2147483647;
 
 alias WGPUTextureUsage = WGPUFlags;
 typedef WGPUTextureView = void*;
@@ -858,6 +1025,10 @@ const WGPUColorWriteMask COLOR_WRITE_MASK_BLUE = (WGPUColorWriteMask)4;
 const WGPUColorWriteMask COLOR_WRITE_MASK_GREEN = (WGPUColorWriteMask)2;
 const WGPUColorWriteMask COLOR_WRITE_MASK_NONE = (WGPUColorWriteMask)0;
 const WGPUColorWriteMask COLOR_WRITE_MASK_RED = (WGPUColorWriteMask)1;
+const WGPUShaderStage SHADER_STAGE_COMPUTE = (WGPUShaderStage)4;
+const WGPUShaderStage SHADER_STAGE_FRAGMENT = (WGPUShaderStage)2;
+const WGPUShaderStage SHADER_STAGE_NONE = (WGPUShaderStage)0;
+const WGPUShaderStage SHADER_STAGE_VERTEX = (WGPUShaderStage)1;
 const WGPUTextureUsage TEXTURE_USAGE_COPY_DST = (WGPUTextureUsage)2;
 const WGPUTextureUsage TEXTURE_USAGE_COPY_SRC = (WGPUTextureUsage)1;
 const WGPUTextureUsage TEXTURE_USAGE_NONE = (WGPUTextureUsage)0;
@@ -866,6 +1037,10 @@ const WGPUTextureUsage TEXTURE_USAGE_STORAGE_BINDING = (WGPUTextureUsage)8;
 const WGPUTextureUsage TEXTURE_USAGE_TEXTURE_BINDING = (WGPUTextureUsage)4;
 const WGPUTextureUsage TEXTURE_USAGE_TRANSIENT_ATTACHMENT = (WGPUTextureUsage)32;
 
+fn WGPUBindGroupDescriptor init_bind_group_descriptor() => { .nextInChain = null, .label = init_string_view(), .layout = (WGPUBindGroupLayout)null, .entryCount = 0, .entries = null };
+fn WGPUBindGroupEntry init_bind_group_entry() => { .nextInChain = null, .binding = 0, .buffer = (WGPUBuffer)null, .offset = 0, .size = ulong::max, .sampler = (WGPUSampler)null, .textureView = (WGPUTextureView)null };
+fn WGPUBindGroupLayoutDescriptor init_bind_group_layout_descriptor() => { .nextInChain = null, .label = init_string_view(), .entryCount = 0, .entries = null };
+fn WGPUBindGroupLayoutEntry init_bind_group_layout_entry() => { .nextInChain = null, .binding = 0, .visibility = SHADER_STAGE_NONE, .bindingArraySize = 0, .buffer = (WGPUBufferBindingLayout){}, .sampler = (WGPUSamplerBindingLayout){}, .texture = (WGPUTextureBindingLayout){}, .storageTexture = (WGPUStorageTextureBindingLayout){} };
 fn WGPUBlendComponent init_blend_component() => { .operation = BLEND_OPERATION_UNDEFINED, .srcFactor = BLEND_FACTOR_UNDEFINED, .dstFactor = BLEND_FACTOR_UNDEFINED };
 fn WGPUBlendState init_blend_state() => { .color = init_blend_component(), .alpha = init_blend_component() };
 fn WGPUBufferDescriptor init_buffer_descriptor() => { .nextInChain = null, .label = init_string_view(), .usage = BUFFER_USAGE_NONE, .size = 0, .mappedAtCreation = 0 };
@@ -873,8 +1048,11 @@ fn WGPUColor init_color() => { .r = 0.0, .g = 0.0, .b = 0.0, .a = 0.0 };
 fn WGPUColorTargetState init_color_target_state() => { .nextInChain = null, .format = TEXTURE_FORMAT_UNDEFINED, .blend = null, .writeMask = COLOR_WRITE_MASK_ALL };
 fn WGPUDeviceDescriptor init_device_descriptor() => { .nextInChain = null, .label = init_string_view(), .requiredFeatureCount = 0, .requiredFeatures = null, .requiredLimits = null, .defaultQueue = init_queue_descriptor(), .deviceLostCallbackInfo = init_device_lost_callback_info(), .uncapturedErrorCallbackInfo = init_uncaptured_error_callback_info() };
 fn WGPUDeviceLostCallbackInfo init_device_lost_callback_info() => { .nextInChain = null, .mode = (WGPUCallbackMode)0, .callback = null, .userdata1 = null, .userdata2 = null };
+fn WGPUExtent3D init_extent3_d() => { .width = 0, .height = 1, .depthOrArrayLayers = 1 };
 fn WGPUFragmentState init_fragment_state() => { .nextInChain = null, .module_ = (WGPUShaderModule)null, .entryPoint = init_string_view(), .constantCount = 0, .constants = null, .targetCount = 0, .targets = null };
 fn WGPUMultisampleState init_multisample_state() => { .nextInChain = null, .count = 1, .mask = 0xFFFFFFFF, .alphaToCoverageEnabled = 0 };
+fn WGPUOrigin3D init_origin3_d() => { .x = 0, .y = 0, .z = 0 };
+fn WGPUPipelineLayoutDescriptor init_pipeline_layout_descriptor() => { .nextInChain = null, .label = init_string_view(), .bindGroupLayoutCount = 0, .bindGroupLayouts = null, .immediateSize = 0 };
 fn WGPUPrimitiveState init_primitive_state() => { .nextInChain = null, .topology = PRIMITIVE_TOPOLOGY_UNDEFINED, .stripIndexFormat = INDEX_FORMAT_UNDEFINED, .frontFace = FRONT_FACE_UNDEFINED, .cullMode = CULL_MODE_UNDEFINED, .unclippedDepth = 0 };
 fn WGPUQueueDescriptor init_queue_descriptor() => { .nextInChain = null, .label = init_string_view() };
 fn WGPURenderPassColorAttachment init_render_pass_color_attachment() => { .nextInChain = null, .view = (WGPUTextureView)null, .depthSlice = uint::max, .resolveTarget = (WGPUTextureView)null, .loadOp = LOAD_OP_UNDEFINED, .storeOp = STORE_OP_UNDEFINED, .clearValue = init_color() };
@@ -891,6 +1069,9 @@ fn WGPUSurfaceConfiguration init_surface_configuration() => { .nextInChain = nul
 fn WGPUSurfaceDescriptor init_surface_descriptor() => { .nextInChain = null, .label = init_string_view() };
 fn WGPUSurfaceSourceWindowsHWND init_surface_source_windows_hwnd() => { .chain = (WGPUChainedStruct){ .next = null, .sType = S_TYPE_SURFACE_SOURCE_WINDOWS_HWND }, .hinstance = null, .hwnd = null };
 fn WGPUSurfaceTexture init_surface_texture() => { .nextInChain = null, .texture = (WGPUTexture)null, .status = (WGPUSurfaceGetCurrentTextureStatus)0 };
+fn WGPUTexelCopyBufferLayout init_texel_copy_buffer_layout() => { .offset = 0, .bytesPerRow = uint::max, .rowsPerImage = uint::max };
+fn WGPUTexelCopyTextureInfo init_texel_copy_texture_info() => { .texture = (WGPUTexture)null, .mipLevel = 0, .origin = init_origin3_d(), .aspect = TEXTURE_ASPECT_UNDEFINED };
+fn WGPUTextureDescriptor init_texture_descriptor() => { .nextInChain = null, .label = init_string_view(), .usage = TEXTURE_USAGE_NONE, .dimension = TEXTURE_DIMENSION_UNDEFINED, .size = init_extent3_d(), .format = TEXTURE_FORMAT_UNDEFINED, .mipLevelCount = 1, .sampleCount = 1, .viewFormatCount = 0, .viewFormats = null };
 fn WGPUTextureViewDescriptor init_texture_view_descriptor() => { .nextInChain = null, .label = init_string_view(), .format = TEXTURE_FORMAT_UNDEFINED, .dimension = TEXTURE_VIEW_DIMENSION_UNDEFINED, .baseMipLevel = 0, .mipLevelCount = uint::max, .baseArrayLayer = 0, .arrayLayerCount = uint::max, .aspect = TEXTURE_ASPECT_UNDEFINED, .usage = TEXTURE_USAGE_NONE };
 fn WGPUUncapturedErrorCallbackInfo init_uncaptured_error_callback_info() => { .nextInChain = null, .callback = null, .userdata1 = null, .userdata2 = null };
 fn WGPUVertexAttribute init_vertex_attribute() => { .nextInChain = null, .format = (WGPUVertexFormat)0, .offset = 0, .shaderLocation = 0 };
@@ -936,3 +1117,12 @@ extern fn void wgpuRenderPassEncoderEnd(WGPURenderPassEncoder renderPassEncoder)
 extern fn void wgpuRenderPassEncoderRelease(WGPURenderPassEncoder renderPassEncoder) @cname("wgpuRenderPassEncoderRelease");
 extern fn void wgpuCommandBufferRelease(WGPUCommandBuffer commandBuffer) @cname("wgpuCommandBufferRelease");
 extern fn void wgpuDeviceDestroy(WGPUDevice device) @cname("wgpuDeviceDestroy");
+extern fn WGPUTexture wgpuDeviceCreateTexture(WGPUDevice device, WGPUTextureDescriptor* descriptor) @cname("wgpuDeviceCreateTexture");
+extern fn void wgpuQueueWriteTexture(WGPUQueue queue, WGPUTexelCopyTextureInfo* destination, void* data, usz dataSize, WGPUTexelCopyBufferLayout* dataLayout, WGPUExtent3D* writeSize) @cname("wgpuQueueWriteTexture");
+extern fn WGPUBindGroupLayout wgpuDeviceCreateBindGroupLayout(WGPUDevice device, WGPUBindGroupLayoutDescriptor* descriptor) @cname("wgpuDeviceCreateBindGroupLayout");
+extern fn WGPUPipelineLayout wgpuDeviceCreatePipelineLayout(WGPUDevice device, WGPUPipelineLayoutDescriptor* descriptor) @cname("wgpuDeviceCreatePipelineLayout");
+extern fn WGPUBindGroup wgpuDeviceCreateBindGroup(WGPUDevice device, WGPUBindGroupDescriptor* descriptor) @cname("wgpuDeviceCreateBindGroup");
+extern fn void wgpuRenderPassEncoderSetBindGroup(WGPURenderPassEncoder renderPassEncoder, uint groupIndex, WGPUBindGroup group, usz dynamicOffsetCount, uint* dynamicOffsets) @cname("wgpuRenderPassEncoderSetBindGroup");
+extern fn void wgpuBindGroupRelease(WGPUBindGroup bindGroup) @cname("wgpuBindGroupRelease");
+extern fn void wgpuBindGroupLayoutRelease(WGPUBindGroupLayout bindGroupLayout) @cname("wgpuBindGroupLayoutRelease");
+extern fn void wgpuPipelineLayoutRelease(WGPUPipelineLayout pipelineLayout) @cname("wgpuPipelineLayoutRelease");
