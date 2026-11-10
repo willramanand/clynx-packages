@@ -2,7 +2,7 @@ module checks;
 import wgpu::abi, ownership_checks, entity_checks, element_checks, scroll_checks;
 import input_checks, layout_checks, unicode_checks, grapheme_checks, editing_checks, edit_input_checks, clipboard_checks, backend_checks, libc;
 import composition_checks, composition_packet_checks, color_checks, key_checks, action_checks, binding_checks, shrink_checks, wrap_checks, responsive_checks;
-import shape_checks, position_checks, image_checks, qoi_checks, image_decode_checks, alignment_checks;
+import shape_checks, position_checks, image_checks, qoi_checks, image_decode_checks, alignment_checks, kit_button_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -26,6 +26,7 @@ fn void run()
     qoi_checks::run();
     image_decode_checks::run();
     alignment_checks::run();
+    kit_button_checks::run();
     backend_checks::run();
     if (!abi::verify()) libc::exit(1);
 }

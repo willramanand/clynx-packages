@@ -4,6 +4,7 @@
     "src/assets",
     "src/input",
     "src/ui",
+    "src/kit",
     "src/text",
     "src/render"
   ],
@@ -67,6 +68,7 @@
     "src/assets",
     "src/input",
     "src/ui",
+    "src/kit",
     "src/text",
     "tests/data"
   ],

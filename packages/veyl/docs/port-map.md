@@ -138,3 +138,22 @@ typed state/context effects explicitly. Bounded registration and rejection after
 a newly committed frame are prototype contracts, not upstream API compatibility.
 No Rust implementation text was copied. Global handlers and contextual key
 bindings/chords remain separate increments.
+
+## T38 Kit Button and theme references
+
+Read through the GitHub connector at Kit commit
+`0a2a64339c1821e9914e4c19603c0e543f618f7d`:
+
+| Source | Selected behavior | Git blob identity |
+|---|---|---|
+| [button/button.rs](https://github.com/longbridge/gpui-kit/blob/0a2a64339c1821e9914e4c19603c0e543f618f7d/crates/component/src/button/button.rs) | Variants, centered content, keyed identity/focus, disabled and controlled selected states | `2e67be45bf8d6c58ce969b6ca35ecb631982b37d` |
+| [theme/mod.rs](https://github.com/longbridge/gpui-kit/blob/0a2a64339c1821e9914e4c19603c0e543f618f7d/crates/component/src/theme/mod.rs) | Light/dark presentation, semantic colors, font/radius/focus values | `ff86c0e23052a0e3fb122cc964f80e51d148715e` |
+| [sizing.rs](https://github.com/longbridge/gpui-kit/blob/0a2a64339c1821e9914e4c19603c0e543f618f7d/crates/component/src/sizing.rs) | Four named size classes and control spacing | `871b8ba14e0c2b843087ffd43c7322caf3aa240a` |
+
+The implementation is original C3. Palettes and size metrics are explicit project
+choices, not copies of upstream theme configuration. Builders produce one checked
+built-in element value, using explicit action values and existing keyed phases.
+Theme values copy directly rather than using Rust global/Rc/Arc infrastructure.
+No Rust implementation text was copied. Full Button and theme API/style parity,
+icons, custom content, loading, tooltips, native accessibility and the remaining
+component library are not claimed by this first subset.

@@ -12,6 +12,7 @@ typedef Key = ulong;
 enum Phase { BUILD, LAYOUT, PREPAINT, PAINTED }
 enum Sizing { CONTENT, PIXELS, PERCENT }
 enum Align { STRETCH, START, CENTER, END }
+enum TextAlign { START, CENTER, END }
 enum Justify { START, CENTER, END, SPACE_BETWEEN }
 enum Placement { FLOW, RELATIVE, ABSOLUTE }
 enum ImageFit { CONTAIN, STRETCH, COVER }
@@ -37,6 +38,7 @@ struct Element
     float padding, gap, line_gap, scale, grow_weight, shrink_weight, corner_radius, border_width;
     Align alignment;
     Align self_alignment;
+    TextAlign text_alignment;
     Justify justification;
     Placement placement;
     Insets insets;
@@ -73,6 +75,8 @@ fn Element Element.shrink(self, float weight = 1) { self.shrink_weight = weight;
 fn Element Element.wrap(self, float line_gap = 0) { self.wraps = true; self.line_gap = line_gap; return self; }
 fn Element Element.align(self, Align alignment) { self.alignment = alignment; return self; }
 fn Element Element.align_self(self, Align alignment) { self.self_alignment = alignment; self.has_self_alignment = true; return self; }
+// Static labels only. Editing retains its own caret-driven horizontal origin.
+fn Element Element.text_align(self, TextAlign alignment) { self.text_alignment = alignment; return self; }
 fn Element Element.justify(self, Justify justification) { self.justification = justification; return self; }
 fn Element Element.relative(self) { self.placement = Placement.RELATIVE; return self; }
 fn Element Element.absolute(self) { self.placement = Placement.ABSOLUTE; return self; }
@@ -231,6 +235,8 @@ fn bool valid_element(Element e) @private =>
     math::is_finite(e.corner_radius) && e.corner_radius >= 0 && math::is_finite(e.border_width) && e.border_width >= 0 &&
     e.alignment >= Align.STRETCH && e.alignment <= Align.END &&
     (!e.has_self_alignment || (e.self_alignment >= Align.STRETCH && e.self_alignment <= Align.END)) &&
+    e.text_alignment >= TextAlign.START && e.text_alignment <= TextAlign.END &&
+    (!e.editable || e.text_alignment == TextAlign.START) &&
     e.justification >= Justify.START && e.justification <= Justify.SPACE_BETWEEN &&
     math::is_finite(e.scale) && (e.shaped ? (e.font_size > 0 && e.font_size <= 128) : (!e.text.len || e.scale > 0)) &&
     (!e.editable || (e.shaped && e.action && e.accepts_focus && selection_valid(e))) &&

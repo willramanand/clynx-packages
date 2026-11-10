@@ -154,12 +154,19 @@ other OS codecs remain.
 T37 adds per-item cross alignment, including content-size stretch constraints and
 natural wrapped-line extents. Portable/native safe/unchecked geometry and frame
 rollback checks pass, along with native input and three-frame GPU smoke.
+T38 begins Kit with copied light/dark/custom theme values and a scoped label
+Button: five variants, four sizes, controlled selected/disabled styles and
+centered static text. Safe/unchecked/native/GPU checks pass; live Add, Tab/Enter
+Reset and keyed reorder review ran. The Button module and broader Kit remain
+incomplete, including icons, loading, tooltips and accessibility integration.
 
 Next continue T5 with remaining key/text correlation and chords, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
-where appropriate. Port Kit controls only after those foundations exist. T6 stays
-deferred until then; task numbers do not put Kit ahead of unfinished T5 work.
+where appropriate. Layout, shaping, styling and keyed action foundations now
+support a first scoped label Button/theme slice in T38. Grow useful Kit controls
+alongside the remaining core work; an initial control does not complete its
+upstream module or remove any remaining T5 requirements.
 
 Windows x64 comes first because it is executable here. Add Metal/macOS and
 Vulkan/Linux adapters next; do not infer support from a portable renderer alone.
@@ -183,7 +190,7 @@ API audit remains open.
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
 | Async/resources/invalidation | Typed value entities/weak observation implemented; async and resource/dependency scope remain |
-| Kit controls/themes | Foundations under development; selected component ports remain |
+| Kit controls/themes | First label Button/theme slice implemented; Button expansion, themes/services and the remaining component ports remain |
 | Accessibility | Native accessibility tree/actions/focus remain |
 | macOS | Architecture seam defined; native adapter/qualification remain |
 | Linux | Architecture seam defined; native adapter/qualification remain |

@@ -48,6 +48,12 @@ distribution. The entity/context slice is an original C3 behavioral adaptation
 using the pinned GPUI references in [port-map.md](port-map.md). No Rust
 implementation text or GPUI Kit implementation source was copied.
 
+The first Kit Button/theme slice is also an original C3 behavioral adaptation.
+The referenced Longbridge GPUI Kit Button, sizing and theme sources are pinned
+and attributed in [port-map.md](port-map.md#t38-kit-button-and-theme-references).
+Its C3 palettes and bounded value API are project choices; no upstream palette,
+theme configuration or Rust implementation text is incorporated.
+
 The Windows text adapter uses the operating system's DirectWrite implementation
 and font collection. Private ABI declarations and generated method-slot metadata
 are derived from Microsoft's Windows SDK 10.0.26100.0 `dwrite.h`. SDK copyright and

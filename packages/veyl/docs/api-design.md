@@ -807,3 +807,32 @@ content origin. Wrapped items align inside their own natural line extent, rather
 than the whole viewport. A content-sized row with `align_self(START)` can keep a
 control's natural label/icon width inside a stretching column. Absolute children
 continue to use their explicit edge positioning. See [T37 validation](validation-t37.md).
+
+### First Kit Button/theme values
+
+`kit::button(key, label, action).sized(kit::Size.MEDIUM)` creates a value builder.
+Use `styled`, `selected` and `disabled`, then `element(theme)` to obtain one
+checked `ui::elements::Element`. Admit it through the normal `Frame.add`. An
+application can refine the returned width/grow/shrink/alignment or register
+action listeners using the existing element methods. `selected` is controlled
+presentation; activation returns the action and does not toggle application state.
+
+`kit::theme::dark()` and `light()` return copied palettes, font size, radius and
+border/focus values. Applications can edit a copy before rendering; there is no
+hidden global registry or system-appearance observer yet. Button conversion
+validates the theme, nonzero key/action and nonempty single-line UTF8 label.
+The label slice borrows the caller until `Frame.add` copies it into the frame.
+The builder owns no disposable resources and needs no release operation.
+
+Default/primary/secondary/danger/ghost variants and four sizes are implemented.
+Disabled colors override selection and remove pointer/keyboard eligibility via
+the core element contract. Selected buttons use a stable pressed presentation.
+Buttons use native shaped labels, centered within their final padded width, and
+natural content width unless the caller overrides it. Static `text_align` is also
+available directly on ordinary elements; text fields reject non-start alignment
+to preserve caret/reveal geometry. Oversized labels keep the start origin and
+the control's rectangular clip bounds the visible output.
+
+Icons, custom children, other variants, outlines, loading, tooltips, groups,
+dropdowns, accessibility integration and the broader upstream theme system remain.
+See [T38 validation](validation-t38.md) and [the source mapping](port-map.md#t38-kit-button-and-theme-references).

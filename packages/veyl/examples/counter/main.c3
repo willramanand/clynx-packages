@@ -1,6 +1,6 @@
 module demo;
 import gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input, input::bindings;
-import image;
+import image, kit, kit::theme;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
@@ -44,12 +44,19 @@ fn ulong local_count(el::Tree* tree, el::Key key)
     return 0;
 }
 
-fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action, String label, float height, uint color, bool flexible = false)
+fn void? row_button(el::Frame frame, el::Node parent, el::Key key, ui::Action action, String label, float height, uint color)
 {
     el::Element description = el::box(key, height).inset(12).rounded(9).border(1, ui::rgb(0x536b88))
         .bg(ui::rgb(color)).hover_bg(ui::rgb(0x53b4c5)).pressed_bg(ui::rgb(0x35748c))
         .on_click(action).on_action(action).clip().shaped_label(label, 18, ui::rgb(0xe9eef8));
-    if (flexible) description = description.width(el::px(240).between(96, 10000)).grow().shrink();
+    (void)frame.add(parent, description)!;
+}
+fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action, String label,
+    kit::Size size, kit::ButtonVariant variant, bool flexible = false)
+{
+    el::Element description = kit::button(key, label, action).sized(size).styled(variant).element(theme::dark())!;
+    description = description.on_action(action);
+    if (flexible) description = description.width(el::px(240).between(96, 10000)).grow().shrink().align_self(el::Align.CENTER);
     (void)frame.add(parent, description)!;
 }
 
@@ -91,10 +98,10 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
         (void)frame.add(root, el::box((el::Key)51, 0).height(el::content())
             .shaped_label("F5 swaps buttons while editing · Ctrl+A/C/X/V/Z/Y", 14, muted))!;
         el::Node controls = frame.add(root, el::box((el::Key)40, 0).height(el::content()).row(0, 12).wrap(10).align(el::Align.CENTER))!;
-        if (state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, 42, 0x293b58, true)!;
-        button(frame, controls, INCREMENT_KEY, INCREMENT, (String)io::bprintf(&digits, "+ ADD %d", increments)!, 50, 0x419bad, true)!;
-        if (!state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, 42, 0x293b58, true)!;
-        button(frame, root, (el::Key)22, SWAP, "SWAP BUTTON ORDER", 38, 0x293b58)!;
+        if (state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, kit::Size.MEDIUM, kit::ButtonVariant.DEFAULT, true)!;
+        button(frame, controls, INCREMENT_KEY, INCREMENT, (String)io::bprintf(&digits, "+ ADD %d", increments)!, kit::Size.LARGE, kit::ButtonVariant.PRIMARY, true)!;
+        if (!state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, kit::Size.MEDIUM, kit::ButtonVariant.DEFAULT, true)!;
+        button(frame, root, (el::Key)22, SWAP, "SWAP BUTTON ORDER", kit::Size.MEDIUM, kit::ButtonVariant.SECONDARY)!;
         (void)frame.add(root, el::box((el::Key)5, 0).height(el::content()).shaped_label("Weak observer notifications", 14, muted))!;
         (void)frame.add(root, el::box((el::Key)6, 0).height(el::content()).shaped_label((String)io::bprintf(&digits, "%d · Last clicks %d", metrics.notifications, metrics.last_clicks)!, 16, white))!;
         (void)frame.add(root, el::box((el::Key)7, 0).height(el::content()).shaped_label("Wheel over the list or the surrounding panel", 14, muted))!;
@@ -102,7 +109,7 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
         el::Node list = frame.add(root, el::box((el::Key)30, 130).column(8, 6).scroll_y().bg(ui::rgb(0x1c2b46)))!;
         for (uint i = 0; i < 12; i++)
         {
-            button(frame, list, (el::Key)(i + 1), (ui::Action)((uint)ROW_BASE + i),
+            row_button(frame, list, (el::Key)(i + 1), (ui::Action)((uint)ROW_BASE + i),
                 (String)io::bprintf(&digits, "ROW %d - SELECT", i + 1)!, 30, i % 2 ? 0x293b58 : 0x334d6b)!;
         }
         (void)frame.add(root, el::box((el::Key)8, 0).height(el::content()).shaped_label("café · Ελληνικά · مرحبا · שלום · 世界 · 😀", 20, white))!;

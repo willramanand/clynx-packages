@@ -55,8 +55,12 @@ has not run. The validation reports contain the actual evidence.
 
 ## Kit coverage
 
-No Kit component module is currently complete. The counter's rectangular buttons
-and editor demonstrate core primitives; they are not Kit Button/Input ports.
+No Kit component module is currently complete. T38 starts a scoped Button/theme
+adaptation: copied light/dark/custom values, five label-button variants, four
+sizes, controlled selection/disabled styles and core keyed interaction. The demo's
+Add/Reset/Swap controls use it. Icons, loading, tooltips, richer variants, groups,
+dropdowns, accessibility and upstream API compatibility remain. The editor still
+demonstrates core primitives rather than a complete Kit Input port.
 The 70 public component module names are recorded individually in the JSON.
 This includes themes, common controls, menus/overlays, lists/tables/trees,
 forms/settings, rich text/editors, charts/plots, docking and speech. Additional
@@ -70,7 +74,8 @@ completion of those controls must not be described as the entire Kit being done.
 Continue the core foundation: remaining layout/style; richer drawing/assets;
 keyboard/text correlation and remaining editor behavior; custom element/view
 contracts; resources/async/dependency invalidation; window/native services.
-Then grow themed Kit controls with keyboard/focus/accessibility behavior.
+Grow themed Kit controls alongside the core requirements once their dependencies
+exist, adding keyboard/focus/accessibility behavior as each capability arrives.
 Implement each platform through the existing private adapters and execute it on
 that OS before claiming support. Broader qualification remains explicitly
 deferred under AGENTS.md until useful behavior exists.

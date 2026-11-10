@@ -107,6 +107,7 @@ V57: image resources ! checked stable registry/thread/lease identity, explicit c
 V58: QOI decode ! exact bounded header/dimensions/channel/color-space/packet/pixel/end validation before codec allocation; force straight RGBA8 with sRGB contract; initial palette/run and all opcode results match independent byte fixtures; malformed/truncated/run-overflow/extra input rejects without resource admission; reused codec cleanup on every regular exit.
 V59: native image decode ! selected private platform seam, bounded encoded bytes/dimensions + copied straight RGBA8 output; SDK GUID/vtable facts independently verified; scoped COM init/objects/borrowed memory stream balanced on success/failure, existing apartment preserved; unsupported animation/profile policy explicit, no inferred other-OS support; image admission only after complete decode.
 V60: item cross alignment ! inherited unless explicitly overridden; stretch affects content dimensions only within constraints, start/center/end use final nonnegative line cross space; wrapped stretch uses natural line extent; cross alignment cannot alter main-axis flow, keyed identity or aborted-frame publication.
+V61: Kit label buttons ! checked copied theme/style values + one admitted keyed element; disabled overrides selected/interactive styling and cannot activate/focus; selected ! app-controlled, no implicit toggle; static label alignment uses final content width without changing text-field geometry; helper failure admits no partial control.
 
 ## §T
 
@@ -116,7 +117,7 @@ T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; d
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
 T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T37; remaining keyboard/chords/richer layout/render/resources remain, real IME/clipboard review pending; full-port inventory docs/port-inventory.md|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard,I.composition,I.actions,I.images
-T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
+T6|~|Port selected GPUI Kit components: first scoped label Button/theme T38; remaining components/native macOS/Linux adapters/qualification open|V1,I.ui
 T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
 T8|x|T5 element slice: checked phases, scoped builder, exact keyed identity + retained press/count state, committed hit/paint output; safe+unchecked/native checks + reorder/drag/resize review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,I.elements,I.entities,I.ui,I.gpu
 T9|x|T5 overflow slice: shared paint/hit clipping, keyed vertical scroll, nested wheel routing + native wheel adapter; safe+unchecked checks/GPU smoke/native scroll+selection review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,V21,V22,V23,V24,I.scroll,I.elements,I.ui,I.gpu,I.run
@@ -148,6 +149,7 @@ T34|x|T5 decoded RGBA image resources/rendering: checked typed ownership, copied
 T35|x|T5 bounded QOI byte decoding: strict preflight + reused pinned C3 codec/initial-run palette normalization, RGBA publication and independent opcode/alpha/truncation/bounds fixtures; portable/native safe+unchecked + decoded-demo GPU checks pass; PNG/JPEG/SVG/providers remain|V1,V5,V6,V9,V32,V48,V57,V58,I.images,I.check
 T36|x|T5 Windows native PNG/JPEG decode: private WIC seam,66SDK facts,35original fixtures + shared admission/failure/apartment/resource checks; safe+unchecked/native/GPU + live embedded PNG review pass; broader color/animation/paging, other OS codecs/providers remain|V1,V5,V6,V9,V11,V32,V48,V57,V59,I.images,I.platform,I.bindings,I.check
 T37|x|T5 per-item cross alignment: inherited/explicit start/center/end/stretch across row/column/wrapped layouts, natural control width + constrained sizing; portable/native safe+unchecked geometry/rollback + native/GPU checks pass|V1,V9,V16,V18,V19,V21,V22,V28,V29,V32,V53,V54,V60,I.layout,I.elements,I.check
+T38|x|T6 first scoped Kit label Button/theme values: neutral/primary/secondary/danger/ghost variants, sizes, selected/disabled styling, centered static labels, keyed pointer/keyboard/action integration; portable/native safe+unchecked + live/GPU checks pass; icons/tooltips/loading/a11y and broader Kit remain|V1,V9,V16,V18,V19,V21,V26,V28,V29,V32,V48,V60,V61,I.ui,I.elements,I.input,I.actions,I.architecture,I.check
 
 ## §B
 

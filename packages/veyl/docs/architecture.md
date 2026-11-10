@@ -13,6 +13,7 @@ src/
   ui/
     scene.c3                clipped scene construction
     elements/               tree/lifecycle, layout, pointer, focus, scrolling
+  kit/                      reusable control descriptions and copied theme values
   text/                     Unicode validation, frame atlas, backend contract
   render/
     primitives.c3           C3 quad values and scene validation
@@ -44,13 +45,14 @@ tools/
 
 ## Dependency direction
 
-Applications use core state and UI descriptions. UI creates C3 render primitives
+Applications use core state, Kit controls and UI descriptions. Kit creates checked
+built-in element values and carries no native ABI or disposable resources. UI creates C3 render primitives
 and text-atlas values. The renderer consumes those values through private wgpu
 bindings. Common code uses portable runtime/window/text contracts; selected
 platform implementations satisfy those contracts. The Windows surface adapter
 alone translates its private window into a Win32 wgpu surface descriptor.
 
-`src/core`, `src/assets`, `src/input`, `src/ui`, `src/text` and `src/render/primitives.c3` must not
+`src/core`, `src/assets`, `src/input`, `src/ui`, `src/kit`, `src/text` and `src/render/primitives.c3` must not
 import Windows/macOS/Linux ABIs or raw wgpu types. Architecture regressions enforce
 this rule. Raw declarations stay inside private modules. Module names intentionally
 remain stable while their files are grouped by responsibility.

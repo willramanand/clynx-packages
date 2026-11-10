@@ -29,6 +29,15 @@ fn void? paint_text(State* state, NodeData* node) @private
     float height = node.style.shaped ? node.text_run.height : 7 * node.style.scale;
     float width = node.style.shaped ? node.text_run.width : (float)node.text_length * 6 * node.style.scale;
     float y = node.bounds.y + (node.bounds.height - height) / 2;
+    if (!node.style.editable)
+    {
+        double space = (double)content_bounds(node).width - width;
+        if (space > 0)
+        {
+            if (node.style.text_alignment == TextAlign.CENTER) x = (float)((double)x + space / 2);
+            if (node.style.text_alignment == TextAlign.END) x = (float)((double)x + space);
+        }
+    }
     if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(x + width)) return INVALID_ELEMENT~;
     if (!node.style.editable)
     {
