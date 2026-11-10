@@ -1,24 +1,77 @@
 module ui::text_input;
-import ui::elements, text::editing, input, platform::clipboard;
+import ui::elements, text::editing, text::composition, input, platform::clipboard;
 alias el = module ui::elements;
 alias edit = module text::editing;
 excuse { STALE_TEXT }
 // Caller-owned session state. Allocate explicitly; no implicit resource cleanup.
-struct Controller { edit::History history; el::ElementId target, drag; uint anchor; }
+struct Controller
+{
+    edit::History history;
+    composition::Session composition;
+    el::ElementId target, drag;
+    uint anchor;
+    bool composing;
+}
+// Returns whether presentation may have changed. Caller invalidates/rebuilds
+// when cancelling outside dispatch; this is value state, without OS effects.
+fn bool Controller.cancel_composition(&self)
+{
+    bool changed = self.composing || self.composition.active;
+    self.composition.cancel(); self.composing = false; return changed;
+}
 fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target, edit::Buffer* buffer, input::Event event, clipboard::Service clipboard = {})
 {
     if (!event.valid()) return input::INVALID_EVENT~;
-    if (!tree.focused()!.equals(target) || !tree.edit_action()!) { self.drag = {}; return {}; }
-    if (tree.text_value(target)! != buffer.value()!) return STALE_TEXT~;
+    if (!tree.focused()!.equals(target) || !tree.edit_action()!)
+    {
+        self.drag = {};
+        if (self.cancel_composition()) tree.app.invalidate()!;
+        return {};
+    }
     if (!self.target.equals(target))
     {
         self.history.clear(); self.drag = {}; self.target = target;
+        if (self.cancel_composition()) tree.app.invalidate()!;
     }
+    composition::Preview preview;
+    String expected = buffer.value()!;
+    bool provisional = self.composition.active;
+    if (provisional) { preview = self.composition.preview(buffer)!; expected = preview.value()!; }
+    if (tree.text_value(target)! != expected) return STALE_TEXT~;
     switch (event.kind)
     {
+        case input::Kind.COMPOSITION_START:
+            (void)self.cancel_composition(); self.drag = {};
+            self.composition.begin(buffer)!; self.composing = true; return {};
+        case input::Kind.COMPOSITION_UPDATE:
+            if (!self.composing) return {};
+            composition::Session updated = self.composition;
+            if (!updated.active) updated.begin(buffer)!;
+            updated.update(buffer, event.composition.value()!, event.composition.anchor, event.composition.caret)!;
+            self.composition = updated;
+            return {};
+        case input::Kind.COMPOSITION_COMMIT:
+            if (!self.composing) return {};
+            composition::Session finalized = self.composition;
+            if (!finalized.active) finalized.begin(buffer)!;
+            edit::Change change = finalized.commit(buffer, &self.history, event.composition.value()!)!;
+            self.composition = finalized; return change;
+        case input::Kind.COMPOSITION_END:
+            (void)self.cancel_composition(); return {};
         case input::Kind.PRESS:
             text::TextHit hit = tree.text_hit(target, event.x, event.y)!;
-            uint offset = buffer.snap(hit.offset, hit.trailing)!;
+            uint position = hit.offset;
+            if (provisional)
+            {
+                edit::Range range = buffer.range()!;
+                if (position > preview.marked.start)
+                {
+                    position = position >= preview.marked.end ? range.end + position - preview.marked.end :
+                        hit.trailing ? range.end : range.start;
+                }
+            }
+            if (self.cancel_composition()) tree.app.invalidate()!;
+            uint offset = buffer.snap(position, hit.trailing)!;
             uint anchor = (event.modifiers & input::SHIFT) ? buffer.selection()!.anchor : offset;
             edit::Change change = buffer.select(anchor, offset)!;
             self.drag = target; self.anchor = anchor; return change;
@@ -34,10 +87,18 @@ fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target
             self.drag = {}; return change;
         case input::Kind.CANCEL:
         case input::Kind.FOCUS_OUT:
-        case input::Kind.RESIZE: self.drag = {}; return {};
+        case input::Kind.RESIZE:
+            self.drag = {};
+            if (self.cancel_composition()) tree.app.invalidate()!;
+            return {};
         case input::Kind.TEXT:
         case input::Kind.KEY_DOWN:
             self.drag = {};
+            if (self.composing)
+            {
+                if (event.kind != input::Kind.KEY_DOWN || (event.key != input::Key.ESCAPE && event.key != input::Key.TAB)) return {};
+                if (self.cancel_composition()) tree.app.invalidate()!;
+            }
             if (event.kind == input::Kind.KEY_DOWN && (event.modifiers & input::CONTROL) && !(event.modifiers & input::ALT))
             {
                 if (event.key == input::Key.C || event.key == input::Key.X || event.key == input::Key.V)

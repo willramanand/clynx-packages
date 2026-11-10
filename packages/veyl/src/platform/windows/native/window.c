@@ -108,6 +108,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_LBUTTONDOWN:
+        composition_end(app);
         SetFocus(window);
         SetCapture(window);
         app->input.mouse_x = (float)GET_X_LPARAM(lp);
@@ -135,6 +136,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     case WM_KEYUP: {
         uint32_t key = key_code(wp);
         if (!key) break;
+        if (msg == WM_KEYDOWN && key == INPUT_KEY_ESCAPE && app->composing) { composition_end(app); return 0; }
+        if (msg == WM_KEYDOWN && key == INPUT_KEY_TAB) composition_end(app);
         if (key == INPUT_KEY_ESCAPE) app->text.high = 0;
         InputEvent event = {0};
         event.kind = msg == WM_KEYDOWN ? INPUT_KEY_DOWN : INPUT_KEY_UP;
@@ -156,10 +159,10 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         if (!app->composing) { app->composing = 1; simple_event(app, INPUT_COMPOSITION_START); }
         return 0;
     case WM_IME_COMPOSITION: {
+        if (!app->composing) return 0; // Late result after cancellation cannot target a new field.
         if (!lp) { composition_end(app); return 0; }
         InputEvent events[2]; uint32_t count = 0;
         if (!input_ime_collect(&ime_api, window, (DWORD)lp, events, &count)) { app->input_error = 1; return 0; }
-        if (count && !app->composing) { app->composing = 1; simple_event(app, INPUT_COMPOSITION_START); }
         for (uint32_t i = 0; i < count; ++i) enqueue(app, events[i]);
         return 0; // Result is owned above; never synthesize a second WM_CHAR copy.
     }

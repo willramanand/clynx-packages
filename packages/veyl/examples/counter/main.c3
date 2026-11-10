@@ -1,5 +1,5 @@
 module demo;
-import gpu, ui, ui::elements, ui::text_input, text::editing, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input;
+import gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
@@ -50,7 +50,7 @@ fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action
     (void)frame.add(parent, description)!;
 }
 
-fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState editor, input::Size size)
+fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState editor, text_input::Controller* controller, input::Size size)
 {
     ui::Color white = ui::rgb(0xe9eef8);
     ui::Color muted = ui::rgb(0x93a4bd);
@@ -59,6 +59,14 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
     char[64] digits;
     ulong increments = local_count(tree, INCREMENT_KEY);
     ulong resets = local_count(tree, RESET_KEY);
+    composition::Preview provisional;
+    String displayed = editor.buffer.value()!;
+    edit::Selection selection = editor.buffer.selection()!;
+    if (controller.composition.active)
+    {
+        provisional = controller.composition.preview(&editor.buffer)!;
+        displayed = provisional.value()!; selection = provisional.selected;
+    }
     float panel_height = (float)size.height - 80;
     if (panel_height < 160) panel_height = 160;
     tree.@frame({40, 40, panel_width, panel_height}, el::box(ROOT, 0).column(24, 14).scroll_y().bg(ui::rgb(0x152037)); el::Frame frame)
@@ -69,8 +77,10 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
         el::Node counter = frame.add(root, el::box((el::Key)4, 72).column(12, 8).bg(ui::rgb(0x1c2b46)))!;
         (void)frame.add(counter, el::box((el::Key)1, 14).shaped_label("Clicks", 14, muted))!;
         (void)frame.add(counter, el::box((el::Key)2, 21).shaped_label((String)io::bprintf(&digits, "%d", state.clicks)!, 24, white))!;
-        (void)frame.add(root, el::box(EDIT_KEY, 50).inset(10).bg(ui::rgb(0x0e1729))
-            .text_field(EDIT_ACTION, editor.buffer.value()!, 18, editor.buffer.selection()!, white))!;
+        el::Element field = el::box(EDIT_KEY, 50).inset(10).bg(ui::rgb(0x0e1729))
+            .text_field(EDIT_ACTION, displayed, 18, selection, white);
+        if (controller.composition.active) field = field.marked_text(provisional.marked);
+        (void)frame.add(root, field)!;
         (void)frame.add(root, el::box((el::Key)51, 0).height(el::content())
             .shaped_label("Click to edit · drag to select · Ctrl+A/C/X/V/Z/Y", 14, muted))!;
         el::Node controls = frame.add(root, el::box((el::Key)40, 0).height(el::content()).row(0, 12).align(el::Align.CENTER))!;
@@ -122,11 +132,11 @@ fn void? apply_edit(el::Tree* tree, gpui::App* app, EditorEntity editor, text_in
         *controller = candidate;
     }!;
 }
-fn bool? rebuild(el::Tree* tree, gpui::App* app, CounterEntity counter, MetricsEntity metrics, EditorEntity editor, input::Size size)
+fn bool? rebuild(el::Tree* tree, gpui::App* app, CounterEntity counter, MetricsEntity metrics, EditorEntity editor, text_input::Controller* controller, input::Size size)
 {
     (void)app.flush()!;
     if (!app.take_redraw()!) return false;
-    @pool() { render(tree, counter.read(app)!, metrics.read(app)!, editor.read(app)!, size)!; };
+    @pool() { render(tree, counter.read(app)!, metrics.read(app)!, editor.read(app)!, controller, size)!; };
     return true;
 }
 
@@ -164,7 +174,7 @@ fn void? run(bool smoke)
     gpu::Input* batch = mem::new(gpu::Input);
     defer mem::free(batch);
     input::Size size = {960, 640};
-    (void)rebuild(&tree, &app, counter, metrics, editor, size)!;
+    (void)rebuild(&tree, &app, counter, metrics, editor, edit_controller, size)!;
     bool quit = false;
     uint frames = 0;
     ulong start = gpu::ticks();
@@ -177,21 +187,21 @@ fn void? run(bool smoke)
         {
             if (event.kind == input::Kind.RESIZE) size = event.size;
             ui::Action action = tree.dispatch(event)!;
-            if (event.kind == input::Kind.KEY_DOWN && event.key == input::Key.ESCAPE)
+            if (event.kind == input::Kind.KEY_DOWN && event.key == input::Key.ESCAPE && !edit_controller.composing)
             {
                 quit = true; break;
             }
             apply_action(counter, &app, action)!;
             if (catch err = apply_edit(&tree, &app, editor, edit_controller, event))
             {
-                if (err != edit::CAPACITY && err != edit::INVALID_TEXT && err != clipboard::UNAVAILABLE &&
+                if (err != edit::CAPACITY && err != edit::INVALID_TEXT && err != composition::INVALID_PREEDIT && err != clipboard::UNAVAILABLE &&
                     err != clipboard::CAPACITY && err != clipboard::INVALID_TEXT && err != clipboard::PLATFORM_FAILED) return err~;
             }
             // Rebuild CPU geometry before the next ordered event; present once below.
-            if (rebuild(&tree, &app, counter, metrics, editor, size)!) changed = true;
+            if (rebuild(&tree, &app, counter, metrics, editor, edit_controller, size)!) changed = true;
         }
         if (quit) break;
-        if (rebuild(&tree, &app, counter, metrics, editor, size)!) changed = true;
+        if (rebuild(&tree, &app, counter, metrics, editor, edit_controller, size)!) changed = true;
         if (changed || smoke)
         {
             if (gpu::draw(renderer, tree.quads()!, tree.text_pixels()!)!) frames++;

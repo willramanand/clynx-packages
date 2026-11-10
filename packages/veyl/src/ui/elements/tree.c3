@@ -34,12 +34,13 @@ struct Element
     Justify justification;
     uint font_size;
     editing::Selection selection;
+    editing::Range marked_range;
     ui::Color background, hover, pressed, foreground, focus_color;
     ui::Action action;
     String text;
     bool is_container, is_row, has_background, has_hover, has_pressed, clips, scrolls;
     bool accepts_focus, disabled, has_focus_color;
-    bool shaped, editable;
+    bool shaped, editable, composing;
 }
 fn Element box(Key key, float height) => { .key = key, .height_size = px(height) };
 fn Element Element.column(self, float padding, float gap)
@@ -64,11 +65,11 @@ fn Element Element.enabled(self, bool value = true) { self.disabled = !value; re
 fn Element Element.focus_ring(self, ui::Color color) { self.focus_color = color; self.has_focus_color = true; return self; }
 fn Element Element.label(self, String text, float scale, ui::Color color)
 {
-    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; return self;
+    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; self.composing = false; return self;
 }
 fn Element Element.shaped_label(self, String value, uint pixels, ui::Color color)
 {
-    self.text = value; self.font_size = pixels; self.foreground = color; self.shaped = true; self.editable = false; return self;
+    self.text = value; self.font_size = pixels; self.foreground = color; self.shaped = true; self.editable = false; self.composing = false; return self;
 }
 fn Element Element.text_field(self, ui::Action action, String value, uint pixels, editing::Selection selection, ui::Color color)
 {
@@ -76,6 +77,12 @@ fn Element Element.text_field(self, ui::Action action, String value, uint pixels
     self.selection = selection; self.editable = true; return self;
 }
 fn Element Element.inset(self, float padding) { self.padding = padding; return self; }
+// Call after text_field with a validated composition preview's copied text and
+// provisional selection. Frame admission still validates all byte boundaries.
+fn Element Element.marked_text(self, editing::Range range)
+{
+    self.composing = true; self.marked_range = range; return self;
+}
 fn Element Element.clip(self) { self.clips = true; return self; }
 fn Element Element.scroll_y(self) { self.scrolls = true; self.clips = true; return self; }
 
@@ -153,6 +160,15 @@ fn bool selection_valid(Element e) @private
     if ((sz)e.selection.anchor > e.text.len || (sz)e.selection.caret > e.text.len) return false;
     if ((sz)e.selection.anchor < e.text.len && (e.text[e.selection.anchor] & 0xc0) == 0x80) return false;
     if ((sz)e.selection.caret < e.text.len && (e.text[e.selection.caret] & 0xc0) == 0x80) return false;
+    if (e.composing)
+    {
+        editing::Range r = e.marked_range;
+        return r.start <= r.end && (sz)r.end <= e.text.len &&
+            ((sz)r.start == e.text.len || (e.text[r.start] & 0xc0) != 0x80) &&
+            ((sz)r.end == e.text.len || (e.text[r.end] & 0xc0) != 0x80) &&
+            e.selection.anchor >= r.start && e.selection.anchor <= r.end &&
+            e.selection.caret >= r.start && e.selection.caret <= r.end;
+    }
     if (try stops = grapheme::boundaries(e.text)) return stops.contains(e.selection.anchor) && stops.contains(e.selection.caret);
     return false;
 }
@@ -164,6 +180,7 @@ fn bool valid_element(Element e) @private =>
     e.justification >= Justify.START && e.justification <= Justify.SPACE_BETWEEN &&
     math::is_finite(e.scale) && (e.shaped ? (e.font_size > 0 && e.font_size <= 128) : (!e.text.len || e.scale > 0)) &&
     (!e.editable || (e.shaped && e.action && e.accepts_focus && selection_valid(e))) &&
+    (!e.composing || e.editable) &&
     (!e.scrolls || e.is_container) &&
     finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color);
 

@@ -1,6 +1,7 @@
 // Verify real Win32 queue order/positions, key repeat, lifecycle and overflow.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <imm.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "../../../src/platform/windows/native/window.h"
@@ -82,12 +83,25 @@ int main(void) {
     SendMessageW(hwnd, WM_CHAR, 0xde00, 1);
     require(platform_window_poll(window, 0, input) == 1, 53);
     require(select_events(input, events, INPUT_TEXT, INPUT_TEXT) == 1 && events[0].scalar == 0xfffd, 54);
+    SendMessageW(hwnd, WM_IME_STARTCOMPOSITION, 0, 0);
+    SendMessageW(hwnd, WM_CHAR, 'x', 1);
+    SendMessageW(hwnd, WM_IME_ENDCOMPOSITION, 0, 0);
+    SendMessageW(hwnd, WM_IME_COMPOSITION, 0, GCS_RESULTSTR);
+    SendMessageW(hwnd, WM_CHAR, 'b', 1);
+    require(platform_window_poll(window, 0, input) == 1, 70);
+    require(select_events(input, events, INPUT_COMPOSITION_START, INPUT_COMPOSITION_END) == 2 &&
+        events[0].kind == INPUT_COMPOSITION_START && events[1].kind == INPUT_COMPOSITION_END, 71);
+    require(select_events(input, events, INPUT_TEXT, INPUT_TEXT) == 1 && events[0].scalar == 'b', 72);
+    SendMessageW(hwnd, WM_IME_STARTCOMPOSITION, 0, 0);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 1);
+    require(platform_window_poll(window, 0, input) == 1 && input->count == 2 &&
+        input->events[1].kind == INPUT_COMPOSITION_END, 73);
     for (uint32_t i = 0; i <= INPUT_CAPACITY; ++i)
         require(PostMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 120), MAKELPARAM(a.x, a.y)), 43);
     require(platform_window_poll(window, 0, input) == -1, 44);
     require(platform_window_poll(window, 0, input) == -1, 45);
     free(events); free(input);
     platform_window_close(window);
-    puts("Native ordered input passed: multiple clicks/positions, wheel order, repeat, lifecycle, Unicode text, latched overflow");
+    fprintf(stderr, "Native ordered input passed: multiple clicks/positions, wheel order, repeat, lifecycle, Unicode text, composition cancellation/late-result gate, latched overflow\n");
     return 0;
 }

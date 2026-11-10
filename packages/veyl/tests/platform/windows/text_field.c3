@@ -1,5 +1,5 @@
 module text_field_checks;
-import ui, ui::elements, ui::text_input, text::editing, gpui, input, gpu, clipboard_checks, std::io, libc;
+import ui, ui::elements, ui::text_input, text::editing, text::composition, gpui, input, gpu, clipboard_checks, std::io, libc;
 alias el = module ui::elements;
 alias edit = module text::editing;
 const ROOT = (el::Key)1;
@@ -18,12 +18,22 @@ fn el::ElementId? field(el::Tree* tree)
 {
     el::Key[2] path = {ROOT, FIELD}; return tree.find(path[..]);
 }
-fn void? build(el::Tree* tree, edit::Buffer* value, bool commit = true, bool enabled = true, float width = 200)
+fn void? build(el::Tree* tree, edit::Buffer* value, bool commit = true, bool enabled = true, float width = 200, text_input::Controller* controller = null)
 {
+    composition::Preview preview;
+    String displayed = value.value()!;
+    edit::Selection selected = value.selection()!;
+    if (controller && controller.composition.active)
+    {
+        preview = controller.composition.preview(value)!;
+        displayed = preview.value()!; selected = preview.selected;
+    }
     tree.@frame({0, 0, width, 80}, el::box(ROOT, 0).column(0, 0); el::Frame f)
     {
-        (void)f.add(f.root()!, el::box(FIELD, 56).inset(8).bg(ui::rgb(0x123456))
-            .text_field(ACTION, value.value()!, 20, value.selection()!, ui::rgb(0xffffff)).enabled(enabled))!;
+        el::Element description = el::box(FIELD, 56).inset(8).bg(ui::rgb(0x123456))
+            .text_field(ACTION, displayed, 20, selected, ui::rgb(0xffffff)).enabled(enabled);
+        if (controller && controller.composition.active) description = description.marked_text(preview.marked);
+        (void)f.add(f.root()!, description)!;
         f.layout()!; f.prepaint()!; f.paint()!;
         if (commit) f.commit()!;
     }!;

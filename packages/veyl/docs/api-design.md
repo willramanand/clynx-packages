@@ -688,6 +688,20 @@ they do not coordinate finalization authority with each other.
 
 When integrating with entity admission, stage the session and history together
 with the buffer, and publish those values only after the entity write succeeds.
-The model is not yet connected to native IME messages, the text-field controller
-or candidate positioning. Its focused headless checks are recorded in
-[T20 validation](validation-t20.md).
+Owned `input::CompositionText` packets now connect Windows IMM messages to the
+controller. Allocate the large input batch explicitly; every event owns its
+payload, and batch normalization publishes only after validating every event.
+Only an explicit start for the eligible keyed target opens composition authority.
+Final results and updates arriving after cancellation are ignored until a new
+start. Ordinary edit keys belong to the composition until it ends; Escape, Tab,
+blur, resize, target changes and clicks cancel it. A click on provisional text
+maps its presentation hit back to the captured committed replacement range.
+
+Render the active session's copied `Preview` using `text_field` followed by
+`marked_text(preview.marked)`. Keep the preview alive through frame admission.
+Provisional scalar caret offsets are accepted only inside the marked range;
+ordinary fields still require grapheme boundaries. The marked underline, caret,
+selection and visible glyph tiles share clipping and horizontal reveal. Rebuild
+after each ordered event. Native candidate/focus integration and actual IME
+interaction remain pending. See [T20](validation-t20.md),
+[T21](validation-t21.md) and [T22 validation](validation-t22.md).

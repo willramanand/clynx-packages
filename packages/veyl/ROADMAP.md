@@ -93,7 +93,13 @@ adapter. Fake-IMM cleanup/size/order checks and transactional native normalizati
 checks run headless. Field presentation/candidate integration follows; live IME
 review remains pending.
 
-Next continue T5 with IME field/candidate integration, then richer keyboard/action routing and
+T22 connects composition transport to keyed focused fields, provisional
+text/underline/scalar-caret presentation and one-step final history edits. Focus,
+Tab/Escape/resize/click cancellation gate late results. Focused paint/lifecycle
+checks and native message/GPU smoke pass. Live basic text-field review ran;
+real IME candidate behavior remains pending.
+
+Next continue T5 with native IME candidate/focus integration, then richer keyboard/action routing and
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
@@ -113,7 +119,7 @@ not an exhaustive GPUI/Kit API-parity count; that inventory has not been complet
 |---|---|
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; live review, word/visual-bidi behavior remain |
 | Keyboard/shortcuts/actions | Activation/edit-key subset + scalar packets; full map, bindings and propagation remain |
-| IME | Portable provisional/commit/cancel model checked; native events, field presentation and candidate positioning remain |
+| IME | Owned Windows transport and provisional field/controller checked; native candidate/focus integration and real IME review remain |
 | Advanced layout | Rows/columns/measurement/grow implemented; wrapping, positioning and broader sizing remain |
 | Rich drawing | Quads, clipping and text atlas implemented; images/icons/paths/rounded shapes/shadows remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |

@@ -64,6 +64,15 @@ fn void? paint_text(State* state, NodeData* node) @private
                 start += tile.span;
             }
         }
+        if (active && node.style.composing && node.style.marked_range.start != node.style.marked_range.end)
+        {
+            text::Regions marked = state.staging.atlas.selection_regions(value, node.style.font_size,
+                node.style.marked_range.start, node.style.marked_range.end)!;
+            foreach (region : marked.storage[:marked.count])
+            {
+                if (region.height > 0) state.staging.quad({x + region.x, y + region.y + region.height - 1, region.width, 1}, node.style.foreground)!;
+            }
+        }
         if (active)
         {
             text::Caret caret = state.staging.atlas.caret(value, node.style.font_size, node.style.selection.caret)!;
