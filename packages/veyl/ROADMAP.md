@@ -578,6 +578,11 @@ device-pixel behavior, then frame/list reconciliation and rollback integration.
 Production still uses the existing layout path until those checks support a
 switch. Custom elements/views and window dependency tracking follow this boundary;
 rich text/drawing, multi-window services and accessibility remain breadth priorities.
+T85 adds shared typed measurement/space values and executes dynamic C3 callback
+routing through Taffy, including known/definite/min/max-content constraints,
+wrapped geometry, original faults and invalid-result rollback. This establishes
+the measurement boundary; full style/DPI conversion, layout ownership and
+production frame/text/list integration remain next.
 The first label Button/theme from T38 remains a partial Kit slice; Kit expansion
 is deferred under the accepted faster-completion approach.
 

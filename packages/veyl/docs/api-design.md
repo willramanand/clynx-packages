@@ -1,5 +1,16 @@
 # API design
 
+`ui::layout` now defines copied `AvailableSpace`/`SpaceSize`, `KnownDimension`/
+`KnownSize`, `Measurement` and `Size` values. Helpers select definite, min-content
+and max-content space. Known zero is distinct from unknown. Validation rejects
+nonfinite/negative dimensions, invalid enum ordinals and nonzero payloads for
+unknown/indefinite variants, including unchecked builds. T85's private bridge
+borrows a typed C3 context for synchronous fallible measurement; first failure
+stops user callbacks and preserves geometry output. Caller callback side effects
+are not rolled back, and the callback/context cannot be retained by the bridge.
+Production layout/text/frame routing remains incomplete. See
+[T85 validation](validation-t85.md).
+
 The [first pinned API audit](api-audit.md) records the remaining context,
 custom-element/view and layout contracts. The isolated Taffy proof uses C3
 values/slices and a private ABI; it has not replaced this document's production

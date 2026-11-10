@@ -32,6 +32,9 @@ Read [API design](docs/api-design.md), [SPEC.md](SPEC.md) and [ROADMAP.md](ROADM
 The accepted Windows-core-first plan and its first pinned API audit are in
 [API audit](docs/api-audit.md). An isolated exact-version Taffy bridge now has
 headless flex/grid/intrinsic checks; production layout migration remains next.
+Shared measurement values and dynamic C3 callbacks now have
+[T85 checked/unchecked evidence](docs/validation-t85.md), including known and
+min/max-content constraints, wrapping geometry and failure rollback.
 Run `./tools/check-taffy.ps1 -Bootstrap` once for that experiment, then
 `./tools/check-taffy.ps1` or `-Unchecked` offline. This is a separate build with
 an already-installed Rust MSVC toolchain, not part of application startup.

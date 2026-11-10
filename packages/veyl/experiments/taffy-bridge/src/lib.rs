@@ -1,6 +1,7 @@
 //! Isolated feasibility bridge; not selected by the production GPUI C3 build.
 //! Uses Taffy (MIT), https://github.com/DioxusLabs/taffy, pinned to GPUI's 0.15.0.
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::ffi::c_void;
 use taffy::prelude::*;
 
 const LIMIT: usize = 4096;
@@ -38,8 +39,52 @@ fn dimension(value: f32) -> Dimension {
     if value == -1.0 { auto() } else { length(value) }
 }
 
-fn solve(nodes: &[Node], width: f32, height: f32) -> Result<Vec<Bounds>, i32> {
-    if nodes.is_empty() || nodes.len() > LIMIT || !nonnegative(width) || !nonnegative(height) {
+#[repr(C)]
+pub struct Space {
+    width_kind: u32,
+    height_kind: u32,
+    width: f32,
+    height: f32,
+}
+
+#[repr(C)]
+pub struct Measurement {
+    node: u32,
+    known_mask: u32,
+    width_kind: u32,
+    height_kind: u32,
+    known_width: f32,
+    known_height: f32,
+    available_width: f32,
+    available_height: f32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct MeasuredSize { width: f32, height: f32 }
+
+type MeasureFn = Option<unsafe extern "C" fn(*const Measurement, *mut MeasuredSize, *mut c_void) -> i32>;
+
+fn decode_space(kind: u32, pixels: f32) -> Result<AvailableSpace, i32> {
+    match kind {
+        0 if nonnegative(pixels) => Ok(AvailableSpace::Definite(pixels)),
+        1 if pixels == 0.0 => Ok(AvailableSpace::MinContent),
+        2 if pixels == 0.0 => Ok(AvailableSpace::MaxContent),
+        _ => Err(1),
+    }
+}
+
+fn encode_space(space: AvailableSpace) -> (u32, f32) {
+    match space {
+        AvailableSpace::Definite(value) => (0, value),
+        AvailableSpace::MinContent => (1, 0.0),
+        AvailableSpace::MaxContent => (2, 0.0),
+    }
+}
+
+fn solve(nodes: &[Node], available: Size<AvailableSpace>, callback: MeasureFn,
+    callback_context: *mut c_void) -> Result<Vec<Bounds>, i32> {
+    if nodes.is_empty() || nodes.len() > LIMIT {
         return Err(1);
     }
     let mut depths = vec![0; nodes.len()];
@@ -60,7 +105,7 @@ fn solve(nodes: &[Node], width: f32, height: f32) -> Result<Vec<Bounds>, i32> {
             children[parent].push(index);
         }
     }
-    let mut tree = TaffyTree::<Size<f32>>::new();
+    let mut tree = TaffyTree::<(u32, Size<f32>)>::new();
     tree.disable_rounding();
     let mut ids = vec![None; nodes.len()];
     // Children are created before their parent; no native ID crosses the ABI.
@@ -78,21 +123,36 @@ fn solve(nodes: &[Node], width: f32, height: f32) -> Result<Vec<Bounds>, i32> {
             ..Default::default()
         };
         let id = if children[index].is_empty() {
-            tree.new_leaf_with_context(style, Size { width: n.intrinsic_width, height: n.intrinsic_height })
+            tree.new_leaf_with_context(style, (index as u32, Size { width: n.intrinsic_width, height: n.intrinsic_height }))
         } else {
             let child_ids: Vec<_> = children[index].iter().map(|&i| ids[i].unwrap()).collect();
             tree.new_with_children(style, &child_ids)
         }.map_err(|_| 2)?;
         ids[index] = Some(id);
     }
-    tree.compute_layout_with_measure(ids[0].unwrap(), Size {
-        width: AvailableSpace::Definite(width), height: AvailableSpace::Definite(height),
-    }, |input, _, context, style| {
-        taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, _available| {
-            let intrinsic = context.copied().unwrap_or_default();
-            Size { width: known.width.unwrap_or(intrinsic.width), height: known.height.unwrap_or(intrinsic.height) }
+    let mut measurement_error = false;
+    tree.compute_layout_with_measure(ids[0].unwrap(), available, |input, _, context, style| {
+        taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, space| {
+            let (node, intrinsic) = context.copied().unwrap_or_default();
+            let Some(callback) = callback else {
+                return Size { width: known.width.unwrap_or(intrinsic.width), height: known.height.unwrap_or(intrinsic.height) };
+            };
+            if measurement_error { return Size::ZERO; }
+            let (width_kind, available_width) = encode_space(space.width);
+            let (height_kind, available_height) = encode_space(space.height);
+            let request = Measurement { node, known_mask: u32::from(known.width.is_some()) | (u32::from(known.height.is_some()) << 1),
+                width_kind, height_kind, known_width: known.width.unwrap_or(0.0), known_height: known.height.unwrap_or(0.0),
+                available_width, available_height };
+            let mut result = MeasuredSize::default();
+            let code = unsafe { callback(&request, &mut result, callback_context) };
+            if code != 0 || !nonnegative(result.width) || !nonnegative(result.height) {
+                measurement_error = true;
+                return Size::ZERO;
+            }
+            Size { width: result.width, height: result.height }
         })
     }).map_err(|_| 2)?;
+    if measurement_error { return Err(4); }
     let mut output = Vec::with_capacity(nodes.len());
     for id in ids {
         let layout = tree.layout(id.unwrap()).map_err(|_| 2)?;
@@ -108,24 +168,46 @@ fn solve(nodes: &[Node], width: f32, height: f32) -> Result<Vec<Bounds>, i32> {
 #[no_mangle]
 pub unsafe extern "C" fn gpui_taffy_probe_layout(nodes: *const Node, count: u32,
     width: f32, height: f32, output: *mut Bounds, capacity: u32) -> i32 {
-    if nodes.is_null() || output.is_null() || count == 0 || count as usize > LIMIT || capacity < count { return 1; }
-    match catch_unwind(AssertUnwindSafe(|| solve(std::slice::from_raw_parts(nodes, count as usize), width, height))) {
+    if nodes.is_null() || output.is_null() || count == 0 || count as usize > LIMIT || capacity < count
+        || !nonnegative(width) || !nonnegative(height) { return 1; }
+    let available = Size { width: AvailableSpace::Definite(width), height: AvailableSpace::Definite(height) };
+    match catch_unwind(AssertUnwindSafe(|| solve(std::slice::from_raw_parts(nodes, count as usize), available, None, std::ptr::null_mut()))) {
         Ok(Ok(bounds)) => { std::ptr::copy_nonoverlapping(bounds.as_ptr(), output, bounds.len()); 0 }
         Ok(Err(code)) => code,
         Err(_) => 3, // A Rust unwind never crosses the C ABI; allocation abort is not recoverable.
     }
 }
 
+/// The callback and its borrowed context are used synchronously, never retained.
+/// The C3 trampoline contains C3 faults; invalid callback output rejects the whole solve.
+#[no_mangle]
+pub unsafe extern "C" fn gpui_taffy_probe_measured(nodes: *const Node, count: u32, space: *const Space,
+    callback: MeasureFn, context: *mut c_void, output: *mut Bounds, capacity: u32) -> i32 {
+    if nodes.is_null() || output.is_null() || space.is_null() || callback.is_none() || context.is_null()
+        || count == 0 || count as usize > LIMIT || capacity < count { return 1; }
+    let width = match decode_space((*space).width_kind, (*space).width) { Ok(value) => value, Err(code) => return code };
+    let height = match decode_space((*space).height_kind, (*space).height) { Ok(value) => value, Err(code) => return code };
+    match catch_unwind(AssertUnwindSafe(|| solve(std::slice::from_raw_parts(nodes, count as usize), Size { width, height }, callback, context))) {
+        Ok(Ok(bounds)) => { std::ptr::copy_nonoverlapping(bounds.as_ptr(), output, bounds.len()); 0 }
+        Ok(Err(code)) => code,
+        Err(_) => 3,
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn gpui_taffy_probe_abi(field: u32) -> u32 {
     match field {
-        0 => 1, // ABI revision
+        0 => 2, // ABI revision
         1 => std::mem::size_of::<Node>() as u32,
         2 => std::mem::align_of::<Node>() as u32,
         3 => std::mem::size_of::<Bounds>() as u32,
         4 => std::mem::align_of::<Bounds>() as u32,
         5 => std::mem::offset_of!(Node, width) as u32,
         6 => std::mem::offset_of!(Node, intrinsic_height) as u32,
+        7 => std::mem::size_of::<Measurement>() as u32,
+        8 => std::mem::align_of::<Measurement>() as u32,
+        9 => std::mem::size_of::<MeasuredSize>() as u32,
+        10 => std::mem::size_of::<Space>() as u32,
         _ => 0,
     }
 }

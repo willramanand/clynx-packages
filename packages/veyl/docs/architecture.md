@@ -14,6 +14,7 @@ src/
   input/                    portable normalized input values
   ui/
     scene.c3                clipped scene construction
+    layout/                 shared copied measurement/available-space contracts
     elements/               tree/lifecycle, layout, pointer, focus, scrolling
     list/                   owned variable-height cache/index and private frame capture
   kit/                      reusable control descriptions and copied theme values
@@ -55,6 +56,10 @@ selection. Its offline check entrypoint and explicit local-only dependency
 bootstrap are in `tools/check-taffy.ps1`; native pointers/NodeIds do not appear in
 the frontend. The [audit](api-audit.md) defines the production migration work,
 including dynamic measurement, DPI snapping and transactional frame integration.
+T85 adds shared `ui::layout` measurement values to production source groups and
+routes typed C3 callbacks through the isolated bridge with synchronous borrowed
+context, validated copied constraints and whole-output rollback. Native callback
+packets remain private; production text/frame routing still needs integration.
 No production layout switch or additional native platform support is claimed.
 
 Applications use core state, Kit controls and UI descriptions. Kit creates checked

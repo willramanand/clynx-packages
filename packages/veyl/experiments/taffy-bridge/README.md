@@ -42,8 +42,13 @@ ABI boundary; process abort/allocation failure is not recoverable through it.
 The intentionally small style subset supports flex direction/growth/shrink,
 pixel or auto dimensions, gaps, uniform padding, equal fractional grid columns,
 block/hidden display and constant intrinsic leaf dimensions. Bounds are
-parent-relative and unrounded. Dynamic C3 measurement callbacks, min/max-content
-constraints, the complete GPUI style conversion, root auto fill, device-pixel
+parent-relative and unrounded. T85 adds `probe::measured::layout{ContextType}`
+with a borrowed typed context and fallible C3 callback using shared
+`ui::layout` values. Definite/min/max-content constraints and known dimensions
+reach the callback. Original C3 faults and invalid results reject the whole
+output and suppress later callbacks; callback side effects on the caller context
+are not rolled back. No callback or context pointer is retained after the call.
+The complete GPUI style conversion, root auto fill, device-pixel
 snapping, incremental IDs/cache, list reconciliation and production ownership/
 rollback integration are still required. See [the audit](../../docs/api-audit.md).
 

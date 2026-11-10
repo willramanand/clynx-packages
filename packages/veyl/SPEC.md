@@ -71,6 +71,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.rendezvous: task_rendezvous::{Result} create(App*) → Pair(Task,Sender); explicit Sender clone/take/release/status/deliver(Task*) through checked cross-thread lease/directory, no worker task-registry access; app pump adopts real task/result and forwards pending/failure/cancel, receiver cancellation/detach remembered for late delivery; last sender release without delivery fails receiver; sender owners prechecked before teardown.
 
 - I.layout_probe: `tools/check-taffy.ps1 [-Bootstrap] [-Unchecked]` → isolated C3/private Rust-C ABI layout proof; explicit bootstrap fetches locked crates into project .local only; production build unchanged; pinned root/Element/layout audit → docs/api-audit.md + source identities.
+- I.layout_measure: ui::layout::{AvailableSpace,SpaceSize,KnownDimension,KnownSize,Measurement,Size} copied constraints/results with checked finite/enum admission; typed borrowed callback routing through private layout-probe ABI, no native context pointer escapes; production frame adapter remains next.
 
 ## §V
 
@@ -211,6 +212,7 @@ V114: variable measurement readiness/cache ! scoped once-per-row ready declarati
 V115: provisional variable anchors ! measured viewport keeps logical row/within while selected sizes unfinished, skips premature backward fill, pending identity survives zero-size hints and later settles/clamps on ready; pending state separate from physical clamped geometry, copied public anchor/end metadata, temporary range may extend natural maximum only within known content to preserve representable position; ready keyed settling samples/materializes sufficient neighboring height for exact child alignment, unfinished exact alignment deferred; end request backfills with hints and remains queued until required viewport samples ready; ALL offscreen provisional alone cannot defer a settled viewport; live vertical motion retires old provisional intent/request only at matching revision, horizontal motion/newer explicit requests preserved; abort/sample/row/precision/capacity leaves old pending/cache/geometry/requests, owner/thread/stale guards active unchecked; cached mode, zero viewport/rebind/removal policies explicit, follow-tail/full facade/broad qualification unclaimed.
 
 V116: layout dependency evaluation ! exact pinned Taffy0.15.0/checksum + matching upstream features, isolated from production source selection; C3 slice/value frontend hides raw ABI, validates finite dimensions/tree bounds, Rust validates packets again and publishes output only after successful whole-tree layout; headless flex/grid/intrinsic geometry + invalid input/output atomicity executed safe/unchecked; root/Element/layout audit distinguishes mapped subset/missing/unaudited, no lexical coverage percentage/full integration/platform qualification claim.
+V117: layout measurement ! typed definite/min/max-content spaces + known/unknown dimensions, canonical finite nonnegative values and checked enum validation active unchecked; private Taffy callback borrows typed caller context only during synchronous solve, delivers copied node/known/available values, catches original C3 faults and rejects invalid results before whole-tree output publication; first failure suppresses further user callbacks, callback/state never retained after call; headless dynamic wrapping/constraint/fault/recovery evidence, full text/style/DPI/frame integration unclaimed.
 
 ## §T
 
@@ -327,6 +329,7 @@ T82|x|T5 measurement readiness and cache scheduling: scoped row-ready declaratio
 T83|x|T5 provisional variable scroll settling: retained logical anchor/within through unfinished and zero heights, hint-aware backward fill + pending end request, copied intent metadata and live-input revision policy, transactional range/geometry/cache cleanup; portable/Windows headless checked/unchecked regressions|V1,V2,V3,V4,V5,V6,V9,V10,V16,V17,V18,V19,V21,V22,V23,V26,V28,V29,V32,V101,V102,V103,V111,V112,V113,V114,V115,I.variable_lists,I.list_index,I.elements,I.scroll,I.scroll_handles,I.check
 
 T84|x|T5 Windows-core breadth pivot: pinned root/Element/layout behavior audit and exact-version private Taffy bridge feasibility; isolated reproducible headless C3 flex/grid/intrinsic and rejected-packet checks; document production migration decision/gaps|V1,V6,V32,V33,V116,I.layout_probe,I.layout,I.elements,I.check
+T85|x|T5 shared layout measurement values and private Taffy dynamic C3 callback route: known/min/max-content constraints, typed borrowed context, fault/result admission and atomic geometry; portable/Windows headless and exact-version bridge checked/unchecked checks|V1,V6,V32,V33,V116,V117,I.layout_measure,I.layout_probe,I.check
 
 ## §B
 
@@ -534,3 +537,7 @@ B199|2026-11-10|first isolated dependency bootstrap could not resolve crates.io 
 B200|2026-11-10|probe fixture used elided length ranges unsupported by pinned C3|use complete array range syntax; mechanical fixture compile fix, V116 unchanged
 B201|2026-11-10|PowerShell single option from if expression became string splat, sending Cargo individual characters|assemble one explicit argument array; bootstrap and offline paths exercised, V116 unchanged
 B202|2026-11-10|probe first compile used unsupported builtin/type-size syntax and overlarge stack packet array|pinned C3 bitcast/Type::size/alignment and explicitly scoped heap scratch; mechanical integration fixes, V116 unchanged
+B203|2026-11-10|measurement fixture attempted to instantiate generic module alias rather than generic call|use module alias plus explicit Context call parameter; mechanical compile fix, V117 unchanged
+B204|2026-11-10|measurement callback fixture omitted required braces around if/else chain|explicit braces; mechanical test compile fix, V117 unchanged
+B205|2026-11-10|forged enum fixture trapped in checked C3 cast before exercising runtime guard; raw callback decoder also cast before ordinal admission|forge test through integer storage; decoder checks ordinal before conversion, V117 guard preserved checked/unchecked
+B206|2026-11-10|private trampoline fixture declared type alias inside function unsupported by C3|move alias to module scope; mechanical fixture compile fix, V117 unchanged

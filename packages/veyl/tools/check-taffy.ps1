@@ -30,6 +30,7 @@ try {
     $safety = if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
     $compiler = Join-Path $root '.local/toolchain/c3/c3c.exe'
     $sources = Get-ChildItem "$probe/c3" -Filter *.c3 | Sort-Object FullName | ForEach-Object FullName
+    $sources += "$root/src/ui/layout/measurement.c3"
     & $compiler compile @sources -O1 $safety --wincrt=dynamic -o "$output/release/taffy-checks" -z "$output/release/gpui_c3_taffy_probe.dll.lib"
     if ($LASTEXITCODE) { throw 'Taffy C3 bridge compilation failed.' }
     & "$output/release/taffy-checks.exe"

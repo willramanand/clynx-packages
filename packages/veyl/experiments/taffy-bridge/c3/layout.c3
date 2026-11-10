@@ -28,14 +28,15 @@ excuse { INVALID_LAYOUT, NATIVE_LAYOUT_FAILED, ABI_MISMATCH }
 
 fn bool nonnegative(float value) @private => math::is_finite(value) && value >= 0;
 
-// Values/slices only; raw packets and their pointers exist only during this call.
-fn void? layout(Node[] nodes, float width, float height, Bounds[] output)
+fn Scratch*? stage(Node[] nodes, sz capacity) @private
 {
-    if (!nodes.len || nodes.len > 4096 || output.len < nodes.len || !nonnegative(width) || !nonnegative(height)) return INVALID_LAYOUT~;
-    if (raw::abi(0) != 1 || raw::abi(1) != raw::Node::size || raw::abi(2) != raw::Node::alignment ||
-        raw::abi(3) != raw::Bounds::size || raw::abi(4) != raw::Bounds::alignment || raw::abi(5) != 16 || raw::abi(6) != 48) return ABI_MISMATCH~;
+    if (!nodes.len || nodes.len > 4096 || capacity < nodes.len) return INVALID_LAYOUT~;
+    if (raw::abi(0) != 2 || raw::abi(1) != raw::Node::size || raw::abi(2) != raw::Node::alignment ||
+        raw::abi(3) != raw::Bounds::size || raw::abi(4) != raw::Bounds::alignment || raw::abi(5) != 16 || raw::abi(6) != 48 ||
+        raw::abi(7) != raw::Measurement::size || raw::abi(8) != raw::Measurement::alignment ||
+        raw::abi(9) != raw::MeasuredSize::size || raw::abi(10) != raw::Space::size) return ABI_MISMATCH~;
     Scratch* scratch = mem::new(Scratch);
-    defer mem::free(scratch);
+    defer catch mem::free(scratch);
     foreach (index, node : nodes)
     {
         if ((index == 0 && node.parent != uint::max) || (index > 0 && (sz)node.parent >= index) ||
@@ -53,11 +54,24 @@ fn void? layout(Node[] nodes, float width, float height, Bounds[] output)
             node.width.definite ? node.width.pixels : -1,node.height.definite ? node.height.pixels : -1,
             node.grow,node.shrink,node.gap_x,node.gap_y,node.padding,node.intrinsic_width,node.intrinsic_height};
     }
-    int code = raw::layout(&scratch.packets[0],(uint)nodes.len,width,height,&scratch.results[0],(uint)nodes.len);
-    if (code) return NATIVE_LAYOUT_FAILED~;
-    foreach (index, node : nodes)
+    return scratch;
+}
+fn void publish(Scratch* scratch, sz count, Bounds[] output) @private
+{
+    for (sz index=0; index < count; index++)
     {
         raw::Bounds value = scratch.results[index];
         output[index] = {value.x,value.y,value.width,value.height};
     }
+}
+
+// Values/slices only; raw packets and their pointers exist only during this call.
+fn void? layout(Node[] nodes, float width, float height, Bounds[] output)
+{
+    if (!nonnegative(width) || !nonnegative(height)) return INVALID_LAYOUT~;
+    Scratch* scratch = stage(nodes,output.len)!;
+    defer mem::free(scratch);
+    int code = raw::layout(&scratch.packets[0],(uint)nodes.len,width,height,&scratch.results[0],(uint)nodes.len);
+    if (code) return NATIVE_LAYOUT_FAILED~;
+    publish(scratch,nodes.len,output);
 }

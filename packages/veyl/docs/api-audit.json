@@ -582,9 +582,9 @@
         "request_measured_layout"
       ],
       "status": "experiment only",
-      "implementation": "experiments/taffy-bridge/src/lib.rs",
-      "evidence": "experiments/taffy-bridge/c3/checks.c3",
-      "gap": "Constant intrinsic leaf context measured by Taffy; C3 callback/available-space modes and wrapped rich text remain."
+      "implementation": "experiments/taffy-bridge/c3/measured.c3",
+      "evidence": "experiments/taffy-bridge/c3/measure_checks.c3",
+      "gap": "T85 routes dynamic C3 callbacks with known/definite/min/max-content constraints and original-fault/invalid-result rollback. Production font/text services, layout ownership and frame integration remain."
     },
     {
       "id": "LAY04",
@@ -631,8 +631,10 @@
         "min_size",
         "opaque layout identity"
       ],
-      "status": "missing",
-      "gap": "Public typed C3 available-space variants and generation/owner checked production IDs remain; no Rust NodeId may escape."
+      "status": "partial",
+      "gap": "T85 adds checked copied space/known-dimension/measurement values. Production owner/generation checked LayoutId and the complete AvailableSpace facade remain; no Rust NodeId may escape.",
+      "implementation": "src/ui/layout/measurement.c3",
+      "evidence": "tests/unit/layout_measurement.c3"
     },
     {
       "id": "BUILTINS",

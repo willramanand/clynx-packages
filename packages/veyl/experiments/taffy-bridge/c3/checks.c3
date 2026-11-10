@@ -1,5 +1,6 @@
 module probe_checks;
 import probe, std::io, std::math, libc;
+import probe_measure_checks;
 import probe::raw @public;
 
 fn void check(bool value, String message)
@@ -112,4 +113,5 @@ fn void main()
     check(raw::layout(&packets[0],4097,100,40,&raw_bounds[0],2) != 0,"native capacity bound precedes packet access");
     check(raw_bounds[0].x == 999 && raw_bounds[1].x == 999,"native rejected calls retain output");
     io::printn("V116: exact Taffy 0.15.0 C3 ABI, flex/grid/intrinsic layout and atomic rejection checks passed.");
+    probe_measure_checks::run();
 }

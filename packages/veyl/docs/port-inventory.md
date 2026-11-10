@@ -12,7 +12,9 @@ T84 adds the first [API audit slice](api-audit.md) and its
 [contract ledger](api-audit.json): root reexports plus selected context,
 Element/View and layout contracts. It identifies missing behavior and records an
 isolated exact Taffy 0.15.0 dependency proof. Transitive public APIs still need
-further enumeration; no audited full-port percentage is available.
+further enumeration; no audited full-port percentage is available. T85 adds
+shared typed measurement values and dynamic C3 measured-leaf callback evidence
+through that bridge. Full production style/text/frame integration remains open.
 
 The earlier 12-area estimate describes work streams. A full port contains many
 more behaviors within them. This checklist makes those behaviors explicit;
