@@ -1677,6 +1677,44 @@ required by retained payload cleanup. App close retains its external-owner check
 Input must be transferred CPU data with suitable thread behavior. C3 supplies no
 Send proof, deep pointer inspection or implicit retain. Arbitrary captured app
 pointers and shared data are not made thread safe. Worker contexts expose no app
-API and expire after their callback. CPU callbacks are the current surface;
-background futures, priorities and dedicated sessions remain separate work. See
+API and expire after their callback. T59 below adds resumable future polls;
+background timers, priorities and dedicated sessions remain separate work. See
 [T58 validation](validation-t58.md).
+
+## Resumable background futures
+
+`background::spawn_future{State,Result}` copies plain CPU state and
+`adopt_future` explicitly consumes disposable state. They return the same
+main-thread Task/result API as CPU callbacks. Their poll callback receives the
+checked background Context and returns TaskPoll.PENDING or READY. Pending must
+have no staged result; Ready must have exactly one. Callback faults and invalid
+poll/output combinations become retained task failures.
+
+State access is valid only inside the current poll, even when the next poll
+runs on the same worker. `set` copies plain state, `adopt_input` explicitly
+replaces owned CPU state, and `clone_owned` invokes its explicit clone method.
+Old-state disposal and clone run on the worker and exclude reentrant take/set/
+adopt/result publication; ordinary/fault return releases this guard. State
+replacement therefore requires worker-valid cleanup. Engine-retained state and
+unclaimed output still dispose on the app thread. No deep thread/ownership proof
+is supplied for arbitrary payload fields.
+
+`Context.waker` returns a copied weak BackgroundWaker. Its fallible `wake`
+method may be called from any thread, without an App scope. A dormant future is
+enqueued on the pool directly; it does not require app flush to resume. Wakes
+during a poll coalesce into one later poll, with no inline or overlapping poll.
+The handle retains nothing and needs no release. Ready/cancelled/reused jobs,
+closed engines and invalid indices return false. Stale wake attempts remain
+checked after app memory has been freed because handles contain only indices/
+generations into stable process-lifetime directory storage.
+
+An external scheduling fault leaves the future dormant and retryable. Failure
+to schedule an accepted in-poll wake ends that future with an observable task
+error and signals app delivery. Cancellation disposes dormant state immediately;
+running state remains alive until its callback returns. Shutdown retires weak
+directory authority before joining every worker, including ownerless detached
+futures. Captured CPU state may move between worker threads; it must satisfy its
+own thread requirements. C3 supplies no Send/Arc or enforced-move guarantees.
+
+Timers/priorities/dedicated sessions and full scheduler compatibility remain
+incomplete. See [T59 validation](validation-t59.md).

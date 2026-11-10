@@ -550,3 +550,24 @@ This implements CPU callbacks rather than claiming upstream background future,
 priority, dedicated/realtime session or Send semantics. No captured app pointer
 becomes safe to share. [T58 validation](validation-t58.md) separates real worker/
 event checks from compiled-only desktop polling and unrun broad qualification.
+
+## T59 background future polling and weak rescheduling
+
+Reviewed background future spawn/schedule and weak scheduler capture in the same
+pinned [scheduler executor.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/scheduler/src/executor.rs),
+blob `f655a5a19b14d3b49d348bfbb0eecce539c2d341`. Selected behavior is future
+polling on the background pool, scheduling subsequent runnable work through a
+weak executor reference, and typed Task result/cancellation handoff. No Rust
+implementation text is copied.
+
+Original C3 code exposes explicit Pending/Ready poll callbacks and a checked
+worker Context. Weak BackgroundWaker values use a bounded synchronized directory
+with engine/job generations; they never capture an App/engine pointer or retain
+it. Shutdown retires lookup authority before joining/freeing engine resources.
+Per-poll generation and worker TLS check scoped state access. Explicit C3
+clone/adopt/take/cleanup conventions remain distinct from Rust Send, Arc and Drop.
+The pinned standard-library thread pool and once/mutex APIs are reused directly.
+
+Background timers, priority scheduling, dedicated/realtime sessions and complete
+upstream executor/context facades remain open. [T59 validation](validation-t59.md)
+records actual concurrent producer, failure, ownership and retirement evidence.

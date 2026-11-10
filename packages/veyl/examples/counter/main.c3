@@ -22,6 +22,7 @@ alias MetricsStore = entity::Store{Metrics};
 alias MetricsEntity = entity::Entity{Metrics};
 alias MetricsContext = entity::Context{Metrics};
 struct MetricsInit { entity::WeakEntity{Metrics} target; tasks::Task{uint} work; }
+struct MetricsWork { uint clicks; bool waiting; }
 fn void MetricsInit.dispose(&self) { if (self.work.token.app) self.work.release()!!; *self = {}; }
 fn MetricsInit? MetricsInit.clone(&self) => {.target = self.target, .work = self.work.clone()!};
 alias EditorStore = entity::Store{EditorState};
@@ -86,7 +87,17 @@ fn gpui::TaskPoll? initialize_metrics(future::Context{MetricsInit, uint} task)
     }!;
     task.complete(initial_clicks)!; return gpui::TaskPoll.READY;
 }
-fn void? prepare_metrics(background::Context{uint,uint} job) { job.complete(job.read()!)!; }
+fn gpui::TaskPoll? prepare_metrics(background::Context{MetricsWork,uint} job)
+{
+    MetricsWork work = job.read()!;
+    if (!work.waiting)
+    {
+        work.waiting = true; job.set(work)!;
+        gpui::BackgroundWaker wake = job.waker()!; (void)wake.wake()!;
+        return gpui::TaskPoll.PENDING;
+    }
+    job.complete(work.clicks)!; return gpui::TaskPoll.READY;
+}
 
 fn ulong local_count(el::Tree* tree, el::Key key)
 {
@@ -358,7 +369,7 @@ fn void? run(bool smoke)
     MetricsEntity metrics = metric_store.new({})!;
     defer metrics.release()!!;
     MetricsInit metrics_init = {.target = metrics.downgrade()!,
-        .work = background::spawn{uint,uint}(&app, counter.read(&app)!.clicks, &prepare_metrics)!};
+        .work = background::spawn_future{MetricsWork,uint}(&app, {.clicks=counter.read(&app)!.clicks}, &prepare_metrics)!};
     defer metrics_init.dispose();
     tasks::Task{uint} initial_metrics = future::adopt{MetricsInit, uint}(&app, &metrics_init, &initialize_metrics)!;
     defer initial_metrics.release()!!;

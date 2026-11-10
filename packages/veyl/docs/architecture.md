@@ -186,8 +186,24 @@ frees payloads and the signal. Queued callbacks skip cancelled work; running CPU
 callbacks must return or cooperatively observe cancellation. Caller-supplied
 data must obey its own thread rules. This convention supplies no C3 Send proof,
 implicit retain, general thread safety or panic-unwinding guarantee. Background
-future polling, priorities and dedicated sessions remain open. See
+timers, priorities and dedicated sessions remain open. See
 [T58 validation](validation-t58.md).
+
+T59 adds resumable future polling within the same job engine. Queued/running/
+wake-requested metadata is synchronized; Pending releases its worker, and a wake
+during a poll records one later poll. Worker contexts add a poll generation to
+the TLS check. Explicit state cloning and old-state disposal reject reentrant
+state/result mutations, with fault-exit guard cleanup.
+
+`BackgroundWaker` contains only directory/job indices and generations. One
+process-lifetime directory mutex and 64 entries provide stable lookup storage
+after engines/apps are freed. Wakers own nothing. Wake locks directory then
+engine before inspecting/enqueuing a job; shutdown retires the directory entry
+under the same lock order before joining workers or freeing the engine. Job
+removal is protected by the engine mutex. There is no pointer dereference through
+an expired weak value, and no reference-counted App/Arc convention is introduced.
+See [T59 validation](validation-t59.md) for executed retirement/race checks and
+the explicit transferred-data/worker-cleanup requirements.
 
 ## Build and verification
 

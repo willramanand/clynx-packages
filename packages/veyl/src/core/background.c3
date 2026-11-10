@@ -4,8 +4,9 @@ module gpui;
 import std::thread, platform::wake @public;
 import platform;
 excuse { STALE_BACKGROUND, BACKGROUND_STOPPING, BACKGROUND_NO_RESULT }
-struct BackgroundToken { ulong app, engine, generation; uint slot, thread; }
+struct BackgroundToken { ulong app, engine, generation, poll; uint slot, thread; }
 alias BackgroundRunFn = fn void?(void* capture, BackgroundToken context);
+alias BackgroundPollFn = fn TaskPoll?(void* capture, BackgroundToken context);
 struct BackgroundJob @private
 {
     BackgroundEngine* engine;
@@ -14,10 +15,11 @@ struct BackgroundJob @private
     void* output;
     DropFn drop_input, drop_output;
     BackgroundRunFn run;
+    BackgroundPollFn poll;
     typeid input_type, result_type;
-    ulong generation;
+    ulong generation, poll_generation;
     uint slot, worker;
-    bool running, done, cancelled, has_output, receiver, notified;
+    bool running, queued, wake_requested, done, cancelled, has_output, receiver, notified, input_busy;
     fault error;
     Waker target; // Main-thread metadata: worker entry never reads this field.
 }
@@ -25,6 +27,8 @@ struct BackgroundEngine @private
 {
     App* app; // Main-thread cleanup only, never accessed by worker callbacks.
     ulong app_identity, identity;
+    ulong directory_generation;
+    uint directory;
     uint thread;
     thread::Mutex mx;
     thread::ThreadPool pool;
@@ -45,8 +49,11 @@ fn BackgroundEngine*? background_engine(App* app) @private
     engine.mx.init()!; defer catch engine.mx.destroy();
     engine.signal = wake::open()!; defer catch engine.signal.close();
     engine.pool.init(mem, 2, LIMIT)!;
+    defer catch engine.pool.destroy();
     engine.app = app; engine.app_identity = app.identity; engine.identity = ++app.background_identity;
-    engine.thread = app.thread; app.background = engine; return engine;
+    engine.thread = app.thread;
+    register_background_engine(engine)!;
+    app.background = engine; return engine;
 }
 fn BackgroundJob*? background_access(BackgroundToken token, typeid input_type, typeid result_type) @private
 {
@@ -55,7 +62,7 @@ fn BackgroundJob*? background_access(BackgroundToken token, typeid input_type, t
     if (token.thread != platform::thread_id()) return WRONG_THREAD~;
     BackgroundJob* job = current_background;
     if (!job || token.app != job.engine.app_identity || token.engine != job.engine.identity ||
-        token.slot != job.slot || token.generation != job.generation ||
+        token.slot != job.slot || token.generation != job.generation || token.poll != job.poll_generation ||
         job.input_type != input_type || job.result_type != result_type) return STALE_BACKGROUND~;
     return job;
 }
@@ -63,20 +70,42 @@ fn void background_worker(void* value) @private
 {
     BackgroundJob* job = value; BackgroundEngine* engine = job.engine;
     engine.mx.lock()!!;
-    job.worker = platform::thread_id(); job.running = true;
+    job.worker = platform::thread_id(); job.running = true; job.queued = false; job.wake_requested = false;
     bool skip = job.cancelled;
-    BackgroundToken token = {engine.app_identity, engine.identity, job.generation, job.slot, job.worker};
-    engine.mx.unlock();
     fault error;
+    if (job.poll_generation == ulong::max) { error = GENERATION_EXHAUSTED; }
+    else { job.poll_generation++; }
+    BackgroundToken token = {engine.app_identity, engine.identity, job.generation, job.poll_generation, job.slot, job.worker};
+    engine.mx.unlock();
+    TaskPoll result = TaskPoll.READY;
     current_background = job;
-    if (!skip) { if (catch err = job.run(job.capture, token)) error = err; }
+    if (!skip && !error)
+    {
+        if (job.poll)
+        {
+            TaskPoll? polled = job.poll(job.capture, token);
+            if (catch err = polled) { error = err; }
+            else { result = polled; }
+            if (!error && ((result != TaskPoll.PENDING && result != TaskPoll.READY) || job.has_output != (result == TaskPoll.READY))) error = INVALID_POLL;
+        }
+        else
+        {
+            if (catch err = job.run(job.capture, token)) error = err;
+            if (!error && !job.has_output) error = BACKGROUND_NO_RESULT;
+        }
+    }
     current_background = null;
     engine.mx.lock()!!;
-    if (!skip && !error && !job.has_output) error = BACKGROUND_NO_RESULT;
-    job.error = error; job.running = false; job.done = true;
+    job.error = error; job.running = false;
+    job.done = job.cancelled || error || result == TaskPoll.READY;
+    if (!job.done && job.wake_requested)
+    {
+        if (catch err = engine.pool.try_add_task(&background_worker, job)) { job.error = err; job.done = true; }
+        else { job.queued = true; }
+    }
     // Completion publication and signal reset share mx. A completion can never
     // land between the pump's scan and reset and disappear without a wake.
-    engine.signal.set()!!;
+    if (job.done) engine.signal.set()!!;
     engine.mx.unlock();
     // No further job/engine access: the app may collect this record immediately.
 }
@@ -103,7 +132,10 @@ fn void collect_background(BackgroundEngine* engine) @private
 fn void release_background(void* value) @private
 {
     BackgroundJob* job = value; BackgroundEngine* engine = job.engine;
-    engine.mx.lock()!!; job.cancelled = true; job.receiver = false; engine.mx.unlock();
+    engine.mx.lock()!!;
+    job.cancelled = true; job.receiver = false;
+    if (!job.running && !job.queued) job.done = true;
+    engine.mx.unlock();
     collect_background(engine);
 }
 fn void? pump_background(App* app) @private
@@ -137,12 +169,13 @@ fn void? App.shutdown_background(&self)
     if (self.flushing) return REENTRANT_FLUSH~;
     if (self.active_scopes) return BORROW_CONFLICT~;
     BackgroundEngine* engine = self.background; if (!engine) return;
-    engine.mx.lock()!!; engine.stopping = true;
+    stop_background_engine(engine);
     Waker[LIMIT] targets; uint count = 0;
     foreach (job : engine.jobs)
     {
         if (!job) continue;
         job.cancelled = true;
+        if (!job.running && !job.queued) job.done = true;
         if (job.receiver) targets[count++] = job.target;
     }
     engine.mx.unlock();
