@@ -4,8 +4,10 @@
 module ui::elements;
 import ui, gpui, ui::list @public, std::math;
 
-struct VariableListOptions { float overdraw; ListWidth horizontal; float content_width; ListSizing sizing; }
-struct VariableListInfo { uint count, first, end; float content_width; ulong revision; }
+enum ListMeasuring { VISIBLE, ALL }
+struct VariableListOptions { float overdraw; ListWidth horizontal; float content_width; ListSizing sizing; ListMeasuring measuring; }
+struct VariableListInfo { uint count, first, end; float content_width; ulong revision; uint unknown; double known_height; }
+struct VariableAnchor @private { uint index; double within; }
 fn double virtual_base(NodeData* node) @private => node.uniform ? node.uniform_plan.base : node.variable ? node.variable_plan.base : 0;
 fn double variable_prefix(ui::list::Data* data, uint index) @private => ui::list::range_entry(data,0,index).summary.height;
 fn uint variable_at(ui::list::Data* data, double offset) @private
@@ -40,6 +42,7 @@ fn Node? Frame.variable_list(self, Node parent, Element description, ui::list::S
 {
     State* state=require_phase(self,Phase.BUILD)!;
     if (state.measurement || !math::is_finite(options.overdraw) || options.overdraw < 0 ||
+        options.measuring < ListMeasuring.VISIBLE || options.measuring > ListMeasuring.ALL ||
         !valid_uniform_options({options.horizontal,options.content_width,options.sizing}) ||
         description.text.len || description.has_image || description.has_tracker || description.editable) return INVALID_ELEMENT~;
     ui::list::Capture* capture=ui::list::capture(model,self.tree.app)!;
@@ -82,13 +85,18 @@ fn void? layout_variable(State* state, uint index, ui::Rect area) @private
         layout_children(state,child-1)!;
     }
 }
-fn float variable_seed(NodeData* node, ScrollData* scroll, float current) @private
+fn VariableAnchor variable_logical_seed(NodeData* node, ScrollData* scroll, float current) @private
 {
     ui::list::Data* fresh=node.variable_capture.data; ui::list::Data* old=scroll.variable_data;
-    if (!old || old.identity != fresh.identity) return clamp_scroll(current,0,node.scroll_max);
-    if (old.reset_revision != fresh.reset_revision) return 0;
+    if (!old || old.identity != fresh.identity)
+    {
+        if (fresh.tree[1].summary.unknown) return {0,0};
+        uint index=variable_at(fresh,current);
+        return {index,index == fresh.count ? 0 : (double)current-variable_prefix(fresh,index)};
+    }
+    if (old.reset_revision != fresh.reset_revision) return {0,0};
     uint anchor=variable_at(old,current);
-    if (anchor == old.count) return clamp_scroll(current,0,node.scroll_max);
+    if (anchor == old.count) return {0,0};
     double within=(double)current-variable_prefix(old,anchor);
     uint index=variable_find(fresh,old.items[anchor].id.value);
     if (index == fresh.count)
@@ -101,7 +109,12 @@ fn float variable_seed(NodeData* node, ScrollData* scroll, float current) @priva
         }
     }
     else { within=math::min(within,(double)fresh.items[index].size.height); }
-    return clamp_scroll(variable_prefix(fresh,index)+within,0,node.scroll_max);
+    return {index,within};
+}
+fn float variable_seed(NodeData* node, ScrollData* scroll, float current) @private
+{
+    VariableAnchor anchor=variable_logical_seed(node,scroll,current);
+    return clamp_scroll(variable_prefix(node.variable_capture.data,anchor.index)+anchor.within,0,node.scroll_max);
 }
 fn void? plan_variable(Frame frame, Node list) @private
 {
@@ -203,6 +216,7 @@ macro void? Frame.@variable_rows(self, Node list; @body(uint index, Node row))
 {
     NodeData* node=validate_node(self,list)!;
     if (!node.variable || node.variable_started) return WRONG_PHASE~;
+    if (node.variable_capture.data.tree[1].summary.unknown) return ui::list::UNKNOWN_HEIGHT~;
     node.variable_started=true; plan_variable(self,list)!;
     @build_variable_rows(self,list; uint index, Node row) { @body(index,row); }!;
 }

@@ -2,44 +2,72 @@
 module ui::elements;
 import ui::list @public;
 
+macro void? @sample_variable(Frame source, Node list, uint item_index, float width; @body(Frame frame, uint index, Node row)) @private
+{
+    NodeData* node=validate_node(source,list)!;
+    Tree temporary; temporary.init(source.tree.app)!;
+    defer temporary.close()!!;
+    temporary.state.measurement=true;
+    temporary.@frame({0,0,width,0},box((Key)1,0).column(0,0); Frame frame)
+    {
+        Node row=frame.add(frame.root()!,box((Key)node.variable_capture.data.items[item_index].id.value,0).height(content()).width(px(width)).column(0,0).clip())!;
+        temporary.state.uniform_build=true; temporary.state.uniform_row=row.index;
+        @body(frame,item_index,row);
+        temporary.state.uniform_build=false;
+        float natural=width;
+        if (node.variable_options.horizontal == ListWidth.UNCONSTRAINED)
+        {
+            temporary.state.measure_max_width=true;
+            (void)measure(temporary.state,0)!;
+            temporary.state.measure_max_width=false;
+            natural=temporary.state.nodes[row.index].intrinsic_width;
+        }
+        frame.layout()!;
+        ui::list::capture_measure(node.variable_capture,item_index,{natural,frame.bounds(row)!.height})!;
+    }!;
+}
 macro void? Frame.@measured_variable_rows(self, Node list; @body(Frame frame, uint index, Node row))
 {
     State* source=require_phase(self,Phase.LAYOUT)!; NodeData* node=validate_node(self,list)!;
     if (!node.variable || node.variable_started || source.uniform_build) return WRONG_PHASE~;
     node.variable_started=true;
+    bool discovery=node.variable_capture.data.tree[1].summary.unknown > 0;
+    bool all=node.variable_options.measuring == ListMeasuring.ALL;
+    VariableGoal goal=variable_goal(self,list)!;
     bool[ui::list::ITEM_LIMIT] sampled; float previous_width=-1; uint samples=0;
-    for (uint pass=0;pass<LIMIT;pass++)
+    uint budget=all ? ui::list::ITEM_LIMIT*2 : LIMIT;
+    for (uint pass=0;pass<=budget;pass++)
     {
         plan_variable(self,list)!;
         float width=node.variable_width; bool unconstrained=node.variable_options.horizontal == ListWidth.UNCONSTRAINED;
         if (width != previous_width) { sampled={}; previous_width=width; }
         ui::list::capture_width(node.variable_capture,width,unconstrained)!;
-        bool work=false;
-        for (uint index=node.variable_plan.first;index<node.variable_plan.end;index++)
+        if (discovery && !all)
         {
-            if (sampled[index]) continue;
-            if (samples++ == LIMIT) return CAPACITY~;
-            work=true; sampled[index]=true;
-            Tree temporary; temporary.init(self.tree.app)!;
-            defer temporary.close()!!;
-            temporary.state.measurement=true;
-            temporary.@frame({0,0,width,0},box((Key)1,0).column(0,0); Frame frame)
+            double desired;
+            bool bootstrap=node.variable_options.sizing == ListSizing.INFER && node.style.height_size.kind == Sizing.CONTENT && source.nodes[0].bounds.height > 0;
+            uint selected=discovery_next(node,goal,sampled[..],bootstrap,&desired);
+            if (selected == node.variable_capture.data.count)
             {
-                Node row=frame.add(frame.root()!,box((Key)node.variable_capture.data.items[index].id.value,0).height(content()).width(px(width)).column(0,0).clip())!;
-                temporary.state.uniform_build=true; temporary.state.uniform_row=row.index;
-                @body(frame,index,row);
-                temporary.state.uniform_build=false;
-                float natural=width;
-                if (unconstrained)
-                {
-                    temporary.state.measure_max_width=true;
-                    (void)measure(temporary.state,0)!;
-                    temporary.state.measure_max_width=false;
-                    natural=temporary.state.nodes[row.index].intrinsic_width;
-                }
-                frame.layout()!;
-                ui::list::capture_measure(node.variable_capture,index,{natural,frame.bounds(row)!.height})!;
-            }!;
+                finish_discovery(self,list,desired);
+                @build_variable_rows(self,list; uint index, Node row) { @body(self,index,row); }!;
+                return;
+            }
+            if (samples++ == budget) return CAPACITY~;
+            sampled[selected]=true;
+            @sample_variable(self,list,selected,width; Frame frame, uint index, Node row) { @body(frame,index,row); }!;
+            relayout_measure_source(self)!;
+            continue;
+        }
+        bool work=false;
+        uint first=all ? 0 : node.variable_plan.first;
+        uint end=all ? node.variable_capture.data.count : node.variable_plan.end;
+        for (uint batch_index=first;batch_index<end;batch_index++)
+        {
+            if (sampled[batch_index]) continue;
+            if (samples++ == budget) return CAPACITY~;
+            work=true; sampled[batch_index]=true;
+            @sample_variable(self,list,batch_index,width; Frame frame, uint index, Node row) { @body(frame,index,row); }!;
         }
         if (!work)
         {

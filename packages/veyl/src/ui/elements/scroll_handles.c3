@@ -10,6 +10,7 @@ struct ScrollSnapshot
     ScrollDelta offset, minimum, maximum;
     uint children;
     bool horizontal, vertical, bound, pending;
+    bool estimated;
     fault error;
 }
 enum ScrollRequest @private { NONE, OFFSET, TOP, BOTTOM, INDEX, KEY, ANCHOR, UNIFORM_ITEM }
@@ -315,7 +316,8 @@ fn void publish_scrolls(Tree* tree) @private
         data.geometry_stale=false;
         data.variable=node.variable;
         mem::free(data.variable_data); data.variable_data=node.variable_snapshot; node.variable_snapshot=null;
-        data.variable_info=node.variable ? (VariableListInfo){node.variable_capture.data.count,node.variable_plan.first,node.variable_plan.end,node.variable_width,node.variable_capture.data.revision} : (VariableListInfo){};
+        data.variable_info=node.variable ? (VariableListInfo){node.variable_capture.data.count,node.variable_plan.first,node.variable_plan.end,node.variable_width,node.variable_capture.data.revision,
+            node.variable_capture.data.tree[1].summary.unknown,node.variable_capture.data.tree[1].summary.height} : (VariableListInfo){};
         data.uniform=node.uniform;
         if (node.uniform)
         {
@@ -328,6 +330,7 @@ fn void publish_scrolls(Tree* tree) @private
         fault previous=data.snapshot.error;
         data.snapshot={.offset={slot.offset_x,slot.offset},.minimum={slot.scroll_min_x,slot.scroll_min},.maximum={slot.scroll_max_x,slot.scroll_max},
             .horizontal=slot.scrollable_x,.vertical=slot.scrollable,.bound=true,.error=previous};
+        data.snapshot.estimated=node.variable && node.variable_capture.data.tree[1].summary.measured < node.variable_capture.data.count;
         if (node.tracker_revision)
         {
             data.snapshot.error=node.tracker_error;

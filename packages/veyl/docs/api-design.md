@@ -2651,11 +2651,10 @@ layout; the details and remaining facade work follow.
 
 ## Variable-height row frames
 
-Frame.variable_list(parent,description,model,scroll,options={}) captures a known
-ui::list::State for one frame. Every item must have a size or hint: a model with
-unknown heights rejects UNKNOWN_HEIGHT before node admission. Populate dimensions
-with cache_measurements or supply hints with hint_uniform_height before rendering.
-Automatic discovery of an unknown model is still pending.
+Frame.variable_list(parent,description,model,scroll,options={}) captures a
+ui::list::State for one frame. The measured builder can discover initially unknown
+rows; callers may also populate dimensions with cache_measurements or supply
+estimates with hint_uniform_height. The cached-only builder requires known sizes.
 
 ```c3
 import ui, ui::list, ui::elements;
@@ -2682,14 +2681,16 @@ Frame for each selected row. Sample rows use content height at the assigned
 width; their descendants determine actual height. Newly exposed rows are sampled
 until coverage and width settle. Samples can run again if width changes; builders
 must not depend on a callback executing once. Natural width is measured for
-UNCONSTRAINED mode. At most 64 samples and 64 reconciliation passes are allowed;
-exhaustion rejects the frame. Sample trees do not consume the actual frame's node,
-text or atlas storage and close on normal/fault exits.
+UNCONSTRAINED mode. Default VISIBLE mode permits 64 sample calls; explicit ALL
+permits 8192, including width retries, followed by a readiness check. Exhaustion
+rejects the frame. Sample trees do not consume the actual frame's node, text or
+atlas storage and close on normal/fault exits.
 
 For caller-maintained cached dimensions, use
 source.@variable_rows(list; uint index,Node row). The callback uses source to add
-descendants. Its wrapper height comes directly from the model; it does not write
-measurements back. Both builders clip rows, skip zero-height wrappers, enforce
+descendants. It rejects UNKNOWN_HEIGHT if any model row is still unknown. Its
+wrapper height comes directly from the model; it does not write measurements
+back. Both builders clip rows, skip zero-height wrappers, enforce
 subtree build scopes and reject a retry after an incomplete builder. The 64-node
 frame budget includes root, list, one model namespace, row wrappers and children.
 The model budget remains 4096. These bounds are prototype limits, not upstream
@@ -2697,7 +2698,8 @@ capacity or performance parity.
 
 VariableListOptions contains nonnegative pixel overdraw, horizontal of type
 ListWidth (FIT_LIST default / UNCONSTRAINED), content_width (unconstrained minimum
-only), and sizing of type ListSizing (AUTO default / INFER). AUTO contributes no model intrinsic
+only), sizing of type ListSizing (AUTO default / INFER), and measuring of type
+ListMeasuring (VISIBLE default / ALL). AUTO contributes no model intrinsic
 size; INFER contributes cached model dimensions and caps content height to the
 available space under existing style constraints. FIT_LIST uses viewport width.
 UNCONSTRAINED takes the maximum viewport/cached natural/explicit minimum width and
@@ -2729,7 +2731,10 @@ scrolling passes residual motion to ancestors. The geometry snapshot owns copied
 values and can remain readable after the model's final lease/registry closes.
 Stale world geometry after live scrolling rejects until a successful rebuild.
 variable_info returns copied count, coarse first/end materialized range (which can
-span skipped zeros), content width and model revision.
+span skipped zeros or unknown gaps), content width, model revision, unknown count
+and known_height. ScrollSnapshot.estimated is true when any row lacks a completed
+measurement, including unknown rows or supplied size hints. Its numeric range is
+then based on currently known sizes, not a complete measured extent.
 
 Double prefixes are rebased before float row placement. Positive row heights must
 resolve at the aggregate float scale, and the maximum offset's spacing must fit
@@ -2737,7 +2742,52 @@ the viewport. A double index can therefore be valid while rendering rejects its
 precision. Public scroll offsets remain floats. No arbitrary pixel-perfect
 large-coordinate behavior is claimed.
 
-Unknown-height discovery, measurement-readiness callbacks/all-item scheduling,
-proportional remeasurement anchors, bottom alignment/follow-tail, offscreen focus
-retention, scroll handlers/scrollbar drag and complete upstream facade behavior
-remain. See [T80 validation](validation-t80.md).
+The original frame integration checks are in [T80 validation](validation-t80.md).
+
+## Unknown-height discovery and measurement modes
+
+The default measured builder visits the logical viewport and pixel overdraw by
+index. It samples unknown rows instead of assigning a made-up uniform height,
+walks backward to fill a viewport near the end, and discovers an adjacent positive
+row at each frontier. Unvisited rows remain unknown in the committed model.
+Logical item/anchor/end requests can jump directly to distant rows without
+callbacks for the unknown prefix. Physical pixel requests must discover their
+required prefix and can exceed the visible-only work budget; rejection preserves
+the request and old model/frame.
+
+Nearest requests sample the target before checking visibility. A known target
+across an unknown inserted gap cannot be classified as already visible from a
+collapsed prefix. Oversized nearest targets align at the start. Exact keyed
+descendant alignment retains adjacent row materialization after discovery.
+
+Use {.measuring = ListMeasuring.ALL} to measure every item before constructing
+visible rows. It supports a complete measured extent without caller-supplied
+hints, at the cost of callbacks for the entire bounded model and possible width
+retries. The current ALL path samples all rows on each frame; cached all-item
+scheduling refinements and readiness callbacks remain. The actual frame node
+budget still applies only to materialized rows.
+
+Unknown status remains distinct from an actual zero-height measurement. A zero
+viewport skips lazy samples and retains unresolved requests. An Infer content
+viewport with available width can bootstrap from its first unknown sample and
+grow through normal capped layout. Real zero-height discovery can finish with no
+row wrappers. Long runs of unknown zero heights can exhaust the default sample
+budget; ALL provides an explicit bounded full-model path.
+
+For partial models, child_bounds rejects UNKNOWN_HEIGHT for an unknown row or a
+distance from the rendered interval through unknown rows. Bounds within a
+contiguous known interval around the viewport remain available even when an
+absolute model prefix is unknown. Public model prefix_height continues rejecting
+unknown prefixes. Edge queries also reject a selected unknown row. Full logical
+count remains available, and visible_items reports actual positive visible rows.
+
+Until the model is complete, scroll offsets/ranges use the known-height coordinate
+system. Physical wheel residuals/clamps follow that known range; discovering
+frontier rows on a later frame extends it. Exact input/endpoint routing through
+undiscovered content is not implemented. Use complete measurements when an exact
+full-model pixel range is needed. No full gesture policy or upstream list parity
+is implied by lazy discovery.
+
+Proportional remeasurement anchors, bottom alignment/follow-tail, offscreen focus
+retention, readiness/cached all-item scheduling, scroll handlers/scrollbar drag and
+complete upstream facade behavior remain. See [T81 validation](validation-t81.md).

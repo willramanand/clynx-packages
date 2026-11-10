@@ -981,3 +981,23 @@ measurement, bottom alignment/follow-tail, offscreen focused-row retention and
 the full retained ListState facade remain. This is a scoped implementation with
 headless evidence, not API/source/performance parity. See
 [T80 validation](validation-t80.md).
+
+## T81 unknown-height discovery
+
+Reviewed logical scroll/reveal, forward/backward layout_items traversal and
+layout_all_items in pinned
+[list.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs),
+blob `070d4b081eadd13fde1726792b01d557f1964653`. Unknown rows remain distinct from
+zero-sized measured rows; logical targets can be laid out without calculating all
+prior heights, and end layout walks backward. No Rust source text is copied.
+
+Original C3 adaptation keeps a frame-local logical goal while fresh measurements
+change known prefixes. It discovers viewport/overdraw and a positive frontier,
+or explicitly measures the entire bounded model. Estimated extent metadata and
+checked unknown-gap bounds prevent partial geometry from implying a complete
+measurement. Nearest and keyed reveal use fresh sizes and complete materialized
+coverage. Candidate measurements, requests and scene remain commit-only.
+
+The current physical input range is the known extent; undiscovered-frontier
+motion/endpoint routing, readiness, cached all-item scheduling, follow-tail and
+full retained facade parity remain. See [T81 validation](validation-t81.md).

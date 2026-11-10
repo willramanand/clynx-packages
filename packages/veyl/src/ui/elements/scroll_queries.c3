@@ -1,6 +1,7 @@
 // Original bounded geometry queries over committed scroll-handle snapshots.
 module ui::elements;
 import ui, std::math;
+import ui::list @public;
 enum ScrollAxis { VERTICAL, HORIZONTAL }
 enum ScrollEdge { START, END }
 struct ScrollAnchor { uint index; float offset; }
@@ -38,7 +39,9 @@ fn uint? ScrollHandle.edge_item(self, ScrollAxis axis, ScrollEdge edge)
 {
     ScrollData* data=scroll_geometry(self)!;
     if (!valid_scroll_axis(axis) || !valid_scroll_edge(edge)) return INVALID_ELEMENT~;
-    return scroll_edge_item(data,axis,edge);
+    uint index=scroll_edge_item(data,axis,edge);
+    if (data.variable && data.variable_data.count && !data.variable_data.items[index].known) return ui::list::UNKNOWN_HEIGHT~;
+    return index;
 }
 fn uint? ScrollHandle.top_item(self) => self.edge_item(ScrollAxis.VERTICAL,ScrollEdge.START);
 fn uint? ScrollHandle.bottom_item(self) => self.edge_item(ScrollAxis.VERTICAL,ScrollEdge.END);

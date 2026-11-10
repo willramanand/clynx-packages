@@ -510,9 +510,25 @@ separates equal local row IDs from different models. Rows use double prefix
 subtraction before float placement; full-range float precision is checked before
 publication. Shared ListSizing/ListWidth values retain UniformSizing/UniformWidth
 aliases for existing callers. The frame still has 64 nodes and measurement work
-is bounded; the model remains capped at 4096 rows. Known heights or hints are
-required; discovery of unknown rows and the complete scroll/focus/follow facade
-remain. See [T80 validation](validation-t80.md).
+is bounded; the model remains capped at 4096 rows. Known heights or hints form the
+cached-only path; T81 extends the measured path to unknown rows. The complete
+scroll/focus/follow facade remains. See [T80 validation](validation-t80.md).
+
+T81 puts unknown-height selection in variable_discovery.c3 and shares the isolated
+sample operation with existing measurement. A frame-local logical goal survives
+new prefix measurements, preserving a distant target without measuring every
+preceding row. End traversal backfills; nearest eligibility requires known
+intervening heights and a fresh target size. Positive frontier discovery supplies
+real known scroll extent without assigning invented offscreen heights. Explicit
+ListMeasuring.ALL uses the same candidate to measure the bounded full model.
+
+Scroll snapshots now expose estimated extent status; VariableListInfo includes
+unknown count and known-height sum. Snapshot bounds reject unknown rows and
+distances through unknown gaps, while contiguous viewport-relative geometry stays
+available. Cached-only builders require known sizes. Partial pixel scrolling is
+still limited by known extent, so richer undiscovered-frontier input/endpoint
+policy remains alongside follow-tail/readiness/full facade work. No new native
+ABI or platform adapter is added. See [T81 validation](validation-t81.md).
 
 ## Build and verification
 

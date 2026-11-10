@@ -160,7 +160,7 @@ fn void admission_and_capacity(gpui::App* app)
     li::Registry models; models.init(app)!!; li::State model=models.create(100)!!;
     el::ScrollRegistry scrolls; scrolls.init(app)!!; el::ScrollHandle handle=scrolls.create()!!;
     el::Tree tree; tree.init(app)!!;
-    check(@fault_is(draw(&tree,model,handle),li::UNKNOWN_HEIGHT),"Unknown-height discovery is explicitly unsupported until caller supplies hints");
+    check(@fault_is(draw(&tree,model,handle),li::UNKNOWN_HEIGHT),"Cached-only builder rejects unknown dimensions; measured builder can discover them");
     model.reset_with_uniform_height(100,1)!!;
     check(@fault_is(draw(&tree,model,handle,false,100),el::CAPACITY) && !handle.info()!!.bound,"Excess visible materialization preserves unbound snapshot");
     model.reset_with_uniform_height(100,20)!!; (void)draw(&tree,model,handle,false,60,true,0,1,80,{.overdraw=21})!!;

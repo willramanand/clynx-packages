@@ -7,7 +7,6 @@ fn Capture*? capture(State state, gpui::App* app) @private
 {
     Data* old=write_access(state)!;
     if (state.registry.app != app || state.registry.app_identity != app.identity) return gpui::WRONG_APP~;
-    if (old.tree[1].summary.unknown) return UNKNOWN_HEIGHT~;
     State pin=state.clone()!; defer catch pin.release()!!;
     Capture* result=mem::new(Capture); result.owner=pin.take();
     result.data=mem::new(Data); *result.data=*old;

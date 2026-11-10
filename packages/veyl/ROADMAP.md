@@ -516,6 +516,20 @@ state. Portable/Windows headless checked/unchecked checks pass. Unknown-height
 discovery, proportional remeasurement anchors, bottom alignment/follow-tail,
 offscreen focused-row retention, callbacks/scrollbars and full facade remain.
 
+T81 adds unknown-height discovery to the measured variable-row builder. Logical
+viewport/target/end walks measure actual rows, backfill near the end and discover
+an adjacent positive row at each frontier. No uniform hints are fabricated.
+Explicit ALL mode measures the entire bounded model; default VISIBLE leaves
+unvisited rows unknown. Physical targets discover their required prefix, while
+logical jumps sample distant rows directly. Unknown counts and estimated extent
+are public metadata; bounds across unknown gaps reject. Nearest requests use
+fresh target sizes/known intervening heights and preserve keyed neighbors for
+exact descendant alignment. Zero/Infer viewport, real zero-height discovery,
+sample budgets and failed/aborted frames have portable/Windows headless checked/
+unchecked evidence. Partial models still scroll within currently known pixel
+extent; exact motion/endpoint routing through undiscovered frontiers, follow-tail,
+readiness/measurement scheduling refinements and full facade behavior remain.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.

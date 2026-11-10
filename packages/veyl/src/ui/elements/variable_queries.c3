@@ -8,6 +8,9 @@ fn VariableListInfo? ScrollHandle.variable_info(self)
 }
 fn ui::Rect? variable_child_bounds(ScrollData* data, uint index) @private
 {
+    uint first=data.variable_info.first;
+    if (!data.variable_data.items[index].known ||
+        ui::list::range_entry(data.variable_data,math::min(first,index),math::max(first,index+1)).summary.unknown) return ui::list::UNKNOWN_HEIGHT~;
     double y=(variable_prefix(data.variable_data,index)-data.snapshot.offset.y)+(double)data.viewport.y;
     double x=(double)data.viewport.x-data.snapshot.offset.x;
     if (!math::is_finite(y) || y > (double)math::FLOAT_MAX || y < -(double)math::FLOAT_MAX ||
