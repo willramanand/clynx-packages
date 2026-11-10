@@ -478,6 +478,17 @@ failure, measured-height change, input between queue/render and incremental
 decoration prepaint have headless checked/unchecked evidence. Flipped viewport
 transition policy, variable heights and full facade/live qualification remain.
 
+T78 adds flipped uniform viewport lifecycle. Without prior uniform history, a
+flipped list seeds the physical maximum so the logical beginning is visible.
+Direction changes reflect current live y using the previous committed content/
+viewport sizes, then clamp to fresh layout; queued requests evaluate afterward.
+Logical span, retained IDs/focus and partial edges have focused checks. History
+publishes only at commit and survives omission/tree close/regular binding; empty
+commits count as history, and unchanged direction does not invent tail following.
+Measured/fixed/capacity/decoration failure, rebinding and large-offset rounding
+pass portable/Windows headless checked/unchecked checks. Variable-height lists,
+retained facades and live/broad qualification remain.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.

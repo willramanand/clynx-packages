@@ -464,6 +464,20 @@ Incremental decoration prepaint reuses the planned result rather than applying a
 relative policy twice. No new public owner or native ABI is added. See
 [T77 validation](validation-t77.md).
 
+T78 places flipped viewport seeding in uniform_flip.c3. ScrollData retains separate
+committed uniform history: direction, exact double content height and content
+viewport height. Current geometry can switch to a regular binding without erasing
+that history. Planning reads the current logical offset, seeds an initial flipped
+maximum or reflects from previous dimensions, then applies queued requests.
+
+History publishes alongside the scene only for committed uniform nodes; abort,
+omission and tree close cannot replace it with candidate state. uniform_flipped
+queries that logical history without requiring fresh world geometry. Exact stored
+dimensions avoid using a downward-rounded maximum as a reflection axis. Existing
+row rebasing, copied context and incremental prepaint reuse the result once per
+frame. Public float offsets still limit precision. See
+[T78 validation](validation-t78.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

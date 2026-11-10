@@ -2149,6 +2149,10 @@ follows the logical index, not an application record identifier: shifted model
 indices do not automatically track records. Retained indices keep their IDs;
 omitted rows retire through the normal frame generation rules.
 
+Flipped startup and direction changes also adjust the viewport using committed
+handle history, as described below. An explicit queued physical offset/endpoint
+can override that placement.
+
 Call layout before @uniform_rows and materialize every list before prepaint.
 The callback may add elements or named context inside its current row. It may
 admit nested uniform lists, whose scopes run after the parent scope completes.
@@ -2513,3 +2517,56 @@ snapshot publication happen only at commit, including frames with multiple
 decoration prepaint passes. Existing clone/take/release and weak-upgrade rules
 apply; no extra owner wrapper or implicit retain is introduced. See
 [T77 validation](validation-t77.md).
+
+## Flipped uniform viewport transitions
+
+The flipped field in UniformListSpec or UniformMeasureSpec supplies the desired
+direction for each frame. With no previously committed uniform layout, flipped
+starts at the fresh physical maximum, so low logical indices are visible. The
+maximum is zero when content fits the viewport. Unflipped startup retains the
+handle's normal clamped physical offset.
+
+When direction differs from the last committed uniform layout, planning computes
+new_y = old_content_height - old_content_viewport_height - current_y, then clamps
+it to the new range. The current offset includes scroll input since the last
+frame; the dimensions come from that previous committed uniform layout. If count,
+row height or viewport also change, they determine the new clamp rather than
+replacing the old dimensions in the reflection formula.
+
+On unchanged representable geometry, this reverses the visible logical span while
+retaining the same row keys, element IDs and focus. Partial edge intervals exchange
+ends. It does not vertically mirror row contents. x is not reflected; ordinary
+fresh range/axis changes can still clamp it.
+
+Queued offset, endpoint, logical strategy and anchor/reveal requests evaluate after
+this seed and can override it. A horizontal-only anchor leaves the reflected y
+alone. A missing future index can remain pending while direction/viewport commit.
+Decoration reveal preserves the model position, and decoration context observes
+the final reflected/request-adjusted range. Incremental prepaint does not reflect
+again.
+
+This extends the earlier physical-order-only behavior. To explicitly start a
+flipped list at its physical top, queue scroll_to_top or set_offset({x,0}) before
+the frame. Normal request precedence applies to initial placement as well.
+
+ScrollHandle.uniform_flipped() returns the last committed uniform direction,
+defaulting to false before any uniform commit. It checks the owning lease/App/
+thread but does not require fresh world geometry. It remains available after
+omission, tree close or a regular scroller binding; it describes uniform history,
+not whether the current binding is uniform. Use uniform_info for current uniform
+geometry. That query still rejects a regular binding or stale layout.
+
+History is independent handle-owned numeric state. A regular binding changes the
+current base offset but retains the previous uniform dimensions for a later
+reflection. The closed tree is not retained by this state. Failed/aborted frames
+leave history, scene and pending requests unchanged. An empty uniform commit
+records history too. Later growth or resize in the same direction retains/clamps
+the physical offset rather than automatically following the tail; use an explicit
+scroll request for that policy.
+
+The previous model height is stored in double precision and the viewport height
+as its actual float size. Reflection uses those dimensions, not the rounded
+maximum offset. Nearby row geometry still uses the existing double subtraction
+before float placement. Public offsets remain floats, so arbitrary pixel-perfect
+reflection outside their representable range is not claimed. See
+[T78 validation](validation-t78.md).

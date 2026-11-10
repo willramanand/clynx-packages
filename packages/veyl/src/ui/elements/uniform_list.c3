@@ -89,8 +89,9 @@ fn void? plan_uniform(Frame frame, Node list) @private
     UniformListSpec spec=node.uniform_spec; UniformPlan plan;
     uint overscan=spec.overscan;
     plan.viewport=content_bounds(node);
-    plan.offset.x=clamp_scroll(node.tracker.info()!.offset.x,0,node.scroll_max_x);
-    plan.offset.y=clamp_scroll(node.tracker.info()!.offset.y,0,node.scroll_max);
+    ScrollDelta previous=node.tracker.info()!.offset;
+    plan.offset.x=clamp_scroll(previous.x,0,node.scroll_max_x);
+    plan.offset.y=uniform_flip_offset(node,data,previous.y);
     node.tracker_revision=data.request != ScrollRequest.NONE ? data.revision : 0;
     switch (data.request)
     {

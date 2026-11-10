@@ -120,7 +120,10 @@ Keyed list decorations now build from resolved visible-range context, with clipp
 element overlays, nested lists and stable incremental frame IDs checked in
 [T76](docs/validation-t76.md). Vertical-only uniform scroll strategies now support
 strict/non-strict alignment and row offsets, with request/rollback evidence in
-[T77](docs/validation-t77.md). Variable-height lists remain.
+[T77](docs/validation-t77.md). Flipped lists now start at the logical beginning
+and reflect the viewport on direction changes using committed layout history,
+with identity/focus, rebinding and rollback evidence in
+[T78](docs/validation-t78.md). Variable-height lists remain.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

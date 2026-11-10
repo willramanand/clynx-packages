@@ -918,3 +918,22 @@ indices retain the project's existing wait contract; nonuniform targets have an
 explicit checked diagnostic. This does not complete the retained upstream handle
 facade, flipped viewport transition policy, variable-height lists or broad/live
 qualification. See [T77 validation](validation-t77.md).
+
+## T78 flipped uniform viewport lifecycle
+
+Reviewed UniformList.y_flipped and last_item_size publication in pinned
+[uniform_list.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/uniform_list.rs),
+blob `ad31cda493de9cbd6b7bc9a8bca60fa7288ac48e`, together with offset clamping in
+[div.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/div.rs),
+blob `ce038047780c04b7888cb64ce305557f0ec6244c`. A newly flipped handle starts at
+the physical bottom; a direction change reflects using previous content/viewport
+dimensions. Empty layouts still record item size and clamp offsets. No Rust
+implementation text is copied.
+
+Original C3 adaptation stores numeric history separately from current binding
+geometry and publishes it only at commit. It reflects the live keyed offset,
+clamps against fresh layout, then applies queued C3 requests. Exact double model
+height avoids reflecting about a rounded maximum; row placement keeps the existing
+local-base calculation. History survives detached/regular bindings without owning
+the old tree. This does not establish tail-following, retained handle facade,
+variable-height or broad/live parity. See [T78 validation](validation-t78.md).

@@ -87,7 +87,7 @@ fn void geometry_identity_and_rollback(gpui::App* app)
     check(!handle.info()!!.pending && handle.info()!!.error == el::STALE_ELEMENT,"Omitted decoration child retires its key authority after final build");
     stats=draw(&tree,handle)!!;
     check(!stats.marker.equals(marker) && @fault_is(handle.reveal(marker),el::STALE_ELEMENT),"Reappearing decoration key receives a new generation");
-    stats=draw(&tree,handle,100,true)!!;
+    handle.scroll_to_top()!!; stats=draw(&tree,handle,100,true)!!;
     check(stats.context.first == 97 && stats.context.end == 100 && stats.context.flipped && stats.context.row_bounds(99)!!.y == 0,
         "Flipped decorations receive ascending logical range and physical row-coordinate helpers");
     stats=draw(&tree,handle,0)!!;

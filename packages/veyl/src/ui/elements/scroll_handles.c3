@@ -31,6 +31,9 @@ struct ScrollData @private
     ui::Rect viewport;
     bool geometry_stale;
     bool uniform;
+    bool uniform_history, last_uniform_flipped;
+    double last_uniform_height;
+    float last_uniform_viewport;
     UniformListInfo uniform_info;
     ScrollChild[LIMIT] children;
 }
@@ -305,6 +308,12 @@ fn void publish_scrolls(Tree* tree) @private
         data.bound_tree=tree; data.binding=node.id; data.staging_tree=null; data.staging_epoch=0;
         data.geometry_stale=false;
         data.uniform=node.uniform;
+        if (node.uniform)
+        {
+            data.uniform_history=true; data.last_uniform_flipped=node.uniform_spec.flipped;
+            data.last_uniform_height=uniform_extent(node.uniform_spec);
+            data.last_uniform_viewport=content_bounds(node).height;
+        }
         data.uniform_info=node.uniform ? (UniformListInfo){node.uniform_spec,node.uniform_plan.first,node.uniform_plan.end,node.uniform_measurement,node.uniform_options,node.uniform_content_width} : (UniformListInfo){};
         data.viewport=content_bounds(node);
         fault previous=data.snapshot.error;
