@@ -614,7 +614,12 @@ T90 adds consumed stateless components and explicitly leased typed entity-backed
 views, checked nested subtree builders and exact type/entity namespace boundaries.
 Model replacement/omission cannot reuse old control identity; renderer faults
 preserve committed UI and release model scopes. Custom child graphs, dynamic
-AnyView/AnyElement and retained entity/window dependencies remain next.
+AnyElement and retained entity/window dependencies remain next.
+T91 adds checked AnyView/AnyWeakView type erasure, heterogeneous mounts, type/entity
+metadata and consuming/nonconsuming typed downcasts. Weak controls own metadata
+without extending model lifetime, including recreation after erased strong
+retirement. Dynamic element phase/child graphs and retained Window dependencies
+remain; cached reactive views are not claimed.
 Live DPI/rendering qualification is unrun.
 The first label Button/theme from T38 remains a partial Kit slice; Kit expansion
 is deferred under the accepted faster-completion approach.

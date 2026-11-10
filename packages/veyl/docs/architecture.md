@@ -18,7 +18,7 @@ src/
     layout/                 checked engines/IDs, styles, measurement/device rules
     custom/                 typed adopted custom leaf/phase-state callbacks
     component/              consumed stateless subtree builders
-    view/                   explicitly owned typed entity-backed view rendering
+    view/                   typed and erased view rendering, separate strong/weak controls
     elements/               tree/lifecycle, layout, pointer, focus, scrolling
     list/                   owned variable-height cache/index and private frame capture
   kit/                      reusable control descriptions and copied theme values
@@ -109,6 +109,15 @@ advance frame phases; returned/inner scopes expire before consumed cleanup.
 Entity-backed View handles use explicit existing leases and exclusive checked
 model Contexts, without retaining native/window pointers or dependency caches.
 See [composition contract](composition.md).
+
+T91 extends the view directory with the nongeneric `ui::views` registry and a
+generic private erasure bridge. Strong and weak control tables share private
+metadata while only strong controls retain typed model leases. A weak upgrade
+can recreate a strong control from its typed weak payload. Control retirement
+clears strong authority before model disposal and keeps metadata referenced until
+reentrant cleanup completes. Mount holds an explicit temporary control lease;
+checked type tags precede typed downcasts. No raw ABI enters public view values.
+See [dynamic views](any-views.md).
 
 Applications use core state, Kit controls and UI descriptions. Kit creates checked
 built-in element values and carries no native ABI or disposable resources. UI creates C3 render primitives

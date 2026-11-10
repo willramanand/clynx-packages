@@ -98,7 +98,8 @@ callback effects remain the caller's responsibility. Measured-list samples can
 invoke component/view builders separately from visible rows; `is_measurement()`
 permits selecting sample behavior explicitly.
 
-Public dynamic AnyView/AnyElement storage/downcasts, arbitrary custom child layout
+T91 adds [dynamic AnyView ownership/downcasts](any-views.md). Dynamic AnyElement
+storage/downcasts, arbitrary custom child layout
 graphs, retained caches/dependency invalidation, EmptyView convenience, Window
 contexts, source inspection and accessibility remain open. See
 [T90 validation](validation-t90.md).

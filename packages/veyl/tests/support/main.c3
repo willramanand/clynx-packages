@@ -5,6 +5,7 @@ import layout_style_checks;
 import frame_layout_checks;
 import custom_element_checks;
 import composition_checks_ui;
+import any_view_checks;
 import ownership_checks, entity_checks, element_checks, scroll_checks, input_checks, layout_checks, unicode_checks, grapheme_checks, editing_checks, edit_input_checks, clipboard_checks, platform, std::io;
 import composition_checks, composition_packet_checks, color_checks, key_checks, action_checks, binding_checks, shrink_checks, wrap_checks, responsive_checks;
 import shape_checks, position_checks, image_checks, qoi_checks, image_decode_checks, alignment_checks, kit_button_checks;
@@ -63,6 +64,7 @@ fn int main()
     frame_layout_checks::run();
     custom_element_checks::run();
     composition_checks_ui::run();
+    any_view_checks::run();
     scroll_checks::run(); input_checks::run(); layout_checks::run(); unicode_checks::run();
     grapheme_checks::run();
     editing_checks::run();

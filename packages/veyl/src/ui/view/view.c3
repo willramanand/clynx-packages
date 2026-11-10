@@ -1,7 +1,7 @@
 // Typed entity-backed eager View adaptation, explicit C3 entity leases.
 // Pinned GPUI view.rs: 733373aac182f14cbd4d3c119a59d2386f173e4d.
 module ui::view <Type>;
-import gpui, gpui::entity;
+import gpui, gpui::entity @public, ownership;
 import ui::elements @public;
 alias el=module ui::elements;
 alias entity=module gpui::entity;
@@ -42,6 +42,17 @@ fn View? WeakView.upgrade(self)
 {
     if (!self.render) return el::INVALID_VIEW~;
     return {self.entity.upgrade()!,self.render};
+}
+fn gpui::EntityId? WeakView.id(self, gpui::App* app)
+{
+    if (!self.render) return el::INVALID_VIEW~;
+    entity::validate_store{Type}(self.entity.store)!;
+    if (self.entity.store.app != app) return gpui::WRONG_APP~;
+    if (self.entity.pin.registry != &self.entity.store.storage) return gpui::WRONG_APP~;
+    if (self.entity.pin.registry.anchor != &self.entity.store.storage ||
+        self.entity.pin.registry.identity != self.entity.pin.registry_identity || !self.entity.pin.slot ||
+        self.entity.pin.slot > self.entity.pin.registry.slots.len || !self.entity.pin.generation) return ownership::STALE_HANDLE~;
+    return {(uptr)self.entity.store,Type,self.entity.pin.registry_identity,self.entity.pin.generation,self.entity.pin.slot};
 }
 fn el::Node? View.mount(self, el::Frame frame, el::Node parent, el::Element description)
 {

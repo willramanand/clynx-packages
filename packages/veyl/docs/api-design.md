@@ -1,5 +1,16 @@
 # API design
 
+## Dynamic views (T91)
+
+`ui::views::{Registry,AnyView,AnyWeakView}` stores heterogeneous entity-backed
+views behind private typed operations. Generic `ui::view` erase/erase_clone/
+erase_weak and checked clone_typed/downcast/downcast_entity convert ownership
+explicitly. Separate strong and weak metadata controls let an erased weak view
+upgrade after erased strong wrappers expire if another entity owner remains,
+without retaining the model. Type/identity and moved/foreign registry guards stay
+active unchecked. See [AnyView API](any-views.md) and [T91 evidence](validation-t91.md).
+Cached/reactive Window boundaries and dynamic AnyElement remain open.
+
 ## Components and typed views (T90)
 
 `ui::component` builds a scoped subtree from a consumed owned payload or plain
@@ -10,8 +21,8 @@ ComposeContext scopes confine construction to the current subtree; callback
 faults poison staging and preserve prior committed UI. Exact component-type and
 entity namespaces distinguish model replacement from ordinary rebuilds.
 See [composition API](composition.md) and [T90 evidence](validation-t90.md).
-This is eager uncached construction; dynamic AnyView/AnyElement and retained
-window/cache/dependency integration remain.
+This is eager uncached construction. T91 adds dynamic AnyView; AnyElement and
+retained window/cache/dependency integration remain.
 
 ## Custom leaf elements (T89)
 

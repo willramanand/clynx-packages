@@ -48,6 +48,9 @@ state, checked scope expiry and frame-fault cleanup. See [T89 evidence](docs/val
 T90 adds [consumed components and typed entity-backed views](docs/composition.md),
 with scoped subtree construction, explicit leases and model/type identity boundaries.
 See [T90 evidence](docs/validation-t90.md).
+T91 adds [dynamic AnyView/AnyWeakView](docs/any-views.md), checked type conversion
+and separate weak metadata ownership that never retains a model. See
+[T91 evidence](docs/validation-t91.md).
 Normal builds use the locked dependency offline;
 application startup does not fetch it. The experimental frontends still run
 separately through `./tools/check-taffy.ps1` or `-Unchecked` against the same

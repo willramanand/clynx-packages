@@ -80,6 +80,8 @@ GPUI architecture/behavior port; small working demos before broad parity.
 
 - I.composition: ui::component::{RenderFn,adopt,add} builds scoped keyed subtree, consumes explicit owned source only after root admission; ui::view::{View,WeakView,adopt,clone_entity} owns checked typed entity + render callback, explicit clone/take/release/weak upgrade and exclusive model Context during mount; ComposeContext scopes child construction, exact component-type/entity identity namespaces publish with frame; eager uncached build, no retained window dependency/cache claim.
 
+- I.any_views: App-bound address-stable ui::views::Registry + AnyView/AnyWeakView with explicit clone/take/release; typed ui::view::{erase,erase_clone,erase_weak,clone_typed,downcast,downcast_entity}; private typed strong/weak payload vtable, mixed model types mount via existing checked view builders; weak metadata separately owned without retaining model, upgrades follow typed entity even after final erased strong release; identity/type introspection checked, type mismatch/capacity preserve sources.
+
 ## §V
 
 V1: every completion claim ! executed evidence; bootstrap ≠ full port.
@@ -228,6 +230,8 @@ V121: custom leaf lifecycle ! explicit adoption clears source only after success
 
 V122: typed composition ! checked main-thread BUILD scope with bounded nested depth + monotonic serial, all BUILD Node APIs confined to current subtree, nested scope suspends outer then restores it, expired inner/returned contexts reject incl disposal; layout/commit cannot reenter builder; component adopt retains source on pre-render failure, consumes/disposes once after admitted render, generic add rejects disposable copy; view clone/take/release/weak use entity leases, mount validates App/type/lifetime/exclusive borrow before root mutation and pins model through callback; callback fault poisons whole staging frame, prior scene/IDs/focus/input remain, external model effects not rolled back; exact type/entity namespace tokens and key paths retain IDs for same view across rebuild/clones, replacement/reuse/omission cannot revive old identity, namespace metadata commit-only; composition works with built-ins/custom leaves/list samples and copied text; dynamic AnyView/AnyElement, retained cache/dependencies/window context/accessibility remain separate.
 
+V123: dynamic views ! App/thread/registry anchor + identity/token provenance before private payload access, metadata type tag before typed cast; AnyView clone owns independent wrapper lease, assignment aliases; AnyWeakView explicitly owns only weak metadata, clone/take/release balanced, final erased strong releases typed model lease while weak can upgrade if another entity owner remains; model expiry never revived by metadata/slot reuse; upgrade/erase/downcast object+lease capacity admits before consuming source, mismatch/fault preserves source and balances temporary entity/control pins; mount pins wrapper through callback, permits external release, rejects same-wrapper recursive render and registry close with owners, model/render fault uses existing staged rollback; heterogeneous model mounts keep exact entity identity across typed/erased conversion; consuming downcast returns independent typed View/entity lease then retires source only after admission; scoped cleanup reverse, optimized runtime guards and real headless scene/input evidence; no raw ABI/public void payload, no Arc/memory-safety/cache/window/platform completion claim.
+
 ## §T
 
 id|status|task|cites
@@ -351,6 +355,8 @@ T88|x|T5 default element-frame Taffy migration: checked Tree-owned engine, text/
 T89|x|T5 custom leaf phase contract: typed frame-owned payload/layout/prepaint states, checked scoped request/measurement/prepaint/paint contexts, native intrinsic measurement, inherited-clipped drawing and explicit reverse disposal; fail/abort/commit/source-admission and copied-context runtime regressions|V1,V2,V3,V5,V6,V9,V10,V16,V17,V18,V19,V21,V32,V33,V117,V118,V120,V121,I.custom_elements,I.elements,I.frame_layout,I.layout_measure,I.check
 
 T90|x|T5 typed stateless component and entity-backed view composition: scoped subtree builders, explicit consumed/value payloads, owned View/WeakView entity lifetimes, exact component/entity namespace identity, staged callback failure and runtime scope/borrow cleanup; actual layout/paint/input plus nested/sample ownership regressions|V1,V2,V3,V4,V5,V6,V9,V10,V12,V15,V16,V17,V18,V19,V21,V32,V33,V120,V121,V122,I.composition,I.elements,I.entities,I.custom_elements,I.check
+
+T91|x|T5 dynamic AnyView/AnyWeakView: checked App-bound strong/control registries, private generic render/weak-upgrade bridge, explicit type-erasure and consuming/nonconsuming downcasts, mixed view collections preserving model identity and rollback; model-vs-metadata lifetime, capacity/provenance/thread/reentrant-render regressions|V1,V2,V3,V4,V5,V6,V9,V10,V12,V16,V17,V18,V32,V33,V122,V123,I.any_views,I.composition,I.entities,I.entity_resources,I.check
 
 ## §B
 
@@ -590,3 +596,6 @@ B231|2026-11-10|composition cleanup initially used unreachable which removes rej
 B232|2026-11-10|view ownership fixture used reserved C3 alias keyword as local name|rename alias_copy; mechanical compile fix, V122 unchanged
 B233|2026-11-10|new view-composition fixture filename collided with existing IME composition test and replaced its module|restore pinned working HEAD fixture, new tests in view_composition.c3; source selection retains both modules, V122 verification scope unchanged
 B234|2026-11-10|builder confinement guarded Frame.add only, permitting ancestor mutation through named_context|central validate_node subtree guard for every BUILD Node API; negative regression first reproduced ancestor context write, V122
+B235|2026-11-10|dynamic weak-control reuse used invalid C3 else-catch syntax|explicit optional result with catch branch and admitted else; mechanical compile fix, V123 unchanged
+B236|2026-11-10|weak view metadata called another generic module helper without explicit Type arguments|explicit validate_store{Type}; mechanical compile fix, V123 unchanged
+B237|2026-11-10|heterogeneous view paint fixture counted backgrounds but omitted four focus-ring edge quads after retaining focus|account for existing focus paint order; identity/focus assertions retained, V123 unchanged

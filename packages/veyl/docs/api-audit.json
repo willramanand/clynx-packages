@@ -547,8 +547,10 @@
         "entity_id",
         "upgrade"
       ],
-      "status": "missing",
-      "gap": "T90 typed View/WeakView expose explicit entity leases and render callbacks. Public AnyView type erasure/downcasts, cached boundaries and retained dependency behavior remain missing."
+      "status": "partial",
+      "gap": "T91 adds AnyView/AnyWeakView metadata, heterogeneous mounts, checked typed/entity downcasts and explicit strong/weak control ownership. Weak upgrades follow underlying entity lifetime even after erased strong retirement. Cached ViewElement/reactive Window dependencies remain.",
+      "implementation": "src/ui/view/any.c3",
+      "evidence": "tests/unit/any_view.c3"
     },
     {
       "id": "VIEW02",
@@ -751,7 +753,7 @@
     }
   ],
   "next_priority": [
-    "Dynamic AnyView/AnyElement and custom child graphs; retained entity/window dependency integration",
+    "Dynamic AnyElement/custom child phase graphs and retained entity/window dependency integration",
     "Rich text/path drawing",
     "Multi-window/native services/accessibility",
     "Window DPI integration and retained layout/style/context breadth"
