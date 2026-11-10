@@ -8,7 +8,8 @@
   ],
   "commonFiles": [
     "src/platform/contracts.c3",
-    "src/platform/window.c3"
+    "src/platform/window.c3",
+    "src/platform/clipboard.c3"
   ],
   "testDirectories": [
     "tests/unit",
@@ -30,7 +31,8 @@
       ],
       "verificationSources": [
         "tests/abi/generated_wgpu.c",
-        "tests/abi/dwrite.cpp"
+        "tests/abi/dwrite.cpp",
+        "tests/abi/clipboard.cpp"
       ],
       "buildFunction": "Build-WindowsNative",
       "compiler": ".local/toolchain/c3/c3c.exe",
@@ -67,6 +69,7 @@
     "src/platform/contracts.c3",
     "src/render/primitives.c3",
     "tests/support/platform.c3",
-    "tests/support/main.c3"
+    "tests/support/main.c3",
+    "src/platform/clipboard.c3"
   ]
 }

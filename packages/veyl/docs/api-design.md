@@ -525,7 +525,7 @@ Unicode NEL/LS/PS rejection; see [Unicode newline guidelines](https://www.unicod
 ### Scalar input and editing command dispatch
 
 T15 adds `input::Kind.TEXT` and a distinct `Scalar` value. The private native
-packet now has 40 bytes and the owned batch 5156 bytes; 47 independent ABI/constant
+packet now has 40 bytes and the owned batch 5156 bytes; 50 independent ABI/constant
 facts cover this boundary. Strict normalization rejects surrogate/non-Unicode
 scalar values and mismatched scalar payloads before exposing a typed batch.
 `input::encode` writes checked UTF8 into a caller-owned slice.
@@ -535,7 +535,7 @@ UTF32 scalars. Malformed units yield U+FFFD. Pending high surrogates clear on
 focus/cancel/resize/Escape boundaries. ASCII keyboard control characters use key
 events rather than text packets. Text input is distinct from IME composition.
 
-The mapped key subset now includes Left/Right/Home/End/Backspace/Delete and A/Z/Y,
+The mapped key subset now includes Left/Right/Home/End/Backspace/Delete and A/Z/Y/C/X/V,
 in addition to the original activation keys. `History.dispatch(buffer, event,
 active)` handles selection/navigation/delete, Ctrl+A, Ctrl+Z, Ctrl+Shift+Z and
 Ctrl+Y. The application must supply current focus eligibility; inactive dispatch
@@ -601,3 +601,38 @@ navigation and Ctrl+A/Z/Y. Headless component checks have run; live typing and
 visual review remain pending computer availability. Caret blinking, clipboard,
 word/grapheme/visual-bidi movement, multiline editing, IME and accessibility are
 not part of this slice.
+
+### Text clipboard service
+
+`platform::clipboard::Service` provides C3 callbacks for `read(output_slice)` and
+`write(utf8)`, with an ordinary runtime owner-thread check. `system()` selects the
+backend. No native memory handle enters the public interface; returned bytes
+belong to the caller's supplied slice. The initial service has an 8192-byte UTF8
+limit. The editor uses its own smaller 2048-byte capacity.
+
+The Windows backend uses CF_UNICODETEXT with strict UTF16/UTF8 conversion. It
+validates termination within the native allocation and checks capacity before
+copying into caller output. Clipboard and movable-memory locks are scoped. A
+write allocates/converts before opening and emptying the clipboard; ownership
+transfers to Windows only after successful `SetClipboardData`. Failure releases
+untransferred memory. It uses the current thread's active application window,
+and returns unavailable if that window or clipboard access is absent.
+
+The controller accepts an injected service and routes Ctrl+C/X/V only for its
+eligible focused field. Copy uses exactly the directional selection bytes. Cut
+admits a candidate edit, writes the clipboard, then records deletion; failed copy
+cannot delete text. Paste passes through the same UTF8/capacity/single-line policy
+as typing and participates in undo. Multiline/control paste is rejected without
+changing the model. System clipboard writes and entity writes are separate
+effects; a later entity admission failure does not undo a completed clipboard copy.
+
+Native cleanup tests replace the private OS table with fake clipboard/memory
+operations. Model/controller tests inject a fake service. They check failure paths
+without reading or changing the user's clipboard. Eight independent SDK facts
+verify constants/native widths. Real clipboard interoperability remains pending.
+
+This is a synchronous text subset. Future platforms with asynchronous clipboard
+offers will need typed asynchronous completion support; no Wayland/X11 clipboard
+implementation is implied by this service. References:
+[clipboard ownership](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setclipboarddata),
+[strict UTF16 conversion](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-widechartomultibyte).

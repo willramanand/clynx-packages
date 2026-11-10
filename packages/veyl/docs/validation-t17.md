@@ -22,5 +22,5 @@ architecture regressions. Portable core/UI checks passed in both compiler safety
 modes. Final executables were rebuilt with compiler checks enabled.
 
 These checks verify CPU geometry and native DirectWrite calls; they are not visual
-or GPU sampling evidence. Clipboard, caret blinking, grapheme/bidi movement, multiline/IME,
+or GPU sampling evidence. Clipboard was added in T18; caret blinking, grapheme/bidi movement, multiline/IME,
 accessibility and broad performance/platform qualification remain open.

@@ -40,6 +40,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.platform: portable runtime/window/text/surface contracts + capability values; target-selected implementations, Windows first; absent backend rejects explicitly before building; no inferred macOS/Linux support.
 - I.architecture: responsibility-based source groups; examples + tests separate from library; target manifest selects backends; generated ABI code colocated with backend/verification consumers.
 - I.editing: bounded copied UTF8 Buffer values + checked byte selections; atomic insert/replace/delete, scalar navigation, explicit edit result/revision; bounded explicit History undo/redo; no widget/IME/grapheme claim yet.
+- I.clipboard: thread-checked typed Service.read(caller_slice)/write(UTF8); selected Windows scoped Unicode adapter; copy/cut/paste via injected service, headless tests use mocks only.
 
 ## §V
 
@@ -84,6 +85,7 @@ V38: native text ! ordered validated Unicode scalar events; UTF16 pairs combine,
 V39: text geometry ! checked UTF8 byte↔UTF16 scalar boundaries; shaping-backed caret/hit/selection geometry returned as copied C3 values; finite fields + bounded regions; no position inside surrogate/UTF8 encoding; COM references released after queries.
 V40: editable element ! keyed live visible enabled focus eligibility; Enter/Space text target cannot arm button activation; caret/selection/text share content clip + keyed horizontal reveal; text hit queries use copied committed text/geometry, aborted frame cannot replace them; empty/edge caret retains visible stroke when space permits.
 V41: editable text ! layout width independent of atlas tile width; raster only visible bounded regions, adjacent paint chunks cannot double-blend; tile cache identity includes region and exact text/size, shared text bytes not duplicated per tile.
+V42: clipboard ! scoped native clipboard/global-memory locks + explicit transfer only after successful set; bounded strict UTF16/UTF8 conversion + caller-owned output; cut deletes only after successful copy; failed clipboard operation leaves editor content/history unchanged; inactive targets never invoke service.
 
 ## §T
 
@@ -92,7 +94,7 @@ T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
-T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T17; clipboard/grapheme/full keyboard/IME remain, live text review pending|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing
+T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T18; grapheme/full keyboard/IME remain, live text/clipboard review pending|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard
 T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
 T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
 T8|x|T5 element slice: checked phases, scoped builder, exact keyed identity + retained press/count state, committed hit/paint output; safe+unchecked/native checks + reorder/drag/resize review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,I.elements,I.entities,I.ui,I.gpu
@@ -105,6 +107,7 @@ T14|x|T5 editing model: bounded UTF8 value buffer, checked directional selection
 T15|~|T5 text input: scalar events, extended edit keys, Win32 UTF16/UTF32 assembly, model command/undo routing; headless decoder/normalization/ABI + safe/unchecked regressions pass; live input/widget review pending|V1,V9,V24,V25,V26,V27,V32,V34,V35,V37,V38,I.input,I.editing,I.platform,I.check
 T16|x|T5 text geometry: private DirectWrite caret/hit/selection queries, portable copied values + checked UTF8/UTF16 positions; Windows headless + portable safe/unchecked geometry/cleanup/Unicode regressions pass; widget integration follows|V1,V9,V30,V31,V32,V34,V39,I.text,I.editing,I.platform,I.check
 T17|~|T5 editable element: clipped caret/selection, committed hit geometry, focus-kind routing + demo typed editor/history integration, visible text tiles; headless safe/unchecked + portable regressions pass; live review pending computer availability|V1,V9,V18,V21,V26,V27,V34,V37,V38,V39,V40,V41,I.elements,I.input,I.text,I.editing,I.check
+T18|~|T5 clipboard: portable typed service + Win32 strict scoped text adapter, Ctrl+C/X/V controller/demo; mock-only safe/unchecked + native cleanup fault checks pass; real clipboard untouched, live review pending|V1,V5,V6,V9,V15,V32,V34,V37,V38,V40,V42,I.platform,I.input,I.editing,I.clipboard,I.check
 
 ## §B
 
@@ -161,3 +164,5 @@ B49|2026-11-09|centering leading caret on content edge cropped stroke to half pi
 B50|2026-11-09|full-line raster limit smaller than admitted editor capacity; long valid edits would fail frame build|measure separately + visible bounded atlas regions, full-capacity regression; V41
 B51|2026-11-09|64 editor entity slots exceed compiler stack-object limit|explicit heap store + reverse close/free scopes; existing V5,V6
 B52|2026-11-09|controller history could advance before entity notification admission failed|stage controller + buffer, publish controller only after Context.set success; existing V15,V37
+B53|2026-11-09|clipboard routing used multiline unbraced if body|add braces; mechanical recurrence of B3, no new invariant
+B54|2026-11-09|architecture source scan used host ANSI decoding on Unicode fixture|explicit UTF8 read; tooling locale correction, no new UI invariant

@@ -62,6 +62,7 @@ remain stable while their files are grouped by responsibility.
 | `platform::window` | Private opaque `Window`; open, explicit close, checked input poll, invalidation |
 | `text::backend` | Private `Layout`; open UTF8/font size, copied metrics/overhangs, raster into caller-owned grayscale slice, explicit close |
 | `gpu::surface` | Private renderer seam: selected window + wgpu instance → owned wgpu surface |
+| `platform::clipboard` | Typed thread-bound read/write service with caller-owned UTF8 output; private native locks/ownership |
 
 Windows currently reports native window, GPU surface, shaped text and basic scalar
 text input. IME and accessibility are false. Live text input remains pending
@@ -96,7 +97,7 @@ runtime checks in both cases.
 
 ## Adding an application platform
 
-1. Add the platform's runtime, window/input, surface and text implementations under
+1. Add the platform's runtime, window/input, surface, text and clipboard implementations under
    `src/platform/<name>/`, satisfying the existing value/slice contracts.
 2. Add local pinned compiler/wgpu dependencies and a native build adapter. Select
    its source groups, link options, runtime files and platform tests in the target
@@ -106,6 +107,8 @@ runtime checks in both cases.
 4. Normalize native events into `input::Event/Batch`, preserving ordering,
    positions, cancellation and overflow behavior. Implement scoped text-resource
    cleanup and copy raster results into the common transactional atlas.
+   Clipboard platforms with asynchronous offers need typed completion support,
+   rather than a claimed synchronous implementation over an untested protocol.
 5. Run the shared regressions, platform-specific checks and real native GPU smoke.
    Report each executed platform explicitly. IME/accessibility/performance/DPI
    qualification requires its own evidence.

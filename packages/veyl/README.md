@@ -48,10 +48,12 @@ Button identity/local counts survive swapping order. See
 [T9 validation](docs/validation-t9.md) and [T10 validation](docs/validation-t10.md).
 
 The demo also contains an editable text field: click or Tab to focus, type, drag
-to select, and use Ctrl+A/Z/Y. Its model, shaping geometry and component behavior
+to select, and use Ctrl+A/C/X/V/Z/Y. Its model, shaping geometry and component behavior
 have headless regression coverage; live typing/visual review is pending. See
 [T14](docs/validation-t14.md), [T15](docs/validation-t15.md),
-[T16](docs/validation-t16.md) and [T17](docs/validation-t17.md).
+[T16](docs/validation-t16.md), [T17](docs/validation-t17.md) and
+[T18](docs/validation-t18.md). Clipboard checks use simulated services; real
+clipboard interaction has not been exercised.
 
 Rows and columns support measured content, pixel/percentage sizes, min/max bounds,
 weighted grow and alignment. See [T11 validation](docs/validation-t11.md).

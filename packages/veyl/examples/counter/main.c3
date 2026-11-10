@@ -1,5 +1,5 @@
 module demo;
-import gpu, ui, ui::elements, ui::text_input, text::editing, gpui, gpui::entity, gpui::observation, std::io, input;
+import gpu, ui, ui::elements, ui::text_input, text::editing, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
@@ -72,7 +72,7 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
         (void)frame.add(root, el::box(EDIT_KEY, 50).inset(10).bg(ui::rgb(0x0e1729))
             .text_field(EDIT_ACTION, editor.buffer.value()!, 18, editor.buffer.selection()!, white))!;
         (void)frame.add(root, el::box((el::Key)51, 0).height(el::content())
-            .shaped_label("Click to edit · drag to select · Ctrl+A/Z/Y", 14, muted))!;
+            .shaped_label("Click to edit · drag to select · Ctrl+A/C/X/V/Z/Y", 14, muted))!;
         el::Node controls = frame.add(root, el::box((el::Key)40, 0).height(el::content()).row(0, 12).align(el::Align.CENTER))!;
         if (state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, 42, 0x293b58, true)!;
         button(frame, controls, INCREMENT_KEY, INCREMENT, (String)io::bprintf(&digits, "+ ADD %d", increments)!, 50, 0x419bad, true)!;
@@ -118,7 +118,7 @@ fn void? apply_edit(el::Tree* tree, gpui::App* app, EditorEntity editor, text_in
         // Stage the pure value session too: failed notification admission must
         // not advance undo history beyond the entity's still-committed buffer.
         text_input::Controller candidate = *controller;
-        if (candidate.dispatch(tree, id, &state.buffer, event)!.changed()) context.set(state)!;
+        if (candidate.dispatch(tree, id, &state.buffer, event, clipboard::system())!.changed()) context.set(state)!;
         *controller = candidate;
     }!;
 }
@@ -183,7 +183,8 @@ fn void? run(bool smoke)
             apply_action(counter, &app, action)!;
             if (catch err = apply_edit(&tree, &app, editor, edit_controller, event))
             {
-                if (err != edit::CAPACITY) return err~;
+                if (err != edit::CAPACITY && err != edit::INVALID_TEXT && err != clipboard::UNAVAILABLE &&
+                    err != clipboard::CAPACITY && err != clipboard::INVALID_TEXT && err != clipboard::PLATFORM_FAILED) return err~;
             }
             // Rebuild CPU geometry before the next ordered event; present once below.
             if (rebuild(&tree, &app, counter, metrics, editor, size)!) changed = true;

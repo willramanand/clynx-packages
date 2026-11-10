@@ -1,11 +1,11 @@
 module ui::text_input;
-import ui::elements, text::editing, input;
+import ui::elements, text::editing, input, platform::clipboard;
 alias el = module ui::elements;
 alias edit = module text::editing;
 excuse { STALE_TEXT }
 // Caller-owned session state. Allocate explicitly; no implicit resource cleanup.
 struct Controller { edit::History history; el::ElementId target, drag; uint anchor; }
-fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target, edit::Buffer* buffer, input::Event event)
+fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target, edit::Buffer* buffer, input::Event event, clipboard::Service clipboard = {})
 {
     if (!event.valid()) return input::INVALID_EVENT~;
     if (!tree.focused()!.equals(target) || !tree.edit_action()!) { self.drag = {}; return {}; }
@@ -35,6 +35,13 @@ fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target
         case input::Kind.TEXT:
         case input::Kind.KEY_DOWN:
             self.drag = {};
+            if (event.kind == input::Kind.KEY_DOWN && (event.modifiers & input::CONTROL) && !(event.modifiers & input::ALT))
+            {
+                if (event.key == input::Key.C || event.key == input::Key.X || event.key == input::Key.V)
+                {
+                    return self.history.clipboard(buffer, event.key, clipboard);
+                }
+            }
             return self.history.dispatch(buffer, event, true);
         default: return {};
     }

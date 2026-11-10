@@ -45,7 +45,7 @@ fn ui::Action? Tree.key(&self, input::Key key, bool down, bool repeat = false, i
 {
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
-    if (key < input::Key.TAB || key > input::Key.Y || ((uint)modifiers & ~7U)) return input::INVALID_EVENT~;
+    if (key < input::Key.TAB || key > input::Key.X || ((uint)modifiers & ~7U)) return input::INVALID_EVENT~;
     if (state.layout_dirty) return STALE_LAYOUT~;
     if (!state.window_active) return (ui::Action)0;
     if ((uint)modifiers & ((uint)input::CONTROL | (uint)input::ALT))

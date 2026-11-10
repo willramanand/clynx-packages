@@ -1,5 +1,5 @@
 module text_field_checks;
-import ui, ui::elements, ui::text_input, text::editing, gpui, input, gpu, std::io, libc;
+import ui, ui::elements, ui::text_input, text::editing, gpui, input, gpu, clipboard_checks, std::io, libc;
 alias el = module ui::elements;
 alias edit = module text::editing;
 const ROOT = (el::Key)1;
@@ -71,10 +71,19 @@ fn void run()
         }
     }
     check(highlight, "Selected field emits highlighted regions");
+    clipboard_checks::reset();
+    event = {.kind = input::Kind.KEY_DOWN, .key = input::Key.C, .modifiers = input::CONTROL};
+    (void)tree.dispatch(event)!!;
+    check(!controller.dispatch(&tree, id, &value, event, clipboard_checks::service())!!.changed() &&
+        (String)clipboard_checks::data[:clipboard_checks::length] == value.value()!!,
+        "Focused Ctrl C routes exact selection to injected service");
     edit::Buffer unpublished = edit::buffer("Different unpublished text")!!;
     build(&tree, &unpublished, false)!!;
     check(tree.text_value(id)!! == value.value()!!, "Aborted rebuild preserves committed text hit source");
     tree.window_focus(false)!!;
+    uint writes = clipboard_checks::writes;
+    check(!controller.dispatch(&tree, id, &value, {.kind = input::Kind.KEY_DOWN, .key = input::Key.C, .modifiers = input::CONTROL},
+        clipboard_checks::service())!!.changed() && clipboard_checks::writes == writes, "Unfocused clipboard shortcut never calls service");
     check(!controller.dispatch(&tree, id, &value, {.kind = input::Kind.TEXT, .scalar = (input::Scalar)'X'})!!.changed(), "Window blur prevents editing");
     tree.window_focus(true)!!;
     controller.history.clear(); value = edit::buffer()!!;

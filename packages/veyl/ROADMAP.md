@@ -74,7 +74,11 @@ shape hit testing, horizontal reveal and visible atlas tiles. The demo retains i
 buffer in a typed entity and stages history with entity publication. Headless
 component/long-line checks run; live typing/visual review remains pending.
 
-Next continue T5 with clipboard, shaping/grapheme-aware movement and IME.
+T18 adds an injected typed clipboard service and Windows Unicode adapter, with
+Ctrl+C/X/V in the field/controller. Fake-service and fake-OS cleanup checks run
+without touching the user's clipboard; real interoperability review is pending.
+
+Next continue T5 with shaping/grapheme-aware movement and IME.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
 deferred until then; task numbers do not put Kit ahead of unfinished T5 work.
@@ -91,7 +95,7 @@ not an exhaustive GPUI/Kit API-parity count; that inventory has not been complet
 
 | Area | Current position |
 |---|---|
-| Text fields and editing | Model/history, widget/caret/selection implemented with headless checks; live review, clipboard and grapheme/bidi behavior remain |
+| Text fields and editing | Model/history, widget/caret/selection and clipboard implemented with headless checks; live review and grapheme/bidi behavior remain |
 | Keyboard/shortcuts/actions | Activation/edit-key subset + scalar packets; full map, bindings and propagation remain |
 | IME | Composition lifecycle and candidate integration remain |
 | Advanced layout | Rows/columns/measurement/grow implemented; wrapping, positioning and broader sizing remain |

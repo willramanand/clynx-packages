@@ -57,6 +57,9 @@ static uint32_t key_code(WPARAM key) {
     case 'A': return INPUT_KEY_A;
     case 'Z': return INPUT_KEY_Z;
     case 'Y': return INPUT_KEY_Y;
+    case 'C': return INPUT_KEY_C;
+    case 'V': return INPUT_KEY_V;
+    case 'X': return INPUT_KEY_X;
     default: return INPUT_KEY_NONE;
     }
 }
@@ -226,7 +229,8 @@ uint32_t platform_input_fact(uint32_t index) {
         INPUT_SHIFT, INPUT_CONTROL, INPUT_ALT
         , offsetof(InputEvent, scalar), INPUT_TEXT,
         INPUT_KEY_LEFT, INPUT_KEY_RIGHT, INPUT_KEY_HOME, INPUT_KEY_END,
-        INPUT_KEY_BACKSPACE, INPUT_KEY_DELETE, INPUT_KEY_A, INPUT_KEY_Z, INPUT_KEY_Y
+        INPUT_KEY_BACKSPACE, INPUT_KEY_DELETE, INPUT_KEY_A, INPUT_KEY_Z, INPUT_KEY_Y,
+        INPUT_KEY_C, INPUT_KEY_V, INPUT_KEY_X
     };
     return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

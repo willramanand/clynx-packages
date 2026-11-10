@@ -37,7 +37,8 @@ const uint[] INPUT_FACTS = {
     (uint)input::SHIFT, (uint)input::CONTROL, (uint)input::ALT,
     (uint)$reflect(Event.scalar).offset, (uint)input::Kind.TEXT,
     (uint)input::Key.LEFT, (uint)input::Key.RIGHT, (uint)input::Key.HOME, (uint)input::Key.END,
-    (uint)input::Key.BACKSPACE, (uint)input::Key.DELETE, (uint)input::Key.A, (uint)input::Key.Z, (uint)input::Key.Y
+    (uint)input::Key.BACKSPACE, (uint)input::Key.DELETE, (uint)input::Key.A, (uint)input::Key.Z, (uint)input::Key.Y,
+    (uint)input::Key.C, (uint)input::Key.V, (uint)input::Key.X
 };
 fn bool verify_input_abi()
 {
@@ -46,7 +47,7 @@ fn bool verify_input_abi()
 }
 fn input::Event? decode(Event raw)
 {
-    if (raw.kind < 1 || raw.kind > (uint)input::Kind.TEXT || raw.key > (uint)input::Key.Y || raw.repeat > 1 || (raw.modifiers & ~7U)) return input::INVALID_EVENT~;
+    if (raw.kind < 1 || raw.kind > (uint)input::Kind.TEXT || raw.key > (uint)input::Key.X || raw.repeat > 1 || (raw.modifiers & ~7U)) return input::INVALID_EVENT~;
     input::Event result = {(input::Kind)raw.kind, raw.x, raw.y, raw.delta,
         (input::Key)raw.key, (input::Modifiers)raw.modifiers, (bool)raw.repeat, {raw.width, raw.height}, (input::Scalar)raw.scalar};
     if (!result.valid()) return input::INVALID_EVENT~;

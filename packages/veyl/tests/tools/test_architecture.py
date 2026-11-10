@@ -45,5 +45,5 @@ class Architecture(unittest.TestCase):
 
     def test_shared_checks_do_not_import_os_modules(self):
         for path in (ROOT/'tests/unit').glob('*.c3'):
-            for imports in re.findall(r'\bimport\s+(.*?);', path.read_text(), re.S):
+            for imports in re.findall(r'\bimport\s+(.*?);', path.read_text(encoding='utf-8'), re.S):
                 self.assertNotRegex(imports, r'platform::(?:windows|macos|linux)', str(path))
