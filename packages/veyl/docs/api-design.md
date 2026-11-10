@@ -1041,7 +1041,60 @@ earlier nodes, so recursive evaluation is bounded. A temporary heap memo cache
 shares repeated scope queries instead of expanding nested negation exponentially;
 it is freed before returning. These APIs retain no input slices or native state.
 
-T44 supplies the value engine only. The existing committed tree/keymap still uses
-numeric context tags; named predicate integration is T45. Predicate formatting,
-superset analysis for disabled/source precedence and broader upstream API parity
-remain separate work. See [T44 validation](validation-t44.md).
+T44 supplies the value engine; T45 connects it to committed dispatch below.
+Predicate formatting, superset analysis for disabled/source precedence and broader
+upstream API parity remain separate work. See [T44 validation](validation-t44.md).
+
+### Committed named conditions
+
+Call `frame.named_context(node, &context)` during BUILD to copy a `KeyContext`
+into the staging tree. This keeps large context values out of `Element` builder
+copies. A second successful call for that node replaces its staged context.
+Invalid/null contexts, foreign/stale nodes and calls after layout reject before
+mutation. Named-only ancestors participate even without numeric tags/listeners.
+Disabled nodes do not contribute a context. Publication happens with actions and
+geometry at commit; aborted or failed frames preserve the prior named state.
+
+Use a caller-owned `input::bindings::NamedKeymap`, preferably on the heap. It
+stores up to 64 copied rules with parsed conditions. `bind_when(stroke, action,
+condition, repeatable)` and `bind_sequence_when(strokes, action, condition,
+repeatable)` copy their source through the predicate parser. The `unbind_when`
+and `unbind_sequence_when` counterparts compare AST structure and token values,
+so whitespace and redundant parentheses do not change registration identity.
+The existing `bind`/`bind_sequence` and numeric removal methods are also available
+for explicit legacy numeric scopes/global fallback.
+
+`NamedKeymap.resolve(&scopes, output)` fills caller-owned `ResolvedKeymap` storage
+with a compact `Keymap` and numeric depth path. `ScopePath` holds up to 16 copied
+`ScopeFrame {numeric, named, has_named}` values in root-to-target order. A frame
+with both forms contributes once; a numeric-only frame contributes an empty named
+context at that depth. Predicate rules select their deepest matching depth, and
+numeric tags select their deepest occurrence. Greater depth wins; the most recent
+registration wins ties for an identical sequence/depth. Replacing a rule moves it
+to the latest position; an identical no-op preserves order/revision. `clear` and
+changed registration/removal advance a checked revision. Full maps still permit
+replacement, and admission/resolution failures preserve prior values/output.
+
+`Tree.key_scopes(target, output)` copies the committed scope path into caller
+storage. For normal dispatch, use `Tree.key_chords_when(&map, event, now, output,
+composing)` and `Tree.expire_chords_when(&map, now, output, composing)`. They resolve
+the named map against current committed focus/ancestry before using the existing
+chord transport. Drain command/input packets and honor `retry` exactly as with
+numeric chords. Deliver a named command through `Tree.binding_route_when(&map,
+match, composing)`. Numeric and named delivery APIs reject each other's matches;
+switching consumers retires the previous domain's pending chord.
+
+Pending named chords keep copied full-map and scope snapshots in heap-owned tree
+storage. A committed context change retires pending input even if its predicate
+still matches. Reordering equivalent entries retains it. Equal-revision map
+replacement still cancels when inactive rules differ; comparing only the filtered
+map would miss that change. Frame/focus/map/route checks and owned literal replay
+remain in force. No caller context, map or string pointer is retained.
+
+The demo combines numeric application commands with named Editor/F5 and Demo/g h
+bindings. It builds headlessly; live/GPU review of this increment remains pending.
+The numeric `bind` overload retains this project's global-fallback semantics;
+it is not upstream's deepest-depth unconditional registration. Layered source
+metadata, no-action/targeted unbind and exact/pending precedence compatibility are
+T46 work. Scope-pinned prototype chords and this increment do not complete the
+upstream keymap. See [T45 validation](validation-t45.md).

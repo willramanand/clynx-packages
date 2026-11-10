@@ -57,6 +57,14 @@ import Windows/macOS/Linux ABIs or raw wgpu types. Architecture regressions enfo
 this rule. Raw declarations stay inside private modules. Module names intentionally
 remain stable while their files are grouped by responsibility.
 
+Named key contexts are copied into a separate tree staging table during BUILD and
+published with actions/geometry. Large parsed condition maps stay in caller-owned
+storage; dispatch resolves them to the existing compact numeric-depth keymap.
+Pending chords keep copied full-map/context snapshots on the heap. This avoids
+adding large conditions to every Element/KeyMatch value or retaining caller
+strings. Native previews/tickets and editor replay continue through the same
+portable transport. See [named condition API](api-design.md#committed-named-conditions).
+
 ## Platform contracts
 
 | Seam | Values and responsibility |

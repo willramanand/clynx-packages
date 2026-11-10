@@ -1,6 +1,6 @@
 module demo;
 import gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input, input::bindings;
-import image, kit, kit::theme, platform;
+import image, kit, kit::theme, platform, input::context;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
@@ -41,7 +41,7 @@ struct EventContext
     input::Size* size;
     image::Owner logo;
     gpu::RendererOwner renderer;
-    bindings::Keymap* keymap;
+    bindings::NamedKeymap* keymap;
     el::ChordResult* chords;
 }
 
@@ -100,6 +100,8 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
         .key_context(APP_CONTEXT).on_action(INCREMENT).on_action(RESET).on_action(SWAP); el::Frame frame)
     {
         el::Node root = frame.root()!;
+        input::context::KeyContext demo_context = input::context::parse_context("Demo")!;
+        frame.named_context(root, &demo_context)!;
         (void)frame.add(root, el::box((el::Key)2, 0).height(el::content()).shaped_label("GPUI C3", 32, white))!;
         String key_hint = platform::capabilities().key_text_preview ? "Ctrl+I adds · Ctrl+K Ctrl+R resets · g h swaps; unmatched g types after 1s" :
             "Ctrl+I adds · Ctrl+K Ctrl+R resets · Ctrl+K alone swaps after 1s";
@@ -113,7 +115,9 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
         el::Element field = el::box(EDIT_KEY, 50).inset(10).rounded(7).border(1, ui::rgb(0x536b88)).bg(ui::rgb(0x0e1729))
             .text_field(EDIT_ACTION, displayed, 18, selection, white).key_context(EDIT_CONTEXT);
         if (controller.composition.active) field = field.marked_text(provisional.marked);
-        (void)frame.add(root, field)!;
+        el::Node editor_node = frame.add(root, field)!;
+        input::context::KeyContext editor_context = input::context::parse_context("Editor mode=single-line")!;
+        frame.named_context(editor_node, &editor_context)!;
         (void)frame.add(root, el::box((el::Key)51, 0).height(el::content())
             .shaped_label("F5 swaps buttons while editing · Ctrl+A/C/X/V/Z/Y", 14, muted))!;
         el::Node controls = frame.add(root, el::box((el::Key)40, 0).height(el::content()).row(0, 12).wrap(10).align(el::Align.CENTER))!;
@@ -211,7 +215,7 @@ fn bool? EventContext.deliver(&self, el::ChordResult* result, bool* changed, boo
         if (item.kind == el::ChordKind.COMMAND)
         {
             self.controller.cancel_pointer();
-            dispatch_route(self.tree, self.counter, self.app, self.tree.binding_route(self.keymap, item.command, self.controller.composing)!)!;
+            dispatch_route(self.tree, self.counter, self.app, self.tree.binding_route_when(self.keymap, item.command, self.controller.composing)!)!;
         }
         else if (self.ordinary(item.key.event())!) { return true; }
         // Each replayed event/action publishes before the next packet, just as
@@ -236,7 +240,7 @@ fn bool? EventContext.handle(&self, input::Event event, bool* changed)
     bool consumed;
     do
     {
-        self.tree.key_chords(self.keymap, event, gpu::ticks(), self.chords, self.controller.composing)!;
+        self.tree.key_chords_when(self.keymap, event, gpu::ticks(), self.chords, self.controller.composing)!;
         el::ChordResult* result = self.chords;
         // Native composition has started, but the controller first needs the
         // replayed text committed. Do not publish composing=false in that gap.
@@ -294,19 +298,20 @@ fn void? run(bool smoke)
     defer mem::free(edit_controller);
     gpu::Input* batch = mem::new(gpu::Input);
     defer mem::free(batch);
-    bindings::Keymap keymap;
+    bindings::NamedKeymap* keymap = mem::new(bindings::NamedKeymap);
+    defer mem::free(keymap);
     (void)keymap.bind({input::Key.I, input::CONTROL}, INCREMENT, APP_CONTEXT)!;
     (void)keymap.bind({input::Key.F5, (input::Modifiers)0}, RESET, APP_CONTEXT)!;
-    (void)keymap.bind({input::Key.F5, (input::Modifiers)0}, SWAP, EDIT_CONTEXT)!;
+    (void)keymap.bind_when({input::Key.F5, (input::Modifiers)0}, SWAP, "Demo > Editor && mode == single-line")!;
     bindings::Stroke[2] reset_chord = {{input::Key.K, input::CONTROL}, {input::Key.R, input::CONTROL}};
     (void)keymap.bind_sequence(reset_chord[..], RESET, APP_CONTEXT)!;
     (void)keymap.bind({input::Key.K, input::CONTROL}, SWAP, APP_CONTEXT)!;
     bindings::Stroke[2] text_chord = {{input::Key.G, (input::Modifiers)0}, {input::Key.H, (input::Modifiers)0}};
-    (void)keymap.bind_sequence(text_chord[..], SWAP, APP_CONTEXT)!;
+    (void)keymap.bind_sequence_when(text_chord[..], SWAP, "Demo")!;
     input::Size size = {960, 640};
     el::ChordResult* chord_result = mem::new(el::ChordResult);
     defer mem::free(chord_result);
-    EventContext context = {&tree, &app, counter, metrics, editor, edit_controller, &size, logo, renderer, &keymap, chord_result};
+    EventContext context = {&tree, &app, counter, metrics, editor, edit_controller, &size, logo, renderer, keymap, chord_result};
     (void)rebuild(&tree, &app, counter, metrics, editor, edit_controller, size, logo)!;
     (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;
     bool quit = false;
@@ -323,7 +328,7 @@ fn void? run(bool smoke)
             if (context.handle(event, &changed)!) { quit = true; break; }
         }
         if (quit) break;
-        tree.expire_chords(&keymap, gpu::ticks(), chord_result, edit_controller.composing)!;
+        tree.expire_chords_when(keymap, gpu::ticks(), chord_result, edit_controller.composing)!;
         if (context.deliver(chord_result, &changed)!) break;
         if (rebuild(&tree, &app, counter, metrics, editor, edit_controller, size, logo)!) changed = true;
         (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;

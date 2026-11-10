@@ -228,3 +228,19 @@ backward AST indices and a heap memo cache. No Rust implementation text is copie
 Unicode17 Alphabetic, Number and White_Space data are pinned/generated under the
 existing Unicode license. See [UAX44 revision36](https://www.unicode.org/reports/tr44/tr44-36.html),
 [data identities](unicode-data.json) and [T44 validation](validation-t44.md).
+
+## T45 committed named conditions
+
+T45 connects the same pinned context/keymap/dispatch references through copied
+frame admission, a caller-owned named map, compact depth resolution and the
+existing chord transport. The pinned `keymap.rs` exact-match ordering uses deepest
+predicate depth, then reverse registration order. That selected behavior informs
+the condition-map adapter. Original C3 code adds explicit numeric compatibility,
+separate committed context tables, checked route domains and copied full pending
+snapshots; no Rust implementation text is copied.
+
+The prototype numeric-global fallback and scope-pinned chord policies remain
+explicit differences. Upstream unconditional bindings use the deepest active
+depth, and source metadata/no-action/Unbind affect exact and pending precedence.
+Those remaining semantics are recorded as T46, rather than claimed complete by
+this adapter. [T45 validation](validation-t45.md) records headless execution only.

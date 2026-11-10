@@ -36,10 +36,15 @@ struct ChordState @private
     uint paired_mask;
     bool[bindings::SEQUENCE_LIMIT] released;
     ElementId origin;
+    bool named;
+    bindings::ScopePath named_scopes;
+    bindings::NamedKeymap named_map;
 }
 fn void clear_chord_packets(ChordState* chords) @private
 {
     chords.count = 0; chords.paired_mask = 0; chords.released = {}; chords.origin = {};
+    chords.named = false; chords.named_scopes.count = 0;
+    chords.named_map.count = 0; chords.named_map.revision = 0;
 }
 fn void retire_chords(State* state) @private
 {
@@ -54,6 +59,12 @@ fn bool chord_context_retained(State* state) @private
     ElementId origin = state.focused.slot ? state.focused : state.action_root;
     if (!origin.equals(state.chords.origin) || !origin.slot || origin.slot > LIMIT) return false;
     Path target = state.slots[origin.slot - 1].path;
+    if (state.chords.named)
+    {
+        bindings::ScopePath* current = mem::new(bindings::ScopePath); defer mem::free(current);
+        if (catch err = collect_scopes(state, target, current)) return false;
+        return state.chords.named_scopes.same(current);
+    }
     bindings::ContextPath saved = state.chords.resolver.contexts;
     uint count = 0;
     for (uint depth = 1; depth <= target.depth; depth++)
@@ -147,6 +158,17 @@ fn void? finish_before(ChordResult* result, Tree* tree, State* state, bindings::
 }
 fn void? Tree.expire_chords(&self, bindings::Keymap* map, ulong now, ChordResult* output, bool composing = false)
 {
+    expire_chords_impl(self, map, now, output, composing, null, null, null)!;
+}
+fn bool change_domain(ChordState* candidate, bindings::NamedKeymap* named_source) @private
+{
+    if (!candidate.resolver.buffered.count) return false;
+    if (candidate.named == (named_source != null) && (!named_source || candidate.named_map.same(named_source))) return false;
+    (void)candidate.resolver.cancel(); clear_chord_packets(candidate); return true;
+}
+fn void? expire_chords_impl(Tree* self, bindings::Keymap* map, ulong now, ChordResult* output, bool composing,
+    bindings::ContextPath* override_path, bindings::ScopePath* named_scopes, bindings::NamedKeymap* named_source) @private
+{
     if (!output) return input::INVALID_EVENT~;
     State* state = chord_tree(self, now)!;
     bindings::Keymap eligible = command_map(map)!;
@@ -157,14 +179,23 @@ fn void? Tree.expire_chords(&self, bindings::Keymap* map, ulong now, ChordResult
     }
     ChordState* candidate = mem::new(ChordState); defer mem::free(candidate);
     *candidate = state.chords;
+    bool domain_changed = change_domain(candidate, named_source);
     ElementId origin = state.focused.slot ? state.focused : state.action_root;
-    bindings::ContextPath path = self.key_contexts(origin)!;
+    bindings::ContextPath path;
+    if (override_path) { path = *override_path; }
+    else { path = self.key_contexts(origin)!; }
     bindings::Resolution resolved = candidate.resolver.expire(&eligible, path.storage[:path.count], now)!;
     if (!resolved.pending) { resolved_packets(result, self, state, map, candidate, resolved); clear_chord_packets(candidate); }
     else { result.pending = true; }
+    result.cancelled = result.cancelled || domain_changed;
     publish_chord(state, candidate, result, output);
 }
 fn void? Tree.key_chords(&self, bindings::Keymap* map, input::Event event, ulong now, ChordResult* output, bool composing = false)
+{
+    key_chords_impl(self, map, event, now, output, composing, null, null, null)!;
+}
+fn void? key_chords_impl(Tree* self, bindings::Keymap* map, input::Event event, ulong now, ChordResult* output, bool composing,
+    bindings::ContextPath* override_path, bindings::ScopePath* named_scopes, bindings::NamedKeymap* named_source) @private
 {
     if (!output || !event.valid()) return input::INVALID_EVENT~;
     State* state = chord_tree(self, now)!;
@@ -177,11 +208,15 @@ fn void? Tree.key_chords(&self, bindings::Keymap* map, input::Event event, ulong
     }
     ChordState* candidate = mem::new(ChordState); defer mem::free(candidate);
     *candidate = state.chords;
+    bool domain_changed = change_domain(candidate, named_source);
     ElementId origin = state.focused.slot ? state.focused : state.action_root;
-    bindings::ContextPath path = self.key_contexts(origin)!;
+    bindings::ContextPath path;
+    if (override_path) { path = *override_path; }
+    else { path = self.key_contexts(origin)!; }
+    bool waiting = candidate.resolver.buffered.count != 0;
     bindings::Resolution elapsed = candidate.resolver.expire(&eligible, path.storage[:path.count], now)!;
     if (elapsed.cancelled) clear_chord_packets(candidate);
-    if (!elapsed.pending && state.chords.resolver.buffered.count && !elapsed.cancelled)
+    if (!elapsed.pending && waiting && !elapsed.cancelled)
     {
         resolved_packets(result, self, state, map, candidate, elapsed);
         clear_chord_packets(candidate); result.consumed = true; result.retry = true;
@@ -214,7 +249,7 @@ fn void? Tree.key_chords(&self, bindings::Keymap* map, input::Event event, ulong
     }
     if (event.kind != input::Kind.KEY_DOWN)
     {
-        result.pending = pending; result.cancelled = elapsed.cancelled;
+        result.pending = pending; result.cancelled = elapsed.cancelled || domain_changed;
         publish_chord(state, candidate, result, output); return;
     }
     bindings::Stroke stroke = {event.key, event.modifiers};
@@ -222,7 +257,7 @@ fn void? Tree.key_chords(&self, bindings::Keymap* map, input::Event event, ulong
     bool permitted = !text_stroke(stroke) || paired;
     if (!pending && !permitted)
     {
-        result.cancelled = elapsed.cancelled; publish_chord(state, candidate, result, output); return;
+        result.cancelled = elapsed.cancelled || domain_changed; publish_chord(state, candidate, result, output); return;
     }
     uint repeat_index = bindings::SEQUENCE_LIMIT;
     bool extends = !pending;
@@ -251,12 +286,15 @@ fn void? Tree.key_chords(&self, bindings::Keymap* map, input::Event event, ulong
     uint paired_mask = candidate.paired_mask;
     if (paired && (!event.repeat || !pending)) paired_mask |= 1u << candidate.resolver.buffered.count;
     bindings::Resolution resolved = candidate.resolver.step(&eligible, stroke, path.storage[:path.count], now, event.repeat)!;
-    result.pending = resolved.pending; result.cancelled = elapsed.cancelled; result.consumed = true;
+    result.pending = resolved.pending; result.cancelled = elapsed.cancelled || domain_changed; result.consumed = true;
     if (resolved.count && resolved.storage[0].kind == bindings::DeliveryKind.REPLAY) result.consumed = false;
     if (resolved.pending)
     {
         append_key(candidate, event, event.repeat ? repeat_index : candidate.resolver.buffered.count - 1)!;
         candidate.origin = origin; candidate.paired_mask = paired_mask;
+        candidate.named = named_scopes != null;
+        if (named_scopes) candidate.named_scopes = *named_scopes;
+        if (named_source) candidate.named_map = *named_source;
     }
     else
     {

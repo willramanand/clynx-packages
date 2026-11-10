@@ -187,9 +187,13 @@ of this increment remain pending; T42's earlier evidence does not cover it.
 T44 adds copied named key contexts and a predicate parser/evaluator with all seven
 predicate forms, Unicode17 identifier/whitespace properties and memoized scoped
 ancestor/negation semantics. Portable/native headless checked/unchecked tests pass.
-These values are not yet used by committed tree/keymap dispatch; T45 connects them.
+T45 connects them to copied BUILD-phase context admission, atomic frame publication,
+compact condition-map resolution and checked named command routes. Full map/scope
+snapshots retire pending shortcuts on relevant changes; numeric scopes and literal
+replay remain supported. Portable/native headless checked/unchecked checks pass,
+including maximum context/packet capacity. Live/GPU review remains pending.
 
-Next continue T5 with named context integration, broader keymap behavior and printable integration review, plus
+Next continue T5 with remaining keymap source/disabled/unconditional precedence and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Layout, shaping, styling and keyed action foundations now
@@ -213,7 +217,7 @@ API audit remains open.
 | Area | Current position |
 |---|---|
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
-| Keyboard/shortcuts/actions | 80 named keys, contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission headless checks pass, live review pending; context predicates and broader map remain |
+| Keyboard/shortcuts/actions | 80 named keys, contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission headless checks pass, live review pending; named context conditions integrated with headless checks; source/disabled precedence and broader map remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |

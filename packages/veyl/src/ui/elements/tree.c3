@@ -4,6 +4,7 @@
 module ui::elements;
 import ui, gpu, gpui @public, std::math, input, input::bindings, text, text::editing, text::grapheme;
 import image;
+import input::context;
 
 excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
          WRONG_PHASE, INVALID_ELEMENT, DUPLICATE_KEY, CAPACITY, STALE_ELEMENT,
@@ -156,7 +157,7 @@ struct NodeData
     text::Run text_run;
     image::Run image_run;
     ElementId id;
-    uint first_child, last_child, next_sibling;
+    uint first_child, last_child, next_sibling, context_index;
     sz text_offset, text_length;
 }
 struct State @private
@@ -183,6 +184,7 @@ struct State @private
     ElementId action_root;
     ActionNode[LIMIT] actions, candidate_actions;
     uint action_count, candidate_action_count;
+    input::context::KeyContext[LIMIT] named_contexts, candidate_named_contexts;
     KeyArm key_arm;
     ChordState chords;
     ulong binding_generation;
@@ -457,10 +459,11 @@ fn void? Frame.prepaint(self)
     state.candidate_action_count = 0;
     foreach (node : state.nodes[:state.node_count])
     {
-        if (!node.style.disabled && (node.style.action_listener_count || node.style.context_tag))
+        if (!node.style.disabled && (node.style.action_listener_count || node.style.context_tag || node.context_index))
         {
             state.candidate_actions[state.candidate_action_count++] = {.id = node.id,
-                .listeners = node.style.action_listeners, .count = node.style.action_listener_count, .context = node.style.context_tag};
+                .listeners = node.style.action_listeners, .count = node.style.action_listener_count, .context = node.style.context_tag,
+                .named_index = node.context_index};
         }
     }
     prepare_regions(state, 0, 0, state.nodes[0].layout_bounds, 0)!;
@@ -527,6 +530,7 @@ fn void? Frame.commit(self)
     state.focus_entries = state.candidate_focus; state.focus_count = state.candidate_focus_count;
     state.fields = state.candidate_fields; state.field_count = state.candidate_field_count;
     state.actions = state.candidate_actions; state.action_count = state.candidate_action_count;
+    state.named_contexts = state.candidate_named_contexts;
     state.action_root = state.nodes[0].id; state.committed_epoch = self.epoch;
     state.committed_text = state.text;
     FocusEntry focused = focus_entry(state.focus_entries[:state.focus_count], state.focused);

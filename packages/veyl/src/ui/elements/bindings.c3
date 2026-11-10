@@ -11,6 +11,7 @@ struct KeyMatch
     bindings::Sequence keys;
     ulong input_generation;
     uint paired_mask;
+    bool named;
 }
 fn Element Element.key_context(self, bindings::Context context) { self.context_tag = context; return self; }
 fn bindings::ContextPath? Tree.key_contexts(&self, ElementId target)
@@ -66,16 +67,24 @@ fn KeyMatch? Tree.key_binding(&self, bindings::Keymap* map, input::Event event, 
 }
 fn ActionRoute? Tree.binding_route(&self, bindings::Keymap* map, KeyMatch matched, bool composing = false)
 {
+    return binding_route_impl(self, map, matched, composing, null, false);
+}
+fn ActionRoute? binding_route_impl(Tree* self, bindings::Keymap* map, KeyMatch matched, bool composing,
+    bindings::ContextPath* override_path, bool named) @private
+{
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
     if (state.layout_dirty) return STALE_LAYOUT~;
     if (!map || !map.valid()) return bindings::INVALID_MAP~;
     if (!matched.consumed || !matched.action || !matched.stroke.valid()) return INVALID_ACTION~;
+    if (matched.named != named) return STALE_ROUTE~;
     ElementId origin = state.focused.slot ? state.focused : state.action_root;
     if (composing || (!matched.keys.count && text_stroke(matched.stroke)) || !state.window_active || matched.tree != self.identity || matched.committed_epoch != state.committed_epoch ||
         matched.map_revision != map.revision || !matched.origin.equals(origin) || state.binding_exhausted ||
         matched.input_generation != state.binding_generation) return STALE_ROUTE~;
-    bindings::ContextPath path = self.key_contexts(origin)!;
+    bindings::ContextPath path;
+    if (override_path) { path = *override_path; }
+    else { path = self.key_contexts(origin)!; }
     bindings::Match current;
     if (matched.keys.count)
     {

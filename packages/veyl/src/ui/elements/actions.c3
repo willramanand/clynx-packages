@@ -6,7 +6,7 @@ excuse { INVALID_ACTION, INVALID_ROUTE, STALE_ROUTE }
 const ACTION_LISTENERS = 8;
 enum ActionPhase { CAPTURE, BUBBLE }
 struct ActionListener { ui::Action action; ActionPhase phase; }
-struct ActionNode { ElementId id; ActionListener[ACTION_LISTENERS] listeners; uint count; bindings::Context context; }
+struct ActionNode { ElementId id; ActionListener[ACTION_LISTENERS] listeners; uint count; bindings::Context context; uint named_index; }
 struct ActionEntry { ElementId handler; ui::Action action; ActionPhase phase; }
 struct ActionRoute
 {

@@ -145,6 +145,18 @@ fn Value? KeyContext.get(&self, String key)
     if (index < 0 || !self.storage[index].has_value) return {};
     return {self.storage[index].value, true};
 }
+fn bool KeyContext.same(&self, KeyContext* other)
+{
+    if (!other || !self.valid() || !other.valid() || self.count != other.count) return false;
+    foreach (entry : self.storage[:self.count])
+    {
+        int index = find(other, (String)entry.key.storage[:entry.key.length]);
+        if (index < 0 || other.storage[index].has_value != entry.has_value) return false;
+        if (entry.has_value && !equal((String)entry.value.storage[:entry.value.length],
+            (String)other.storage[index].value.storage[:other.storage[index].value.length])) return false;
+    }
+    return true;
+}
 fn KeyContext? parse_context(String source)
 {
     if (source.len > SOURCE_LIMIT) return CAPACITY~;
@@ -262,6 +274,21 @@ fn bool Predicate.valid(&self)
                 if (node.left >= index || node.right >= index) return false;
             default: return false;
         }
+    }
+    return true;
+}
+fn bool Predicate.same(&self, Predicate* other)
+{
+    if (!other || !self.valid() || !other.valid() || self.count != other.count) return false;
+    foreach (index, node : self.nodes[:self.count])
+    {
+        Node right = other.nodes[index];
+        if (node.operation != right.operation) return false;
+        if (node.operation == Operation.IDENTIFIER)
+        {
+            if (!equal(token(self, (uint)index), token(other, (uint)index))) return false;
+        }
+        else if (node.left != right.left || (node.operation != Operation.NOT && node.right != right.right)) { return false; }
     }
     return true;
 }
