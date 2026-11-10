@@ -12,15 +12,6 @@ fn float uniform_intrinsic_width(NodeData* node) @private
     if (node.uniform_options.horizontal == UniformWidth.UNCONSTRAINED) return uniform_natural_width(node);
     return node.uniform_measurement.natural_width;
 }
-fn float infer_uniform_height(NodeData* node, float height, double available) @private
-{
-    if ((!node.uniform || node.uniform_options.sizing != UniformSizing.INFER) &&
-        (!node.variable || node.variable_options.sizing != ListSizing.INFER)) return height;
-    if (node.style.height_size.kind != Sizing.CONTENT) return height;
-    if (available < 0) available=0;
-    if (height > available) height=(float)available;
-    return bounded(node.style.height_size,height);
-}
 fn void? relayout_measure_source(Frame source) @private
 {
     State* state=validate_frame(source)!; state.phase=Phase.BUILD; source.layout()!;

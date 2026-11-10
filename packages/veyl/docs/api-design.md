@@ -1,6 +1,6 @@
 # API design
 
-## Production layout engine (T86/T87)
+## Production layout engine (T86–T88)
 
 `ui::layout::Registry` is address-stable and bound to an App/thread. `create()`
 returns an explicitly leased `Engine`; clone creates another lease, assignment
@@ -53,9 +53,12 @@ scale 1, rem size 16 and snap enabled; explicit snap=false is a comparison mode.
 All selected rectangles publish together only after the whole solve succeeds.
 Failed recompute preserves prior valid geometry; model edits make it stale until
 successful recompute. Independent roots retain geometry at the same model
-revision. Windows selects the private Taffy adapter; portable ownership checks
-use a deterministic test backend. The element-frame layout still runs the old
-path. Text/image/frame/list integration and live DPI qualification remain. See
+revision. Windows and portable CPU checks select the private Taffy adapter.
+T88 makes it the default for element text/image layout, mixed containers, list
+viewports/rows and natural-width samples; Tree owns and explicitly releases its
+engine and registry. Native bounds feed staged input/scene publication at 1x.
+Full window DPI integration and live qualification remain. See
+[T88 validation](validation-t88.md),
 [T86 validation](validation-t86.md) and [T87 validation](validation-t87.md).
 
 `ui::layout` now defines copied `AvailableSpace`/`SpaceSize`, `KnownDimension`/
@@ -68,13 +71,15 @@ regression demonstrated legitimate negative content constraints. T85's private b
 borrows a typed C3 context for synchronous fallible measurement; first failure
 stops user callbacks and preserves geometry output. Caller callback side effects
 are not rolled back, and the callback/context cannot be retained by the bridge.
-Production layout/text/frame routing remains incomplete. See
+The T88 frame adapter preflights text/images and borrows copied frame state only
+for the solve. Rich/custom-element/window text services remain incomplete. See
 [T85 validation](validation-t85.md).
 
 The [first pinned API audit](api-audit.md) records the remaining context,
 custom-element/view and layout contracts. The production engine preserves C3
-runtime lifetime checks and private ABI separation; complete element-frame
-migration still needs transactional publication and text/list integration.
+runtime lifetime checks and private ABI separation. Default frame integration
+now preserves transactional publication and list model staging; custom elements,
+entity-backed views, retained dependency capture and window integration remain.
 
 The public language is C3. Use modules, typed generics, hygienic trailing-body
 macros, optionals/faults, slices, distinct IDs and explicit allocator ownership.

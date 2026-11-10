@@ -1,11 +1,12 @@
 // Original C3 behavioral adaptation of GPUI's element phases and keyed ID paths.
 // Reference: Zed f0d896f2c18a543335eb155f729d36b624695591, crates/gpui/src/element.rs.
-// Built-in measured rows/columns/labels; no Taffy or Rust trait/API parity.
+// Built-in elements use the checked Taffy bridge; Rust trait/API parity is incomplete.
 module ui::elements;
 import ui, gpu, gpui @public, std::math, input, input::bindings, text, text::editing, text::grapheme;
 import image;
 import ui::list @public;
 import input::context;
+import ui::layout;
 
 excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
          WRONG_PHASE, INVALID_ELEMENT, DUPLICATE_KEY, CAPACITY, STALE_ELEMENT,
@@ -63,7 +64,7 @@ struct Element
     String text;
     bool is_container, is_row, reverses, wraps, wrap_reverses, has_background, has_hover, has_pressed, clips, scrolls, scrolls_x;
     bool accepts_focus, disabled, has_focus_color;
-    bool shaped, editable, composing, has_image, has_self_alignment;
+    bool shaped, editable, composing, has_image, has_self_alignment, has_shrink_weight;
 }
 fn Element box(Key key, float height) => { .key = key, .height_size = px(height) };
 fn Element Element.column(self, float padding, float gap)
@@ -81,7 +82,7 @@ fn Element Element.column_reverse(self, float padding, float gap) => self.column
 fn Element Element.width(self, Length size) { self.width_size = size; return self; }
 fn Element Element.height(self, Length size) { self.height_size = size; return self; }
 fn Element Element.grow(self, float weight = 1) { self.grow_weight = weight; return self; }
-fn Element Element.shrink(self, float weight = 1) { self.shrink_weight = weight; return self; }
+fn Element Element.shrink(self, float weight = 1) { self.shrink_weight = weight; self.has_shrink_weight=true; return self; }
 // Split siblings before flex distribution; align applies within each line.
 fn Element Element.wrap(self, float line_gap = 0) { self.wraps = true; self.wrap_reverses = false; self.line_gap = line_gap; return self; }
 fn Element Element.wrap_reverse(self, float line_gap = 0) { self.wraps = true; self.wrap_reverses = true; self.line_gap = line_gap; return self; }
@@ -176,8 +177,8 @@ struct NodeData
     ResolvedMargins margin;
     float scroll_max, scroll_min, scroll_max_x, scroll_min_x;
     float intrinsic_width, intrinsic_height;
-    float wrap_main, wrap_cross;
-    bool wrap_measured;
+    float content_width, content_height;
+    float layout_padding;
     text::Run text_run;
     image::Run image_run;
     ElementId id;
@@ -211,6 +212,8 @@ struct NodeData
 }
 struct State @private
 {
+    ui::layout::Registry layout_registry;
+    ui::layout::Engine layout_engine;
     bool active, layout_dirty, measurement, measure_max_width;
     bool uniform_build, uniform_wrapper;
     uint uniform_row;
@@ -327,9 +330,13 @@ fn void? Tree.init(&self, gpui::App* app)
     if (self.anchor) return gpui::ALREADY_INITIALIZED~;
     if (next_tree_identity == ulong::max) return GENERATION_EXHAUSTED~;
     gpui::attach_resource(app)!;
+    defer catch gpui::detach_resource(app);
+    State* state=mem::new(State); defer catch mem::free(state);
+    state.layout_registry.init(app)!; defer catch state.layout_registry.close()!!;
+    state.layout_engine=state.layout_registry.create()!;
     self.anchor = self; self.app = app; self.app_identity = app.identity;
     self.identity = next_tree_identity++;
-    self.state = mem::new(State);
+    self.state = state;
     self.state.window_active = true;
     self.state.binding_generation = 1;
     self.state.chords.resolver.timeout_ms = 1000;
@@ -342,6 +349,7 @@ fn void? Tree.close(&self)
     if (state.active) return FRAME_BUSY~;
     clear_timeout_owner(state);
     unbind_scrolls(self);
+    state.layout_engine.release()!; state.layout_registry.close()!;
     mem::free(state.scene); mem::free(state.staging); mem::free(state);
     self.state = null;
     gpui::detach_resource(self.app);

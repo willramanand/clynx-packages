@@ -600,10 +600,14 @@ percent/min/max/rem/basis/aspect, margins/insets, wrap/alignment, per-edge metri
 overflow gutters and grid placement have independent geometry checks at 1x,
 1.25x and 1.5x. An oversized-padding regression corrected the older nonnegative
 available-space assumption; signed finite constraints now reach measurement
-while known/results stay nonnegative. Next connect the typed engine to existing
-element-frame text/image/list staging and rollback, then cover custom elements/
-views and window dependencies. The existing frame path remains active and live
-DPI/rendering qualification is unrun.
+while known/results stay nonnegative.
+T88 replaces the default element-frame solver with checked Taffy at 1x. Text/image
+preflight, mixed-content containers, inferred/Auto list viewports, materialized
+row/decorative subtrees and natural-width samples share that engine. Commit-only
+scene/input/model publication and explicit engine cleanup remain. Prototype
+overflow/containing-block/fractional expectations are reconciled to pinned native
+behavior; there is no custom fallback. Next cover custom element/view phase
+contracts and entity/window dependencies. Live DPI/rendering qualification is unrun.
 The first label Button/theme from T38 remains a partial Kit slice; Kit expansion
 is deferred under the accepted faster-completion approach.
 
@@ -625,7 +629,7 @@ API audit remains open.
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
 | Keyboard/shortcuts/actions | 117 typed named keys (four native modifier state bits; hardware Fn unclaimed), contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission headless checks pass, live review pending; named context conditions integrated with headless checks; layered runtime source/disabled precedence checked headlessly; inspection/current shortcut labels checked headlessly; logical parsing/named conversion checked headlessly; logical layout integration and standalone recognition/needed-timeout policy checked headlessly; owner-scoped pause/final-release resume checked headlessly; live layout/modifier review and broader input APIs remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
-| Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors, per-item/line alignment, reversed main/wrap flow and signed pixel/percentage/auto margins integrated with independent two-axis scrolling; RTL, grid and broader style remain |
+| Advanced layout | Checked Taffy is default for frame text/image/list layout at 1x; rich Style/grid/device conversion has standalone CPU evidence; custom element/Style refinement facade, window DPI and broader qualification remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
 | Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks, foreground tasks/results/dependencies, background CPU jobs/future polling, independent timers, weighted priorities, dedicated workers with managed session-local resources, delayed task rendezvous and weak cross-thread wakes with checked app-thread delivery implemented; realtime/device policy, broader task/scheduler/context APIs and dependency invalidation remain |

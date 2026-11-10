@@ -1,5 +1,7 @@
 # T86: production layout engine boundary
 
+Historical checkpoint: [T88](validation-t88.md) supersedes the former element-frame path and portable fake layout provider.
+
 T87 later extends the initial style subset and changes the engine default from
 unrounded bounds to GPUI device-pixel snapping. See
 [T87 validation](validation-t87.md) for the current pipeline and evidence.

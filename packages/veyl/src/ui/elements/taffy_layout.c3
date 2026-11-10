@@ -1,0 +1,215 @@
+// GPUI behavior references: pinned taffy.rs, uniform_list.rs; see docs/api-audit.json.
+// Original C3 frame adapter. Native ABI remains inside ui::layout::backend.
+module ui::elements;
+import ui, text, std::math;
+import ui::layout, ui::layout::measured;
+import ui::list @public;
+alias frame_ly=module ui::layout;
+struct LayoutPass @private
+{
+    State* state;
+    uint[LIMIT*3] source;
+    frame_ly::LayoutId[LIMIT] ids;
+    bool[LIMIT] included;
+    bool natural;
+    uint root;
+    ui::Rect allocation;
+}
+fn void? prepare_content(State* state) @private
+{
+    state.staging.reset_text()!;
+    for (uint i=0;i < state.node_count;i++)
+    {
+        NodeData* node=&state.nodes[i];
+        double width=(double)node.text_length*6*node.style.scale;
+        double height=node.text_length ? (double)7*node.style.scale : 0;
+        if (node.style.shaped)
+        {
+            String value=(String)state.text[node.text_offset:node.text_length];
+            node.text_run=node.style.editable ? state.staging.atlas.measure(value,node.style.font_size)! : state.staging.atlas.prepare(value,node.style.font_size)!;
+            width=node.text_run.width; height=node.text_run.height;
+        }
+        if (node.style.has_image)
+        {
+            width=math::max(width,(double)node.image_run.width);
+            height=math::max(height,(double)node.image_run.height);
+        }
+        if (!math::is_finite(width) || !math::is_finite(height) || width > (double)math::FLOAT_MAX || height > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
+        node.content_width=(float)width; node.content_height=(float)height;
+    }
+}
+fn frame_ly::Size? frame_measure(LayoutPass* pass, frame_ly::LayoutId id, frame_ly::Measurement input) @private
+{
+    if (id.index >= pass.source.len || !pass.source[id.index]) return INVALID_ELEMENT~;
+    NodeData* node=&pass.state.nodes[pass.source[id.index]-1];
+    if (!node.uniform && !node.variable) return {node.content_width,node.content_height};
+    double height=0;
+    float width=0;
+    if (node.uniform) { height=uniform_extent(node.uniform_spec); width=uniform_intrinsic_width(node); }
+    else { ui::list::Summary summary=node.variable_capture.data.tree[1].summary; height=summary.height; width=summary.width; }
+    if (input.known.width.known) { width=input.known.width.pixels; }
+    else if (input.available.width.kind == frame_ly::SpaceKind.DEFINITE) { width=math::max(0.0f,input.available.width.pixels); }
+    if (input.available.height.kind == frame_ly::SpaceKind.DEFINITE) height=math::min(height,math::max(0.0,(double)input.available.height.pixels));
+    if (!math::is_finite(height) || height > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
+    return {width,(float)height};
+}
+fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
+{
+    State* state=pass.state;
+    NodeData* node=&state.nodes[index];
+    // Admission moved the caller's bytes into the frame arena. Reconstruct a
+    // scoped slice for descriptor validation (including selection/composition).
+    Element description=node.style;
+    description.text=(String)state.text[node.text_offset:node.text_length];
+    frame_ly::Style style=description.layout_style()!;
+    if (pass.natural)
+    {
+        // A natural-width sample is not constrained by its temporary viewport.
+        if (index == pass.root || index == state.uniform_row || (node.style.width_size.kind == Sizing.PERCENT && node.style.width_size.value > 0)) style.width=frame_ly::auto_size();
+        if (node.style.width_size.kind == Sizing.PERCENT && node.style.width_size.value == 0) style.width=frame_ly::pixels(0);
+        if (index == pass.root) style.height=frame_ly::auto_size();
+    }
+    else if (index == pass.root)
+    {
+        // The viewport and virtual-row allocation are supplied by their owner.
+        style.width=frame_ly::pixels(pass.allocation.width); style.height=frame_ly::pixels(pass.allocation.height);
+        style.min_size={}; style.max_size={}; style.position=frame_ly::Position.RELATIVE;
+        style.inset={}; style.margin={};
+    }
+    frame_ly::LayoutId[LIMIT] children;
+    frame_ly::LayoutId[LIMIT] flow_children;
+    frame_ly::LayoutId[LIMIT+2] layers;
+    uint count=0;
+    uint flow_count=0;
+    uint layer_count=2;
+    bool list=node.uniform || node.variable;
+    if (!list)
+    {
+        double grow=0; double shrink=0;
+        for (uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)
+        {
+            Element child_style=state.nodes[child-1].style;
+            if (child_style.placement != Placement.ABSOLUTE) { grow+=child_style.grow_weight; shrink+=child_style.shrink_weight; }
+            frame_ly::LayoutId child_id=request_frame_node(pass,child-1)!;
+            children[count++]=child_id;
+            if (child_style.placement == Placement.ABSOLUTE) { layers[layer_count++]=child_id; }
+            else { flow_children[flow_count++]=child_id; }
+        }
+        // The native algorithm uses f32 coefficient sums. Reject values outside
+        // that domain instead of publishing normalized zero-sized overflow.
+        if (grow > (double)math::FLOAT_MAX || shrink > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
+    }
+    bool content=node.content_width > 0 || node.content_height > 0;
+    bool inferred=(node.uniform && node.uniform_options.sizing == UniformSizing.INFER) || (node.variable && node.variable_options.sizing == ListSizing.INFER);
+    // GPUI's inferred content viewport participates in ordinary flex shrinking.
+    // Preserve this default without changing fixed-size C3 elements; an explicit
+    // shrink(0) still opts out and can intentionally overflow its parent.
+    if (inferred && node.style.height_size.kind == Sizing.CONTENT && !node.style.has_shrink_weight && node.style.shrink_weight == 0) style.shrink=1;
+    frame_ly::LayoutId id;
+    if (content && count)
+    {
+        // Content and child flow share the same content box. Grid gives their
+        // maximum natural extent without adding a fake text row to child flow.
+        frame_ly::Style flow={.direction=style.direction,.wrap=style.wrap,.align_items=style.align_items,
+            .align_content=style.align_content,.justify_content=style.justify_content,.gap=style.gap,
+            .grid_column={.start=frame_ly::grid_line(1)},.grid_row={.start=frame_ly::grid_line(1)},
+            .min_size={frame_ly::pixels(0),frame_ly::pixels(0)}};
+        frame_ly::LayoutId flow_id=state.layout_engine.request(flow,flow_children[:flow_count])!;
+        frame_ly::Style own={.align_self=frame_ly::Align.START,
+            .grid_column={.start=frame_ly::grid_line(1)},.grid_row={.start=frame_ly::grid_line(1)}};
+        frame_ly::LayoutId own_id=state.layout_engine.request_measured(own)!;
+        pass.source[own_id.index]=index+1;
+        layers[0]=flow_id; layers[1]=own_id;
+        style.display=frame_ly::Display.GRID; style.columns=1; style.rows=1; style.gap={};
+        style.align_items=frame_ly::Align.STRETCH; style.align_content=frame_ly::ContentAlign.STRETCH; style.justify_content=frame_ly::ContentAlign.STRETCH;
+        id=state.layout_engine.request(style,layers[:layer_count])!;
+    }
+    else if (inferred || (content && !list))
+    { id=state.layout_engine.request_measured(style)!; pass.source[id.index]=index+1; }
+    else { id=state.layout_engine.request(style,children[:count])!; }
+    pass.ids[index]=id; pass.included[index]=true;
+    return id;
+}
+fn void? solve_frame_subtree(State* state, uint index, bool natural=false) @private
+{
+    state.layout_engine.clear()!;
+    LayoutPass pass={.state=state,.natural=natural,.root=index,.allocation=state.nodes[index].bounds};
+    frame_ly::LayoutId root=request_frame_node(&pass,index)!;
+    frame_ly::SpaceSize available=natural ? (frame_ly::SpaceSize){frame_ly::max_content(),frame_ly::max_content()} :
+        (frame_ly::SpaceSize){frame_ly::definite(pass.allocation.width),frame_ly::definite(pass.allocation.height)};
+    if (catch err=measured::compute{LayoutPass}(state.layout_engine,root,available,&pass,&frame_measure))
+    {
+        if (err == frame_ly::INVALID_LAYOUT || err == frame_ly::INVALID_CONSTRAINT || err == frame_ly::INVALID_MEASUREMENT || err == frame_ly::BACKEND_FAILED) return INVALID_ELEMENT~;
+        return err~;
+    }
+    for (uint i=0;i < state.node_count;i++)
+    {
+        if (!pass.included[i]) continue;
+        frame_ly::Bounds value=state.layout_engine.bounds(pass.ids[i])!;
+        NodeData* node=&state.nodes[i];
+        if (natural) { node.intrinsic_width=value.width; node.intrinsic_height=value.height; continue; }
+        node.bounds={value.x+pass.allocation.x,value.y+pass.allocation.y,value.width,value.height};
+        if (i == index) node.bounds=pass.allocation;
+        if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
+        node.layout_bounds=node.bounds;
+        // Frame coordinates currently use a 1x logical scale; match GPUI's
+        // authored half-toward-zero padding resolution used by DEFAULT_OPTIONS.
+        node.layout_padding=math::ceil(node.style.padding-0.5f);
+        if (node.layout_padding < 0) node.layout_padding=0;
+    }
+}
+fn void? finish_frame_subtree(State* state, uint index) @private
+{
+    NodeData* node=&state.nodes[index];
+    ui::Rect area=content_bounds(node);
+    if (!finite_rect(area)) return INVALID_ELEMENT~;
+    if (node.uniform) { layout_uniform(state,index,area)!; return; }
+    if (node.variable) { layout_variable(state,index,area)!; return; }
+    double left=area.x; double right=(double)area.x+area.width;
+    double top=area.y; double bottom=(double)area.y+area.height;
+    for (uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)
+    {
+        NodeData* item=&state.nodes[child-1];
+        float containing_width=item.style.placement == Placement.ABSOLUTE ? node.bounds.width : area.width;
+        float containing_height=item.style.placement == Placement.ABSOLUTE ? node.bounds.height : area.height;
+        // Taffy may normalize an overflowing intermediate. Preserve the public
+        // descriptor admission rule even when a later constraint hides it.
+        (void)resolve_length(item.style.width_size,0,containing_width)!;
+        (void)resolve_length(item.style.height_size,0,containing_height)!;
+        (void)inset_value(item.style.insets.left,containing_width)!;
+        (void)inset_value(item.style.insets.right,containing_width)!;
+        (void)inset_value(item.style.insets.top,containing_height)!;
+        (void)inset_value(item.style.insets.bottom,containing_height)!;
+        item.margin=resolve_margins(item.style.margin_edges,containing_width)!;
+        if ((double)containing_width-horizontal_margin(item.margin) > (double)math::FLOAT_MAX ||
+            (double)containing_height-vertical_margin(item.margin) > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
+        finish_frame_subtree(state,child-1)!;
+        scroll_extent(item,&left,&right,&top,&bottom);
+    }
+    double trailing=bottom-((double)area.y+area.height);
+    double trailing_x=right-((double)area.x+area.width);
+    double leading=((node.style.reverses && !node.style.is_row) || (node.style.wrap_reverses && node.style.is_row)) ? top-area.y : 0;
+    double leading_x=((node.style.reverses && node.style.is_row) || (node.style.wrap_reverses && !node.style.is_row)) ? left-area.x : 0;
+    if (trailing > (double)math::FLOAT_MAX || trailing_x > (double)math::FLOAT_MAX || leading < -(double)math::FLOAT_MAX || leading_x < -(double)math::FLOAT_MAX) return INVALID_ELEMENT~;
+    node.scroll_max=(float)trailing; node.scroll_max_x=(float)trailing_x;
+    node.scroll_min=(float)leading; node.scroll_min_x=(float)leading_x;
+}
+fn void? layout_children(State* state, uint index) @private
+{
+    solve_frame_subtree(state,index)!;
+    finish_frame_subtree(state,index)!;
+}
+fn bool? measure(State* state, uint index) @private
+{
+    prepare_content(state)!;
+    solve_frame_subtree(state,index,true)!;
+    return false;
+}
+fn void? Frame.layout(self)
+{
+    State* state=require_phase(self,Phase.BUILD)!;
+    if (state.uniform_build) return WRONG_PHASE~;
+    prepare_content(state)!;
+    layout_children(state,0)!;
+    state.phase=Phase.LAYOUT;
+}

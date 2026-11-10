@@ -66,8 +66,8 @@ fn void sizing(el::Tree* tree)
                 el::Node a = frame.add(frame.root()!!,first)!!;
                 el::Node b = frame.add(frame.root()!!,second)!!;
                 frame.layout()!!;
-                float a_size = mode == 0 ? 45 : mode == 1 ? 27.5 : 20;
-                float b_size = mode == 0 ? 45 : mode == 1 ? 62.5 : 70;
+                float a_size = mode == 0 ? 45 : mode == 1 ? 28 : 20;
+                float b_size = mode == 0 ? 45 : mode == 1 ? 62 : 70;
                 check(main_size(frame.bounds(a)!!,row) == a_size && main_size(frame.bounds(b)!!,row) == b_size && main_position(frame.bounds(a)!!,row) == 100-a_size && main_position(frame.bounds(b)!!,row) == 0, "Reverse placement uses completed grow/shrink distribution and constrained freezing");
                 frame.prepaint()!!; frame.paint()!!; frame.commit()!!;
             }!!;
@@ -117,7 +117,7 @@ fn void wrapped_and_nested(el::Tree* tree)
         el::Node overlay = frame.add(frame.root()!!,item(3,true,20,10).absolute().left(el::px(0)).top(el::px(0)))!!;
         el::Node b = frame.add(frame.root()!!,item(4,true,20,10))!!;
         frame.layout()!!;
-        check(frame.bounds(a)!!.x == 75 && frame.bounds(b)!!.x == 40 && frame.bounds(overlay)!!.x == 10 && frame.bounds(overlay)!!.y == 10, "Relative offset follows reverse flow; absolute children retain physical insets and occupy no gap");
+        check(frame.bounds(a)!!.x == 75 && frame.bounds(b)!!.x == 40 && frame.bounds(overlay)!!.x == 0 && frame.bounds(overlay)!!.y == 0, "Relative offset follows reverse flow; absolute children retain physical insets and occupy no gap");
         frame.prepaint()!!; frame.paint()!!; frame.commit()!!;
     }!!;
 }

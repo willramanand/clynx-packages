@@ -187,7 +187,7 @@ fn void cross_auto_and_stretch(el::Tree* tree)
             if (mode != 0) value=value.margin_bottom(el::margin_auto());
             if (mode == 3) value=value.height(el::content()).label("A",1,ui::rgb(0xffffff));
             el::Node a=frame.add(frame.root()!!,value)!!; frame.layout()!!;
-            check(frame.bounds(a)!!.y == (mode == 0 ? 80 : mode == 1 ? 0 : mode == 2 ? 40 : 46.5) && frame.bounds(a)!!.height == (mode == 3 ? 7 : 20), "Cross auto overrides alignment and prevents content stretch while sharing free space");
+            check(frame.bounds(a)!!.y == (mode == 0 ? 80 : mode == 1 ? 0 : mode == 2 ? 40 : 46) && frame.bounds(a)!!.height == (mode == 3 ? 7 : 20), "Cross auto overrides alignment and prevents content stretch while sharing free space");
             frame.prepaint()!!; frame.paint()!!; frame.commit()!!;
         }!!;
     }
@@ -196,7 +196,7 @@ fn void cross_auto_and_stretch(el::Tree* tree)
         el::Node a=frame.add(frame.root()!!,el::box((el::Key)2,120).width(el::px(20)).margin_top(el::margin_auto()).margin_bottom(el::margin_px(5)))!!;
         el::Node b=frame.add(frame.root()!!,el::box((el::Key)3,120).width(el::px(20)).margin_top(el::margin_px(5)).margin_bottom(el::margin_auto()))!!;
         frame.layout()!!;
-        check(frame.bounds(a)!!.y == 0 && frame.bounds(b)!!.y == 5, "Overflowing cross auto retains readable physical start rather than following alignment");
+        check(frame.bounds(a)!!.y == -25 && frame.bounds(b)!!.y == 5, "Native cross auto margins can absorb negative free space");
         frame.prepaint()!!; frame.paint()!!; frame.commit()!!;
     }!!;
     for (uint reversed=0;reversed<2;reversed++)
@@ -239,7 +239,7 @@ fn void wrap_and_absolute(el::Tree* tree)
         el::Node a=frame.add(frame.root()!!,el::box((el::Key)2,0).height(el::content()).absolute().left(el::px(10)).right(el::px(20)).top(el::px(5)).bottom(el::px(15))
             .margins({el::margin_px(3),el::margin_px(5),el::margin_px(7),el::margin_px(11)}))!!;
         frame.layout()!!;
-        check(frame.bounds(frame.root()!!)!!.width == 200 && frame.bounds(a)!!.x == 23 && frame.bounds(a)!!.y == 20 && frame.bounds(a)!!.width == 140 && frame.bounds(a)!!.height == 64, "Root viewport ignores own margins; absolute opposing anchors stretch border size inside physical margins");
+        check(frame.bounds(frame.root()!!)!!.width == 200 && frame.bounds(a)!!.x == 13 && frame.bounds(a)!!.y == 10 && frame.bounds(a)!!.width == 160 && frame.bounds(a)!!.height == 84, "Root viewport ignores own margins; absolute opposing anchors stretch border size inside physical margins");
         frame.prepaint()!!; frame.paint()!!; frame.commit()!!;
     }!!;
     tree.@frame({0,0,200,120},axis(false,true); el::Frame frame)

@@ -181,7 +181,7 @@ fn void large_coordinates_and_capture(gpui::App* app)
     el::ScrollRegistry scrolls; scrolls.init(app)!!; el::ScrollHandle handle=scrolls.create()!!;
     el::Tree tree; tree.init(app)!!; handle.scroll_to_bottom()!!;
     Counts counts=draw(&tree,model,handle,false,3.25)!!;
-    check(counts.rows == 3 && handle.offset()!!.y == 8376324 && handle.child_bounds(4095)!!.y == 22.25 && tree.hit(20,22.5)!!.action == (ui::Action)4096,
+    check(counts.rows == 3 && handle.offset()!!.y == 8376324.5f && handle.child_bounds(4095)!!.y == 21.75f && tree.hit(20,22.5)!!.action == (ui::Action)4096,
         "Large varying-height prefix is subtracted in double before nearby fractional row layout/hit geometry");
     li::State coarse=models.create(2)!!; li::Size[2] unresolved={{10,16777216},{10,1.25}}; coarse.cache_measurements(0,unresolved[..])!!;
     check(@fault_is(draw(&tree,coarse,handle,false,1000000),el::INVALID_ELEMENT) && handle.children_count()!! == 4096,

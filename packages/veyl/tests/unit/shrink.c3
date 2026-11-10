@@ -23,7 +23,11 @@ fn void? row(el::Tree* tree, float width, el::Element first, el::Element second,
         frame.layout()!;
         ui::Rect r = frame.bounds(a)!;
         ui::Rect s = frame.bounds(b)!;
-        check(near(r.width, wanted_first) && near(s.width, wanted_second) && near(s.x, r.width + gap),
+        float boundary=math::ceil(wanted_first-0.5f);
+        float second_origin=math::ceil(wanted_first+gap-0.5f);
+        float end=math::ceil(wanted_first+gap+wanted_second-0.5f);
+        if (!near(r.width,boundary) || !near(s.width,end-second_origin)) io::eprintfn("Shrink actual=(%f,%f,x=%f), raw golden=(%f,%f), width=%f",r.width,s.width,s.x,wanted_first,wanted_second,width);
+        check(near(r.width, boundary) && near(s.width, end-second_origin) && near(s.x, r.width + gap),
             "Resolved weighted shrink, fixed gap and cursor match the admitted sizes");
         frame.prepaint()!; frame.paint()!; frame.commit()!;
     }!;
@@ -45,9 +49,11 @@ fn void run()
     row(&tree, 10, a.width(el::px(10)), b.width(el::px(10)), 20, 0, 0)!!;
     row(&tree, 100, a.width(el::percent(1)), b.width(el::px(50)), 0, 66.666667f, 33.333333f)!!;
     row(&tree, 60, el::box(A, 20).label("ABC", 2, ui::rgb(0xffffff)).clip().shrink(), b.width(el::px(50)),
-        0, 25.116279f, 34.883721f)!!;
+        0, 36, 24)!!;
+    row(&tree, 60, el::box(A,20).column(0,0).label("ABC",2,ui::rgb(0xffffff)).scroll_x().shrink(),b.width(el::px(50)),0,25.116279f,34.883721f)!!;
     float huge = (float)math::FLOAT_MAX;
-    row(&tree, 100, a.shrink(huge), b.shrink(huge), 0, 50, 50)!!;
+    check(@fault_is(row(&tree,100,a.shrink(huge),b.shrink(huge),0,50,50),el::INVALID_ELEMENT),
+        "Unrepresentable native coefficient sum rejects rather than publishing collapsed boxes");
     tree.@frame({0, 0, 100, 100}, el::box(ROOT, 0).column(0, 0); el::Frame frame)
     {
         el::Node first = frame.add(frame.root()!!, el::box(A, 100).shrink())!!;

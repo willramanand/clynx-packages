@@ -75,10 +75,10 @@ fn void geometry(ly::Engine engine)
     engine.clear()!!;
     children[0]=engine.request({.position=ly::Position.ABSOLUTE,
         .inset={ly::percent(0.1f),ly::pixels(5),ly::pixels(20),ly::pixels(15)}})!!;
-    root=engine.request({.width=ly::pixels(200),.height=ly::pixels(100)},children[:1])!!;
+    root=engine.request({.width=ly::pixels(200),.height=ly::pixels(100),.padding=10},children[:1])!!;
     engine.compute(root,{ly::definite(200),ly::definite(100)})!!;
     ly::Bounds absolute=engine.bounds(children[0])!!;
-    near(absolute.x,20,"absolute percentage left anchor"); near(absolute.y,5,"absolute top anchor");
+    near(absolute.x,20,"absolute percentage anchor uses padding box"); near(absolute.y,5,"absolute top anchor starts at padding-box edge");
     near(absolute.width,160,"opposing absolute anchors fill width"); near(absolute.height,80,"opposing absolute anchors fill height");
 
     engine.clear()!!;
@@ -216,11 +216,40 @@ fn void native_admission()
     packets[0]=valid;
     check(raw::compute(&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0 && context.calls == 1 && output[0].x == 999,"native rich output validator rejects infinite callback result atomically");
 }
+fn void frame_migration_goldens(ly::Engine engine)
+{
+    engine.clear()!!;
+    ly::LayoutId[2] children;
+    children[0]=engine.request({.height=ly::pixels(20),.shrink=1,.overflow_x=ly::Overflow.CLIP,.intrinsic={36,14}})!!;
+    children[1]=engine.request({.width=ly::pixels(50),.height=ly::pixels(20),.shrink=1})!!;
+    ly::LayoutId root=engine.request({.width=ly::pixels(60),.height=ly::pixels(20)},children[..])!!;
+    engine.compute(root,{ly::definite(60),ly::definite(20)})!!;
+    near(engine.bounds(children[0])!!.width,36,"native clip preserves intrinsic automatic minimum");
+    near(engine.bounds(children[1])!!.width,24,"native remaining shrink respects first intrinsic minimum");
+    ly::Style style=engine.style(children[0])!!; style.overflow_x=ly::Overflow.SCROLL;
+    engine.set_style(children[0],style)!!; engine.compute(root,{ly::definite(60),ly::definite(20)})!!;
+    near(engine.bounds(children[0])!!.width,25,"native scroll disables auto minimum and edge-snaps shrink share");
+    near(engine.bounds(children[1])!!.width,35,"native snapped far edge preserves total width");
+
+    engine.clear()!!;
+    children[0]=engine.request({.width=ly::pixels(20),.height=ly::pixels(120),.margin={.top=ly::margin_auto(),.bottom=ly::margin_pixels(5)}})!!;
+    root=engine.request({.width=ly::pixels(100),.height=ly::pixels(100),.align_items=ly::Align.END},children[:1])!!;
+    engine.compute(root,{ly::definite(100),ly::definite(100)})!!;
+    near(engine.bounds(children[0])!!.y,-25,"native cross auto margin absorbs negative free space");
+
+    engine.clear()!!;
+    children[0]=engine.request({.width=ly::pixels(60),.height=ly::pixels(60)})!!;
+    children[1]=engine.request(engine.style(children[0])!!)!!;
+    root=engine.request({.width=ly::pixels(100),.height=ly::pixels(100),.wrap=ly::WrapMode.WRAP_REVERSE,
+        .gap={0,10},.align_items=ly::Align.START,.align_content=ly::ContentAlign.SPACE_EVENLY},children[..])!!;
+    engine.compute(root,{ly::definite(100),ly::definite(100)})!!;
+    near(engine.bounds(children[1])!!.y,0,"native distributed overflow uses safe physical start under reversed wrap");
+}
 fn void run()
 {
     gpui::App* app=mem::new(gpui::App); defer mem::free(app); app.init()!!;
     ly::Registry registry; registry.init(app)!!; ly::Engine engine=registry.create()!!;
-    geometry(engine); device_edges(engine); native_admission();
+    geometry(engine); device_edges(engine); native_admission(); frame_migration_goldens(engine);
     engine.release()!!; registry.close()!!; app.close()!!;
     io::printn("Native layout style V119 checks passed: rich GPUI fields, grid placement, logical measured constraints, fractional DPI edges and native packet rejection");
 }

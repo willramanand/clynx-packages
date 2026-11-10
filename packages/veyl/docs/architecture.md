@@ -52,31 +52,39 @@ tools/
 
 ## Dependency direction
 
-T84/T85 prove the pinned Taffy dependency and typed C3 measurement route. T86
-promotes the shared kernel into `native/layout` and selects `src/layout/taffy`
-only through the Windows target. Common `ui::layout` owns App-bound engine leases,
-owner/epoch checked node identities and copied forest/style/geometry state.
-The selected adapter translates private packets; native pointers/NodeIds never
-become public handles. Whole-tree bounds publish only after callback/result and
-absolute-coordinate validation. Portable checks use `tests/support/layout.c3`,
-a deterministic ownership-test backend with no Taffy correctness claim.
+T84/T85 prove the pinned Taffy dependency and typed measurement route; T86/T87
+provide the checked engine and layout/device-pixel conversion. T88 makes that
+engine the default for element frames. An address-stable Tree State owns its
+App-bound layout registry and explicit engine lease, releasing both during close.
+Failed initialization unwinds admission before publishing Tree state.
 
-`tools/bootstrap-layout.ps1` performs explicit locked local setup; normal Windows
-builds call `tools/build/layout.ps1` offline and copy the DLL beside executables.
-The experimental C3 frontends remain excluded and use the same kernel through
-`tools/check-taffy.ps1`. The [audit](api-audit.md) records the layout surface and remaining
-text/image/frame/list integration and qualification. The old element-frame layout remains
-active; no new macOS/Linux implementation or qualification is claimed.
+`src/ui/elements/taffy_layout.c3` copies descriptors into checked layout requests.
+Text/image sizes are prepared in staging before the scoped measurement callback;
+no native measurement pointer escapes. Mixed own text/image and child flow use
+private overlaid grid/flex nodes. Absolute children retain the outer containing
+block. Lists are leaf viewports in the parent solve; their logical model supplies
+scroll extent and rebased row allocations, and each materialized row/decorative
+subtree is solved through the same engine. Natural-width samples use max-content
+space, preserving the explicit zero-percent policy. Solved rectangles enter the
+existing prepaint/paint/commit pipeline; they do not publish scene/input state.
 
-T87 adds the pinned layout-field converter and GPUI device-space rules in common
-`ui::layout`, plus resource-free `Element.layout_style` translation. Authored
-styles stay logical in engine storage; private candidates resolve rem/pixel
-metrics, callbacks receive logical known/available constraints and measured
-sizes ceil in device space. Publication accumulates raw device origins before
-snapping absolute edges. The private rich packet is distinct from the retained
-evaluation ABI, and both use one Rust tree solver. The actual element-frame
-text/image/list adapter and real DPI/render qualification remain. See
-[layout styles](layout-style.md).
+The private adapter at `src/layout/taffy` translates packets for `native/layout`;
+ABI pointers/NodeIds never become public handles. Native trees are call-owned.
+Windows and portable CPU checks both link this kernel. The former fake portable
+layout provider and custom flex/wrap solver are removed. Portable checks still
+select fake window/text services and do not link the project graphics backend.
+`tools/bootstrap-layout.ps1` performs explicit locked local setup. Normal builds,
+including portable checks, build offline and copy the DLL beside the executable.
+The experimental frontends stay excluded from production and use the same kernel
+through `tools/check-taffy.ps1`.
+
+Common `ui::layout` stores authored styles logically, resolves rem/pixel metrics,
+delivers logical known/available constraints and ceils measured sizes in device
+space. Raw origins accumulate before absolute-edge snapping. The frame bridge
+currently uses default 1x options; the standalone engine also has executed
+fractional-scale checks. Real window DPI/text raster/GPU qualification remains.
+See [layout styles](layout-style.md), [T88 validation](validation-t88.md) and the
+[contract audit](api-audit.md). No macOS/Linux application support is inferred.
 
 Applications use core state, Kit controls and UI descriptions. Kit creates checked
 built-in element values and carries no native ABI or disposable resources. UI creates C3 render primitives

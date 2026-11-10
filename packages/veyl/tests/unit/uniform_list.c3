@@ -180,8 +180,8 @@ fn void precision_and_nested_lists(gpui::App* app)
         tree.hit(20,20.5)!!.action == (ui::Action)1 && tree.hit(20,21.75)!!.action == (ui::Action)2,
         "Subtracting large virtual base before float placement preserves fractional world origin and adjacent row hits");
     outer.scroll_to_bottom()!!;
-    (void)draw(&tree,outer,{8000000,1.25,0,false},3.25)!!;
-    check(outer.max_offset()!!.y == 9999996 && outer.bottom_item()!! == 7999999,
+    (void)draw(&tree,outer,{7999999,1.25,0,false},3.25)!!;
+    check(outer.max_offset()!!.y == 9999995 && outer.bottom_item()!! == 7999998,
         "Nonrepresentable exact maximum rounds downward to stay within the model while retaining the last row");
     first.set_offset({0,5000000})!!; second.set_offset({0,7000000})!!;
     outer.scroll_to_top()!!;

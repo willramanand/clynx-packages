@@ -38,8 +38,8 @@ class LayoutProbe(unittest.TestCase):
         self.assertTrue(all(p.resolve() not in selected for p in (PROBE / 'c3').glob('*.c3')))
         self.assertIn('src/layout/taffy', config['targets']['windows-x64']['sourceDirectories'])
         self.assertNotIn('src/layout/taffy', config['commonDirectories'])
-        self.assertNotIn('src/layout/taffy', config['portableCheckDirectories'])
-        self.assertIn('tests/support/layout.c3', config['portableCheckFiles'])
+        self.assertIn('src/layout/taffy', config['portableCheckDirectories'])
+        self.assertNotIn('tests/support/layout.c3', config['portableCheckFiles'])
         for path in (ROOT / 'src/layout/taffy').glob('*.c3'):
             self.assertRegex(path.read_text(), r'module\s+[\w:]+\s+@private;')
         audit = json.loads((ROOT / 'docs/api-audit.json').read_text())

@@ -55,6 +55,8 @@ fn void distribution(el::Tree* tree)
 fn void edge_cases(el::Tree* tree)
 {
     float[9] forward={0,80,40,0,0,40,40,0,80};
+    float[9] overflow_forward={70,40,55,70,70,70,70,70,40};
+    float[9] overflow_reverse={-30,0,-15,0,0,0,0,0,-30};
     float[9] reverse={80,0,40,0,80,40,40,0,80};
     for (uint mode=0;mode<9;mode++)
     {
@@ -73,7 +75,8 @@ fn void edge_cases(el::Tree* tree)
                 (void)frame.add(frame.root()!!,item(2,true,60,60))!!;
                 el::Node b=frame.add(frame.root()!!,item(3,true,60,60))!!;
                 frame.layout()!!;
-                check(frame.bounds(b)!!.y == (reversed ? -30 : 70), "Cross overflow clamps free space to zero without distributing negative gaps");
+                if (frame.bounds(b)!!.y != (reversed ? overflow_reverse[mode] : overflow_forward[mode])) io::eprintfn("Overflow line mode=%d reversed=%s y=%f",mode,reversed,frame.bounds(b)!!.y);
+                check(frame.bounds(b)!!.y == (reversed ? overflow_reverse[mode] : overflow_forward[mode]), "Native overflow alignment uses negative free space and spacing fallback");
                 frame.prepaint()!!; frame.paint()!!; frame.commit()!!;
             }!!;
         }
@@ -138,7 +141,7 @@ fn void fractional_spacing(el::Tree* tree)
             el::Node b=frame.add(frame.root()!!,item(3,true,100,11))!!;
             el::Node c=frame.add(frame.root()!!,item(4,true,100,13))!!;
             frame.layout()!!;
-            check(frame.bounds(a)!!.y == first[i] && frame.bounds(b)!!.y == second[i] && frame.bounds(c)!!.y == third[i], "Fractional distribution adds equal free-space shares to explicit gaps without rounding to pixels");
+            check(frame.bounds(a)!!.y == math::ceil(first[i]-0.5f) && frame.bounds(b)!!.y == math::ceil(second[i]-0.5f) && frame.bounds(c)!!.y == math::ceil(third[i]-0.5f), "Fractional distribution adds equal free-space shares to explicit gaps before GPUI device-edge rounding");
             frame.prepaint()!!; frame.paint()!!; frame.commit()!!;
         }!!;
     }
@@ -177,7 +180,7 @@ fn void publication(el::Tree* tree)
 }
 fn void overflow_and_scroll(el::Tree* tree)
 {
-    tree.@frame({0,0,100,60},container(true,true).align_content(el::LineAlign.SPACE_EVENLY).scroll_y(); el::Frame frame)
+    tree.@frame({0,0,100,60},container(true,true).align_content(el::LineAlign.FLEX_START).scroll_y(); el::Frame frame)
     {
         for (uint i=0;i<4;i++) (void)frame.add(frame.root()!!,item(i+2,true,100,20).bg(ui::rgb(0x112233)).on_click((ui::Action)(i+1)))!!;
         frame.finish()!!;

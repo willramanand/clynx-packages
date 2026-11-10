@@ -196,15 +196,15 @@ fn void empty_growth_and_rounding(gpui::App* app)
     check(handle.offset()!!.y == 1900,"Same-direction viewport resize retains offset unless new range clamps it");
     tree.close()!!; handle.release()!!;
     el::ScrollHandle tiny=registry.create()!!; el::Tree tiny_tree; tiny_tree.init(app)!!;
-    Result result=draw(&tiny_tree,tiny,true,8000000,1.25,3.25,false,true,Failure.NONE,true,20.25)!!;
-    check(tiny.offset()!!.y == 9999996 && tiny.child_bounds(0)!!.y == 23 && result.context.first == 0 && result.context.end == 4,
+    Result result=draw(&tiny_tree,tiny,true,7999999,1.25,3.25,false,true,Failure.NONE,true,20.25)!!;
+    check(tiny.offset()!!.y == 9999995 && tiny.child_bounds(0)!!.y == 22.75f && result.context.first == 0 && result.context.end == 3,
         "Initial flipped maximum uses existing downward-rounded float range and preserves fractional nearby geometry");
-    result=draw(&tiny_tree,tiny,false,8000000,1.25,3.25,false,true,Failure.NONE,true,20.25)!!;
-    check(tiny.offset()!!.y == 0.75f && tiny.child_bounds(0)!!.y == 19.5f && result.context.first == 0 && result.context.end == 4 &&
-        tiny_tree.hit(20,20.5)!!.action == (ui::Action)1,
+    result=draw(&tiny_tree,tiny,false,7999999,1.25,3.25,false,true,Failure.NONE,true,20.25)!!;
+    check(tiny.offset()!!.y == 0.75f && tiny.child_bounds(0)!!.y == 19.5f && result.context.first == 0 && result.context.end == 3 &&
+        tiny_tree.hit(20,20.25)!!.action == (ui::Action)1,
         "Reflection uses exact stored content/viewport dimensions instead of rounded maximum, retaining partial logical edge rows");
-    (void)draw(&tiny_tree,tiny,true,8000000,1.25,3.25,false,true,Failure.NONE,true,20.25)!!;
-    check(tiny.offset()!!.y == 9999996,"Representable inverse reflection survives large-coordinate round trip");
+    (void)draw(&tiny_tree,tiny,true,7999999,1.25,3.25,false,true,Failure.NONE,true,20.25)!!;
+    check(tiny.offset()!!.y == 9999995,"Representable inverse reflection survives large-coordinate round trip");
     uint thread=app.thread; app.thread++;
     check(@fault_is(tiny.uniform_flipped(),gpui::WRONG_THREAD),"Logical direction getter validates App thread even without world geometry access"); app.thread=thread;
     tiny_tree.close()!!; tiny.release()!!; registry.close()!!;

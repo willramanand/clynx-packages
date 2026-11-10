@@ -27,6 +27,11 @@ Native geometry checks cover richer sizing, margins/insets, wrapping/alignment,
 grid placement and selected fractional scales. The element-frame switch and
 text/image/list integration remain; these checks are not full CSS/style API or
 actual monitor/GPU qualification.
+T88 switches default element frames to that engine at 1x, including staged
+text/image measurement, mixed-content layout and virtual-list viewports/rows and
+natural samples. The old solver/fake layout backend are removed. Commit-only
+scene/input/model publication and reverse resource cleanup have focused evidence.
+Custom elements/views, window DPI, broad style API and qualification remain.
 
 The earlier 12-area estimate describes work streams. A full port contains many
 more behaviors within them. This checklist makes those behaviors explicit;

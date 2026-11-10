@@ -575,7 +575,7 @@
       "status": "partial",
       "implementation": "src/ui/layout/ownership.c3",
       "evidence": "tests/unit/layout_engine.c3",
-      "gap": "T86 adds App-bound explicit engine leases and clear with epoch retirement. Native trees are call-owned; incremental native cache/dirtying and full context facade remain."
+      "gap": "T86 checked leases/epochs now back a Tree-owned default frame engine (T88), with reverse init/close cleanup. Native trees remain call-owned; incremental native cache/dirtying and full context facade remain."
     },
     {
       "id": "LAY02",
@@ -587,7 +587,8 @@
       "status": "partial",
       "implementation": "src/ui/layout/style.c3",
       "evidence": "tests/platform/windows/layout_style.c3",
-      "gap": "T87 maps all layout fields used by the pinned GPUI Taffy conversion, within declared C3 capacity bounds. Existing Element.layout_style translates its sizing/wrap/alignment/margins/insets. Full element-frame/text/list integration and broad layout qualification remain."
+      "gap": "T87 maps pinned layout fields; T88 uses copied Element descriptions for default text/image/mixed-container and list viewport/row layout. Full custom-element/style facade and broad qualification remain.",
+      "frame_evidence": "tests/unit/frame_layout.c3"
     },
     {
       "id": "LAY03",
@@ -599,7 +600,8 @@
       "status": "partial",
       "implementation": "src/ui/layout/device.c3",
       "evidence": "tests/platform/windows/layout_style.c3",
-      "gap": "T87 sends known/available dimensions to typed callbacks in logical units and rounds measured results up in device space. Finite signed available space is preserved for oversized padding. Actual font/text/frame routing remains."
+      "gap": "T88 routes preflight text/image sizes and scoped list viewport measurement into the default engine, including max-content row samples. Rich text/window services and live DPI qualification remain.",
+      "frame_evidence": "tests/unit/frame_layout.c3"
     },
     {
       "id": "LAY04",
@@ -609,7 +611,7 @@
         "stretch_auto_size_to_fill"
       ],
       "status": "partial",
-      "gap": "Root auto fill preserves explicit dimensions; T87 compute resolves authored pixel/rem metrics in device space. Real window DPI notifications and element-frame integration remain.",
+      "gap": "Standalone root auto fill preserves explicit dimensions. T88 frame roots and virtual rows use owner allocations; frame bridge currently uses 1x options. Real window DPI notifications remain.",
       "implementation": "src/ui/layout/ownership.c3",
       "evidence": "tests/platform/windows/layout_style.c3"
     },
@@ -623,7 +625,8 @@
       "status": "partial",
       "implementation": "src/ui/layout/compute.c3",
       "evidence": "tests/platform/windows/layout_style.c3",
-      "gap": "T87 computes rich styles with authored/measurement/absolute-edge snapping and atomic output. Incremental native dirtying/cache, Window/App text services and existing element-frame/list routing remain."
+      "gap": "T88 replaces the default frame solver with checked Taffy and commit-only scene/input/list publication. Incremental native dirtying/cache, custom elements/views, Window/App text services and live DPI remain.",
+      "frame_evidence": "tests/unit/frame_layout.c3"
     },
     {
       "id": "LAY06",
@@ -649,7 +652,7 @@
         "opaque layout identity"
       ],
       "status": "partial",
-      "gap": "Checked owner/epoch/index LayoutIds, definite/min/max-content values and min_size helper exist. Available space is finite signed; known/results stay nonnegative. Broader context/graph-edit facade and frame wiring remain.",
+      "gap": "Checked LayoutIds and signed definite/min/max-content constraints now feed frame measurement and virtual samples. Broader context/graph-edit facade remains; no native ABI escapes.",
       "implementation": "src/ui/layout/measurement.c3",
       "evidence": "tests/unit/layout_measurement.c3"
     },
@@ -709,7 +712,7 @@
       "status": "partial",
       "implementation": "src/ui/layout/style.c3",
       "evidence": "tests/platform/windows/layout_style.c3",
-      "gap": "T87 converts these pinned layout fields into the private Taffy kernel, with bounded grid tracks/lines/spans. Full Style paint/refinement/inheritance API and existing element-frame migration remain; this is not whole-style or CSS parity."
+      "gap": "Pinned layout fields map into the private kernel; T88 Element translation is the default frame route. Rich standalone Style/grid is not a full frame styling/refinement/paint/inheritance facade."
     },
     {
       "id": "LAY09",
@@ -744,10 +747,10 @@
     }
   ],
   "next_priority": [
-    "Production typed layout contract and private Taffy adapter with C3 measurement callbacks, full existing-style conversion and DPI behavior",
     "Custom element/view phase contracts and entity-to-window dependencies",
     "Rich text/path drawing",
-    "Multi-window/native services/accessibility"
+    "Multi-window/native services/accessibility",
+    "Window DPI integration and retained layout/style/context breadth"
   ],
   "deferred": [
     "Kit expansion",

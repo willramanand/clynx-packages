@@ -52,12 +52,12 @@ fn void anchors(el::Tree* tree)
             .left(el::percent(-0.1f)).top(el::px(-5)))!!;
         f.layout()!!;
         ui::Rect r = f.bounds(end)!!;
-        check(r.x == 152 && r.y == 85 && r.width == 30 && r.height == 20, "End anchors use parent content box and percentage insets");
+        check(r.x == 160 && r.y == 95 && r.width == 30 && r.height == 20, "Absolute end anchors use Taffy padding-box containing block");
         r = f.bounds(fill)!!;
-        check(r.x == 25 && r.y == 40 && r.width == 160 && r.height == 50, "Opposing insets stretch only content-sized dimensions");
-        check(f.bounds(bounded)!!.width == 50 && f.bounds(bounded)!!.x == 25 && f.bounds(fixed)!!.width == 30 && f.bounds(fixed)!!.x == 25,
+        check(r.x == 15 && r.y == 30 && r.width == 180 && r.height == 70, "Opposing insets stretch only content-sized dimensions");
+        check(f.bounds(bounded)!!.width == 50 && f.bounds(bounded)!!.x == 15 && f.bounds(fixed)!!.width == 30 && f.bounds(fixed)!!.x == 15,
             "Min/max constrain anchored fill and explicit size retains leading-edge precedence");
-        check(near(f.bounds(negative)!!.x, 2) && f.bounds(negative)!!.y == 25, "Signed pixel/percentage offsets allow finite positioning outside content origin");
+        check(near(f.bounds(negative)!!.x, -10) && f.bounds(negative)!!.y == 15, "Signed pixel/percentage offsets allow finite positioning outside content origin");
         f.prepaint()!!; f.paint()!!; f.commit()!!;
     }!!;
     tree.@frame({0, 0, 100, 100}, el::box((el::Key)1, 0).column(0, 5); el::Frame f)

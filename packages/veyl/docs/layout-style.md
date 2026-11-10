@@ -1,9 +1,9 @@
 # Layout styles and device pixels
 
 The checked `ui::layout` engine executes Taffy 0.15.0 through a private ABI.
-T87 maps the layout fields used by pinned GPUI's Taffy adapter. This does not
-complete GPUI's paint/style-refinement API or migrate the existing element-frame
-layout. Source identities and remaining gaps are in the [audit](api-audit.md).
+T87 maps the layout fields used by pinned GPUI's Taffy adapter; T88 selects it
+for default element-frame layout. GPUI's full paint/style-refinement facade
+remains open. Source identities and gaps are in the [audit](api-audit.md).
 
 ## Copied style values
 
@@ -45,8 +45,8 @@ alignment, weights, signed margins and insets. It retains no element resources.
 Existing inward borders remain paint-only; they do not become layout borders
 through this translation. Pure `clip()` maps to layout Clip so it preserves
 automatic minimum sizing; scroll axes map independently to Scroll with zero
-gutter unless a Style explicitly requests one. Actual frame/text/list routing
-still uses the old path until the migration is integrated.
+gutter unless a Style explicitly requests one. T88 selects the checked engine
+for default frame/text/image/list layout. See [frame migration](validation-t88.md).
 
 ## Device-space pipeline
 
@@ -84,3 +84,31 @@ The executed scope is CPU layout at selected scales, recorded in
 [T87 validation](validation-t87.md). Actual monitor/DPI changes, text raster/GPU
 integration, broad numeric/platform/performance qualification and macOS/Linux
 execution remain unrun.
+
+## Element-frame defaults (T88)
+
+Frames use the default checked engine at scale 1 with snapping enabled. The root
+viewport and rebased virtual-row allocations remain authoritative; child layout
+uses native authored and absolute-edge rounding. The Element facade still exposes
+its existing row/column fields; the standalone richer Style/grid API does not
+imply a complete public frame styling/refinement facade.
+
+Taffy replaces prototype-specific clamping: center/end overflow can have negative
+origins; absolute anchors use the parent padding box; distributed line modes use
+the pinned safe physical-start fallback on overflow. Clip preserves automatic
+minimum size, while a scroll axis permits shrinking text in that dimension.
+Cross-axis auto margins can absorb negative free space. Inferred content-height
+lists default to shrink 1 when no shrink weight was explicitly selected;
+`shrink(0)` opts out. Fixed-size C3 elements keep their explicit sizing policy.
+The inferred callback fills definite available width and preserves natural row
+width separately for indefinite measurement and horizontal content metadata.
+
+The C3 mixed-content container overlays own text/image and child flow using
+private native grid/flex nodes. Absolute children keep the outer containing
+block. Its own content contributes a maximum extent, not an extra child row.
+List logical positions/extent retain double precision and are rebased before
+native row-subtree solves. Source text slices are restored from copied frame
+bytes only during descriptor validation. Paint/input/cache publication stays
+commit-only. Runtime numeric guards reject unrepresentable coefficient sums and
+resolved dimension/inset/margin arithmetic before publication. This remains a
+bounded C3 adaptation, without a complete CSS or upstream element facade claim.

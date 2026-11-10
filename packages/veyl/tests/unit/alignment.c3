@@ -36,8 +36,8 @@ fn void axes(el::Tree* tree)
             "Column overrides preserve natural width and align fixed widths");
         check(f.bounds(bounded)!!.width == 50 && f.bounds(bounded)!!.x == 10 && f.bounds(fixed)!!.width == 20 && f.bounds(fixed)!!.x == 10,
             "Inherited stretch honors content max constraints and never expands an explicit dimension");
-        check(f.bounds(oversized)!!.width == 250 && f.bounds(oversized)!!.x == 10 && f.bounds(oversized)!!.y == 60,
-            "Cross overflow clamps alignment space to zero without changing main-axis flow");
+        check(f.bounds(oversized)!!.width == 250 && f.bounds(oversized)!!.x == -25 && f.bounds(oversized)!!.y == 60,
+            "Native center alignment retains negative cross overflow without changing main-axis flow");
         f.prepaint()!!; f.paint()!!; f.commit()!!;
     }!!;
 }

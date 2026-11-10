@@ -11,7 +11,7 @@ element / scene model, and wgpu-native rendering. Windows x64 first.
 ./tools/run.ps1 -Smoke  # render three actual GPU frames, then close
 ./tools/check.ps1       # focused API/input checks and native smoke
 ./tools/check.ps1 -Headless # focused checks without opening windows
-./tools/check-portable.ps1 # core/UI with stdlib threads, no project window/graphics backend
+./tools/check-portable.ps1 # core/UI with CPU Taffy and stdlib threads; no project window/graphics backend
 ```
 
 Requires Visual Studio C++ x64 build tools, pinned Windows SDK 10.0.26100.0 and
@@ -39,8 +39,11 @@ fill and ownership/failure checks are in [T86 validation](docs/validation-t86.md
 T87 adds the pinned layout fields, copied Element style translation and
 authored/measurement/absolute-edge device-pixel rules; see
 [layout styles](docs/layout-style.md) and [T87 validation](docs/validation-t87.md).
-The existing element-frame layout remains active until text/image/frame/list
-integration is complete. Normal builds use the locked dependency offline;
+T88 makes Taffy the default element-frame layout for text/images, mixed-content
+containers, virtual-list viewports/rows and natural-width samples, preserving
+staged input/scene publication. See [T88 validation](docs/validation-t88.md).
+Frames currently use 1x logical coordinates; live DPI/render qualification remains.
+Normal builds use the locked dependency offline;
 application startup does not fetch it. The experimental frontends still run
 separately through `./tools/check-taffy.ps1` or `-Unchecked` against the same
 kernel. Their original measurement boundary is recorded in

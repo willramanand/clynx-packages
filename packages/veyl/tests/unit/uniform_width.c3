@@ -204,11 +204,11 @@ fn void intrinsic_image(gpui::App* app)
                 (void)index;
                 (void)frame.add(row,el::box((el::Key)7,0).height(el::content()).inset(2).picture(picture).on_click((ui::Action)1))!!;
             }!!;
-            check(source.bounds(list)!!.width == (pass ? 120 : 88),"Natural measured width participates in content sizing and respects an explicit wider viewport");
+            check(source.bounds(list)!!.width == 120,"Pinned Infer callback fills definite available width, including under start alignment");
             source.prepaint()!!; source.paint()!!; source.commit()!!;
         }!!;
         check(handle.uniform_info()!!.measurement.width == 84 && handle.uniform_info()!!.measurement.height == 14 &&
-            handle.uniform_info()!!.content_width == (pass ? 116 : 84) && !handle.max_offset()!!.x && tree.state.scene.images.count == 1,
+            handle.uniform_info()!!.content_width == 116 && !handle.max_offset()!!.x && tree.state.scene.images.count == 1,
             "Image dimensions plus padding determine natural row size while actual rows fill at least viewport width");
         bool painted=false; foreach (quad : tree.quads()!!) if (quad.image_mode == 1 && quad.width == 80 && quad.height == 10) painted=true;
         check(painted && tree.hit(20,25)!!.action == (ui::Action)1,"Natural image width flows through actual atlas, paint and hit geometry");

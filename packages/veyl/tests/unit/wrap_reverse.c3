@@ -117,7 +117,7 @@ fn void sizing_and_positions(el::Tree* tree)
         el::Node overlay=frame.add(frame.root()!!,item(3,true,20,10).absolute().left(el::px(0)).top(el::px(0)))!!;
         el::Node b=frame.add(frame.root()!!,item(4,true,60,10))!!;
         frame.layout()!!;
-        check(frame.bounds(a)!!.y == 75 && frame.bounds(b)!!.y == 55 && frame.bounds(overlay)!!.x == 10 && frame.bounds(overlay)!!.y == 10, "Relative cross offsets follow placement; absolute child remains at physical inset and outside line planning");
+        check(frame.bounds(a)!!.y == 75 && frame.bounds(b)!!.y == 55 && frame.bounds(overlay)!!.x == 0 && frame.bounds(overlay)!!.y == 0, "Relative cross offsets follow placement; absolute child remains at physical inset and outside line planning");
         frame.prepaint()!!; frame.paint()!!; frame.commit()!!;
     }!!;
     tree.@frame({0,0,200,100},el::box(ROOT,0).row(0,0); el::Frame frame)

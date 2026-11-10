@@ -74,7 +74,8 @@
     "src/ui",
     "src/kit",
     "src/text",
-    "tests/data"
+    "tests/data",
+    "src/layout/taffy"
   ],
   "portableCheckFiles": [
     "src/platform/contracts.c3",
@@ -84,7 +85,6 @@
     "tests/support/main.c3",
     "src/platform/clipboard.c3",
     "src/platform/wake.c3",
-    "tests/support/wake.c3",
-    "tests/support/layout.c3"
+    "tests/support/wake.c3"
   ]
 }

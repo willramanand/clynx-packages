@@ -1,5 +1,7 @@
 # T87: layout-field conversion and device-pixel pipeline
 
+Historical checkpoint: [T88](validation-t88.md) supersedes the former element-frame path and portable fake layout provider.
+
 Executed headlessly on Windows x64, 2026-11-10. The typed engine now maps the
 layout fields consumed by pinned GPUI's Taffy adapter, within declared capacity
 bounds, and applies its authored/measurement/absolute-edge device-pixel rules.

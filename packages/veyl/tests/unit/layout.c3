@@ -1,6 +1,8 @@
 module layout_checks;
 import ui, ui::elements, gpui, std::io, std::math, libc;
+import ui::layout;
 alias el = module ui::elements;
+alias native_layout = module ui::layout;
 const ROOT = (el::Key)1;
 const A = (el::Key)2;
 const B = (el::Key)3;
@@ -10,7 +12,11 @@ fn void check(bool condition, String message)
 }
 macro bool @fault_is(#expression, fault expected)
 {
-    if (catch err = #expression) return err == expected;
+    if (catch err = #expression)
+    {
+        if (err != expected) io::eprintfn("Layout fault mismatch: got %s, expected %s",err,expected);
+        return err == expected;
+    }
     return false;
 }
 fn bool near(float a, float b) => math::abs(a - b) < 0.002f;
@@ -83,7 +89,22 @@ fn void grow_and_alignment(el::Tree* tree)
 }
 fn void overflow_and_transaction(el::Tree* tree)
 {
-    tree.@frame({0, 0, 100, 50}, el::box(ROOT, 0).row(0, 0).scroll_y().align(el::Align.END); el::Frame f)
+    // Independent native solve: END is unsafe overflow alignment. The old
+    // prototype clamped it to zero; the default frame now preserves Taffy.
+    native_layout::Registry registry; registry.init(tree.app)!!;
+    native_layout::Engine engine=registry.create()!!;
+    native_layout::LayoutId[1] children={engine.request({.width=native_layout::pixels(120),.height=native_layout::pixels(80)})!!};
+    native_layout::LayoutId native_root=engine.request({.width=native_layout::pixels(100),.height=native_layout::pixels(50),.align_items=native_layout::Align.END},children[..])!!;
+    engine.compute(native_root,{native_layout::definite(100),native_layout::definite(50)})!!;
+    check(engine.bounds(children[0])!!.y == -30,"Native END alignment retains negative overflow");
+    tree.@frame({0,0,100,50},el::box(ROOT,0).row(0,0).align(el::Align.END); el::Frame f)
+    {
+        el::Node child=f.add(f.root()!!,el::box(A,80).width(el::px(120)))!!;
+        f.layout()!!;
+        check(f.bounds(child)!!.y == engine.bounds(children[0])!!.y,"Frame keeps native unsafe overflow alignment");
+    }!!;
+    engine.release()!!; registry.close()!!;
+    tree.@frame({0, 0, 100, 50}, el::box(ROOT, 0).row(0, 0).scroll_y().align(el::Align.START); el::Frame f)
     {
         el::Node root = f.root()!!;
         el::Node a = f.add(root, el::box(A, 80).width(el::px(120)).bg(ui::rgb(0xffffff)).on_click((ui::Action)1))!!;

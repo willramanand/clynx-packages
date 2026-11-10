@@ -105,7 +105,7 @@ fn void measured_intrinsic(gpui::App* app)
         el::Node list=source.measured_uniform_list(source.root()!!,el::box((el::Key)2,0).width(el::content()).height(el::content()),
             {1000000,0,0,false},handle,{.sizing=el::UniformSizing.INFER})!!;
         source.layout()!!;
-        check(!source.bounds(list)!!.width,"Initially unresolved content width has no artificial viewport allocation");
+        check(source.bounds(list)!!.width == 80,"Pinned Infer callback uses definite width before row sampling");
         source.@measured_uniform_rows(list; el::Frame frame, uint index, el::Node item)
         {
             (void)index;
@@ -113,11 +113,11 @@ fn void measured_intrinsic(gpui::App* app)
             else { rows++; }
             (void)frame.add(item,el::box((el::Key)7,0).height(el::content()).inset(2).label("row",1,ui::rgb(0xffffff)).on_click((ui::Action)1))!!;
         }!!;
-        check(source.bounds(list)!!.width == 22 && source.bounds(list)!!.height == 60 && samples == 1 && rows == 6,
-            "Fit-list Infer resolves natural content width before measuring row height without rebuilding sample callback");
+        check(source.bounds(list)!!.width == 80 && source.bounds(list)!!.height == 60 && samples == 1 && rows == 6,
+            "Fit-list Infer retains definite available width while measuring row height once");
         source.prepaint()!!; source.paint()!!; source.commit()!!;
     }!!;
-    check(handle.uniform_info()!!.measurement.natural_width == 22 && handle.uniform_info()!!.measurement.width == 22 && handle.uniform_info()!!.measurement.height == 11,
+    check(handle.uniform_info()!!.measurement.natural_width == 22 && handle.uniform_info()!!.measurement.width == 80 && handle.uniform_info()!!.measurement.height == 11,
         "Committed measurement distinguishes natural width from assigned sample width");
     tree.close()!!; handle.release()!!; registry.close()!!;
 }
@@ -142,12 +142,12 @@ fn void responsive_reconciliation(gpui::App* app)
                 (void)frame.add(wrap,el::box((el::Key)(10+i),10).width(el::px(20)).bg(ui::rgb(0x225588)).on_click((ui::Action)(i+1)))!!;
             }
         }!!;
-        check(samples == 1 && rows == 1 && source.bounds(list)!!.width == 86 && source.bounds(list)!!.height == 49,
+        check(samples == 1 && rows == 1 && source.bounds(list)!!.width == 120 && source.bounds(list)!!.height == 23,
             "Column wrapping changes assigned width and row height; bounded reconciliation reuses one sample graph");
         source.prepaint()!!; source.paint()!!; source.commit()!!;
     }!!;
-    check(handle.uniform_info()!!.measurement.width == 86 && handle.uniform_info()!!.measurement.natural_width == 86 &&
-        handle.uniform_info()!!.measurement.height == 49 && tree.hit(5,14)!!.action == (ui::Action)2,
+    check(handle.uniform_info()!!.measurement.width == 120 && handle.uniform_info()!!.measurement.natural_width == 86 &&
+        handle.uniform_info()!!.measurement.height == 23 && tree.hit(5,14)!!.action == (ui::Action)3,
         "Final responsive measurement drives actual row wrapping, range and hit geometry");
     tree.close()!!; handle.release()!!; registry.close()!!;
 }
