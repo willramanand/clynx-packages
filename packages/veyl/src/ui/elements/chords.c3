@@ -12,8 +12,14 @@ struct ChordKey
     input::Key key;
     input::Modifiers modifiers;
     bool repeat;
+    input::KeyText text;
 }
-fn input::Event ChordKey.event(self) => {.kind = self.kind, .key = self.key, .modifiers = self.modifiers, .repeat = self.repeat};
+fn input::Event ChordKey.event(self)
+{
+    input::KeyText text = self.text;
+    if (self.kind == input::Kind.KEY_DOWN) text.mode = input::KeyTextMode.REPLAY;
+    return {.kind = self.kind, .key = self.key, .modifiers = self.modifiers, .repeat = self.repeat, .key_text = text};
+}
 struct ChordItem { ChordKind kind; KeyMatch command; ChordKey key; }
 struct ChordResult
 {
@@ -27,12 +33,13 @@ struct ChordState @private
     bindings::Resolver resolver;
     BufferedKey[CHORD_PACKETS] packets;
     uint count;
+    uint paired_mask;
     bool[bindings::SEQUENCE_LIMIT] released;
     ElementId origin;
 }
 fn void clear_chord_packets(ChordState* chords) @private
 {
-    chords.count = 0; chords.released = {}; chords.origin = {};
+    chords.count = 0; chords.paired_mask = 0; chords.released = {}; chords.origin = {};
 }
 fn void retire_chords(State* state) @private
 {
@@ -63,48 +70,47 @@ fn bool chord_context_retained(State* state) @private
 fn bindings::Keymap? command_map(bindings::Keymap* map) @private
 {
     if (!map || !map.valid()) return bindings::INVALID_MAP~;
-    bindings::Keymap result = {.revision = map.revision};
-    foreach (binding : map.entries[:map.count])
-    {
-        bool eligible = true;
-        foreach (stroke : binding.sequence.storage[:binding.sequence.count])
-        {
-            if (text_stroke(stroke)) { eligible = false; break; }
-        }
-        if (eligible) result.entries[result.count++] = binding;
-    }
-    return result;
+    // Eligibility is checked per actual event. Future strokes in a sequence may
+    // have text, but no printable stroke can advance without native preview proof.
+    return *map;
 }
-fn KeyMatch chord_match(Tree* tree, State* state, bindings::Keymap* map, ElementId origin, bindings::Command command) @private =>
+fn KeyMatch chord_match(Tree* tree, State* state, bindings::Keymap* map, ElementId origin, bindings::Command command, uint paired) @private =>
     {.tree = tree.identity, .committed_epoch = state.committed_epoch, .map_revision = map.revision, .origin = origin,
      .stroke = command.keys.storage[0], .context = command.context, .action = command.action, .consumed = true,
-     .repeat = command.repeat, .keys = command.keys, .input_generation = state.binding_generation};
-fn ChordResult resolved_packets(Tree* tree, State* state, bindings::Keymap* map, ChordState prior, bindings::Resolution resolved) @private
+     .repeat = command.repeat, .keys = command.keys, .input_generation = state.binding_generation,
+     .paired_mask = paired & ((1u << command.keys.count) - 1)};
+fn void resolved_packets(ChordResult* result, Tree* tree, State* state, bindings::Keymap* map, ChordState* prior, bindings::Resolution resolved) @private
 {
-    ChordResult result = {.pending = resolved.pending, .cancelled = resolved.cancelled};
-    if (resolved.cancelled) return result;
+    result.pending = resolved.pending; result.cancelled = resolved.cancelled;
+    if (resolved.cancelled) return;
     uint first = 0;
     foreach (delivery : resolved.storage[:resolved.count])
     {
         if (delivery.kind != bindings::DeliveryKind.COMMAND) continue;
-        result.storage[result.count++] = {.kind = ChordKind.COMMAND, .command = chord_match(tree, state, map, prior.origin, delivery.command)};
+        result.storage[result.count++] = {.kind = ChordKind.COMMAND, .command = chord_match(tree, state, map, prior.origin, delivery.command, prior.paired_mask)};
         first = delivery.command.keys.count;
     }
     foreach (packet : prior.packets[:prior.count])
     {
         if (packet.stroke_index >= first) result.storage[result.count++] = {.kind = ChordKind.INPUT, .key = packet.key};
     }
-    return result;
 }
 fn void? append_key(ChordState* chords, input::Event event, uint index) @private
 {
     if (chords.count == CHORD_PACKETS) return input::OVERFLOW~;
-    chords.packets[chords.count++] = {{event.kind, event.key, event.modifiers, event.repeat}, index};
+    chords.packets[chords.count++] = {{event.kind, event.key, event.modifiers, event.repeat, event.key_text}, index};
 }
+fn bool buffered_literal(ChordState* chords) @private
+{
+    foreach (packet : chords.packets[:chords.count]) { if (packet.key.text.length) return true; }
+    return false;
+}
+fn bool text_intent(input::Event event) @private =>
+    event.kind == input::Kind.TEXT || event.kind == input::Kind.TEXT_BOUNDARY || event.kind == input::Kind.COMPOSITION_START ||
+    event.key_text.mode == input::KeyTextMode.PREFER_CHARACTER;
 fn bool cancellation_event(input::Kind kind) @private =>
     kind == input::Kind.PRESS || kind == input::Kind.CANCEL || kind == input::Kind.RESIZE || kind == input::Kind.FOCUS_OUT || kind == input::Kind.FOCUS_IN ||
-    kind == input::Kind.WHEEL || kind == input::Kind.COMPOSITION_START || kind == input::Kind.COMPOSITION_UPDATE ||
-    kind == input::Kind.COMPOSITION_COMMIT || kind == input::Kind.COMPOSITION_END || kind == input::Kind.TEXT || kind == input::Kind.TEXT_BOUNDARY;
+    kind == input::Kind.WHEEL || kind == input::Kind.COMPOSITION_UPDATE || kind == input::Kind.COMPOSITION_COMMIT || kind == input::Kind.COMPOSITION_END;
 fn State*? chord_tree(Tree* tree, ulong now) @private
 {
     State* state = validate_tree(tree)!;
@@ -126,60 +132,98 @@ fn uint? Tree.chord_wait(&self, ulong now)
     State* state = chord_tree(self, now)!;
     return state.chords.resolver.wait_ms(now);
 }
-fn ChordResult? Tree.expire_chords(&self, bindings::Keymap* map, ulong now, bool composing = false)
+// Caller owns output storage. Heap staging avoids large value-return stack
+// amplification and leaves both output and pending packets intact on failure.
+fn void publish_chord(State* state, ChordState* candidate, ChordResult* result, ChordResult* output) @private
 {
+    state.chords = *candidate; *output = *result;
+}
+fn void? finish_before(ChordResult* result, Tree* tree, State* state, bindings::Keymap* map, ChordState* candidate,
+    bindings::ContextPath path, ulong now) @private
+{
+    bindings::Resolution finished = candidate.resolver.finish(map, path.storage[:path.count], now)!;
+    resolved_packets(result, tree, state, map, candidate, finished);
+    clear_chord_packets(candidate); result.consumed = true; result.retry = true;
+}
+fn void? Tree.expire_chords(&self, bindings::Keymap* map, ulong now, ChordResult* output, bool composing = false)
+{
+    if (!output) return input::INVALID_EVENT~;
     State* state = chord_tree(self, now)!;
     bindings::Keymap eligible = command_map(map)!;
+    ChordResult* result = mem::new(ChordResult); defer mem::free(result);
     if (composing || !state.window_active)
     {
-        retire_chords(state); return {.cancelled = true};
+        retire_chords(state); result.cancelled = true; *output = *result; return;
     }
-    ChordState candidate = state.chords;
+    ChordState* candidate = mem::new(ChordState); defer mem::free(candidate);
+    *candidate = state.chords;
     ElementId origin = state.focused.slot ? state.focused : state.action_root;
     bindings::ContextPath path = self.key_contexts(origin)!;
     bindings::Resolution resolved = candidate.resolver.expire(&eligible, path.storage[:path.count], now)!;
-    ChordResult result;
-    if (!resolved.pending) { result = resolved_packets(self, state, map, state.chords, resolved); clear_chord_packets(&candidate); }
+    if (!resolved.pending) { resolved_packets(result, self, state, map, candidate, resolved); clear_chord_packets(candidate); }
     else { result.pending = true; }
-    state.chords = candidate;
-    return result;
+    publish_chord(state, candidate, result, output);
 }
-fn ChordResult? Tree.key_chords(&self, bindings::Keymap* map, input::Event event, ulong now, bool composing = false)
+fn void? Tree.key_chords(&self, bindings::Keymap* map, input::Event event, ulong now, ChordResult* output, bool composing = false)
 {
-    if (!event.valid()) return input::INVALID_EVENT~;
+    if (!output || !event.valid()) return input::INVALID_EVENT~;
     State* state = chord_tree(self, now)!;
     bindings::Keymap eligible = command_map(map)!;
-    if (composing || !state.window_active || cancellation_event(event.kind) || event.key_text.mode == input::KeyTextMode.PREFER_CHARACTER)
+    ChordResult* result = mem::new(ChordResult); defer mem::free(result);
+    if (event.key_text.mode == input::KeyTextMode.REPLAY) { *output = *result; return; }
+    if (composing || !state.window_active || cancellation_event(event.kind) || (text_intent(event) && !buffered_literal(&state.chords)))
     {
-        retire_chords(state); return {.cancelled = true};
+        retire_chords(state); result.cancelled = true; *output = *result; return;
     }
-    ChordState candidate = state.chords;
+    ChordState* candidate = mem::new(ChordState); defer mem::free(candidate);
+    *candidate = state.chords;
     ElementId origin = state.focused.slot ? state.focused : state.action_root;
     bindings::ContextPath path = self.key_contexts(origin)!;
     bindings::Resolution elapsed = candidate.resolver.expire(&eligible, path.storage[:path.count], now)!;
-    if (elapsed.cancelled) clear_chord_packets(&candidate);
+    if (elapsed.cancelled) clear_chord_packets(candidate);
     if (!elapsed.pending && state.chords.resolver.buffered.count && !elapsed.cancelled)
     {
-        ChordResult result = resolved_packets(self, state, map, state.chords, elapsed);
-        clear_chord_packets(&candidate); state.chords = candidate;
-        result.consumed = true; result.retry = true; return result;
+        resolved_packets(result, self, state, map, candidate, elapsed);
+        clear_chord_packets(candidate); result.consumed = true; result.retry = true;
+        publish_chord(state, candidate, result, output); return;
     }
     bool pending = candidate.resolver.buffered.count != 0;
+    if (text_intent(event))
+    {
+        if (pending)
+        {
+            finish_before(result, self, state, &eligible, candidate, path, now)!;
+            publish_chord(state, candidate, result, output);
+        }
+        else
+        {
+            state.chords = *candidate; retire_chords(state);
+            result.cancelled = true; *output = *result;
+        }
+        return;
+    }
     if (event.kind == input::Kind.KEY_UP && pending)
     {
         for (uint i = 0; i < candidate.resolver.buffered.count; i++)
         {
             if (candidate.resolver.buffered.storage[i].key != event.key || candidate.released[i]) continue;
-            append_key(&candidate, event, i)!;
-            candidate.released[i] = true; state.chords = candidate;
-            return {.consumed = true, .pending = true};
+            append_key(candidate, event, i)!;
+            candidate.released[i] = true; result.consumed = true; result.pending = true;
+            publish_chord(state, candidate, result, output); return;
         }
     }
     if (event.kind != input::Kind.KEY_DOWN)
     {
-        state.chords = candidate; return {.pending = pending, .cancelled = elapsed.cancelled};
+        result.pending = pending; result.cancelled = elapsed.cancelled;
+        publish_chord(state, candidate, result, output); return;
     }
     bindings::Stroke stroke = {event.key, event.modifiers};
+    bool paired = event.key_text.mode == input::KeyTextMode.PREVIEW && event.key_ticket.present();
+    bool permitted = !text_stroke(stroke) || paired;
+    if (!pending && !permitted)
+    {
+        result.cancelled = elapsed.cancelled; publish_chord(state, candidate, result, output); return;
+    }
     uint repeat_index = bindings::SEQUENCE_LIMIT;
     bool extends = !pending;
     if (pending)
@@ -190,30 +234,29 @@ fn ChordResult? Tree.key_chords(&self, bindings::Keymap* map, input::Event event
             {
                 if (!candidate.released[i] && candidate.resolver.buffered.storage[i].equals(stroke)) repeat_index = i;
             }
-            extends = repeat_index < bindings::SEQUENCE_LIMIT;
+            extends = permitted && repeat_index < bindings::SEQUENCE_LIMIT;
         }
         else
         {
             bindings::Sequence next = candidate.resolver.buffered;
             next.storage[next.count++] = stroke;
-            extends = eligible.prefix_in(next, candidate.resolver.scope)!.consumed;
+            extends = permitted && eligible.prefix_in(next, candidate.resolver.scope)!.consumed;
         }
         if (!extends)
         {
-            ChordState prior = candidate;
-            bindings::Resolution finished = candidate.resolver.finish(&eligible, path.storage[:path.count], now)!;
-            ChordResult result = resolved_packets(self, state, map, prior, finished);
-            clear_chord_packets(&candidate); state.chords = candidate;
-            result.consumed = true; result.retry = true; return result;
+            finish_before(result, self, state, &eligible, candidate, path, now)!;
+            publish_chord(state, candidate, result, output); return;
         }
     }
+    uint paired_mask = candidate.paired_mask;
+    if (paired && (!event.repeat || !pending)) paired_mask |= 1u << candidate.resolver.buffered.count;
     bindings::Resolution resolved = candidate.resolver.step(&eligible, stroke, path.storage[:path.count], now, event.repeat)!;
-    ChordResult result = {.pending = resolved.pending, .cancelled = elapsed.cancelled, .consumed = true};
+    result.pending = resolved.pending; result.cancelled = elapsed.cancelled; result.consumed = true;
     if (resolved.count && resolved.storage[0].kind == bindings::DeliveryKind.REPLAY) result.consumed = false;
     if (resolved.pending)
     {
-        append_key(&candidate, event, event.repeat ? repeat_index : candidate.resolver.buffered.count - 1)!;
-        candidate.origin = origin;
+        append_key(candidate, event, event.repeat ? repeat_index : candidate.resolver.buffered.count - 1)!;
+        candidate.origin = origin; candidate.paired_mask = paired_mask;
     }
     else
     {
@@ -221,11 +264,11 @@ fn ChordResult? Tree.key_chords(&self, bindings::Keymap* map, input::Event event
         {
             if (delivery.kind == bindings::DeliveryKind.COMMAND)
             {
-                result.storage[result.count++] = {.kind = ChordKind.COMMAND, .command = chord_match(self, state, map, origin, delivery.command)};
+                result.storage[result.count++] = {.kind = ChordKind.COMMAND, .command = chord_match(self, state, map, origin, delivery.command, paired_mask)};
             }
         }
-        clear_chord_packets(&candidate);
+        clear_chord_packets(candidate);
     }
     if (result.consumed) { cancel_held(state); self.app.invalidate()!; }
-    state.chords = candidate; return result;
+    publish_chord(state, candidate, result, output);
 }

@@ -95,12 +95,14 @@ fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target
         case input::Kind.TEXT:
         case input::Kind.KEY_DOWN:
             self.drag = {};
+            if (event.key_text.mode == input::KeyTextMode.PREFER_CHARACTER) return {};
             if (self.composing)
             {
                 if (event.kind != input::Kind.KEY_DOWN || (event.key != input::Key.ESCAPE && event.key != input::Key.TAB)) return {};
                 if (self.cancel_composition()) tree.app.invalidate()!;
             }
-            if (event.kind == input::Kind.KEY_DOWN && (event.modifiers & input::CONTROL) && !(event.modifiers & (input::ALT | input::SUPER)))
+            if (event.kind == input::Kind.KEY_DOWN && (event.modifiers & input::CONTROL) && !(event.modifiers & (input::ALT | input::SUPER)) &&
+                !(event.key_text.mode == input::KeyTextMode.REPLAY && event.key_text.length))
             {
                 if (event.key == input::Key.C || event.key == input::Key.X || event.key == input::Key.V)
                 {

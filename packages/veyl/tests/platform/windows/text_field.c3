@@ -144,6 +144,26 @@ fn void run()
     build(&tree, &value, true, false)!!;
     check(!tree.edit_action()!! && !tree.focused()!!.slot, "Disabling field retires editing focus");
     check(@fault_is(tree.text_hit(id, 10, 20), el::NOT_EDITABLE), "Disabled field cannot expose live editing hit target");
+    value = edit::buffer("A")!!; *controller = {}; build(&tree, &value)!!;
+    id = field(&tree)!!; tree.focus(id)!!;
+    clipboard_checks::reset();
+    event = {.kind = input::Kind.KEY_DOWN, .key = input::Key.C, .modifiers = input::CONTROL,
+        .key_text = input::key_text(input::KeyTextMode.REPLAY, "é😀")!!};
+    check(controller.dispatch(&tree, id, &value, event, clipboard_checks::service())!!.text_changed && value.value()!! == "Aé😀" &&
+        !clipboard_checks::writes && !clipboard_checks::reads, "Owned replay text bypasses clipboard interpretation and inserts once");
+    build(&tree, &value)!!;
+    (void)controller.dispatch(&tree, id, &value, {.kind = input::Kind.KEY_DOWN, .key = input::Key.Z, .modifiers = input::CONTROL})!!;
+    check(value.value()!! == "A", "Controller replay remains one undo transaction");
+    (void)value.command(edit::Command.SELECT_ALL)!!; build(&tree, &value)!!;
+    clipboard_checks::reset();
+    input::Key[3] clipboard_keys = {input::Key.C, input::Key.X, input::Key.V};
+    foreach (index, key : clipboard_keys)
+    {
+        event = {.kind = input::Kind.KEY_DOWN, .key = key, .modifiers = input::CONTROL,
+            .key_text = input::key_text(input::KeyTextMode.PREFER_CHARACTER, "^")!!, .key_ticket = {1, (ulong)index + 1}};
+        check(!controller.dispatch(&tree, id, &value, event, clipboard_checks::service())!!.changed() && value.value()!! == "A" &&
+            !clipboard_checks::writes && !clipboard_checks::reads, "Character-preferred key bypasses default clipboard commands");
+    }
     tree.close()!!; app.close()!!;
     io::printn("Text field checks passed: focus routing, shaped caret/click/drag selection, clipped highlight, horizontal reveal, stale-text guard, atomic hit source, empty/disabled/blur");
 }

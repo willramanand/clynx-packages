@@ -178,7 +178,14 @@ passes it, so unrelated text never needs heuristic suppression. Focused safe/
 unchecked, native queue, GPU and live typing/undo/chord regressions pass. The
 printable tree consumer/replay path still needs to carry the copied preview.
 
-Next continue T5 with printable key-text replay/command admission and broader keymap behavior, plus
+T43 connects per-stroke native previews to printable chord admission, ordered copied
+literal replay and default editor/history dispatch. Caller-owned result storage
+and heap staging avoid large value-return stack amplification. Portable/native
+checked/unchecked headless regressions pass, including text/composition-start
+ordering and character-preferred default dispatch. Live integration and GPU review
+of this increment remain pending; T42's earlier evidence does not cover it.
+
+Next continue T5 with broader keymap behavior and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Layout, shaping, styling and keyed action foundations now
@@ -202,7 +209,7 @@ API audit remains open.
 | Area | Current position |
 |---|---|
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
-| Keyboard/shortcuts/actions | 80 named keys, contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission, context predicates and broader map remain |
+| Keyboard/shortcuts/actions | 80 named keys, contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission headless checks pass, live review pending; context predicates and broader map remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |

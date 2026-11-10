@@ -74,8 +74,9 @@ Native key previews are reported separately and require the nonmutating Windows
 10 1607+ translation contract on the executing host. The backend retains the raw
 message until its C3 window/sequence ticket is decided. Public events contain
 copied UTF8 preview bytes; no native message, keyboard state or OS handle escapes.
-This protocol is not completion of printable tree shortcuts or a language/layout
-qualification. Accessibility remains false. The IME flag
+The tree uses these values for printable chord admission and copied literal replay.
+Large transport output is caller-owned, with heap staging for transactional
+resolution. This does not qualify keyboard layouts or languages. Accessibility remains false. The IME flag
 means that the backend adapter is implemented; it does not guarantee that an
 input method is installed or qualify any language. Per-window text-input settings
 return candidate availability separately. Basic text-field interaction has been

@@ -199,3 +199,14 @@ application an explicit translation decision. The bounded strict UTF16/UTF8
 conversion, API injection tests and window/sequence validation are project code.
 No Rust implementation text is copied. Printable replay/admission and broader
 keyboard/language compatibility remain separate requirements.
+
+## T43 printable tree consumer
+
+T43 connects the T39/T41 key-sequence behavior references to the T42 Windows
+preview/decision contract. Its per-event proof mask, copied literal packets,
+caller-owned output, heap staging and explicit replay/default-editor handoff are
+original C3 code. No Rust implementation text is copied. Buffered literals resolve
+before independent text or composition start; physical focus/lifecycle changes
+retire them instead of redirecting input. The demonstration adds g h for Swap.
+Broader keymap precedence, context expressions and platform/language qualification
+remain separate work. See [T43 validation](validation-t43.md) for executed scope.

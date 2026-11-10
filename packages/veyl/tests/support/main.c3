@@ -5,6 +5,7 @@ import shape_checks, position_checks, image_checks, qoi_checks, image_decode_che
 import chord_checks;
 import tree_chord_checks;
 import key_text_checks;
+import printable_chord_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -23,6 +24,7 @@ fn int main()
     chord_checks::run();
     tree_chord_checks::run();
     key_text_checks::run();
+    printable_chord_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

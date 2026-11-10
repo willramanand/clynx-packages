@@ -774,11 +774,11 @@ composition eligibility rejects stale delivery. Consumed commands cancel held
 tree activation; call `Controller.cancel_pointer()` when bypassing default text
 controller dispatch. Rebuild between ordered events as usual.
 
-The current tree consumer deliberately avoids possible text-producing strokes,
-including unmodified letters/digits/Space and AltGr combinations. Nontext named
-keys and Control+Latin letters can be command shortcuts. Arbitrary printable
-binding interception needs native key/text correlation; chords and string context
-predicates are separate work. See [T27 validation](validation-t27.md).
+The legacy single-key consumer avoids possible text-producing strokes, including
+unmodified letters/digits/Space and AltGr combinations. Use the chord consumer
+below for native-preview-backed printable shortcuts. Both consumers bypass
+character-preferred input. Context predicates remain separate work. See
+[T27 validation](validation-t27.md).
 
 ### Explicit flex shrinking
 
@@ -870,8 +870,8 @@ operation discards pending input without dispatch. Copies are independent values
 not exclusive or exactly-once authority across copied resolvers.
 
 This shared resolver is now connected to the tree/native consumer below.
-Arbitrary printable shortcuts still need native key/text correlation. Context
-predicates, keybinding string parsing, source precedence/disabled bindings and
+The tree consumer below connects printable shortcuts to native key/text
+correlation. Context predicates, keybinding string parsing, source precedence/disabled bindings and
 full upstream keymap compatibility also remain. See [T39 validation](validation-t39.md).
 
 ### Native deadline waits
@@ -898,12 +898,18 @@ general task scheduling remains separate. See [T40 validation](validation-t40.md
 
 ### Committed tree chord transport
 
-Call `Tree.key_chords(&map, event, now_ms, composing)` before ordinary dispatch.
-It returns copied `ChordResult` values. Drain `storage[:count]` synchronously in
-order: a `COMMAND` uses `Tree.binding_route(&map, item.command, composing)` and
+Allocate a reusable `ChordResult` explicitly, preferably on the heap, and call
+`Tree.key_chords(&map, event, now_ms, output, composing)` before ordinary dispatch.
+The method fills caller-owned output only on success; null output rejects before
+mutation. Large pending/result buffers are staged on the heap instead of returned
+by value through nested dispatch calls. Drain `output.storage[:output.count]`
+synchronously in order: a `COMMAND` uses `Tree.binding_route(&map, item.command, composing)` and
 the existing action handler loop; an `INPUT` uses `item.key.event()` through the
 ordinary tree/editor pipeline. Replayed input never re-enters shortcut matching.
 Rebuild CPU geometry and update native text-input settings between deliveries.
+When replay precedes an original `COMPOSITION_START`, defer publishing native
+text-input settings until that start reaches the controller; otherwise the
+intermediate composing=false value can cancel the newly started native session.
 
 If `consumed` is false, dispatch the original event normally. If `retry` is true,
 finish all returned deliveries, then call `key_chords` again with the same original
@@ -919,27 +925,44 @@ original event order. Repeats do not advance a chord, and modifier changes canno
 turn a text-producing repeat into a consumed command packet. Overflow is an
 explicit fault and preserves the previously admitted queue.
 
-Call `Tree.expire_chords(&map, now, composing)` after native polling even when no
+Call `Tree.expire_chords(&map, now, output, composing)` after native polling even when no
 events arrive, and drain its deliveries the same way. `Tree.chord_wait(now)` gives
 the next interval for `gpu::poll`; no pending prefix permits indefinite waiting.
 `Tree.cancel_chords()` explicitly retires pending input without dispatch.
 
 Committed redraws preserve a prefix only while its keyed target and context path
 remain the same. Focus changes, blur/refocus, pointer press/cancel, scrolling,
-layout invalidation, composition and uncorrelated text retire it. Map changes
-cancel at the next consumer call. Matched commands carry frame and lifecycle
+layout invalidation and active composition retire it. Independent text, dead-key
+boundaries, character-preferred input and composition start resolve buffered
+literals first and request retry of the original input. A prefix without literal
+text is retired on those boundaries. Map changes cancel at the next consumer call. Matched commands carry frame and lifecycle
 generation values: focus out/back or blur/refocus cannot revive a delayed match.
 Generation exhaustion latches rather than wrapping. A successful legacy
 single-key consumer also retires any pending chord before admitting its match.
 
-Any binding containing a possibly text-producing stroke is excluded from this
-consumer, including plain letters/digits/Space and AltGr. This avoids consuming a
-prefix whose later native text cannot yet be correlated. Control-letter and
-nontext named-key sequences work; arbitrary printable chords remain unfinished.
-The demo uses Ctrl+K, Ctrl+R for Reset and Ctrl+K's one-second fallback for Swap.
-Returned replay packets are owned values for immediate ordinary dispatch, not
-an exclusive capability to inject input later. Copies do not provide exactly-once
-authority across copied results. See [T41 validation](validation-t41.md).
+A possibly text-producing stroke can enter a pending sequence only when that
+actual event has a copied `PREVIEW` and native decision ticket. Each matched
+sequence carries a bit mask of this per-stroke evidence, checked again during
+route admission. A future printable stroke does not prevent an earlier nontext
+prefix from waiting; it must supply its own evidence to extend the sequence.
+Character-preferred input always stays on its native path, including default
+selection/history, clipboard and button activation handlers.
+
+Buffered packets copy up to 256 UTF8 bytes each. `item.key.event()` marks replayed
+key-downs `REPLAY`, strips native tickets and carries the owned literal. The editor
+inserts a nonempty replay literal as one history edit, before interpreting its
+modifiers as commands. Original preview metadata is never inserted: unbound input
+passes its ticket for normal native text delivery. A matched command suppresses
+only its own packets, while an unmatched suffix replays in order. Replay bypasses
+shortcut matching, so it cannot recursively start a chord.
+
+The demo adds g h for Swap, with unmatched g replaying after one second. It also
+retains Ctrl+K Ctrl+R for Reset and Ctrl+K's timed Swap fallback. Returned packets
+are caller-owned values for synchronous dispatch, not exclusive capabilities.
+Copying a packet/result does not provide exactly-once authority across copies.
+Output remains valid until the caller overwrites/reuses its buffer; dispatch it
+before the next fill. See [T41 validation](validation-t41.md) and
+[T43 validation](validation-t43.md).
 
 ### Native key preview and acknowledgement
 
@@ -975,8 +998,8 @@ delivery paths. [Microsoft's translation contract](https://learn.microsoft.com/e
 describes the nonmutating flag; [TranslateMessage](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-translatemessage)
 describes native character delivery after a pass decision.
 
-This is the native ownership protocol. The tree still excludes possibly printable
-bindings until its buffering/default-editor replay path carries preview text.
-The existing nontext shortcuts and ordinary typing use the new decision API.
+The chord consumer uses this protocol for printable binding admission and owned
+literal replay; the legacy exact consumer remains conservative. Nontext shortcuts
+and ordinary typing also use the decision API.
 Real dead-key layouts, AltGr, IME/language and broad keyboard qualification remain
 unverified. See [T42 validation](validation-t42.md).

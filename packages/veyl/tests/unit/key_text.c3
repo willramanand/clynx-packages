@@ -42,22 +42,25 @@ fn void run()
     check(!event.valid(), "Forged preview length rejects before slicing");
     gpui::App app; app.init()!!;
     el::Tree tree; tree.init(&app)!!;
+    el::ChordResult* batch = mem::new(el::ChordResult); defer mem::free(batch);
     tree.@frame({0, 0, 100, 50}, el::box((el::Key)1, 0).column(0, 0).on_action((ui::Action)1); el::Frame f) { f.finish()!!; }!!;
     input::bindings::Keymap map;
     (void)map.bind({input::Key.K, input::CONTROL}, (ui::Action)1)!!;
     event = {.kind = input::Kind.KEY_DOWN, .key = input::Key.K, .modifiers = input::CONTROL,
         .key_text = input::key_text(input::KeyTextMode.PREFER_CHARACTER, "^")!!, .key_ticket = {1, 2}};
-    check(!tree.key_chords(&map, event, 0)!!.consumed && !tree.key_binding(&map, event)!!.consumed,
+    tree.key_chords(&map, event, 0, batch)!!;
+    check(!batch.consumed && !tree.key_binding(&map, event)!!.consumed,
         "Character-preferred native input bypasses both command consumers");
     check(!tree.dispatch({.kind = input::Kind.TEXT_BOUNDARY})!!, "Dead-key boundary is a keyboard lifecycle event, not text/activation");
     (void)map.clear()!!;
     input::bindings::Stroke[2] keys = {{input::Key.K, input::CONTROL}, {input::Key.F5, (input::Modifiers)0}};
     (void)map.bind_sequence(keys[..], (ui::Action)1)!!;
     input::Event prefix = {.kind = input::Kind.KEY_DOWN, .key = input::Key.K, .modifiers = input::CONTROL};
-    (void)tree.key_chords(&map, prefix, 1)!!;
-    check(tree.key_chords(&map, event, 2)!!.cancelled && tree.chord_wait(2)!! == uint::max,
+    tree.key_chords(&map, prefix, 1, batch)!!;
+    tree.key_chords(&map, event, 2, batch)!!;
+    check(batch.cancelled && tree.chord_wait(2)!! == uint::max,
         "Native character preference retires an existing prefix without consuming its key");
-    (void)tree.key_chords(&map, prefix, 3)!!;
+    tree.key_chords(&map, prefix, 3, batch)!!;
     (void)tree.dispatch({.kind = input::Kind.CANCEL})!!;
     check(tree.chord_wait(4)!! == uint::max, "Direct default cancellation also retires pending input");
     tree.close()!!; app.close()!!;

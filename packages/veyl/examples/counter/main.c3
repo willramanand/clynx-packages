@@ -1,6 +1,6 @@
 module demo;
 import gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input, input::bindings;
-import image, kit, kit::theme;
+import image, kit, kit::theme, platform;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
@@ -42,6 +42,7 @@ struct EventContext
     image::Owner logo;
     gpu::RendererOwner renderer;
     bindings::Keymap* keymap;
+    el::ChordResult* chords;
 }
 
 fn void? counter_changed(entity::WeakEntity{Counter} subject, MetricsContext context)
@@ -100,7 +101,9 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
     {
         el::Node root = frame.root()!;
         (void)frame.add(root, el::box((el::Key)2, 0).height(el::content()).shaped_label("GPUI C3", 32, white))!;
-        (void)frame.add(root, el::box((el::Key)3, 0).height(el::content()).shaped_label("Ctrl+I adds · Ctrl+K Ctrl+R resets · Ctrl+K alone swaps after 1s", 16, muted))!;
+        String key_hint = platform::capabilities().key_text_preview ? "Ctrl+I adds · Ctrl+K Ctrl+R resets · g h swaps; unmatched g types after 1s" :
+            "Ctrl+I adds · Ctrl+K Ctrl+R resets · Ctrl+K alone swaps after 1s";
+        (void)frame.add(root, el::box((el::Key)3, 0).height(el::content()).shaped_label(key_hint, 16, muted))!;
         el::Node counter = frame.add(root, el::box((el::Key)4, 72).column(12, 8).bg(ui::rgb(0x1c2b46)))!;
         (void)frame.add(counter, el::box((el::Key)1, 14).shaped_label("Clicks", 14, muted))!;
         (void)frame.add(counter, el::box((el::Key)2, 21).shaped_label((String)io::bprintf(&digits, "%d", state.clicks)!, 24, white))!;
@@ -183,15 +186,16 @@ fn bool? rebuild(el::Tree* tree, gpui::App* app, CounterEntity counter, MetricsE
     @pool() { render(tree, counter.read(app)!, metrics.read(app)!, editor.read(app)!, controller, size, logo)!; };
     return true;
 }
-fn void? EventContext.refresh(&self, bool* changed)
+fn void? EventContext.refresh(&self, bool* changed, bool sync_input = true)
 {
     if (rebuild(self.tree, self.app, self.counter, self.metrics, self.editor, self.controller, *self.size, self.logo)!) *changed = true;
-    (void)gpu::text_input(self.renderer, self.tree.text_input(self.controller.composing)!)!;
+    if (sync_input) (void)gpu::text_input(self.renderer, self.tree.text_input(self.controller.composing)!)!;
 }
 fn bool? EventContext.ordinary(&self, input::Event event)
 {
     ui::Action action = self.tree.dispatch(event)!;
-    if (event.kind == input::Kind.KEY_DOWN && event.key == input::Key.ESCAPE && !self.controller.composing) return true;
+    if (event.kind == input::Kind.KEY_DOWN && event.key == input::Key.ESCAPE && !self.controller.composing &&
+        event.key_text.mode != input::KeyTextMode.PREFER_CHARACTER) return true;
     dispatch_action(self.tree, self.counter, self.app, action)!;
     if (catch err = apply_edit(self.tree, self.app, self.editor, self.controller, event))
     {
@@ -200,7 +204,7 @@ fn bool? EventContext.ordinary(&self, input::Event event)
     }
     return false;
 }
-fn bool? EventContext.deliver(&self, el::ChordResult result, bool* changed)
+fn bool? EventContext.deliver(&self, el::ChordResult* result, bool* changed, bool sync_input = true)
 {
     foreach (item : result.storage[:result.count])
     {
@@ -212,7 +216,7 @@ fn bool? EventContext.deliver(&self, el::ChordResult result, bool* changed)
         else if (self.ordinary(item.key.event())!) { return true; }
         // Each replayed event/action publishes before the next packet, just as
         // ordinary ordered native input does. Replayed packets never rematch.
-        self.refresh(changed)!;
+        self.refresh(changed, sync_input)!;
     }
     return false;
 }
@@ -232,11 +236,15 @@ fn bool? EventContext.handle(&self, input::Event event, bool* changed)
     bool consumed;
     do
     {
-        el::ChordResult result = self.tree.key_chords(self.keymap, event, gpu::ticks(), self.controller.composing)!;
+        self.tree.key_chords(self.keymap, event, gpu::ticks(), self.chords, self.controller.composing)!;
+        el::ChordResult* result = self.chords;
+        // Native composition has started, but the controller first needs the
+        // replayed text committed. Do not publish composing=false in that gap.
+        bool sync_input = !(event.kind == input::Kind.COMPOSITION_START && result.retry);
         if (result.consumed) self.controller.cancel_pointer();
-        if (self.deliver(result, changed)!) return true;
+        if (self.deliver(result, changed, sync_input)!) return true;
         if (!result.consumed && self.ordinary(event)!) return true;
-        self.refresh(changed)!;
+        self.refresh(changed, sync_input)!;
         retry = result.retry;
         consumed = result.consumed;
     } while (retry);
@@ -293,8 +301,12 @@ fn void? run(bool smoke)
     bindings::Stroke[2] reset_chord = {{input::Key.K, input::CONTROL}, {input::Key.R, input::CONTROL}};
     (void)keymap.bind_sequence(reset_chord[..], RESET, APP_CONTEXT)!;
     (void)keymap.bind({input::Key.K, input::CONTROL}, SWAP, APP_CONTEXT)!;
+    bindings::Stroke[2] text_chord = {{input::Key.G, (input::Modifiers)0}, {input::Key.H, (input::Modifiers)0}};
+    (void)keymap.bind_sequence(text_chord[..], SWAP, APP_CONTEXT)!;
     input::Size size = {960, 640};
-    EventContext context = {&tree, &app, counter, metrics, editor, edit_controller, &size, logo, renderer, &keymap};
+    el::ChordResult* chord_result = mem::new(el::ChordResult);
+    defer mem::free(chord_result);
+    EventContext context = {&tree, &app, counter, metrics, editor, edit_controller, &size, logo, renderer, &keymap, chord_result};
     (void)rebuild(&tree, &app, counter, metrics, editor, edit_controller, size, logo)!;
     (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;
     bool quit = false;
@@ -311,7 +323,8 @@ fn void? run(bool smoke)
             if (context.handle(event, &changed)!) { quit = true; break; }
         }
         if (quit) break;
-        if (context.deliver(tree.expire_chords(&keymap, gpu::ticks(), edit_controller.composing)!, &changed)!) break;
+        tree.expire_chords(&keymap, gpu::ticks(), chord_result, edit_controller.composing)!;
+        if (context.deliver(chord_result, &changed)!) break;
         if (rebuild(&tree, &app, counter, metrics, editor, edit_controller, size, logo)!) changed = true;
         (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;
         if (changed || smoke)

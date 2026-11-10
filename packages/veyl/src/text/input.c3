@@ -5,12 +5,19 @@ fn Change? History.dispatch(&self, Buffer* current, input::Event event, bool act
 {
     if (!event.valid()) return input::INVALID_EVENT~;
     if (!active) return {};
+    if (event.key_text.mode == input::KeyTextMode.PREFER_CHARACTER) return {};
     if (event.kind == input::Kind.TEXT)
     {
         char[4] bytes;
         String value = input::encode(event.scalar, bytes[..])!;
         if (!unicode::single_line(value)) return {};
         return self.replace(current, value);
+    }
+    // A failed shortcut already consumed its native message. Replay owns the
+    // complete text for that key and must not request another native translation.
+    if (event.kind == input::Kind.KEY_DOWN && event.key_text.mode == input::KeyTextMode.REPLAY && event.key_text.length)
+    {
+        return self.replace(current, event.key_text.value()!);
     }
     if (event.kind != input::Kind.KEY_DOWN || (event.modifiers & (input::ALT | input::SUPER))) return {};
     bool shift = (bool)(event.modifiers & input::SHIFT);
