@@ -1716,5 +1716,33 @@ directory authority before joining every worker, including ownerless detached
 futures. Captured CPU state may move between worker threads; it must satisfy its
 own thread requirements. C3 supplies no Send/Arc or enforced-move guarantees.
 
-Timers/priorities/dedicated sessions and full scheduler compatibility remain
-incomplete. See [T59 validation](validation-t59.md).
+T60 below adds timers. Priorities/dedicated sessions and full scheduler
+compatibility remain incomplete. See [T59 validation](validation-t59.md).
+
+## Background timer wakes
+
+Background Context adds `now`, `sleep_for`, `sleep_until`, `sleep_status` and
+`cancel_sleep`. Time values are monotonic milliseconds in the background clock's
+epoch; use Context.now for absolute deadlines rather than App.now or wall time.
+Each future has one replaceable pending timer. Delay overflow, clock errors and
+registration-order exhaustion reject before replacing the current deadline.
+sleep_status returns copied waiting/deadline values inside the checked poll.
+
+After registering a sleep, return Pending. A separate lazy timer dispatcher
+waits for the nearest deadline and wakes the future on the pool without app
+flush. Zero/past deadlines also schedule a later poll rather than calling it
+inline. Pending timers occupy no pool worker and do not keep App.needs_work
+true. Another explicit wake can resume the poll earlier; inspect status/now and
+remain Pending if it still needs that deadline. cancel_sleep removes a pending
+timer but does not retract an already accepted poll wake.
+
+Completion/cancellation retire the timer before freeing its job. Timer errors
+become task failures; queued/running state is retained until dispatch/return.
+Engine shutdown interrupts and joins the dispatcher before joining workers and
+freeing signals/condition variables/mutexes. Arbitrary running callbacks still
+require cooperative return. First work admission starts both configured pool
+workers; constructing an empty engine remains lazy.
+
+This provides wake scheduling, with no precision/upper-latency guarantee or
+preemption. See [T60 validation](validation-t60.md). Priorities, dedicated
+sessions and broader scheduler/context APIs remain open.

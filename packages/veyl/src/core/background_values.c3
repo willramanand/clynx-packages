@@ -50,6 +50,7 @@ fn Task? adopt_job(gpui::App* app, InputType* source, RunFn run, PollFn poll) @p
         if (!job && index == gpui::LIMIT && engine.generations[i] != ulong::max) index = (uint)i;
     }
     if (index == gpui::LIMIT) return gpui::CAPACITY~;
+    gpui::prepare_background_pool(engine)!;
     Capture* capture = mem::new(Capture); defer catch mem::free(capture);
     ResultType* output = mem::new(ResultType); defer catch mem::free(output);
     ResultType* delivered = mem::new(ResultType); defer catch mem::free(delivered);
@@ -110,6 +111,27 @@ fn gpui::BackgroundWaker? Context.waker(self)
     gpui::BackgroundJob* job = access(self)!;
     if (!job.poll) return gpui::INVALID_POLL~;
     return gpui::background_waker(job);
+}
+fn ulong? Context.now(self)
+{
+    gpui::BackgroundJob* job = access(self)!;
+    job.engine.mx.lock()!!; defer job.engine.mx.unlock();
+    ulong now = gpui::background_time(job.engine)!;
+    job.engine.timer_last = now; job.engine.timer_clock_started = true; return now;
+}
+fn void? Context.sleep_until(self, ulong deadline_ms) { gpui::background_sleep(access(self)!, deadline_ms, false)!; }
+fn void? Context.sleep_for(self, ulong delay_ms) { gpui::background_sleep(access(self)!, delay_ms, true)!; }
+fn gpui::BackgroundSleepStatus? Context.sleep_status(self)
+{
+    gpui::BackgroundJob* job = access(self)!;
+    job.engine.mx.lock()!!; defer job.engine.mx.unlock(); return {job.timer_waiting, job.timer_deadline};
+}
+fn bool? Context.cancel_sleep(self)
+{
+    gpui::BackgroundJob* job = access(self)!;
+    if (job.input_busy) return gpui::BORROW_CONFLICT~;
+    job.engine.mx.lock()!!; defer job.engine.mx.unlock();
+    bool waiting = job.timer_waiting; gpui::background_timer_clear(job); return waiting;
 }
 macro void? Context.set(self, InputType value)
 {

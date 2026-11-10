@@ -21,6 +21,9 @@ struct BackgroundJob @private
     uint slot, worker;
     bool running, queued, wake_requested, done, cancelled, has_output, receiver, notified, input_busy;
     fault error;
+    ulong timer_deadline, timer_order;
+    bool timer_waiting;
+    fault timer_error;
     Waker target; // Main-thread metadata: worker entry never reads this field.
 }
 struct BackgroundEngine @private
@@ -32,12 +35,32 @@ struct BackgroundEngine @private
     uint thread;
     thread::Mutex mx;
     thread::ThreadPool pool;
+    bool pool_prepared;
+    thread::Thread timer_thread;
+    thread::ConditionVariable timer_changed;
+    Clock timer_clock;
+    ulong timer_last, timer_order;
+    bool timer_started, timer_clock_started;
+    fault timer_fault;
     wake::Signal signal;
     BackgroundJob*[LIMIT] jobs;
     ulong[LIMIT] generations;
     bool stopping;
 }
 tlocal BackgroundJob* current_background @private;
+
+fn void? prepare_background_pool(BackgroundEngine* engine) @private
+{
+    if (engine.pool_prepared) return;
+    engine.pool.mx.lock()!!;
+    bool stopped = engine.pool.state != thread::ThreadPoolState.RUNNING;
+    engine.pool.mx.unlock();
+    if (stopped) return thread::POOL_SHUTDOWN~;
+    // Lazy stdlib submission may signal one idle worker for several queued
+    // jobs before that worker wakes. Start the configured width once so an
+    // independent accepted job cannot remain behind a blocked first worker.
+    engine.pool.prewarm(2)!; engine.pool_prepared = true;
+}
 
 fn BackgroundEngine*? background_engine(App* app) @private
 {
@@ -47,6 +70,8 @@ fn BackgroundEngine*? background_engine(App* app) @private
     if (app.background_identity == ulong::max) return GENERATION_EXHAUSTED~;
     BackgroundEngine* engine = mem::new(BackgroundEngine); defer catch mem::free(engine);
     engine.mx.init()!; defer catch engine.mx.destroy();
+    engine.timer_changed.init()!; defer catch engine.timer_changed.destroy()!!;
+    engine.timer_clock = &background_clock;
     engine.signal = wake::open()!; defer catch engine.signal.close();
     engine.pool.init(mem, 2, LIMIT)!;
     defer catch engine.pool.destroy();
@@ -73,6 +98,7 @@ fn void background_worker(void* value) @private
     job.worker = platform::thread_id(); job.running = true; job.queued = false; job.wake_requested = false;
     bool skip = job.cancelled;
     fault error;
+    if (job.timer_error) error = job.timer_error;
     if (job.poll_generation == ulong::max) { error = GENERATION_EXHAUSTED; }
     else { job.poll_generation++; }
     BackgroundToken token = {engine.app_identity, engine.identity, job.generation, job.poll_generation, job.slot, job.worker};
@@ -96,6 +122,7 @@ fn void background_worker(void* value) @private
     }
     current_background = null;
     engine.mx.lock()!!;
+    if (job.timer_error) error = job.timer_error;
     job.error = error; job.running = false;
     job.done = job.cancelled || error || result == TaskPoll.READY;
     if (!job.done && job.wake_requested)
@@ -105,7 +132,7 @@ fn void background_worker(void* value) @private
     }
     // Completion publication and signal reset share mx. A completion can never
     // land between the pump's scan and reset and disappear without a wake.
-    if (job.done) engine.signal.set()!!;
+    if (job.done) { background_timer_clear(job); engine.signal.set()!!; }
     engine.mx.unlock();
     // No further job/engine access: the app may collect this record immediately.
 }
@@ -134,6 +161,7 @@ fn void release_background(void* value) @private
     BackgroundJob* job = value; BackgroundEngine* engine = job.engine;
     engine.mx.lock()!!;
     job.cancelled = true; job.receiver = false;
+    background_timer_clear(job);
     if (!job.running && !job.queued) job.done = true;
     engine.mx.unlock();
     collect_background(engine);
@@ -175,9 +203,11 @@ fn void? App.shutdown_background(&self)
     {
         if (!job) continue;
         job.cancelled = true;
+        background_timer_clear(job);
         if (!job.running && !job.queued) job.done = true;
         if (job.receiver) targets[count++] = job.target;
     }
+    engine.timer_changed.signal()!!;
     engine.mx.unlock();
     foreach (target : targets[:count])
     {
@@ -185,7 +215,8 @@ fn void? App.shutdown_background(&self)
     }
     // Process queued entries so each records completion; destroy_now would
     // discard their callbacks and strand transferred payload ownership.
+    if (engine.timer_started) (void)engine.timer_thread.join()!!;
     engine.pool.destroy();
     collect_background(engine);
-    engine.signal.close(); engine.mx.destroy(); mem::free(engine); self.background = null;
+    engine.signal.close(); engine.timer_changed.destroy()!!; engine.mx.destroy(); mem::free(engine); self.background = null;
 }

@@ -571,3 +571,22 @@ The pinned standard-library thread pool and once/mutex APIs are reused directly.
 Background timers, priority scheduling, dedicated/realtime sessions and complete
 upstream executor/context facades remain open. [T59 validation](validation-t59.md)
 records actual concurrent producer, failure, ownership and retirement evidence.
+
+## T60 background timer wakes
+
+Reviewed pinned GPUI [executor.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/executor.rs),
+blob `18f45e7aac51710db5ed4a894454fdd6f3cc6a8c`: timer Tasks become ready after
+their duration, zero-duration requests are ready, and contention can delay actual
+completion. The pinned scheduler [scheduler.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/scheduler/src/scheduler.rs),
+blob `6f83a6a139d9c52a00e3aac3419c1b3e0aa118cd`, defines Timer future readiness
+through its completion receiver. No upstream implementation text is copied.
+
+Original C3 code registers one bounded replaceable wake per background future,
+uses an independent lazy condition-variable dispatcher and queues due polls on
+the worker pool. Clock/status/admission and joined teardown are explicit C3
+contracts. A timer is a wake source; another source can poll the future earlier.
+No Rust async syntax, exact timing, dedicated-session or full scheduler claim is
+made. The pinned standard-library thread pool/clock/condition variables are
+reused; configured workers are prewarmed on first admission after a regression
+exposed lazy-submit underutilization. [T60 validation](validation-t60.md) records
+actual real/injected deadlines, queue order, lifetime and shutdown evidence.

@@ -93,7 +93,7 @@ fn gpui::TaskPoll? prepare_metrics(background::Context{MetricsWork,uint} job)
     if (!work.waiting)
     {
         work.waiting = true; job.set(work)!;
-        gpui::BackgroundWaker wake = job.waker()!; (void)wake.wake()!;
+        job.sleep_for(1)!;
         return gpui::TaskPoll.PENDING;
     }
     job.complete(work.clicks)!; return gpui::TaskPoll.READY;

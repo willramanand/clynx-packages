@@ -27,6 +27,7 @@ import foreground_timer_checks;
 import foreground_task_checks;
 import background_checks;
 import background_future_checks;
+import background_timer_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -65,6 +66,7 @@ fn void run()
     foreground_task_checks::run();
     background_checks::run();
     background_future_checks::run();
+    background_timer_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

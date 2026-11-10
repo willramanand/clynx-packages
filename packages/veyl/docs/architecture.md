@@ -205,6 +205,21 @@ an expired weak value, and no reference-counted App/Arc convention is introduced
 See [T59 validation](validation-t59.md) for executed retirement/race checks and
 the explicit transferred-data/worker-cleanup requirements.
 
+T60 adds one replaceable timer per future and a lazy independent timer thread.
+The dispatcher waits on an engine condition variable until the nearest deadline;
+registration/cancellation/completion notify it under the engine lock. Due wakes
+enter the existing coalesced pool state machine, so waiting consumes no worker
+and needs no app flush. The clock uses standard-library monotonic milliseconds,
+separate from App.clock. Clock/queue failures retain running/queued job data
+until its worker entry can retire it. Shutdown joins the dispatcher before the
+pool and destroys neither synchronization object while it can still be used.
+
+Empty engines still allocate no threads. First job admission prewarms both
+configured workers before transferring payload ownership, avoiding the observed
+stdlib lazy-submit case where several consecutive jobs signal just one idle
+worker. See [T60 validation](validation-t60.md) for real/injected timer, free
+worker, error and shutdown evidence. Priority/dedicated scheduling remains open.
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

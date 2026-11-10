@@ -118,6 +118,8 @@ fn void blocked_mutation()
     Resource empty;
     check(@fault_is(resource_context.adopt_input(&empty), gpui::BORROW_CONFLICT), "Clone/disposal cannot replace current future state");
     check(@fault_is(resource_context.complete(1), gpui::BORROW_CONFLICT), "Clone/disposal cannot publish a result reentrantly");
+    check(@fault_is(resource_context.sleep_for(1), gpui::BORROW_CONFLICT), "Clone/disposal cannot replace timer state reentrantly");
+    check(@fault_is(resource_context.cancel_sleep(), gpui::BORROW_CONFLICT), "Clone/disposal cannot cancel timer state reentrantly");
 }
 fn Resource? Resource.clone(&self)
 {
