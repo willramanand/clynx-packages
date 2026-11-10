@@ -10,6 +10,7 @@ struct Waker { App* app; ulong app_identity, generation; uint slot; }
 struct TaskToken { App* app; ulong app_identity, generation; uint lease; }
 struct PollToken { Waker task; ulong generation; }
 alias TaskPollFn = fn TaskPoll?(void* state, PollToken context);
+alias TaskAbandonFn = fn void(void* state, bool detached);
 struct TaskSlot
 {
     void* capture;
@@ -24,6 +25,8 @@ struct TaskSlot
     fault error;
     bool occupied, queued, polling, detached, wake_requested, has_output;
     Deferred timer;
+    TaskAbandonFn abandon;
+    HandoffId handoff;
 }
 struct TaskLease { ulong generation; uint slot; bool active; }
 struct TaskWaiter { Waker source, target; bool active; }
@@ -45,14 +48,20 @@ fn TaskSlot*? waker_slot(Waker waker) @private
     if (!slot.occupied || !waker.generation || slot.generation != waker.generation) return STALE_TASK~;
     return slot;
 }
-fn TaskSlot*? task_slot(TaskToken token, typeid result_type) @private
+fn TaskSlot*? task_slot_any(TaskToken token) @private
 {
     validate_app(token.app)!;
     if (token.app_identity != token.app.identity || !token.app.tasks || !token.lease || token.lease > 256) return STALE_TASK~;
     TaskLease* lease = &token.app.tasks.leases[token.lease - 1];
     if (!lease.active || !token.generation || lease.generation != token.generation || lease.slot >= LIMIT) return STALE_TASK~;
     TaskSlot* slot = &token.app.tasks.slots[lease.slot];
-    if (!slot.occupied || slot.result_type != result_type) return STALE_TASK~;
+    if (!slot.occupied) return STALE_TASK~;
+    return slot;
+}
+fn TaskSlot*? task_slot(TaskToken token, typeid result_type) @private
+{
+    TaskSlot* slot = task_slot_any(token)!;
+    if (slot.result_type != result_type) return STALE_TASK~;
     return slot;
 }
 fn uint task_index(TaskToken token) @private => token.app.tasks.leases[token.lease - 1].slot;
@@ -111,7 +120,7 @@ fn void drop_task_input(App* app, TaskSlot* slot) @private
 {
     if (!slot.capture) return;
     void* capture = slot.capture; DropFn drop = slot.drop_state;
-    slot.capture = null; slot.state = null; slot.poll = null;
+    slot.capture = null; slot.state = null; slot.poll = null; slot.abandon = null; slot.handoff = {};
     bool previous = app.global_mutating; app.global_mutating = true; defer app.global_mutating = previous;
     drop(capture);
 }
@@ -180,7 +189,14 @@ fn void? release_task(TaskToken* token, typeid result_type, bool detach = false)
     TaskSlot* slot = task_slot(*token, result_type)!; App* app = token.app; uint index = task_index(*token);
     if (detach) slot.detached = true;
     app.tasks.leases[token.lease - 1].active = false; app.tasks.live_leases--; slot.owners--; *token = {};
-    if (!slot.owners && !slot.detached) cancel_task(app, index);
+    bool abandoned = !slot.owners && slot.abandon;
+    if (abandoned)
+    {
+        TaskAbandonFn callback = slot.abandon; slot.abandon = null;
+        bool previous = app.global_mutating; app.global_mutating = true;
+        callback(slot.capture, slot.detached); app.global_mutating = previous;
+    }
+    if (!slot.owners && (!slot.detached || abandoned)) cancel_task(app, index);
     reclaim_task(app, index);
 }
 fn TaskSlot*? poll_slot(PollToken token, typeid state_type, typeid result_type) @private
@@ -274,4 +290,5 @@ fn void? App.cancel_tasks(&self)
     }
     self.effect_count = remaining; self.pending_tasks_count = 0;
     for (uint i = 0; i < LIMIT; i++) { if (self.tasks.slots[i].occupied) reclaim_task(self, i); }
+    if (self.background) collect_handoff_deliveries(self.background);
 }

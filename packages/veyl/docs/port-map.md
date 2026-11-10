@@ -650,3 +650,24 @@ seed ownership. Checked TLS/type/generation scopes and explicit clone/take/adopt
 replace any assumption of Rust Send, Drop or compiler-enforced lifetime rules.
 [T63 validation](validation-t63.md) records actual owned-resource thread checks,
 scope failures, failed-startup generation regression and teardown evidence.
+
+
+## T64 delayed task rendezvous
+
+Reviewed Task::rendezvous and RendezvousSender/RendezvousReceiver in pinned
+scheduler [executor.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/scheduler/src/executor.rs),
+blob `f655a5a19b14d3b49d348bfbb0eecce539c2d341`. Pending receivers retain a
+waker; delivery stores a Task and wakes it. Dropping or detaching the receiver
+records disposition so a later-delivered Task is dropped or detached. The pinned
+facility is internal (`pub(crate)`). No Rust implementation text is copied.
+
+Original C3 code uses bounded transport cells, explicit producer leases and
+process-lifetime checked directory identities. Producers transfer opaque Task
+tokens; ordinary Task validation, typed result transfer and cleanup remain on
+the app thread. An ownerless detached receiver records disposition and retires
+its placeholder immediately; app pumping applies detach to later delivery.
+Explicit last-producer release fails an undelivered receiver, and checked relay
+chains reject cycles. These ownership and batch rules adapt the behavior rather
+than claiming Arc/Drop/Send or exact Rust Future semantics.
+[T64 validation](validation-t64.md) records real producer wake, late disposition,
+owned-result, cycle, bounded admission and shutdown evidence.

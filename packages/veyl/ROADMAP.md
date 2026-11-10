@@ -341,6 +341,15 @@ reserves scope generation even on initializer failure. Portable/Windows headless
 checked/unchecked and 31 compile-time rejections pass. Realtime/device policy,
 broader task/context facades and live/GPU review remain open.
 
+T64 adds typed delayed task rendezvous with a checked one-shot producer Sender.
+A real producer thread can transfer an opaque Task handle without reading the
+app task registry; the app pump validates its type/lease and forwards its result
+or failure. Receiver cancel/detach disposition survives late delivery; explicit
+sender ownership blocks transport teardown. Portable/Windows headless checked/
+unchecked delivery, ownership, cycle/capacity/reuse and shutdown checks pass;
+the existing 31 compile-time rejections remain. Broader scheduler/context APIs
+and live/GPU review remain open.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.
@@ -371,7 +380,7 @@ API audit remains open.
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
-| Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks, foreground tasks/results/dependencies, background CPU jobs/future polling, independent timers, weighted priorities, dedicated workers with managed session-local resources and weak cross-thread wakes with checked app-thread delivery implemented; realtime/device policy, broader task/scheduler/context APIs and dependency invalidation remain |
+| Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks, foreground tasks/results/dependencies, background CPU jobs/future polling, independent timers, weighted priorities, dedicated workers with managed session-local resources, delayed task rendezvous and weak cross-thread wakes with checked app-thread delivery implemented; realtime/device policy, broader task/scheduler/context APIs and dependency invalidation remain |
 | Kit controls/themes | First label Button/theme slice and app-scoped theme storage implemented; Button expansion, theme behavior/native services and the remaining component ports remain |
 | Accessibility | Native accessibility tree/actions/focus remain |
 | macOS | Architecture seam defined; native adapter/qualification remain |

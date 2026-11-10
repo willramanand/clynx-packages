@@ -55,6 +55,7 @@ struct BackgroundEngine @private
     ulong[DEDICATED_LIMIT] session_generations;
     DedicatedLease[LIMIT] dedicated_leases;
     uint live_dedicated_leases;
+    HandoffRegistry* handoffs;
     bool stopping;
 }
 tlocal BackgroundJob* current_background @private;
@@ -192,16 +193,18 @@ fn void? pump_background(App* app) @private
 {
     if (!app.background) return;
     BackgroundEngine* engine = app.background;
-    engine.mx.lock()!!;
-    // Keep the event set if capacity prevents an eligible notification.
-    // Retrying flush will retry these jobs without requiring another completion.
-    defer engine.mx.unlock();
-    foreach (job : engine.jobs)
     {
-        if (!job || !job.done || !job.receiver || job.notified) continue;
-        (void)wake_task(job.target, true)!; job.notified = true;
+        engine.mx.lock()!!; defer engine.mx.unlock();
+        // All sources sharing this manual event notify before its locked reset.
+        foreach (job : engine.jobs)
+        {
+            if (!job || !job.done || !job.receiver || job.notified) continue;
+            (void)wake_task(job.target, true)!; job.notified = true;
+        }
+        notify_handoffs(engine)!;
+        engine.signal.reset()!;
     }
-    engine.signal.reset()!;
+    collect_handoff_deliveries(engine);
 }
 fn bool? App.wait_background(&self, uint milliseconds = uint::max)
 {
@@ -220,6 +223,8 @@ fn void? App.shutdown_background(&self)
     if (self.active_scopes) return BORROW_CONFLICT~;
     BackgroundEngine* engine = self.background; if (!engine) return;
     if (engine.live_dedicated_leases) return ownership::OWNERS_REMAIN~;
+    if (has_sender_owners(engine)) return ownership::OWNERS_REMAIN~;
+    shutdown_handoffs(engine);
     foreach (session : engine.sessions) { if (session) { stop_dedicated(session); reclaim_dedicated(session); } }
     stop_background_engine(engine);
     Waker[LIMIT] targets; uint count = 0;
@@ -243,5 +248,6 @@ fn void? App.shutdown_background(&self)
     if (engine.timer_started) (void)engine.timer_thread.join()!!;
     engine.pool.destroy();
     collect_background(engine);
+    if (engine.handoffs) { mem::free(engine.handoffs); engine.handoffs = null; }
     engine.signal.close(); engine.timer_changed.destroy()!!; engine.ready_changed.destroy()!!; engine.mx.destroy(); mem::free(engine); self.background = null;
 }

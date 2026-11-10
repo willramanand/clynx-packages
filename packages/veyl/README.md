@@ -87,8 +87,10 @@ Independent background timers now have real/injected-clock headless checks in
 dispatch/lifetime evidence in [T61](docs/validation-t61.md). Dedicated worker
 sessions now have native affinity/ownership evidence in [T62](docs/validation-t62.md).
 Managed worker-created session-local resources now have initializer/scope/
-teardown evidence in [T63](docs/validation-t63.md). Realtime/audio behavior and
-full scheduler parity remain open.
+teardown evidence in [T63](docs/validation-t63.md). Delayed task rendezvous now
+has cross-thread producer, result-forwarding and cancellation/detach evidence in
+[T64](docs/validation-t64.md). Realtime/audio behavior and full scheduler parity
+remain open.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

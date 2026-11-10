@@ -30,6 +30,7 @@ import background_timer_checks;
 import background_priority_checks;
 import dedicated_checks;
 import session_local_checks;
+import rendezvous_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -73,6 +74,7 @@ fn int main()
     background_priority_checks::run();
     dedicated_checks::run();
     session_local_checks::run();
+    rendezvous_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

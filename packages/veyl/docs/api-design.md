@@ -1854,3 +1854,41 @@ native thread before thread exit; accepted seed storage disposes on the app
 thread after join. Existing ready task results remain independent. Initializers
 must return too; there is no forced cancellation, finite startup/close promise
 or panic-unwinding cleanup guarantee. See [T63 validation](validation-t63.md).
+
+
+## Delayed task rendezvous
+
+`task_rendezvous::create{Result}(&app)` returns a Pair containing a normal Task
+and a typed Sender. The Task initially waits without owning a source. Sender
+supports explicit clone/take/release/status and one `deliver(&source_task)`.
+Successful delivery clears the caller's Task value; duplicate/foreign-app
+failure preserves it. Assignment aliases the existing lease without retaining.
+
+Sender methods may run on a producer thread. They synchronize transport and
+transfer an opaque token only; ordinary Task APIs remain app-thread operations.
+The caller must provide exclusive ownership of the transferred Task value and
+keep its App alive. Do not use copied aliases after transferring responsibility.
+The app pump validates actual lease/result type before accessing the result;
+invalid same-app tokens fail the receiver there, rather than being fully checked
+on the producer thread. The existing wait_background signal includes delivery.
+
+A delivered pending Task registers a dependency; completion schedules receiver
+polling in a later app batch. The receiver takes the result once, forwarding
+failure/cancellation/already-taken faults. Self or cyclic rendezvous relays fail.
+This does not detect every user-defined future dependency cycle.
+
+Last receiver release releases its source lease, cancelling unfinished work if
+that was the child's last owner. Ownerless receiver detach detaches the source.
+Either disposition is remembered if delivery comes later; app pumping performs
+late cleanup on the app thread. Last sender release without delivery fails a
+waiting receiver with RENDEZVOUS_ABANDONED. A delivered sender remains one-shot
+until explicitly released, even after consumption or receiver cancellation.
+
+There are 64 cells and 128 producer leases per engine. Active Sender owners
+prevent app/engine teardown, including after receiver completion. Release every
+owner explicitly. cancel_tasks drains cancelled internal deliveries;
+shutdown_background requires producers released and cancels remaining receivers
+before freeing transport. A stale Sender lookup after engine shutdown rejects
+through the process-lifetime directory. This is no Send/Arc, implicit destructor,
+compiler-enforced move or general thread-safe Task claim. See
+[T64 validation](validation-t64.md).

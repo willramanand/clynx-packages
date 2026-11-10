@@ -271,6 +271,20 @@ until owner/job pins and native join permit normal session reclamation. User
 resource contents still require explicit ownership/thread contracts; no Send,
 Arc or panic-unwind proof is supplied. See [T63 validation](validation-t63.md).
 
+T64 adds private bounded rendezvous cells and sender leases to the background
+engine. Producer methods validate pointer-free directory/lease generations under
+directory-then-engine locking; they transfer opaque Task tokens without reading
+the app registry. Active sender leases prevent engine teardown. Receiver Task
+polls validate result types/leases, register dependency wakes and take completed
+outputs on the app thread. A bounded relay-chain check rejects rendezvous cycles.
+
+A last-owner receiver hook records cancellation/detach before releasing its
+capture; transport persists while producers or an undrained child retain it.
+Late deliveries are released/detached outside the engine mutex on the app thread
+under its mutation guard. Shutdown cancels receivers and drains children before
+freeing transport. Shared completion notification/reset uses the same mutex as
+publication. No new platform ABI is exposed. See [T64 validation](validation-t64.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

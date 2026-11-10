@@ -118,7 +118,7 @@ fn void? App.close(&self)
     validate_app(self)!;
     if (self.global_mutating) return GLOBAL_BUSY~;
     if (self.active_scopes || self.flushing || self.live_entities || self.live_stores || self.live_resources || (self.tasks && self.tasks.live_leases) ||
-        (self.background && self.background.live_dedicated_leases))
+        (self.background && (self.background.live_dedicated_leases || has_sender_owners(self.background))))
     {
         return ownership::OWNERS_REMAIN~;
     }
