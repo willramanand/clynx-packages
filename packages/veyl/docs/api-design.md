@@ -2375,3 +2375,79 @@ are rejected through normal runtime guards in both optimized modes.
 The frame budgets and local visibility rules remain. Selected Auto/Infer behavior
 does not establish full Taffy/GPUI layout/facade parity, live scrolling or broad
 performance qualification. See [T75 validation](validation-t75.md).
+
+## Uniform-list decorations
+
+Frame.uniform_decoration(list, key) declares a keyed decoration root during BUILD,
+before that list materializes. Build its ordinary element subtree with the scoped
+@decorate_uniform operation after model prepaint, then prepaint again before
+painting. The declaration returns a typed Node; no callback object is retained.
+
+```c3
+el::Node list=frame.uniform_list(frame.root()!,
+    el::box((el::Key)2,200),{1000000,20,1,false},scroll)!;
+el::Node guide=frame.uniform_decoration(list,(el::Key)50)!;
+frame.layout()!;
+frame.@uniform_rows(list; uint index, el::Node row)
+{
+    (void)frame.add(row,el::box((el::Key)7,20).label("row",1,ui::rgb(0xffffff)))!;
+}!;
+frame.prepaint()!;
+frame.@decorate_uniform(guide; el::UniformDecoration context, el::Node overlay)
+{
+    for (uint index=context.first;index<context.end;index++)
+    {
+        ui::Rect row=context.row_bounds(index)!;
+        (void)frame.add(overlay,el::box((el::Key)index+1,row.height)
+            .absolute().left(el::px(4)).top(el::px(row.y)).width(el::px(1))
+            .bg(ui::rgb(0x888888)))!;
+    }
+}!;
+frame.prepaint()!;
+frame.paint()!; frame.commit()!;
+```
+
+UniformDecoration contains first/end/count, item_height, content_width, viewport,
+offset and flipped. first/end is the ascending logical half-open visible range,
+excluding overscan. flipped changes row positions rather than that range order.
+offset uses the existing positive scroll convention. viewport is local
+{0,0,width,height}; the root fills the padded content viewport. row_bounds(index)
+returns a full model row rectangle in those local coordinates, including horizontal
+translation and partial rows. It subtracts model displacement with double
+intermediates before float conversion. A missing index or invalid arithmetic
+rejects through normal runtime guards.
+
+Decorations paint and receive hits after rows, in declaration order regardless of
+builder order, and clip to the content viewport. They do not contribute model
+count, intrinsic size, extent or row measurement. An empty model skips the callback
+and retires previous decoration children. For an empty-state widget, use ordinary
+elements outside the list decoration mechanism.
+
+Each scope can add only below its supplied overlay. It leaves the frame in LAYOUT;
+call prepaint before another decoration scope or paint. Nested virtual lists may
+be declared in the builder, materialized after it, then prepainted before their
+own decoration scopes. Nested regular scroll handles retain the ordinary explicit
+frame/binding pin contract. Every declared decoration must complete once. Failed
+or early-exited scopes cannot reopen or publish partial children, even after a
+caught error and another prepaint; abort the surrounding frame.
+
+Incremental prepaint keeps existing row/root IDs stable. Old children beneath
+pending declared roots reserve slots, then match their committed paths or retire
+on omission. New keys receive fresh generations. Those reservations and internal
+group/root nodes share the existing frame/path budgets; capacity failures reject
+atomically. The reserved path is [list path, UNIFORM_DECORATIONS, decoration key],
+with ordinary child keys underneath. Prefer keeping the declaration Node and
+querying Frame.id after prepaint when assembling identity references.
+
+Keyed reveal waits for an old decoration target while its declared subtree is
+pending. After construction it validates the actual candidate target. The uniform
+owner preserves its model scroll offset for a decoration; other tracked ancestors
+and nested scrollers can reveal it using viewport-local geometry. Omitted targets
+consume the request with the usual stale diagnostic. All identity/scene/snapshot/
+request publication remains commit-only, and abort retains the previous frame.
+
+GPUI's trait supplies a scrolled bounds origin. This C3 value API uses a viewport-
+local root and row_bounds/positive offset to express scrolled decorations without
+large-coordinate cancellation. It does not retain GPUI trait/entity callbacks or
+claim full facade, variable-height, live or performance parity. See
+[T76 validation](validation-t76.md).

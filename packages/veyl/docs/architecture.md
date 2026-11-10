@@ -433,6 +433,24 @@ fixtures now opt into Infer; fixed/percentage viewport styles continue in Auto.
 This implements selected Auto/Infer behavior over the bounded engine, not full
 Taffy available-space/flexbox semantics. See [T75 validation](validation-t75.md).
 
+T76 adds uniform_decoration.c3 and extracts candidate allocation into candidates.c3.
+Decoration roots are declared before list materialization under a reserved group
+path. They are absolute viewport-sized elements, excluded from model measurement
+and extent. After model prepaint, their scoped builder receives resolved scroll
+and visible-range values; row_bounds subtracts the full model offset in double
+before producing nearby float coordinates. The group follows ancestor translation
+while excluding its own list's model translation, and paints/hits after rows.
+
+Builders return to layout; the next prepaint appends IDs while preserving already
+issued ones. Old descendants under pending declared roots reserve candidate slots
+until reconstructed or omitted. Nested pending roots keep their own reservations
+after an outer root completes. Key reveal waits for pending targets and excludes
+the owner's model offset when projecting the decoration branch. Paint requires
+every declared root to have completed once; failed/early scopes cannot reopen.
+Normal frame abort releases captures and leaves the committed scene untouched.
+No retained callback object or native ABI is added. See
+[T76 validation](validation-t76.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

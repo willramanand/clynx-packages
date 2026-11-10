@@ -43,6 +43,7 @@ import uniform_list_checks;
 import uniform_measure_checks;
 import uniform_width_checks;
 import uniform_sizing_checks;
+import uniform_deco_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -106,6 +107,7 @@ fn void run()
     uniform_measure_checks::run();
     uniform_width_checks::run();
     uniform_sizing_checks::run();
+    uniform_deco_checks::run();
     kit_button_checks::run();
     backend_checks::run();
     if (!abi::verify()) libc::exit(1);

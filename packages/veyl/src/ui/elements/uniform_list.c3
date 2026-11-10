@@ -1,7 +1,7 @@
 // Original C3 behavioral adaptation of GPUI's uniform-list range selection.
 // Zed f0d896f2c18a543335eb155f729d36b624695591:
 // crates/gpui/src/elements/uniform_list.rs, blob ad31cda493de9cbd6b7bc9a8bca60fa7288ac48e.
-// Fixed caller-supplied or representative measured heights; decorations remain.
+// Fixed caller-supplied or representative measured heights; keyed decorations.
 module ui::elements;
 import ui, std::math;
 
@@ -68,6 +68,11 @@ fn void? layout_uniform(State* state, uint index, ui::Rect area) @private
     for (uint child=parent.first_child;child;child=state.nodes[child-1].next_sibling)
     {
         NodeData* node=&state.nodes[child-1];
+        if (node.uniform_deco_group)
+        {
+            node.bounds=area; node.layout_bounds=area; layout_children(state,child-1)!;
+            continue;
+        }
         double y=(double)area.y+((double)node.uniform_physical-parent.uniform_plan.first)*spec.item_height;
         if (!math::is_finite(y) || y > (double)math::FLOAT_MAX || y < -(double)math::FLOAT_MAX) return INVALID_ELEMENT~;
         node.bounds={area.x,(float)y,parent.uniform_content_width,spec.item_height}; node.layout_bounds=node.bounds;
@@ -128,6 +133,7 @@ fn void? plan_uniform(Frame frame, Node list) @private
             if (catch resolved) { node.tracker_error=STALE_ELEMENT; break; }
             Slot* target=resolved;
             if (!path_ancestor(node.path,target.path)) { node.tracker_error=STALE_ELEMENT; break; }
+            if (uniform_decoration_path(node,target.path)) break;
             Key key=target.path.keys[node.path.depth];
             if (!key || key > (Key)spec.count) { node.tracker_error=STALE_ELEMENT; break; }
             // Exact prepaint alignment of a child inside this clipped row can

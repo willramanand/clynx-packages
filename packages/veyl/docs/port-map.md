@@ -882,3 +882,20 @@ and height. Constraints, explicit dimensions, weighted flex and anchors reuse th
 common engine. This is selected behavior over the prototype, not full Taffy
 available-space/flexbox or UniformList facade parity. See
 [T75 validation](validation-t75.md).
+
+## T76 uniform-list decorations
+
+Reviewed UniformListDecoration.compute and decoration prepaint/paint in pinned
+[uniform_list.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/uniform_list.rs),
+blob `ad31cda493de9cbd6b7bc9a8bca60fa7288ac48e`. Compute receives the visible
+logical range, bounds, offset, item height and total count. Returned elements
+layout at a definite viewport size and paint after rows under the content mask;
+empty lists skip that branch. No Rust implementation text is copied.
+
+Original C3 adaptation declares keyed roots and uses a lexical post-model builder
+with copied context. Viewport-local row helpers replace reliance on a large
+scrolled origin. A second/incremental prepaint preserves candidate IDs and pending
+subtree reservations, enabling ordinary interactive elements, nested virtual lists
+and commit-only keyed reveal. This selected value/scoped API does not implement
+the retained trait/entity facade or complete list parity. See
+[T76 validation](validation-t76.md).

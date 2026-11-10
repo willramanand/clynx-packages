@@ -457,6 +457,17 @@ Infer explicitly. Geometry, responsive wrapping, ownership and aborted sizing
 changes have portable/Windows headless checked/unchecked evidence. Full Taffy
 sizing parity, decorations, variable heights and live/broad qualification remain.
 
+T76 adds declared keyed uniform-list decoration roots. After model prepaint, a
+scoped builder receives the resolved logical visible range and viewport-local
+row geometry; empty models skip it. Ordinary elements, including nested scrollers
+and virtual lists, clip to the content viewport and paint/hit after rows without
+changing model extent/count. Incremental prepaint preserves issued IDs and reserves
+pending old decoration subtrees; omitted keys retire and failed scopes cannot
+publish. Deferred keyed reveal handles decorations without moving their owner's
+model offset. Pointer/paint, image/text atlas, nested ownership, capacity and
+rollback checks pass headlessly in both optimized modes. Retained trait/entity
+facades, variable-height lists and live/broad qualification remain.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.

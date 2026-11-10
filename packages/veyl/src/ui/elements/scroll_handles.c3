@@ -232,7 +232,11 @@ fn void? apply_scroll_requests(Tree* tree) @private
     {
         NodeData* node=&state.nodes[i-1]; if (!node.tracker.registry) continue;
         ScrollData* data=scroll_data(node.tracker)!;
-        if (node.uniform && (data.request != ScrollRequest.KEY || node.tracker_error)) continue;
+        if (node.uniform && data.request != ScrollRequest.KEY) continue;
+        if (data.request == ScrollRequest.KEY)
+        {
+            node.tracker_keep=false; fault cleared; node.tracker_error=cleared;
+        }
         if (data.request == ScrollRequest.NONE) continue;
         node.tracker_revision=data.revision;
         Slot* slot=&state.candidate[node.id.slot-1];
@@ -260,13 +264,16 @@ fn void? apply_scroll_requests(Tree* tree) @private
         else
         {
             foreach (&candidate : state.nodes[:state.node_count]) if (candidate.id.equals(data.target)) { target=candidate; break; }
+            if (!target && pending_decoration_target(tree,data.target)) { node.tracker_keep=true; continue; }
             if (!target || !path_ancestor(node.path,target.path)) { node.tracker_error=STALE_ELEMENT; continue; }
+            if (node.uniform && uniform_decoration_path(node,target.path)) continue;
         }
         double x=target.layout_bounds.x; double y=target.layout_bounds.y;
         foreach (ancestor : state.nodes[:state.node_count])
         {
             if ((path_equals(node.path,ancestor.path) || path_ancestor(node.path,ancestor.path)) && path_ancestor(ancestor.path,target.path))
             {
+                if (ancestor.uniform && uniform_decoration_path(&ancestor,target.path)) continue;
                 Slot current=state.candidate[ancestor.id.slot-1]; x-=current.offset_x;
                 y-=(double)current.offset-(ancestor.uniform ? ancestor.uniform_plan.base : 0);
             }

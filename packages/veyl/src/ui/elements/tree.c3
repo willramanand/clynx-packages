@@ -193,6 +193,8 @@ struct NodeData
     bool uniform_measure_ready;
     UniformPlan uniform_plan;
     uint uniform_physical;
+    bool uniform_deco_group, uniform_deco_root, uniform_deco_ready, uniform_deco_started;
+    uint uniform_deco_owner, uniform_deco_group_index;
     sz text_offset, text_length;
 }
 struct State @private
@@ -200,6 +202,8 @@ struct State @private
     bool active, layout_dirty, measurement, measure_max_width;
     bool uniform_build, uniform_wrapper;
     uint uniform_row;
+    bool candidate_started;
+    bool[LIMIT] reserved_candidates;
     Phase phase;
     ulong epoch, committed_epoch;
     NodeData[LIMIT] nodes;
@@ -380,6 +384,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     if (root.has_tracker) tracker=capture_scroll(tree,root.tracker,state.epoch+1)!;
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
     state.node_count = 1; state.text_count = 0; state.uniform_build = false; state.uniform_wrapper = false;
+    state.candidate_started=false; state.reserved_candidates={};
     state.nodes[0] = {};
     state.nodes[0].tracker=tracker;
     copy_description(state, &state.nodes[0], root, image_run);
@@ -412,6 +417,8 @@ fn Node? Frame.add(self, Node parent, Element element)
     State* state = require_phase(self, Phase.BUILD)!;
     NodeData* owner = validate_node(self, parent)!;
     if (owner.uniform && !state.uniform_wrapper) return WRONG_PHASE~;
+    if (owner.uniform_deco_group && !state.uniform_wrapper) return WRONG_PHASE~;
+    if (owner.uniform_deco_root && !state.uniform_wrapper && !(state.uniform_build && state.uniform_row == parent.index)) return WRONG_PHASE~;
     if (state.uniform_build && !state.uniform_wrapper &&
         !path_equals(state.nodes[state.uniform_row].path,owner.path) &&
         !path_ancestor(state.nodes[state.uniform_row].path,owner.path)) return WRONG_PHASE~;
@@ -478,7 +485,12 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
     }
     for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
     {
+        if (state.nodes[child-1].uniform_deco_group) continue;
         prepare_regions(state, child - 1, child_shift, child_clip, scroll_parent)!;
+    }
+    for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
+    {
+        if (state.nodes[child-1].uniform_deco_group) prepare_regions(state,child-1,shift,child_clip,scroll_parent)!;
     }
 }
 fn void? Frame.prepaint(self)
@@ -486,38 +498,7 @@ fn void? Frame.prepaint(self)
     State* state = require_phase(self, Phase.LAYOUT)!;
     if (state.measurement) return WRONG_PHASE~;
     foreach (node : state.nodes[:state.node_count]) if (node.uniform && !node.uniform_ready) return WRONG_PHASE~;
-    bool[LIMIT] retained;
-    state.candidate = state.slots;
-    for (uint n = 0; n < state.node_count; n++)
-    {
-        NodeData* node = &state.nodes[n];
-        node.id = {};
-        foreach (index, slot : state.slots)
-        {
-            if (slot.alive && path_equals(slot.path, node.path))
-            {
-                retained[index] = true;
-                node.id = {self.tree.identity, slot.generation, (uint)index + 1};
-                break;
-            }
-        }
-    }
-    foreach (index, &slot : state.candidate) if (!retained[index]) slot.alive = false;
-    for (uint n = 0; n < state.node_count; n++)
-    {
-        NodeData* node = &state.nodes[n];
-        if (node.id.slot) continue;
-        bool assigned = false;
-        foreach (index, &slot : state.candidate)
-        {
-            if (slot.alive || state.issued[index] == ulong::max) continue;
-            *slot = { .path = node.path, .generation = ++state.issued[index], .alive = true };
-            node.id = {self.tree.identity, slot.generation, (uint)index + 1};
-            assigned = true;
-            break;
-        }
-        if (!assigned) return CAPACITY~;
-    }
+    prepare_candidates(self)!;
     for (uint n = 0; n < state.node_count; n++)
     {
         NodeData* node = &state.nodes[n];
@@ -578,13 +559,21 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
         paint_image(state, node)!;
         if (node.style.border_width) state.staging.rounded(node.bounds, node.style.border_color, node.style.corner_radius, node.style.border_width)!;
         paint_text(state, node)!;
-        for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling) paint_node(state, child - 1, hovered)!;
+        for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
+        {
+            if (!state.nodes[child-1].uniform_deco_group) paint_node(state,child-1,hovered)!;
+        }
+        for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
+        {
+            if (state.nodes[child-1].uniform_deco_group) paint_node(state,child-1,hovered)!;
+        }
         paint_focus(state, node)!;
     }!;
 }
 fn void? Frame.paint(self)
 {
     State* state = require_phase(self, Phase.PREPAINT)!;
+    foreach (node : state.nodes[:state.node_count]) if (node.uniform_deco_root && !node.uniform_deco_ready) return WRONG_PHASE~;
     state.staging.reset();
     Hit hovered = hit_at(state.candidate_hits[:state.candidate_hit_count], state.pointer.x, state.pointer.y);
     paint_node(state, 0, hovered.id)!;

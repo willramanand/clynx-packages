@@ -116,7 +116,9 @@ reveal/input routing, with headless evidence in [T74](docs/validation-t74.md).
 Uniform lists now expose upstream-default Auto and explicit Infer sizing, with
 content caps, style precedence and responsive sample reconciliation checked in
 [T75](docs/validation-t75.md). Content-sized callers select Infer explicitly.
-Decorations and variable-height lists remain.
+Keyed list decorations now build from resolved visible-range context, with clipped
+element overlays, nested lists and stable incremental frame IDs checked in
+[T76](docs/validation-t76.md). Variable-height lists remain.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).
