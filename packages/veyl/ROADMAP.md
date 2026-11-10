@@ -159,6 +159,10 @@ Button: five variants, four sizes, controlled selected/disabled styles and
 centered static text. Safe/unchecked/native/GPU checks pass; live Add, Tab/Enter
 Reset and keyed reorder review ran. The Button module and broader Kit remain
 incomplete, including icons, loading, tooltips and accessibility integration.
+T39 adds copied key sequences and a portable resolver with scope-pinned prefixes,
+ambiguous exact fallbacks, explicit deadlines and ordered unmatched-key replay.
+Focused checked/unchecked tests run without native event integration; Windows
+deadline wakeup, tree lifecycle and key/text correlation are the next work.
 
 Next continue T5 with remaining key/text correlation and chords, plus
 remaining layout/rendering foundations.
@@ -184,7 +188,7 @@ API audit remains open.
 | Area | Current position |
 |---|---|
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
-| Keyboard/shortcuts/actions | 80 named keys, contextual command maps and committed capture/bubble routes checked; chords, printable key/text correlation and broader map remain |
+| Keyboard/shortcuts/actions | 80 named keys, contextual maps/action routes and portable chord resolver checked; tree/native chord integration, printable key/text correlation and broader map remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |

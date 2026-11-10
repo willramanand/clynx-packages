@@ -836,3 +836,42 @@ the control's rectangular clip bounds the visible output.
 Icons, custom children, other variants, outlines, loading, tooltips, groups,
 dropdowns, accessibility integration and the broader upstream theme system remain.
 See [T38 validation](validation-t38.md) and [the source mapping](port-map.md#t38-kit-button-and-theme-references).
+
+### Copied key sequences and resolver
+
+`Keymap.bind_sequence(strokes, action, context, repeatable)` copies one to four
+strokes. `unbind_sequence` removes exactly that sequence/context; `bind` and
+`unbind` keep their single-stroke behavior. `sequence(slice)` creates a checked
+copied `Sequence`. `match_sequence` returns an exact match. `prefix` also reports
+whether more strokes can complete a binding. The closest context with any
+matching prefix owns that prefix; a pending local chord cannot complete a global
+binding instead. Legacy `match(stroke)` remains exact-only.
+
+`input::bindings::resolver(timeout_ms = 1000)` constructs a copied `Resolver`,
+with an explicit timeout from 1 to 60000 ms. Call `step(&map, stroke, contexts,
+now_ms, repeat)` for key-down input and `expire(&map, contexts, now_ms)` when its
+deadline is reached. Both return ordered `Resolution.storage[:count]` deliveries.
+Dispatch `COMMAND.command.action`, or replay `REPLAY.stroke` once through normal
+input handling, in order. Never feed replayed strokes back through the resolver.
+`pending` reports whether a prefix remains. Nothing invokes application callbacks.
+
+An exact binding that is also a longer binding's prefix waits. Completing the
+longer sequence dispatches it; mismatch/timeout dispatches the longest buffered
+exact fallback, then returns any unmatched buffered suffix before considering
+the new stroke afresh. Without a fallback the buffered input replays in order.
+Repeated key-downs cannot advance a pending sequence or extend its deadline.
+Fresh single-key commands retain their explicit repeat policy.
+
+The caller supplies a monotonic clock. Backward time, invalid input/map/contexts
+and overflowing deadline arithmetic reject before publishing resolver changes.
+Pending state captures the map's exact used values and context path; changes
+cancel the old prefix before processing new input or timeout. The `cancel`
+operation discards pending input without dispatch. Copies are independent values,
+not exclusive or exactly-once authority across copied resolvers.
+
+This is the shared resolver foundation. The current demo still calls the T27
+single-key consumer. Tree focus/blur/composition cancellation, timed native poll
+wakeup, safe replay dispatch and key/text correlation must be connected before
+native chords or arbitrary printable shortcuts are claimed. Context predicates,
+keybinding string parsing, source precedence/disabled bindings and full upstream
+keymap compatibility also remain. See [T39 validation](validation-t39.md).

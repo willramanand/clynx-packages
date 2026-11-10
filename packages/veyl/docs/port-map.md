@@ -157,3 +157,17 @@ Theme values copy directly rather than using Rust global/Rc/Arc infrastructure.
 No Rust implementation text was copied. Full Button and theme API/style parity,
 icons, custom content, loading, tooltips, native accessibility and the remaining
 component library are not claimed by this first subset.
+
+## T39 key-sequence reference
+
+The pinned GPUI [keymap.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap.rs)
+was read through the GitHub connector for exact versus pending sequence matching,
+context precedence and possible next bindings. Git blob identity:
+`6283fe6b968455aae5285c36326970419c36c67b`.
+
+The resolver is original C3 code with a four-stroke bound, copied context/map
+snapshots, explicit monotonic deadlines and ordered command/replay values.
+The closest matching context owns a pending prefix until it resolves. This is an
+explicit C3 prototype policy, not a reproduction of upstream source/meta/null
+binding precedence or all context predicates. No Rust implementation text was
+copied. Tree/native dispatch, wakeup and text correlation remain separate work.
