@@ -593,6 +593,17 @@ unchecked builds. The existing element-frame path is still active. Next complete
 the current Element style mapping and GPUI device-pixel behavior, then connect
 text/image measurement and frame/list rollback before selecting that engine for
 element frames. This is partial core layout coverage, not full GPUI parity.
+T87 adds all layout fields consumed by the pinned GPUI Taffy adapter within
+declared grid bounds, plus copied Element translation and the authored/stroke,
+measurement-ceiling and final absolute-edge device-pixel pipeline. Native
+percent/min/max/rem/basis/aspect, margins/insets, wrap/alignment, per-edge metrics,
+overflow gutters and grid placement have independent geometry checks at 1x,
+1.25x and 1.5x. An oversized-padding regression corrected the older nonnegative
+available-space assumption; signed finite constraints now reach measurement
+while known/results stay nonnegative. Next connect the typed engine to existing
+element-frame text/image/list staging and rollback, then cover custom elements/
+views and window dependencies. The existing frame path remains active and live
+DPI/rendering qualification is unrun.
 The first label Button/theme from T38 remains a partial Kit slice; Kit expansion
 is deferred under the accepted faster-completion approach.
 

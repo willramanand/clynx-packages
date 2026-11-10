@@ -1,5 +1,15 @@
 # Third-party notices
 
+The T87 layout conversion and device-pixel rules follow the pinned GPUI adapter,
+style, geometry and utility references. GPUI's crate declares Apache-2.0; its
+notice is retained in [third_party/gpui/LICENSE-APACHE.txt](../third_party/gpui/LICENSE-APACHE.txt),
+from pinned `crates/gpui/LICENSE-APACHE`, blob
+`1cd601d0a3affae83854be02a0afdec3b7a9ec4d`, copyright 2022–2025 Zed Industries,
+Inc. The native kernel's package metadata records MIT and Apache-2.0 terms;
+this does not introduce a runtime dependency on the Rust GPUI crate. Source
+identities and original C3/private packet boundaries are documented in
+[T87 validation](validation-t87.md) and [the port map](port-map.md).
+
 The Windows layout engine and isolated bridge checks use Taffy 0.15.0 and selected supporting
 crates. Exact identities and retained licenses are recorded in
 [layout dependency notices](../third_party/layout-dependencies.md). This

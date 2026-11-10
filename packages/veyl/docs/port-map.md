@@ -1,5 +1,12 @@
 # Port boundaries and source references
 
+T87 extends the engine using pinned GPUI layout conversion and device-pixel
+semantics from `style.rs` (blob `323c79e004fef41ffce959ac67eee2600ab50d39`),
+`util.rs` (`13ee752dadf00ac0f4f2e450bb908ba544550943`) and grid placement in
+`geometry.rs` (`234299825c92fd53e05d284559d166cce0d33dac`). The source/contract
+ledger records these identities. The C3 implementation remains original, with
+private supporting Taffy computation. See [T87 validation](validation-t87.md).
+
 T86 promotes the pinned Taffy kernel and package identities into `native/layout`.
 Public C3 `ui::layout` owns engine leases and checked LayoutIds; the Windows-only
 selected adapter in `src/layout/taffy` keeps packets/native IDs private. The

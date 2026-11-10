@@ -1,36 +1,30 @@
-// Private, short-lived ABI packets. No Taffy node IDs escape the native call.
+// Private rich layout packets; no Taffy IDs cross this boundary.
 module layout::taffy::raw @private;
-struct Node
+struct Value { uint kind; float value; }
+struct Edges { Value left; Value top; Value right; Value bottom; }
+struct Placement { uint kind; int value; }
+struct Style
 {
-    uint parent;
-    uint display;
-    uint direction;
-    uint columns;
-    float width;
-    float height;
-    float grow;
-    float shrink;
-    float gap_x;
-    float gap_y;
-    float padding;
-    float intrinsic_width;
-    float intrinsic_height;
+    uint display, direction, wrap, position;
+    uint overflow_x, overflow_y;
+    uint align_items, align_self, align_content, justify_content;
+    uint columns, rows, column_min, row_min;
+    Value width, height, min_width, min_height, max_width, max_height, basis;
+    Edges margin, inset, padding, border;
+    Value gap_x, gap_y;
+    float scrollbar_width, grow, shrink, aspect_ratio;
+    uint has_aspect_ratio;
+    Placement column_start, column_end, row_start, row_end;
 }
+struct Node { uint parent; Style style; }
 struct Bounds { float x; float y; float width; float height; }
 struct Space { uint width_kind; uint height_kind; float width; float height; }
 struct Measurement
 {
-    uint node;
-    uint known_mask;
-    uint width_kind;
-    uint height_kind;
-    float known_width;
-    float known_height;
-    float available_width;
-    float available_height;
+    uint node, known_mask, width_kind, height_kind;
+    float known_width, known_height, available_width, available_height;
 }
 struct MeasuredSize { float width; float height; }
-alias MeasureFn = fn int(Measurement* input, MeasuredSize* output, void* context);
-extern fn uint abi(uint field) @cname("gpui_taffy_probe_abi");
-extern fn int layout(Node* nodes, uint count, float width, float height, Bounds* output, uint capacity) @cname("gpui_taffy_probe_layout");
-extern fn int measured(Node* nodes, uint count, Space* space, MeasureFn measure, void* context, Bounds* output, uint capacity) @cname("gpui_taffy_probe_measured");
+alias MeasureFn=fn int(Measurement* input, MeasuredSize* output, void* context);
+extern fn uint abi(uint field) @cname("gpui_c3_layout_abi");
+extern fn int compute(Node* nodes, uint count, Space* space, MeasureFn measure, void* context, Bounds* output, uint capacity) @cname("gpui_c3_layout_compute");

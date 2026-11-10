@@ -1,5 +1,9 @@
 # T86: production layout engine boundary
 
+T87 later extends the initial style subset and changes the engine default from
+unrounded bounds to GPUI device-pixel snapping. See
+[T87 validation](validation-t87.md) for the current pipeline and evidence.
+
 Executed headlessly on Windows x64, 2026-11-10. Public `ui::layout` now provides
 an App-bound checked engine and node identities. Its Windows backend executes
 the pinned Taffy kernel. This does not switch the existing element-frame layout

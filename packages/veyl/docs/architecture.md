@@ -15,7 +15,7 @@ src/
   input/                    portable normalized input values
   ui/
     scene.c3                clipped scene construction
-    layout/                 checked engines/IDs, copied style/measurement values
+    layout/                 checked engines/IDs, styles, measurement/device rules
     elements/               tree/lifecycle, layout, pointer, focus, scrolling
     list/                   owned variable-height cache/index and private frame capture
   kit/                      reusable control descriptions and copied theme values
@@ -64,9 +64,19 @@ a deterministic ownership-test backend with no Taffy correctness claim.
 `tools/bootstrap-layout.ps1` performs explicit locked local setup; normal Windows
 builds call `tools/build/layout.ps1` offline and copy the DLL beside executables.
 The experimental C3 frontends remain excluded and use the same kernel through
-`tools/check-taffy.ps1`. The [audit](api-audit.md) records remaining full style/DPI,
-text/image and frame/list integration. The old element-frame layout remains
+`tools/check-taffy.ps1`. The [audit](api-audit.md) records the layout surface and remaining
+text/image/frame/list integration and qualification. The old element-frame layout remains
 active; no new macOS/Linux implementation or qualification is claimed.
+
+T87 adds the pinned layout-field converter and GPUI device-space rules in common
+`ui::layout`, plus resource-free `Element.layout_style` translation. Authored
+styles stay logical in engine storage; private candidates resolve rem/pixel
+metrics, callbacks receive logical known/available constraints and measured
+sizes ceil in device space. Publication accumulates raw device origins before
+snapping absolute edges. The private rich packet is distinct from the retained
+evaluation ABI, and both use one Rust tree solver. The actual element-frame
+text/image/list adapter and real DPI/render qualification remain. See
+[layout styles](layout-style.md).
 
 Applications use core state, Kit controls and UI descriptions. Kit creates checked
 built-in element values and carries no native ABI or disposable resources. UI creates C3 render primitives

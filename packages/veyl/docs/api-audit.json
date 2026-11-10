@@ -3,7 +3,7 @@
   "as_of": "2026-11-10",
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
-  "scope": "Root facade ledger and selected AppContext/Element/View/Taffy contracts; transitive wildcard exports, full style API and platform APIs not exhaustively enumerated.",
+  "scope": "Root facade ledger and selected context/Element/View/Taffy contracts plus pinned layout-style, device-pixel and grid-placement fields; transitive wildcard exports, full Style paint/refinement API and platform APIs not exhaustively enumerated.",
   "coverage_percentage": null,
   "sources": [
     {
@@ -45,6 +45,21 @@
       "path": "Cargo.lock",
       "git_blob": "9bd8b4cc56f6b6f255e23b5ffadfd220464e9e9b",
       "line_count": 23101
+    },
+    {
+      "path": "crates/gpui/src/style.rs",
+      "git_blob": "323c79e004fef41ffce959ac67eee2600ab50d39",
+      "line_count": 1530
+    },
+    {
+      "path": "crates/gpui/src/util.rs",
+      "git_blob": "13ee752dadf00ac0f4f2e450bb908ba544550943",
+      "line_count": 253
+    },
+    {
+      "path": "crates/gpui/src/geometry.rs",
+      "git_blob": "234299825c92fd53e05d284559d166cce0d33dac",
+      "line_count": 4089
     }
   ],
   "root_reexports": [
@@ -570,9 +585,9 @@
         "request_layout"
       ],
       "status": "partial",
-      "implementation": "src/ui/layout/ownership.c3",
-      "evidence": "tests/platform/windows/layout.c3",
-      "gap": "T86 requests copied styles and checked child-before-parent nodes through a production Taffy backend. Pixel/auto dimensions, flex direction/growth, uniform padding/gaps and equal-column grid work; full GPUI style conversion remains."
+      "implementation": "src/ui/layout/style.c3",
+      "evidence": "tests/platform/windows/layout_style.c3",
+      "gap": "T87 maps all layout fields used by the pinned GPUI Taffy conversion, within declared C3 capacity bounds. Existing Element.layout_style translates its sizing/wrap/alignment/margins/insets. Full element-frame/text/list integration and broad layout qualification remain."
     },
     {
       "id": "LAY03",
@@ -582,9 +597,9 @@
         "request_measured_layout"
       ],
       "status": "partial",
-      "implementation": "src/ui/layout/measured.c3",
-      "evidence": "tests/platform/windows/layout.c3",
-      "gap": "T86 routes typed measured-leaf callbacks through the production engine with checked LayoutId and known/definite/min/max constraints. Production font/text services and element-frame integration remain."
+      "implementation": "src/ui/layout/device.c3",
+      "evidence": "tests/platform/windows/layout_style.c3",
+      "gap": "T87 sends known/available dimensions to typed callbacks in logical units and rounds measured results up in device space. Finite signed available space is preserved for oversized padding. Actual font/text/frame routing remains."
     },
     {
       "id": "LAY04",
@@ -594,9 +609,9 @@
         "stretch_auto_size_to_fill"
       ],
       "status": "partial",
-      "gap": "T86 fills only auto root dimensions and preserves explicit dimensions. Device-pixel authored-length snapping remains.",
+      "gap": "Root auto fill preserves explicit dimensions; T87 compute resolves authored pixel/rem metrics in device space. Real window DPI notifications and element-frame integration remain.",
       "implementation": "src/ui/layout/ownership.c3",
-      "evidence": "tests/platform/windows/layout.c3"
+      "evidence": "tests/platform/windows/layout_style.c3"
     },
     {
       "id": "LAY05",
@@ -607,8 +622,8 @@
       ],
       "status": "partial",
       "implementation": "src/ui/layout/compute.c3",
-      "evidence": "tests/platform/windows/layout.c3",
-      "gap": "T86 computes selected roots through the native Taffy kernel with busy guards, candidate validation and atomic publication. Full style/DPI conversion, incremental dirtying/cache and element-frame/list routing remain."
+      "evidence": "tests/platform/windows/layout_style.c3",
+      "gap": "T87 computes rich styles with authored/measurement/absolute-edge snapping and atomic output. Incremental native dirtying/cache, Window/App text services and existing element-frame/list routing remain."
     },
     {
       "id": "LAY06",
@@ -619,8 +634,8 @@
       ],
       "status": "partial",
       "implementation": "src/ui/layout/compute.c3",
-      "evidence": "tests/platform/windows/layout.c3",
-      "gap": "T86 returns checked parent-relative or absolute unrounded bounds, retaining independent roots and rejecting stale model geometry. GPUI device-space absolute edge snapping remains."
+      "evidence": "tests/platform/windows/layout_style.c3",
+      "gap": "T87 publishes snapped absolute logical bounds and corresponding relative bounds, accumulating raw device-space parent origins before edge snapping. Explicit raw comparison mode exists; live DPI/GPU/performance qualification remains."
     },
     {
       "id": "LAY07",
@@ -634,9 +649,9 @@
         "opaque layout identity"
       ],
       "status": "partial",
-      "gap": "T86 adds owner/epoch/index checked nonowning LayoutIds alongside typed copied known/space values. Complete context/graph-edit facade and default-space helper conventions remain; native NodeIds never escape.",
-      "implementation": "src/ui/layout/ownership.c3",
-      "evidence": "tests/unit/layout_engine.c3"
+      "gap": "Checked owner/epoch/index LayoutIds, definite/min/max-content values and min_size helper exist. Available space is finite signed; known/results stay nonnegative. Broader context/graph-edit facade and frame wiring remain.",
+      "implementation": "src/ui/layout/measurement.c3",
+      "evidence": "tests/unit/layout_measurement.c3"
     },
     {
       "id": "BUILTINS",
@@ -659,6 +674,73 @@
       ],
       "status": "not audited",
       "gap": "Reexports recorded; prior scoped list/div/image evidence is in port inventory, not full module parity."
+    },
+    {
+      "id": "LAY08",
+      "source": "crates/gpui/src/style.rs",
+      "owner": "Style layout fields",
+      "members": [
+        "display",
+        "overflow",
+        "scrollbar_width",
+        "position",
+        "inset",
+        "size",
+        "min_size",
+        "max_size",
+        "aspect_ratio",
+        "margin",
+        "padding",
+        "border_widths",
+        "align_items",
+        "align_self",
+        "align_content",
+        "justify_content",
+        "gap",
+        "flex_direction",
+        "flex_wrap",
+        "flex_basis",
+        "flex_grow",
+        "flex_shrink",
+        "grid_cols",
+        "grid_rows",
+        "grid_location"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/layout/style.c3",
+      "evidence": "tests/platform/windows/layout_style.c3",
+      "gap": "T87 converts these pinned layout fields into the private Taffy kernel, with bounded grid tracks/lines/spans. Full Style paint/refinement/inheritance API and existing element-frame migration remain; this is not whole-style or CSS parity."
+    },
+    {
+      "id": "LAY09",
+      "source": "crates/gpui/src/util.rs",
+      "owner": "Device-pixel helpers",
+      "members": [
+        "round_half_toward_zero",
+        "round_to_device_pixel",
+        "round_stroke_to_device_pixel",
+        "ceil_to_device_pixel"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/layout/device.c3",
+      "evidence": "tests/platform/windows/layout_style.c3",
+      "gap": "T87 executes authored/stroke/measurement and final absolute-edge rules at 1x, 1.25x and 1.5x, including nested unrounded origins. Actual display/DPI/rendering and broader numeric/performance qualification remain."
+    },
+    {
+      "id": "LAY10",
+      "source": "crates/gpui/src/geometry.rs",
+      "owner": "GridLocation/GridPlacement",
+      "members": [
+        "row",
+        "column",
+        "Line",
+        "Span",
+        "Auto"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/layout/style.c3",
+      "evidence": "tests/platform/windows/layout_style.c3",
+      "gap": "T87 supports explicit/negative lines, spans and auto placement as copied C3 values with capacity limits. Full geometry API and broader grid qualification remain."
     }
   ],
   "next_priority": [

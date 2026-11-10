@@ -4,7 +4,7 @@ import gpui @public, ownership, ownership::lease @public;
 const NODE_LIMIT=4096;
 const DEPTH_LIMIT=256;
 excuse { REGISTRY_CLOSED, INVALID_STYLE, STALE_LAYOUT_ID, LAYOUT_BUSY, INVALID_CHILD,
-    CAPACITY, GENERATION_EXHAUSTED, STALE_GEOMETRY, NOT_ROOT, MEASUREMENT_REQUIRED, INVALID_LAYOUT, BACKEND_FAILED, ABI_MISMATCH }
+    CAPACITY, GENERATION_EXHAUSTED, STALE_GEOMETRY, NOT_ROOT, MEASUREMENT_REQUIRED, INVALID_LAYOUT, INVALID_OPTIONS, BACKEND_FAILED, ABI_MISMATCH }
 struct Resource @private { Data* data; }
 fn void Resource.dispose(&self) { mem::free(self.data); *self={}; }
 alias Leases=lease::Registry{Resource};

@@ -15,11 +15,12 @@ excuse { INVALID_CONSTRAINT, INVALID_MEASUREMENT }
 fn AvailableSpace definite(float pixels) => {.kind=SpaceKind.DEFINITE,.pixels=pixels};
 fn AvailableSpace min_content() => {.kind=SpaceKind.MIN_CONTENT};
 fn AvailableSpace max_content() => {.kind=SpaceKind.MAX_CONTENT};
+fn SpaceSize min_size() => {min_content(),min_content()};
 fn KnownDimension known(float pixels) => {.known=true,.pixels=pixels};
 fn bool nonnegative(float value) @private => math::is_finite(value) && value >= 0;
 fn void? AvailableSpace.validate(self)
 {
-    if ((uint)self.kind > (uint)SpaceKind.MAX_CONTENT || !nonnegative(self.pixels) ||
+    if ((uint)self.kind > (uint)SpaceKind.MAX_CONTENT || !math::is_finite(self.pixels) ||
         (self.kind != SpaceKind.DEFINITE && self.pixels != 0)) return INVALID_CONSTRAINT~;
 }
 fn void? KnownDimension.validate(self)

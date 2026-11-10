@@ -1,5 +1,9 @@
 # T85: shared measurement values and dynamic Taffy callbacks
 
+T87 later corrects the initial nonnegative available-space guard: Taffy can
+produce finite negative content constraints when padding exceeds box size.
+Known/result dimensions remain nonnegative. See [T87 validation](validation-t87.md).
+
 Executed headlessly on Windows x64, 2026-11-10. Shared C3 measurement values now
 compile in the production source groups. The isolated exact-version bridge can
 invoke real fallible C3 callbacks with typed caller state. Production still uses

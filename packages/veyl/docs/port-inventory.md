@@ -21,6 +21,12 @@ transactional relative/absolute bounds. Its native flex/grid/measured geometry i
 executed; the existing element-frame path still uses its previous layout engine.
 Broader style/DPI/text/list integration remains, so this does not complete the
 layout families below.
+T87 adds the pinned layout-field surface and device-space rounding pipeline to
+that engine, with copied Element translation and signed available-space support.
+Native geometry checks cover richer sizing, margins/insets, wrapping/alignment,
+grid placement and selected fractional scales. The element-frame switch and
+text/image/list integration remain; these checks are not full CSS/style API or
+actual monitor/GPU qualification.
 
 The earlier 12-area estimate describes work streams. A full port contains many
 more behaviors within them. This checklist makes those behaviors explicit;

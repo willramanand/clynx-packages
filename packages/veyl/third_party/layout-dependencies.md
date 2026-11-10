@@ -1,5 +1,11 @@
 # Layout dependencies
 
+The layout conversion/rounding reference is GPUI at the pinned Zed commit,
+Apache-2.0. Its [retained notice](gpui/LICENSE-APACHE.txt) preserves the upstream
+copyright and terms. GPUI itself is not linked as a Rust crate. The original
+supporting kernel plus these adaptation references are recorded as MIT AND
+Apache-2.0 in its package metadata.
+
 The Windows production layout engine and isolated bridge checks use the following
 libraries. T86 promotes the shared kernel into `native/layout`; its `pin.json`
 and `Cargo.lock` record identities and checksums. Bootstrap downloads are confined

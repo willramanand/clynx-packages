@@ -67,7 +67,7 @@ type MeasureFn = Option<unsafe extern "C" fn(*const Measurement, *mut MeasuredSi
 
 fn decode_space(kind: u32, pixels: f32) -> Result<AvailableSpace, i32> {
     match kind {
-        0 if nonnegative(pixels) => Ok(AvailableSpace::Definite(pixels)),
+        0 if pixels.is_finite() => Ok(AvailableSpace::Definite(pixels)),
         1 if pixels == 0.0 => Ok(AvailableSpace::MinContent),
         2 if pixels == 0.0 => Ok(AvailableSpace::MaxContent),
         _ => Err(1),
@@ -84,33 +84,18 @@ fn encode_space(space: AvailableSpace) -> (u32, f32) {
 
 fn solve(nodes: &[Node], available: Size<AvailableSpace>, callback: MeasureFn,
     callback_context: *mut c_void) -> Result<Vec<Bounds>, i32> {
-    if nodes.is_empty() || nodes.len() > LIMIT {
-        return Err(1);
-    }
-    let mut depths = vec![0; nodes.len()];
-    let mut children = vec![Vec::new(); nodes.len()];
-    for (index, n) in nodes.iter().enumerate() {
-        if (index == 0 && n.parent != u32::MAX) || (index > 0 && n.parent as usize >= index)
-            || n.display > 3 || n.direction > 3 || n.columns > 64
+    let mut parents = Vec::with_capacity(nodes.len());
+    let mut styles = Vec::with_capacity(nodes.len());
+    let mut intrinsic = Vec::with_capacity(nodes.len());
+    for n in nodes {
+        if n.display > 3 || n.direction > 3 || n.columns > 64
             || (n.display == 1 && n.columns == 0) || (n.display != 1 && n.columns != 0)
             || ![n.width, n.height].iter().all(|v| *v == -1.0 || nonnegative(*v))
             || ![n.grow, n.shrink, n.gap_x, n.gap_y, n.padding, n.intrinsic_width, n.intrinsic_height]
-                .iter().all(|v| nonnegative(*v)) {
-            return Err(1);
-        }
-        if index > 0 {
-            let parent = n.parent as usize;
-            depths[index] = depths[parent] + 1;
-            if depths[index] > DEPTH_LIMIT { return Err(1); }
-            children[parent].push(index);
-        }
-    }
-    let mut tree = TaffyTree::<(u32, Size<f32>)>::new();
-    tree.disable_rounding();
-    let mut ids = vec![None; nodes.len()];
-    // Children are created before their parent; no native ID crosses the ABI.
-    for (index, n) in nodes.iter().enumerate().rev() {
-        let style = Style {
+                .iter().all(|v| nonnegative(*v)) { return Err(1); }
+        parents.push(n.parent);
+        intrinsic.push(Size { width: n.intrinsic_width, height: n.intrinsic_height });
+        styles.push(Style {
             display: match n.display { 0 => Display::Flex, 1 => Display::Grid, 2 => Display::None, _ => Display::Block },
             flex_direction: match n.direction { 0 => FlexDirection::Row, 1 => FlexDirection::Column,
                 2 => FlexDirection::RowReverse, _ => FlexDirection::ColumnReverse },
@@ -121,9 +106,33 @@ fn solve(nodes: &[Node], available: Size<AvailableSpace>, callback: MeasureFn,
             padding: Rect { left: length(n.padding), right: length(n.padding), top: length(n.padding), bottom: length(n.padding) },
             grid_template_columns: if n.columns > 0 { vec![fr(1.0); n.columns as usize] } else { vec![] },
             ..Default::default()
-        };
+        });
+    }
+    solve_tree(&parents, &styles, &intrinsic, available, callback, callback_context)
+}
+
+fn solve_tree(parents: &[u32], styles: &[Style], intrinsic: &[Size<f32>],
+    available: Size<AvailableSpace>, callback: MeasureFn, callback_context: *mut c_void) -> Result<Vec<Bounds>, i32> {
+    if parents.is_empty() || parents.len() > LIMIT || styles.len() != parents.len() || intrinsic.len() != parents.len() { return Err(1); }
+    let mut depths = vec![0; parents.len()];
+    let mut children = vec![Vec::new(); parents.len()];
+    for (index, &parent) in parents.iter().enumerate() {
+        if (index == 0 && parent != u32::MAX) || (index > 0 && parent as usize >= index) { return Err(1); }
+        if index > 0 {
+            let parent = parent as usize;
+            depths[index] = depths[parent] + 1;
+            if depths[index] > DEPTH_LIMIT { return Err(1); }
+            children[parent].push(index);
+        }
+    }
+    let mut tree = TaffyTree::<(u32, Size<f32>)>::new();
+    tree.disable_rounding();
+    let mut ids = vec![None; parents.len()];
+    // Children are created before their parent; no native ID crosses the ABI.
+    for index in (0..parents.len()).rev() {
+        let style = styles[index].clone();
         let id = if children[index].is_empty() {
-            tree.new_leaf_with_context(style, (index as u32, Size { width: n.intrinsic_width, height: n.intrinsic_height }))
+            tree.new_leaf_with_context(style, (index as u32, intrinsic[index]))
         } else {
             let child_ids: Vec<_> = children[index].iter().map(|&i| ids[i].unwrap()).collect();
             tree.new_with_children(style, &child_ids)
@@ -153,7 +162,7 @@ fn solve(nodes: &[Node], available: Size<AvailableSpace>, callback: MeasureFn,
         })
     }).map_err(|_| 2)?;
     if measurement_error { return Err(4); }
-    let mut output = Vec::with_capacity(nodes.len());
+    let mut output = Vec::with_capacity(parents.len());
     for id in ids {
         let layout = tree.layout(id.unwrap()).map_err(|_| 2)?;
         if ![layout.location.x, layout.location.y].iter().all(|v| v.is_finite())
@@ -211,3 +220,5 @@ pub extern "C" fn gpui_taffy_probe_abi(field: u32) -> u32 {
         _ => 0,
     }
 }
+
+mod rich;

@@ -52,15 +52,17 @@ with a borrowed typed context and fallible C3 callback using shared
 reach the callback. Original C3 faults and invalid results reject the whole
 output and suppress later callbacks; callback side effects on the caller context
 are not rolled back. No callback or context pointer is retained after the call.
-The complete GPUI style conversion, device-pixel
-snapping, incremental cache, list reconciliation and full element-frame integration are
-still required. The production engine now has checked leases/IDs and
-transactional bounds publication. See [the audit](../../docs/api-audit.md).
+These retained frontends intentionally keep their original small style and
+unrounded bounds contract. T87's richer production style/device-pixel pipeline
+is documented in [layout styles](../../docs/layout-style.md). Incremental native
+cache and actual element-frame/text/list integration remain. The production
+engine has checked leases/IDs and transactional publication. See
+[the audit](../../docs/api-audit.md).
 
 Dependency decision: T86 now supplies a private Taffy adapter through the
-production `ui::layout` engine, preserving public C3 contracts. Keep the existing layout path working while
-the adapter gains style and measured-leaf parity; switch production only with
-executed geometry/ownership evidence. The proof's DLL linkage is an evaluation
+production `ui::layout` engine, preserving public C3 contracts. Keep the existing
+element-frame path working while text/image/list routing and frame rollback are
+integrated; switch that path with executed geometry/ownership evidence. The DLL linkage is an evaluation
 choice; final packaging and static-versus-shared linking remain open.
 
 Taffy is MIT, copyright Visly Inc. and Taffy Authors. See

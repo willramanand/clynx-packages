@@ -80,7 +80,7 @@ fn void run()
     near(output[0].height,30,"fresh call recovers after callback failure");
     check(output[2].x == 888,"extra measured output capacity untouched");
     uint before=context.calls;
-    check(@fault_is(measured::layout{Context}(nodes[..],{ly::definite(-1),ly::max_content()},&context,&measure,output[..]),ly::INVALID_CONSTRAINT),"invalid available space rejected before callback");
+    check(@fault_is(measured::layout{Context}(nodes[..],{ly::definite(bitcast(0x7fc00000U,float)),ly::max_content()},&context,&measure,output[..]),ly::INVALID_CONSTRAINT),"nonfinite available space rejected before callback");
     check(@fault_is(measured::layout{Context}(nodes[..],{ly::definite(200),ly::max_content()},null,&measure,output[..]),probe::INVALID_LAYOUT),"missing typed context rejected");
     check(context.calls == before,"invalid admissions do not invoke user callback");
 

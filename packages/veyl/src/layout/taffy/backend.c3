@@ -4,14 +4,14 @@ import ui::layout @public;
 import layout::taffy::raw @public;
 alias ly=module ui::layout;
 struct Scratch @private { raw::Node[ly::NODE_LIMIT] nodes; raw::Bounds[ly::NODE_LIMIT] bounds; }
-struct Invocation @private { ly::ComputeNode[] nodes; void* context; ly::MeasureCall measure; fault error; }
+struct Invocation @private { ly::ComputeNode[] nodes; void* context; ly::MeasureCall measure; ly::LayoutOptions options; fault error; }
 fn void? deliver(Invocation* invocation, raw::Measurement* packet, raw::MeasuredSize* output) @private
 {
     if ((sz)packet.node >= invocation.nodes.len || packet.known_mask > 3 || packet.width_kind > 2 || packet.height_kind > 2) return ly::INVALID_CONSTRAINT~;
     ly::Measurement input={.node=packet.node,
         .known={{(packet.known_mask & 1) != 0,packet.known_width},{(packet.known_mask & 2) != 0,packet.known_height}},
         .available={{(ly::SpaceKind)packet.width_kind,packet.available_width},{(ly::SpaceKind)packet.height_kind,packet.available_height}}};
-    input.validate()!;
+    input=ly::logical_measurement(input,invocation.options)!;
     ly::ComputeNode node=invocation.nodes[packet.node];
     ly::Size result=node.style.intrinsic;
     if (input.known.width.known) result.width=input.known.width.pixels;
@@ -21,7 +21,7 @@ fn void? deliver(Invocation* invocation, raw::Measurement* packet, raw::Measured
         if (!invocation.measure) return ly::MEASUREMENT_REQUIRED~;
         result=invocation.measure(invocation.context,node.id,input)!;
     }
-    result.validate()!;
+    result=ly::device_measurement(result,invocation.options)!;
     *output={result.width,result.height};
 }
 fn int invoke(raw::Measurement* input, raw::MeasuredSize* output, void* context) @private
@@ -31,25 +31,42 @@ fn int invoke(raw::Measurement* input, raw::MeasuredSize* output, void* context)
     if (catch err=deliver(invocation,input,output)) { invocation.error=err; return 1; }
     return 0;
 }
-fn void? calculate(ly::ComputeNode[] nodes, ly::SpaceSize available, void* context, ly::MeasureCall measure, ly::Bounds[] output)
+fn raw::Value dimension(ly::Dimension value) @private => {(uint)value.kind,value.value};
+fn raw::Value metric(ly::Metric value) @private => {value.kind == ly::MetricKind.PIXELS ? 1U : 2U,value.value};
+fn raw::Value margin(ly::Margin value) @private => {value.kind == ly::MarginKind.AUTO ? 0U : (value.kind == ly::MarginKind.PIXELS ? 1U : 2U),value.value};
+fn raw::Edges metrics(ly::MetricEdges value) @private => {metric(value.left),metric(value.top),metric(value.right),metric(value.bottom)};
+fn raw::Placement placement(ly::GridPlacement value) @private => {(uint)value.kind,value.value};
+fn raw::Style pack(ly::Style s) @private
+{
+    return {.display=(uint)s.display,.direction=(uint)s.direction,.wrap=(uint)s.wrap,.position=(uint)s.position,
+        .overflow_x=(uint)s.overflow_x,.overflow_y=(uint)s.overflow_y,
+        .align_items=(uint)s.align_items,.align_self=(uint)s.align_self,.align_content=(uint)s.align_content,.justify_content=(uint)s.justify_content,
+        .columns=s.columns,.rows=s.rows,.column_min=(uint)s.column_min,.row_min=(uint)s.row_min,
+        .width=dimension(s.width),.height=dimension(s.height),.min_width=dimension(s.min_size.width),.min_height=dimension(s.min_size.height),
+        .max_width=dimension(s.max_size.width),.max_height=dimension(s.max_size.height),.basis=dimension(s.basis),
+        .margin={margin(s.margin.left),margin(s.margin.top),margin(s.margin.right),margin(s.margin.bottom)},
+        .inset={dimension(s.inset.left),dimension(s.inset.top),dimension(s.inset.right),dimension(s.inset.bottom)},
+        .padding=metrics(s.padding_edges),.border=metrics(s.border),.gap_x=metric(s.gap_lengths.width),.gap_y=metric(s.gap_lengths.height),
+        .scrollbar_width=s.scrollbar_width.value,.grow=s.grow,.shrink=s.shrink,
+        .aspect_ratio=s.aspect_ratio,.has_aspect_ratio=(uint)s.has_aspect_ratio,
+        .column_start=placement(s.grid_column.start),.column_end=placement(s.grid_column.end),.row_start=placement(s.grid_row.start),.row_end=placement(s.grid_row.end)};
+}
+fn void? calculate(ly::ComputeNode[] nodes, ly::SpaceSize available, void* context, ly::MeasureCall measure, ly::LayoutOptions options, ly::Bounds[] output)
 {
     if (!nodes.len || nodes.len > ly::NODE_LIMIT || output.len < nodes.len) return ly::INVALID_LAYOUT~;
-    if (raw::abi(0) != 2 || raw::abi(1) != raw::Node::size || raw::abi(2) != raw::Node::alignment ||
-        raw::abi(3) != raw::Bounds::size || raw::abi(4) != raw::Bounds::alignment || raw::abi(5) != 16 || raw::abi(6) != 48 ||
-        raw::abi(7) != raw::Measurement::size || raw::abi(8) != raw::Measurement::alignment ||
-        raw::abi(9) != raw::MeasuredSize::size || raw::abi(10) != raw::Space::size) return ly::ABI_MISMATCH~;
     Scratch* scratch=mem::new(Scratch); defer mem::free(scratch);
+    uptr base=(uptr)&scratch.nodes[0];
+    if (raw::abi(0) != 1 || raw::abi(1) != raw::Node::size || raw::abi(2) != raw::Node::alignment || raw::abi(3) != raw::Style::size ||
+        raw::abi(4) != (uptr)&scratch.nodes[0].style-base || raw::abi(5) != (uptr)&scratch.nodes[0].style.width-base ||
+        raw::abi(6) != (uptr)&scratch.nodes[0].style.padding-base || raw::abi(7) != (uptr)&scratch.nodes[0].style.column_start-base ||
+        raw::abi(8) != raw::Measurement::size || raw::abi(9) != raw::Space::size || raw::abi(10) != raw::Bounds::size) return ly::ABI_MISMATCH~;
     foreach (index, node : nodes)
     {
-        ly::Style style=node.style;
-        scratch.nodes[index]={node.parent,(uint)style.display,(uint)style.direction,style.columns,
-            style.width.kind == ly::DimensionKind.PIXELS ? style.width.value : -1,
-            style.height.kind == ly::DimensionKind.PIXELS ? style.height.value : -1,
-            style.grow,style.shrink,style.gap.width,style.gap.height,style.padding,style.intrinsic.width,style.intrinsic.height};
+        scratch.nodes[index]={node.parent,pack(node.style)};
     }
     raw::Space space={(uint)available.width.kind,(uint)available.height.kind,available.width.pixels,available.height.pixels};
-    Invocation invocation={nodes,context,measure,{}};
-    int code=raw::measured(&scratch.nodes[0],(uint)nodes.len,&space,&invoke,&invocation,&scratch.bounds[0],(uint)nodes.len);
+    Invocation invocation={nodes,context,measure,options,{}};
+    int code=raw::compute(&scratch.nodes[0],(uint)nodes.len,&space,&invoke,&invocation,&scratch.bounds[0],(uint)nodes.len);
     if (invocation.error) return invocation.error~;
     if (code) return ly::BACKEND_FAILED~;
     foreach (index, node : nodes)

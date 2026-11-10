@@ -30,13 +30,19 @@ only after the full solve succeeds. The callback context is borrowed synchronous
 and never retained. A Rust unwind is caught at the ABI boundary; process abort,
 allocation failure and arbitrary invalid pointers are not recoverable through it.
 
-The current packet style supports pixel/auto dimensions, flex direction/growth/
-shrink, uniform padding, two gaps, equal-column grid, block/hidden display and
-intrinsic or dynamically measured leaves. It intentionally disables Taffy's own
-rounding. Production C3 accumulates absolute bounds; GPUI device-space authored
-metric/edge snapping and the remaining style surface are still required.
+T87 adds a rich private packet for the layout fields consumed by pinned GPUI's
+adapter: sizing/constraints/basis/aspect, wrap/alignment, signed margins/insets,
+per-edge metrics, overflow gutters and grid templates/placement. C3 resolves rem/
+pixel authored metrics in device space, then converts callbacks to logical units
+and measured sizes back to device space with ceiling. Available space is finite
+signed; known and result sizes stay nonnegative. Taffy's own rounding remains
+disabled because C3 applies GPUI's absolute-edge rules after raw origin
+accumulation. Full element-frame/text/list and real DPI/render integration remain.
 
 The retained experimental frontends run against this same kernel with
 `tools/check-taffy.ps1`. They are excluded from production source selection.
-The private export names retain the evaluation prefix for now; this does not
-make them a supported public ABI. See [T86 validation](../../docs/validation-t86.md).
+The old evaluation ABI is retained for those frontends. The production rich ABI
+has separate exports and packet metadata; both use one solver. Neither is a
+supported public ABI. See [T86 validation](../../docs/validation-t86.md),
+[T87 validation](../../docs/validation-t87.md) and
+[layout styles](../../docs/layout-style.md).

@@ -20,7 +20,11 @@ fn void run()
     request.validate()!!;
     check(request.known.width.known && !request.known.height.known,"known zero differs from unknown");
     request.available.width=ly::definite(-1);
-    check(@fault_is(request.validate(),ly::INVALID_CONSTRAINT),"negative definite space rejected");
+    request.validate()!!;
+    check(request.available.width.pixels == -1,"finite negative definite space is preserved for oversized box constraints");
+    request.known.width=ly::known(-1);
+    check(@fault_is(request.validate(),ly::INVALID_CONSTRAINT),"negative known size rejected independently of available space");
+    request.known.width=ly::known(0);
     request.available.width=minimum; request.available.width.pixels=1;
     check(@fault_is(request.validate(),ly::INVALID_CONSTRAINT),"indefinite payload must be canonical");
     request.available.width=minimum; request.known.height.pixels=1;

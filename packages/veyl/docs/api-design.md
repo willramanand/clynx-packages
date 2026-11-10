@@ -1,6 +1,6 @@
 # API design
 
-## Production layout engine (T86)
+## Production layout engine (T86/T87)
 
 `ui::layout::Registry` is address-stable and bound to an App/thread. `create()`
 returns an explicitly leased `Engine`; clone creates another lease, assignment
@@ -14,13 +14,13 @@ requested before parents. `request_measured(style)` creates a measured leaf.
 The returned `LayoutId` is nonowning; engine identity, clear epoch and index are
 checked whenever it is used. Clear retires the previous IDs even when indices
 are reused. Set-style admits the whole value before mutation and invalidates
-previous geometry. The initial style covers pixel/auto dimensions, flex
-direction/grow/shrink, uniform padding, gaps, equal-column grid, block/hidden
-display and intrinsic size. `flex_style()` supplies shrink 1; a zeroed C3 Style
-has shrink 0. Full GPUI style conversion remains open.
-The prototype admits 4096 nodes per engine, depth 256 per solve and 64 equal grid
-columns; a registry has 64 engine objects and 256 explicit leases. Capacity faults
-preserve accepted state. These bounds are not performance qualification.
+previous geometry. T87 adds the layout fields consumed by pinned GPUI's adapter:
+dimensions/min/max/basis/aspect, signed margins/insets, per-edge padding/strokes,
+wrap/alignment/overflow and grid tracks/placement. See
+[layout styles and device pixels](layout-style.md) for field types and bounds.
+`flex_style()` supplies shrink 1; a zeroed C3 Style has shrink 0. The registry has
+64 engine objects and 256 leases; each engine admits 4096 nodes and depth 256.
+Capacity faults preserve accepted state. These are not performance claims.
 
 `Engine.compute(root, available)` computes an unparented root without measured
 leaves. `ui::layout::measured::compute{ContextType}` instead borrows typed context
@@ -45,21 +45,26 @@ ly::Bounds bounds=engine.bounds(child)!;
 ```
 
 `stretch_auto_size_to_fill` resolves only auto dimensions and preserves explicit
-ones. Bounds are finite, unrounded logical values: `relative_bounds` is relative
-to the parent; `bounds` accumulates the selected root's ancestors. All selected
-rectangles publish together only after the whole solve succeeds. A failed
-recompute preserves prior valid geometry; model edits make it stale until a
-successful recompute. Independent roots computed at the same model revision
-retain their geometry. Windows builds select the private Taffy adapter; portable
-ownership checks use a deterministic test backend. The current element-frame
-layout still runs its previous path. Full style/DPI snapping, text/image and
-frame/list integration remain. See [T86 validation](validation-t86.md).
+ones. Bounds are finite logical values. T87 defaults to device-space authored,
+measurement and absolute-edge snapping, then derives relative bounds from final
+absolute positions. Raw device origins are accumulated before snapping so child
+positions never inherit rounded parent errors. `LayoutOptions` defaults to
+scale 1, rem size 16 and snap enabled; explicit snap=false is a comparison mode.
+All selected rectangles publish together only after the whole solve succeeds.
+Failed recompute preserves prior valid geometry; model edits make it stale until
+successful recompute. Independent roots retain geometry at the same model
+revision. Windows selects the private Taffy adapter; portable ownership checks
+use a deterministic test backend. The element-frame layout still runs the old
+path. Text/image/frame/list integration and live DPI qualification remain. See
+[T86 validation](validation-t86.md) and [T87 validation](validation-t87.md).
 
 `ui::layout` now defines copied `AvailableSpace`/`SpaceSize`, `KnownDimension`/
 `KnownSize`, `Measurement` and `Size` values. Helpers select definite, min-content
 and max-content space. Known zero is distinct from unknown. Validation rejects
-nonfinite/negative dimensions, invalid enum ordinals and nonzero payloads for
-unknown/indefinite variants, including unchecked builds. T85's private bridge
+nonfinite values, negative known/result sizes, invalid enum ordinals and nonzero payloads for
+unknown/indefinite variants, including unchecked builds. Definite available space
+is finite signed; T87 fixes the earlier guard after an oversized-padding
+regression demonstrated legitimate negative content constraints. T85's private bridge
 borrows a typed C3 context for synchronous fallible measurement; first failure
 stops user callbacks and preserves geometry output. Caller callback side effects
 are not rolled back, and the callback/context cannot be retained by the bridge.
@@ -69,7 +74,7 @@ Production layout/text/frame routing remains incomplete. See
 The [first pinned API audit](api-audit.md) records the remaining context,
 custom-element/view and layout contracts. The production engine preserves C3
 runtime lifetime checks and private ABI separation; complete element-frame
-migration still needs transactional publication and text/list/style integration.
+migration still needs transactional publication and text/list integration.
 
 The public language is C3. Use modules, typed generics, hygienic trailing-body
 macros, optionals/faults, slices, distinct IDs and explicit allocator ownership.

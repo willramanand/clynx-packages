@@ -2,6 +2,7 @@ module ui::layout;
 import std::math;
 import ui::layout::backend @public;
 
+// Metrics are resolved in device space; intrinsic is retained as a logical measure.
 struct ComputeNode @private { Style style; uint parent; bool measured; LayoutId id; }
 alias MeasureCall @private = fn Size?(void* context, LayoutId id, Measurement input);
 struct Candidate @private
@@ -9,6 +10,7 @@ struct Candidate @private
     ComputeNode[NODE_LIMIT] nodes;
     Bounds[NODE_LIMIT] relative;
     Bounds[NODE_LIMIT] absolute;
+    Bounds[NODE_LIMIT] device;
     uint[NODE_LIMIT] indices;
     uint[NODE_LIMIT] depth;
     uint count;
@@ -18,13 +20,14 @@ fn bool valid_bounds(Bounds value) @private => math::is_finite(value.x) && math:
     math::abs((double)value.x+value.width) <= (double)math::FLOAT_MAX &&
     math::abs((double)value.y+value.height) <= (double)math::FLOAT_MAX;
 
-fn void? compute(Engine engine, LayoutId root, SpaceSize available, void* context, MeasureCall measure) @private
+fn void? compute(Engine engine, LayoutId root, SpaceSize available, void* context, MeasureCall measure, LayoutOptions options) @private
 {
     Data* data=access(engine)!;
     if (data.busy) return LAYOUT_BUSY~;
     Record* record=node(data,root)!;
     if (record.parent != uint::max) return NOT_ROOT~;
-    available.validate()!;
+    available.validate()!; options.validate()!;
+    SpaceSize device_available=device_space(available,options)!;
     Engine pin=engine.clone()!; defer pin.release()!!;
     data.busy=true; defer data.busy=false;
     Candidate* candidate=mem::new(Candidate); defer mem::free(candidate);
@@ -34,7 +37,7 @@ fn void? compute(Engine engine, LayoutId root, SpaceSize available, void* contex
         uint index=candidate.indices[cursor];
         Record* item=&data.nodes[index];
         if (item.measured && !measure) return MEASUREMENT_REQUIRED~;
-        candidate.nodes[cursor].style=item.style;
+        candidate.nodes[cursor].style=resolve_style(item.style,options)!;
         candidate.nodes[cursor].measured=item.measured;
         candidate.nodes[cursor].id=id_for(data,index);
         if (cursor == 0) candidate.nodes[cursor].parent=uint::max;
@@ -47,7 +50,7 @@ fn void? compute(Engine engine, LayoutId root, SpaceSize available, void* contex
             candidate.depth[next]=candidate.depth[cursor]+1;
         }
     }
-    backend::calculate(candidate.nodes[:candidate.count],available,context,measure,candidate.relative[:candidate.count])!;
+    backend::calculate(candidate.nodes[:candidate.count],device_available,context,measure,options,candidate.relative[:candidate.count])!;
     for (uint index=0; index < candidate.count; index++)
     {
         Bounds value=candidate.relative[index];
@@ -56,12 +59,28 @@ fn void? compute(Engine engine, LayoutId root, SpaceSize available, void* contex
         double y=value.y;
         if (index > 0)
         {
-            Bounds parent=candidate.absolute[candidate.nodes[index].parent];
+            Bounds parent=candidate.device[candidate.nodes[index].parent];
             x+=parent.x; y+=parent.y;
         }
         if (!math::is_finite(x) || !math::is_finite(y) || math::abs(x) > (double)math::FLOAT_MAX || math::abs(y) > (double)math::FLOAT_MAX) return INVALID_LAYOUT~;
-        candidate.absolute[index]={(float)x,(float)y,value.width,value.height};
-        if (!valid_bounds(candidate.absolute[index])) return INVALID_LAYOUT~;
+        Bounds device={(float)x,(float)y,value.width,value.height};
+        if (!valid_bounds(device)) return INVALID_LAYOUT~;
+        candidate.device[index]=device;
+        float near_x=device.x;
+        float near_y=device.y;
+        float far_x=device.x+device.width;
+        float far_y=device.y+device.height;
+        if (options.snap)
+        { near_x=half_toward_zero(near_x); near_y=half_toward_zero(near_y); far_x=half_toward_zero(far_x); far_y=half_toward_zero(far_y); }
+        Bounds absolute={logical_length(near_x,options)!,logical_length(near_y,options)!,
+            logical_length(far_x-near_x,options)!,logical_length(far_y-near_y,options)!};
+        if (!valid_bounds(absolute)) return INVALID_LAYOUT~;
+        candidate.absolute[index]=absolute;
+        Bounds relative=absolute;
+        if (index > 0)
+        { Bounds parent=candidate.absolute[candidate.nodes[index].parent]; relative.x-=parent.x; relative.y-=parent.y; }
+        if (!valid_bounds(relative)) return INVALID_LAYOUT~;
+        candidate.relative[index]=relative;
     }
     // No public geometry changes before every selected rectangle is admitted.
     for (uint index=0; index < candidate.count; index++)
@@ -71,4 +90,4 @@ fn void? compute(Engine engine, LayoutId root, SpaceSize available, void* contex
         item.computed_revision=data.revision;
     }
 }
-fn void? Engine.compute(self, LayoutId root, SpaceSize available) => compute(self,root,available,null,null);
+fn void? Engine.compute(self, LayoutId root, SpaceSize available, LayoutOptions options=DEFAULT_OPTIONS) => compute(self,root,available,null,null,options);

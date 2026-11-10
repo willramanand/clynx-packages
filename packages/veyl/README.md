@@ -36,8 +36,11 @@ The accepted Windows-core-first plan and its first pinned API audit are in
 explicit leases, checked node identities and a private Taffy 0.15.0 backend in
 the Windows build. Real headless flex/grid/intrinsic/measured geometry, root
 fill and ownership/failure checks are in [T86 validation](docs/validation-t86.md).
-The existing element-frame layout remains active until broader style/DPI/text/
-list integration is complete. Normal builds use the locked dependency offline;
+T87 adds the pinned layout fields, copied Element style translation and
+authored/measurement/absolute-edge device-pixel rules; see
+[layout styles](docs/layout-style.md) and [T87 validation](docs/validation-t87.md).
+The existing element-frame layout remains active until text/image/frame/list
+integration is complete. Normal builds use the locked dependency offline;
 application startup does not fetch it. The experimental frontends still run
 separately through `./tools/check-taffy.ps1` or `-Unchecked` against the same
 kernel. Their original measurement boundary is recorded in
@@ -191,6 +194,7 @@ follow-up work. See [T4 validation](docs/validation-t4.md) and
 References: [GPUI](https://gpui.rs/),
 [wgpu-native](https://github.com/gfx-rs/wgpu-native),
 [GPUI Kit](https://github.com/longbridge/gpui-kit),
-[C3](https://c3-lang.org/). The GPUI slices are original C3 behavioral
-adaptation of pinned source references; no Rust implementation text was copied.
+[C3](https://c3-lang.org/). The C3 APIs adapt selected pinned GPUI behavior.
+The private Taffy kernel references GPUI's layout-conversion patterns; upstream
+attribution and notices are retained in [third-party notices](docs/third-party-notices.md).
 Keep upstream source attribution when implementation portions are adapted.

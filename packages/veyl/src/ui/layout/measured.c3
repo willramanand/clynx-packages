@@ -9,9 +9,9 @@ fn ly::Size? invoke(void* context, ly::LayoutId node, ly::Measurement input) @pr
     input.node=node.index;
     return invocation.measure(invocation.context,node,input);
 }
-fn void? compute(ly::Engine engine, ly::LayoutId root, ly::SpaceSize available, ContextType* context, MeasureFn measure)
+fn void? compute(ly::Engine engine, ly::LayoutId root, ly::SpaceSize available, ContextType* context, MeasureFn measure, ly::LayoutOptions options=ly::DEFAULT_OPTIONS)
 {
     if (!context || !measure) return ly::INVALID_LAYOUT~;
     Invocation invocation={context,measure};
-    ly::compute(engine,root,available,&invocation,&invoke)!;
+    ly::compute(engine,root,available,&invocation,&invoke,options)!;
 }
