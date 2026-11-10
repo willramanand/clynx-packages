@@ -64,9 +64,11 @@ remain stable while their files are grouped by responsibility.
 | `text::backend` | Private `Layout`; open UTF8/font size, copied metrics/overhangs, raster into caller-owned grayscale slice, explicit close |
 | `gpu::surface` | Private renderer seam: selected window + wgpu instance → owned wgpu surface |
 | `platform::clipboard` | Typed thread-bound read/write service with caller-owned UTF8 output; private native locks/ownership |
+| `image::backend` | Private selected decoder: bounded bytes/format → owned C3 RGBA buffer; scoped native objects never escape |
 
 Windows reports native window, GPU surface, shaped text, scalar text input and
-the IMM composition/candidate adapter. Accessibility remains false. The IME flag
+the IMM composition/candidate adapter, plus selected native PNG/JPEG decoding.
+Accessibility remains false. The IME flag
 means that the backend adapter is implemented; it does not guarantee that an
 input method is installed or qualify any language. Per-window text-input settings
 return candidate availability separately. Basic text-field interaction has been
@@ -78,8 +80,11 @@ Image resources accept already-decoded straight-alpha sRGB RGBA8 bytes through
 typed thread/lease-checked owners. UI frame admission copies pixels into its
 staging color atlas; scene publication carries pixels and quads together. The
 renderer consumes those values through a private sRGB texture. A bounded QOI
-byte decoder reuses the pinned compiler codec behind strict preflight. PNG/JPEG/
-SVG decoding, file/asset providers and longer-lived GPU caches remain separate work.
+byte decoder reuses the pinned compiler codec behind strict preflight. PNG/JPEG
+use private Windows WIC interfaces after bounded admission. The portable test
+backend rejects those formats explicitly; native codec capability is separate
+from shared QOI decoding. SVG, other-OS codecs, file/asset providers and
+longer-lived GPU caches remain separate work.
 
 ## Build and verification
 

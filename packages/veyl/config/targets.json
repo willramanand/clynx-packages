@@ -34,6 +34,7 @@
       "verificationSources": [
         "tests/abi/generated_wgpu.c",
         "tests/abi/dwrite.cpp",
+        "tests/abi/wic.cpp",
         "tests/abi/clipboard.cpp"
       ],
       "buildFunction": "Build-WindowsNative",

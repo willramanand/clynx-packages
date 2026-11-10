@@ -43,7 +43,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.clipboard: thread-checked typed Service.read(caller_slice)/write(UTF8); selected Windows scoped Unicode adapter; copy/cut/paste via injected service, headless tests use mocks only.
 - I.composition: copied portable Session.begin/update/preview/commit/cancel; bounded scalar-boundary preedit separate from grapheme-boundary committed Buffer; keyed widget + explicit History commit; scoped Windows IMM adapter, typed target/caret settings through renderer; actual IME/language review pending.
 - I.actions: value listener declarations in element descriptions; committed keyed ancestor capture/bubble routes; checked route iteration + explicit propagate/stop, bubble stops by default; no retained raw callback state.
-- I.images: typed explicit image registry/owner/weak values; copied straight-alpha sRGB RGBA8 input + strict bounded QOI byte decode, frame-owned color atlas, clipped image quads; no automatic file I/O/network service implied.
+- I.images: typed explicit image registry/owner/weak values; copied straight-alpha sRGB RGBA8 + strict QOI/selected Windows PNG/JPEG byte decode, frame-owned color atlas and clipped quads; no automatic file I/O/network service implied.
 
 ## §V
 
@@ -105,6 +105,7 @@ V55: rounded fills/borders ! finite nonnegative radius/stroke, clamp to half sma
 V56: positioning ! absolute children excluded from intrinsic/flex/gap/line formation; relative offsets retain original flow space; finite signed pixel/percentage insets resolve against parent content box; leading edge wins, opposing edges stretch only content dimensions within min/max; root viewport authoritative, declaration paint order retained; final positioned bounds shared by descendants/scroll/hits/paint, failure cannot publish.
 V57: image resources ! checked stable registry/thread/lease identity, explicit clone/take/release + weak upgrades; admission copies exact bounded RGBA8 bytes; frame admission copies pixels without retaining caller alias, cache identity cannot revive released/reused resources; atlas/run expiry/capacity failures cannot publish; sRGB RGB decoded once by image texture, straight alpha remains linear; clipped UVs preserve source region.
 V58: QOI decode ! exact bounded header/dimensions/channel/color-space/packet/pixel/end validation before codec allocation; force straight RGBA8 with sRGB contract; initial palette/run and all opcode results match independent byte fixtures; malformed/truncated/run-overflow/extra input rejects without resource admission; reused codec cleanup on every regular exit.
+V59: native image decode ! selected private platform seam, bounded encoded bytes/dimensions + copied straight RGBA8 output; SDK GUID/vtable facts independently verified; scoped COM init/objects/borrowed memory stream balanced on success/failure, existing apartment preserved; unsupported animation/profile policy explicit, no inferred other-OS support; image admission only after complete decode.
 
 ## §T
 
@@ -113,7 +114,7 @@ T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
-T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T33; remaining keyboard/chords/richer layout/render remain, real IME/clipboard review pending; full-port inventory docs/port-inventory.md|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard,I.composition,I.actions
+T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T36; remaining keyboard/chords/richer layout/render/resources remain, real IME/clipboard review pending; full-port inventory docs/port-inventory.md|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard,I.composition,I.actions,I.images
 T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
 T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
 T8|x|T5 element slice: checked phases, scoped builder, exact keyed identity + retained press/count state, committed hit/paint output; safe+unchecked/native checks + reorder/drag/resize review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,I.elements,I.entities,I.ui,I.gpu
@@ -144,6 +145,7 @@ T32|x|T5 rounded fills/inset borders: portable shape descriptors, crop-preservin
 T33|x|T5 relative/absolute positioning: typed signed edge insets, out-of-flow measurement/flex, constrained opposite-edge fill and shared final geometry; focused safe/unchecked/native/GPU checks + live anchored resize/Add review pass|V1,V9,V16,V18,V19,V21,V22,V28,V29,V32,V53,V54,V56,I.layout,I.elements,I.scroll,I.check
 T34|x|T5 decoded RGBA image resources/rendering: checked typed ownership, copied frame atlas, clipped contain/cover/stretch + private sRGB GPU texture; focused safe/unchecked/native/GPU + live alpha/update/scroll review pass; file decode/SVG/cache beyond frame remain|V1,V2,V3,V4,V5,V6,V7,V9,V18,V19,V21,V31,V32,V48,V57,I.images,I.gpu,I.ui,I.elements,I.architecture,I.check
 T35|x|T5 bounded QOI byte decoding: strict preflight + reused pinned C3 codec/initial-run palette normalization, RGBA publication and independent opcode/alpha/truncation/bounds fixtures; portable/native safe+unchecked + decoded-demo GPU checks pass; PNG/JPEG/SVG/providers remain|V1,V5,V6,V9,V32,V48,V57,V58,I.images,I.check
+T36|x|T5 Windows native PNG/JPEG decode: private WIC seam,66SDK facts,35original fixtures + shared admission/failure/apartment/resource checks; safe+unchecked/native/GPU + live embedded PNG review pass; broader color/animation/paging, other OS codecs/providers remain|V1,V5,V6,V9,V11,V32,V48,V57,V59,I.images,I.platform,I.bindings,I.check
 
 ## §B
 
@@ -218,3 +220,7 @@ B67|2026-11-09|initial image UV ratio in float could overflow for tiny finite de
 B68|2026-11-09|QOI preflight widened compound uint run expression to sz ambiguously|explicit checked small-expression cast; mechanical recurrence of B42, no new invariant
 B69|2026-11-09|external QOI channel constset value referenced as module constant|qualify QOIChannels.RGBA; mechanical, no new invariant
 B70|2026-11-09|pinned std QOI decoder omits initial opaque-black RUN from palette, later INDEX53 yields transparent black|semantically equivalent first-RUN→RGB+residual normalization, independent 1/2/62-run fixtures; existing V58
+B71|2026-11-09|PNG metadata preflight used multiline unbraced loop|brace body; mechanical recurrence of B3, no new invariant
+B72|2026-11-09|initial WIC color-context expression read output pointer in another argument of its creating call|sequence native creation before acquisition bookkeeping; existing V59 scoped cleanup
+B73|2026-11-09|image frontend imported private backend value types without explicit privileged import|use established @public backend import convention; mechanical, no new invariant
+B74|2026-11-09|new image-preflight fixture used multiline unbraced loops|brace control bodies consistently; mechanical recurrence of B71, no new invariant

@@ -23,6 +23,8 @@ Studio LLVM component are needed to regenerate/check the committed raw bindings:
 python tools/bindings/wgpu.py          # regenerate from pinned local headers
 python tools/bindings/wgpu.py --check  # detect generated-source drift
 python tools/bindings/dwrite.py --check # verify pinned SDK method slots
+python tools/bindings/wic.py --check    # verify pinned image codec ABI facts
+python tools/fixtures/images.py --check # verify original image fixtures/sample
 python tools/bindings/unicode.py --check # verify pinned Unicode tables/fixtures
 ```
 
@@ -70,8 +72,16 @@ review remains pending. See [T20](docs/validation-t20.md),
 [T23 validation](docs/validation-t23.md).
 
 Rows and columns support measured content, pixel/percentage sizes, min/max bounds,
-weighted grow, opt-in scaled shrinking and alignment. See
-[T11 validation](docs/validation-t11.md) and [T28 shrinking](docs/validation-t28.md).
+weighted grow/shrink, wrapping, responsive intrinsic propagation, alignment and
+relative/absolute edge anchors. See [T30–T31](docs/validation-t31.md) and
+[T33 positioning](docs/validation-t33.md).
+
+Drawing includes uniform rounded fills/inward borders and copied RGBA images
+with contain/cover/stretch. QOI byte decoding is shared; bounded PNG/JPEG decoding
+uses private Windows WIC interfaces. See [T32](docs/validation-t32.md),
+[T34 images](docs/validation-t34.md), [T35](docs/validation-t35.md) and
+[T36 codecs](docs/validation-t36.md). SVG, providers, paging and richer masks/color
+management remain open.
 
 Windows text now uses DirectWrite shaping and a grayscale GPU atlas. See
 [T12 validation](docs/validation-t12.md) for the initial verified scope.

@@ -13,3 +13,7 @@ fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, fl
 fn bool Layout.caret(&self, String value, uint offset, geometry::Caret* output) => false;
 fn bool Layout.hit(&self, String value, float x, float y, geometry::Hit* output) => false;
 fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regions* output) => false;
+
+module image::backend;
+import image;
+fn Decoded? decode(char[] bytes, Format format) => image::UNSUPPORTED_FORMAT~;

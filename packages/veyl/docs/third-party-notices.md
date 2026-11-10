@@ -55,6 +55,12 @@ license terms belong to Microsoft. No DirectWrite implementation or system fonts
 are copied into this repository or redistributed. Microsoft API documentation is
 linked from [the text API notes](api-design.md#shaped-text).
 
+The private image adapter uses operating-system Windows Imaging Component codecs.
+Generated GUID/method-slot declarations and independent ABI facts derive from the
+same SDK's `wincodec.h`; identities are in [wic-bindings.json](wic-bindings.json).
+No WIC implementation or OS color profiles are copied or redistributed. Image
+fixtures and the checker sample are original project data.
+
 Unicode 17.0.0 grapheme properties and conformance cases are derived from Unicode,
 Inc. data files, Copyright 2025 Unicode, Inc. The complete Unicode License V3
 notice is retained in [third_party/unicode/LICENSE.txt](../third_party/unicode/LICENSE.txt).
