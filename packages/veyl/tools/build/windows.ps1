@@ -25,6 +25,10 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         if ($LASTEXITCODE) { throw 'Native text decoder check compilation failed.' }
         & "$Output/text-packet-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native text decoder check failed.' }
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/ime-packet-check.obj" "/Fe$Output/ime-packet-check.exe" "$Root/tests/platform/windows/ime_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native IME packet check compilation failed.' }
+        & "$Output/ime-packet-check.exe" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native IME packet check failed.' }
         foreach ($file in $Backend.verificationSources) {
             $name = [IO.Path]::GetFileNameWithoutExtension($file)
             $object = Join-Path $Output "$name.obj"
@@ -35,10 +39,10 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         }
     }
     if ($CheckWindow) {
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-input-check.obj" "/Fe$Output/window-input-check.exe" "$Root/tests/platform/windows/window_input.c" "$Output/window.obj" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-input-check.obj" "/Fe$Output/window-input-check.exe" "$Root/tests/platform/windows/window_input.c" "$Output/window.obj" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib | Out-Host
         if ($LASTEXITCODE) { throw 'Native input check compilation failed.' }
         & "$Output/window-input-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native input check failed.' }
     }
-    return @{ Link = $objects + @('-z', "$Root/.local/wgpu/lib/wgpu_native.dll.lib", '-l', 'user32', '-l', 'dwrite', '-l', 'gdi32'); Verification = $verification; CompilerOptions = @('--wincrt=dynamic'); RuntimeFiles = @("$Root/.local/wgpu/lib/wgpu_native.dll") }
+    return @{ Link = $objects + @('-z', "$Root/.local/wgpu/lib/wgpu_native.dll.lib", '-l', 'user32', '-l', 'dwrite', '-l', 'gdi32', '-l', 'imm32'); Verification = $verification; CompilerOptions = @('--wincrt=dynamic'); RuntimeFiles = @("$Root/.local/wgpu/lib/wgpu_native.dll") }
 }

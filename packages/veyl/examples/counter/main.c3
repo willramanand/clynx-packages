@@ -161,13 +161,14 @@ fn void? run(bool smoke)
     defer tree.close()!!;
     text_input::Controller* edit_controller = mem::new(text_input::Controller);
     defer mem::free(edit_controller);
-    gpu::Input batch;
+    gpu::Input* batch = mem::new(gpu::Input);
+    defer mem::free(batch);
     input::Size size = {960, 640};
     (void)rebuild(&tree, &app, counter, metrics, editor, size)!;
     bool quit = false;
     uint frames = 0;
     ulong start = gpu::ticks();
-    while (gpu::poll(renderer, &batch, !smoke && !app.needs_work()!)!)
+    while (gpu::poll(renderer, batch, !smoke && !app.needs_work()!)!)
     {
         if (smoke && gpu::ticks() - start >= 10000) return TIMEOUT~;
         if (batch.dirty) app.invalidate()!;

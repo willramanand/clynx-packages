@@ -89,6 +89,7 @@ V41: editable text ! layout width independent of atlas tile width; raster only v
 V42: clipboard ! scoped native clipboard/global-memory locks + explicit transfer only after successful set; bounded strict UTF16/UTF8 conversion + caller-owned output; cut deletes only after successful copy; failed clipboard operation leaves editor content/history unchanged; inactive targets never invoke service.
 V43: editing ! pinned Unicode17 UAX29r47 extended grapheme boundaries for selection/navigation/deletion; combining/ZWJ/RI/Indic sequences stay whole; edits snap merged-cluster caret before atomic publication; source hash/license + official conformance cases retained.
 V44: composition ! copied provisional text separate from committed Buffer/history; begin captures text/revision/selection; divergence rejects update/preview/commit; cancel preserves committed state; final result replaces captured selection in one history edit; invalid/capacity/history/revision failure preserves session+model.
+V45: composition packets ! bounded owned UTF8 payloads + scalar-boundary byte cursors; native IMM context scoped, exact byte counts + strict surrogate conversion; ordered result before following preedit; normalization failure cannot publish partial batch; large queues explicitly allocated.
 
 ## §T
 
@@ -113,6 +114,7 @@ T17|~|T5 editable element: clipped caret/selection, committed hit geometry, focu
 T18|~|T5 clipboard: portable typed service + Win32 strict scoped text adapter, Ctrl+C/X/V controller/demo; mock-only safe/unchecked + native cleanup fault checks pass; real clipboard untouched, live review pending|V1,V5,V6,V9,V15,V32,V34,V37,V38,V40,V42,I.platform,I.input,I.editing,I.clipboard,I.check
 T19|x|T5 grapheme editing: pinned Unicode17 properties + 766 official conformance cases, portable extended boundaries, cluster-safe model/controller; offline generation + Windows headless/portable safe/unchecked checks pass; live widget review remains T17|V1,V9,V11,V30,V32,V34,V35,V37,V39,V40,V43,I.editing,I.text,I.bindings,I.check
 T20|x|T5 portable composition model: copied preedit/preview, captured selection/revision, atomic final history edit + cancellation/divergence; Windows headless + portable safe/unchecked checks pass; native IME events/widget/candidate positioning remain|V1,V9,V32,V34,V35,V36,V37,V43,V44,I.composition,I.editing,I.check
+T21|x|T5 owned composition transport: typed payloads + Win32 scoped IMM query adapter/lifecycle; fake IMM/strict UTF16/normalization + Windows headless/portable safe/unchecked checks pass; live IME/widget integration remains|V1,V5,V6,V9,V11,V24,V25,V32,V38,V44,V45,I.input,I.platform,I.composition,I.check
 
 ## §B
 

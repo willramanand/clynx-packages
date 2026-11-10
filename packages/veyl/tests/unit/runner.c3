@@ -1,7 +1,7 @@
 module checks;
 import wgpu::abi, ownership_checks, entity_checks, element_checks, scroll_checks;
 import input_checks, layout_checks, unicode_checks, grapheme_checks, editing_checks, edit_input_checks, clipboard_checks, backend_checks, libc;
-import composition_checks;
+import composition_checks, composition_packet_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -11,6 +11,7 @@ fn void run()
     edit_input_checks::run();
     clipboard_checks::run();
     composition_checks::run();
+    composition_packet_checks::run();
     backend_checks::run();
     if (!abi::verify()) libc::exit(1);
 }

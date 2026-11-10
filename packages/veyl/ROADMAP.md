@@ -88,7 +88,12 @@ captured replacement selection/revision, cancellation and one final history edit
 Focused headless checks cover divergence and failure rollback. Native IME events,
 field presentation and candidate positioning remain open.
 
-Next continue T5 with native IME integration, then richer keyboard/action routing and
+T21 adds owned composition packets and a private scoped Windows IMM query/UTF16
+adapter. Fake-IMM cleanup/size/order checks and transactional native normalization
+checks run headless. Field presentation/candidate integration follows; live IME
+review remains pending.
+
+Next continue T5 with IME field/candidate integration, then richer keyboard/action routing and
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays

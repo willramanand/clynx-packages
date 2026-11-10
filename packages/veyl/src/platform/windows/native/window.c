@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include "window.h"
 #include "input_text.h"
+#include "input_ime.h"
 
 struct NativeWindow {
     HWND window;
@@ -13,9 +14,10 @@ struct NativeWindow {
     Input input;
     int closed;
     InputTextDecoder text;
+    int composing, input_error;
 };
-_Static_assert(sizeof(InputEvent) == 40, "C3 event ABI");
-_Static_assert(sizeof(Input) == 5156, "C3 Input ABI");
+_Static_assert(sizeof(InputEvent) == 2100, "C3 event ABI");
+_Static_assert(sizeof(Input) == 268836, "C3 Input ABI");
 _Static_assert(sizeof(WindowHandles) == 16, "C3 handles ABI");
 
 static int on_thread(NativeWindow* app) {
@@ -41,6 +43,10 @@ static void point_event(NativeWindow* app, uint32_t kind, float x, float y, floa
 static void simple_event(NativeWindow* app, uint32_t kind) {
     if (kind == INPUT_CANCEL || kind == INPUT_FOCUS_OUT) app->text.high = 0;
     InputEvent event = {0}; event.kind = kind; enqueue(app, event);
+}
+static const InputImeApi ime_api = {ImmGetContext, ImmReleaseContext, ImmGetCompositionStringW};
+static void composition_end(NativeWindow* app) {
+    if (app->composing) { app->composing = 0; simple_event(app, INPUT_COMPOSITION_END); }
 }
 static uint32_t key_code(WPARAM key) {
     switch (key) {
@@ -83,6 +89,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     if (!app) return DefWindowProcW(window, msg, wp, lp);
     switch (msg) {
     case WM_SIZE: {
+        composition_end(app);
         app->text.high = 0;
         app->input.width = LOWORD(lp); app->input.height = HIWORD(lp);
         InputEvent event = {0}; event.kind = INPUT_RESIZE;
@@ -120,6 +127,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CAPTURECHANGED:
         if (app->input.down) {
             app->input.down = 0;
+            composition_end(app);
             simple_event(app, INPUT_CANCEL);
         }
         return 0;
@@ -135,13 +143,32 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         enqueue(app, event); return 0;
     }
     case WM_CHAR:
+        if (app->composing) return 0;
         text_events(app, input_decode_utf16(&app->text, (uint32_t)wp)); return 0;
     case WM_UNICHAR:
         if (wp == UNICODE_NOCHAR) return TRUE;
+        if (app->composing) return 0;
         text_events(app, input_decode_scalar(&app->text, (uint32_t)wp)); return 0;
+    case WM_IME_SETCONTEXT:
+        return DefWindowProcW(window, msg, wp, lp & ~(LPARAM)ISC_SHOWUICOMPOSITIONWINDOW);
+    case WM_IME_STARTCOMPOSITION:
+        app->text.high = 0;
+        if (!app->composing) { app->composing = 1; simple_event(app, INPUT_COMPOSITION_START); }
+        return 0;
+    case WM_IME_COMPOSITION: {
+        if (!lp) { composition_end(app); return 0; }
+        InputEvent events[2]; uint32_t count = 0;
+        if (!input_ime_collect(&ime_api, window, (DWORD)lp, events, &count)) { app->input_error = 1; return 0; }
+        if (count && !app->composing) { app->composing = 1; simple_event(app, INPUT_COMPOSITION_START); }
+        for (uint32_t i = 0; i < count; ++i) enqueue(app, events[i]);
+        return 0; // Result is owned above; never synthesize a second WM_CHAR copy.
+    }
+    case WM_IME_ENDCOMPOSITION: composition_end(app); return 0;
+    case WM_IME_CHAR: return 0;
     case WM_SETFOCUS:
         app->input.focused = 1; simple_event(app, INPUT_FOCUS_IN); return 0;
     case WM_KILLFOCUS:
+        composition_end(app);
         app->input.focused = 0; app->input.down = 0;
         simple_event(app, INPUT_FOCUS_OUT);
         if (GetCapture() == window) ReleaseCapture();
@@ -193,6 +220,7 @@ void platform_window_close(NativeWindow* app) {
 int platform_window_poll(NativeWindow* app, int wait, Input* input) {
     if (!on_thread(app) || !input) return -2;
     if (app->input.overflow) return -1;
+    if (app->input_error) return -2;
     if (app->closed) return 0;
     if (wait && !app->input.dirty && !app->input.count)
         MsgWaitForMultipleObjects(0, NULL, FALSE, INFINITE, QS_ALLINPUT);
@@ -200,6 +228,7 @@ int platform_window_poll(NativeWindow* app, int wait, Input* input) {
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg); DispatchMessageW(&msg);
         if (app->input.overflow) return -1;
+        if (app->input_error) return -2;
     }
     *input = app->input;
     app->input.count = app->input.dirty = 0;
@@ -230,7 +259,10 @@ uint32_t platform_input_fact(uint32_t index) {
         , offsetof(InputEvent, scalar), INPUT_TEXT,
         INPUT_KEY_LEFT, INPUT_KEY_RIGHT, INPUT_KEY_HOME, INPUT_KEY_END,
         INPUT_KEY_BACKSPACE, INPUT_KEY_DELETE, INPUT_KEY_A, INPUT_KEY_Z, INPUT_KEY_Y,
-        INPUT_KEY_C, INPUT_KEY_V, INPUT_KEY_X
+        INPUT_KEY_C, INPUT_KEY_V, INPUT_KEY_X,
+        offsetof(InputEvent, composition), sizeof(CompositionText), offsetof(CompositionText, storage),
+        INPUT_COMPOSITION_LIMIT, INPUT_COMPOSITION_START, INPUT_COMPOSITION_UPDATE,
+        INPUT_COMPOSITION_COMMIT, INPUT_COMPOSITION_END
     };
     return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

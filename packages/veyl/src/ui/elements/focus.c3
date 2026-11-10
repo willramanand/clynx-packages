@@ -128,6 +128,8 @@ fn ui::Action? Tree.dispatch(&self, input::Event event)
         case input::Kind.FOCUS_OUT: self.window_focus(false)!;
         case input::Kind.RESIZE: self.invalidate_layout()!;
         case input::Kind.TEXT: return (ui::Action)0; // Editing belongs to the focused model/controller.
+        case input::Kind.COMPOSITION_START: case input::Kind.COMPOSITION_UPDATE:
+        case input::Kind.COMPOSITION_COMMIT: case input::Kind.COMPOSITION_END: return (ui::Action)0;
         default: return input::INVALID_EVENT~;
     }
     return (ui::Action)0;

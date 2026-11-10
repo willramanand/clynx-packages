@@ -1,11 +1,13 @@
 module platform::windows::raw @private;
 import input, std::math;
 struct NativeWindow { char opaque; }
+struct CompositionText { uint length, anchor, caret; char[2048] storage; }
 struct Event
 {
     uint kind;
     float x, y, delta;
     uint key, modifiers, repeat, width, height, scalar;
+    CompositionText composition;
 }
 struct Input
 {
@@ -38,7 +40,11 @@ const uint[] INPUT_FACTS = {
     (uint)$reflect(Event.scalar).offset, (uint)input::Kind.TEXT,
     (uint)input::Key.LEFT, (uint)input::Key.RIGHT, (uint)input::Key.HOME, (uint)input::Key.END,
     (uint)input::Key.BACKSPACE, (uint)input::Key.DELETE, (uint)input::Key.A, (uint)input::Key.Z, (uint)input::Key.Y,
-    (uint)input::Key.C, (uint)input::Key.V, (uint)input::Key.X
+    (uint)input::Key.C, (uint)input::Key.V, (uint)input::Key.X,
+    (uint)$reflect(Event.composition).offset, (uint)CompositionText::size,
+    (uint)$reflect(CompositionText.storage).offset,
+    input::COMPOSITION_LIMIT, (uint)input::Kind.COMPOSITION_START, (uint)input::Kind.COMPOSITION_UPDATE,
+    (uint)input::Kind.COMPOSITION_COMMIT, (uint)input::Kind.COMPOSITION_END
 };
 fn bool verify_input_abi()
 {
@@ -47,30 +53,35 @@ fn bool verify_input_abi()
 }
 fn input::Event? decode(Event raw)
 {
-    if (raw.kind < 1 || raw.kind > (uint)input::Kind.TEXT || raw.key > (uint)input::Key.X || raw.repeat > 1 || (raw.modifiers & ~7U)) return input::INVALID_EVENT~;
+    if (raw.kind < 1 || raw.kind > (uint)input::Kind.COMPOSITION_END || raw.key > (uint)input::Key.X || raw.repeat > 1 || (raw.modifiers & ~7U)) return input::INVALID_EVENT~;
     input::Event result = {(input::Kind)raw.kind, raw.x, raw.y, raw.delta,
-        (input::Key)raw.key, (input::Modifiers)raw.modifiers, (bool)raw.repeat, {raw.width, raw.height}, (input::Scalar)raw.scalar};
+        (input::Key)raw.key, (input::Modifiers)raw.modifiers, (bool)raw.repeat, {raw.width, raw.height}, (input::Scalar)raw.scalar,
+        {raw.composition.length, raw.composition.anchor, raw.composition.caret, raw.composition.storage}};
     if (!result.valid()) return input::INVALID_EVENT~;
     return result;
 }
-fn input::Batch? normalize(Input* raw)
+fn void? normalize(Input* raw, input::Batch* output)
 {
+    if (!raw || !output) return input::INVALID_EVENT~;
     if (raw.overflow) return input::OVERFLOW~;
     if (raw.count > input::CAPACITY || raw.width > 16384 || raw.height > 16384 || raw.down > 1 || raw.focused > 1 || raw.dirty > 1) return input::INVALID_EVENT~;
     if (!math::is_finite(raw.mouse_x) || !math::is_finite(raw.mouse_y)) return input::INVALID_EVENT~;
-    input::Batch result = {.size = {raw.width, raw.height}, .mouse_x = raw.mouse_x, .mouse_y = raw.mouse_y,
-        .down = (bool)raw.down, .dirty = (bool)raw.dirty, .focused = (bool)raw.focused, .count = raw.count};
+    input::Batch* result = mem::new(input::Batch);
+    defer mem::free(result);
+    result.size = {raw.width, raw.height}; result.mouse_x = raw.mouse_x; result.mouse_y = raw.mouse_y;
+    result.down = (bool)raw.down; result.dirty = (bool)raw.dirty; result.focused = (bool)raw.focused; result.count = raw.count;
     for (uint i = 0; i < raw.count; i++) result.storage[i] = decode(raw.events[i])!;
-    return result;
+    *output = *result;
 }
 fn bool? poll_input(NativeWindow* window, bool wait, input::Batch* output)
 {
     *output = {};
-    Input raw;
-    int status = poll(window, (int)wait, &raw);
+    Input* raw = mem::new(Input);
+    defer mem::free(raw);
+    int status = poll(window, (int)wait, raw);
     if (status == -1) return input::OVERFLOW~;
     if (status < 0) return input::PLATFORM_ERROR~;
     if (!status) return false;
-    *output = normalize(&raw)!;
+    normalize(raw, output)!;
     return true;
 }
