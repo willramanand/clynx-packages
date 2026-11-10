@@ -237,7 +237,15 @@ stale scope, observer generation and app-dependent service checks pass in portab
 and Windows headless checked/unchecked builds. The counter reads its theme from
 the app global. Concrete native services and live/GPU review remain separate.
 
-Next continue T5 with typed emitted events, remaining app/context and input APIs
+T52 adds typed distinct emitted events with copied values or explicitly adopted
+owned payloads. Weak subscriptions deliver checked target scopes in registration
+order; payload views expire before disposal. A shared FIFO journal now interleaves
+entity/global notifications and events, preserving first-enqueue positions for
+coalesced changes. Portable/Windows headless checked/unchecked and seven intended
+compile-time rejections pass. The counter compiles with an event metrics consumer;
+new live/GPU review and window-bound callback/executor parity remain unverified.
+
+Next continue T5 with remaining app/context and input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
@@ -267,7 +275,7 @@ API audit remains open.
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
-| Async/resources/invalidation | Typed value entities/weak observation and app globals/service lifetimes implemented; typed events, async and resource/dependency scope remain |
+| Async/resources/invalidation | Typed value entities, weak observation, explicit global/service lifetimes and typed owned events with FIFO effects implemented; async and resource/dependency scope remain |
 | Kit controls/themes | First label Button/theme slice and app-scoped theme storage implemented; Button expansion, theme behavior/native services and the remaining component ports remain |
 | Accessibility | Native accessibility tree/actions/focus remain |
 | macOS | Architecture seam defined; native adapter/qualification remain |

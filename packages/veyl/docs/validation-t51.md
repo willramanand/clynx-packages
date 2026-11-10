@@ -65,12 +65,17 @@ alive. Main-thread ownership remains the model.
 
 ## Selected semantics and remaining work
 
-Global change notifications are coalesced by type. Flush snapshots both queues
+At this T51 checkpoint, global change notifications are coalesced by type. Flush snapshots both queues
 and observer generations, delivers entity batches before global batches, and
 defers callback-generated work to the next flush. Registration is immediate:
 an observer installed before a flush can see an already queued type change;
 registration during that flush cannot join its batch. This C3 policy differs
 from upstream's deferred subscription activation.
+
+T52 subsequently replaces grouped entity-before-global processing with a shared
+FIFO effect journal. See [T52 validation](validation-t52.md) for current ordering
+and its executed regression evidence; the T51 checks above describe this
+checkpoint's original run.
 
 Removal also queues a change. Explicit clear defaults to notification; upstream's
 test clear helper does not notify. `clear_globals(false)` skips new notifications

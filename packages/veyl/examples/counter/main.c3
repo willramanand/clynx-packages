@@ -1,11 +1,12 @@
 module demo;
 import gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input, input::bindings;
-import image, kit, kit::theme, platform, input::context, input::keyboard, gpui::globals;
+import image, kit, kit::theme, platform, input::context, input::keyboard, gpui::globals, gpui::emission, gpui::event_values, gpui::event_subscription;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
 struct Counter { uint clicks, selected; bool reversed; }
-struct Metrics { uint notifications, last_clicks; }
+struct Metrics { uint notifications, last_clicks, events; }
+struct CounterChange { uint clicks; ui::Action action; }
 struct EditorState { edit::Buffer buffer; }
 alias CounterStore = entity::Store{Counter};
 alias CounterEntity = entity::Entity{Counter};
@@ -52,6 +53,12 @@ fn void? counter_changed(entity::WeakEntity{Counter} subject, MetricsContext con
     metrics.notifications++;
     metrics.last_clicks = state.clicks;
     context.set(metrics)!;
+}
+fn void? counter_event(entity::WeakEntity{Counter} subject, event_values::View{CounterChange} event, MetricsContext context)
+{
+    (void)subject;
+    CounterChange change = event.read()!; Metrics metrics = context.read()!;
+    metrics.events++; metrics.last_clicks = change.clicks; context.set(metrics)!;
 }
 
 fn ulong local_count(el::Tree* tree, el::Key key)
@@ -126,7 +133,7 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
         if (!state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, kit::Size.MEDIUM, kit::ButtonVariant.DEFAULT, true)!;
         button(frame, root, (el::Key)22, SWAP, "SWAP BUTTON ORDER", kit::Size.MEDIUM, kit::ButtonVariant.SECONDARY)!;
         (void)frame.add(root, el::box((el::Key)5, 0).height(el::content()).shaped_label("Weak observer notifications", 14, muted))!;
-        (void)frame.add(root, el::box((el::Key)6, 0).height(el::content()).shaped_label((String)io::bprintf(&digits, "%d · Last clicks %d", metrics.notifications, metrics.last_clicks)!, 16, white))!;
+        (void)frame.add(root, el::box((el::Key)6, 0).height(el::content()).shaped_label((String)io::bprintf(&digits, "%d changes · %d events · Last clicks %d", metrics.notifications, metrics.events, metrics.last_clicks)!, 16, white))!;
         (void)frame.add(root, el::box((el::Key)7, 0).height(el::content()).shaped_label("Wheel over the list or the surrounding panel", 14, muted))!;
         (void)frame.add(root, el::box((el::Key)9, 0).height(el::content()).shaped_label((String)io::bprintf(&digits, "Selected row %d", state.selected)!, 16, white))!;
         el::Node list = frame.add(root, el::box((el::Key)30, 130).column(8, 6).scroll_y().bg(ui::rgb(0x1c2b46)))!;
@@ -152,6 +159,7 @@ fn void? apply_action(CounterEntity counter, gpui::App* app, ui::Action action)
         if (action == SWAP) state.reversed = !state.reversed;
         if (action >= ROW_BASE && (uint)action < (uint)ROW_BASE + 12) state.selected = (uint)action - (uint)ROW_BASE + 1;
         context.set(state)!;
+        emission::emit{Counter, CounterChange}(context, {state.clicks, action})!;
         io::printfn("Click state: %d; reversed: %s; selected row: %d", state.clicks, state.reversed ? "yes" : "no", state.selected);
     }!;
 }
@@ -318,6 +326,8 @@ fn void? run(bool smoke)
     defer editor.release()!!;
     gpui::Subscription subscription = observation::observe{Counter, Metrics}(&app, counter, metrics, &counter_changed)!;
     defer subscription.cancel()!!;
+    gpui::Subscription event_subscription = event_subscription::subscribe{Counter, CounterChange, Metrics}(&app, counter, metrics, &counter_event)!;
+    defer event_subscription.cancel()!!;
     el::Tree tree;
     tree.init(&app)!;
     defer tree.close()!!;

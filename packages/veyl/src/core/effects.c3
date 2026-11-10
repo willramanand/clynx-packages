@@ -1,0 +1,102 @@
+// Original C3 adaptation of GPUI's ordered Notify/Emit/global effects.
+// Pinned source identities and selected semantics: docs/port-map.md.
+module gpui;
+excuse { INVALID_EFFECT, STALE_EVENT }
+const EFFECT_LIMIT = LIMIT * 3;
+enum EffectKind : uint { ENTITY, GLOBAL, EVENT }
+struct Effect { EffectKind kind; uint index; }
+alias EventDeliverFn = fn void?(void* state, App* app, EventToken token);
+struct QueuedEvent
+{
+    EntityId source;
+    typeid value_type;
+    void* payload;
+    DropFn drop;
+    ulong serial;
+}
+struct EventToken { App* app; ulong app_identity, generation; }
+
+fn void? effect_room(App* app, uint extra = 1) @private
+{
+    if (app.effect_count > EFFECT_LIMIT || extra > EFFECT_LIMIT - app.effect_count) return CAPACITY~;
+}
+fn void append_effect(App* app, EffectKind kind, uint index) @private
+{
+    effect_room(app)!!; app.effects[app.effect_count++] = {kind, index}; app.dirty = true;
+}
+fn void? validate_effects(App* app) @private
+{
+    if (app.pending_count > LIMIT || app.pending_globals_count > LIMIT || app.pending_events_count > LIMIT || app.effect_count > EFFECT_LIMIT) return CAPACITY~;
+    if (app.effect_count != app.pending_count + app.pending_globals_count + app.pending_events_count) return INVALID_EFFECT~;
+    bool[LIMIT] entities, globals, events;
+    foreach (effect : app.effects[:app.effect_count])
+    {
+        switch (effect.kind)
+        {
+            case ENTITY:
+                if (effect.index >= app.pending_count || entities[effect.index]) return INVALID_EFFECT~;
+                entities[effect.index] = true;
+            case GLOBAL:
+                if (effect.index >= app.pending_globals_count || globals[effect.index]) return INVALID_EFFECT~;
+                globals[effect.index] = true;
+            case EVENT:
+                if (effect.index >= app.pending_events_count || events[effect.index]) return INVALID_EFFECT~;
+                QueuedEvent* event = &app.pending_events[effect.index];
+                if (!event.payload || !event.drop || !event.serial || event.serial > app.event_serial) return INVALID_EFFECT~;
+                events[effect.index] = true;
+            default: return INVALID_EFFECT~;
+        }
+    }
+}
+fn void? event_room(App* app, void* source = null) @private
+{
+    validate_app(app)!;
+    if (app.global_mutating) return GLOBAL_BUSY~;
+    if (app.pending_events_count >= LIMIT) return CAPACITY~;
+    effect_room(app)!;
+    if (app.event_serial == ulong::max) return GENERATION_EXHAUSTED~;
+    if (source)
+    {
+        if (app.current_event && app.current_event.payload == source) return INVALID_EFFECT~;
+        foreach (event : app.pending_events[:app.pending_events_count]) { if (event.payload == source) return INVALID_EFFECT~; }
+    }
+}
+fn void queue_event(App* app, EntityId source, typeid value_type, void* payload, DropFn drop) @private
+{
+    event_room(app)!!;
+    uint index = app.pending_events_count++;
+    app.pending_events[index] = {source, value_type, payload, drop, ++app.event_serial};
+    append_effect(app, EffectKind.EVENT, index);
+}
+fn QueuedEvent*? event_scope(EventToken token, typeid value_type) @private
+{
+    validate_app(token.app)!;
+    if (token.app.identity != token.app_identity || !token.app.flushing || !token.app.current_event ||
+        token.generation != token.app.event_generation || token.app.current_event.value_type != value_type) return STALE_EVENT~;
+    return token.app.current_event;
+}
+fn void dispose_event(App* app, QueuedEvent* event) @private
+{
+    if (!event.payload) return;
+    void* payload = event.payload; DropFn drop = event.drop; *event = {};
+    bool previous = app.global_mutating; app.global_mutating = true; defer app.global_mutating = previous;
+    drop(payload);
+}
+fn void? App.discard_events(&self)
+{
+    validate_app(self)!;
+    if (self.global_mutating) return GLOBAL_BUSY~;
+    if (self.flushing) return REENTRANT_FLUSH~;
+    if (self.active_scopes) return BORROW_CONFLICT~;
+    validate_effects(self)!;
+    QueuedEvent[LIMIT] batch = self.pending_events; uint count = self.pending_events_count;
+    self.pending_events = {}; self.pending_events_count = 0;
+    uint remaining = 0;
+    foreach (effect : self.effects[:self.effect_count])
+    {
+        if (effect.kind != EffectKind.EVENT) self.effects[remaining++] = effect;
+    }
+    self.effect_count = remaining;
+    foreach (&event : batch[:count]) dispose_event(self, event);
+    if (count) self.dirty = true;
+}

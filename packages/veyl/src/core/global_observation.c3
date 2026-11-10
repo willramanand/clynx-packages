@@ -23,6 +23,6 @@ fn gpui::Subscription? observe(gpui::App* app, Target target, Callback callback)
     capture.target = target.downgrade()!; capture.callback = callback;
     gpui::Subscription result = gpui::subscribe(app, {}, id, capture, &deliver, &dispose)!;
     gpui::ObserverSlot* slot = &app.observers[result.slot - 1];
-    slot.global = true; slot.global_type = GlobalType;
+    slot.kind = gpui::EffectKind.GLOBAL; slot.global_type = GlobalType;
     return result;
 }

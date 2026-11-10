@@ -7,7 +7,7 @@ Linux have defined extension points and explicit unsupported-target diagnostics.
 ```text
 config/targets.json         target/source/toolchain selection
 src/
-  core/                     leases, app state, entities, globals/services, observation
+  core/                     leases, app state, entities, globals/services, events/effects
   assets/                   typed immutable RGBA resources and copied frame atlas
   input/                    portable normalized input values
   ui/
@@ -75,6 +75,14 @@ Scope generations, app/thread identity and reader/writer exclusion are runtime
 checks in both optimized build modes. No native service is installed implicitly.
 See [global API](api-design.md#app-globals-and-owned-services) and
 [T51 validation](validation-t51.md).
+
+Entity/global changes and typed events share a bounded FIFO effect journal.
+Coalesced changes retain their first-enqueue position; each event owns a separate
+payload. Flush snapshots queues and registrations, so callback work enters the
+next flush. Typed event views check the active app/event generation, then expire
+before disposal. Subscriptions store weak endpoints and registration order;
+slot reuse cannot reorder or redirect delivery. Explicit discard removes event
+effects while retaining other effect order. See [T52 validation](validation-t52.md).
 
 | Seam | Values and responsibility |
 |---|---|

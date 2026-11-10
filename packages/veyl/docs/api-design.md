@@ -1334,3 +1334,53 @@ global and entity observers share the existing 64-subscription table.
 These are checked explicit ownership conventions, not Rust lifetime guarantees
 or deep memory safety. Native services, executor scheduling and broader app
 context parity remain separate work. See [T51 validation](validation-t51.md).
+
+## Typed entity events and ordered effects
+
+`emission::emit{SourceType, EventType}(context, value)` copies an ordinary event
+from a live writable entity context. Each success queues one distinct payload;
+events do not coalesce. `emission::adopt` explicitly transfers a payload from a
+pointer and clears that source after admission. Types declaring `dispose` require
+adoption or a typed adapter. No assignment retains a resource. The explicit
+source/event generic pairing is the C3 declaration of event type; there is no
+Rust `EventEmitter` trait bound.
+
+`event_subscription::subscribe{SourceType, EventType, TargetType}` takes the app,
+source entity, target entity and a C3 callback. It returns the existing explicit
+Subscription, which aliases its registration on assignment. The callback receives
+a weak source, `event_values::View{EventType}` and a checked target update Context.
+The framework temporarily pins endpoints during that callback. Self subscriptions
+use the supplied target context to read/update the source without a second borrow.
+
+`View.read()` copies an ordinary payload. Resource payloads require explicit
+`clone_owned()` and a declared clone operation, or a privileged typed adapter.
+The view is read-only through this facade and expires after its event dispatch,
+before disposal. Copies cannot extend its scope. Deep ownership of fields and
+borrowed slices remains the caller's explicit convention, as with globals.
+
+Subscriptions skip events emitted before registration. Flush snapshots observer
+generations and monotonic registration order; newly installed/reused callbacks
+cannot join the current batch. Cancellation or retirement of either weak endpoint
+stops later delivery. An explicit payload may itself own another entity/resource;
+that ownership is independent of the weak subscription.
+
+Entity/global notifications and events now share first-enqueue FIFO order.
+Notifications still coalesce; events remain distinct. Callback-generated work
+waits for the next flush. A callback fault is returned after the rest of the
+snapshotted batch has been processed and owned payloads disposed. Already committed
+state changes or emissions survive later faults; multiple separate operations are
+not an atomic transaction.
+
+`App.discard_events()` disposes pending event payloads and preserves the order of
+other effects. App close checks external lifetimes, discards remaining events,
+then clears globals. Explicitly discard payloads that own app-dependent resources
+before closing their stores. Queue/disposal operations reject recursive flush,
+active borrows and reentrant mutation during owned cleanup as appropriate.
+
+There are up to 64 pending events alongside the 64 entity and 64 global changes,
+with 192 ordered effect references. A flush batch can coexist with newly queued
+work. The 64-subscription table is shared across all observer kinds. Capacity,
+emission serial, delivery generation and registration-order exhaustion are
+ordinary checked failures. This extends the selected app behavior; window-bound
+callbacks, generic closure captures and executor parity remain open.
+See [T52 validation](validation-t52.md).

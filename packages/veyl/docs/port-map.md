@@ -399,3 +399,28 @@ service teardown are deliberate C3 contracts; upstream deferred activation and
 global lease implementation are not claimed identical. App-dependent services
 can be cleared before external stores close. [T51 validation](validation-t51.md)
 records actual portable/native headless execution and remaining scope.
+
+## T52 typed entity events and effects
+
+Read pinned GPUI
+[app/context.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/context.rs)
+and [subscription.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/subscription.rs)
+through the GitHub connector. Git blob identities are
+`aba73617e38c094b09fe21e5b9fce6f449b48bc3` and
+`6bd455e5f39876f6efaee9c9c8de6e016bba2d0e` respectively. The already read pinned
+app.rs blob `75da2eb6e50723fabc6a0864f3707225d92454c9` supplies subscription
+registration, event type dispatch and ordered Notify/Emit/global effects.
+
+Selected behavior includes typed distinct event payloads, weak endpoint upgrades,
+target context delivery, deferred subscription activation, callback cancellation
+and registration order. Original C3 code uses an explicitly owned bounded queue,
+generation-checked payload views, emission-serial registration boundaries and
+explicit adopt/clone/discard. No Rust implementation text is copied.
+
+The shared effect journal preserves first-enqueue ordering across the C3 app's
+three effect kinds. Callbacks enqueue the next explicit flush batch, rather than
+copying upstream's executor drain schedule. C3 source/event generic pairing
+replaces the Rust marker trait; explicit cleanup replaces Drop. Registration
+serials implement the selected no-earlier-event observation behavior without
+claiming general deferred callback activation parity. [T52 validation](validation-t52.md)
+records actual execution and the remaining window/executor/context scope.

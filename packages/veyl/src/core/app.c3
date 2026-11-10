@@ -36,8 +36,11 @@ struct ObserverSlot
     void* state;
     DeliverFn deliver;
     DropFn drop;
-    bool active, running, global;
-    typeid global_type;
+    bool active, running;
+    EffectKind kind;
+    typeid global_type, event_type;
+    EventDeliverFn event_deliver;
+    ulong order, after_event;
 }
 struct Subscription { App* app; ulong app_identity, generation; uint slot; }
 struct App
@@ -58,6 +61,12 @@ struct App
     uint pending_globals_count;
     ulong global_order;
     bool global_mutating;
+    Effect[EFFECT_LIMIT] effects;
+    uint effect_count;
+    QueuedEvent[LIMIT] pending_events;
+    uint pending_events_count;
+    QueuedEvent* current_event;
+    ulong event_serial, event_generation, observer_order;
 }
 
 fn void? validate_app(App* app) @private
@@ -102,11 +111,13 @@ fn void? App.close(&self)
     {
         return ownership::OWNERS_REMAIN~;
     }
+    self.discard_events()!;
     self.clear_globals(false)!;
     for (uint i = 0; i < LIMIT; i++) cancel_slot(self, i);
     foreach (&watch : self.release_watches) watch.active = false;
     self.pending_globals_count = 0;
     self.pending_count = 0;
+    self.effect_count = 0;
     self.closed = true;
 }
 
@@ -126,7 +137,7 @@ fn void? attach_resource(App* app) @private
     app.live_resources++;
 }
 fn void detach_resource(App* app) @private { validate_app(app)!!; app.live_resources--; }
-fn bool? App.needs_work(&self) { validate_app(self)!; return self.dirty || self.pending_count > 0 || self.pending_globals_count > 0; }
+fn bool? App.needs_work(&self) { validate_app(self)!; return self.dirty || self.effect_count > 0; }
 fn bool? App.take_redraw(&self)
 {
     validate_app(self)!;
@@ -138,13 +149,16 @@ fn bool? App.take_redraw(&self)
 fn void? enqueue(App* app, EntityId id) @private
 {
     validate_app(app)!;
+    if (app.global_mutating) return GLOBAL_BUSY~;
+    if (app.pending_count > LIMIT) return CAPACITY~;
     for (uint index = 0; index < app.pending_count; index++)
     {
         if (app.pending[index].equals(id)) { app.dirty = true; return; }
     }
     if (app.pending_count == LIMIT) return CAPACITY~;
-    app.pending[app.pending_count++] = id;
-    app.dirty = true;
+    effect_room(app)!;
+    uint index = app.pending_count++; app.pending[index] = id;
+    append_effect(app, EffectKind.ENTITY, index);
 }
 
 fn void retire_entity(App* app, EntityId id) @private
@@ -197,6 +211,8 @@ fn Subscription? subscribe(App* app, EntityId subject, EntityId target,
                             void* state, DeliverFn deliver, DropFn drop) @private
 {
     validate_app(app)!;
+    if (app.global_mutating) return GLOBAL_BUSY~;
+    if (app.observer_order == ulong::max) return GENERATION_EXHAUSTED~;
     foreach (index, &slot : app.observers)
     {
         if (slot.state || slot.generation == ulong::max) continue;
@@ -206,7 +222,9 @@ fn Subscription? subscribe(App* app, EntityId subject, EntityId target,
         slot.state = state;
         slot.deliver = deliver;
         slot.drop = drop;
-        slot.active = true; slot.global = false;
+        slot.active = true; slot.kind = EffectKind.ENTITY;
+        slot.order = ++app.observer_order;
+        slot.event_deliver = null;
         return {app, app.identity, slot.generation, (uint)index + 1};
     }
     return CAPACITY~;
@@ -230,48 +248,70 @@ fn uint? App.flush(&self)
     if (self.flushing) return REENTRANT_FLUSH~;
     if (self.global_mutating) return GLOBAL_BUSY~;
     if (self.active_scopes) return BORROW_CONFLICT~;
-    if (self.pending_count > LIMIT || self.pending_globals_count > LIMIT) return CAPACITY~;
+    validate_effects(self)!;
+    if ((ulong)self.pending_events_count > ulong::max - self.event_generation) return GENERATION_EXHAUSTED~;
     self.flushing = true;
     defer self.flushing = false;
     EntityId[LIMIT] batch = self.pending;
-    uint count = self.pending_count;
     self.pending_count = 0;
     typeid[LIMIT] global_batch = self.pending_globals;
-    uint global_count = self.pending_globals_count; self.pending_globals_count = 0;
+    self.pending_globals_count = 0;
+    QueuedEvent[LIMIT] events = self.pending_events;
+    self.pending_events = {}; self.pending_events_count = 0;
+    Effect[EFFECT_LIMIT] effects = self.effects;
+    uint count = self.effect_count; self.effect_count = 0;
     ulong[LIMIT] generations;
+    uint[LIMIT] order; uint observer_count = 0;
     foreach (index, slot : self.observers)
     {
-        if (slot.active) generations[index] = slot.generation;
+        if (!slot.active) continue;
+        generations[index] = slot.generation;
+        uint position = observer_count;
+        while (position && self.observers[order[position - 1]].order > slot.order)
+        {
+            order[position] = order[position - 1]; position--;
+        }
+        order[position] = (uint)index; observer_count++;
     }
     uint delivered = 0;
     fault first_error;
-    for (uint n = 0; n < count; n++)
+    foreach (effect : effects[:count])
     {
-        for (uint i = 0; i < LIMIT; i++)
+        EventToken token;
+        if (effect.kind == EffectKind.EVENT)
+        {
+            self.current_event = &events[effect.index]; self.event_generation++;
+            token = {self, self.identity, self.event_generation};
+        }
+        foreach (i : order[:observer_count])
         {
             ObserverSlot* slot = &self.observers[i];
-            if (!slot.active || slot.global || slot.generation != generations[i] || !slot.subject.equals(batch[n])) continue;
-            slot.running = true;
-            if (catch err = slot.deliver(slot.state, self))
+            if (!slot.active || slot.kind != effect.kind || slot.generation != generations[i]) continue;
+            switch (effect.kind)
             {
-                if (!first_error) first_error = err;
+                case ENTITY: if (!slot.subject.equals(batch[effect.index])) continue;
+                case GLOBAL: if (slot.global_type != global_batch[effect.index]) continue;
+                case EVENT:
+                    QueuedEvent* event = &events[effect.index];
+                    if (!slot.subject.equals(event.source) || slot.event_type != event.value_type || event.serial <= slot.after_event) continue;
+                default: unreachable();
             }
+            slot.running = true;
+            fault error;
+            if (effect.kind == EffectKind.EVENT)
+            {
+                if (catch err = slot.event_deliver(slot.state, self, token)) error = err;
+            }
+            else { if (catch err = slot.deliver(slot.state, self)) error = err; }
+            if (error && !first_error) first_error = error;
             slot.running = false;
             if (!slot.active) cancel_slot(self, i);
             delivered++;
         }
-    }
-    for (uint n = 0; n < global_count; n++)
-    {
-        for (uint i = 0; i < LIMIT; i++)
+        if (effect.kind == EffectKind.EVENT)
         {
-            ObserverSlot* slot = &self.observers[i];
-            if (!slot.active || !slot.global || slot.generation != generations[i] || slot.global_type != global_batch[n]) continue;
-            slot.running = true;
-            if (catch err = slot.deliver(slot.state, self)) { if (!first_error) first_error = err; }
-            slot.running = false;
-            if (!slot.active) cancel_slot(self, i);
-            delivered++;
+            self.current_event = null;
+            dispose_event(self, &events[effect.index]);
         }
     }
     if (first_error) return first_error~;

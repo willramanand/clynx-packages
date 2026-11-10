@@ -25,6 +25,7 @@ fn void? global_queue_room(App* app, typeid value_type) @private
     if (app.pending_globals_count > LIMIT) return CAPACITY~;
     foreach (queued : app.pending_globals[:app.pending_globals_count]) { if (queued == value_type) return; }
     if (app.pending_globals_count == LIMIT) return CAPACITY~;
+    effect_room(app)!;
 }
 fn void enqueue_global(App* app, typeid value_type) @private
 {
@@ -33,7 +34,8 @@ fn void enqueue_global(App* app, typeid value_type) @private
     {
         if (queued == value_type) { app.dirty = true; return; }
     }
-    app.pending_globals[app.pending_globals_count++] = value_type; app.dirty = true;
+    uint index = app.pending_globals_count++; app.pending_globals[index] = value_type;
+    append_effect(app, EffectKind.GLOBAL, index);
 }
 fn uint? prepare_global(App* app, typeid value_type, void* source = null) @private
 {
@@ -111,7 +113,12 @@ fn void? App.clear_globals(&self, bool notify = true)
         if (count == LIMIT) return CAPACITY~;
         pending[count++] = slot.value_type;
     }
-    if (notify) { self.pending_globals = pending; self.pending_globals_count = count; }
+    if (notify)
+    {
+        effect_room(self, count - self.pending_globals_count)!;
+        for (uint i = self.pending_globals_count; i < count; i++) append_effect(self, EffectKind.GLOBAL, i);
+        self.pending_globals = pending; self.pending_globals_count = count;
+    }
     self.global_mutating = true; defer self.global_mutating = false;
     for (uint n = 0; n < LIMIT; n++)
     {

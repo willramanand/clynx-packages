@@ -64,6 +64,9 @@ boundary conformance cases pass. See [T19 validation](docs/validation-t19.md).
 Typed app globals now provide checked value scopes and explicit service ownership
 with deferred weak observation and reverse teardown. The demo stores its theme
 there. See [T51 validation](docs/validation-t51.md).
+Typed emitted events now carry distinct copied or explicitly owned payloads,
+with weak subscribers, checked delivery views and ordered app effects. The demo
+also counts counter events. Headless evidence is in [T52](docs/validation-t52.md).
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).
