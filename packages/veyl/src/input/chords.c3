@@ -162,6 +162,16 @@ fn Resolution? Resolver.expire(&self, Keymap* map, Context[] contexts, ulong now
     result.pending = candidate.buffered.count != 0;
     *self = candidate; return result;
 }
+// Resolve a mismatched prefix before the caller processes the new input. This
+// permits replayed input/actions to change focus before that input is rematched.
+fn Resolution? Resolver.finish(&self, Keymap* map, Context[] contexts, ulong now)
+{
+    Resolver candidate = *self;
+    Resolution result;
+    prepare(&candidate, map, contexts, now, &result)!;
+    if (candidate.buffered.count) flush(&candidate, &result);
+    *self = candidate; return result;
+}
 // Feed this interval to native poll. An empty resolver permits indefinite wait;
 // a due deadline requires expire() before waiting again. Query does not advance time.
 fn uint? Resolver.wait_ms(&self, ulong now)

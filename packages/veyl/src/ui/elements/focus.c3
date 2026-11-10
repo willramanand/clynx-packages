@@ -25,7 +25,7 @@ fn void? Tree.focus(&self, ElementId id)
     }
     if (!state.focused.equals(id))
     {
-        cancel_held(state); state.focused = id; self.app.invalidate()!;
+        retire_chords(state); cancel_held(state); state.focused = id; self.app.invalidate()!;
     }
 }
 fn ElementId? Tree.focused(&self) => validate_tree(self)!.focused;
@@ -33,13 +33,13 @@ fn void? Tree.window_focus(&self, bool active)
 {
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
-    cancel_held(state); state.window_active = active; self.app.invalidate()!;
+    retire_chords(state); cancel_held(state); state.window_active = active; self.app.invalidate()!;
 }
 fn void? Tree.invalidate_layout(&self)
 {
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
-    cancel_held(state); state.layout_dirty = true; self.app.invalidate()!;
+    retire_chords(state); cancel_held(state); state.layout_dirty = true; self.app.invalidate()!;
 }
 fn ui::Action? Tree.key(&self, input::Key key, bool down, bool repeat = false, input::Modifiers modifiers = (input::Modifiers)0)
 {
@@ -48,19 +48,20 @@ fn ui::Action? Tree.key(&self, input::Key key, bool down, bool repeat = false, i
     if (!input::known_key(key) || key == input::Key.NONE || !input::valid_modifiers(modifiers)) return input::INVALID_EVENT~;
     if (state.layout_dirty) return STALE_LAYOUT~;
     if (!state.window_active) return (ui::Action)0;
+    if (down && state.chords.resolver.buffered.count) retire_chords(state);
     if ((uint)modifiers & ((uint)input::CONTROL | (uint)input::ALT | (uint)input::SUPER))
     {
         state.key_arm = {}; return (ui::Action)0;
     }
     if (key == input::Key.ESCAPE)
     {
-        if (down) { cancel_held(state); self.app.invalidate()!; }
+        if (down) { retire_chords(state); cancel_held(state); self.app.invalidate()!; }
         return (ui::Action)0;
     }
     if (key == input::Key.TAB)
     {
         if (!down || repeat || !state.focus_count) return (ui::Action)0;
-        cancel_held(state);
+        retire_chords(state); cancel_held(state);
         self.app.invalidate()!;
         bool reverse = (bool)((uint)modifiers & (uint)input::SHIFT);
         uint target = reverse ? state.focus_count - 1 : 0;

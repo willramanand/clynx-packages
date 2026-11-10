@@ -166,8 +166,14 @@ deadline wakeup, tree lifecycle and key/text correlation are the next work.
 T40 adds finite/indefinite native poll intervals and a resolver deadline-to-wait
 query. Private fake-wait checks, real idle/queued/new message wakeups and GPU smoke
 run; tree chord lifecycle/replay and native key/text correlation still follow.
+T41 connects nontext chord sequences to committed focus/context and action routes.
+Full down/up/repeat packets replay in order before the current event is retried;
+ordinary frame commits retain a matching prefix, while lifecycle changes retire
+it. Checked/unchecked/native/GPU checks pass. Live combined Ctrl+K/R reset,
+idle timeout swap, focused-editor commands and ordinary typing/undo ran.
+Printable native key/text correlation and broader keymap compatibility remain.
 
-Next continue T5 with remaining key/text correlation and chords, plus
+Next continue T5 with remaining key/text correlation and broader keymap behavior, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Layout, shaping, styling and keyed action foundations now
@@ -191,7 +197,7 @@ API audit remains open.
 | Area | Current position |
 |---|---|
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
-| Keyboard/shortcuts/actions | 80 named keys, contextual maps/action routes and portable chord resolver checked; tree/native chord integration, printable key/text correlation and broader map remain |
+| Keyboard/shortcuts/actions | 80 named keys, contextual maps/action routes and nontext native chords with ordered replay checked; printable key/text correlation, context predicates and broader map remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |

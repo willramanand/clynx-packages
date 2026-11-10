@@ -8,6 +8,8 @@ struct KeyMatch
     bindings::Context context;
     ui::Action action;
     bool consumed, repeat;
+    bindings::Sequence keys;
+    ulong input_generation;
 }
 fn Element Element.key_context(self, bindings::Context context) { self.context_tag = context; return self; }
 fn bindings::ContextPath? Tree.key_contexts(&self, ElementId target)
@@ -55,8 +57,12 @@ fn KeyMatch? Tree.key_binding(&self, bindings::Keymap* map, input::Event event, 
     bindings::ContextPath path = self.key_contexts(origin)!;
     bindings::Match matched = map.match(stroke, path.storage[:path.count], event.repeat)!;
     if (!matched.consumed) return {};
+    if (state.chords.resolver.buffered.count) retire_chords(state);
+    if (state.binding_exhausted) return GENERATION_EXHAUSTED~;
     cancel_held(state); self.app.invalidate()!;
-    return {self.identity, state.committed_epoch, map.revision, origin, stroke, matched.context, matched.action, true, event.repeat};
+    return {.tree = self.identity, .committed_epoch = state.committed_epoch, .map_revision = map.revision,
+        .origin = origin, .stroke = stroke, .context = matched.context, .action = matched.action,
+        .consumed = true, .repeat = event.repeat, .input_generation = state.binding_generation};
 }
 fn ActionRoute? Tree.binding_route(&self, bindings::Keymap* map, KeyMatch matched, bool composing = false)
 {
@@ -67,9 +73,20 @@ fn ActionRoute? Tree.binding_route(&self, bindings::Keymap* map, KeyMatch matche
     if (!matched.consumed || !matched.action || !matched.stroke.valid()) return INVALID_ACTION~;
     ElementId origin = state.focused.slot ? state.focused : state.action_root;
     if (composing || text_stroke(matched.stroke) || !state.window_active || matched.tree != self.identity || matched.committed_epoch != state.committed_epoch ||
-        matched.map_revision != map.revision || !matched.origin.equals(origin)) return STALE_ROUTE~;
+        matched.map_revision != map.revision || !matched.origin.equals(origin) || state.binding_exhausted ||
+        matched.input_generation != state.binding_generation) return STALE_ROUTE~;
     bindings::ContextPath path = self.key_contexts(origin)!;
-    bindings::Match current = map.match(matched.stroke, path.storage[:path.count], matched.repeat)!;
+    bindings::Match current;
+    if (matched.keys.count)
+    {
+        if (!matched.keys.valid()) return INVALID_ACTION~;
+        bindings::Keymap eligible = command_map(map)!;
+        bindings::Sequence first = matched.keys; first.count = 1;
+        bindings::Prefix prefix = eligible.prefix(first, path.storage[:path.count])!;
+        if (!prefix.consumed || prefix.context != matched.context) return STALE_ROUTE~;
+        current = eligible.prefix_in(matched.keys, matched.context, matched.repeat)!.exact;
+    }
+    else { current = map.match(matched.stroke, path.storage[:path.count], matched.repeat)!; }
     if (!current.consumed || current.action != matched.action || current.context != matched.context) return STALE_ROUTE~;
     return self.action_route(matched.action, origin);
 }

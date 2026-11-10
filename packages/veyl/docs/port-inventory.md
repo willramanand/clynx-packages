@@ -33,7 +33,7 @@ has not run. The validation reports contain the actual evidence.
 | Clipping and scrolling | Partial: rectangular masks, nested vertical wheel; horizontal/touch/pixel gesture behavior and scroll handles remain |
 | Focus | Partial: keyed controls/fields, Tab and activation; focus scopes/traps, programmatic broader focus and accessibility integration remain |
 | Pointer/gestures | Partial: primary clicks/drag selection; hover callbacks, secondary/middle buttons, gestures, drag/drop and cursors remain |
-| Keys/actions | Partial: named keys, contextual commands/capture-bubble, copied sequences and portable deadline/fallback/replay resolver; native/tree chord integration, key/text correlation and context predicates remain |
+| Keys/actions | Partial: named keys, contextual commands/capture-bubble, copied sequences, native/tree deadline chords and ordered packet replay; printable key/text correlation, context predicates, string parsing and broader source precedence remain |
 | Text shaping/fonts | Partial: DirectWrite single lines/fallback/grayscale; wrapping, rich runs, font selection/features and other OS backends remain |
 | Editing/selection/history | Partial: bounded single-line grapheme model/geometry; words, visual bidi, multiline and broader history remain |
 | IME | Unqualified: IMM composition/candidate adapter; actual language/IME review, TSF and richer clauses/reconversion remain |

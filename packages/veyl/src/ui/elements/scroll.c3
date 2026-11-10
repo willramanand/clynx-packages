@@ -39,6 +39,7 @@ fn ScrollResult? Tree.scroll(&self, float x, float y, float delta)
     }
     if (consumed)
     {
+        retire_chords(state);
         state.layout_dirty = true;
         state.armed = {}; state.armed_action = (ui::Action)0;
         self.app.invalidate()!;

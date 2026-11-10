@@ -129,6 +129,7 @@ fn void trees()
     tree.window_focus(false)!!;
     check(!tree.key_binding(&map, key(input::Key.F5))!!.consumed && @fault_is(tree.binding_route(&map, matched), el::STALE_ROUTE), "Blur prevents admission and stale command delivery");
     tree.window_focus(true)!!;
+    check(@fault_is(tree.binding_route(&map, matched), el::STALE_ROUTE), "Blur/refocus cannot revive an earlier single-key match");
     tree.invalidate_layout()!!;
     check(@fault_is(tree.key_binding(&map, key(input::Key.F5)), el::STALE_LAYOUT), "Dirty geometry cannot supply a key context");
     build(&tree, true, (b::Context)0, false)!!;

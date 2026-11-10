@@ -184,6 +184,9 @@ struct State @private
     ActionNode[LIMIT] actions, candidate_actions;
     uint action_count, candidate_action_count;
     KeyArm key_arm;
+    ChordState chords;
+    ulong binding_generation;
+    bool binding_exhausted;
     bool window_active;
     ui::Scene* scene;
     ui::Scene* staging;
@@ -261,6 +264,8 @@ fn void? Tree.init(&self, gpui::App* app)
     self.identity = next_tree_identity++;
     self.state = mem::new(State);
     self.state.window_active = true;
+    self.state.binding_generation = 1;
+    self.state.chords.resolver.timeout_ms = 1000;
     self.state.scene = mem::new(ui::Scene);
     self.state.staging = mem::new(ui::Scene);
 }
@@ -530,6 +535,7 @@ fn void? Frame.commit(self)
     ui::Scene* prior = state.scene; state.scene = state.staging; state.staging = prior;
     state.active = false;
     state.layout_dirty = false;
+    if (!chord_context_retained(state)) retire_chords(state);
     bool eligible = false;
     foreach (hit : state.hits[:state.hit_count])
     {

@@ -28,6 +28,22 @@ const EDIT_KEY = (el::Key)50;
 const APP_CONTEXT = (bindings::Context)1;
 const EDIT_CONTEXT = (bindings::Context)2;
 
+// Borrowed aliases into run()'s explicit ownership scopes. This helper never
+// clones/releases the entity, image or renderer leases it uses.
+struct EventContext
+{
+    el::Tree* tree;
+    gpui::App* app;
+    CounterEntity counter;
+    MetricsEntity metrics;
+    EditorEntity editor;
+    text_input::Controller* controller;
+    input::Size* size;
+    image::Owner logo;
+    gpu::RendererOwner renderer;
+    bindings::Keymap* keymap;
+}
+
 fn void? counter_changed(entity::WeakEntity{Counter} subject, MetricsContext context)
 {
     Counter state = subject.read(context.app()!)!;
@@ -84,7 +100,7 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
     {
         el::Node root = frame.root()!;
         (void)frame.add(root, el::box((el::Key)2, 0).height(el::content()).shaped_label("GPUI C3", 32, white))!;
-        (void)frame.add(root, el::box((el::Key)3, 0).height(el::content()).shaped_label("Ctrl+I adds · F5 resets · Tab moves focus", 16, muted))!;
+        (void)frame.add(root, el::box((el::Key)3, 0).height(el::content()).shaped_label("Ctrl+I adds · Ctrl+K Ctrl+R resets · Ctrl+K alone swaps after 1s", 16, muted))!;
         el::Node counter = frame.add(root, el::box((el::Key)4, 72).column(12, 8).bg(ui::rgb(0x1c2b46)))!;
         (void)frame.add(counter, el::box((el::Key)1, 14).shaped_label("Clicks", 14, muted))!;
         (void)frame.add(counter, el::box((el::Key)2, 21).shaped_label((String)io::bprintf(&digits, "%d", state.clicks)!, 24, white))!;
@@ -167,6 +183,53 @@ fn bool? rebuild(el::Tree* tree, gpui::App* app, CounterEntity counter, MetricsE
     @pool() { render(tree, counter.read(app)!, metrics.read(app)!, editor.read(app)!, controller, size, logo)!; };
     return true;
 }
+fn void? EventContext.refresh(&self, bool* changed)
+{
+    if (rebuild(self.tree, self.app, self.counter, self.metrics, self.editor, self.controller, *self.size, self.logo)!) *changed = true;
+    (void)gpu::text_input(self.renderer, self.tree.text_input(self.controller.composing)!)!;
+}
+fn bool? EventContext.ordinary(&self, input::Event event)
+{
+    ui::Action action = self.tree.dispatch(event)!;
+    if (event.kind == input::Kind.KEY_DOWN && event.key == input::Key.ESCAPE && !self.controller.composing) return true;
+    dispatch_action(self.tree, self.counter, self.app, action)!;
+    if (catch err = apply_edit(self.tree, self.app, self.editor, self.controller, event))
+    {
+        if (err != edit::CAPACITY && err != edit::INVALID_TEXT && err != composition::INVALID_PREEDIT && err != clipboard::UNAVAILABLE &&
+            err != clipboard::CAPACITY && err != clipboard::INVALID_TEXT && err != clipboard::PLATFORM_FAILED) return err~;
+    }
+    return false;
+}
+fn bool? EventContext.deliver(&self, el::ChordResult result, bool* changed)
+{
+    foreach (item : result.storage[:result.count])
+    {
+        if (item.kind == el::ChordKind.COMMAND)
+        {
+            self.controller.cancel_pointer();
+            dispatch_route(self.tree, self.counter, self.app, self.tree.binding_route(self.keymap, item.command, self.controller.composing)!)!;
+        }
+        else if (self.ordinary(item.key.event())!) { return true; }
+        // Each replayed event/action publishes before the next packet, just as
+        // ordinary ordered native input does. Replayed packets never rematch.
+        self.refresh(changed)!;
+    }
+    return false;
+}
+fn bool? EventContext.handle(&self, input::Event event, bool* changed)
+{
+    bool retry;
+    do
+    {
+        el::ChordResult result = self.tree.key_chords(self.keymap, event, gpu::ticks(), self.controller.composing)!;
+        if (result.consumed) self.controller.cancel_pointer();
+        if (self.deliver(result, changed)!) return true;
+        if (!result.consumed && self.ordinary(event)!) return true;
+        self.refresh(changed)!;
+        retry = result.retry;
+    } while (retry);
+    return false;
+}
 
 fn image::Owner? make_logo(image::Registry* registry)
 {
@@ -214,13 +277,17 @@ fn void? run(bool smoke)
     (void)keymap.bind({input::Key.I, input::CONTROL}, INCREMENT, APP_CONTEXT)!;
     (void)keymap.bind({input::Key.F5, (input::Modifiers)0}, RESET, APP_CONTEXT)!;
     (void)keymap.bind({input::Key.F5, (input::Modifiers)0}, SWAP, EDIT_CONTEXT)!;
+    bindings::Stroke[2] reset_chord = {{input::Key.K, input::CONTROL}, {input::Key.R, input::CONTROL}};
+    (void)keymap.bind_sequence(reset_chord[..], RESET, APP_CONTEXT)!;
+    (void)keymap.bind({input::Key.K, input::CONTROL}, SWAP, APP_CONTEXT)!;
     input::Size size = {960, 640};
+    EventContext context = {&tree, &app, counter, metrics, editor, edit_controller, &size, logo, renderer, &keymap};
     (void)rebuild(&tree, &app, counter, metrics, editor, edit_controller, size, logo)!;
     (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;
     bool quit = false;
     uint frames = 0;
     ulong start = gpu::ticks();
-    while (gpu::poll(renderer, batch, smoke || !app.needs_work()!, smoke ? 20 : uint::max)!)
+    while (gpu::poll(renderer, batch, smoke || !app.needs_work()!, smoke ? 20 : tree.chord_wait(gpu::ticks())!)!)
     {
         if (smoke && gpu::ticks() - start >= 10000) return TIMEOUT~;
         if (batch.dirty) app.invalidate()!;
@@ -228,28 +295,10 @@ fn void? run(bool smoke)
         foreach (event : batch.events()!)
         {
             if (event.kind == input::Kind.RESIZE) size = event.size;
-            el::KeyMatch bound = tree.key_binding(&keymap, event, edit_controller.composing)!;
-            if (bound.consumed)
-            {
-                edit_controller.cancel_pointer();
-                if (bound.action) dispatch_route(&tree, counter, &app, tree.binding_route(&keymap, bound, edit_controller.composing)!)!;
-            }
-            else
-            {
-                ui::Action action = tree.dispatch(event)!;
-                if (event.kind == input::Kind.KEY_DOWN && event.key == input::Key.ESCAPE && !edit_controller.composing) { quit = true; break; }
-                dispatch_action(&tree, counter, &app, action)!;
-                if (catch err = apply_edit(&tree, &app, editor, edit_controller, event))
-                {
-                    if (err != edit::CAPACITY && err != edit::INVALID_TEXT && err != composition::INVALID_PREEDIT && err != clipboard::UNAVAILABLE &&
-                        err != clipboard::CAPACITY && err != clipboard::INVALID_TEXT && err != clipboard::PLATFORM_FAILED) return err~;
-                }
-            }
-            // Rebuild CPU geometry before the next ordered event; present once below.
-            if (rebuild(&tree, &app, counter, metrics, editor, edit_controller, size, logo)!) changed = true;
-            (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;
+            if (context.handle(event, &changed)!) { quit = true; break; }
         }
         if (quit) break;
+        if (context.deliver(tree.expire_chords(&keymap, gpu::ticks(), edit_controller.composing)!, &changed)!) break;
         if (rebuild(&tree, &app, counter, metrics, editor, edit_controller, size, logo)!) changed = true;
         (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;
         if (changed || smoke)

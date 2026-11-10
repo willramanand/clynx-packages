@@ -6,6 +6,7 @@ fn ui::Action? Tree.pointer(&self, Pointer pointer)
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
     if (!math::is_finite(pointer.x) || !math::is_finite(pointer.y)) return INVALID_ELEMENT~;
+    if (pointer.pressed || pointer.cancelled) retire_chords(state);
     if (pointer.x != state.pointer.x || pointer.y != state.pointer.y || pointer.down != state.pointer.down || pointer.pressed || pointer.released || pointer.cancelled) self.app.invalidate()!;
     state.pointer = pointer;
     if (state.layout_dirty) return (ui::Action)0;

@@ -171,3 +171,15 @@ The closest matching context owns a pending prefix until it resolves. This is an
 explicit C3 prototype policy, not a reproduction of upstream source/meta/null
 binding precedence or all context predicates. No Rust implementation text was
 copied. Tree/native dispatch, wakeup and text correlation remain separate work.
+
+## T41 tree chord integration
+
+T41 uses the pinned `keymap.rs` sequence/context concepts above and the existing
+GPUI `window.rs` references for focus, action dispatch and cancellation. The C3
+implementation is original and copies no Rust implementation text. It adds
+explicit deadline calls, full key-packet replay and a two-phase retry contract
+so replayed input can change focus before the current key is rematched.
+Lifecycle generations extend the existing frame/identity checks rather than
+reproducing Rust focus handles. Possibly text-producing sequences remain excluded
+until native key/text correlation exists; full upstream keymap compatibility and
+broader qualification are not claimed.
