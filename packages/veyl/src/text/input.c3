@@ -12,7 +12,7 @@ fn Change? History.dispatch(&self, Buffer* current, input::Event event, bool act
         if (!unicode::single_line(value)) return {};
         return self.replace(current, value);
     }
-    if (event.kind != input::Kind.KEY_DOWN || (event.modifiers & input::ALT)) return {};
+    if (event.kind != input::Kind.KEY_DOWN || (event.modifiers & (input::ALT | input::SUPER))) return {};
     bool shift = (bool)(event.modifiers & input::SHIFT);
     if (event.modifiers & input::CONTROL)
     {

@@ -96,12 +96,29 @@ int main(void) {
     SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 1);
     require(platform_window_poll(window, 0, input) == 1 && input->count == 2 &&
         input->events[1].kind == INPUT_COMPOSITION_END, 73);
+    SendMessageW(hwnd, WM_KEYDOWN, 'B', 1);
+    SendMessageW(hwnd, WM_KEYUP, 'B', 1);
+    SendMessageW(hwnd, WM_KEYDOWN, '7', 1);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_F24, 1);
+    SendMessageW(hwnd, WM_SYSKEYDOWN, 'Q', (LPARAM)(1ULL << 29));
+    SendMessageW(hwnd, WM_SYSKEYUP, 'Q', (LPARAM)(3ULL << 29));
+    require(platform_window_poll(window, 0, input) == 1, 74);
+    require(select_events(input, events, INPUT_KEY_DOWN, INPUT_KEY_UP) == 6, 75);
+    require(events[0].key == INPUT_KEY_B && events[1].kind == INPUT_KEY_UP && events[2].key == INPUT_KEY_DIGIT_7 && events[3].key == INPUT_KEY_F24, 76);
+    require(events[4].key == INPUT_KEY_Q && (events[4].modifiers & INPUT_ALT) && events[5].kind == INPUT_KEY_UP, 77);
     for (uint32_t i = 0; i <= INPUT_CAPACITY; ++i)
         require(PostMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 120), MAKELPARAM(a.x, a.y)), 43);
     require(platform_window_poll(window, 0, input) == -1, 44);
     require(platform_window_poll(window, 0, input) == -1, 45);
-    free(events); free(input);
     platform_window_close(window);
-    fprintf(stderr, "Native ordered input passed: multiple clicks/positions, wheel order, repeat, lifecycle, Unicode text, composition cancellation/late-result gate, latched overflow\n");
+    NativeWindow* system_window = platform_window_open("System close check", 64, 64);
+    require(system_window != NULL && platform_window_handles(system_window, &handles), 78);
+    hwnd = (HWND)handles.window; ShowWindow(hwnd, SW_HIDE);
+    require(platform_window_poll(system_window, 0, input) == 1, 79);
+    SendMessageW(hwnd, WM_SYSKEYDOWN, VK_F4, (LPARAM)(1ULL << 29));
+    require(platform_window_poll(system_window, 0, input) == 0, 80);
+    platform_window_close(system_window);
+    free(events); free(input);
+    fprintf(stderr, "Native ordered input passed: click/wheel/repeat/lifecycle, Unicode/composition gates, broader named/system keys, Alt+F4 close and overflow\n");
     return 0;
 }

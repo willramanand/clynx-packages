@@ -722,3 +722,14 @@ transfer encodes RGB. Do not pre-encode floating RGB or apply a transfer to alph
 or grayscale glyph coverage. An incompatible output-format list fails explicitly.
 Wide-gamut/HDR and other output transfers are separate future capabilities.
 See [T24 validation](validation-t24.md).
+
+### Named keyboard values
+
+`input::Key` represents named keys independently of Unicode text/composition.
+Letters, digits, F1-F24 and common navigation/lock keys are admitted. Modifiers
+include Shift, Control, Alt and Super; all unknown bits reject. The Windows
+adapter translates virtual keys privately and preserves system Alt context and
+repeat. Standard system close/menu shortcuts continue through the default window
+procedure. Existing editing commands ignore Super-modified keys; text scalars
+remain the OS's separate delivery path. This is a broader named subset, not a
+keyboard-layout/scancode/numpad API. See [T25 validation](validation-t25.md).

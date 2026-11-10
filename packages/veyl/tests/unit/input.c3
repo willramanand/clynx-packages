@@ -91,6 +91,9 @@ fn void focus_and_activation()
     (void)tree.key(input::Key.ENTER, true)!!;
     (void)tree.key(input::Key.TAB, true)!!;
     check(tree.key(input::Key.ENTER, false)!! == (ui::Action)0, "Tab cancels held activation even when one target wraps to itself");
+    (void)tree.key(input::Key.ENTER, true, false, input::SUPER)!!;
+    check(tree.key(input::Key.ENTER, false, false, input::SUPER)!! == (ui::Action)0, "Super-modified Enter cannot arm button activation");
+    check(tree.key(input::Key.F24, true)!! == (ui::Action)0, "Named function key is accepted independently of default activation");
     tree.close()!!; app.close()!!;
 }
 fn void ordered_dispatch()

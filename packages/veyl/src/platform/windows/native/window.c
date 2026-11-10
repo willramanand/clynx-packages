@@ -7,6 +7,7 @@
 #include "window.h"
 #include "input_text.h"
 #include "input_ime.h"
+#include "input_keys.h"
 
 struct NativeWindow {
     HWND window;
@@ -28,7 +29,8 @@ static int on_thread(NativeWindow* app) {
 static uint32_t modifiers(void) {
     return (GetKeyState(VK_SHIFT) & 0x8000 ? INPUT_SHIFT : 0U) |
            (GetKeyState(VK_CONTROL) & 0x8000 ? INPUT_CONTROL : 0U) |
-           (GetKeyState(VK_MENU) & 0x8000 ? INPUT_ALT : 0U);
+           (GetKeyState(VK_MENU) & 0x8000 ? INPUT_ALT : 0U) |
+           ((GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000) ? INPUT_SUPER : 0U);
 }
 static void enqueue(NativeWindow* app, InputEvent event) {
     app->input.dirty = 1;
@@ -58,27 +60,6 @@ static void composition_cancel(NativeWindow* app) {
         app->ime_cancelling = 1;
         (void)input_ime_cancel(&ime_ui_api, app->window);
         app->ime_cancelling = 0;
-    }
-}
-static uint32_t key_code(WPARAM key) {
-    switch (key) {
-    case VK_TAB: return INPUT_KEY_TAB;
-    case VK_RETURN: return INPUT_KEY_ENTER;
-    case VK_SPACE: return INPUT_KEY_SPACE;
-    case VK_ESCAPE: return INPUT_KEY_ESCAPE;
-    case VK_LEFT: return INPUT_KEY_LEFT;
-    case VK_RIGHT: return INPUT_KEY_RIGHT;
-    case VK_HOME: return INPUT_KEY_HOME;
-    case VK_END: return INPUT_KEY_END;
-    case VK_BACK: return INPUT_KEY_BACKSPACE;
-    case VK_DELETE: return INPUT_KEY_DELETE;
-    case 'A': return INPUT_KEY_A;
-    case 'Z': return INPUT_KEY_Z;
-    case 'Y': return INPUT_KEY_Y;
-    case 'C': return INPUT_KEY_C;
-    case 'V': return INPUT_KEY_V;
-    case 'X': return INPUT_KEY_X;
-    default: return INPUT_KEY_NONE;
     }
 }
 static void text_events(NativeWindow* app, DecodedText decoded) {
@@ -145,16 +126,23 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_KEYDOWN:
-    case WM_KEYUP: {
-        uint32_t key = key_code(wp);
+    case WM_KEYUP:
+    case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP: {
+        if (wp > 255) break;
+        int system = msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP;
+        if (system && (wp == VK_F4 || wp == VK_SPACE || wp == VK_TAB || wp == VK_RETURN || wp == VK_ESCAPE)) break;
+        int down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+        uint32_t key = input_key_code((uint32_t)wp);
         if (!key) break;
-        if (msg == WM_KEYDOWN && key == INPUT_KEY_ESCAPE && app->composing) { composition_cancel(app); return 0; }
-        if (msg == WM_KEYDOWN && key == INPUT_KEY_TAB) composition_cancel(app);
+        if (down && key == INPUT_KEY_ESCAPE && app->composing) { composition_cancel(app); return 0; }
+        if (down && key == INPUT_KEY_TAB) composition_cancel(app);
         if (key == INPUT_KEY_ESCAPE) app->text.high = 0;
         InputEvent event = {0};
-        event.kind = msg == WM_KEYDOWN ? INPUT_KEY_DOWN : INPUT_KEY_UP;
+        event.kind = down ? INPUT_KEY_DOWN : INPUT_KEY_UP;
         event.key = key; event.modifiers = modifiers();
-        event.repeat = msg == WM_KEYDOWN && ((ULONG_PTR)lp & (1ULL << 30)) ? 1U : 0U;
+        if (system && ((ULONG_PTR)lp & (1ULL << 29))) event.modifiers |= INPUT_ALT;
+        event.repeat = down && ((ULONG_PTR)lp & (1ULL << 30)) ? 1U : 0U;
         enqueue(app, event); return 0;
     }
     case WM_CHAR:
@@ -302,7 +290,72 @@ uint32_t platform_input_fact(uint32_t index) {
         INPUT_COMPOSITION_LIMIT, INPUT_COMPOSITION_START, INPUT_COMPOSITION_UPDATE,
         INPUT_COMPOSITION_COMMIT, INPUT_COMPOSITION_END,
         sizeof(TextInput), sizeof(TextTarget), offsetof(TextTarget, slot), offsetof(TextInput, x),
-        offsetof(TextInput, height), offsetof(TextInput, composing)
+        offsetof(TextInput, height), offsetof(TextInput, composing),
+        INPUT_KEY_B,
+        INPUT_KEY_D,
+        INPUT_KEY_E,
+        INPUT_KEY_F,
+        INPUT_KEY_G,
+        INPUT_KEY_H,
+        INPUT_KEY_I,
+        INPUT_KEY_J,
+        INPUT_KEY_K,
+        INPUT_KEY_L,
+        INPUT_KEY_M,
+        INPUT_KEY_N,
+        INPUT_KEY_O,
+        INPUT_KEY_P,
+        INPUT_KEY_Q,
+        INPUT_KEY_R,
+        INPUT_KEY_S,
+        INPUT_KEY_T,
+        INPUT_KEY_U,
+        INPUT_KEY_W,
+        INPUT_KEY_ARROW_UP,
+        INPUT_KEY_ARROW_DOWN,
+        INPUT_KEY_PAGE_UP,
+        INPUT_KEY_PAGE_DOWN,
+        INPUT_KEY_INSERT,
+        INPUT_KEY_PRINT_SCREEN,
+        INPUT_KEY_PAUSE,
+        INPUT_KEY_CAPS_LOCK,
+        INPUT_KEY_NUM_LOCK,
+        INPUT_KEY_SCROLL_LOCK,
+        INPUT_KEY_DIGIT_0,
+        INPUT_KEY_DIGIT_1,
+        INPUT_KEY_DIGIT_2,
+        INPUT_KEY_DIGIT_3,
+        INPUT_KEY_DIGIT_4,
+        INPUT_KEY_DIGIT_5,
+        INPUT_KEY_DIGIT_6,
+        INPUT_KEY_DIGIT_7,
+        INPUT_KEY_DIGIT_8,
+        INPUT_KEY_DIGIT_9,
+        INPUT_KEY_F1,
+        INPUT_KEY_F2,
+        INPUT_KEY_F3,
+        INPUT_KEY_F4,
+        INPUT_KEY_F5,
+        INPUT_KEY_F6,
+        INPUT_KEY_F7,
+        INPUT_KEY_F8,
+        INPUT_KEY_F9,
+        INPUT_KEY_F10,
+        INPUT_KEY_F11,
+        INPUT_KEY_F12,
+        INPUT_KEY_F13,
+        INPUT_KEY_F14,
+        INPUT_KEY_F15,
+        INPUT_KEY_F16,
+        INPUT_KEY_F17,
+        INPUT_KEY_F18,
+        INPUT_KEY_F19,
+        INPUT_KEY_F20,
+        INPUT_KEY_F21,
+        INPUT_KEY_F22,
+        INPUT_KEY_F23,
+        INPUT_KEY_F24,
+        INPUT_SUPER
     };
     return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

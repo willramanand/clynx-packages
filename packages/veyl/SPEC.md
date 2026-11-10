@@ -93,6 +93,7 @@ V45: composition packets ! bounded owned UTF8 payloads + scalar-boundary byte cu
 V46: composing field ! keyed focus + explicit start gates provisional/result packets; blur/cancel/resize/target change/escape/tab reject late results until new start; committed model/history isolated until finalization; provisional underline/selection/caret share clip/reveal; failed frame preserves prior display geometry; stage controller/session with entity admission.
 V47: native IME settings ! copied target identity + finite clipped client caret rectangle; disabled/changed target cancels native composition before context reassociation; scoped candidate/cancel context cleanup on all paths; no IMM handles escape backend; unavailable input method cannot block ordinary editing.
 V48: colors ! packed sRGB decoded once into linear RGB; alpha/coverage remain linear; renderer selects supported sRGB surface explicitly for linear blending/output encoding; unsupported output rejects instead of silently changing transfer behavior.
+V49: keys ! portable named key values independent of text scalars; exact known modifiers + unknown rejection in unchecked builds; Win32 letters/digits/function/navigation mapping verified; system close/menu shortcuts preserved; Super-modified keys cannot trigger editor commands/button activation.
 
 ## §T
 
@@ -121,6 +122,7 @@ T21|x|T5 owned composition transport: typed payloads + Win32 scoped IMM query ad
 T22|x|T5 composing field/controller: keyed lifecycle gate, provisional display/underline/scalar caret, final history edit + demo staged entity integration; headless safe/unchecked, native lifecycle/GPU smoke + live basic widget review pass; native candidate/real IME review remains|V1,V9,V15,V18,V21,V26,V34,V37,V39,V40,V43,V44,V45,V46,I.elements,I.input,I.editing,I.composition,I.check
 T23|x|T5 IME focus/candidate adapter: committed clipped caret + typed target settings, renderer/window seam, scoped native cancellation/association/candidate positioning; fake OS + safe/unchecked/native/GPU + live basic focus/edit checks pass; actual IME language/TSF qualification remains|V1,V3,V5,V6,V9,V11,V18,V21,V26,V32,V39,V40,V45,V46,V47,I.platform,I.input,I.text,I.composition,I.gpu,I.check
 T24|x|T5 color correctness: shared linear color values + packed sRGB decode, explicit sRGB surface selection; safe/unchecked byte-ramp/transfer/format regressions + GPU smoke/live palette/mixed-script/scroll review pass; broad color/output qualification deferred|V1,V9,V11,V31,V32,V48,I.ui,I.gpu,I.check
+T25|x|T5 broader named keyboard packets: A-Z/digits/F1-F24/navigation/locks + Super modifier, centralized validation, private native mapping/system-key delivery; safe/unchecked mapping/ABI/modifier/native Alt+Q/Alt+F4/GPU checks pass; layout-specific punctuation/numpad/IME keys remain|V1,V9,V11,V24,V25,V26,V27,V32,V38,V46,V49,I.input,I.editing,I.platform,I.check
 
 ## §B
 
@@ -184,3 +186,5 @@ B56|2026-11-09|composition test imported nonexistent std::mem module instead of 
 B57|2026-11-09|new text-input geometry function relied on another source file's input import|add file-local import; mechanical, no new invariant
 B58|2026-11-09|packed sRGB channels passed as linear intensities to sRGB surface, visibly lifting palette; surface chosen by unchecked preference index|decode sRGB once + explicit supported sRGB format selection; V48
 B59|2026-11-09|focus-outline regression identified its color through encoded-channel thresholds after colors became linear|compare semantic focus color; transfer correctness covered independently by V48 anchors/ramp
+B60|2026-11-09|negative key test constructed an out-of-range enum constant, rejected by C3 before runtime|keep unknown raw-key admission regression before enum conversion; existing V25,V49
+B61|2026-11-09|C named Up/Down key constants collided with existing key-up/key-down event constants|private ARROW_UP/ARROW_DOWN names + independent ABI comparisons; mechanical, no new invariant

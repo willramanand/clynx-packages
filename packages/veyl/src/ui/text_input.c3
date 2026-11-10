@@ -99,7 +99,7 @@ fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target
                 if (event.kind != input::Kind.KEY_DOWN || (event.key != input::Key.ESCAPE && event.key != input::Key.TAB)) return {};
                 if (self.cancel_composition()) tree.app.invalidate()!;
             }
-            if (event.kind == input::Kind.KEY_DOWN && (event.modifiers & input::CONTROL) && !(event.modifiers & input::ALT))
+            if (event.kind == input::Kind.KEY_DOWN && (event.modifiers & input::CONTROL) && !(event.modifiers & (input::ALT | input::SUPER)))
             {
                 if (event.key == input::Key.C || event.key == input::Key.X || event.key == input::Key.V)
                 {

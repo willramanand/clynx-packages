@@ -19,7 +19,7 @@ if ($LASTEXITCODE) { throw 'Focused checks failed.' }
 $compiler = "$root/.local/toolchain/c3/c3c.exe"
 $fixtures = @(
     @{ File = 'resource_copy.c3'; Sources = @("$root/src/core/ownership.c3"); Diagnostic = 'Owned resources require their typed resource API' },
-    @{ File = 'entity_resource.c3'; Sources = @("$root/src/core/ownership.c3", "$root/src/core/app.c3", "$root/src/core/entity.c3", "$root/src/input/events.c3", "$root/src/text/unicode.c3", "$root/src/platform/contracts.c3", "$root/src/platform/windows/runtime.c3", "$root/src/platform/windows/raw.c3"); Diagnostic = 'Entity value state cannot own disposable resources yet' },
+    @{ File = 'entity_resource.c3'; Sources = @("$root/src/core/ownership.c3", "$root/src/core/app.c3", "$root/src/core/entity.c3", "$root/src/input/events.c3", "$root/src/input/keys.c3", "$root/src/text/unicode.c3", "$root/src/platform/contracts.c3", "$root/src/platform/windows/runtime.c3", "$root/src/platform/windows/raw.c3"); Diagnostic = 'Entity value state cannot own disposable resources yet' },
     @{ File = 'raw_handle.c3'; Sources = @("$root/src/render/wgpu/generated/raw.c3"); Diagnostic = "Implicitly casting 'WGPUDevice' to 'WGPUBuffer'" }
 )
 New-Item -ItemType Directory -Path "$output/compile-fail" -Force | Out-Null

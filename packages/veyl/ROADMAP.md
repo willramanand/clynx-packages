@@ -108,7 +108,11 @@ T24 fixes packed sRGB interpretation and makes linear color/sRGB output explicit
 Focused transfer/format checks and GPU smoke pass. Live palette, mixed-script text,
 outer/nested scrolling and clipping review ran with the corrected colors.
 
-Next continue T5 with richer keyboard/action routing and
+T25 expands named keyboard packets to 80 keys plus Super, separate from text,
+with centralized validation and Windows system-key delivery. Focused raw/typed
+mapping, modifier, native Alt+Q and default Alt+F4 regression checks pass.
+
+Next continue T5 with contextual bindings/action routing and
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
