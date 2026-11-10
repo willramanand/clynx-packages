@@ -43,6 +43,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.clipboard: thread-checked typed Service.read(caller_slice)/write(UTF8); selected Windows scoped Unicode adapter; copy/cut/paste via injected service, headless tests use mocks only.
 - I.composition: copied portable Session.begin/update/preview/commit/cancel; bounded scalar-boundary preedit separate from grapheme-boundary committed Buffer; keyed widget + explicit History commit; scoped Windows IMM adapter, typed target/caret settings through renderer; actual IME/language review pending.
 - I.actions: value listener declarations in element descriptions; committed keyed ancestor capture/bubble routes; checked route iteration + explicit propagate/stop, bubble stops by default; no retained raw callback state.
+- I.images: typed explicit image registry/owner/weak values; copied straight-alpha sRGB RGBA8 input, frame-owned color atlas, clipped image quads; no file decoder/network service implied.
 
 ## §V
 
@@ -102,6 +103,7 @@ V53: wrapping ! finite nonnegative line gap, stable sibling-order lines split on
 V54: responsive intrinsic sizing ! wrapping cross extents propagate through content-sized ancestors before publication; recompute natural bases independent of allocated grow/stretch and zero intrinsic percentage contribution; deterministic bounded reconciliation, explicit failure on nonconvergence; final geometry alone drives hits/paint/scroll; failure preserves prior commit.
 V55: rounded fills/borders ! finite nonnegative radius/stroke, clamp to half smallest dimension; clipping preserves original shape coordinates, not a newly rounded crop; analytic coverage multiplies linear alpha; zero-radius solids/text retain behavior; checked C3 quad/shader layout and failed-frame publication; child clips/hits remain explicitly rectangular.
 V56: positioning ! absolute children excluded from intrinsic/flex/gap/line formation; relative offsets retain original flow space; finite signed pixel/percentage insets resolve against parent content box; leading edge wins, opposing edges stretch only content dimensions within min/max; root viewport authoritative, declaration paint order retained; final positioned bounds shared by descendants/scroll/hits/paint, failure cannot publish.
+V57: image resources ! checked stable registry/thread/lease identity, explicit clone/take/release + weak upgrades; admission copies exact bounded RGBA8 bytes; frame admission copies pixels without retaining caller alias, cache identity cannot revive released/reused resources; atlas/run expiry/capacity failures cannot publish; sRGB RGB decoded once by image texture, straight alpha remains linear; clipped UVs preserve source region.
 
 ## §T
 
@@ -139,6 +141,7 @@ T30|x|T5 explicit row/column wrapping: bounded stable line planning, per-line fl
 T31|x|T5 responsive intrinsic reconciliation: wrapping cross measurements through content ancestors, bounded convergence and final-only publication; nested/transposed/deep resize, final hit/paint/scroll and safe/unchecked/native/GPU checks pass|V1,V9,V16,V18,V19,V21,V22,V28,V29,V32,V53,V54,I.layout,I.elements,I.scroll,I.check
 T32|x|T5 rounded fills/inset borders: portable shape descriptors, crop-preserving analytic GPU coverage, element styling and clipped focus outlines; focused safe/unchecked/native/GPU + live visual/mouse/key/scroll review pass; pixel-readback/broad rendering qualification remains|V1,V6,V7,V9,V18,V19,V21,V31,V32,V48,V55,I.gpu,I.ui,I.elements,I.check
 T33|x|T5 relative/absolute positioning: typed signed edge insets, out-of-flow measurement/flex, constrained opposite-edge fill and shared final geometry; focused safe/unchecked/native/GPU checks + live anchored resize/Add review pass|V1,V9,V16,V18,V19,V21,V22,V28,V29,V32,V53,V54,V56,I.layout,I.elements,I.scroll,I.check
+T34|x|T5 decoded RGBA image resources/rendering: checked typed ownership, copied frame atlas, clipped contain/cover/stretch + private sRGB GPU texture; focused safe/unchecked/native/GPU + live alpha/update/scroll review pass; file decode/SVG/cache beyond frame remain|V1,V2,V3,V4,V5,V6,V7,V9,V18,V19,V21,V31,V32,V48,V57,I.images,I.gpu,I.ui,I.elements,I.architecture,I.check
 
 ## §B
 
@@ -209,3 +212,4 @@ B63|2026-11-09|new wrapping helper used unbraced if followed by else|brace both 
 B64|2026-11-09|initial inset-border coverage multiplied outer and inverse-inner alpha, overstating subpixel strokes|subtract nested coverages; existing V55, GPU visual/coverage qualification scoped
 B65|2026-11-09|position fixture compared signed percentage cancellation with exact float equality|use existing geometry tolerance; representation rounding, no new invariant
 B66|2026-11-09|position fixture attached descendant to a leaf box|mark overlay as a container; existing descriptor admission correctly rejected, no new invariant
+B67|2026-11-09|initial image UV ratio in float could overflow for tiny finite destination dimensions and crop rounding could exceed source edge|double ratios + bounded source endpoints + tiny-geometry regression; existing V57

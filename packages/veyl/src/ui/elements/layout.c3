@@ -48,6 +48,11 @@ fn bool? measure(State* state, uint index, bool responsive = false) @private
     }
     if (text_width > width) width = text_width;
     if (text_height > height) height = text_height;
+    if (node.style.has_image)
+    {
+        if (node.image_run.width > width) width = node.image_run.width;
+        if (node.image_run.height > height) height = node.image_run.height;
+    }
     width += (double)2 * node.style.padding;
     height += (double)2 * node.style.padding;
     if (!math::is_finite(width) || !math::is_finite(height) || width > (double)math::FLOAT_MAX || height > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;

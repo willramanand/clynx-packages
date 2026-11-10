@@ -3,7 +3,7 @@ alias w = module wgpu::raw;
 alias win = module platform::window;
 import wgpu::raw @public, platform::window @public, gpu::surface @public, platform;
 import ownership::lease @public;
-import std::atomic, std::io, std::math, libc, input, text, render::color;
+import std::atomic, std::io, std::math, libc, input, text, render::color, image;
 
 const char[*] SHADER = $embed("shaders/quad.wgsl");
 fn w::WGPUTextureFormat? srgb_surface(w::WGPUTextureFormat[] formats) @private
@@ -30,6 +30,8 @@ struct State @private
     w::WGPUBuffer buffer;
     w::WGPUTexture atlas;
     w::WGPUTextureView atlas_view;
+    w::WGPUTexture image_atlas;
+    w::WGPUTextureView image_view;
     w::WGPUBindGroup atlas_group;
     w::WGPUSurfaceConfiguration config;
     Atomic{uint} errors;
@@ -77,6 +79,8 @@ fn void destroy(State* state) @private
     if (state.buffer) w::wgpuBufferRelease(state.buffer);
     if (state.pipeline) w::wgpuRenderPipelineRelease(state.pipeline);
     if (state.atlas_group) w::wgpuBindGroupRelease(state.atlas_group);
+    if (state.image_view) w::wgpuTextureViewRelease(state.image_view);
+    if (state.image_atlas) w::wgpuTextureRelease(state.image_atlas);
     if (state.atlas_view) w::wgpuTextureViewRelease(state.atlas_view);
     if (state.atlas) w::wgpuTextureRelease(state.atlas);
     if (state.surface)
@@ -196,12 +200,23 @@ fn void? create_pipeline(State* state) @private
     if (!state.atlas) return INITIALIZATION_FAILED~;
     state.atlas_view = w::wgpuTextureCreateView(state.atlas, null);
     if (!state.atlas_view) return INITIALIZATION_FAILED~;
-    w::WGPUBindGroupLayoutEntry entry = w::init_bind_group_layout_entry();
-    entry.visibility = w::SHADER_STAGE_FRAGMENT;
-    entry.texture.sampleType = w::TEXTURE_SAMPLE_TYPE_FLOAT;
-    entry.texture.viewDimension = w::TEXTURE_VIEW_DIMENSION_2_D;
+    texture_desc.size = {image::WIDTH, image::HEIGHT, 1};
+    texture_desc.format = w::TEXTURE_FORMAT_RGBA8_UNORM_SRGB;
+    state.image_atlas = w::wgpuDeviceCreateTexture(state.device, &texture_desc);
+    if (!state.image_atlas) return INITIALIZATION_FAILED~;
+    state.image_view = w::wgpuTextureCreateView(state.image_atlas, null);
+    if (!state.image_view) return INITIALIZATION_FAILED~;
+    w::WGPUBindGroupLayoutEntry[2] entries;
+    foreach (index, &entry : entries)
+    {
+        *entry = w::init_bind_group_layout_entry();
+        entry.binding = (uint)index;
+        entry.visibility = w::SHADER_STAGE_FRAGMENT;
+        entry.texture.sampleType = w::TEXTURE_SAMPLE_TYPE_FLOAT;
+        entry.texture.viewDimension = w::TEXTURE_VIEW_DIMENSION_2_D;
+    }
     w::WGPUBindGroupLayoutDescriptor group_desc = w::init_bind_group_layout_descriptor();
-    group_desc.entryCount = 1; group_desc.entries = &entry;
+    group_desc.entryCount = 2; group_desc.entries = &entries[0];
     w::WGPUBindGroupLayout group = w::wgpuDeviceCreateBindGroupLayout(state.device, &group_desc);
     if (!group) return INITIALIZATION_FAILED~;
     defer w::wgpuBindGroupLayoutRelease(group);
@@ -212,10 +227,15 @@ fn void? create_pipeline(State* state) @private
     if (!pipeline_layout) return INITIALIZATION_FAILED~;
     defer w::wgpuPipelineLayoutRelease(pipeline_layout);
     desc.layout = pipeline_layout;
-    w::WGPUBindGroupEntry binding = w::init_bind_group_entry();
-    binding.textureView = state.atlas_view;
+    w::WGPUBindGroupEntry[2] bindings;
+    foreach (index, &binding : bindings)
+    {
+        *binding = w::init_bind_group_entry();
+        binding.binding = (uint)index;
+        binding.textureView = index ? state.image_view : state.atlas_view;
+    }
     w::WGPUBindGroupDescriptor binding_desc = w::init_bind_group_descriptor();
-    binding_desc.layout = group; binding_desc.entryCount = 1; binding_desc.entries = &binding;
+    binding_desc.layout = group; binding_desc.entryCount = 2; binding_desc.entries = &bindings[0];
     state.atlas_group = w::wgpuDeviceCreateBindGroup(state.device, &binding_desc);
     if (!state.atlas_group) return INITIALIZATION_FAILED~;
     state.pipeline = w::wgpuDeviceCreateRenderPipeline(state.device, &desc);
@@ -299,10 +319,10 @@ fn bool? poll(RendererOwner owner, Input* input, bool wait = true) @nodiscard
     return alive;
 }
 
-fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}) @nodiscard
+fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] image_pixels = {}) @nodiscard
 {
     State* state = state_for(owner)!;
-    validate_scene(quads, pixels)!;
+    validate_scene(quads, pixels, image_pixels)!;
     uint width = state.input.width;
     uint height = state.input.height;
     if (!width || !height) return false;
@@ -342,6 +362,13 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}) @nodiscard
     char white = 255;
     w::wgpuQueueWriteTexture(state.queue, &destination, pixels.len ? pixels.ptr : &white,
         pixels.len ? (usz)pixels.len : 1, &copy_layout, &copy_size);
+    destination.texture = state.image_atlas;
+    copy_layout.bytesPerRow = image_pixels.len ? image::WIDTH * image::CHANNELS : image::CHANNELS;
+    copy_layout.rowsPerImage = image_pixels.len ? image::HEIGHT : 1;
+    copy_size = {image_pixels.len ? image::WIDTH : 1, image_pixels.len ? image::HEIGHT : 1, 1};
+    char[4] white_rgba = {255, 255, 255, 255};
+    w::wgpuQueueWriteTexture(state.queue, &destination, image_pixels.len ? image_pixels.ptr : &white_rgba[0],
+        image_pixels.len ? (usz)image_pixels.len : 4, &copy_layout, &copy_size);
     foreach (index, quad : quads)
     {
         state.staging[index] = quad;

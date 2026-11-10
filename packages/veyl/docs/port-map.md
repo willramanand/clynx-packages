@@ -3,6 +3,12 @@
 The expanded [full-port inventory](port-inventory.md) records the current partial
 coverage and remaining behavior families against the same pinned snapshots.
 
+T34 references the decoded/render image source and contain-default style concepts
+in pinned [`elements/img.rs`, lines 1–170](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/img.rs)
+(Git blob `6cc5db89ab0e80be3440b9b1c3883fae563a245a`). The C3 implementation is
+original, with explicit checked leases and frame-owned pixel copies. No Rust
+implementation text, Arc behavior, loading/decoding/caching parity is claimed.
+
 Reference snapshots selected on 2026-11-09:
 
 - GPUI in Zed: `f0d896f2c18a543335eb155f729d36b624695591`.

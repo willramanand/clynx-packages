@@ -3,6 +3,7 @@
 // Built-in measured rows/columns/labels; no Taffy or Rust trait/API parity.
 module ui::elements;
 import ui, gpu, gpui @public, std::math, input, input::bindings, text, text::editing, text::grapheme;
+import image;
 
 excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
          WRONG_PHASE, INVALID_ELEMENT, DUPLICATE_KEY, CAPACITY, STALE_ELEMENT,
@@ -13,6 +14,7 @@ enum Sizing { CONTENT, PIXELS, PERCENT }
 enum Align { STRETCH, START, CENTER, END }
 enum Justify { START, CENTER, END, SPACE_BETWEEN }
 enum Placement { FLOW, RELATIVE, ABSOLUTE }
+enum ImageFit { CONTAIN, STRETCH, COVER }
 struct Inset { Length length; bool present; }
 struct Insets { Inset left, top, right, bottom; }
 struct Length { Sizing kind; float value, min, max; bool constrained; }
@@ -37,6 +39,9 @@ struct Element
     Justify justification;
     Placement placement;
     Insets insets;
+    ImageFit image_fit;
+    image::Owner image_source;
+    ui::Color image_tint;
     uint font_size;
     editing::Selection selection;
     editing::Range marked_range;
@@ -48,7 +53,7 @@ struct Element
     String text;
     bool is_container, is_row, wraps, has_background, has_hover, has_pressed, clips, scrolls;
     bool accepts_focus, disabled, has_focus_color;
-    bool shaped, editable, composing;
+    bool shaped, editable, composing, has_image;
 }
 fn Element box(Key key, float height) => { .key = key, .height_size = px(height) };
 fn Element Element.column(self, float padding, float gap)
@@ -88,6 +93,10 @@ fn Element Element.bottom(self, Length offset)
 fn Element Element.bg(self, ui::Color color) { self.background = color; self.has_background = true; return self; }
 fn Element Element.rounded(self, float radius) { self.corner_radius = radius; return self; }
 fn Element Element.border(self, float width, ui::Color color) { self.border_width = width; self.border_color = color; return self; }
+fn Element Element.picture(self, image::Owner source, ImageFit fit = ImageFit.CONTAIN, ui::Color tint = {1, 1, 1, 1})
+{
+    self.image_source = source; self.has_image = true; self.image_fit = fit; self.image_tint = tint; return self;
+}
 fn Element Element.hover_bg(self, ui::Color color) { self.hover = color; self.has_hover = true; return self; }
 fn Element Element.pressed_bg(self, ui::Color color) { self.pressed = color; self.has_pressed = true; return self; }
 fn Element Element.on_click(self, ui::Action action) { self.action = action; self.accepts_focus = true; return self; }
@@ -139,6 +148,7 @@ struct NodeData
     float wrap_main, wrap_cross;
     bool wrap_measured;
     text::Run text_run;
+    image::Run image_run;
     ElementId id;
     uint first_child, last_child, next_sibling;
     sz text_offset, text_length;
@@ -213,6 +223,7 @@ fn bool valid_element(Element e) @private =>
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
     math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) &&
     valid_position(e) &&
+    (!e.has_image || (e.image_fit >= ImageFit.CONTAIN && e.image_fit <= ImageFit.COVER)) && finite_color(e.image_tint) &&
     math::is_finite(e.grow_weight) && e.grow_weight >= 0 &&
     math::is_finite(e.shrink_weight) && e.shrink_weight >= 0 &&
     math::is_finite(e.corner_radius) && e.corner_radius >= 0 && math::is_finite(e.border_width) && e.border_width >= 0 &&
@@ -276,10 +287,11 @@ fn bool path_equals(Path a, Path b) @private
     for (uint i = 0; i < a.depth; i++) if (a.keys[i] != b.keys[i]) return false;
     return true;
 }
-fn void copy_description(State* state, NodeData* node, Element element) @private
+fn void copy_description(State* state, NodeData* node, Element element, image::Run image_run = {}) @private
 {
     node.style = element;
     node.style.text = "";
+    node.style.image_source = {}; node.image_run = image_run;
     node.text_offset = state.text_count;
     node.text_length = element.text.len;
     foreach (index, c : element.text) state.text[state.text_count + index] = c;
@@ -293,10 +305,13 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     if (root.shaped) text::valid(root.text, root.font_size)!;
     if (root.text.len > state.text.len) return CAPACITY~;
     if (state.epoch == ulong::max) return GENERATION_EXHAUSTED~;
+    state.staging.images.reset()!;
+    image::Run image_run;
+    if (root.has_image) image_run = state.staging.images.prepare(root.image_source)!;
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
     state.node_count = 1; state.text_count = 0;
     state.nodes[0] = {};
-    copy_description(state, &state.nodes[0], root);
+    copy_description(state, &state.nodes[0], root, image_run);
     state.nodes[0].path.depth = 1;
     state.nodes[0].path.keys[0] = root.key;
     state.nodes[0].bounds = viewport;
@@ -328,10 +343,12 @@ fn Node? Frame.add(self, Node parent, Element element)
         if (state.nodes[child - 1].style.key == element.key) return DUPLICATE_KEY~;
     }
     if (state.node_count == LIMIT || owner.path.depth == DEPTH || element.text.len > state.text.len - state.text_count) return CAPACITY~;
+    image::Run image_run;
+    if (element.has_image) image_run = state.staging.images.prepare(element.image_source)!;
     uint index = state.node_count++;
     NodeData* node = &state.nodes[index];
     *node = {};
-    copy_description(state, node, element);
+    copy_description(state, node, element, image_run);
     node.path = owner.path;
     node.path.keys[node.path.depth++] = element.key;
     if (owner.last_child) { state.nodes[owner.last_child - 1].next_sibling = index + 1; }
@@ -456,6 +473,7 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
             }
             state.staging.rounded(node.bounds, color, node.style.corner_radius)!;
         }
+        paint_image(state, node)!;
         if (node.style.border_width) state.staging.rounded(node.bounds, node.style.border_color, node.style.corner_radius, node.style.border_width)!;
         paint_text(state, node)!;
         for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling) paint_node(state, child - 1, hovered)!;
@@ -537,6 +555,7 @@ fn ElementId? Tree.find(&self, Key[] keys)
 }
 fn ulong? Tree.activations(&self, ElementId id) => resolve(self, id)!.activations;
 fn char[]? Tree.text_pixels(&self) => validate_tree(self)!.scene.atlas.data();
+fn char[]? Tree.image_pixels(&self) => validate_tree(self)!.scene.images.data();
 fn Hit? Tree.hit(&self, float x, float y)
 {
     State* state = validate_tree(self)!;

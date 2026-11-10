@@ -6,6 +6,7 @@ struct Out {
     @location(3) @interpolate(flat) style: vec4f,
 };
 @group(0) @binding(0) var atlas: texture_2d<f32>;
+@group(0) @binding(1) var images: texture_2d<f32>;
 
 @vertex fn vs(@builtin(vertex_index) index: u32,
               @location(0) rect: vec4f, @location(1) color: vec4f,
@@ -24,6 +25,10 @@ struct Out {
 }
 
 @fragment fn fs(in: Out) -> @location(0) vec4f {
+    if (in.style.z > 0) {
+        // RGBA8 sRGB sampling decodes RGB once; source alpha stays linear.
+        return textureLoad(images, vec2i(floor(in.uv)), 0) * in.color;
+    }
     var coverage = textureLoad(atlas, vec2i(floor(in.uv)), 0).r;
     if (in.style.x > 0 || in.style.y > 0) {
         let half_size = in.shape.zw * 0.5;

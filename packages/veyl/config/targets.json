@@ -1,6 +1,7 @@
 {
   "commonDirectories": [
     "src/core",
+    "src/assets",
     "src/input",
     "src/ui",
     "src/text",
@@ -62,6 +63,7 @@
   },
   "portableCheckDirectories": [
     "src/core",
+    "src/assets",
     "src/input",
     "src/ui",
     "src/text",

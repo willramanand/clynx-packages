@@ -1,5 +1,6 @@
 module demo;
 import gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input, input::bindings;
+import image;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
@@ -52,7 +53,7 @@ fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action
     (void)frame.add(parent, description)!;
 }
 
-fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState editor, text_input::Controller* controller, input::Size size)
+fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState editor, text_input::Controller* controller, input::Size size, image::Owner logo)
 {
     ui::Color white = ui::rgb(0xe9eef8);
     ui::Color muted = ui::rgb(0x93a4bd);
@@ -82,6 +83,7 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
         (void)frame.add(counter, el::box((el::Key)2, 21).shaped_label((String)io::bprintf(&digits, "%d", state.clicks)!, 24, white))!;
         (void)frame.add(counter, el::box((el::Key)3, 22).width(el::px(64)).absolute().right(el::px(0)).top(el::px(0))
             .inset(4).rounded(6).border(1, ui::rgb(0x536b88)).bg(ui::rgb(0x293b58)).clip().shaped_label("LIVE", 12, muted))!;
+        (void)frame.add(counter, el::box((el::Key)4, 36).width(el::px(36)).absolute().right(el::px(76)).top(el::px(0)).picture(logo).clip())!;
         el::Element field = el::box(EDIT_KEY, 50).inset(10).rounded(7).border(1, ui::rgb(0x536b88)).bg(ui::rgb(0x0e1729))
             .text_field(EDIT_ACTION, displayed, 18, selection, white).key_context(EDIT_CONTEXT);
         if (controller.composition.active) field = field.marked_text(provisional.marked);
@@ -151,19 +153,42 @@ fn void? dispatch_action(el::Tree* tree, CounterEntity counter, gpui::App* app, 
     if (!action || action == EDIT_ACTION) return;
     dispatch_route(tree, counter, app, tree.action_route(action)!)!;
 }
-fn bool? rebuild(el::Tree* tree, gpui::App* app, CounterEntity counter, MetricsEntity metrics, EditorEntity editor, text_input::Controller* controller, input::Size size)
+fn bool? rebuild(el::Tree* tree, gpui::App* app, CounterEntity counter, MetricsEntity metrics, EditorEntity editor, text_input::Controller* controller, input::Size size, image::Owner logo)
 {
     (void)app.flush()!;
     if (!app.take_redraw()!) return false;
-    @pool() { render(tree, counter.read(app)!, metrics.read(app)!, editor.read(app)!, controller, size)!; };
+    @pool() { render(tree, counter.read(app)!, metrics.read(app)!, editor.read(app)!, controller, size, logo)!; };
     return true;
 }
 
+fn image::Owner? make_logo(image::Registry* registry)
+{
+    char[32 * 32 * 4] pixels;
+    for (uint y = 0; y < 32; y++)
+    {
+        for (uint x = 0; x < 32; x++)
+        {
+            uint offset = (y * 32 + x) * 4;
+            bool warm = ((x / 8) + (y / 8)) % 2 == 0;
+            int dx = (int)x - 16;
+            int dy = (int)y - 16;
+            pixels[offset] = warm ? 243 : 65;
+            pixels[offset + 1] = warm ? 202 : 155;
+            pixels[offset + 2] = warm ? 101 : 173;
+            pixels[offset + 3] = dx * dx + dy * dy < 225 ? (y < 16 ? 255 : 128) : 0;
+        }
+    }
+    return image::rgba(registry, 32, 32, pixels[..]);
+}
 fn void? run(bool smoke)
 {
     gpu::RendererRegistry renderers;
     gpu::RendererOwner renderer = gpu::open(&renderers)!;
     defer renderer.release()!!;
+    image::Registry images; images.init()!;
+    defer images.close()!!;
+    image::Owner logo = make_logo(&images)!;
+    defer logo.release()!!;
     gpui::App app;
     app.init()!;
     defer app.close()!!;
@@ -197,7 +222,7 @@ fn void? run(bool smoke)
     (void)keymap.bind({input::Key.F5, (input::Modifiers)0}, RESET, APP_CONTEXT)!;
     (void)keymap.bind({input::Key.F5, (input::Modifiers)0}, SWAP, EDIT_CONTEXT)!;
     input::Size size = {960, 640};
-    (void)rebuild(&tree, &app, counter, metrics, editor, edit_controller, size)!;
+    (void)rebuild(&tree, &app, counter, metrics, editor, edit_controller, size, logo)!;
     (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;
     bool quit = false;
     uint frames = 0;
@@ -228,15 +253,15 @@ fn void? run(bool smoke)
                 }
             }
             // Rebuild CPU geometry before the next ordered event; present once below.
-            if (rebuild(&tree, &app, counter, metrics, editor, edit_controller, size)!) changed = true;
+            if (rebuild(&tree, &app, counter, metrics, editor, edit_controller, size, logo)!) changed = true;
             (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;
         }
         if (quit) break;
-        if (rebuild(&tree, &app, counter, metrics, editor, edit_controller, size)!) changed = true;
+        if (rebuild(&tree, &app, counter, metrics, editor, edit_controller, size, logo)!) changed = true;
         (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;
         if (changed || smoke)
         {
-            if (gpu::draw(renderer, tree.quads()!, tree.text_pixels()!)!) frames++;
+            if (gpu::draw(renderer, tree.quads()!, tree.text_pixels()!, tree.image_pixels()!)!) frames++;
         }
         if (smoke && frames >= 3) break;
     }

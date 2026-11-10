@@ -8,6 +8,7 @@ Linux have defined extension points and explicit unsupported-target diagnostics.
 config/targets.json         target/source/toolchain selection
 src/
   core/                     leases, app state, entities, observation
+  assets/                   typed immutable RGBA resources and copied frame atlas
   input/                    portable normalized input values
   ui/
     scene.c3                clipped scene construction
@@ -49,7 +50,7 @@ bindings. Common code uses portable runtime/window/text contracts; selected
 platform implementations satisfy those contracts. The Windows surface adapter
 alone translates its private window into a Win32 wgpu surface descriptor.
 
-`src/core`, `src/input`, `src/ui`, `src/text` and `src/render/primitives.c3` must not
+`src/core`, `src/assets`, `src/input`, `src/ui`, `src/text` and `src/render/primitives.c3` must not
 import Windows/macOS/Linux ABIs or raw wgpu types. Architecture regressions enforce
 this rule. Raw declarations stay inside private modules. Module names intentionally
 remain stable while their files are grouped by responsibility.
@@ -72,6 +73,12 @@ return candidate availability separately. Basic text-field interaction has been
 reviewed live; real IME/language/TSF qualification remains pending. Capabilities
 describe implemented behavior, not portable-renderer aspirations or broad
 qualification.
+
+Image resources accept already-decoded straight-alpha sRGB RGBA8 bytes through
+typed thread/lease-checked owners. UI frame admission copies pixels into its
+staging color atlas; scene publication carries pixels and quads together. The
+renderer consumes those values through a private sRGB texture. File decoders,
+asset providers and longer-lived GPU caches remain separate work.
 
 ## Build and verification
 

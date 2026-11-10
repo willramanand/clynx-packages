@@ -1,7 +1,7 @@
 // GPUI architectural adaptation: retained entity state, ephemeral element/scene
 // descriptions, separate hit testing. Not an upstream-compatible GPUI port yet.
 module ui;
-import gpu, std::math, text, render::color, gpui::action;
+import gpu, std::math, text, render::color, gpui::action, image;
 
 excuse { SCENE_FULL, INVALID_RECT }
 alias Action = action::Id;
@@ -18,6 +18,7 @@ struct Scene
     Rect clip_bounds;
     bool clipping;
     text::Atlas atlas;
+    image::Atlas images;
 }
 
 fn Color rgb(uint packed) => color::srgb(packed);
@@ -86,6 +87,40 @@ fn void? Scene.rounded(&self, Rect original, Color color, float radius, float st
         .r = color.r, .g = color.g, .b = color.b, .a = color.a,
         .shape_x = original.x, .shape_y = original.y, .shape_width = original.width, .shape_height = original.height,
         .radius = radius > half ? half : radius, .stroke = stroke > half ? half : stroke};
+}
+
+fn void? Scene.sprite_run(&self, image::Run run, Rect original, Color tint = {1, 1, 1, 1})
+{
+    self.images.validate(run)!;
+    if (!original.valid()) return INVALID_RECT~;
+    Rect bounds = self.clipping ? original.intersection(self.clip_bounds)! : original;
+    if (!bounds.width || !bounds.height) return;
+    if (self.count == self.quads.len) return SCENE_FULL~;
+    double horizontal = (double)run.width / original.width;
+    double vertical = (double)run.height / original.height;
+    float u = sprite_coordinate(run.x, run.width, ((double)bounds.x - original.x) * horizontal);
+    float v = sprite_coordinate(run.y, run.height, ((double)bounds.y - original.y) * vertical);
+    float right = sprite_coordinate(run.x, run.width, ((double)bounds.x - original.x + bounds.width) * horizontal);
+    float bottom = sprite_coordinate(run.y, run.height, ((double)bounds.y - original.y + bounds.height) * vertical);
+    if (right <= u || bottom <= v) return;
+    self.quads[self.count++] = {.x = bounds.x, .y = bounds.y, .width = bounds.width, .height = bounds.height,
+        .r = tint.r, .g = tint.g, .b = tint.b, .a = tint.a,
+        .u = u, .v = v, .uw = right - u, .vh = bottom - v, .image_mode = 1};
+}
+fn float sprite_coordinate(uint origin, uint extent, double offset) @private
+{
+    if (offset < 0) offset = 0;
+    if (offset > extent) offset = extent;
+    return (float)((double)origin + offset);
+}
+fn void? Scene.sprite(&self, image::Owner owner, Rect original, Color tint = {1, 1, 1, 1})
+{
+    (void)owner.size()!;
+    if (!original.valid()) return INVALID_RECT~;
+    Rect bounds = self.clipping ? original.intersection(self.clip_bounds)! : original;
+    if (!bounds.width || !bounds.height) return;
+    if (self.count == self.quads.len) return SCENE_FULL~;
+    self.sprite_run(self.images.prepare(owner)!, original, tint)!;
 }
 
 fn void? Scene.shaped_run(&self, text::Run run, float x, float y, Color color)

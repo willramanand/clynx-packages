@@ -39,7 +39,7 @@ has not run. The validation reports contain the actual evidence.
 | IME | Unqualified: IMM composition/candidate adapter; actual language/IME review, TSF and richer clauses/reconversion remain |
 | Clipboard | Unqualified: strict Unicode adapter with fake-service/OS checks; actual cross-application text interoperability remains |
 | Colors and quads | Partial: linear colors/sRGB, uniform rounded fills/inward borders; per-corner/asymmetric styles, rounded masks, gradients, shadows and richer opacity/blending remain |
-| Images/SVG/assets | Missing: typed image lifecycle/cache/decode/paint, SVG icons and asset source handling |
+| Images/SVG/assets | Partial: typed decoded RGBA lifecycle/frame atlas/paint and contain/cover/stretch; file decode, cross-frame asset/cache handling and SVG icons remain |
 | Paths/canvas/surfaces | Missing: path building/tessellation, custom canvas and platform surface elements |
 | Lists and virtualization | Missing: uniform/variable-size lists, anchored/deferred elements and container queries |
 | Animation | Missing: frame scheduling, animation and spring values |
