@@ -38,6 +38,8 @@ struct Element
     Key key;
     Length width_size, height_size;
     Margins margin_edges;
+    ScrollHandle tracker;
+    bool has_tracker;
     float padding, gap, line_gap, scale, grow_weight, shrink_weight, corner_radius, border_width;
     Align alignment;
     Align self_alignment;
@@ -179,6 +181,10 @@ struct NodeData
     image::Run image_run;
     ElementId id;
     uint first_child, last_child, next_sibling, context_index;
+    ScrollHandle tracker;
+    ulong tracker_revision;
+    fault tracker_error;
+    bool tracker_keep;
     sz text_offset, text_length;
 }
 struct State @private
@@ -197,6 +203,8 @@ struct State @private
     uint hit_count, candidate_hit_count;
     ScrollRegion[LIMIT] scroll_regions, candidate_scroll_regions;
     uint scroll_count, candidate_scroll_count;
+    TrackedScroll[LIMIT] tracked;
+    uint tracked_count;
     FocusEntry[LIMIT] focus_entries, candidate_focus;
     uint focus_count, candidate_focus_count;
     TextField[LIMIT] fields, candidate_fields;
@@ -277,6 +285,7 @@ fn bool valid_element(Element e) @private =>
     (!e.editable || (e.shaped && e.action && e.accepts_focus && selection_valid(e))) &&
     (!e.composing || e.editable) && valid_action_listeners(e) &&
     (!(e.scrolls || e.scrolls_x) || e.is_container) &&
+    (!e.has_tracker || e.scrolls || e.scrolls_x) &&
     finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color) && finite_color(e.border_color);
 
 fn State*? validate_tree(Tree* tree) @private
@@ -306,6 +315,7 @@ fn void? Tree.close(&self)
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
     clear_timeout_owner(state);
+    unbind_scrolls(self);
     mem::free(state.scene); mem::free(state.staging); mem::free(state);
     self.state = null;
     gpui::detach_resource(self.app);
@@ -339,6 +349,7 @@ fn void copy_description(State* state, NodeData* node, Element element, image::R
     node.style = element;
     node.style.text = "";
     node.style.image_source = {}; node.image_run = image_run;
+    node.style.tracker={};
     node.text_offset = state.text_count;
     node.text_length = element.text.len;
     foreach (index, c : element.text) state.text[state.text_count + index] = c;
@@ -355,9 +366,12 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     state.staging.images.reset()!;
     image::Run image_run;
     if (root.has_image) image_run = state.staging.images.prepare(root.image_source)!;
+    ScrollHandle tracker;
+    if (root.has_tracker) tracker=capture_scroll(tree,root.tracker,state.epoch+1)!;
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
     state.node_count = 1; state.text_count = 0;
     state.nodes[0] = {};
+    state.nodes[0].tracker=tracker;
     copy_description(state, &state.nodes[0], root, image_run);
     state.nodes[0].path.depth = 1;
     state.nodes[0].path.keys[0] = root.key;
@@ -370,7 +384,11 @@ fn void abort(Frame frame) @private
     // A committed frame may close its tree before the surrounding macro returns.
     if (!frame.tree.state) return;
     State* state = validate_tree(frame.tree)!!;
-    if (state.epoch == frame.epoch) state.active = false;
+    if (state.epoch == frame.epoch)
+    {
+        foreach (&node : state.nodes[:state.node_count]) drop_scroll_capture(frame.tree,frame.epoch,&node.tracker);
+        state.active = false;
+    }
 }
 macro void? Tree.@frame(&self, ui::Rect viewport, Element root; @body(Frame frame))
 {
@@ -390,11 +408,15 @@ fn Node? Frame.add(self, Node parent, Element element)
         if (state.nodes[child - 1].style.key == element.key) return DUPLICATE_KEY~;
     }
     if (state.node_count == LIMIT || owner.path.depth == DEPTH || element.text.len > state.text.len - state.text_count) return CAPACITY~;
+    ScrollHandle tracker;
+    if (element.has_tracker) tracker=capture_scroll(self.tree,element.tracker,self.epoch)!;
+    defer catch drop_scroll_capture(self.tree,self.epoch,&tracker);
     image::Run image_run;
     if (element.has_image) image_run = state.staging.images.prepare(element.image_source)!;
     uint index = state.node_count++;
     NodeData* node = &state.nodes[index];
     *node = {};
+    node.tracker=tracker.take();
     copy_description(state, node, element, image_run);
     node.path = owner.path;
     node.path.keys[node.path.depth++] = element.key;
@@ -492,6 +514,7 @@ fn void? Frame.prepaint(self)
         if (slot.offset_x < slot.scroll_min_x) slot.offset_x=slot.scroll_min_x;
         if (!slot.scrollable_x) slot.offset_x=0;
     }
+    apply_scroll_requests(self.tree)!;
     state.candidate_hit_count = 0;
     state.candidate_scroll_count = 0;
     state.candidate_focus_count = 0;
@@ -563,8 +586,10 @@ fn void? Frame.commit(self)
         {
             state.armed = {}; state.armed_action = (ui::Action)0;
             state.key_arm = {};
+            retire_chords(state);
         }
     }
+    publish_scrolls(self.tree);
     state.slots = state.candidate;
     state.hits = state.candidate_hits; state.hit_count = state.candidate_hit_count;
     state.scroll_regions = state.candidate_scroll_regions; state.scroll_count = state.candidate_scroll_count;

@@ -771,3 +771,23 @@ Tree pixel requests retain a separate typed vector contract.
 render/text/caret geometry, packet normalization, ownership/lifecycle and rollback
 evidence. Real wheel/gesture/device qualification and full upstream scroll
 propagation remain open.
+
+
+## T70 owned scroll handles and queued reveal
+
+Reviewed ScrollHandle/ScrollHandleState and scroll_to_active_item in pinned GPUI
+[div.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/div.rs),
+blob `ce038047780c04b7888cb64ce305557f0ec6244c`. Handles retain independent scroll
+state, queue child-index/top/bottom operations for prepaint and expose copied
+bounds/offset information. Nearest item scrolling aligns oversized items to
+physical start; missing item indices remain pending. No Rust implementation text
+is copied.
+
+Original C3 code uses App-bound explicit lease registries, frame/binding pins,
+checked weak upgrades and commit-only snapshot/request publication. Keyed
+nested-descendant reveal and start/center/end options extend the selected
+behavior over this tree's existing coordinate/range conventions. Offset sign,
+fixed capacity, active-frame guards and atomic publication remain explicit C3
+policies rather than Rc/RefCell or full facade parity claims.
+[T70 validation](validation-t70.md) records ownership, prebind/queued requests,
+reordering/retirement, rebinding, nested projection and native caret evidence.

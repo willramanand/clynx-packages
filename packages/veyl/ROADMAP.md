@@ -397,6 +397,16 @@ helper runs with fake APIs. Portable/Windows headless checked/unchecked routing,
 visual data, native shaping/normalization and 31 compile-time rejections pass.
 Real wheel/gesture/touch, scroll handles, live/GPU and broad qualification remain.
 
+T70 adds App-bound scroll registries and explicit owner/weak handles. Frame and
+binding pins preserve lifetime across external release, abort, omission and tree
+close. Prebind offset/top/bottom/index requests and keyed nested reveal apply
+inner-to-outer during prepaint; snapshots/request consumption publish only on
+commit. Handle-owned position survives rebinding. Copied geometry rejects stale
+layout; logical offsets remain queryable. Portable/Windows headless checked/
+unchecked ownership/capacity/geometry/DirectWrite tests and 32 compile-time
+rejections pass. Visible/logical index helpers, virtualized lists, scrollbars,
+gesture policy and live/GPU review remain open.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.

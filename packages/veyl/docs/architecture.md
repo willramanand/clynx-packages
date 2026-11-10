@@ -340,6 +340,20 @@ kind. No raw native types cross the public boundary. DirectWrite CPU checks also
 verify translated text hit/caret/copied IME target geometry without native input
 side effects. See [T69 validation](validation-t69.md).
 
+T70 places scroll handle adapters in scroll_handles.c3. An App-attached,
+address-stable registry reuses explicit core leases over private heap state.
+Frame admission acquires a staging pin and exclusive capture reservation;
+commit transfers it into a tree binding. Abort/omission/tree close release the
+appropriate pins. Registry/app teardown remains prechecked.
+
+Queued requests use fresh layout and candidate offsets, processing descendants
+before ancestors. New bindings seed position from independently retained handle
+state. Snapshots and request consumption publish with frame output, never from
+aborted prepaint. Key generations prevent stale reveal redirection; missing index
+requests remain pending. Logical offset metadata is separate from checked copied
+world geometry. This adds no native ABI or worker access path. See
+[T70 validation](validation-t70.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

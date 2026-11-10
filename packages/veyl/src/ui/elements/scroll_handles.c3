@@ -1,0 +1,292 @@
+// Original explicit-lease adaptation of pinned GPUI ScrollHandle requests.
+module ui::elements;
+import gpui @public, ui, ownership, ownership::lease @public, std::math;
+excuse { SCROLL_REGISTRY_CLOSED, SCROLL_ALREADY_TRACKED, SCROLL_NOT_BOUND, NOT_SCROLL_DESCENDANT }
+enum RevealAlign { NEAREST, START, CENTER, END }
+struct RevealOptions { RevealAlign x, y; }
+struct ScrollSnapshot
+{
+    ScrollDelta offset, minimum, maximum;
+    uint children;
+    bool horizontal, vertical, bound, pending;
+    fault error;
+}
+enum ScrollRequest @private { NONE, OFFSET, TOP, BOTTOM, INDEX, KEY }
+struct ScrollChild @private { ElementId id; ui::Rect bounds; }
+struct ScrollData @private
+{
+    Tree* bound_tree;
+    ElementId binding;
+    Tree* staging_tree;
+    ulong staging_epoch, revision;
+    ScrollRequest request;
+    ScrollDelta requested;
+    RevealOptions alignment;
+    uint index;
+    ElementId target;
+    ScrollSnapshot snapshot;
+    ui::Rect viewport;
+    bool geometry_stale;
+    ScrollChild[LIMIT] children;
+}
+struct ScrollResource @private { ScrollData* data; }
+fn void ScrollResource.dispose(&self) { mem::free(self.data); *self={}; }
+alias ScrollLeases = lease::Registry{ScrollResource};
+alias ScrollOwner = lease::Owner{ScrollResource};
+alias ScrollWeak = lease::Weak{ScrollResource};
+struct ScrollRegistry { ScrollRegistry* anchor; gpui::App* app; ulong app_identity; ScrollLeases leases; bool closed; }
+struct ScrollHandle { ScrollRegistry* registry; ScrollOwner token; }
+struct WeakScrollHandle { ScrollRegistry* registry; ScrollWeak token; }
+struct TrackedScroll @private { ScrollHandle owner; ElementId id; }
+fn void? scroll_registry_ok(ScrollRegistry* registry) @private
+{
+    if (!registry || !registry.anchor || registry.closed) return SCROLL_REGISTRY_CLOSED~;
+    if (registry.anchor != registry) return ownership::REGISTRY_MOVED~;
+    gpui::validate_app(registry.app)!;
+    if (registry.app.identity != registry.app_identity) return gpui::WRONG_APP~;
+}
+fn ScrollData*? scroll_data(ScrollHandle handle) @private
+{
+    if (!handle.registry) return ownership::STALE_HANDLE~;
+    scroll_registry_ok(handle.registry)!;
+    if (handle.token.registry != &handle.registry.leases) return ownership::STALE_HANDLE~;
+    return lease::access{ScrollResource}(handle.token)!.data;
+}
+fn void? ScrollRegistry.init(&self, gpui::App* app)
+{
+    if (self.anchor) return gpui::ALREADY_INITIALIZED~;
+    gpui::attach_resource(app)!;
+    self.anchor=self; self.app=app; self.app_identity=app.identity;
+}
+fn void? ScrollRegistry.close(&self)
+{
+    scroll_registry_ok(self)!; self.leases.close()!;
+    self.closed=true; gpui::detach_resource(self.app);
+}
+fn ScrollHandle? ScrollRegistry.create(&self)
+{
+    scroll_registry_ok(self)!;
+    ScrollResource source={mem::new(ScrollData)}; defer catch source.dispose();
+    return {self,self.leases.new(source)!};
+}
+fn ScrollHandle? ScrollHandle.clone(self) { (void)scroll_data(self)!; return {self.registry,self.token.clone()!}; }
+fn ScrollHandle ScrollHandle.take(&self) { ScrollHandle result=*self; *self={}; return result; }
+fn void? ScrollHandle.release(&self) { (void)scroll_data(*self)!; self.token.release()!; *self={}; }
+fn WeakScrollHandle? ScrollHandle.downgrade(self) { (void)scroll_data(self)!; return {self.registry,self.token.downgrade()!}; }
+fn ScrollHandle? WeakScrollHandle.upgrade(self)
+{
+    if (!self.registry) return ownership::STALE_HANDLE~;
+    scroll_registry_ok(self.registry)!;
+    if (self.token.registry != &self.registry.leases) return ownership::STALE_HANDLE~;
+    return {self.registry,self.token.upgrade()!};
+}
+fn Element Element.track_scroll(self, ScrollHandle handle) { self.tracker=handle; self.has_tracker=true; return self; }
+fn ScrollSnapshot? ScrollHandle.info(self)
+{
+    ScrollData* data=scroll_data(self)!; ScrollSnapshot result=data.snapshot;
+    result.bound=data.bound_tree != null; result.pending=data.request != ScrollRequest.NONE;
+    if (data.bound_tree)
+    {
+        Slot* slot=resolve(data.bound_tree,data.binding)!;
+        result.offset={slot.offset_x,slot.offset};
+        result.minimum={slot.scroll_min_x,slot.scroll_min}; result.maximum={slot.scroll_max_x,slot.scroll_max};
+    }
+    return result;
+}
+fn ScrollDelta? ScrollHandle.offset(self) => self.info()!.offset;
+fn ui::Rect? ScrollHandle.bounds(self)
+{
+    ScrollData* data=scroll_data(self)!;
+    if (data.geometry_stale || (data.bound_tree && validate_tree(data.bound_tree)!.layout_dirty)) return STALE_LAYOUT~;
+    return data.viewport;
+}
+fn uint? ScrollHandle.children_count(self) => scroll_data(self)!.snapshot.children;
+fn ui::Rect? ScrollHandle.child_bounds(self, uint index)
+{
+    ScrollData* data=scroll_data(self)!;
+    if (data.geometry_stale || (data.bound_tree && validate_tree(data.bound_tree)!.layout_dirty)) return STALE_LAYOUT~;
+    if (index >= data.snapshot.children) return STALE_ELEMENT~;
+    return data.children[index].bounds;
+}
+fn bool valid_reveal(RevealOptions value) @private => value.x >= RevealAlign.NEAREST && value.x <= RevealAlign.END && value.y >= RevealAlign.NEAREST && value.y <= RevealAlign.END;
+fn void? request_room(ScrollData* data) @private
+{
+    if (data.staging_tree || (data.bound_tree && validate_tree(data.bound_tree)!.active)) return FRAME_BUSY~;
+    if (data.revision == ulong::max) return GENERATION_EXHAUSTED~;
+}
+fn void? queue_scroll(ScrollHandle handle, ScrollRequest kind, ScrollDelta value={}, uint index=0, ElementId target={}, RevealOptions alignment={}) @private
+{
+    ScrollData* data=scroll_data(handle)!; request_room(data)!;
+    if (!math::is_finite(value.x) || !math::is_finite(value.y) || !valid_reveal(alignment)) return INVALID_ELEMENT~;
+    data.revision++; data.request=kind; data.requested=value; data.index=index; data.target=target; data.alignment=alignment;
+    fault cleared; data.snapshot.error=cleared; handle.registry.app.invalidate()!;
+}
+fn void? ScrollHandle.set_offset(self, ScrollDelta value) { queue_scroll(self,ScrollRequest.OFFSET,value)!; }
+fn void? ScrollHandle.scroll_to_top(self) { queue_scroll(self,ScrollRequest.TOP)!; }
+fn void? ScrollHandle.scroll_to_bottom(self) { queue_scroll(self,ScrollRequest.BOTTOM)!; }
+fn void? ScrollHandle.reveal_item(self, uint index, RevealOptions alignment={}) { queue_scroll(self,ScrollRequest.INDEX,{},index,{},alignment)!; }
+fn void? ScrollHandle.scroll_to_item(self, uint index) { self.reveal_item(index)!; }
+fn void? ScrollHandle.scroll_to_top_of_item(self, uint index) { self.reveal_item(index,{.y=RevealAlign.START})!; }
+fn bool path_ancestor(Path ancestor, Path child) @private
+{
+    if (!ancestor.depth || ancestor.depth >= child.depth) return false;
+    for (uint i=0;i<ancestor.depth;i++) if (ancestor.keys[i] != child.keys[i]) return false;
+    return true;
+}
+fn void? ScrollHandle.reveal(self, ElementId target, RevealOptions alignment={})
+{
+    ScrollData* data=scroll_data(self)!;
+    if (!data.bound_tree) return SCROLL_NOT_BOUND~;
+    Slot* child=resolve(data.bound_tree,target)!; Slot* parent=resolve(data.bound_tree,data.binding)!;
+    if (!path_ancestor(parent.path,child.path)) return NOT_SCROLL_DESCENDANT~;
+    queue_scroll(self,ScrollRequest.KEY,{},0,target,alignment)!;
+}
+fn uint? Tree.reveal(&self, ElementId target, RevealOptions alignment={})
+{
+    State* state=validate_tree(self)!;
+    if (state.active) return FRAME_BUSY~;
+    if (!valid_reveal(alignment)) return INVALID_ELEMENT~;
+    Slot* child=resolve(self,target)!;
+    bool[LIMIT] selected; uint count=0;
+    for (uint i=0;i<state.tracked_count;i++)
+    {
+        TrackedScroll tracked=state.tracked[i]; Slot* parent=resolve(self,tracked.id)!;
+        if (!path_ancestor(parent.path,child.path)) continue;
+        request_room(scroll_data(tracked.owner)!)!; selected[i]=true; count++;
+    }
+    for (uint i=0;i<state.tracked_count;i++)
+    {
+        if (!selected[i]) continue;
+        queue_scroll(state.tracked[i].owner,ScrollRequest.KEY,{},0,target,alignment)!!;
+    }
+    return count;
+}
+fn ScrollHandle? capture_scroll(Tree* tree, ScrollHandle handle, ulong epoch) @private
+{
+    ScrollData* data=scroll_data(handle)!;
+    if (handle.registry.app != tree.app || handle.registry.app_identity != tree.app_identity) return gpui::WRONG_APP~;
+    if (data.staging_tree || (data.bound_tree && data.bound_tree != tree)) return SCROLL_ALREADY_TRACKED~;
+    ScrollHandle pin=handle.clone()!;
+    data.staging_tree=tree; data.staging_epoch=epoch; return pin;
+}
+fn void drop_scroll_capture(Tree* tree, ulong epoch, ScrollHandle* handle) @private
+{
+    if (!handle.registry) return;
+    ScrollData* data=scroll_data(*handle)!!;
+    if (data.staging_tree == tree && data.staging_epoch == epoch) { data.staging_tree=null; data.staging_epoch=0; }
+    handle.release()!!;
+}
+fn void unbind_scrolls(Tree* tree) @private
+{
+    State* state=tree.state;
+    for (uint i=0;i<state.tracked_count;i++)
+    {
+        ScrollData* data=scroll_data(state.tracked[i].owner)!!;
+        ScrollSnapshot current=state.tracked[i].owner.info()!!;
+        data.snapshot.offset=current.offset; data.snapshot.minimum=current.minimum; data.snapshot.maximum=current.maximum;
+        data.geometry_stale=state.layout_dirty;
+        data.bound_tree=null; data.binding={}; data.snapshot.bound=false;
+        state.tracked[i].owner.release()!!; state.tracked[i]={};
+    }
+    state.tracked_count=0;
+}
+fn float clamp_scroll(double value, float min, float max) @private
+{
+    if (value < min) value=min;
+    if (value > max) value=max;
+    return (float)value;
+}
+fn double reveal_delta(double start, double size, double viewport, double extent, RevealAlign align) @private
+{
+    if (align == RevealAlign.START || (align == RevealAlign.NEAREST && size > extent)) return start-viewport;
+    if (align == RevealAlign.CENTER) return start+size/2-viewport-extent/2;
+    if (align == RevealAlign.END) return start+size-viewport-extent;
+    if (start < viewport) return start-viewport;
+    if (start+size > viewport+extent) return start+size-viewport-extent;
+    return 0;
+}
+fn void? apply_scroll_requests(Tree* tree) @private
+{
+    State* state=tree.state;
+    foreach (node : state.nodes[:state.node_count])
+    {
+        if (!node.tracker.registry) continue;
+        ScrollData* data=scroll_data(node.tracker)!;
+        if (data.bound_tree == tree && data.binding.equals(node.id)) continue;
+        ScrollSnapshot saved=node.tracker.info()!; Slot* slot=&state.candidate[node.id.slot-1];
+        slot.offset_x=clamp_scroll(saved.offset.x,slot.scroll_min_x,slot.scroll_max_x);
+        slot.offset=clamp_scroll(saved.offset.y,slot.scroll_min,slot.scroll_max);
+    }
+    // Every parent was admitted before its descendants, even when declarations
+    // interleave subtrees. Inner requests must settle before outer projection.
+    for (uint i=state.node_count;i>0;i--)
+    {
+        NodeData* node=&state.nodes[i-1]; if (!node.tracker.registry) continue;
+        ScrollData* data=scroll_data(node.tracker)!;
+        if (data.request == ScrollRequest.NONE) continue;
+        node.tracker_revision=data.revision;
+        Slot* slot=&state.candidate[node.id.slot-1];
+        if (data.request == ScrollRequest.OFFSET)
+        {
+            slot.offset_x=clamp_scroll(data.requested.x,slot.scroll_min_x,slot.scroll_max_x);
+            slot.offset=clamp_scroll(data.requested.y,slot.scroll_min,slot.scroll_max);
+            continue;
+        }
+        if (data.request == ScrollRequest.TOP || data.request == ScrollRequest.BOTTOM)
+        {
+            slot.offset=data.request == ScrollRequest.TOP ? slot.scroll_min : slot.scroll_max;
+            continue;
+        }
+        NodeData* target;
+        if (data.request == ScrollRequest.INDEX)
+        {
+            uint index=0;
+            for (uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)
+            {
+                if (index++ == data.index) { target=&state.nodes[child-1]; break; }
+            }
+            if (!target) { node.tracker_keep=true; continue; }
+        }
+        else
+        {
+            foreach (&candidate : state.nodes[:state.node_count]) if (candidate.id.equals(data.target)) { target=candidate; break; }
+            if (!target || !path_ancestor(node.path,target.path)) { node.tracker_error=STALE_ELEMENT; continue; }
+        }
+        double x=target.layout_bounds.x; double y=target.layout_bounds.y;
+        foreach (ancestor : state.nodes[:state.node_count])
+        {
+            if ((path_equals(node.path,ancestor.path) || path_ancestor(node.path,ancestor.path)) && path_ancestor(ancestor.path,target.path))
+            {
+                Slot current=state.candidate[ancestor.id.slot-1]; x-=current.offset_x; y-=current.offset;
+            }
+        }
+        ui::Rect viewport=content_bounds(node);
+        if (slot.scrollable_x) slot.offset_x=clamp_scroll((double)slot.offset_x+reveal_delta(x,target.layout_bounds.width,viewport.x,viewport.width,data.alignment.x),slot.scroll_min_x,slot.scroll_max_x);
+        if (slot.scrollable) slot.offset=clamp_scroll((double)slot.offset+reveal_delta(y,target.layout_bounds.height,viewport.y,viewport.height,data.alignment.y),slot.scroll_min,slot.scroll_max);
+    }
+}
+fn void publish_scrolls(Tree* tree) @private
+{
+    State* state=tree.state; unbind_scrolls(tree);
+    foreach (&node : state.nodes[:state.node_count])
+    {
+        if (!node.tracker.registry) continue;
+        ScrollData* data=scroll_data(node.tracker)!!; Slot slot=state.candidate[node.id.slot-1];
+        data.bound_tree=tree; data.binding=node.id; data.staging_tree=null; data.staging_epoch=0;
+        data.geometry_stale=false;
+        data.viewport=content_bounds(node);
+        fault previous=data.snapshot.error;
+        data.snapshot={.offset={slot.offset_x,slot.offset},.minimum={slot.scroll_min_x,slot.scroll_min},.maximum={slot.scroll_max_x,slot.scroll_max},
+            .horizontal=slot.scrollable_x,.vertical=slot.scrollable,.bound=true,.error=previous};
+        if (node.tracker_revision)
+        {
+            data.snapshot.error=node.tracker_error;
+            if (!node.tracker_keep && data.revision == node.tracker_revision) data.request=ScrollRequest.NONE;
+        }
+        for (uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)
+        {
+            NodeData* item=&state.nodes[child-1]; data.children[data.snapshot.children++]={item.id,item.bounds};
+        }
+        state.tracked[state.tracked_count++]={node.tracker.take(),node.id};
+    }
+}

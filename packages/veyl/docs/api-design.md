@@ -2046,3 +2046,48 @@ raw WPARAM/LPARAM/handles remain private. Both wheel kinds participate in
 modifier/chord cancellation; consumed motion cancels held activation. Native
 line/page settings, gesture latching/momentum, touch/precision packets and
 programmatic scroll handles/reveal remain. See [T69 validation](validation-t69.md).
+
+
+## Owned scroll handles and queued reveal
+
+Initialize an address-stable ScrollRegistry with an App, then create ScrollHandle
+owners through registry.create(). Use `.track_scroll(handle)` on a scrollable
+container. The frame/binding retains an explicit internal owner; caller handles
+still use clone/take/release and downgrade/checked upgrade. Assignment aliases a
+lease and never retains. Close trees, release handles and close the registry
+before closing the App; the registry attaches as an App resource. Registry and
+App storage must outlive their handles.
+
+Handles may exist before first layout. set_offset(ScrollDelta), scroll_to_top,
+scroll_to_bottom, reveal_item(index,RevealOptions), scroll_to_item(index) and
+scroll_to_top_of_item(index) queue one latest request. Requests apply during
+prepaint against fresh geometry, clamp supported axes and consume only on
+successful commit. Abort/failure preserves old output and the pending request.
+A missing future child index remains pending. Top/bottom use physical signed
+minimum/maximum on y; disabled axes remain zero.
+
+RevealOptions selects NEAREST (default), START, CENTER or END independently on
+x/y. Oversized nearest targets align physical start. Item indices address direct
+children in current declaration order, including absolute children. reveal(id)
+uses a generation-checked descendant identity and follows keyed reorder; stale
+keys produce info.error at commit and do not redirect to reappearing generations.
+Tree.reveal(id,options) validates and queues all tracked ancestors, returning
+their count. Inner candidate scrolls settle before outer projection. Containers
+that must adjust programmatically need their own tracked handle; unscrollable
+clips and clamped/undersized viewports can still prevent complete visibility.
+
+info returns copied offset/minimum/maximum, enabled axes, bound/pending status,
+child count and error metadata. offset reflects current keyed state, including
+wheel movement before rebuild. bounds and child_bounds(index) return copied
+committed world geometry and reject stale layout. A handle retains logical
+position across unbinding/rebinding with new range clamps; external owners can
+retain a last snapshot after tree close. Detached stale geometry stays rejected
+until republished.
+
+A handle can reserve one active candidate and bind one tree at a time. Duplicate,
+foreign-app/tree and stale admission rejects before publication. Request mutation
+is blocked in relevant active frames, including one omitting the old tracker;
+clone/release and committed-state reads remain available. Capacity is 64 objects/
+256 leases per registry. No implicit destructor, enforced move, Arc or general
+memory/thread-safety claim is made. Visible/logical item-index helpers, virtualized
+lists and full upstream scroll facades remain. See [T70 validation](validation-t70.md).

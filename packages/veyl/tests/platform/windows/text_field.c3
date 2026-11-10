@@ -38,13 +38,15 @@ fn void? build(el::Tree* tree, edit::Buffer* value, bool commit = true, bool ena
         if (commit) f.commit()!;
     }!;
 }
-fn void? scroll_frame(el::Tree* tree)
+fn void? scroll_frame(el::Tree* tree, el::ScrollHandle handle={}, bool commit=true)
 {
-    tree.@frame({0,0,100,80},el::box(ROOT,0).column(0,0).scroll_xy(); el::Frame frame)
+    el::Element root=el::box(ROOT,0).column(0,0).scroll_xy();
+    if (handle.registry) root=root.track_scroll(handle);
+    tree.@frame({0,0,100,80},root; el::Frame frame)
     {
         (void)frame.add(frame.root()!,el::box(FIELD,120).width(el::px(160)).inset(8)
             .text_field(ACTION,"Hello",20,{5,5},ui::rgb(0xffffff)))!;
-        frame.finish()!;
+        frame.layout()!; frame.prepaint()!; frame.paint()!; if (commit) frame.commit()!;
     }!;
 }
 fn void diagonal_field(gpui::App* app)
@@ -67,7 +69,17 @@ fn void diagonal_field(gpui::App* app)
         target.x == after.x && target.y == after.y && target.width == after.width && target.height == after.height,
         "Copied IME target geometry shares the translated clipped caret without native side effects");
     gpu::validate_scene(tree.quads()!!,tree.text_pixels()!!)!!;
-    tree.close()!!;
+    el::ScrollRegistry registry; registry.init(app)!!; el::ScrollHandle handle=registry.create()!!;
+    handle.set_offset({20,10})!!; scroll_frame(&tree,handle)!!;
+    ui::Rect prior=tree.text_caret(id)!!;
+    handle.set_offset({40,20})!!; scroll_frame(&tree,handle,false)!!;
+    check(handle.info()!!.pending && handle.offset()!!.x == 20 && tree.text_caret(id)!!.x == prior.x,
+        "Aborted handle request preserves native shaped caret geometry and pending offset");
+    scroll_frame(&tree,handle)!!;
+    ui::Rect queued=tree.text_caret(id)!!; expected_x=prior.x-20;
+    check(!handle.info()!!.pending && queued.x > expected_x-epsilon && queued.x < expected_x+epsilon && queued.y == prior.y-10 && tree.text_input()!!.x == queued.x,
+        "Committed owned-handle request translates shaped caret and copied native target together");
+    handle.release()!!; tree.close()!!; registry.close()!!;
 }
 fn void run()
 {
