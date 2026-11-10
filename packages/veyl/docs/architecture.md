@@ -379,6 +379,24 @@ with the scene, and analytical queries avoid a scan over omitted rows. Runtime
 precision and capacity guards reject unsupported geometry without publishing.
 No platform ABI or worker path changes. See [T72 validation](validation-t72.md).
 
+T73 separates representative layout into uniform_measurement.c3. Measured lists
+initially contribute zero intrinsic content height until their selected sample
+is laid out at the assigned content width. A temporary App-attached Tree owns
+separate State/scenes/atlases. Its row callback is restricted to the sample subtree,
+and its frame cannot enter prepaint. Sample tracker descriptions validate lease
+and App identity without capturing/binding handles; only actual rows acquire pins.
+Normal/fault scope cleanup aborts the temporary frame and detaches its Tree.
+
+The sampled positive height passes the same finite extent/precision guards as an
+explicit height. Source relayout incorporates that height, checks width stability,
+and only then selects the actual row range. Separate measurement and row scopes
+allow coupled lists to resolve intrinsic sizes before virtualization. Prepaint
+also checks all materialized viewport dimensions for later changes. Copied
+measurement metadata publishes with the scroll snapshot at commit. Temporary
+allocation/shaping costs are not performance-qualified, and user callback side
+effects have no purity or automatic rollback guarantee. See
+[T73 validation](validation-t73.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

@@ -40,6 +40,7 @@ import scroll_xy_checks;
 import scroll_handle_checks;
 import scroll_query_checks;
 import uniform_list_checks;
+import uniform_measure_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -100,6 +101,7 @@ fn void run()
     scroll_handle_checks::run();
     scroll_query_checks::run();
     uniform_list_checks::run();
+    uniform_measure_checks::run();
     kit_button_checks::run();
     backend_checks::run();
     if (!abi::verify()) libc::exit(1);

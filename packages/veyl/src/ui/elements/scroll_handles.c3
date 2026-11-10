@@ -296,7 +296,7 @@ fn void publish_scrolls(Tree* tree) @private
         data.bound_tree=tree; data.binding=node.id; data.staging_tree=null; data.staging_epoch=0;
         data.geometry_stale=false;
         data.uniform=node.uniform;
-        data.uniform_info=node.uniform ? (UniformListInfo){node.uniform_spec,node.uniform_plan.first,node.uniform_plan.end} : (UniformListInfo){};
+        data.uniform_info=node.uniform ? (UniformListInfo){node.uniform_spec,node.uniform_plan.first,node.uniform_plan.end,node.uniform_measurement} : (UniformListInfo){};
         data.viewport=content_bounds(node);
         fault previous=data.snapshot.error;
         data.snapshot={.offset={slot.offset_x,slot.offset},.minimum={slot.scroll_min_x,slot.scroll_min},.maximum={slot.scroll_max_x,slot.scroll_max},

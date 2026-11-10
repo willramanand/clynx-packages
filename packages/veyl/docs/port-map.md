@@ -827,3 +827,21 @@ omitted rows. This is a selected behavioral slice: representative measurement,
 infer/auto sizing modes, unconstrained width, decorations, richer scroll strategies
 and full UniformList/UniformListScrollHandle facade parity remain. Variable-height
 List is also separate. See [T72 validation](validation-t72.md).
+
+## T73 representative uniform-row measurement
+
+Reviewed measure_item and request_layout/prepaint in the same pinned
+[uniform_list.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/uniform_list.rs),
+blob `ad31cda493de9cbd6b7bc9a8bca60fa7288ac48e`. GPUI clamps the representative
+index, skips rendering for an empty model, and lays out that item at a definite
+list width when supplied, using its height for uniform content extent/ranges.
+No Rust implementation text is copied.
+
+Original C3 adaptation adds a shared scoped sample/visible builder with an isolated
+temporary layout frame at the assigned content width. It reuses common intrinsic,
+wrap, text and image layout behavior, then applies existing uniform range/scroll
+logic. Separate measurement and materialization scopes support coupled viewport
+sizing; commit-only copied metadata and ordinary runtime guards preserve the
+existing frame contract. This does not implement upstream MaxContent width,
+Infer/Auto sizing parity, decoration/facade/strategy completeness or variable-height
+List. See [T73 validation](validation-t73.md).

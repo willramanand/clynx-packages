@@ -39,6 +39,7 @@ import scroll_xy_checks;
 import scroll_handle_checks;
 import scroll_query_checks;
 import uniform_list_checks;
+import uniform_measure_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -100,6 +101,7 @@ fn int main()
     scroll_handle_checks::run();
     scroll_query_checks::run();
     uniform_list_checks::run();
+    uniform_measure_checks::run();
     kit_button_checks::run();
     io::printn("Portable core/UI checks passed with standard-library threading; no project window, DirectWrite or wgpu backend");
     return 0;

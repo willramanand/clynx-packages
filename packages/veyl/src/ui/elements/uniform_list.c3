@@ -1,12 +1,12 @@
 // Original C3 behavioral adaptation of GPUI's uniform-list range selection.
 // Zed f0d896f2c18a543335eb155f729d36b624695591:
 // crates/gpui/src/elements/uniform_list.rs, blob ad31cda493de9cbd6b7bc9a8bca60fa7288ac48e.
-// Fixed caller-supplied heights; representative measurement/decorations remain.
+// Fixed caller-supplied or representative measured heights; decorations remain.
 module ui::elements;
 import ui, std::math;
 
 struct UniformListSpec { uint count; float item_height; uint overscan; bool flipped; }
-struct UniformListInfo { UniformListSpec spec; uint first, end; } // physical half-open rendered range
+struct UniformListInfo { UniformListSpec spec; uint first, end; UniformListMeasurement measurement; } // physical half-open rendered range
 struct UniformPlan @private
 {
     ui::Rect viewport;
@@ -37,20 +37,25 @@ fn void uniform_range(UniformListSpec spec, double offset, ui::Rect viewport, ui
     double stop=(double)*first+((within+(double)viewport.height)/(double)spec.item_height).ceil();
     *end=stop >= spec.count ? spec.count : (uint)stop;
 }
-fn Node? Frame.uniform_list(self, Node parent, Element description, UniformListSpec spec, ScrollHandle handle)
+fn bool valid_uniform_spec(UniformListSpec spec) @private
 {
-    (void)require_phase(self,Phase.BUILD)!;
     double extent=uniform_extent(spec);
-    if (!math::is_finite(spec.item_height) || spec.item_height <= 0 || !math::is_finite(extent) || extent > (double)math::FLOAT_MAX ||
-        (spec.count > 1 && (double)((float)extent).nexthigher()-(double)(float)extent > spec.item_height) ||
+    return math::is_finite(spec.item_height) && spec.item_height > 0 && math::is_finite(extent) && extent <= (double)math::FLOAT_MAX &&
+        (spec.count <= 1 || (double)((float)extent).nexthigher()-(double)(float)extent <= spec.item_height);
+}
+fn Node? admit_uniform(Frame frame, Node parent, Element description, UniformListSpec spec, ScrollHandle handle, UniformListMeasurement measurement={}) @private
+{
+    (void)require_phase(frame,Phase.BUILD)!;
+    if ((!measurement.enabled && !valid_uniform_spec(spec)) ||
         description.text.len || description.has_image || description.has_tracker || description.editable) return INVALID_ELEMENT~;
     description=description.column(description.padding,0).no_wrap().scroll_y().track_scroll(handle);
     description.scrolls_x=false;
-    Node result=self.add(parent,description)!;
-    NodeData* node=validate_node(self,result)!;
-    node.uniform=true; node.uniform_spec=spec;
+    Node result=frame.add(parent,description)!;
+    NodeData* node=validate_node(frame,result)!;
+    node.uniform=true; node.uniform_spec=spec; node.uniform_measurement=measurement;
     return result;
 }
+fn Node? Frame.uniform_list(self, Node parent, Element description, UniformListSpec spec, ScrollHandle handle) => admit_uniform(self,parent,description,spec,handle);
 fn void? layout_uniform(State* state, uint index, ui::Rect area) @private
 {
     NodeData* parent=&state.nodes[index]; UniformListSpec spec=parent.uniform_spec;
@@ -70,7 +75,8 @@ fn void? plan_uniform(Frame frame, Node list) @private
 {
     State* state=require_phase(frame,Phase.LAYOUT)!;
     NodeData* node=validate_node(frame,list)!;
-    if (!node.uniform || node.uniform_planned || state.uniform_build) return WRONG_PHASE~;
+    if (!node.uniform || node.uniform_planned || state.uniform_build ||
+        (node.uniform_measurement.enabled && !node.uniform_measure_ready)) return WRONG_PHASE~;
     ScrollData* data=scroll_data(node.tracker)!;
     UniformListSpec spec=node.uniform_spec; UniformPlan plan;
     uint overscan=spec.overscan;
@@ -158,6 +164,8 @@ fn void? validate_uniform_coverage(State* state) @private
     foreach (node : state.nodes[:state.node_count])
     {
         if (!node.uniform) continue;
+        ui::Rect area=content_bounds(&node);
+        if (area.width != node.uniform_plan.viewport.width || area.height != node.uniform_plan.viewport.height) return LAYOUT_UNSTABLE~;
         uint first; uint end;
         uniform_range(node.uniform_spec,state.candidate[node.id.slot-1].offset,node.uniform_plan.viewport,&first,&end);
         if (end > first && (first < node.uniform_plan.first || end > node.uniform_plan.end)) return LAYOUT_UNSTABLE~;

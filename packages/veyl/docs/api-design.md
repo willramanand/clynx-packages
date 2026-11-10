@@ -2121,8 +2121,9 @@ index order; keyed reveal remains the identity-based operation. See
 
 Frame.uniform_list(parent, description, UniformListSpec, ScrollHandle) admits a
 vertical clipped container. UniformListSpec contains count, positive item_height,
-overscan and flipped. The caller supplies the fixed row height; row measurement
-and variable-height lists are separate remaining work. The description supplies
+overscan and flipped. The caller supplies the fixed row height; representative
+measurement is described below, and variable-height lists remain separate work.
+The description supplies
 the usual viewport size, padding, margins, background and border. Rows fill its
 content width. Horizontal scrolling, row gaps and unconstrained row widths are
 not part of this slice.
@@ -2192,3 +2193,68 @@ at model extent, and layout rejects steps wider than a positive viewport. The
 maximum rounds downward if needed to remain inside the exact range. These are
 runtime checks in both optimized modes, not arbitrary-precision scrolling.
 See [T72 validation](validation-t72.md).
+
+## Representative uniform-row measurement
+
+Frame.measured_uniform_list(parent, description, UniformMeasureSpec, ScrollHandle)
+uses one representative row's layout height for the whole model. Its spec has
+count, measure_index, overscan and flipped. After initial layout, the scoped
+@measured_uniform_rows operation first invokes the shared builder for the sample
+in a temporary frame, then invokes it for each materialized actual row.
+
+```c3
+tree.@frame(viewport, el::box((el::Key)1,0).column(0,0); el::Frame source)
+{
+    el::Node list=source.measured_uniform_list(source.root()!,
+        el::box((el::Key)2,200),{.count=1000000,.measure_index=2,.overscan=1},scroll)!;
+    source.layout()!;
+    source.@measured_uniform_rows(list; el::Frame frame, uint index, el::Node row)
+    {
+        // Read the model at index; build using the supplied frame in both passes.
+        (void)frame.add(row,el::box((el::Key)7,0).height(el::content())
+            .inset(4).shaped_label("Row",16,ui::rgb(0xffffff)))!;
+    }!;
+    source.prepaint()!; source.paint()!; source.commit()!;
+}!;
+```
+
+The sample index clamps to count-1. An empty model invokes no builder and reports
+zero sample width/height/index. A nonempty model requires a finite positive sample
+height. The sample wrapper fills the assigned content width and obtains its
+natural content height through the existing layout engine, including padding,
+text/image intrinsic sizing and responsive wrapping. All actual wrappers then
+use this uniform height. Choose a representative that fits the model's uniform
+row contract; differing per-row heights are not a variable-height list.
+
+Both callback passes permit construction only below their supplied row. Use the
+supplied frame rather than a captured source frame. Callbacks may run for an
+offscreen sample and again for that index if visible. They are not pure: explicit
+application/model side effects are the caller's responsibility. Avoid treating a
+builder invocation as a row becoming visible or as a one-time initialization.
+Sample nodes/frames are temporary and never become retained element identities.
+
+The sample has separate node/text/image capacity and cannot enter prepaint or
+publish actions, hits, IDs or scroll bindings. Tracker descriptions still validate
+App/lease identity, but acquire no frame/binding pins and consume no requests.
+This lets the shared builder describe a nested scroller already bound to the
+actual tree. The temporary tree detaches from the App on normal/fault scope exit.
+The actual frame retains its ordinary capacity, ownership and abort rules.
+
+For lists whose intrinsic sizes affect one another, use the separate operations:
+initial layout, @measure_uniform(list; Frame frame,uint index,Node row) for each
+measured list, then @uniform_rows(list; uint index,Node row) for each list. Reuse
+the same application row-building function in those scopes. Measurement relayout
+incorporates the full model height into existing intrinsic/min/max/flex sizing.
+Measured width must stay stable; prepaint rejects any already materialized
+viewport whose dimensions subsequently change. Aborting retains the prior scene
+and queued requests. These checks report unsupported dependencies explicitly;
+there is no automatic callback retry or full upstream Infer/Auto sizing claim.
+
+ScrollHandle.uniform_info().measurement contains enabled, index, width and height.
+enabled distinguishes measured mode from explicit-height mode. Its index is the
+actual clamped sample index; size is zero for an empty measured model. Metadata,
+logical offsets and request consumption publish together only on commit. Row
+measurement runs each frame; it does not imply a cross-frame layout cache or
+performance qualification. Windows shaped text uses the selected DirectWrite
+backend; the portable test adapter deliberately has no shaper. See
+[T73 validation](validation-t73.md).

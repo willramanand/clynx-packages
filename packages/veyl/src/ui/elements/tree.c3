@@ -187,13 +187,15 @@ struct NodeData
     bool tracker_keep;
     bool uniform, uniform_planned, uniform_ready;
     UniformListSpec uniform_spec;
+    UniformListMeasurement uniform_measurement;
+    bool uniform_measure_ready;
     UniformPlan uniform_plan;
     uint uniform_physical;
     sz text_offset, text_length;
 }
 struct State @private
 {
-    bool active, layout_dirty;
+    bool active, layout_dirty, measurement;
     bool uniform_build, uniform_wrapper;
     uint uniform_row;
     Phase phase;
@@ -419,7 +421,11 @@ fn Node? Frame.add(self, Node parent, Element element)
     }
     if (state.node_count == LIMIT || owner.path.depth == DEPTH || element.text.len > state.text.len - state.text_count) return CAPACITY~;
     ScrollHandle tracker;
-    if (element.has_tracker) tracker=capture_scroll(self.tree,element.tracker,self.epoch)!;
+    if (element.has_tracker)
+    {
+        if (state.measurement) { validate_measure_tracker(self.tree,element.tracker)!; }
+        else { tracker=capture_scroll(self.tree,element.tracker,self.epoch)!; }
+    }
     defer catch drop_scroll_capture(self.tree,self.epoch,&tracker);
     image::Run image_run;
     if (element.has_image) image_run = state.staging.images.prepare(element.image_source)!;
@@ -476,6 +482,7 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
 fn void? Frame.prepaint(self)
 {
     State* state = require_phase(self, Phase.LAYOUT)!;
+    if (state.measurement) return WRONG_PHASE~;
     foreach (node : state.nodes[:state.node_count]) if (node.uniform && !node.uniform_ready) return WRONG_PHASE~;
     bool[LIMIT] retained;
     state.candidate = state.slots;

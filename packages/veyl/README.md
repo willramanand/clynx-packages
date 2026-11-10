@@ -108,7 +108,9 @@ headless evidence in [T71](docs/validation-t71.md).
 Fixed-height uniform lists now construct only visible/overscan rows, with full
 logical index scrolling, flipped order, nested lists and transactional rollback.
 Million-row and large-offset geometry checks are recorded in
-[T72](docs/validation-t72.md); automatic measurement and variable-height lists remain.
+[T72](docs/validation-t72.md). Representative row measurement now supports
+responsive sizing through a shared sample/visible builder, with isolated layout
+and rollback evidence in [T73](docs/validation-t73.md). Variable-height lists remain.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

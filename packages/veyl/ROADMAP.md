@@ -425,6 +425,17 @@ aborted frames have focused headless evidence. Prototype node/text/depth limits
 still apply to materialized content. Representative measurement, variable heights,
 decorations, richer sizing/width modes, scrollbars and broad/live qualification remain.
 
+T73 adds representative row measurement at the assigned content width. A shared
+builder first lays out one clamped sample index in an isolated temporary frame,
+then constructs actual visible rows with the measured height. Empty lists skip
+the builder. Samples use separate node/text/image capacity and validate nested
+scroll handles without acquiring binding pins or consuming requests. Explicit
+measure-before-materialize scopes support coupled intrinsic/flex viewports;
+stale dimensions reject before publication. Responsive wrap, natural image sizing,
+native DirectWrite text, capacity boundaries and failed/aborted measurement have
+headless checked/unchecked evidence. Richer list sizing/width modes, decorations,
+variable heights and live/broad qualification remain.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.
