@@ -29,7 +29,7 @@ has not run. The validation reports contain the actual evidence.
 | Views and custom elements | Partial: concrete built-in descriptions; extensible view/custom layout/prepaint/paint contracts remain |
 | Element identity and phases | Partial: keyed paths and atomic built-in frames; custom element integration remains |
 | Flex layout | Partial: row/column bases, bounds, grow/shrink, wrap, bounded intrinsic propagation and align/justify; reverse, per-item alignment and wider flex sizing remain |
-| Other layout/style | Missing: position/inset/margins, grid, richer sizing and style inheritance/refinement |
+| Other layout/style | Partial: relative/absolute edge insets; margins, grid, broader containing blocks/stacking, richer sizing and style inheritance/refinement remain |
 | Clipping and scrolling | Partial: rectangular masks, nested vertical wheel; horizontal/touch/pixel gesture behavior and scroll handles remain |
 | Focus | Partial: keyed controls/fields, Tab and activation; focus scopes/traps, programmatic broader focus and accessibility integration remain |
 | Pointer/gestures | Partial: primary clicks/drag selection; hover callbacks, secondary/middle buttons, gestures, drag/drop and cursors remain |
@@ -67,7 +67,7 @@ completion of those controls must not be described as the entire Kit being done.
 
 ## Execution order
 
-Continue the core foundation: broader responsive sizing and positioning; richer drawing/assets;
+Continue the core foundation: remaining layout/style; richer drawing/assets;
 keyboard/text correlation and remaining editor behavior; custom element/view
 contracts; resources/async/dependency invalidation; window/native services.
 Then grow themed Kit controls with keyboard/focus/accessibility behavior.

@@ -101,6 +101,7 @@ V52: flex shrink ! explicit finite nonnegative weights scaled by resolved main-a
 V53: wrapping ! finite nonnegative line gap, stable sibling-order lines split on resolved pre-flex bases; oversized first item stays on its line; flex/justify per line, cross-align within natural line extent; content cross sizing uses assigned main dimension, intrinsic cross percentages contribute zero; root viewport authoritative; scroll/hit/paint and aborted-frame publication remain consistent.
 V54: responsive intrinsic sizing ! wrapping cross extents propagate through content-sized ancestors before publication; recompute natural bases independent of allocated grow/stretch and zero intrinsic percentage contribution; deterministic bounded reconciliation, explicit failure on nonconvergence; final geometry alone drives hits/paint/scroll; failure preserves prior commit.
 V55: rounded fills/borders ! finite nonnegative radius/stroke, clamp to half smallest dimension; clipping preserves original shape coordinates, not a newly rounded crop; analytic coverage multiplies linear alpha; zero-radius solids/text retain behavior; checked C3 quad/shader layout and failed-frame publication; child clips/hits remain explicitly rectangular.
+V56: positioning ! absolute children excluded from intrinsic/flex/gap/line formation; relative offsets retain original flow space; finite signed pixel/percentage insets resolve against parent content box; leading edge wins, opposing edges stretch only content dimensions within min/max; root viewport authoritative, declaration paint order retained; final positioned bounds shared by descendants/scroll/hits/paint, failure cannot publish.
 
 ## §T
 
@@ -109,7 +110,7 @@ T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
-T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T30; remaining keyboard/chords/richer layout/render remain, real IME/clipboard review pending; full-port inventory docs/port-inventory.md|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard,I.composition,I.actions
+T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T33; remaining keyboard/chords/richer layout/render remain, real IME/clipboard review pending; full-port inventory docs/port-inventory.md|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard,I.composition,I.actions
 T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
 T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
 T8|x|T5 element slice: checked phases, scoped builder, exact keyed identity + retained press/count state, committed hit/paint output; safe+unchecked/native checks + reorder/drag/resize review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,I.elements,I.entities,I.ui,I.gpu
@@ -137,6 +138,7 @@ T29|x|Pinned full-port planning inventory:46GPUI root declarations/70public Kit 
 T30|x|T5 explicit row/column wrapping: bounded stable line planning, per-line flex/justify/cross alignment, content cross measurement and shared scroll/hit/paint; focused safe/unchecked + native/GPU/live resize/click/reorder/wide-row review pass; broader intrinsic propagation remains|V1,V9,V16,V18,V19,V21,V22,V28,V29,V32,V52,V53,I.layout,I.elements,I.scroll,I.check
 T31|x|T5 responsive intrinsic reconciliation: wrapping cross measurements through content ancestors, bounded convergence and final-only publication; nested/transposed/deep resize, final hit/paint/scroll and safe/unchecked/native/GPU checks pass|V1,V9,V16,V18,V19,V21,V22,V28,V29,V32,V53,V54,I.layout,I.elements,I.scroll,I.check
 T32|x|T5 rounded fills/inset borders: portable shape descriptors, crop-preserving analytic GPU coverage, element styling and clipped focus outlines; focused safe/unchecked/native/GPU + live visual/mouse/key/scroll review pass; pixel-readback/broad rendering qualification remains|V1,V6,V7,V9,V18,V19,V21,V31,V32,V48,V55,I.gpu,I.ui,I.elements,I.check
+T33|x|T5 relative/absolute positioning: typed signed edge insets, out-of-flow measurement/flex, constrained opposite-edge fill and shared final geometry; focused safe/unchecked/native/GPU checks + live anchored resize/Add review pass|V1,V9,V16,V18,V19,V21,V22,V28,V29,V32,V53,V54,V56,I.layout,I.elements,I.scroll,I.check
 
 ## §B
 
@@ -205,3 +207,5 @@ B61|2026-11-09|C named Up/Down key constants collided with existing key-up/key-d
 B62|2026-11-09|negative test passed null to C3 reference receiver, which checked builds reject before method body|exercise nullable tree-adapter admission instead; explicit pointer check before reference methods, existing V9,V51
 B63|2026-11-09|new wrapping helper used unbraced if followed by else|brace both branches; mechanical recurrence of B19, no new invariant
 B64|2026-11-09|initial inset-border coverage multiplied outer and inverse-inner alpha, overstating subpixel strokes|subtract nested coverages; existing V55, GPU visual/coverage qualification scoped
+B65|2026-11-09|position fixture compared signed percentage cancellation with exact float equality|use existing geometry tolerance; representation rounding, no new invariant
+B66|2026-11-09|position fixture attached descendant to a leaf box|mark overlay as a container; existing descriptor admission correctly rejected, no new invariant

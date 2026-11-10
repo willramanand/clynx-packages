@@ -12,6 +12,9 @@ enum Phase { BUILD, LAYOUT, PREPAINT, PAINTED }
 enum Sizing { CONTENT, PIXELS, PERCENT }
 enum Align { STRETCH, START, CENTER, END }
 enum Justify { START, CENTER, END, SPACE_BETWEEN }
+enum Placement { FLOW, RELATIVE, ABSOLUTE }
+struct Inset { Length length; bool present; }
+struct Insets { Inset left, top, right, bottom; }
 struct Length { Sizing kind; float value, min, max; bool constrained; }
 fn Length px(float value) => {.kind = Sizing.PIXELS, .value = value};
 // A fraction: percent(0.5) is half the parent's content dimension.
@@ -32,6 +35,8 @@ struct Element
     float padding, gap, line_gap, scale, grow_weight, shrink_weight, corner_radius, border_width;
     Align alignment;
     Justify justification;
+    Placement placement;
+    Insets insets;
     uint font_size;
     editing::Selection selection;
     editing::Range marked_range;
@@ -62,6 +67,24 @@ fn Element Element.shrink(self, float weight = 1) { self.shrink_weight = weight;
 fn Element Element.wrap(self, float line_gap = 0) { self.wraps = true; self.line_gap = line_gap; return self; }
 fn Element Element.align(self, Align alignment) { self.alignment = alignment; return self; }
 fn Element Element.justify(self, Justify justification) { self.justification = justification; return self; }
+fn Element Element.relative(self) { self.placement = Placement.RELATIVE; return self; }
+fn Element Element.absolute(self) { self.placement = Placement.ABSOLUTE; return self; }
+fn Element Element.left(self, Length offset)
+{
+    self.insets.left = {offset, true}; if (self.placement == Placement.FLOW) self.placement = Placement.RELATIVE; return self;
+}
+fn Element Element.top(self, Length offset)
+{
+    self.insets.top = {offset, true}; if (self.placement == Placement.FLOW) self.placement = Placement.RELATIVE; return self;
+}
+fn Element Element.right(self, Length offset)
+{
+    self.insets.right = {offset, true}; if (self.placement == Placement.FLOW) self.placement = Placement.RELATIVE; return self;
+}
+fn Element Element.bottom(self, Length offset)
+{
+    self.insets.bottom = {offset, true}; if (self.placement == Placement.FLOW) self.placement = Placement.RELATIVE; return self;
+}
 fn Element Element.bg(self, ui::Color color) { self.background = color; self.has_background = true; return self; }
 fn Element Element.rounded(self, float radius) { self.corner_radius = radius; return self; }
 fn Element Element.border(self, float width, ui::Color color) { self.border_width = width; self.border_color = color; return self; }
@@ -189,6 +212,7 @@ fn bool valid_element(Element e) @private =>
     e.key != (Key)0 && valid_length(e.width_size) && valid_length(e.height_size) &&
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
     math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) &&
+    valid_position(e) &&
     math::is_finite(e.grow_weight) && e.grow_weight >= 0 &&
     math::is_finite(e.shrink_weight) && e.shrink_weight >= 0 &&
     math::is_finite(e.corner_radius) && e.corner_radius >= 0 && math::is_finite(e.border_width) && e.border_width >= 0 &&

@@ -55,7 +55,7 @@ fn uint? prepare_lines(State* state, uint index, ui::Rect area, FlexLine[] lines
     bool row = parent.style.is_row;
     double available = row ? area.width : area.height;
     uint count = 0;
-    for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
+    for (uint child = first_flow(state, parent); child; child = flow_next(state, child))
     {
         NodeData* node = &state.nodes[child - 1];
         float width = resolve_length(node.style.width_size, node.intrinsic_width, area.width)!;
@@ -86,7 +86,7 @@ fn uint? prepare_lines(State* state, uint index, ui::Rect area, FlexLine[] lines
     {
         FlexLine* line = &lines[i];
         line.remaining = flex_main(state, parent, row, available, line.used, line.count, line.first, line.end)!;
-        for (uint child = line.first; child != line.end; child = state.nodes[child - 1].next_sibling)
+        for (uint child = line.first; child != line.end; child = flow_next(state, child))
         {
             NodeData* node = &state.nodes[child - 1];
             // A grow/shrink change to a nested wrapper's main size can change
@@ -98,7 +98,7 @@ fn uint? prepare_lines(State* state, uint index, ui::Rect area, FlexLine[] lines
         if (!parent.style.wraps) { line.cross = row ? area.height : area.width; }
         else if (parent.style.alignment == Align.STRETCH)
         {
-            for (uint child = line.first; child != line.end; child = state.nodes[child - 1].next_sibling)
+            for (uint child = line.first; child != line.end; child = flow_next(state, child))
             {
                 NodeData* node = &state.nodes[child - 1];
                 Length cross = row ? node.style.height_size : node.style.width_size;

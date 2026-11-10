@@ -27,6 +27,7 @@ fn bool? measure(State* state, uint index, bool responsive = false) @private
     {
         if (measure(state, child - 1, responsive)!) changed = true;
         NodeData* item = &state.nodes[child - 1];
+        if (item.style.placement == Placement.ABSOLUTE) continue;
         float width = resolve_length(item.style.width_size, item.intrinsic_width, 0, true)!;
         float height = resolve_length(item.style.height_size, item.intrinsic_height, 0, true)!;
         main += node.style.is_row ? width : height;
@@ -81,7 +82,7 @@ fn void? layout_children(State* state, uint index) @private
         if (parent.style.justification == Justify.END) offset = line.remaining;
         if (parent.style.justification == Justify.SPACE_BETWEEN && line.count > 1) extra_gap = line.remaining / (double)(line.count - 1);
         double cursor = (row ? area.x : area.y) + offset;
-        for (uint child = line.first; child != line.end; child = state.nodes[child - 1].next_sibling)
+        for (uint child = line.first; child != line.end; child = flow_next(state, child))
         {
             NodeData* node = &state.nodes[child - 1];
             double cross_space = line.cross - (row ? node.bounds.height : node.bounds.width);
@@ -91,6 +92,7 @@ fn void? layout_children(State* state, uint index) @private
             if (parent.style.alignment == Align.END) cross_offset = cross_space;
             node.bounds.x = (float)(row ? cursor : cross_cursor + cross_offset);
             node.bounds.y = (float)(row ? cross_cursor + cross_offset : cursor);
+            relative_position(node, area)!;
             if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
             node.layout_bounds = node.bounds;
             layout_children(state, child - 1)!;
@@ -101,6 +103,16 @@ fn void? layout_children(State* state, uint index) @private
         }
         cross_cursor += line.cross + (parent.style.wraps ? parent.style.line_gap : 0);
         if (!math::is_finite(cross_cursor)) return INVALID_ELEMENT~;
+    }
+    for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
+    {
+        NodeData* node = &state.nodes[child - 1];
+        if (node.style.placement != Placement.ABSOLUTE) continue;
+        absolute_position(state, child, area)!;
+        node.layout_bounds = node.bounds;
+        layout_children(state, child - 1)!;
+        double edge = (double)node.bounds.y + node.bounds.height;
+        if (edge > bottom) bottom = edge;
     }
     double overflow = bottom - ((double)area.y + area.height);
     if (overflow > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;

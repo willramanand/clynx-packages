@@ -80,6 +80,8 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
         el::Node counter = frame.add(root, el::box((el::Key)4, 72).column(12, 8).bg(ui::rgb(0x1c2b46)))!;
         (void)frame.add(counter, el::box((el::Key)1, 14).shaped_label("Clicks", 14, muted))!;
         (void)frame.add(counter, el::box((el::Key)2, 21).shaped_label((String)io::bprintf(&digits, "%d", state.clicks)!, 24, white))!;
+        (void)frame.add(counter, el::box((el::Key)3, 22).width(el::px(64)).absolute().right(el::px(0)).top(el::px(0))
+            .inset(4).rounded(6).border(1, ui::rgb(0x536b88)).bg(ui::rgb(0x293b58)).clip().shaped_label("LIVE", 12, muted))!;
         el::Element field = el::box(EDIT_KEY, 50).inset(10).rounded(7).border(1, ui::rgb(0x536b88)).bg(ui::rgb(0x0e1729))
             .text_field(EDIT_ACTION, displayed, 18, selection, white).key_context(EDIT_CONTEXT);
         if (controller.composition.active) field = field.marked_text(provisional.marked);

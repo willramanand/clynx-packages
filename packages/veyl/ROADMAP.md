@@ -136,6 +136,9 @@ final hit/paint/scroll and grow/percentage isolation checks pass in both modes.
 T32 adds analytically covered rounded fills, inward borders and curved focus
 outlines through portable quad values. Focused shape/clip/rollback and native/GPU
 checks pass; live mouse/keyboard/scroll review ran with the styled controls.
+T33 adds relative offsets and absolute edge anchors, with out-of-flow flex/content
+exclusion and constrained opposing-edge sizing. Focused safe/unchecked/native/GPU
+checks pass; the demo's counter badge stayed anchored during live resize.
 
 Next continue T5 with remaining key/text correlation and chords, plus
 remaining layout/rendering foundations.
@@ -161,7 +164,7 @@ API audit remains open.
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
 | Keyboard/shortcuts/actions | 80 named keys, contextual command maps and committed capture/bubble routes checked; chords, printable key/text correlation and broader map remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
-| Advanced layout | Rows/columns/grow/shrink, wrapping and bounded responsive intrinsic propagation implemented; positioning and broader sizing/style remain |
+| Advanced layout | Flex/wrap/responsive intrinsic sizing and relative/absolute anchors implemented; margins/grid/reverse/per-item alignment and broader style remain |
 | Rich drawing | Quads, clipping, text atlas and uniform rounded fills/borders implemented; images/icons/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
 | Async/resources/invalidation | Typed value entities/weak observation implemented; async and resource/dependency scope remain |

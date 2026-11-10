@@ -1,7 +1,7 @@
 module portable_main;
 import ownership_checks, entity_checks, element_checks, scroll_checks, input_checks, layout_checks, unicode_checks, grapheme_checks, editing_checks, edit_input_checks, clipboard_checks, platform, std::io;
 import composition_checks, composition_packet_checks, color_checks, key_checks, action_checks, binding_checks, shrink_checks, wrap_checks, responsive_checks;
-import shape_checks;
+import shape_checks, position_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -21,6 +21,7 @@ fn int main()
     wrap_checks::run();
     responsive_checks::run();
     shape_checks::run();
+    position_checks::run();
     io::printn("Portable core/UI checks passed without Windows, DirectWrite or wgpu native linkage");
     return 0;
 }
