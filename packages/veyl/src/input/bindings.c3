@@ -33,15 +33,16 @@ fn Sequence? sequence(Stroke[] strokes)
     }
     return result;
 }
+enum TimeoutPolicy : uint { ALWAYS, NEEDED }
 enum RuleKind : uint { ACTION, NO_ACTION, UNBIND }
 struct Binding { Sequence sequence; Context context; action::Id action; bool repeatable; RuleKind kind; uint source; LogicalKeys logical; keyboard::Policy policy; }
-struct Keymap { Binding[LIMIT] entries; uint count; ulong revision; bool ordered; input::keyboard::Snapshot keyboard; bool has_keyboard; }
+struct Keymap { Binding[LIMIT] entries; uint count; ulong revision; bool ordered; input::keyboard::Snapshot keyboard; bool has_keyboard; TimeoutPolicy timeout_policy; }
 struct ContextPath { Context[CONTEXT_LIMIT] storage; uint count; }
 struct Match { action::Id action; Context context; bool consumed; }
 struct Prefix { Match exact; Context context; bool consumed, pending; }
 fn bool Keymap.valid(&self)
 {
-    if (!self || self.count > LIMIT || (self.has_keyboard && !self.keyboard.valid())) return false;
+    if (!self || self.count > LIMIT || (uint)self.timeout_policy > (uint)TimeoutPolicy.NEEDED || (self.has_keyboard && !self.keyboard.valid())) return false;
     for (uint i = 0; i < self.count; i++)
     {
         Binding binding = self.entries[i];
@@ -164,7 +165,7 @@ fn Prefix? Keymap.prefix_in(&self, Sequence keys, Context scope, bool repeat = f
 }
 fn bool Keymap.same(&self, Keymap* other)
 {
-    if (!other || !self.valid() || !other.valid() || self.revision != other.revision || self.count != other.count || self.ordered != other.ordered || self.has_keyboard != other.has_keyboard) return false;
+    if (!other || !self.valid() || !other.valid() || self.revision != other.revision || self.count != other.count || self.ordered != other.ordered || self.has_keyboard != other.has_keyboard || self.timeout_policy != other.timeout_policy) return false;
     if (self.has_keyboard && !self.keyboard.same(&other.keyboard)!!) return false;
     for (uint i = 0; i < self.count; i++)
     {

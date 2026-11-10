@@ -30,6 +30,9 @@ struct ChordResult
     // its original input for ordinary replay without a second native translation.
     ChordKey[CHORD_PACKETS + 1] unhandled_input;
     uint unhandled_count;
+    input::Key recognized_modifier;
+    input::Event retry_input;
+    bool has_retry_input;
 }
 struct BufferedKey @private { ChordKey key; uint stroke_index; }
 struct ChordState @private
@@ -52,6 +55,7 @@ fn void clear_chord_packets(ChordState* chords) @private
 }
 fn void retire_chords(State* state) @private
 {
+    state.modifiers.cancel();
     (void)state.chords.resolver.cancel(); clear_chord_packets(&state.chords);
     // Latch exhaustion instead of wrapping an old delivery token back to life.
     if (state.binding_generation == ulong::max) { state.binding_exhausted = true; }
@@ -202,11 +206,11 @@ fn void? expire_chords_impl(Tree* self, bindings::Keymap* map, ulong now, ChordR
     result.cancelled = result.cancelled || domain_changed;
     publish_chord(state, candidate, result, output, map);
 }
-fn void? Tree.key_chords(&self, bindings::Keymap* map, input::Event event, ulong now, ChordResult* output, bool composing = false)
+fn void? Tree.key_chords(&self, bindings::Keymap* map, input::Event event, ulong now, ChordResult* output, bool composing = false, bool consume_modifier = false)
 {
-    key_chords_impl(self, map, event, now, output, composing, null, null, null)!;
+    key_chords_impl(self, map, event, now, output, composing, null, null, null, consume_modifier)!;
 }
-fn void? key_chords_impl(Tree* self, bindings::Keymap* map, input::Event event, ulong now, ChordResult* output, bool composing,
+fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, ulong now, ChordResult* output, bool composing,
     bindings::ContextPath* override_path, bindings::ScopePath* named_scopes, bindings::NamedKeymap* named_source) @private
 {
     if (!output || !event.valid()) return input::INVALID_EVENT~;
@@ -301,7 +305,7 @@ fn void? key_chords_impl(Tree* self, bindings::Keymap* map, input::Event event, 
     }
     uint paired_mask = candidate.paired_mask;
     if (paired && (!event.repeat || !pending)) paired_mask |= 1u << candidate.resolver.buffered.count;
-    bindings::Resolution resolved = candidate.resolver.step_event(&eligible, event, path.storage[:path.count], now)!;
+    bindings::Resolution resolved = candidate.resolver.step_event(&eligible, event, path.storage[:path.count], now, self.edit_action()! != (ui::Action)0)!;
     result.pending = resolved.pending; result.cancelled = elapsed.cancelled || domain_changed; result.consumed = true;
     if (resolved.count && resolved.storage[0].kind == bindings::DeliveryKind.REPLAY) result.consumed = false;
     if (resolved.pending)
@@ -333,4 +337,10 @@ fn void? key_chords_impl(Tree* self, bindings::Keymap* map, input::Event event, 
     }
     if (result.consumed) { cancel_held(state); self.app.invalidate()!; }
     publish_chord(state, candidate, result, output, map);
+}
+
+fn bindings::PendingStatus? Tree.chord_status(&self, ulong now)
+{
+    State* state = chord_tree(self, now)!;
+    return state.chords.resolver.status(now);
 }

@@ -222,7 +222,14 @@ replay and explicit layout notification/controller cancellation have focused
 headless checks. A read-only host capture and 1,344 synthetic mapper cases run.
 Live layout/IME/GPU integration review, friendly names and TSF profiles remain.
 
-Next continue T5 with standalone modifier delivery, remaining shortcut timer behavior
+T50 is in progress: copied modifier/Caps changes and focus sync feed clean-release
+recognition, contextual commands, explicit interception and copied retries.
+Windows modifier keys bypass text tickets. Opt-in needed-timeout policy and
+copied pending status distinguish pure prefixes from text/ambiguous/modifier
+input. Portable/native headless checked/unchecked tests run; owner-scoped timeout
+pause/resume and live modifier/system behavior remain.
+
+Next continue T5 with owner-scoped shortcut timeout pause/resume, remaining shortcut timer behavior
 and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
@@ -247,7 +254,7 @@ API audit remains open.
 | Area | Current position |
 |---|---|
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
-| Keyboard/shortcuts/actions | 116 typed named keys (standalone modifier delivery remains), contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission headless checks pass, live review pending; named context conditions integrated with headless checks; layered runtime source/disabled precedence checked headlessly; inspection/current shortcut labels checked headlessly; logical parsing/named conversion checked headlessly; layout equivalents, modifier/timer behavior and broader map remain |
+| Keyboard/shortcuts/actions | 117 typed named keys (four native modifier state bits; hardware Fn unclaimed), contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission headless checks pass, live review pending; named context conditions integrated with headless checks; layered runtime source/disabled precedence checked headlessly; inspection/current shortcut labels checked headlessly; logical parsing/named conversion checked headlessly; logical layout integration and standalone recognition/needed-timeout policy checked headlessly; owner-scoped timer pause, live layout/modifier review and broader map remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |

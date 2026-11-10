@@ -62,12 +62,12 @@ fn void mark_named(Tree* tree, bindings::NamedKeymap* map, ChordResult* output) 
         item.command.named = true; item.command.named_generation = state.command_generation;
     }
 }
-fn void? Tree.key_chords_when(&self, bindings::NamedKeymap* map, input::Event event, ulong now, ChordResult* output, bool composing = false)
+fn void? Tree.key_chords_when(&self, bindings::NamedKeymap* map, input::Event event, ulong now, ChordResult* output, bool composing = false, bool consume_modifier = false)
 {
     if (!output || !event.valid()) return input::INVALID_EVENT~;
     ConditionalDispatch* stage = conditional_dispatch(self, map)!; defer mem::free(stage);
     if (validate_tree(self)!!.command_generation == ulong::max) return GENERATION_EXHAUSTED~;
-    key_chords_impl(self, &stage.resolved.map, event, now, output, composing, &stage.resolved.contexts, &stage.scopes, map)!;
+    key_chords_impl(self, &stage.resolved.map, event, now, output, composing, &stage.resolved.contexts, &stage.scopes, map, consume_modifier)!;
     mark_named(self, map, output);
 }
 fn void? Tree.expire_chords_when(&self, bindings::NamedKeymap* map, ulong now, ChordResult* output, bool composing = false)

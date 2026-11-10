@@ -18,7 +18,7 @@ struct Resolver
 {
     uint timeout_ms;
     ulong last_time, deadline;
-    bool clock_started;
+    bool clock_started, deadline_active;
     Sequence buffered;
     Evidence evidence;
     Keymap captured;
@@ -43,12 +43,14 @@ fn bool starts_with(Sequence value, Sequence prefix) @private
 fn bool Resolver.valid(&self)
 {
     if (!self || !self.timeout_ms || self.timeout_ms > 60000 || self.buffered.count > SEQUENCE_LIMIT || self.contexts.count > CONTEXT_LIMIT) return false;
-    if (!self.buffered.count) return !self.fallback.action && !self.evidence.count;
-    if (!self.clock_started || self.deadline < self.last_time || self.deadline - self.last_time > self.timeout_ms || !self.buffered.valid() || !self.evidence.valid(self.buffered) || !self.captured.valid() ||
+    if (!self.buffered.count) return !self.fallback.action && !self.evidence.count && !self.deadline_active;
+    if (!self.clock_started || (self.deadline_active ? self.deadline < self.last_time || self.deadline - self.last_time > self.timeout_ms : self.deadline != 0) || !self.buffered.valid() || !self.evidence.valid(self.buffered) || !self.captured.valid() ||
         !valid_contexts(self.contexts.storage[:self.contexts.count])) return false;
     bool scope_present = !self.scope;
     foreach (context : self.contexts.storage[:self.contexts.count]) { if (context == self.scope) scope_present = true; }
     if (!scope_present) return false;
+    if (!self.deadline_active && (self.captured.timeout_policy == TimeoutPolicy.ALWAYS || self.fallback.action ||
+        (self.buffered.count == 1 && self.buffered.storage[0].key >= input::Key.MODIFIER_SHIFT && self.buffered.storage[0].key <= input::Key.MODIFIER_FUNCTION))) return false;
     Prefix prefix = continuation(&self.captured, self.buffered, self.contexts.storage[:self.contexts.count], self.scope, &self.evidence)!!;
     if (!prefix.pending) return false;
     if (self.fallback.action)
@@ -75,7 +77,7 @@ fn bool Resolver.cancel(&self)
 {
     bool pending = self.buffered.count != 0;
     self.buffered = {}; self.evidence = {}; self.captured = {}; self.contexts = {}; self.scope = (Context)0;
-    self.deadline = 0; self.fallback = {};
+    self.deadline = 0; self.deadline_active = false; self.fallback = {};
     return pending;
 }
 fn bool contexts_equal(ContextPath path, Context[] contexts) @private
@@ -112,24 +114,26 @@ fn void? prepare(Resolver* self, Keymap* map, Context[] contexts, ulong now, Res
     {
         (void)self.cancel(); result.cancelled = true;
     }
-    if (self.buffered.count && now >= self.deadline) flush(self, result);
+    if (self.buffered.count && self.deadline_active && now >= self.deadline) flush(self, result);
     self.last_time = now; self.clock_started = true;
 }
-fn void? accept(Resolver* self, Keymap* map, Sequence keys, Prefix matched, Context[] contexts, ulong now, bool repeat, Evidence* evidence, Resolution* result) @private
+fn void? accept(Resolver* self, Keymap* map, Sequence keys, Prefix matched, Context[] contexts, ulong now, bool repeat, Evidence* evidence, bool text_input, Resolution* result) @private
 {
     if (!matched.pending || repeat)
     {
         if (matched.exact.action) append_command(result, {.keys = keys, .context = matched.exact.context, .action = matched.exact.action, .repeat = repeat, .evidence = *evidence});
         (void)self.cancel(); return;
     }
-    if (now > ulong::max - self.timeout_ms) return DEADLINE_EXHAUSTED~;
+    bool standalone = keys.count == 1 && keys.storage[0].key >= input::Key.MODIFIER_SHIFT && keys.storage[0].key <= input::Key.MODIFIER_FUNCTION;
+    bool timed = map.timeout_policy == TimeoutPolicy.ALWAYS || self.deadline_active || matched.exact.action || text_input || standalone;
+    if (timed && now > ulong::max - self.timeout_ms) return DEADLINE_EXHAUSTED~;
     if (!self.buffered.count)
     {
         self.captured = *map; self.scope = map.ordered ? (Context)0 : matched.context;
         self.contexts = {.count = (uint)contexts.len};
         foreach (index, context : contexts) self.contexts.storage[index] = context;
     }
-    self.buffered = keys; self.evidence = *evidence; self.deadline = now + self.timeout_ms;
+    self.buffered = keys; self.evidence = *evidence; self.deadline_active = timed; self.deadline = timed ? now + self.timeout_ms : 0;
     if (matched.exact.action) self.fallback = {.keys = keys, .context = matched.exact.context, .action = matched.exact.action, .evidence = *evidence};
 }
 // Every returned delivery belongs to the caller: dispatch COMMAND or replay the
@@ -138,7 +142,7 @@ fn Resolution? Resolver.step(&self, Keymap* map, Stroke stroke, Context[] contex
 {
     return self.step_event(map, {.kind = input::Kind.KEY_DOWN, .key = stroke.key, .modifiers = stroke.modifiers, .repeat = repeat}, contexts, now);
 }
-fn Resolution? Resolver.step_event(&self, Keymap* map, input::Event event, Context[] contexts, ulong now)
+fn Resolution? Resolver.step_event(&self, Keymap* map, input::Event event, Context[] contexts, ulong now, bool accepts_text = false)
 {
     if (!event.valid() || event.kind != input::Kind.KEY_DOWN || event.key_text.mode == input::KeyTextMode.PREFER_CHARACTER ||
         event.key_text.mode == input::KeyTextMode.REPLAY) return INVALID_BINDING~;
@@ -159,7 +163,7 @@ fn Resolution? Resolver.step_event(&self, Keymap* map, input::Event event, Conte
         Prefix matched = continuation(map, extended, contexts, candidate.scope, &extended_evidence)!;
         if (matched.consumed)
         {
-            accept(candidate, map, extended, matched, contexts, now, false, &extended_evidence, &result)!;
+            accept(candidate, map, extended, matched, contexts, now, false, &extended_evidence, accepts_text && event.key_text.mode == input::KeyTextMode.PREVIEW && event.key_text.length != 0, &result)!;
             result.pending = candidate.buffered.count != 0; *self = *candidate; return result;
         }
         // The old prefix resolves first. Only the new stroke is considered as
@@ -170,7 +174,7 @@ fn Resolution? Resolver.step_event(&self, Keymap* map, input::Event event, Conte
     Sequence first = sequence(strokes[..])!;
     Evidence first_evidence; first_evidence.append(event)!;
     Prefix matched = map.prefix(first, contexts, repeat, &first_evidence)!;
-    if (matched.consumed) { accept(candidate, map, first, matched, contexts, now, repeat, &first_evidence, &result)!; }
+    if (matched.consumed) { accept(candidate, map, first, matched, contexts, now, repeat, &first_evidence, accepts_text && event.key_text.mode == input::KeyTextMode.PREVIEW && event.key_text.length != 0, &result)!; }
     else { append_replay(&result, stroke, repeat); }
     result.pending = candidate.buffered.count != 0;
     *self = *candidate; return result;
@@ -199,7 +203,14 @@ fn uint? Resolver.wait_ms(&self, ulong now)
 {
     if (!self.valid()) return INVALID_RESOLVER~;
     if (self.clock_started && now < self.last_time) return INVALID_CLOCK~;
-    if (!self.buffered.count) return uint::max;
+    if (!self.buffered.count || !self.deadline_active) return uint::max;
     if (now >= self.deadline) return 0;
     return (uint)(self.deadline - now);
+}
+
+struct PendingStatus { uint count, duration_ms, remaining_ms; bool has_timeout; }
+fn PendingStatus? Resolver.status(&self, ulong now)
+{
+    uint remaining = self.wait_ms(now)!;
+    return {.count = self.buffered.count, .duration_ms = self.timeout_ms, .remaining_ms = remaining, .has_timeout = self.deadline_active};
 }

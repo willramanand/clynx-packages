@@ -137,6 +137,7 @@ fn ui::Action? Tree.dispatch(&self, input::Event event)
         case input::Kind.FOCUS_IN: self.window_focus(true)!;
         case input::Kind.FOCUS_OUT: self.window_focus(false)!;
         case input::Kind.RESIZE: self.invalidate_layout()!;
+        case input::Kind.MODIFIERS_CHANGED: case input::Kind.MODIFIERS_SYNC: return (ui::Action)0;
         case input::Kind.TEXT: return (ui::Action)0; // Editing belongs to the focused model/controller.
         case input::Kind.TEXT_BOUNDARY:
             retire_chords(state); state.key_arm = {}; self.app.invalidate()!; return (ui::Action)0;

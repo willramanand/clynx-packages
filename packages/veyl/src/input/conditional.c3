@@ -17,7 +17,7 @@ struct ConditionalRule
     uint source;
     LogicalKeys logical; keyboard::Policy policy;
 }
-struct NamedKeymap { ConditionalRule[LIMIT] entries; uint count; ulong revision; keyboard::Snapshot keyboard; bool has_keyboard, keyboard_enabled; }
+struct NamedKeymap { ConditionalRule[LIMIT] entries; uint count; ulong revision; keyboard::Snapshot keyboard; bool has_keyboard, keyboard_enabled; TimeoutPolicy timeout_policy; }
 struct ResolvedKeymap { Keymap map; ContextPath contexts; uint[LIMIT] registrations; }
 // Empty condition is unconditional at deepest active depth. Source zero is the
 // strongest/default source; larger indices have weaker disable precedence.
@@ -47,7 +47,7 @@ fn bool same_condition(ConditionalRule* left, ConditionalRule* right) @private =
     (left.conditional ? left.predicate.same(&right.predicate) : left.numeric == right.numeric);
 fn bool NamedKeymap.valid(&self)
 {
-    if (!self || self.count > LIMIT || (self.keyboard_enabled && !self.has_keyboard) || (self.has_keyboard && !self.keyboard.valid())) return false;
+    if (!self || self.count > LIMIT || (uint)self.timeout_policy > (uint)TimeoutPolicy.NEEDED || (self.keyboard_enabled && !self.has_keyboard) || (self.has_keyboard && !self.keyboard.valid())) return false;
     foreach (index, &entry : self.entries[:self.count])
     {
         if ((entry.logical.count ? !entry.logical.valid() || entry.keys.count != 0 || !self.has_keyboard || !entry.layered ||
@@ -68,7 +68,7 @@ fn bool NamedKeymap.valid(&self)
 }
 fn bool NamedKeymap.same(&self, NamedKeymap* other)
 {
-    if (!other || !self.valid() || !other.valid() || self.revision != other.revision || self.count != other.count || self.has_keyboard != other.has_keyboard || self.keyboard_enabled != other.keyboard_enabled) return false;
+    if (!other || !self.valid() || !other.valid() || self.revision != other.revision || self.count != other.count || self.has_keyboard != other.has_keyboard || self.keyboard_enabled != other.keyboard_enabled || self.timeout_policy != other.timeout_policy) return false;
     if (self.has_keyboard && !self.keyboard.same(&other.keyboard)!!) return false;
     for (uint i = 0; i < self.count; i++)
     {
@@ -180,6 +180,7 @@ fn void? NamedKeymap.resolve(&self, ScopePath* scopes, ResolvedKeymap* output)
     if (!self.valid()) return INVALID_MAP~;
     if (!output || !scopes || !scopes.valid()) return INVALID_BINDING~;
     ResolveScratch* stage = mem::new(ResolveScratch); defer mem::free(stage);
+    stage.output.map.timeout_policy = self.timeout_policy;
     stage.output.map.has_keyboard = self.has_keyboard;
     if (self.has_keyboard) stage.output.map.keyboard = self.keyboard;
     foreach (rule : self.entries[:self.count]) { if (rule.layered) stage.output.map.ordered = true; }
@@ -225,4 +226,13 @@ fn void? NamedKeymap.resolve(&self, ScopePath* scopes, ResolvedKeymap* output)
     }
     stage.output.map.revision = self.revision;
     *output = stage.output;
+}
+
+fn bool? NamedKeymap.set_timeout_policy(&self, TimeoutPolicy policy)
+{
+    if (!self.valid()) return INVALID_MAP~;
+    if ((uint)policy > (uint)TimeoutPolicy.NEEDED) return INVALID_BINDING~;
+    if (self.timeout_policy == policy) return false;
+    if (self.revision == ulong::max) return REVISION_EXHAUSTED~;
+    self.timeout_policy = policy; self.revision++; return true;
 }

@@ -276,6 +276,7 @@ fn bool? EventContext.handle(&self, input::Event event, bool* changed)
         self.refresh(changed, sync_input)!;
         retry = result.retry;
         consumed = result.consumed;
+        if (retry && result.has_retry_input) event = result.retry_input;
     } while (retry);
     if (!decided) { gpu::key_decision(self.renderer, event.key_ticket, consumed)!; decided = true; }
     return false;
@@ -325,6 +326,7 @@ fn void? run(bool smoke)
     defer mem::free(batch);
     bindings::NamedKeymap* keymap = mem::new(bindings::NamedKeymap);
     defer mem::free(keymap);
+    (void)keymap.set_timeout_policy(bindings::TimeoutPolicy.NEEDED)!;
     input::keyboard::Snapshot* keyboard = mem::new(input::keyboard::Snapshot); defer mem::free(keyboard);
     if (catch err = input::keyboard::capture(keyboard)) { io::eprintfn("Keyboard layout capture unavailable: %s", err); }
     else { (void)keymap.set_keyboard(keyboard)!; }

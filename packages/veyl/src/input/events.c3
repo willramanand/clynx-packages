@@ -3,7 +3,7 @@ module input;
 import std::math, text::unicode;
 excuse { OVERFLOW, INVALID_EVENT, PLATFORM_ERROR, KEY_PENDING, STALE_KEY }
 const CAPACITY = 128;
-enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END, TEXT_BOUNDARY, KEYBOARD_LAYOUT }
+enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END, TEXT_BOUNDARY, KEYBOARD_LAYOUT, MODIFIERS_CHANGED, MODIFIERS_SYNC }
 typedef Scalar = uint;
 fn bool valid_scalar(Scalar value) => (uint)value <= 0x10ffff && ((uint)value < 0xd800 || (uint)value > 0xdfff);
 struct Size { uint width, height; }
@@ -52,6 +52,7 @@ struct Event
     CompositionText composition;
     KeyText key_text;
     KeyTicket key_ticket;
+    bool caps_lock;
 }
 struct Batch
 {
@@ -70,6 +71,7 @@ fn bool Event.valid(self)
     if (!valid_modifiers(self.modifiers)) return false;
     if (!known_key(self.key) || !math::is_finite(self.x) || !math::is_finite(self.y) || !math::is_finite(self.delta)) return false;
     if (self.kind != Kind.TEXT && self.scalar) return false;
+    if (self.kind != Kind.MODIFIERS_CHANGED && self.kind != Kind.MODIFIERS_SYNC && self.caps_lock) return false;
     if (self.kind == Kind.COMPOSITION_UPDATE || self.kind == Kind.COMPOSITION_COMMIT)
     {
         return self.key == Key.NONE && self.composition.valid();
@@ -85,6 +87,7 @@ fn bool Event.valid(self)
         case Kind.CANCEL: case Kind.FOCUS_IN: case Kind.FOCUS_OUT: return true;
         case Kind.COMPOSITION_START: case Kind.COMPOSITION_END: return self.key == Key.NONE;
         case Kind.TEXT_BOUNDARY: case Kind.KEYBOARD_LAYOUT: return self.key == Key.NONE;
+        case Kind.MODIFIERS_CHANGED: case Kind.MODIFIERS_SYNC: return self.key == Key.NONE && !self.repeat;
         default: return false;
     }
 }

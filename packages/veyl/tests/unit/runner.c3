@@ -14,6 +14,8 @@ import binding_inspection_checks;
 import keystroke_checks;
 import keyboard_checks;
 import logical_binding_checks;
+import modifier_checks;
+import timeout_policy_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -39,6 +41,8 @@ fn void run()
     keystroke_checks::run();
     keyboard_checks::run();
     logical_binding_checks::run();
+    modifier_checks::run();
+    timeout_policy_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

@@ -1,5 +1,5 @@
 module text_field_checks;
-import ui, ui::elements, ui::text_input, text::editing, text::composition, gpui, input, gpu, clipboard_checks, std::io, libc;
+import ui, ui::elements, ui::text_input, text::editing, text::composition, gpui, input, input::bindings, gpu, clipboard_checks, std::io, libc;
 alias el = module ui::elements;
 alias edit = module text::editing;
 const ROOT = (el::Key)1;
@@ -174,6 +174,19 @@ fn void run()
         .key_text = input::key_text(input::KeyTextMode.REPLAY, "λ")!!};
     check(controller.dispatch(&tree, id, &value, event, clipboard_checks::service())!!.text_changed && value.value()!! == "λ" &&
         !clipboard_checks::writes && !clipboard_checks::reads, "Function-modified owned literal still replays without clipboard interpretation");
+    build(&tree, &value)!!;
+    bindings::Keymap* map = mem::new(bindings::Keymap); defer mem::free(map); map.timeout_policy = bindings::TimeoutPolicy.NEEDED;
+    bindings::Stroke[2] sequence = {{input::Key.J, (input::Modifiers)0}, {input::Key.H, (input::Modifiers)0}};
+    (void)map.bind_sequence(sequence[..], ACTION)!!;
+    el::ChordResult* pending = mem::new(el::ChordResult); defer mem::free(pending);
+    event = {.kind = input::Kind.KEY_DOWN, .key = input::Key.J,
+        .key_text = input::key_text(input::KeyTextMode.PREVIEW, "j")!!, .key_ticket = {1, 1}};
+    tree.key_chords(map, event, 0, pending)!!;
+    check(pending.pending && tree.chord_status(0)!!.has_timeout && tree.chord_status(0)!!.remaining_ms == 1000,
+        "Focused editable field requires literal timeout under needed policy");
+    tree.expire_chords(map, 1000, pending)!!;
+    check(pending.count == 1 && pending.storage[0].key.text.value()!! == "j" && value.value()!! == "λ",
+        "Required timeout returns owned literal without inserting preview directly");
     tree.close()!!; app.close()!!;
     io::printn("Text field checks passed: focus routing, shaped caret/click/drag selection, clipped highlight, horizontal reveal, stale-text guard, atomic hit source, empty/disabled/blur");
 }

@@ -81,6 +81,19 @@ fn void normalization()
     native.events[0].key = (uint)input::Key.A;
     check(@fault_is(raw::normalize(native, batch), input::INVALID_EVENT) && batch.storage[0].kind == input::Kind.KEYBOARD_LAYOUT,
         "Malformed layout notification cannot publish a partial batch");
+    native.events[0] = {.kind = (uint)input::Kind.MODIFIERS_CHANGED, .modifiers = (uint)input::SHIFT, .scalar = 1};
+    raw::normalize(native, batch)!!;
+    check(batch.storage[0].kind == input::Kind.MODIFIERS_CHANGED && batch.storage[0].modifiers == input::SHIFT &&
+        batch.storage[0].caps_lock && !batch.storage[0].scalar && !batch.storage[0].key_ticket.present(),
+        "Private Caps Lock flag normalizes to public bool without text or ticket");
+    native.events[0].scalar = 2;
+    check(@fault_is(raw::normalize(native, batch), input::INVALID_EVENT) && batch.storage[0].caps_lock,
+        "Malformed Caps Lock flag rejects before boolean conversion and preserves batch");
+    native.events[0].scalar = 0; native.events[0].kind = (uint)input::Kind.MODIFIERS_SYNC;
+    raw::normalize(native, batch)!!;
+    check(batch.storage[0].kind == input::Kind.MODIFIERS_SYNC && !batch.storage[0].caps_lock, "Focus sync stays distinct from a modifier transition");
+    native.events[0].repeat = 1;
+    check(@fault_is(raw::normalize(native, batch), input::INVALID_EVENT), "Modifier packet cannot borrow key repeat semantics");
 }
 
 fn void run() { normalization(); io::printn("Windows input ABI/normalization checks passed"); }

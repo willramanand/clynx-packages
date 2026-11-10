@@ -342,3 +342,29 @@ notes that some IME profile changes require TSF notifications. The private windo
 adapter retains forwarding, publishes a distinct value event and leaves TSF
 profile tracking as remaining work. Headless normalization/controller execution
 is separate from live window notification qualification.
+
+## T50 modifier recognition and timeout policy (in progress)
+
+Read the existing pinned Windows events reference (blob
+`4dd0c38c0304643c7017f04082d8c36d7984b596`), pinned core window reference (SHA256
+`65d9626dbaf1d18cc5f5ae6379991460e45acba04f9736b59b6b89eb82444663`) and
+key_dispatch.rs tests (blob `764f31f7d4f7228b370125ab9dc300e405d7e28e`).
+Selected behavior includes aggregate modifier/Caps notification, release-based
+standalone recognition, used-combination suppression, consumed-modifier pending
+preservation and conditional pending timeouts. Original C3 code adds explicit
+baseline-sync events, copied retry input, policy/status values and checked
+publication. No Rust implementation text is copied.
+
+The pinned timeout owner pause/resume implementation and release regression cases
+were read. Their owner lifecycle behavior remains T50 work, not a completion
+claim of this checkpoint. Existing C3 ALWAYS timing remains explicit; NEEDED is
+opt-in. Pointer use, Caps changes and nonzero state switches also suppress a clean
+tap in the C3 policy, and native Caps Lock retains its prior named-key path.
+
+Microsoft documents queue-relative state in
+[GetKeyState](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getkeystate)
+and key repeat/transition flags in
+[WM_KEYDOWN](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-keydown).
+The adapter reads queued state, never installs hooks, changes keyboard state or
+synthesizes Fn hardware support. [T50 validation](validation-t50.md) separates fake
+adapter/portable execution from unreviewed live system shortcut behavior.

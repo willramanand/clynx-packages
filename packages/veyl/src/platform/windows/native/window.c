@@ -11,6 +11,7 @@
 #include "input_wait.h"
 #include "input_key_text.h"
 #include "keyboard_map.h"
+#include "input_modifiers.h"
 
 struct NativeWindow {
     HWND window;
@@ -25,6 +26,7 @@ struct NativeWindow {
     MSG key_message;
     KeyText key_preview;
     int key_dead, dead_key;
+    InputModifiers modifiers;
 };
 _Static_assert(sizeof(InputEvent) == 2384, "C3 event ABI");
 _Static_assert(sizeof(Input) == 305192, "C3 Input ABI");
@@ -84,6 +86,12 @@ static void point_event(NativeWindow* app, uint32_t kind, float x, float y, floa
 static void simple_event(NativeWindow* app, uint32_t kind) {
     if (kind == INPUT_CANCEL || kind == INPUT_FOCUS_OUT) app->text.high = 0;
     InputEvent event = {0}; event.kind = kind; enqueue(app, event);
+}
+static void modifiers_event(NativeWindow* app, int sync) {
+    InputEvent event = {0};
+    int result = input_modifiers_change(&GetKeyState, &app->modifiers, sync, &event);
+    if (result < 0) app->input_error = 1;
+    else if (result) enqueue(app, event);
 }
 static const InputImeApi ime_api = {ImmGetContext, ImmReleaseContext, ImmGetCompositionStringW};
 static const InputImeUiApi ime_ui_api = {&ime_api, ImmNotifyIME, ImmSetCandidateWindow, ImmAssociateContextEx};
@@ -168,7 +176,14 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     case WM_SYSKEYUP: {
         if (wp > 255) break;
         int system = msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP;
-        if (system && (wp == VK_F4 || wp == VK_SPACE || wp == VK_TAB || wp == VK_RETURN || wp == VK_ESCAPE)) break;
+        if (system && input_reserved_system_key((uint32_t)wp)) {
+            // A reserved shortcut is other input even though its key is left to
+            // DefWindowProc. Reconcile so releasing Alt cannot become a tap.
+            if (msg == WM_SYSKEYDOWN) modifiers_event(app, 1);
+            break;
+        }
+        if (input_modifier_message((uint32_t)wp)) { modifiers_event(app, 0); return 0; }
+        if (wp == VK_CAPITAL) modifiers_event(app, 0);
         int down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
         uint32_t key = input_key_message((uint32_t)wp, (uint32_t)(((ULONG_PTR)lp >> 24) & 1));
         if (!key) break;
@@ -221,10 +236,11 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
             app->ime_available = input_ime_position(&ime_ui_api, window, &app->text_input);
         break;
     case WM_SETFOCUS:
-        app->input.focused = 1; simple_event(app, INPUT_FOCUS_IN); return 0;
+        app->input.focused = 1; simple_event(app, INPUT_FOCUS_IN); modifiers_event(app, 1); return 0;
     case WM_KILLFOCUS:
         composition_cancel(app);
         app->input.focused = 0; app->input.down = 0;
+        app->modifiers.initialized = 0;
         simple_event(app, INPUT_FOCUS_OUT);
         if (GetCapture() == window) ReleaseCapture();
         return 0;
@@ -290,9 +306,8 @@ int platform_window_poll_timeout(NativeWindow* app, int wait, uint32_t timeout_m
     MSG msg;
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
         int down = msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN;
-        int system_reserved = msg.message == WM_SYSKEYDOWN && (msg.wParam == VK_F4 || msg.wParam == VK_SPACE ||
-            msg.wParam == VK_TAB || msg.wParam == VK_RETURN || msg.wParam == VK_ESCAPE);
-        int owned = msg.hwnd == app->window && down && msg.wParam <= 255 && !system_reserved;
+        int system_reserved = msg.message == WM_SYSKEYDOWN && input_reserved_system_key((uint32_t)msg.wParam);
+        int owned = msg.hwnd == app->window && down && msg.wParam <= 255 && !system_reserved && !input_modifier_message((uint32_t)msg.wParam);
         KeyText preview = {0}; int dead = 0;
         if (owned && !app->composing && platform_key_text_supported()) {
             UINT scan = (UINT)(((ULONG_PTR)msg.lParam >> 16) & 0xff);
@@ -447,7 +462,7 @@ uint32_t platform_input_fact(uint32_t index) {
         sizeof(KeyText), offsetof(KeyText, storage), INPUT_KEY_TEXT_LIMIT,
         INPUT_KEY_TEXT_NONE, INPUT_KEY_TEXT_PREVIEW, INPUT_KEY_TEXT_PREFER_CHARACTER, INPUT_KEY_TEXT_REPLAY,
         sizeof(KeyTicket), offsetof(KeyTicket, sequence), offsetof(InputEvent, key_text), offsetof(InputEvent, key_ticket), INPUT_TEXT_BOUNDARY,
-        INPUT_KEY_OEM_1, INPUT_KEY_OEM_PLUS, INPUT_KEY_OEM_COMMA, INPUT_KEY_OEM_MINUS, INPUT_KEY_OEM_PERIOD, INPUT_KEY_OEM_2, INPUT_KEY_OEM_3, INPUT_KEY_OEM_4, INPUT_KEY_OEM_5, INPUT_KEY_OEM_6, INPUT_KEY_OEM_7, INPUT_KEY_OEM_8, INPUT_KEY_OEM_102, INPUT_KEY_NUMPAD_0, INPUT_KEY_NUMPAD_1, INPUT_KEY_NUMPAD_2, INPUT_KEY_NUMPAD_3, INPUT_KEY_NUMPAD_4, INPUT_KEY_NUMPAD_5, INPUT_KEY_NUMPAD_6, INPUT_KEY_NUMPAD_7, INPUT_KEY_NUMPAD_8, INPUT_KEY_NUMPAD_9, INPUT_KEY_NUMPAD_MULTIPLY, INPUT_KEY_NUMPAD_ADD, INPUT_KEY_NUMPAD_SEPARATOR, INPUT_KEY_NUMPAD_SUBTRACT, INPUT_KEY_NUMPAD_DECIMAL, INPUT_KEY_NUMPAD_DIVIDE, INPUT_KEY_NUMPAD_ENTER, INPUT_KEY_MODIFIER_SHIFT, INPUT_KEY_MODIFIER_CONTROL, INPUT_KEY_MODIFIER_ALT, INPUT_KEY_MODIFIER_SUPER, INPUT_KEY_MODIFIER_FUNCTION, INPUT_KEY_CONTEXT_MENU, INPUT_FUNCTION, INPUT_KEY_ABNT_C1, INPUT_KEYBOARD_LAYOUT
+        INPUT_KEY_OEM_1, INPUT_KEY_OEM_PLUS, INPUT_KEY_OEM_COMMA, INPUT_KEY_OEM_MINUS, INPUT_KEY_OEM_PERIOD, INPUT_KEY_OEM_2, INPUT_KEY_OEM_3, INPUT_KEY_OEM_4, INPUT_KEY_OEM_5, INPUT_KEY_OEM_6, INPUT_KEY_OEM_7, INPUT_KEY_OEM_8, INPUT_KEY_OEM_102, INPUT_KEY_NUMPAD_0, INPUT_KEY_NUMPAD_1, INPUT_KEY_NUMPAD_2, INPUT_KEY_NUMPAD_3, INPUT_KEY_NUMPAD_4, INPUT_KEY_NUMPAD_5, INPUT_KEY_NUMPAD_6, INPUT_KEY_NUMPAD_7, INPUT_KEY_NUMPAD_8, INPUT_KEY_NUMPAD_9, INPUT_KEY_NUMPAD_MULTIPLY, INPUT_KEY_NUMPAD_ADD, INPUT_KEY_NUMPAD_SEPARATOR, INPUT_KEY_NUMPAD_SUBTRACT, INPUT_KEY_NUMPAD_DECIMAL, INPUT_KEY_NUMPAD_DIVIDE, INPUT_KEY_NUMPAD_ENTER, INPUT_KEY_MODIFIER_SHIFT, INPUT_KEY_MODIFIER_CONTROL, INPUT_KEY_MODIFIER_ALT, INPUT_KEY_MODIFIER_SUPER, INPUT_KEY_MODIFIER_FUNCTION, INPUT_KEY_CONTEXT_MENU, INPUT_FUNCTION, INPUT_KEY_ABNT_C1, INPUT_KEYBOARD_LAYOUT, INPUT_MODIFIERS_CHANGED, INPUT_MODIFIERS_SYNC
     };
     return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }
