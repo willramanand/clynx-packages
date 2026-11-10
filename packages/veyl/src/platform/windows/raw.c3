@@ -21,7 +21,7 @@ struct TextTarget { ulong tree, generation; uint slot; }
 struct TextInput { TextTarget target; float x, y, width, height; uint composing; }
 extern fn NativeWindow* open(char* title, uint width, uint height) @cname("platform_window_open");
 extern fn void close(NativeWindow* window) @cname("platform_window_close");
-extern fn int poll(NativeWindow* window, int wait, Input* input) @cname("platform_window_poll");
+extern fn int poll(NativeWindow* window, int wait, uint timeout_ms, Input* input) @cname("platform_window_poll_timeout");
 extern fn int handles(NativeWindow* window, WindowHandles* handles) @cname("platform_window_handles");
 extern fn void invalidate(NativeWindow* window) @cname("platform_window_invalidate");
 extern fn int text_input(NativeWindow* window, TextInput* settings) @cname("platform_window_text_input");
@@ -144,12 +144,12 @@ fn void? normalize(Input* raw, input::Batch* output)
     for (uint i = 0; i < raw.count; i++) result.storage[i] = decode(raw.events[i])!;
     *output = *result;
 }
-fn bool? poll_input(NativeWindow* window, bool wait, input::Batch* output)
+fn bool? poll_input(NativeWindow* window, bool wait, input::Batch* output, uint timeout_ms = uint::max)
 {
     *output = {};
     Input* raw = mem::new(Input);
     defer mem::free(raw);
-    int status = poll(window, (int)wait, raw);
+    int status = poll(window, (int)wait, timeout_ms, raw);
     if (status == -1) return input::OVERFLOW~;
     if (status < 0) return input::PLATFORM_ERROR~;
     if (!status) return false;

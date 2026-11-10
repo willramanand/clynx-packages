@@ -62,7 +62,7 @@ remain stable while their files are grouped by responsibility.
 | Seam | Values and responsibility |
 |---|---|
 | `platform` | `OperatingSystem`, implemented `Capabilities`, thread identity and monotonic milliseconds |
-| `platform::window` | Private opaque `Window`; open, explicit close, checked input poll, invalidation, typed text-input target/caret settings |
+| `platform::window` | Private opaque `Window`; open, explicit close, checked finite/indefinite input poll, invalidation, typed text-input target/caret settings |
 | `text::backend` | Private `Layout`; open UTF8/font size, copied metrics/overhangs, raster into caller-owned grayscale slice, explicit close |
 | `gpu::surface` | Private renderer seam: selected window + wgpu instance → owned wgpu surface |
 | `platform::clipboard` | Typed thread-bound read/write service with caller-owned UTF8 output; private native locks/ownership |

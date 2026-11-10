@@ -8,6 +8,7 @@
 #include "input_text.h"
 #include "input_ime.h"
 #include "input_keys.h"
+#include "input_wait.h"
 
 struct NativeWindow {
     HWND window;
@@ -226,12 +227,14 @@ void platform_window_close(NativeWindow* app) {
 }
 
 int platform_window_poll(NativeWindow* app, int wait, Input* input) {
+    return platform_window_poll_timeout(app, wait, INFINITE, input);
+}
+int platform_window_poll_timeout(NativeWindow* app, int wait, uint32_t timeout_ms, Input* input) {
     if (!on_thread(app) || !input) return -2;
     if (app->input.overflow) return -1;
     if (app->input_error) return -2;
     if (app->closed) return 0;
-    if (wait && !app->input.dirty && !app->input.count)
-        MsgWaitForMultipleObjects(0, NULL, FALSE, INFINITE, QS_ALLINPUT);
+    if (!input_wait(&MsgWaitForMultipleObjectsEx, wait, app->input.dirty, app->input.count, timeout_ms)) return -2;
     MSG msg;
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg); DispatchMessageW(&msg);

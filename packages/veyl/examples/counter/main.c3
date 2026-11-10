@@ -220,7 +220,7 @@ fn void? run(bool smoke)
     bool quit = false;
     uint frames = 0;
     ulong start = gpu::ticks();
-    while (gpu::poll(renderer, batch, !smoke && !app.needs_work()!)!)
+    while (gpu::poll(renderer, batch, smoke || !app.needs_work()!, smoke ? 20 : uint::max)!)
     {
         if (smoke && gpu::ticks() - start >= 10000) return TIMEOUT~;
         if (batch.dirty) app.invalidate()!;

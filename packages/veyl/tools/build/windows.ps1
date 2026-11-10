@@ -29,6 +29,10 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         if ($LASTEXITCODE) { throw 'Native IME packet check compilation failed.' }
         & "$Output/ime-packet-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native IME packet check failed.' }
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/wait-packet-check.obj" "/Fe$Output/wait-packet-check.exe" "$Root/tests/platform/windows/wait_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native wait contract compilation failed.' }
+        & "$Output/wait-packet-check.exe" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native wait contract check failed.' }
         foreach ($file in $Backend.verificationSources) {
             $name = [IO.Path]::GetFileNameWithoutExtension($file)
             $object = Join-Path $Output "$name.obj"

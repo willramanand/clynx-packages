@@ -42,6 +42,7 @@ typedef struct { TextTarget target; float x, y, width, height; uint32_t composin
 NativeWindow* platform_window_open(const char* title, uint32_t width, uint32_t height);
 void platform_window_close(NativeWindow* window);
 int platform_window_poll(NativeWindow* window, int wait, Input* input);
+int platform_window_poll_timeout(NativeWindow* window, int wait, uint32_t timeout_ms, Input* input);
 int platform_window_handles(NativeWindow* window, WindowHandles* handles);
 void platform_window_invalidate(NativeWindow* window);
 int platform_window_text_input(NativeWindow* window, const TextInput* settings);

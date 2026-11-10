@@ -43,7 +43,7 @@ fn bool Resolver.valid(&self)
 {
     if (!self || !self.timeout_ms || self.timeout_ms > 60000 || self.buffered.count > SEQUENCE_LIMIT || self.contexts.count > CONTEXT_LIMIT) return false;
     if (!self.buffered.count) return !self.fallback.action;
-    if (!self.clock_started || self.deadline < self.last_time || !self.buffered.valid() || !self.captured.valid() ||
+    if (!self.clock_started || self.deadline < self.last_time || self.deadline - self.last_time > self.timeout_ms || !self.buffered.valid() || !self.captured.valid() ||
         !valid_contexts(self.contexts.storage[:self.contexts.count])) return false;
     bool scope_present = !self.scope;
     foreach (context : self.contexts.storage[:self.contexts.count]) { if (context == self.scope) scope_present = true; }
@@ -161,4 +161,14 @@ fn Resolution? Resolver.expire(&self, Keymap* map, Context[] contexts, ulong now
     prepare(&candidate, map, contexts, now, &result)!;
     result.pending = candidate.buffered.count != 0;
     *self = candidate; return result;
+}
+// Feed this interval to native poll. An empty resolver permits indefinite wait;
+// a due deadline requires expire() before waiting again. Query does not advance time.
+fn uint? Resolver.wait_ms(&self, ulong now)
+{
+    if (!self.valid()) return INVALID_RESOLVER~;
+    if (self.clock_started && now < self.last_time) return INVALID_CLOCK~;
+    if (!self.buffered.count) return uint::max;
+    if (now >= self.deadline) return 0;
+    return (uint)(self.deadline - now);
 }

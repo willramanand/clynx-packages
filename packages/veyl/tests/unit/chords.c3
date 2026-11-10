@@ -64,8 +64,11 @@ fn void deadlines_and_fallbacks()
     (void)map.bind_sequence(keys[:2], B)!!;
     (void)map.bind_sequence(keys[..], C)!!;
     b::Resolver r = b::resolver(10)!!;
+    check(r.wait_ms(0)!! == uint::max, "Empty resolver permits indefinite native wait");
     b::Resolution out = r.step(&map, K, {}, 0)!!;
     check(out.pending && !out.count && r.deadline == 10, "Ambiguous first key waits without dispatching its exact action");
+    check(r.wait_ms(0)!! == 10 && r.wait_ms(7)!! == 3 && r.wait_ms(10)!! == 0 && r.last_time == 0,
+        "Native wait interval shrinks to deadline without mutating resolver time");
     out = r.expire(&map, {}, 9)!!;
     check(out.pending && !out.count, "Deadline is not early");
     out = r.expire(&map, {}, 10)!!;
@@ -158,6 +161,7 @@ fn void repeats_and_failures()
     (void)r.step(&map, K, {}, 20)!!;
     ulong deadline = r.deadline;
     check(@fault_is(r.expire(&map, {}, 19), b::INVALID_CLOCK) && r.deadline == deadline && r.last_time == 20, "Backward clock rejects atomically");
+    check(@fault_is(r.wait_ms(19), b::INVALID_CLOCK), "Wait query uses the same monotonic-clock contract");
     check(@fault_is(r.step(&map, {input::Key.NONE, (input::Modifiers)0}, {}, 21), b::INVALID_BINDING) && r.last_time == 20,
         "Invalid stroke leaves pending input/time unchanged");
     check(@fault_is(r.expire(null, {}, 21), b::INVALID_MAP) && r.buffered.count == 1, "Null map rejects without clearing pending authority");

@@ -28,7 +28,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.check: `./tools/check.ps1 [-Headless]` → separate focused checks + compile-fail/tooling/ABI checks, safe+unchecked; full mode adds Win32 input + native smoke; `./tools/check-portable.ps1` → core/UI without native backend linkage.
 - I.ownership: typed `Owner{T}`/`Weak{T}` + explicit clone/take/release/upgrade;
   registry owns stable slots + independent lease tokens; assignment aliases lease.
-- I.gpu: typed renderer wrapper, C3 quad slices, explicit close + scoped cleanup.
+- I.gpu: typed renderer wrapper, C3 quad slices, explicit close + scoped cleanup; poll wait + optional uint millisecond interval (uint::max indefinite).
 - I.bindings: `python tools/bindings/wgpu.py [--check]` → source-pinned raw C3 subset + independent C ABI/default verification; `python tools/bindings/dwrite.py [--check]` → SDK-pinned COM slots; VS LLVM/Python development tools only.
 - I.ui: retained typed state + transient element descriptions → layout/scene/hit testing.
 - I.entities: typed Store/Entity/WeakEntity + checked scoped Context read/set/notify; App flush/invalidation + cancellable typed weak observers. Initial value-state subset, no Rust lifetime guarantee.
@@ -109,6 +109,7 @@ V59: native image decode ! selected private platform seam, bounded encoded bytes
 V60: item cross alignment ! inherited unless explicitly overridden; stretch affects content dimensions only within constraints, start/center/end use final nonnegative line cross space; wrapped stretch uses natural line extent; cross alignment cannot alter main-axis flow, keyed identity or aborted-frame publication.
 V61: Kit label buttons ! checked copied theme/style values + one admitted keyed element; disabled overrides selected/interactive styling and cannot activate/focus; selected ! app-controlled, no implicit toggle; static label alignment uses final content width without changing text-field geometry; helper failure admits no partial control.
 V62: chord resolver ! bounded copied sequences + exact contextual precedence; ambiguous exact command waits for longer sequence or explicit deadline; mismatch/expiry emits fallback then unmatched suffix in original order; repeat cannot advance pending sequence/deadline; map/context change cancels stale buffered authority; invalid clock/map/input preserves resolver; no native text suppression inferred.
+V63: native poll ! explicit finite timeout or indefinite wait, queued/dirty input bypasses wait; timeout returns live empty batch, queued messages remain ordered, wait failure ! platform error; waiting never requires busy polling; raw wait API private.
 
 ## §T
 
@@ -117,7 +118,7 @@ T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
-T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T39; remaining keyboard/chord integration/richer layout/render/resources remain, real IME/clipboard review pending; full-port inventory docs/port-inventory.md|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard,I.composition,I.actions,I.images
+T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T40; remaining keyboard/chord integration/richer layout/render/resources remain, real IME/clipboard review pending; full-port inventory docs/port-inventory.md|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard,I.composition,I.actions,I.images
 T6|~|Port selected GPUI Kit components: first scoped label Button/theme T38; remaining components/native macOS/Linux adapters/qualification open|V1,I.ui
 T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
 T8|x|T5 element slice: checked phases, scoped builder, exact keyed identity + retained press/count state, committed hit/paint output; safe+unchecked/native checks + reorder/drag/resize review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,I.elements,I.entities,I.ui,I.gpu
@@ -152,6 +153,7 @@ T36|x|T5 Windows native PNG/JPEG decode: private WIC seam,66SDK facts,35original
 T37|x|T5 per-item cross alignment: inherited/explicit start/center/end/stretch across row/column/wrapped layouts, natural control width + constrained sizing; portable/native safe+unchecked geometry/rollback + native/GPU checks pass|V1,V9,V16,V18,V19,V21,V22,V28,V29,V32,V53,V54,V60,I.layout,I.elements,I.check
 T38|x|T6 first scoped Kit label Button/theme values: neutral/primary/secondary/danger/ghost variants, sizes, selected/disabled styling, centered static labels, keyed pointer/keyboard/action integration; portable/native safe+unchecked + live/GPU checks pass; icons/tooltips/loading/a11y and broader Kit remain|V1,V9,V16,V18,V19,V21,V26,V28,V29,V32,V48,V60,V61,I.ui,I.elements,I.input,I.actions,I.architecture,I.check
 T39|x|T5 copied key sequences + portable deadline resolver: exact/prefix scope precedence, ambiguous fallback, ordered unmatched replay, repeat/cancel/map/context/clock guards; portable/native headless safe+unchecked checks pass; tree/native timeout + text correlation integration follows|V1,V9,V25,V32,V49,V51,V62,I.actions,I.input,I.check
+T40|x|T5 native deadline wakeup: typed optional millisecond poll bound through private window adapter, resolver wait query, input-available wait + explicit failures; fake-wait/native idle/queue + safe/unchecked/GPU checks pass; chord tree/transport integration follows|V1,V5,V7,V8,V9,V11,V24,V25,V32,V63,I.gpu,I.input,I.platform,I.run,I.check
 
 ## §B
 
@@ -231,3 +233,4 @@ B72|2026-11-09|initial WIC color-context expression read output pointer in anoth
 B73|2026-11-09|image frontend imported private backend value types without explicit privileged import|use established @public backend import convention; mechanical, no new invariant
 B74|2026-11-09|new image-preflight fixture used multiline unbraced loops|brace control bodies consistently; mechanical recurrence of B71, no new invariant
 B75|2026-11-09|new sequence wrapper omitted array slice + resolver committed through pointer variable instead of pointee|explicit strokes[..] and *self assignment; mechanical recurrence of B26/B45, no new invariant
+B76|2026-11-09|review found timed-poll regression checked deadline with one clock read then subtracted another, permitting unsigned underflow|snapshot elapsed once before checked subtraction; existing V63 bounded wait, no new invariant

@@ -15,10 +15,10 @@ fn void close(Window* window)
     if (window.thread != platform::thread_id()) libc::abort();
     raw::close(window.state); *window = {};
 }
-fn bool? poll(Window window, input::Batch* batch, bool wait)
+fn bool? poll(Window window, input::Batch* batch, bool wait, uint timeout_ms = uint::max)
 {
     if (!window.state || window.thread != platform::thread_id()) return WINDOW_FAILED~;
-    return raw::poll_input(window.state, wait, batch);
+    return raw::poll_input(window.state, wait, batch, timeout_ms);
 }
 fn void invalidate(Window window) { raw::invalidate(window.state); }
 fn bool? text_input(Window window, input::TextInput settings)

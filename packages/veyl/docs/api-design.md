@@ -875,3 +875,25 @@ wakeup, safe replay dispatch and key/text correlation must be connected before
 native chords or arbitrary printable shortcuts are claimed. Context predicates,
 keybinding string parsing, source precedence/disabled bindings and full upstream
 keymap compatibility also remain. See [T39 validation](validation-t39.md).
+
+### Native deadline waits
+
+`gpu::poll(renderer, &batch, wait = true, timeout_ms = uint::max)` accepts an
+optional millisecond wait interval. `uint::max` preserves indefinite waiting;
+zero returns immediately. `wait = false` stays nonblocking regardless of the
+interval. Queued/dirty input bypasses waiting. A timeout still returns a live
+window and a normalized batch, which may contain no events. Recheck application
+deadlines after each return; system activity can wake the queue early.
+
+`Resolver.wait_ms(now)` returns the remaining finite interval, zero for a due
+deadline or `uint::max` when no prefix is pending. The query validates the same
+monotonic clock but does not advance or resolve the state. Call `expire` when due
+and dispatch its returned values before waiting again. Compute intervals from one
+clock snapshot to avoid unsigned subtraction crossing a deadline.
+
+The Windows implementation uses a private input-available message wait so input
+already inspected without removal can still wake the poll. A wait failure becomes
+a platform error. No raw wait handle, event loop or OS callback appears in the
+public API. This is deadline wakeup support, not a task scheduler or completed
+native chord consumer. See [T40 validation](validation-t40.md) and
+[Microsoft's wait contract](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-msgwaitformultipleobjectsex).

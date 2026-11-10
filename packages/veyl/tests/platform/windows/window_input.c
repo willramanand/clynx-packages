@@ -15,6 +15,44 @@ static uint32_t select_events(const Input* input, InputEvent* events, uint32_t f
         if (input->events[i].kind >= first && input->events[i].kind <= last) events[count++] = input->events[i];
     return count;
 }
+static DWORD WINAPI post_wakeup(void* context) {
+    Sleep(20);
+    return !PostMessageW((HWND)context, WM_KEYDOWN, VK_F6, 1);
+}
+static void timed_poll(NativeWindow* window, HWND hwnd, Input* input, InputEvent* events) {
+    // Drain creation/focus/paint before exercising an idle deadline.
+    for (uint32_t i = 0; i < 4; ++i) require(platform_window_poll_timeout(window, 0, 0, input) == 1, 81);
+    require(platform_window_poll_timeout(window, 1, 0, input) == 1 && !input->count, 82);
+    ULONGLONG start = GetTickCount64();
+    uint32_t polls = 0;
+    for (;;) {
+        ULONGLONG elapsed = GetTickCount64() - start;
+        if (elapsed >= 40) break;
+        uint32_t remaining = 40 - (uint32_t)elapsed;
+        require(platform_window_poll_timeout(window, 1, remaining, input) == 1 && !input->count, 83);
+        require(++polls < 100, 84);
+    }
+    require(GetTickCount64() - start < 3000 && !input->dirty, 85);
+    // An already inspected (but unremoved) native message must still wake poll.
+    require(PostMessageW(hwnd, WM_KEYDOWN, VK_F5, 1), 86);
+    MSG observed;
+    require(PeekMessageW(&observed, hwnd, WM_KEYDOWN, WM_KEYDOWN, PM_NOREMOVE), 87);
+    require(platform_window_poll_timeout(window, 1, 1000, input) == 1 &&
+        select_events(input, events, INPUT_KEY_DOWN, INPUT_KEY_DOWN) == 1 && events[0].key == INPUT_KEY_F5, 88);
+    HANDLE worker = CreateThread(NULL, 0, &post_wakeup, hwnd, 0, NULL);
+    require(worker != NULL, 89);
+    start = GetTickCount64();
+    do {
+        require(platform_window_poll_timeout(window, 1, 1000, input) == 1, 90);
+        require(GetTickCount64() - start < 3000, 91);
+    } while (!select_events(input, events, INPUT_KEY_DOWN, INPUT_KEY_DOWN));
+    require(events[0].key == INPUT_KEY_F6, 92);
+    require(WaitForSingleObject(worker, 1000) == WAIT_OBJECT_0, 93);
+    DWORD status;
+    require(GetExitCodeThread(worker, &status) && !status && CloseHandle(worker), 94);
+    platform_window_invalidate(window);
+    require(platform_window_poll_timeout(window, 1, INFINITE, input) == 1 && input->dirty, 95);
+}
 int main(void) {
     NativeWindow* window = platform_window_open("Ordered input check", 64, 64);
     require(window != NULL, 1);
@@ -26,6 +64,7 @@ int main(void) {
     InputEvent* events = calloc(INPUT_CAPACITY, sizeof(*events));
     require(input != NULL && events != NULL, 60);
     require(platform_window_poll(window, 0, input) == 1, 3);
+    timed_poll(window, hwnd, input, events);
     require(PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 11)), 4);
     require(PostMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(22, 23)), 5);
     require(PostMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(30, 31)), 6);
@@ -119,6 +158,6 @@ int main(void) {
     require(platform_window_poll(system_window, 0, input) == 0, 80);
     platform_window_close(system_window);
     free(events); free(input);
-    fprintf(stderr, "Native ordered input passed: click/wheel/repeat/lifecycle, Unicode/composition gates, broader named/system keys, Alt+F4 close and overflow\n");
+    fprintf(stderr, "Native ordered input passed: timed idle/old/new message wakeup, click/wheel/repeat/lifecycle, Unicode/composition gates, broader named/system keys, Alt+F4 close and overflow\n");
     return 0;
 }

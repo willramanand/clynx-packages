@@ -310,11 +310,11 @@ fn RendererOwner? open(RendererRegistry* registry, uint width = 960, uint height
     return registry.new({state});
 }
 
-fn bool? poll(RendererOwner owner, Input* input, bool wait = true) @nodiscard
+fn bool? poll(RendererOwner owner, Input* input, bool wait = true, uint timeout_ms = uint::max) @nodiscard
 {
     State* state = state_for(owner)!;
     if (!input) return INVALID_SCENE~;
-    bool alive = win::poll(state.window, input, wait)!;
+    bool alive = win::poll(state.window, input, wait, timeout_ms)!;
     state.input = input.size;
     return alive;
 }

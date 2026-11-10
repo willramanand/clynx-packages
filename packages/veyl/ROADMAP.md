@@ -163,6 +163,9 @@ T39 adds copied key sequences and a portable resolver with scope-pinned prefixes
 ambiguous exact fallbacks, explicit deadlines and ordered unmatched-key replay.
 Focused checked/unchecked tests run without native event integration; Windows
 deadline wakeup, tree lifecycle and key/text correlation are the next work.
+T40 adds finite/indefinite native poll intervals and a resolver deadline-to-wait
+query. Private fake-wait checks, real idle/queued/new message wakeups and GPU smoke
+run; tree chord lifecycle/replay and native key/text correlation still follow.
 
 Next continue T5 with remaining key/text correlation and chords, plus
 remaining layout/rendering foundations.
