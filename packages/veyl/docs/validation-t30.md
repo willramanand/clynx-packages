@@ -30,6 +30,7 @@ and failed-frame rollback. Runtime validation is retained in optimized builds.
 
 Limits: no reverse wrapping, align-content, per-item alignment, grid, margins,
 positioning or full Taffy/CSS sizing. Responsive intrinsic size does not yet
-propagate through arbitrary intervening nonwrapping content containers. This is
+propagate through arbitrary intervening nonwrapping content containers in T30;
+T31 adds bounded responsive reconciliation for that case. This is
 an original bounded C3 engine increment, not upstream layout parity. Broad
 platform/performance/IME/accessibility qualification remains deferred.

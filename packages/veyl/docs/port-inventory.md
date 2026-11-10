@@ -28,7 +28,7 @@ has not run. The validation reports contain the actual evidence.
 | Dependency invalidation | Partial: demand dirty flag; entity-to-window dependency tracking and retained subtree invalidation remain |
 | Views and custom elements | Partial: concrete built-in descriptions; extensible view/custom layout/prepaint/paint contracts remain |
 | Element identity and phases | Partial: keyed paths and atomic built-in frames; custom element integration remains |
-| Flex layout | Partial: row/column bases, bounds, grow/shrink, wrap and align/justify; broader responsive intrinsic propagation, reverse and per-item alignment remain |
+| Flex layout | Partial: row/column bases, bounds, grow/shrink, wrap, bounded intrinsic propagation and align/justify; reverse, per-item alignment and wider flex sizing remain |
 | Other layout/style | Missing: position/inset/margins, grid, richer sizing and style inheritance/refinement |
 | Clipping and scrolling | Partial: rectangular masks, nested vertical wheel; horizontal/touch/pixel gesture behavior and scroll handles remain |
 | Focus | Partial: keyed controls/fields, Tab and activation; focus scopes/traps, programmatic broader focus and accessibility integration remain |

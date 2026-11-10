@@ -130,6 +130,9 @@ T29 records the pinned module/behavior inventory and explicit remaining scope.
 T30 adds row/column wrapping, independent line flex/justify/cross alignment and
 content cross measurement. Focused safe/unchecked/native/GPU checks pass; live
 resize, wrapped clicks, reorder and restoration to a wide row were reviewed.
+T31 propagates responsive wrapping measurements through intervening content
+ancestors, with bounded reconciliation. Nested/transposed/deep resize geometry,
+final hit/paint/scroll and grow/percentage isolation checks pass in both modes.
 
 Next continue T5 with remaining key/text correlation and chords, plus
 remaining layout/rendering foundations.
@@ -155,7 +158,7 @@ API audit remains open.
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
 | Keyboard/shortcuts/actions | 80 named keys, contextual command maps and committed capture/bubble routes checked; chords, printable key/text correlation and broader map remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
-| Advanced layout | Rows/columns/grow/shrink and bounded wrapping implemented; broader responsive intrinsic sizing, positioning and style remain |
+| Advanced layout | Rows/columns/grow/shrink, wrapping and bounded responsive intrinsic propagation implemented; positioning and broader sizing/style remain |
 | Rich drawing | Quads, clipping and text atlas implemented; images/icons/paths/rounded shapes/shadows remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
 | Async/resources/invalidation | Typed value entities/weak observation implemented; async and resource/dependency scope remain |

@@ -16,15 +16,16 @@ fn float? resolve_length(Length length, float intrinsic, float available, bool i
     if (!math::is_finite(value) || value > (double)math::FLOAT_MAX || value < 0) return INVALID_ELEMENT~;
     return bounded(length, (float)value);
 }
-fn void? measure(State* state, uint index) @private
+fn bool? measure(State* state, uint index, bool responsive = false) @private
 {
     NodeData* node = &state.nodes[index];
+    bool changed = false;
     double main = 0;
     double cross = 0;
     uint count = 0;
     for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
     {
-        measure(state, child - 1)!;
+        if (measure(state, child - 1, responsive)!) changed = true;
         NodeData* item = &state.nodes[child - 1];
         float width = resolve_length(item.style.width_size, item.intrinsic_width, 0, true)!;
         float height = resolve_length(item.style.height_size, item.intrinsic_height, 0, true)!;
@@ -41,7 +42,7 @@ fn void? measure(State* state, uint index) @private
     if (node.style.shaped)
     {
         String value = (String)state.text[node.text_offset:node.text_length];
-        node.text_run = node.style.editable ? state.staging.atlas.measure(value, node.style.font_size)! : state.staging.atlas.prepare(value, node.style.font_size)!;
+        if (!responsive) node.text_run = node.style.editable ? state.staging.atlas.measure(value, node.style.font_size)! : state.staging.atlas.prepare(value, node.style.font_size)!;
         text_width = node.text_run.width; text_height = node.text_run.height;
     }
     if (text_width > width) width = text_width;
@@ -49,7 +50,17 @@ fn void? measure(State* state, uint index) @private
     width += (double)2 * node.style.padding;
     height += (double)2 * node.style.padding;
     if (!math::is_finite(width) || !math::is_finite(height) || width > (double)math::FLOAT_MAX || height > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
+    // A wrapper's measured cross dimension depends on its assigned main size.
+    // Carry that natural result upward without treating allocated flex growth or
+    // stretch as intrinsic content. Percent contributions remain zero above.
+    if (responsive && node.style.wraps && node.wrap_measured)
+    {
+        if (node.style.is_row && node.style.height_size.kind == Sizing.CONTENT) height = node.wrap_cross;
+        if (!node.style.is_row && node.style.width_size.kind == Sizing.CONTENT) width = node.wrap_cross;
+    }
+    if (node.intrinsic_width != (float)width || node.intrinsic_height != (float)height) changed = true;
     node.intrinsic_width = (float)width; node.intrinsic_height = (float)height;
+    return changed;
 }
 fn void? layout_children(State* state, uint index) @private
 {
@@ -99,10 +110,17 @@ fn void? Frame.layout(self)
 {
     State* state = require_phase(self, Phase.BUILD)!;
     state.staging.reset_text()!;
-    measure(state, 0)!;
-    for (uint i = 0; i < state.node_count; i++) state.nodes[i].wrap_measured = false;
-    layout_children(state, 0)!;
-    state.phase = Phase.LAYOUT;
+    (void)measure(state, 0)!;
+    // Reconcile width-dependent heights / height-dependent widths through
+    // content ancestors. All work remains staging-only. The fixed node limit
+    // bounds attempts; unsupported cyclic dependencies fail explicitly.
+    for (uint pass = 0; pass < LIMIT; pass++)
+    {
+        for (uint i = 0; i < state.node_count; i++) state.nodes[i].wrap_measured = false;
+        layout_children(state, 0)!;
+        if (!measure(state, 0, true)!) { state.phase = Phase.LAYOUT; return; }
+    }
+    return LAYOUT_UNSTABLE~;
 }
 fn ui::Rect content_bounds(NodeData* node) @private
 {

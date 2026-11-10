@@ -99,6 +99,7 @@ V50: action routes ! listener/identity publication atomic with frame; capture ro
 V51: key bindings ! copied bounded map + exact stroke/modifiers, nearest committed ancestor context before global; replacement/removal versioned atomically; consumed bindings cancel held activation; match→action checks frame/focus/map before delivery; no matching during composition, blur or stale layout; conservative text-entry stroke gate until key/text correlation exists.
 V52: flex shrink ! explicit finite nonnegative weights scaled by resolved main-axis bases; min/zero floors freeze, remaining deficit redistributes; gaps/nonshrinking items retain size, unresolved deficit stays overflow; row/column and failed-frame publication rules unchanged.
 V53: wrapping ! finite nonnegative line gap, stable sibling-order lines split on resolved pre-flex bases; oversized first item stays on its line; flex/justify per line, cross-align within natural line extent; content cross sizing uses assigned main dimension, intrinsic cross percentages contribute zero; root viewport authoritative; scroll/hit/paint and aborted-frame publication remain consistent.
+V54: responsive intrinsic sizing ! wrapping cross extents propagate through content-sized ancestors before publication; recompute natural bases independent of allocated grow/stretch and zero intrinsic percentage contribution; deterministic bounded reconciliation, explicit failure on nonconvergence; final geometry alone drives hits/paint/scroll; failure preserves prior commit.
 
 ## §T
 
@@ -133,6 +134,7 @@ T27|x|T5 contextual command bindings: copied revisioned map, committed context t
 T28|x|T5 opt-in flex shrink: scaled resolved-basis weights, min freezing/deficit redistribution, fixed/gap overflow policy; safe/unchecked row/column/percent/content/bounds/rollback, native/GPU + live narrow-window/hit review pass|V1,V9,V18,V19,V21,V22,V28,V29,V32,V52,I.layout,I.elements,I.scroll,I.check
 T29|x|Pinned full-port planning inventory:46GPUI root declarations/70public Kit modules +30core behavior families, explicit partial/missing/unqualified scope; source identities recorded; no API/parity claim|V1,I.architecture,I.platform
 T30|x|T5 explicit row/column wrapping: bounded stable line planning, per-line flex/justify/cross alignment, content cross measurement and shared scroll/hit/paint; focused safe/unchecked + native/GPU/live resize/click/reorder/wide-row review pass; broader intrinsic propagation remains|V1,V9,V16,V18,V19,V21,V22,V28,V29,V32,V52,V53,I.layout,I.elements,I.scroll,I.check
+T31|x|T5 responsive intrinsic reconciliation: wrapping cross measurements through content ancestors, bounded convergence and final-only publication; nested/transposed/deep resize, final hit/paint/scroll and safe/unchecked/native/GPU checks pass|V1,V9,V16,V18,V19,V21,V22,V28,V29,V32,V53,V54,I.layout,I.elements,I.scroll,I.check
 
 ## §B
 
