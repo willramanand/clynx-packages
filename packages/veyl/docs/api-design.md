@@ -890,8 +890,8 @@ gaps and sibling order retain their existing rules.
 Stretch expands only content-sized cross dimensions, honoring their min/max
 constraints. Explicit pixel/percentage dimensions retain their resolved sizes.
 Center/end use nonnegative remaining space; oversized children start at the
-content origin. Wrapped items align inside their own natural line extent, rather
-than the whole viewport. A content-sized row with `align_self(START)` can keep a
+content origin. Wrapped items align inside their own line extent, natural by default or
+expanded by opt-in align_content(STRETCH), rather than the whole viewport. A content-sized row with `align_self(START)` can keep a
 control's natural label/icon width inside a stretching column. Absolute children
 continue to use their explicit edge positioning. See [T37 validation](validation-t37.md).
 
@@ -1945,3 +1945,30 @@ its content box; scroll_info.minimum then becomes negative under the same signed
 physical scroll, nested residual and transactional clamp rules as reversed
 columns. Horizontal scroll, RTL, align-content and full CSS/Taffy behavior remain
 open. See [T66 validation](validation-t66.md).
+
+
+## Wrapped-line distribution
+
+`.align_content(LineAlign)` controls free cross space between/around wrapped
+lines. Values are FLEX_START (default), FLEX_END, CENTER, STRETCH, SPACE_BETWEEN,
+SPACE_AROUND, SPACE_EVENLY, START and END. START/END use physical cross edges;
+FLEX_START/FLEX_END follow wrap direction. Main-axis reverse/justification,
+source-order line membership and declaration paint/focus order are unchanged.
+No-wrap ignores this setting.
+
+Natural line cross extents and explicit line gaps are resolved first. Remaining
+nonnegative cross space supplies an offset and/or additional inter-line gaps.
+SPACE_BETWEEN has no outer spacing; SPACE_AROUND gives half an inter-line share
+at each edge; SPACE_EVENLY gives equal edge/inter-line shares. Single-line around/
+evenly center; single-line between uses flex start. Empty wrapping has no effect.
+Cross overflow retains explicit gaps and zero distributable space under this
+engine's bounded policy.
+
+STRETCH allocates equal extra space to line boxes before item cross stretching.
+Only content-sized items stretch, within constraints; explicit pixel/percentage
+sizes stay fixed. Item alignment uses the final line extent, including reverse
+flex-start fallback after max constraints. Intrinsic wrap measurement excludes
+allocated cross free space, so content-sized ancestors retain their natural
+extent. Existing responsive reconciliation, relative/absolute positioning,
+signed scroll ranges and transactional publication remain in force. See
+[T67 validation](validation-t67.md).

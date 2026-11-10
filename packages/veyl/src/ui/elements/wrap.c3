@@ -8,6 +8,35 @@ struct FlexLine @private
     uint first, end, count;
     double used, cross, remaining;
 }
+struct LineSpacing @private { double offset, gap; }
+fn double free_cross(NodeData* parent, ui::Rect area, FlexLine[] lines) @private
+{
+    double used = lines.len > 1 ? (double)(lines.len-1) * parent.style.line_gap : 0;
+    foreach (line : lines) used += line.cross;
+    double available = parent.style.is_row ? area.height : area.width;
+    return available > used ? available-used : 0;
+}
+fn LineSpacing line_spacing(NodeData* parent, ui::Rect area, FlexLine[] lines) @private
+{
+    if (!parent.style.wraps || !lines.len) return {};
+    double remaining = free_cross(parent, area, lines);
+    bool reverse = parent.style.wrap_reverses;
+    switch (parent.style.line_alignment)
+    {
+        case FLEX_END: return {.offset=remaining};
+        case CENTER: return {.offset=remaining/2};
+        case START: return {.offset=reverse ? remaining : 0};
+        case END: return {.offset=reverse ? 0 : remaining};
+        case SPACE_BETWEEN: return {.gap=lines.len > 1 ? remaining/(double)(lines.len-1) : 0};
+        case SPACE_AROUND:
+            double gap = remaining/(double)lines.len;
+            return {gap/2,gap};
+        case SPACE_EVENLY:
+            double gap = remaining/(double)(lines.len+1);
+            return {gap,gap};
+        default: return {};
+    }
+}
 
 fn Align cross_alignment(NodeData* parent, NodeData* node) @private =>
     node.style.has_self_alignment ? node.style.self_alignment : parent.style.alignment;
@@ -107,9 +136,18 @@ fn uint? prepare_lines(State* state, uint index, ui::Rect area, FlexLine[] lines
             double cross = row ? node.bounds.height : node.bounds.width;
             if (cross > line.cross) line.cross = cross;
         }
-        if (!parent.style.wraps) { line.cross = row ? area.height : area.width; }
-        else
+        if (!parent.style.wraps) line.cross = row ? area.height : area.width;
+    }
+    if (parent.style.wraps && count && parent.style.line_alignment == LineAlign.STRETCH)
+    {
+        double extra = free_cross(parent, area, lines[:count])/(double)count;
+        for (uint i = 0; i < count; i++) lines[i].cross += extra;
+    }
+    if (parent.style.wraps)
+    {
+        for (uint i = 0; i < count; i++)
         {
+            FlexLine* line = &lines[i];
             for (uint child = line.first; child != line.end; child = flow_next(state, child))
             {
                 NodeData* node = &state.nodes[child - 1];

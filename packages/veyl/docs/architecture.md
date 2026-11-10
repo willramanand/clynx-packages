@@ -303,6 +303,15 @@ reversed-column main flow, with candidate-only range/offset clamps and common
 paint/hit translation. no_wrap clears wrap state explicitly. No native backend
 or ABI changes are needed. See [T66 validation](validation-t66.md).
 
+T67 separates natural line extents from allocated cross space. The planner
+resolves natural line/flex sizes first, optionally expands line boxes for
+align-content stretch, then performs constrained content-only item stretch.
+Placement consumes a copied offset/additional-gap value for edge, center and
+spacing distributions. Intrinsic cross measurement has no allocated free space;
+responsive content propagation remains independent. Default flex-start and
+nowrap preserve prior placement. Candidate scroll bounds and final paint/hit
+geometry use the same resulting positions. See [T67 validation](validation-t67.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

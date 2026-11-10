@@ -94,7 +94,9 @@ remain open.
 Reversed rows/columns and signed vertical scroll ranges now have geometry,
 input-order and rollback evidence in [T65](docs/validation-t65.md). Reversed
 wrap-line direction, physical/flex-relative cross alignment and explicit no-wrap
-now have headless evidence in [T66](docs/validation-t66.md).
+now have headless evidence in [T66](docs/validation-t66.md). Wrapped-line edge/
+center/stretch and spacing distribution now have evidence in
+[T67](docs/validation-t67.md).
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

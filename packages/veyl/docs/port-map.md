@@ -709,3 +709,22 @@ scroll model and candidate publication. RTL, align-content, horizontal scrolling
 and complete CSS/Taffy behavior remain open.
 [T66 validation](validation-t66.md) records both-axis placement, alignment,
 intrinsic sizing, input order, nested signed scroll and rollback evidence.
+
+
+## T67 wrapped-line align-content distribution
+
+Reviewed AlignContent/JustifyContent in pinned GPUI
+[style.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/style.rs),
+blob `323c79e004fef41ffce959ac67eee2600ab50d39`. AlignContent supplies physical
+Start/End, FlexStart/FlexEnd, Center, Stretch, SpaceBetween, SpaceAround and
+SpaceEvenly. GPUI converts these into Taffy layout values. No Rust or Taffy
+implementation text is copied.
+
+Original C3 code adds a typed LineAlign value with default FLEX_START, preserving
+prior placement. Natural line extents resolve before optional line stretch and
+item stretch; other choices add cross offset/gap shares, independently of main
+reversal. Intrinsic measurement excludes allocated free space. This engine's
+bounded overflow/default/intrinsic policies remain explicit rather than a full
+CSS/Taffy claim. [T67 validation](validation-t67.md) records all distributions,
+axes/reversals, fractional spacing, constrained stretch, input/scroll geometry
+and rollback evidence.

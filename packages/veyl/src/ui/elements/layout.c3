@@ -79,6 +79,8 @@ fn void? layout_children(State* state, uint index) @private
     double cross_cursor = row ? area.y : area.x;
     bool reverse_cross = parent.style.wrap_reverses;
     if (reverse_cross) cross_cursor += row ? area.height : area.width;
+    LineSpacing spacing = line_spacing(parent, area, lines[:count]);
+    cross_cursor += reverse_cross ? -spacing.offset : spacing.offset;
     double bottom = area.y;
     double top = area.y;
     for (uint i = 0; i < count; i++)
@@ -113,7 +115,7 @@ fn void? layout_children(State* state, uint index) @private
             cursor += reverse ? -gap : main_size + gap;
             if (!math::is_finite(cursor)) return INVALID_ELEMENT~;
         }
-        double line_gap = parent.style.wraps ? parent.style.line_gap : 0;
+        double line_gap = parent.style.wraps ? (double)parent.style.line_gap + spacing.gap : 0;
         cross_cursor += reverse_cross ? -line_gap : line.cross + line_gap;
         if (!math::is_finite(cross_cursor)) return INVALID_ELEMENT~;
     }

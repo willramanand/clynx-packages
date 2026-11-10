@@ -13,6 +13,7 @@ typedef Key = ulong;
 enum Phase { BUILD, LAYOUT, PREPAINT, PAINTED }
 enum Sizing { CONTENT, PIXELS, PERCENT }
 enum Align { STRETCH, START, CENTER, END, FLEX_START, FLEX_END }
+enum LineAlign { FLEX_START, FLEX_END, CENTER, STRETCH, SPACE_BETWEEN, SPACE_AROUND, SPACE_EVENLY, START, END }
 enum TextAlign { START, CENTER, END }
 enum Justify { START, CENTER, END, SPACE_BETWEEN }
 enum Placement { FLOW, RELATIVE, ABSOLUTE }
@@ -39,6 +40,7 @@ struct Element
     float padding, gap, line_gap, scale, grow_weight, shrink_weight, corner_radius, border_width;
     Align alignment;
     Align self_alignment;
+    LineAlign line_alignment;
     TextAlign text_alignment;
     Justify justification;
     Placement placement;
@@ -81,6 +83,7 @@ fn Element Element.wrap(self, float line_gap = 0) { self.wraps = true; self.wrap
 fn Element Element.wrap_reverse(self, float line_gap = 0) { self.wraps = true; self.wrap_reverses = true; self.line_gap = line_gap; return self; }
 fn Element Element.no_wrap(self) { self.wraps = false; self.wrap_reverses = false; self.line_gap = 0; return self; }
 fn Element Element.align(self, Align alignment) { self.alignment = alignment; return self; }
+fn Element Element.align_content(self, LineAlign alignment) { self.line_alignment = alignment; return self; }
 fn Element Element.align_self(self, Align alignment) { self.self_alignment = alignment; self.has_self_alignment = true; return self; }
 // Static labels only. Editing retains its own caret-driven horizontal origin.
 fn Element Element.text_align(self, TextAlign alignment) { self.text_alignment = alignment; return self; }
@@ -253,6 +256,7 @@ fn bool valid_element(Element e) @private =>
     math::is_finite(e.shrink_weight) && e.shrink_weight >= 0 &&
     math::is_finite(e.corner_radius) && e.corner_radius >= 0 && math::is_finite(e.border_width) && e.border_width >= 0 &&
     e.alignment >= Align.STRETCH && e.alignment <= Align.FLEX_END &&
+    e.line_alignment >= LineAlign.FLEX_START && e.line_alignment <= LineAlign.END &&
     (!e.has_self_alignment || (e.self_alignment >= Align.STRETCH && e.self_alignment <= Align.FLEX_END)) &&
     e.text_alignment >= TextAlign.START && e.text_alignment <= TextAlign.END &&
     (!e.editable || e.text_alignment == TextAlign.START) &&
