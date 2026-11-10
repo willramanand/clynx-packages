@@ -779,3 +779,16 @@ including unmodified letters/digits/Space and AltGr combinations. Nontext named
 keys and Control+Latin letters can be command shortcuts. Arbitrary printable
 binding interception needs native key/text correlation; chords and string context
 predicates are separate work. See [T27 validation](validation-t27.md).
+
+### Explicit flex shrinking
+
+`Element.shrink(weight = 1)` opts a child into main-axis deficit distribution in
+its row/column. Weight defaults to zero until requested. Each share scales the
+declared weight by the resolved main-axis base; min/zero floors freeze items and
+redistribute the remainder. Nonshrinking items and fixed gaps retain their sizes.
+If minimums/gaps still exceed available space, overflow remains explicit.
+
+Shrinking affects the box, not the font or glyph layout. Apply clipping/reveal as
+appropriate; editable fields already do so. Percentage/content bases retain their
+existing resolution rules. This does not implement CSS automatic minimum sizing
+or wrapping. See [T28 validation](validation-t28.md).

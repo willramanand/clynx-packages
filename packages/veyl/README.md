@@ -70,7 +70,8 @@ review remains pending. See [T20](docs/validation-t20.md),
 [T23 validation](docs/validation-t23.md).
 
 Rows and columns support measured content, pixel/percentage sizes, min/max bounds,
-weighted grow and alignment. See [T11 validation](docs/validation-t11.md).
+weighted grow, opt-in scaled shrinking and alignment. See
+[T11 validation](docs/validation-t11.md) and [T28 shrinking](docs/validation-t28.md).
 
 Windows text now uses DirectWrite shaping and a grayscale GPU atlas. See
 [T12 validation](docs/validation-t12.md) for the initial verified scope.

@@ -60,7 +60,7 @@ fn void? layout_children(State* state, uint index) @private
     double available = row ? area.width : area.height;
     double used = 0;
     uint count = 0;
-    // Resolve bases first. Fixed items keep their sizes when content overflows.
+    // Resolve bases first. Only explicitly opted-in items may shrink.
     for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
     {
         NodeData* node = &state.nodes[child - 1];
@@ -76,39 +76,7 @@ fn void? layout_children(State* state, uint index) @private
         count++;
     }
     if (count > 1) used += (double)(count - 1) * parent.style.gap;
-    double remaining = available > used ? available - used : 0;
-    // Freeze max-constrained items and redistribute their unused share.
-    bool[LIMIT] frozen;
-    for (uint pass = 0; pass < count && remaining > 0; pass++)
-    {
-        double weights = 0;
-        for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
-        {
-            if (!frozen[child - 1]) weights += state.nodes[child - 1].style.grow_weight;
-        }
-        if (!weights) break;
-        double charged = 0;
-        bool hit_limit = false;
-        for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
-        {
-            NodeData* node = &state.nodes[child - 1];
-            if (frozen[child - 1] || !node.style.grow_weight) continue;
-            Length size = row ? node.style.width_size : node.style.height_size;
-            float prior = row ? node.bounds.width : node.bounds.height;
-            double target = prior + remaining * ((double)node.style.grow_weight / weights);
-            if (size.constrained && target >= size.max)
-            {
-                target = size.max; frozen[child - 1] = true; hit_limit = true;
-            }
-            float next = (float)target;
-            if (!math::is_finite(next)) return INVALID_ELEMENT~;
-            charged += (double)next - prior;
-            if (row) { node.bounds.width = next; }
-            else { node.bounds.height = next; }
-        }
-        remaining = remaining > charged ? remaining - charged : 0;
-        if (!hit_limit || charged <= 0) break;
-    }
+    double remaining = flex_main(state, parent, row, available, used, count)!;
     double extra_gap = 0;
     double offset = 0;
     if (parent.style.justification == Justify.CENTER) offset = remaining / 2;

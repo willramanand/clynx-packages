@@ -47,8 +47,8 @@ fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action
 {
     el::Element description = el::box(key, height).inset(12)
         .bg(ui::rgb(color)).hover_bg(ui::rgb(0x53b4c5)).pressed_bg(ui::rgb(0x35748c))
-        .on_click(action).on_action(action).shaped_label(label, 18, ui::rgb(0xe9eef8));
-    if (flexible) description = description.width(el::px(0)).grow();
+        .on_click(action).on_action(action).clip().shaped_label(label, 18, ui::rgb(0xe9eef8));
+    if (flexible) description = description.width(el::px(240).between(96, 10000)).grow().shrink();
     (void)frame.add(parent, description)!;
 }
 

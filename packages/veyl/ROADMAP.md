@@ -122,6 +122,10 @@ matching, repeat policy and checked match-to-action handoff. Conservative text/
 composition gates preserve typing. Scoped Ctrl+I/F5 behavior and normal text undo
 were reviewed live; focused safe/unchecked context/capacity/staleness checks pass.
 
+T28 adds opt-in scaled main-axis shrinking with min/zero freezing and explicit
+overflow. Focused safe/unchecked row/column/percent/content/scroll checks pass.
+The demo's bounded flexible controls also worked in a narrowed live window.
+
 Next continue T5 with remaining key/text correlation and chords, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
@@ -141,9 +145,9 @@ not an exhaustive GPUI/Kit API-parity count; that inventory has not been complet
 | Area | Current position |
 |---|---|
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
-| Keyboard/shortcuts/actions | Activation/edit-key subset + scalar packets; full map, bindings and propagation remain |
-| IME | Owned Windows transport and provisional field/controller checked; native candidate/focus integration and real IME review remain |
-| Advanced layout | Rows/columns/measurement/grow implemented; wrapping, positioning and broader sizing remain |
+| Keyboard/shortcuts/actions | 80 named keys, contextual command maps and committed capture/bubble routes checked; chords, printable key/text correlation and broader map remain |
+| IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
+| Advanced layout | Rows/columns/measurement/grow/explicit shrink implemented; wrapping, positioning and broader sizing remain |
 | Rich drawing | Quads, clipping and text atlas implemented; images/icons/paths/rounded shapes/shadows remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
 | Async/resources/invalidation | Typed value entities/weak observation implemented; async and resource/dependency scope remain |
