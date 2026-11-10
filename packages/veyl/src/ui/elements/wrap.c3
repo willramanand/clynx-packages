@@ -11,6 +11,16 @@ struct FlexLine @private
 
 fn Align cross_alignment(NodeData* parent, NodeData* node) @private =>
     node.style.has_self_alignment ? node.style.self_alignment : parent.style.alignment;
+fn double cross_offset(NodeData* parent, NodeData* node, double space) @private
+{
+    Align alignment = cross_alignment(parent, node);
+    bool reversed = parent.style.wrap_reverses;
+    if (alignment == Align.CENTER) return space / 2;
+    if (alignment == Align.END ||
+        (alignment == Align.FLEX_END && !reversed) ||
+        ((alignment == Align.FLEX_START || alignment == Align.STRETCH) && reversed)) return space;
+    return 0;
+}
 fn bool cross_stretched(NodeData* parent, NodeData* node) @private =>
     !parent.style.wraps && cross_alignment(parent, node) == Align.STRETCH &&
     (parent.style.is_row ? node.style.height_size.kind == Sizing.CONTENT : node.style.width_size.kind == Sizing.CONTENT);

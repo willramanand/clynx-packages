@@ -77,11 +77,14 @@ fn void? layout_children(State* state, uint index) @private
     FlexLine[LIMIT] lines;
     uint count = prepare_lines(state, index, area, lines[..])!;
     double cross_cursor = row ? area.y : area.x;
+    bool reverse_cross = parent.style.wrap_reverses;
+    if (reverse_cross) cross_cursor += row ? area.height : area.width;
     double bottom = area.y;
     double top = area.y;
     for (uint i = 0; i < count; i++)
     {
         FlexLine line = lines[i];
+        if (reverse_cross) cross_cursor -= line.cross;
         double extra_gap = 0;
         double offset = 0;
         if (parent.style.justification == Justify.CENTER) offset = line.remaining / 2;
@@ -94,14 +97,11 @@ fn void? layout_children(State* state, uint index) @private
             NodeData* node = &state.nodes[child - 1];
             double cross_space = line.cross - (row ? node.bounds.height : node.bounds.width);
             if (cross_space < 0) cross_space = 0;
-            double cross_offset = 0;
-            Align alignment = cross_alignment(parent, node);
-            if (alignment == Align.CENTER) cross_offset = cross_space / 2;
-            if (alignment == Align.END) cross_offset = cross_space;
+            double cross_shift = cross_offset(parent, node, cross_space);
             double main_size = row ? node.bounds.width : node.bounds.height;
             if (reverse) cursor -= main_size;
-            node.bounds.x = (float)(row ? cursor : cross_cursor + cross_offset);
-            node.bounds.y = (float)(row ? cross_cursor + cross_offset : cursor);
+            node.bounds.x = (float)(row ? cursor : cross_cursor + cross_shift);
+            node.bounds.y = (float)(row ? cross_cursor + cross_shift : cursor);
             relative_position(node, area)!;
             if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
             node.layout_bounds = node.bounds;
@@ -113,7 +113,8 @@ fn void? layout_children(State* state, uint index) @private
             cursor += reverse ? -gap : main_size + gap;
             if (!math::is_finite(cursor)) return INVALID_ELEMENT~;
         }
-        cross_cursor += line.cross + (parent.style.wraps ? parent.style.line_gap : 0);
+        double line_gap = parent.style.wraps ? parent.style.line_gap : 0;
+        cross_cursor += reverse_cross ? -line_gap : line.cross + line_gap;
         if (!math::is_finite(cross_cursor)) return INVALID_ELEMENT~;
     }
     for (uint child = parent.first_child; child; child = state.nodes[child - 1].next_sibling)
@@ -130,7 +131,7 @@ fn void? layout_children(State* state, uint index) @private
     double overflow = bottom - ((double)area.y + area.height);
     if (overflow > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
     parent.scroll_max = overflow > 0 ? (float)overflow : 0;
-    double leading = parent.style.reverses && !row ? top - area.y : 0;
+    double leading = ((parent.style.reverses && !row) || (reverse_cross && row)) ? top - area.y : 0;
     if (leading < -(double)math::FLOAT_MAX) return INVALID_ELEMENT~;
     parent.scroll_min = (float)leading;
 }

@@ -690,3 +690,22 @@ existing vertical scroll model. This is a selected behavioral adaptation;
 RTL, wrap-reverse, horizontal scrolling and complete CSS/Taffy parity remain
 open. [T65 validation](validation-t65.md) records both-axis geometry, input order,
 signed nested scroll and transactional publication evidence.
+
+
+## T66 reversed wrap-line direction
+
+Reviewed FlexWrap and AlignItems in pinned GPUI
+[style.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/style.rs),
+blob `323c79e004fef41ffce959ac67eee2600ab50d39`. NoWrap/Wrap/WrapReverse select
+line direction, while physical Start/End remain distinct from FlexStart/FlexEnd.
+These style types convert into Taffy values. No Rust implementation text or
+Taffy layout code is copied.
+
+Original C3 placement now adds a separate reversed-wrap flag and explicit
+no_wrap. Line membership/flex sizing stays in source order. Cross placement,
+flex-relative alignment and constrained stretch fallback follow the selected
+line direction. Reversed-row-wrap vertical overflow reuses the existing signed
+scroll model and candidate publication. RTL, align-content, horizontal scrolling
+and complete CSS/Taffy behavior remain open.
+[T66 validation](validation-t66.md) records both-axis placement, alignment,
+intrinsic sizing, input order, nested signed scroll and rollback evidence.

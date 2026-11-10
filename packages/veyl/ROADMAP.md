@@ -359,6 +359,16 @@ Portable/Windows headless checked/unchecked geometry/input/scroll checks and the
 existing 31 compile-time rejections pass. RTL, wrap-reverse, margins/grid and
 broader flexbox behavior remain; live/GPU review is not added.
 
+T66 adds wrap-reverse line placement independent of main reversal. Physical
+cross start/end and flex-relative start/end are distinct; constrained stretch
+uses flex-start fallback. Explicit no_wrap clears line state. Source-order line
+sizing, intrinsic propagation, absolute positioning, paint/focus order and keyed
+identity remain intact. Reversed row wrapping now exposes signed leading scroll
+range through the existing transactional/nested model. Portable/Windows headless
+checked/unchecked geometry/input/scroll and 31 compile-time rejections pass.
+RTL, align-content, margins/grid and full flex sizing remain; no live/GPU review
+is added.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.
@@ -386,7 +396,7 @@ API audit remains open.
 | Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
 | Keyboard/shortcuts/actions | 117 typed named keys (four native modifier state bits; hardware Fn unclaimed), contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission headless checks pass, live review pending; named context conditions integrated with headless checks; layered runtime source/disabled precedence checked headlessly; inspection/current shortcut labels checked headlessly; logical parsing/named conversion checked headlessly; logical layout integration and standalone recognition/needed-timeout policy checked headlessly; owner-scoped pause/final-release resume checked headlessly; live layout/modifier review and broader input APIs remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
-| Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors, per-item cross alignment and reverse main-axis flow with signed vertical scroll ranges implemented; RTL/wrap-reverse, margins/grid and broader style remain |
+| Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors, per-item cross alignment and reverse main-axis flow, reversed wrap lines and physical/flex-relative cross alignment with signed vertical scroll ranges implemented; RTL/align-content, margins/grid and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
 | Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks, foreground tasks/results/dependencies, background CPU jobs/future polling, independent timers, weighted priorities, dedicated workers with managed session-local resources, delayed task rendezvous and weak cross-thread wakes with checked app-thread delivery implemented; realtime/device policy, broader task/scheduler/context APIs and dependency invalidation remain |

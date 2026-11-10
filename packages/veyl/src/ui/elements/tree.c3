@@ -12,7 +12,7 @@ excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
 typedef Key = ulong;
 enum Phase { BUILD, LAYOUT, PREPAINT, PAINTED }
 enum Sizing { CONTENT, PIXELS, PERCENT }
-enum Align { STRETCH, START, CENTER, END }
+enum Align { STRETCH, START, CENTER, END, FLEX_START, FLEX_END }
 enum TextAlign { START, CENTER, END }
 enum Justify { START, CENTER, END, SPACE_BETWEEN }
 enum Placement { FLOW, RELATIVE, ABSOLUTE }
@@ -55,7 +55,7 @@ struct Element
     ui::Color background, hover, pressed, foreground, focus_color, border_color;
     ui::Action action;
     String text;
-    bool is_container, is_row, reverses, wraps, has_background, has_hover, has_pressed, clips, scrolls;
+    bool is_container, is_row, reverses, wraps, wrap_reverses, has_background, has_hover, has_pressed, clips, scrolls;
     bool accepts_focus, disabled, has_focus_color;
     bool shaped, editable, composing, has_image, has_self_alignment;
 }
@@ -77,7 +77,9 @@ fn Element Element.height(self, Length size) { self.height_size = size; return s
 fn Element Element.grow(self, float weight = 1) { self.grow_weight = weight; return self; }
 fn Element Element.shrink(self, float weight = 1) { self.shrink_weight = weight; return self; }
 // Split siblings before flex distribution; align applies within each line.
-fn Element Element.wrap(self, float line_gap = 0) { self.wraps = true; self.line_gap = line_gap; return self; }
+fn Element Element.wrap(self, float line_gap = 0) { self.wraps = true; self.wrap_reverses = false; self.line_gap = line_gap; return self; }
+fn Element Element.wrap_reverse(self, float line_gap = 0) { self.wraps = true; self.wrap_reverses = true; self.line_gap = line_gap; return self; }
+fn Element Element.no_wrap(self) { self.wraps = false; self.wrap_reverses = false; self.line_gap = 0; return self; }
 fn Element Element.align(self, Align alignment) { self.alignment = alignment; return self; }
 fn Element Element.align_self(self, Align alignment) { self.self_alignment = alignment; self.has_self_alignment = true; return self; }
 // Static labels only. Editing retains its own caret-driven horizontal origin.
@@ -243,14 +245,15 @@ fn bool selection_valid(Element e) @private
 fn bool valid_element(Element e) @private =>
     e.key != (Key)0 && valid_length(e.width_size) && valid_length(e.height_size) &&
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
-    math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) && (!e.reverses || e.is_container) &&
+    math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) &&
+    (!e.wrap_reverses || e.wraps) && (!e.reverses || e.is_container) &&
     valid_position(e) &&
     (!e.has_image || (e.image_fit >= ImageFit.CONTAIN && e.image_fit <= ImageFit.COVER)) && finite_color(e.image_tint) &&
     math::is_finite(e.grow_weight) && e.grow_weight >= 0 &&
     math::is_finite(e.shrink_weight) && e.shrink_weight >= 0 &&
     math::is_finite(e.corner_radius) && e.corner_radius >= 0 && math::is_finite(e.border_width) && e.border_width >= 0 &&
-    e.alignment >= Align.STRETCH && e.alignment <= Align.END &&
-    (!e.has_self_alignment || (e.self_alignment >= Align.STRETCH && e.self_alignment <= Align.END)) &&
+    e.alignment >= Align.STRETCH && e.alignment <= Align.FLEX_END &&
+    (!e.has_self_alignment || (e.self_alignment >= Align.STRETCH && e.self_alignment <= Align.FLEX_END)) &&
     e.text_alignment >= TextAlign.START && e.text_alignment <= TextAlign.END &&
     (!e.editable || e.text_alignment == TextAlign.START) &&
     e.justification >= Justify.START && e.justification <= Justify.SPACE_BETWEEN &&

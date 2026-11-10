@@ -882,7 +882,7 @@ or wrapping. See [T28 validation](validation-t28.md).
 
 ### Per-item cross alignment
 
-`Element.align_self(Align.START/CENTER/END/STRETCH)` overrides the parent's
+`Element.align_self(Align.START/CENTER/END/STRETCH/FLEX_START/FLEX_END)` overrides the parent's
 `align` for that item. Without an override the item inherits the parent setting.
 This affects the cross axis: height in a row, width in a column. Main-axis flex,
 gaps and sibling order retain their existing rules.
@@ -1920,3 +1920,28 @@ positive distance moves content up, negative distance moves it down, clamped to
 retain keyed signed offsets and clamp candidate state when content/direction
 changes; abort or failure publishes neither clamp nor new output. Horizontal
 scrolling remains open. See [T65 validation](validation-t65.md).
+
+
+## Reversed wrap lines and cross alignment
+
+`.wrap_reverse(line_gap)` enables source-order line formation with lines placed
+from the cross end toward the cross start. It composes independently with
+`.reverse()` on rows or columns. `.wrap(line_gap)` restores forward cross
+placement. `.no_wrap()` clears both wrap flags and the line gap. These operations
+copy values; frame admission still checks container/flag consistency and finite
+nonnegative gaps.
+
+Align.START/END retain physical cross-edge meaning. New FLEX_START/FLEX_END
+follow wrap direction. CENTER is unchanged. STRETCH retains content-only sizing
+within min/max constraints; any leftover space falls back to flex start. Thus a
+fixed or maximum-clamped small child sits at the far edge of a reversed line
+unless an explicit physical or flex-relative override says otherwise.
+Main-axis Justify.START/END remain flow-relative.
+
+Line sizing/membership, intrinsic reconciliation, absolute physical insets,
+declaration paint/hit precedence, Tab order and keyed paths remain intact.
+Relative offsets apply after line placement. Row wrap-reverse can overflow above
+its content box; scroll_info.minimum then becomes negative under the same signed
+physical scroll, nested residual and transactional clamp rules as reversed
+columns. Horizontal scroll, RTL, align-content and full CSS/Taffy behavior remain
+open. See [T66 validation](validation-t66.md).

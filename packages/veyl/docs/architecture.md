@@ -294,6 +294,15 @@ Candidate slots retain/clamp both bounds before translated paint/hit generation;
 only commit publishes direction-dependent range/offset changes. No platform ABI
 changes are needed. See [T65 validation](validation-t65.md).
 
+T66 adds a separate wrap-reverse flag over unchanged source-order line/flex
+planning. Cross placement subtracts each line extent from the content end.
+Physical cross alignment remains explicit; flex-relative alignment and constrained
+stretch fallback map through wrap direction. Intrinsic reconciliation is reused.
+Reversed-row-wrap leading overflow uses the same signed scroll minimum as
+reversed-column main flow, with candidate-only range/offset clamps and common
+paint/hit translation. no_wrap clears wrap state explicitly. No native backend
+or ABI changes are needed. See [T66 validation](validation-t66.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.
