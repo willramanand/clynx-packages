@@ -671,3 +671,22 @@ chains reject cycles. These ownership and batch rules adapt the behavior rather
 than claiming Arc/Drop/Send or exact Rust Future semantics.
 [T64 validation](validation-t64.md) records real producer wake, late disposition,
 owned-result, cycle, bounded admission and shutdown evidence.
+
+
+## T65 reversed main-axis layout
+
+Reviewed FlexDirection and AlignContent/JustifyContent in pinned GPUI
+[style.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/style.rs),
+blob `323c79e004fef41ffce959ac67eee2600ab50d39`. RowReverse/ColumnReverse select
+negative main axes; flex-relative start/end are distinct from physical start/end.
+The pinned GPUI types convert into Taffy direction values. No Rust implementation
+text or Taffy layout code is copied.
+
+Original C3 placement now supports a reversed container flag over existing
+bounded row/column sizing and source-order line formation. C3 Justify.START/END
+remain flow-relative, with unchanged cross stacking and declaration paint/focus
+order. Reversed-column leading overflow has an explicit signed minimum in the
+existing vertical scroll model. This is a selected behavioral adaptation;
+RTL, wrap-reverse, horizontal scrolling and complete CSS/Taffy parity remain
+open. [T65 validation](validation-t65.md) records both-axis geometry, input order,
+signed nested scroll and transactional publication evidence.

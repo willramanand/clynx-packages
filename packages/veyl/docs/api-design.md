@@ -393,8 +393,9 @@ for (uint i = 0; i < 12; i++)
 
 The scroll range is the direct children's heights and inter-child gaps minus the
 available content height. It does not measure arbitrary overflowing descendants.
-Offsets are nonnegative: positive movement raises the content. They belong to
-keyed element state, survive rebuilds/reordering and reset after identity
+Forward-flow offsets are nonnegative; reversed-column leading overflow can
+extend the range below zero. Positive movement raises content in either case.
+Offsets belong to keyed element state, survive rebuilds/reordering and reset after identity
 retirement. Prepaint clamps a candidate offset if content shrinks or the viewport
 grows; a failed frame cannot publish that clamp. `Frame.bounds` is unscrolled
 after layout and translated after prepaint.
@@ -412,7 +413,7 @@ stale until a successful frame commit. During that interval, `hit` and another
 `scroll` return `STALE_LAYOUT`; `pointer` records the latest pointer state but
 returns zero without activating anything. The previous quad scene remains usable.
 Rebuild before routing more geometry-dependent input. `scroll_info(id)` returns
-the requested offset and last committed limit; a non-scrollable identity returns
+the requested offset and last committed minimum/limit; a non-scrollable identity returns
 `NOT_SCROLLABLE`. Dispatching scroll inside an active frame returns `FRAME_BUSY`.
 
 The demo processes individual ordered wheel events, flushing/rebuilding between
@@ -1892,3 +1893,30 @@ before freeing transport. A stale Sender lookup after engine shutdown rejects
 through the process-lifetime directory. This is no Send/Arc, implicit destructor,
 compiler-enforced move or general thread-safe Task claim. See
 [T64 validation](validation-t64.md).
+
+
+## Reversed flex direction and signed scrolling
+
+Containers accept `.row(padding,gap).reverse()` or
+`.column(padding,gap).reverse()`, with row_reverse/column_reverse convenience
+methods. reverse(false) restores forward flow. Selecting normal row/column also
+clears reversal, so call reverse after axis selection. A reversed noncontainer
+fails admission.
+
+Children are sized and grouped into wrapped lines in declaration order, then
+placed from the main-axis end. Justify.START/END mean flow-relative start/end in
+this API, corresponding to the flex-relative upstream choices; center and
+space-between retain their free-space rules. Cross alignment/line stacking do
+not reverse. Relative offsets apply after placement; absolute children retain
+physical edge insets and remain outside flow sizing. Reverse leaves declaration
+paint/hit precedence, Tab order and keyed paths intact. It does not set RTL or
+wrap-reverse.
+
+`scroll_info(id)` now returns ScrollInfo { offset, limit, minimum }. Forward
+containers retain minimum zero. Reversed columns can overflow above their
+initial edge, giving a negative minimum; initial offset remains zero. Physical
+positive distance moves content up, negative distance moves it down, clamped to
+[minimum,limit]. Deepest scroll routing preserves same-sign residuals. Rebuilds
+retain keyed signed offsets and clamp candidate state when content/direction
+changes; abort or failure publishes neither clamp nor new output. Horizontal
+scrolling remains open. See [T65 validation](validation-t65.md).

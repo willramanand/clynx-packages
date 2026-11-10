@@ -285,6 +285,15 @@ under its mutation guard. Shutdown cancels receivers and drains children before
 freeing transport. Shared completion notification/reset uses the same mutex as
 publication. No new platform ABI is exposed. See [T64 validation](validation-t64.md).
 
+T65 keeps reversed flex direction as a copied container flag. Existing source-
+order sizing/line planning runs first; placement then proceeds from the main
+end without reordering child links. Relative offsets follow placement, absolute
+insets remain physical, and paint/hit/focus declaration order is preserved.
+Reversed columns measure leading overflow into a finite signed scroll minimum.
+Candidate slots retain/clamp both bounds before translated paint/hit generation;
+only commit publishes direction-dependent range/offset changes. No platform ABI
+changes are needed. See [T65 validation](validation-t65.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

@@ -31,6 +31,7 @@ import background_priority_checks;
 import dedicated_checks;
 import session_local_checks;
 import rendezvous_checks;
+import reverse_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -84,6 +85,7 @@ fn int main()
     qoi_checks::run();
     image_decode_checks::run();
     alignment_checks::run();
+    reverse_checks::run();
     kit_button_checks::run();
     io::printn("Portable core/UI checks passed with standard-library threading; no project window, DirectWrite or wgpu backend");
     return 0;

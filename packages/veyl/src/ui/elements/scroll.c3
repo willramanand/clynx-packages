@@ -5,7 +5,7 @@ fn ScrollInfo? Tree.scroll_info(&self, ElementId id)
 {
     Slot* slot = resolve(self, id)!;
     if (!slot.scrollable) return NOT_SCROLLABLE~;
-    return {slot.offset, slot.scroll_max};
+    return {slot.offset, slot.scroll_max, slot.scroll_min};
 }
 // Positive pixels move content up. Unconsumed distance bubbles to scroll ancestors.
 fn ScrollResult? Tree.scroll(&self, float x, float y, float delta)
@@ -26,7 +26,7 @@ fn ScrollResult? Tree.scroll(&self, float x, float y, float delta)
         ScrollRegion region = state.scroll_regions[target - 1];
         Slot* slot = resolve(self, region.id)!;
         double offset = (double)slot.offset + remaining;
-        if (offset < 0) offset = 0;
+        if (offset < slot.scroll_min) offset = slot.scroll_min;
         if (offset > slot.scroll_max) offset = slot.scroll_max;
         float next = (float)offset;
         double moved = (double)next - (double)slot.offset;

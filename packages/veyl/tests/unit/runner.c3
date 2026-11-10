@@ -32,6 +32,7 @@ import background_priority_checks;
 import dedicated_checks;
 import session_local_checks;
 import rendezvous_checks;
+import reverse_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -84,6 +85,7 @@ fn void run()
     qoi_checks::run();
     image_decode_checks::run();
     alignment_checks::run();
+    reverse_checks::run();
     kit_button_checks::run();
     backend_checks::run();
     if (!abi::verify()) libc::exit(1);

@@ -55,19 +55,23 @@ struct Element
     ui::Color background, hover, pressed, foreground, focus_color, border_color;
     ui::Action action;
     String text;
-    bool is_container, is_row, wraps, has_background, has_hover, has_pressed, clips, scrolls;
+    bool is_container, is_row, reverses, wraps, has_background, has_hover, has_pressed, clips, scrolls;
     bool accepts_focus, disabled, has_focus_color;
     bool shaped, editable, composing, has_image, has_self_alignment;
 }
 fn Element box(Key key, float height) => { .key = key, .height_size = px(height) };
 fn Element Element.column(self, float padding, float gap)
 {
-    self.is_container = true; self.is_row = false; self.padding = padding; self.gap = gap; return self;
+    self.is_container = true; self.is_row = false; self.reverses = false; self.padding = padding; self.gap = gap; return self;
 }
 fn Element Element.row(self, float padding, float gap)
 {
-    self.is_container = true; self.is_row = true; self.padding = padding; self.gap = gap; return self;
+    self.is_container = true; self.is_row = true; self.reverses = false; self.padding = padding; self.gap = gap; return self;
 }
+// Reverse placement, not declaration/paint/focus order. Call after row/column.
+fn Element Element.reverse(self, bool value = true) { self.reverses = value; return self; }
+fn Element Element.row_reverse(self, float padding, float gap) => self.row(padding, gap).reverse();
+fn Element Element.column_reverse(self, float padding, float gap) => self.column(padding, gap).reverse();
 fn Element Element.width(self, Length size) { self.width_size = size; return self; }
 fn Element Element.height(self, Length size) { self.height_size = size; return self; }
 fn Element Element.grow(self, float weight = 1) { self.grow_weight = weight; return self; }
@@ -136,13 +140,13 @@ fn Element Element.scroll_y(self) { self.scrolls = true; self.clips = true; retu
 const LIMIT = 64;
 const DEPTH = 16;
 struct Path { Key[DEPTH] keys; uint depth; }
-struct Slot { Path path; ulong generation, activations; bool alive, scrollable; float offset, scroll_max, text_scroll; }
+struct Slot { Path path; ulong generation, activations; bool alive, scrollable; float offset, scroll_max, text_scroll, scroll_min; }
 struct Hit { ElementId id; ui::Rect bounds; ui::Action action; }
 struct FocusEntry { ElementId id; ui::Rect bounds; ui::Action action; bool editable; }
 struct TextField { ElementId id; ui::Rect clip; float x, y; sz offset, length; uint font_size, caret; }
 struct KeyArm { ElementId id; ui::Action action; input::Key key; }
 struct ScrollRegion { ElementId id; ui::Rect bounds; uint parent; }
-struct ScrollInfo { float offset, limit; }
+struct ScrollInfo { float offset, limit, minimum; }
 struct ScrollResult { float consumed, remaining; }
 struct Pointer { float x, y; bool pressed, released, down, cancelled; }
 struct NodeData
@@ -150,7 +154,7 @@ struct NodeData
     Element style; // text slice is cleared after copying into the frame text arena
     Path path;
     ui::Rect bounds, layout_bounds, clip_bounds;
-    float scroll_max;
+    float scroll_max, scroll_min;
     float intrinsic_width, intrinsic_height;
     float wrap_main, wrap_cross;
     bool wrap_measured;
@@ -239,7 +243,7 @@ fn bool selection_valid(Element e) @private
 fn bool valid_element(Element e) @private =>
     e.key != (Key)0 && valid_length(e.width_size) && valid_length(e.height_size) &&
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
-    math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) &&
+    math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) && (!e.reverses || e.is_container) &&
     valid_position(e) &&
     (!e.has_image || (e.image_fit >= ImageFit.CONTAIN && e.image_fit <= ImageFit.COVER)) && finite_color(e.image_tint) &&
     math::is_finite(e.grow_weight) && e.grow_weight >= 0 &&
@@ -457,7 +461,9 @@ fn void? Frame.prepaint(self)
         Slot* slot = &state.candidate[node.id.slot - 1];
         slot.scrollable = node.style.scrolls;
         slot.scroll_max = slot.scrollable ? node.scroll_max : 0;
+        slot.scroll_min = slot.scrollable ? node.scroll_min : 0;
         if (slot.offset > slot.scroll_max) slot.offset = slot.scroll_max;
+        if (slot.offset < slot.scroll_min) slot.offset = slot.scroll_min;
         if (!slot.scrollable) slot.offset = 0;
     }
     state.candidate_hit_count = 0;
