@@ -1,5 +1,5 @@
 module backend_input_checks;
-import platform::windows::raw @public, input, std::io, std::math, libc;
+import platform::windows::raw @public, platform, input, std::io, std::math, libc;
 fn void check(bool condition, String message)
 {
     if (!condition) { io::eprintfn("INPUT/FOCUS CHECK FAILED: %s", message); libc::exit(1); }
@@ -12,6 +12,7 @@ macro bool @fault_is(#expression, fault expected)
 fn void normalization()
 {
     check(raw::verify_input_abi(), "Independent native/C3 facts must match");
+    check(platform::capabilities().ime && platform::capabilities().text_input, "Windows reports the implemented IMM adapter; per-window availability is separate");
     raw::Input* native = mem::new(raw::Input);
     defer mem::free(native);
     input::Batch* batch = mem::new(input::Batch);

@@ -59,15 +59,19 @@ remain stable while their files are grouped by responsibility.
 | Seam | Values and responsibility |
 |---|---|
 | `platform` | `OperatingSystem`, implemented `Capabilities`, thread identity and monotonic milliseconds |
-| `platform::window` | Private opaque `Window`; open, explicit close, checked input poll, invalidation |
+| `platform::window` | Private opaque `Window`; open, explicit close, checked input poll, invalidation, typed text-input target/caret settings |
 | `text::backend` | Private `Layout`; open UTF8/font size, copied metrics/overhangs, raster into caller-owned grayscale slice, explicit close |
 | `gpu::surface` | Private renderer seam: selected window + wgpu instance → owned wgpu surface |
 | `platform::clipboard` | Typed thread-bound read/write service with caller-owned UTF8 output; private native locks/ownership |
 
-Windows currently reports native window, GPU surface, shaped text and basic scalar
-text input. IME and accessibility are false. Live text input remains pending
-interaction review. Capabilities describe implemented behavior, not
-portable-renderer aspirations or broad qualification.
+Windows reports native window, GPU surface, shaped text, scalar text input and
+the IMM composition/candidate adapter. Accessibility remains false. The IME flag
+means that the backend adapter is implemented; it does not guarantee that an
+input method is installed or qualify any language. Per-window text-input settings
+return candidate availability separately. Basic text-field interaction has been
+reviewed live; real IME/language/TSF qualification remains pending. Capabilities
+describe implemented behavior, not portable-renderer aspirations or broad
+qualification.
 
 ## Build and verification
 

@@ -99,7 +99,12 @@ Tab/Escape/resize/click cancellation gate late results. Focused paint/lifecycle
 checks and native message/GPU smoke pass. Live basic text-field review ran;
 real IME candidate behavior remains pending.
 
-Next continue T5 with native IME candidate/focus integration, then richer keyboard/action routing and
+T23 connects committed caret/target settings to scoped Windows cancellation,
+context association and first-candidate positioning. Fake-IMM failure/cleanup and
+caret/identity/abort checks pass. Basic live editing and focus transitions remain
+usable with this adapter active; actual language/IME review is still unverified.
+
+Next fix the color conversion seen in live review, then continue T5 with richer keyboard/action routing and
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays

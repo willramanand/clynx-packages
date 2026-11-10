@@ -51,7 +51,8 @@ Button identity/local counts survive swapping order. See
 
 The demo also contains an editable text field: click or Tab to focus, type, drag
 to select, and use Ctrl+A/C/X/V/Z/Y. Its model, shaping geometry and component behavior
-have headless regression coverage; live typing/visual review is pending. See
+have headless regression coverage; basic live typing/selection/undo review has
+also run. Broader input qualification remains pending. See
 [T14](docs/validation-t14.md), [T15](docs/validation-t15.md),
 [T16](docs/validation-t16.md), [T17](docs/validation-t17.md) and
 [T18](docs/validation-t18.md). Clipboard checks use simulated services; real
@@ -59,9 +60,11 @@ clipboard interaction has not been exercised.
 Logical editing now uses Unicode 17 extended grapheme clusters; all 766 official
 boundary conformance cases pass. See [T19 validation](docs/validation-t19.md).
 Composition now has owned Windows packets and provisional field presentation,
-cancellation and one-step finalization/undo. Native candidate/focus integration
-and real IME review remain pending. See [T20](docs/validation-t20.md),
-[T21](docs/validation-t21.md) and [T22 validation](docs/validation-t22.md).
+cancellation and one-step finalization/undo. Typed caret/target settings now
+connect native candidate positioning and context association; real IME/language
+review remains pending. See [T20](docs/validation-t20.md),
+[T21](docs/validation-t21.md), [T22](docs/validation-t22.md) and
+[T23 validation](docs/validation-t23.md).
 
 Rows and columns support measured content, pixel/percentage sizes, min/max bounds,
 weighted grow and alignment. See [T11 validation](docs/validation-t11.md).

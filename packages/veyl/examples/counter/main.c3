@@ -175,6 +175,7 @@ fn void? run(bool smoke)
     defer mem::free(batch);
     input::Size size = {960, 640};
     (void)rebuild(&tree, &app, counter, metrics, editor, edit_controller, size)!;
+    (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;
     bool quit = false;
     uint frames = 0;
     ulong start = gpu::ticks();
@@ -199,9 +200,11 @@ fn void? run(bool smoke)
             }
             // Rebuild CPU geometry before the next ordered event; present once below.
             if (rebuild(&tree, &app, counter, metrics, editor, edit_controller, size)!) changed = true;
+            (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;
         }
         if (quit) break;
         if (rebuild(&tree, &app, counter, metrics, editor, edit_controller, size)!) changed = true;
+        (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;
         if (changed || smoke)
         {
             if (gpu::draw(renderer, tree.quads()!, tree.text_pixels()!)!) frames++;

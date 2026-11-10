@@ -21,3 +21,12 @@ fn bool? poll(Window window, input::Batch* batch, bool wait)
     return raw::poll_input(window.state, wait, batch);
 }
 fn void invalidate(Window window) { raw::invalidate(window.state); }
+fn bool? text_input(Window window, input::TextInput settings)
+{
+    if (!window.state || window.thread != platform::thread_id() || !settings.valid()) return WINDOW_FAILED~;
+    raw::TextInput native = {{settings.target.tree, settings.target.generation, settings.target.slot},
+        settings.x, settings.y, settings.width, settings.height, (uint)settings.composing};
+    int status = raw::text_input(window.state, &native);
+    if (status < 0) return WINDOW_FAILED~;
+    return status != 0;
+}

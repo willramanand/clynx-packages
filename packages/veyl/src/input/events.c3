@@ -12,6 +12,16 @@ const SHIFT = (Modifiers)1;
 const CONTROL = (Modifiers)2;
 const ALT = (Modifiers)4;
 struct Size { uint width, height; }
+struct TextTarget { ulong tree, generation; uint slot; }
+fn bool TextTarget.equals(self, TextTarget other) => self.tree == other.tree && self.generation == other.generation && self.slot == other.slot;
+struct TextInput { TextTarget target; float x, y, width, height; bool composing; }
+fn bool TextInput.valid(self)
+{
+    if (!math::is_finite(self.x) || !math::is_finite(self.y) || !math::is_finite(self.width) || !math::is_finite(self.height)) return false;
+    if (!self.target.slot) return !self.target.tree && !self.target.generation && !self.x && !self.y && !self.width && !self.height && !self.composing;
+    return self.target.tree && self.target.generation && self.x >= 0 && self.y >= 0 && self.width > 0 && self.height > 0 &&
+        self.x + self.width <= 16384 && self.y + self.height <= 16384;
+}
 const COMPOSITION_LIMIT = 2048;
 struct CompositionText { uint length, anchor, caret; char[COMPOSITION_LIMIT] storage; }
 fn bool CompositionText.valid(&self)

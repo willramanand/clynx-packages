@@ -5,3 +5,5 @@ excuse { WINDOW_FAILED }
 struct Window { void* state; uint thread; }
 // Backend: open(String,uint,uint), close(Window*), poll(Window,Batch*,bool),
 // invalidate(Window). OS handles never enter the public application interface.
+// text_input(Window,input::TextInput) returns candidate availability; false
+// leaves ordinary keyboard editing usable even without an installed input method.

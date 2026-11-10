@@ -15,6 +15,8 @@ struct NativeWindow {
     int closed;
     InputTextDecoder text;
     int composing, input_error;
+    TextInput text_input;
+    int text_input_configured, ime_available, ime_cancelling, association_ready;
 };
 _Static_assert(sizeof(InputEvent) == 2100, "C3 event ABI");
 _Static_assert(sizeof(Input) == 268836, "C3 Input ABI");
@@ -45,8 +47,18 @@ static void simple_event(NativeWindow* app, uint32_t kind) {
     InputEvent event = {0}; event.kind = kind; enqueue(app, event);
 }
 static const InputImeApi ime_api = {ImmGetContext, ImmReleaseContext, ImmGetCompositionStringW};
+static const InputImeUiApi ime_ui_api = {&ime_api, ImmNotifyIME, ImmSetCandidateWindow, ImmAssociateContextEx};
 static void composition_end(NativeWindow* app) {
     if (app->composing) { app->composing = 0; simple_event(app, INPUT_COMPOSITION_END); }
+}
+static void composition_cancel(NativeWindow* app) {
+    int active = app->composing;
+    composition_end(app); // Clear authority before synchronous native callbacks.
+    if (active) {
+        app->ime_cancelling = 1;
+        (void)input_ime_cancel(&ime_ui_api, app->window);
+        app->ime_cancelling = 0;
+    }
 }
 static uint32_t key_code(WPARAM key) {
     switch (key) {
@@ -89,7 +101,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     if (!app) return DefWindowProcW(window, msg, wp, lp);
     switch (msg) {
     case WM_SIZE: {
-        composition_end(app);
+        composition_cancel(app);
         app->text.high = 0;
         app->input.width = LOWORD(lp); app->input.height = HIWORD(lp);
         InputEvent event = {0}; event.kind = INPUT_RESIZE;
@@ -108,7 +120,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_LBUTTONDOWN:
-        composition_end(app);
+        composition_cancel(app);
         SetFocus(window);
         SetCapture(window);
         app->input.mouse_x = (float)GET_X_LPARAM(lp);
@@ -128,7 +140,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CAPTURECHANGED:
         if (app->input.down) {
             app->input.down = 0;
-            composition_end(app);
+            composition_cancel(app);
             simple_event(app, INPUT_CANCEL);
         }
         return 0;
@@ -136,8 +148,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     case WM_KEYUP: {
         uint32_t key = key_code(wp);
         if (!key) break;
-        if (msg == WM_KEYDOWN && key == INPUT_KEY_ESCAPE && app->composing) { composition_end(app); return 0; }
-        if (msg == WM_KEYDOWN && key == INPUT_KEY_TAB) composition_end(app);
+        if (msg == WM_KEYDOWN && key == INPUT_KEY_ESCAPE && app->composing) { composition_cancel(app); return 0; }
+        if (msg == WM_KEYDOWN && key == INPUT_KEY_TAB) composition_cancel(app);
         if (key == INPUT_KEY_ESCAPE) app->text.high = 0;
         InputEvent event = {0};
         event.kind = msg == WM_KEYDOWN ? INPUT_KEY_DOWN : INPUT_KEY_UP;
@@ -155,6 +167,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     case WM_IME_SETCONTEXT:
         return DefWindowProcW(window, msg, wp, lp & ~(LPARAM)ISC_SHOWUICOMPOSITIONWINDOW);
     case WM_IME_STARTCOMPOSITION:
+        if (app->ime_cancelling || (app->text_input_configured && !app->text_input.target.slot)) return 0;
         app->text.high = 0;
         if (!app->composing) { app->composing = 1; simple_event(app, INPUT_COMPOSITION_START); }
         return 0;
@@ -168,10 +181,14 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_IME_ENDCOMPOSITION: composition_end(app); return 0;
     case WM_IME_CHAR: return 0;
+    case WM_IME_NOTIFY:
+        if (wp == IMN_OPENCANDIDATE && app->text_input.target.slot && (lp & 1))
+            app->ime_available = input_ime_position(&ime_ui_api, window, &app->text_input);
+        break;
     case WM_SETFOCUS:
         app->input.focused = 1; simple_event(app, INPUT_FOCUS_IN); return 0;
     case WM_KILLFOCUS:
-        composition_end(app);
+        composition_cancel(app);
         app->input.focused = 0; app->input.down = 0;
         simple_event(app, INPUT_FOCUS_OUT);
         if (GetCapture() == window) ReleaseCapture();
@@ -246,6 +263,24 @@ int platform_window_handles(NativeWindow* app, WindowHandles* handles) {
 }
 
 void platform_window_invalidate(NativeWindow* app) { if (on_thread(app)) app->input.dirty = 1; }
+int platform_window_text_input(NativeWindow* app, const TextInput* value) {
+    if (!on_thread(app) || !app->window || !input_ime_settings_valid(value)) return -1;
+    TextInput prior = app->text_input;
+    int target_changed = prior.target.tree != value->target.tree || prior.target.generation != value->target.generation || prior.target.slot != value->target.slot;
+    if (app->composing && (target_changed || !value->composing)) composition_cancel(app);
+    int same = app->text_input_configured && !target_changed && prior.x == value->x && prior.y == value->y &&
+        prior.width == value->width && prior.height == value->height && prior.composing == value->composing;
+    if (same && app->association_ready) return app->ime_available;
+    int association_changed = !app->text_input_configured || !prior.target.slot != !value->target.slot;
+    app->text_input = *value; app->text_input_configured = 1; app->ime_available = 0;
+    if (association_changed || !app->association_ready) {
+        app->association_ready = input_ime_associate(&ime_ui_api, app->window, value->target.slot != 0);
+        if (!app->association_ready) return 0;
+    }
+    if (!value->target.slot) return 0;
+    app->ime_available = input_ime_position(&ime_ui_api, app->window, value);
+    return app->ime_available;
+}
 uint64_t platform_ticks(void) { return GetTickCount64(); }
 uint32_t platform_thread_id(void) { return GetCurrentThreadId(); }
 uint32_t platform_input_fact(uint32_t index) {
@@ -265,7 +300,9 @@ uint32_t platform_input_fact(uint32_t index) {
         INPUT_KEY_C, INPUT_KEY_V, INPUT_KEY_X,
         offsetof(InputEvent, composition), sizeof(CompositionText), offsetof(CompositionText, storage),
         INPUT_COMPOSITION_LIMIT, INPUT_COMPOSITION_START, INPUT_COMPOSITION_UPDATE,
-        INPUT_COMPOSITION_COMMIT, INPUT_COMPOSITION_END
+        INPUT_COMPOSITION_COMMIT, INPUT_COMPOSITION_END,
+        sizeof(TextInput), sizeof(TextTarget), offsetof(TextTarget, slot), offsetof(TextInput, x),
+        offsetof(TextInput, height), offsetof(TextInput, composing)
     };
     return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

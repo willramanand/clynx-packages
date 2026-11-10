@@ -3,6 +3,7 @@
 // cleanup and malformed-input checks without calling a user's input method.
 #include <windows.h>
 #include <imm.h>
+#include <math.h>
 #include "window.h"
 
 typedef struct {
@@ -65,4 +66,45 @@ static int input_ime_collect(const InputImeApi* api, HWND window, DWORD flags, I
     for (uint32_t i = 0; i < length; ++i) output[i] = result[i];
     *count = length;
     return 1;
+}
+
+typedef struct {
+    const InputImeApi* input;
+    BOOL (WINAPI *notify)(HIMC, DWORD, DWORD, DWORD);
+    BOOL (WINAPI *candidate)(HIMC, LPCANDIDATEFORM);
+    BOOL (WINAPI *associate)(HWND, HIMC, DWORD);
+} InputImeUiApi;
+
+static int input_ime_settings_valid(const TextInput* value) {
+    if (!value || value->composing > 1 || !isfinite(value->x) || !isfinite(value->y) ||
+        !isfinite(value->width) || !isfinite(value->height)) return 0;
+    if (!value->target.slot) return !value->target.tree && !value->target.generation &&
+        !value->x && !value->y && !value->width && !value->height && !value->composing;
+    return value->target.tree && value->target.generation && value->x >= 0 && value->y >= 0 &&
+        value->width > 0 && value->height > 0 && value->x + value->width <= 16384 && value->y + value->height <= 16384;
+}
+static int input_ime_cancel(const InputImeUiApi* api, HWND window) {
+    if (!api || !api->input || !api->input->acquire || !api->input->release || !api->notify) return 0;
+    HIMC context = api->input->acquire(window);
+    if (!context) return 0;
+    int valid = api->notify(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0) != 0;
+    if (!api->input->release(window, context)) valid = 0;
+    return valid;
+}
+static int input_ime_associate(const InputImeUiApi* api, HWND window, int enabled) {
+    return api && api->associate && api->associate(window, NULL, enabled ? IACE_DEFAULT : 0);
+}
+static int input_ime_position(const InputImeUiApi* api, HWND window, const TextInput* value) {
+    if (!input_ime_settings_valid(value) || !value->target.slot || !api || !api->input ||
+        !api->input->acquire || !api->input->release || !api->candidate) return 0;
+    HIMC context = api->input->acquire(window);
+    if (!context) return 0;
+    CANDIDATEFORM form = {0};
+    form.dwStyle = CFS_EXCLUDE;
+    form.rcArea.left = (LONG)floorf(value->x); form.rcArea.top = (LONG)floorf(value->y);
+    form.rcArea.right = (LONG)ceilf(value->x + value->width); form.rcArea.bottom = (LONG)ceilf(value->y + value->height);
+    form.ptCurrentPos.x = form.rcArea.left; form.ptCurrentPos.y = form.rcArea.bottom;
+    int valid = api->candidate(context, &form) != 0;
+    if (!api->input->release(window, context)) valid = 0;
+    return valid;
 }

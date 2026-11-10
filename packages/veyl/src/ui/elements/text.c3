@@ -1,5 +1,5 @@
 module ui::elements;
-import text, ui, std::math;
+import text, ui, input, std::math;
 excuse { NOT_EDITABLE }
 fn float text_origin_x(State* state, NodeData* node) @private =>
     node.bounds.x + node.style.padding - state.candidate[node.id.slot - 1].text_scroll;
@@ -130,4 +130,36 @@ fn bool? Tree.pointer_down(&self)
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
     return state.pointer.down && state.window_active && !state.layout_dirty;
+}
+// Copied committed display geometry; no pointer into a layout or native object.
+fn ui::Rect? Tree.text_caret(&self, ElementId id)
+{
+    State* state = validate_tree(self)!;
+    if (state.active) return FRAME_BUSY~;
+    if (state.layout_dirty) return STALE_LAYOUT~;
+    (void)resolve(self, id)!;
+    foreach (field : state.fields[:state.field_count])
+    {
+        if (!field.id.equals(id)) continue;
+        String value = (String)state.committed_text[field.offset:field.length];
+        text::Caret caret = state.scene.atlas.caret(value, field.font_size, field.caret)!;
+        float x = field.x + caret.x - 0.5f;
+        if (field.clip.width >= 1)
+        {
+            if (x < field.clip.x) x = field.clip.x;
+            if (x + 1 > field.clip.x + field.clip.width) x = field.clip.x + field.clip.width - 1;
+        }
+        return ((ui::Rect){x, field.y + caret.y, 1, caret.height}).intersection(field.clip);
+    }
+    return NOT_EDITABLE~;
+}
+fn input::TextInput? Tree.text_input(&self, bool composing = false)
+{
+    if (!self.edit_action()!) return {};
+    ElementId id = self.focused()!;
+    ui::Rect caret = self.text_caret(id)!;
+    if (!caret.width || !caret.height) return {};
+    input::TextInput result = {{id.tree, id.generation, id.slot}, caret.x, caret.y, caret.width, caret.height, composing};
+    if (!result.valid()) return INVALID_ELEMENT~;
+    return result;
 }

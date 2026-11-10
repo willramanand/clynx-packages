@@ -49,12 +49,20 @@ fn void run()
     show(&tree, &value, controller)!!;
     el::ElementId id = field::field(&tree)!!;
     tree.focus(id)!!; show(&tree, &value, controller)!!;
+    input::TextInput settings = tree.text_input()!!;
+    check(settings.valid() && settings.target.tree == id.tree && settings.target.generation == id.generation &&
+        settings.target.slot == id.slot && settings.x >= 8 && settings.x + settings.width <= 192,
+        "Native input settings carry exact keyed identity and clipped committed caret geometry");
     check(!send(&tree, controller, &value, result("unstarted"))!!.changed() && value.value()!! == "abc", "Final input requires an explicit eligible start");
     (void)send(&tree, controller, &value, {.kind = input::Kind.COMPOSITION_START})!!;
     show(&tree, &value, controller)!!;
     (void)send(&tree, controller, &value, update("に😀", 3, 7))!!;
     show(&tree, &value, controller)!!;
     check(tree.text_value(id)!! == "aに😀" && value.value()!! == "abc" && !controller.history.count, "Provisional display leaves committed model/history unchanged");
+    settings = tree.text_input(controller.composing)!!;
+    check(settings.valid() && settings.composing && settings.x >= 8 && settings.x + settings.width <= 192 && settings.y + settings.height <= 48,
+        "Provisional native candidate anchor shares committed presentation clipping");
+    ui::Rect prior_caret = tree.text_caret(id)!!;
     bool underline = false;
     foreach (quad : tree.quads()!!)
     {
@@ -70,6 +78,7 @@ fn void run()
     (void)send(&tree, controller, &value, update("new", 3, 3))!!;
     show(&tree, &value, controller, false)!!;
     check(tree.text_value(id)!! == "aに😀", "Aborted frame preserves previous display/geometry");
+    check(tree.text_caret(id)!!.x == prior_caret.x, "Aborted preedit frame cannot publish a new native candidate anchor");
     check(@fault_is(send(&tree, controller, &value, result("final")), text_input::STALE_TEXT), "Input rejects unpublished provisional geometry");
     show(&tree, &value, controller)!!;
     check(send(&tree, controller, &value, result("仮名"))!!.text_changed && value.value()!! == "a仮名" && controller.history.count == 2, "Final result records one content edit");
@@ -100,6 +109,7 @@ fn void run()
     (void)send(&tree, controller, &value, {.kind = input::Kind.COMPOSITION_START})!!; show(&tree, &value, controller)!!;
     (void)send(&tree, controller, &value, {.kind = input::Kind.FOCUS_OUT})!!;
     check(!controller.composing && !controller.composition.active && value.value()!! == "abc", "Blur discards only preedit");
+    check(!tree.text_input()!!.target.slot, "Unfocused window disables native composition association");
     tree.window_focus(true)!!; show(&tree, &value, controller)!!;
     (void)send(&tree, controller, &value, {.kind = input::Kind.COMPOSITION_START})!!; show(&tree, &value, controller)!!;
     (void)send(&tree, controller, &value, {.kind = input::Kind.RESIZE, .size = {200, 80}})!!; show(&tree, &value, controller)!!;

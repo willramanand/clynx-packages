@@ -17,8 +17,8 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - Raw ABI subset49functions/122types/40initializers ≠ complete wgpu API.
 - C3 no implicit destructor/copy hook; scoped cleanup ≠ compiler-enforced RAII.
 - First UI borrows GPUI architecture; no GPUI source/API/component parity claim.
-- First text bitmap ASCII; T12 DirectWrite shaped single lines + grayscale atlas; bounded editing added; native IME/accessibility deferred.
-- Native input ! bounded ordered normalized events; navigation/activation/edit keys + basic scalar text packets; IME/full key map deferred.
+- First text bitmap ASCII; T12 DirectWrite shaped single lines + grayscale atlas; bounded editing + IMM adapter added; real IME/accessibility qualification deferred.
+- Native input ! bounded ordered normalized events; navigation/activation/edit keys + owned scalar/composition packets; full key map + broader IME remain.
 - No runtime network services, telemetry, package fetching or incidental downloads.
 
 ## §I
@@ -41,7 +41,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.architecture: responsibility-based source groups; examples + tests separate from library; target manifest selects backends; generated ABI code colocated with backend/verification consumers.
 - I.editing: bounded copied UTF8 Buffer values + checked byte selections; atomic insert/replace/delete, Unicode17 extended grapheme navigation, explicit edit result/revision; bounded explicit History undo/redo; IME/visual-bidi/word movement remain.
 - I.clipboard: thread-checked typed Service.read(caller_slice)/write(UTF8); selected Windows scoped Unicode adapter; copy/cut/paste via injected service, headless tests use mocks only.
-- I.composition: copied portable Session.begin/update/preview/commit/cancel; bounded scalar-boundary preedit separate from grapheme-boundary committed Buffer; explicit History commit; native IME bridge/widget pending.
+- I.composition: copied portable Session.begin/update/preview/commit/cancel; bounded scalar-boundary preedit separate from grapheme-boundary committed Buffer; keyed widget + explicit History commit; scoped Windows IMM adapter, typed target/caret settings through renderer; actual IME/language review pending.
 
 ## §V
 
@@ -91,6 +91,7 @@ V43: editing ! pinned Unicode17 UAX29r47 extended grapheme boundaries for select
 V44: composition ! copied provisional text separate from committed Buffer/history; begin captures text/revision/selection; divergence rejects update/preview/commit; cancel preserves committed state; final result replaces captured selection in one history edit; invalid/capacity/history/revision failure preserves session+model.
 V45: composition packets ! bounded owned UTF8 payloads + scalar-boundary byte cursors; native IMM context scoped, exact byte counts + strict surrogate conversion; ordered result before following preedit; normalization failure cannot publish partial batch; large queues explicitly allocated.
 V46: composing field ! keyed focus + explicit start gates provisional/result packets; blur/cancel/resize/target change/escape/tab reject late results until new start; committed model/history isolated until finalization; provisional underline/selection/caret share clip/reveal; failed frame preserves prior display geometry; stage controller/session with entity admission.
+V47: native IME settings ! copied target identity + finite clipped client caret rectangle; disabled/changed target cancels native composition before context reassociation; scoped candidate/cancel context cleanup on all paths; no IMM handles escape backend; unavailable input method cannot block ordinary editing.
 
 ## §T
 
@@ -99,7 +100,7 @@ T1|x|Pin local tools/dependencies; architecture/API/provenance + build scripts|V
 T2|x|Typed ownership/weak lease prototype; safe+unchecked runtime checks pass; disposable payload copy rejected at compile time|V2,V3,V4,V5,V6,V9,V10,I.ownership,I.check
 T3|x|C3 scene/state/layout/click demo through real wgpu-native window;3frames/0GPUerrors + native increment/reset/maximize/Escape observed|V1,V6,V7,V8,I.gpu,I.ui,I.run
 T4|x|Generated C3 raw40functions/99types/30initializers + C3 GPU lifecycle;768ABI/194defaults + checks/smoke/nativeinteraction pass; public ownership API preserved|V1,V3,V6,V7,V9,V10,V11,I.gpu,I.bindings
-T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T20; full keyboard/native IME remain, live text/clipboard review pending|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard,I.composition
+T5|~|Port selected GPUI entity/context/element behavior with pinned upstream mapping; current slice T23; full keyboard/richer layout/render remain, real IME/clipboard review pending|V1,V4,V5,I.ui,I.entities,I.elements,I.scroll,I.input,I.layout,I.text,I.editing,I.clipboard,I.composition
 T6|.|Port selected GPUI Kit components; macOS/Linux adapters; broaden qualification after useful slice|V1,I.ui
 T7|x|T5 entity/context slice: checked scoped value access, typed weak observers/deferred notification/invalidation; counter+metrics adoption; safe+unchecked checks/native interaction pass|V1,V2,V3,V4,V5,V6,V8,V9,V10,V12,V13,V14,V15,I.entities,I.ui
 T8|x|T5 element slice: checked phases, scoped builder, exact keyed identity + retained press/count state, committed hit/paint output; safe+unchecked/native checks + reorder/drag/resize review pass|V1,V5,V6,V8,V9,V16,V17,V18,V19,V20,I.elements,I.entities,I.ui,I.gpu
@@ -117,6 +118,7 @@ T19|x|T5 grapheme editing: pinned Unicode17 properties + 766 official conformanc
 T20|x|T5 portable composition model: copied preedit/preview, captured selection/revision, atomic final history edit + cancellation/divergence; Windows headless + portable safe/unchecked checks pass; native IME events/widget/candidate positioning remain|V1,V9,V32,V34,V35,V36,V37,V43,V44,I.composition,I.editing,I.check
 T21|x|T5 owned composition transport: typed payloads + Win32 scoped IMM query adapter/lifecycle; fake IMM/strict UTF16/normalization + Windows headless/portable safe/unchecked checks pass; live IME/widget integration remains|V1,V5,V6,V9,V11,V24,V25,V32,V38,V44,V45,I.input,I.platform,I.composition,I.check
 T22|x|T5 composing field/controller: keyed lifecycle gate, provisional display/underline/scalar caret, final history edit + demo staged entity integration; headless safe/unchecked, native lifecycle/GPU smoke + live basic widget review pass; native candidate/real IME review remains|V1,V9,V15,V18,V21,V26,V34,V37,V39,V40,V43,V44,V45,V46,I.elements,I.input,I.editing,I.composition,I.check
+T23|x|T5 IME focus/candidate adapter: committed clipped caret + typed target settings, renderer/window seam, scoped native cancellation/association/candidate positioning; fake OS + safe/unchecked/native/GPU + live basic focus/edit checks pass; actual IME language/TSF qualification remains|V1,V3,V5,V6,V9,V11,V18,V21,V26,V32,V39,V40,V45,V46,V47,I.platform,I.input,I.text,I.composition,I.gpu,I.check
 
 ## §B
 
@@ -177,3 +179,4 @@ B53|2026-11-09|clipboard routing used multiline unbraced if body|add braces; mec
 B54|2026-11-09|architecture source scan used host ANSI decoding on Unicode fixture|explicit UTF8 read; tooling locale correction, no new UI invariant
 B55|2026-11-09|single-letter uppercase aliases parsed as constants instead of grapheme property types|use Property/Indic aliases; mechanical recurrence of B43
 B56|2026-11-09|composition test imported nonexistent std::mem module instead of available core mem namespace|remove redundant import; mechanical, no new invariant
+B57|2026-11-09|new text-input geometry function relied on another source file's input import|add file-local import; mechanical, no new invariant

@@ -702,6 +702,12 @@ Render the active session's copied `Preview` using `text_field` followed by
 Provisional scalar caret offsets are accepted only inside the marked range;
 ordinary fields still require grapheme boundaries. The marked underline, caret,
 selection and visible glyph tiles share clipping and horizontal reveal. Rebuild
-after each ordered event. Native candidate/focus integration and actual IME
-interaction remain pending. See [T20](validation-t20.md),
+after each ordered event. `Tree.text_input(composing)` now copies the eligible
+target and clipped committed caret rectangle. Pass it to
+`gpu::text_input(renderer, settings)` after each event/rebuild, including focus
+changes. Windows cancels old composition, changes context association and positions
+its first candidate list. The returned boolean reports candidate availability;
+an absent input method does not prevent ordinary editing. No native input context
+escapes the adapter. Actual IME/language interaction remains pending.
+See [T23](validation-t23.md), [T20](validation-t20.md),
 [T21](validation-t21.md) and [T22 validation](validation-t22.md).

@@ -92,7 +92,7 @@ struct Path { Key[DEPTH] keys; uint depth; }
 struct Slot { Path path; ulong generation, activations; bool alive, scrollable; float offset, scroll_max, text_scroll; }
 struct Hit { ElementId id; ui::Rect bounds; ui::Action action; }
 struct FocusEntry { ElementId id; ui::Rect bounds; ui::Action action; bool editable; }
-struct TextField { ElementId id; ui::Rect clip; float x, y; sz offset, length; uint font_size; }
+struct TextField { ElementId id; ui::Rect clip; float x, y; sz offset, length; uint font_size, caret; }
 struct KeyArm { ElementId id; ui::Action action; input::Key key; }
 struct ScrollRegion { ElementId id; ui::Rect bounds; uint parent; }
 struct ScrollInfo { float offset, limit; }
@@ -317,7 +317,7 @@ fn void? prepare_regions(State* state, uint index, float shift, ui::Rect inherit
             ui::Rect clip = node.clip_bounds.intersection(content_bounds(node))!;
             state.candidate_fields[state.candidate_field_count++] = {node.id, clip,
                 text_origin_x(state, node), node.bounds.y + (node.bounds.height - node.text_run.height) / 2,
-                node.text_offset, node.text_length, node.style.font_size};
+                node.text_offset, node.text_length, node.style.font_size, node.style.selection.caret};
         }
     }
     ui::Rect child_clip = node.clip_bounds;

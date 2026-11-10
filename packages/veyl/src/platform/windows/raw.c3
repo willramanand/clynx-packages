@@ -17,11 +17,14 @@ struct Input
     Event[128] events;
 }
 struct WindowHandles { void* instance; void* window; }
+struct TextTarget { ulong tree, generation; uint slot; }
+struct TextInput { TextTarget target; float x, y, width, height; uint composing; }
 extern fn NativeWindow* open(char* title, uint width, uint height) @cname("platform_window_open");
 extern fn void close(NativeWindow* window) @cname("platform_window_close");
 extern fn int poll(NativeWindow* window, int wait, Input* input) @cname("platform_window_poll");
 extern fn int handles(NativeWindow* window, WindowHandles* handles) @cname("platform_window_handles");
 extern fn void invalidate(NativeWindow* window) @cname("platform_window_invalidate");
+extern fn int text_input(NativeWindow* window, TextInput* settings) @cname("platform_window_text_input");
 extern fn ulong ticks() @cname("platform_ticks");
 extern fn uint thread_id() @cname("platform_thread_id");
 extern fn uint input_fact(uint index) @cname("platform_input_fact");
@@ -44,7 +47,9 @@ const uint[] INPUT_FACTS = {
     (uint)$reflect(Event.composition).offset, (uint)CompositionText::size,
     (uint)$reflect(CompositionText.storage).offset,
     input::COMPOSITION_LIMIT, (uint)input::Kind.COMPOSITION_START, (uint)input::Kind.COMPOSITION_UPDATE,
-    (uint)input::Kind.COMPOSITION_COMMIT, (uint)input::Kind.COMPOSITION_END
+    (uint)input::Kind.COMPOSITION_COMMIT, (uint)input::Kind.COMPOSITION_END,
+    (uint)TextInput::size, (uint)TextTarget::size, (uint)$reflect(TextTarget.slot).offset,
+    (uint)$reflect(TextInput.x).offset, (uint)$reflect(TextInput.height).offset, (uint)$reflect(TextInput.composing).offset
 };
 fn bool verify_input_abi()
 {

@@ -372,6 +372,11 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}) @nodiscard
     if (state.errors.load()) return RENDER_FAILED~;
     return true;
 }
+fn bool? text_input(RendererOwner owner, input::TextInput settings) @nodiscard
+{
+    State* state = state_for(owner)!;
+    return win::text_input(state.window, settings);
+}
 
 fn uint? errors(RendererOwner owner) @nodiscard => state_for(owner)!.errors.load();
 fn ulong ticks() => platform::ticks();
