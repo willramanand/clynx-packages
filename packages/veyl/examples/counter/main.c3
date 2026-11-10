@@ -369,7 +369,7 @@ fn void? run(bool smoke)
     MetricsEntity metrics = metric_store.new({})!;
     defer metrics.release()!!;
     MetricsInit metrics_init = {.target = metrics.downgrade()!,
-        .work = background::spawn_future{MetricsWork,uint}(&app, {.clicks=counter.read(&app)!.clicks}, &prepare_metrics)!};
+        .work = background::spawn_future{MetricsWork,uint}(&app, {.clicks=counter.read(&app)!.clicks}, &prepare_metrics, gpui::BackgroundPriority.LOW)!};
     defer metrics_init.dispose();
     tasks::Task{uint} initial_metrics = future::adopt{MetricsInit, uint}(&app, &metrics_init, &initialize_metrics)!;
     defer initial_metrics.release()!!;

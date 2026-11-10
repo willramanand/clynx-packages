@@ -47,8 +47,7 @@ fn void? promote_background_timers(BackgroundEngine* engine) @private
         first.timer_waiting = false;
         if (first.queued) continue;
         if (first.running) { first.wake_requested = true; continue; }
-        if (catch err = engine.pool.try_add_task(&background_worker, first)) { background_timer_fail(first, err); }
-        else { first.queued = true; }
+        if (catch err = enqueue_background(first)) background_timer_fail(first, err);
     }
 }
 fn int background_timer_main(void* value) @private

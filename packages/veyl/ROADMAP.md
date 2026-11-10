@@ -314,7 +314,16 @@ unchecked and 23 compile-time rejections pass; the timer-backed demo builds.
 Priorities, dedicated sessions, broader scheduling/context APIs and live/GPU
 review remain open.
 
-Next continue T5 with priority/remaining scheduler APIs, remaining app/context and input APIs
+T61 adds typed HIGH/MEDIUM/LOW priorities, MEDIUM default, engine-owned bounded
+FIFO ready lanes and deterministic 6:3:1 weighted dispatch. Two pool drainers
+select checked slot/generation entries; queued/claimed cancellation retains
+payloads until worker retirement. Priorities persist across self/external/timer
+wakes. Portable/Windows headless checked/unchecked live gated selection,
+low-priority progress, rollback/lifetime and 23 compile-time rejections pass.
+The low-priority metrics demo builds; dedicated/realtime sessions, broader
+scheduler/context facades and live/GPU review remain open.
+
+Next continue T5 with dedicated/remaining scheduler APIs, remaining app/context and input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
@@ -344,7 +353,7 @@ API audit remains open.
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
-| Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks, foreground tasks/results/dependencies, background CPU jobs/future polling, independent timers and weak cross-thread wakes with checked app-thread delivery implemented; priorities/dedicated sessions, broader scheduler/context APIs and dependency invalidation remain |
+| Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks, foreground tasks/results/dependencies, background CPU jobs/future polling, independent timers, weighted priorities and weak cross-thread wakes with checked app-thread delivery implemented; dedicated/realtime sessions, broader scheduler/context APIs and dependency invalidation remain |
 | Kit controls/themes | First label Button/theme slice and app-scoped theme storage implemented; Button expansion, theme behavior/native services and the remaining component ports remain |
 | Accessibility | Native accessibility tree/actions/focus remain |
 | macOS | Architecture seam defined; native adapter/qualification remain |

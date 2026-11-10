@@ -1744,5 +1744,34 @@ require cooperative return. First work admission starts both configured pool
 workers; constructing an empty engine remains lazy.
 
 This provides wake scheduling, with no precision/upper-latency guarantee or
-preemption. See [T60 validation](validation-t60.md). Priorities, dedicated
-sessions and broader scheduler/context APIs remain open.
+preemption. See [T60 validation](validation-t60.md). T61 below adds priorities;
+dedicated sessions and broader scheduler/context APIs remain open.
+
+## Background work priorities
+
+`BackgroundPriority.HIGH`, `MEDIUM` and `LOW` can be passed as the final optional
+argument to background spawn/adopt/spawn_future/adopt_future. MEDIUM preserves
+existing calls. Checked Context.priority reads the job's immutable priority;
+self/external/timer wakes retain it. Invalid values reject before caller state
+is consumed. Priority affects queued callback selection, not native OS thread
+priority or a callback already running.
+
+The engine selects from three FIFO lanes using deterministic weighted turns:
+six HIGH, three MEDIUM and one LOW opportunity per ten turns when all lanes
+remain ready. Empty lanes are skipped. Low work therefore continues to receive
+selection opportunities under high load. Actual wall-clock latency still depends
+on callbacks returning, OS scheduling and available workers, and two callbacks
+can execute/finish in another order. Realtime audio/dedicated sessions are not
+represented as a weighted priority.
+
+Two drain callbacks on the standard-library pool select checked job indices/
+generations under the engine lock. A claimed job remains protected until worker
+entry. Cancellation leaves queued markers to run their skip/retirement path;
+retained owned input is collected on the app thread after that entry returns.
+Ready count is bounded by the 64 engine records. Invalid queue metadata rejects
+before claim rather than redirecting a marker to a reused job slot.
+
+See [T61 validation](validation-t61.md) for live weighted selection, priority
+inheritance, failure and ownership evidence. This is an explicit C3 scheduling
+policy, with no exact upstream random-selection, preemption or full scheduler
+compatibility claim.

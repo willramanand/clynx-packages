@@ -218,7 +218,23 @@ Empty engines still allocate no threads. First job admission prewarms both
 configured workers before transferring payload ownership, avoiding the observed
 stdlib lazy-submit case where several consecutive jobs signal just one idle
 worker. See [T60 validation](validation-t60.md) for real/injected timer, free
-worker, error and shutdown evidence. Priority/dedicated scheduling remains open.
+worker, error and shutdown evidence. T61 below adds priority scheduling;
+dedicated sessions remain open.
+
+T61 adds private ready queues per HIGH/MEDIUM/LOW lane. Two long-lived drain
+callbacks on the stdlib pool wait for engine readiness and select entries using
+a shared deterministic 6:3:1 cursor. Empty lanes are skipped; each lane keeps
+FIFO order. This changes which callback is selected next and does not interrupt
+running callbacks or change native thread priorities. Entry slot/generation is
+checked before claim; the claimed marker keeps its payload alive until worker
+entry even if cancellation or timer failure occurs in that handoff interval.
+
+All initial/self/external/timer queue admission goes through the same checked
+path and retains the job's immutable priority. Existing calls default to MEDIUM.
+Shutdown broadcasts ready/timer conditions and drains cancelled markers before
+joining/freeing the pool and engine synchronization. See
+[T61 validation](validation-t61.md). Dedicated/realtime sessions and broader
+scheduler/context facades remain incomplete.
 
 ## Build and verification
 

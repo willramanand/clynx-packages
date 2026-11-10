@@ -590,3 +590,24 @@ made. The pinned standard-library thread pool/clock/condition variables are
 reused; configured workers are prewarmed on first admission after a regression
 exposed lazy-submit underutilization. [T60 validation](validation-t60.md) records
 actual real/injected deadlines, queue order, lifetime and shutdown evidence.
+
+## T61 weighted background scheduling
+
+Reviewed Priority and scheduling contracts in pinned scheduler
+[scheduler.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/scheduler/src/scheduler.rs),
+blob `6f83a6a139d9c52a00e3aac3419c1b3e0aa118cd`. HIGH/MEDIUM/LOW carry relative
+weights 60/30/10, MEDIUM is default, and higher priority favours scheduling rather
+than imposing strict ordering that starves other work. RealtimeAudio uses a
+separate dedicated thread, not that weighted selection. The pinned executor
+[executor.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/scheduler/src/executor.rs),
+blob `f655a5a19b14d3b49d348bfbb0eecce539c2d341`, carries the chosen priority
+through later background rescheduling. No Rust implementation text is copied.
+
+Original C3 code uses three FIFO ready rings and deterministic 6:3:1 weighted
+opportunities, selected by two engine drainers on the pinned standard-library
+pool. Default/explicit priorities persist across poll and timer wakes. Checked
+indices/generations protect marker claims and explicit main-thread disposal
+retains C3 ownership conventions. This is not a claim of the upstream randomized
+policy, OS priority/preemption, dedicated audio support or full scheduler parity.
+[T61 validation](validation-t61.md) records actual gated dispatch, fairness,
+failure, priority inheritance and lifetime evidence.

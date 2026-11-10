@@ -147,13 +147,14 @@ fn void run()
     left = background::spawn{Gate*,uint}(app, &first, &hold)!!; right = background::spawn{Gate*,uint}(app, &second, &hold)!!;
     check(first.entered.wait(5000)!! && second.entered.wait(5000)!!, "Both workers held for enqueue-order observation");
     engine = app.background; engine.mx.lock()!!; tick = 200; gpui::promote_background_timers(engine)!!; engine.mx.unlock();
-    engine.pool.mx.lock()!!;
-    check(engine.pool.queue.len() == 3 &&
-        engine.pool.queue[0].arg == gpui::task_slot(timed[1].token, uint)!!.capture &&
-        engine.pool.queue[1].arg == gpui::task_slot(timed[2].token, uint)!!.capture &&
-        engine.pool.queue[2].arg == gpui::task_slot(timed[0].token, uint)!!.capture,
+    engine.mx.lock()!!;
+    gpui::BackgroundLane* lane = &engine.ready.lanes[(uint)gpui::BackgroundPriority.MEDIUM];
+    check(engine.ready.count == 3 && lane.count == 3 &&
+        lane.entries[lane.start].slot == gpui::task_index(timed[1].token) &&
+        lane.entries[(lane.start + 1) % gpui::LIMIT].slot == gpui::task_index(timed[2].token) &&
+        lane.entries[(lane.start + 2) % gpui::LIMIT].slot == gpui::task_index(timed[0].token),
         "Due timers enqueue by deadline then registration, independently of parallel execution order");
-    engine.pool.mx.unlock(); first.proceed.set()!!; second.proceed.set()!!;
+    engine.mx.unlock(); first.proceed.set()!!; second.proceed.set()!!;
     foreach (&entry : timed) { finish(app, *entry); check(entry.take_result()!! == 100, "Every due timer delivers its result"); entry.release()!!; }
     finish(app, left); finish(app, right); left.release()!!; right.release()!!;
     foreach (&item : batch) item.close();

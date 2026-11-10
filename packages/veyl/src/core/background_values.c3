@@ -35,8 +35,9 @@ fn gpui::TaskPoll? poll_result(void* value, gpui::PollToken token) @private
     *((ResultType*)job.output) = {}; job.has_output = false; slot.has_output = true;
     return gpui::TaskPoll.READY;
 }
-fn Task? adopt_job(gpui::App* app, InputType* source, RunFn run, PollFn poll) @private
+fn Task? adopt_job(gpui::App* app, InputType* source, RunFn run, PollFn poll, gpui::BackgroundPriority priority) @private
 {
+    gpui::validate_background_priority(priority)!;
     if (!source) return gpui::INVALID_ENTITY_STATE~;
     if (!run && !poll) return gpui::INVALID_CALLBACK~;
     gpui::TaskAdmission admission = gpui::task_room(app, source)!;
@@ -60,27 +61,27 @@ fn Task? adopt_job(gpui::App* app, InputType* source, RunFn run, PollFn poll) @p
         .drop_input = &drop_input, .drop_output = &tasks::drop_output{ResultType},
         .run = run ? &run_capture : null, .poll = poll ? &poll_capture : null,
         .input_type = InputType, .result_type = ResultType, .slot = index,
-        .generation = engine.generations[index] + 1, .receiver = true, .queued = true};
+        .generation = engine.generations[index] + 1, .receiver = true, .priority = priority};
     // The worker's first operation locks mx. Publish the task and consume the
     // source only after the pool has accepted it; failed spawn keeps ownership.
-    engine.pool.try_add_task(&gpui::background_worker, job)!;
+    gpui::enqueue_background(job)!;
     gpui::TaskToken token = gpui::publish_task(app, admission, InputType, ResultType, job, job, delivered,
         &gpui::release_background, &tasks::drop_output{ResultType}, &poll_result);
     job.target = gpui::task_waker(app, admission.slot);
     engine.generations[index] = job.generation; engine.jobs[index] = job; *source = {};
     return {token};
 }
-fn Task? adopt(gpui::App* app, InputType* source, RunFn run) => adopt_job(app, source, run, null);
-fn Task? adopt_future(gpui::App* app, InputType* source, PollFn poll) => adopt_job(app, source, null, poll);
-macro Task? spawn_future(gpui::App* app, InputType value, PollFn poll)
+fn Task? adopt(gpui::App* app, InputType* source, RunFn run, gpui::BackgroundPriority priority = gpui::BackgroundPriority.MEDIUM) => adopt_job(app, source, run, null, priority);
+fn Task? adopt_future(gpui::App* app, InputType* source, PollFn poll, gpui::BackgroundPriority priority = gpui::BackgroundPriority.MEDIUM) => adopt_job(app, source, null, poll, priority);
+macro Task? spawn_future(gpui::App* app, InputType value, PollFn poll, gpui::BackgroundPriority priority = gpui::BackgroundPriority.MEDIUM)
 {
     $assert !$defined(InputType.dispose) : "Disposable background input requires explicit adopt or typed operations";
-    return adopt_future(app, &value, poll);
+    return adopt_future(app, &value, poll, priority);
 }
-macro Task? spawn(gpui::App* app, InputType value, RunFn run)
+macro Task? spawn(gpui::App* app, InputType value, RunFn run, gpui::BackgroundPriority priority = gpui::BackgroundPriority.MEDIUM)
 {
     $assert !$defined(InputType.dispose) : "Disposable background input requires explicit adopt or typed operations";
-    return adopt(app, &value, run);
+    return adopt(app, &value, run, priority);
 }
 macro InputType? Context.read(self)
 {
@@ -112,6 +113,7 @@ fn gpui::BackgroundWaker? Context.waker(self)
     if (!job.poll) return gpui::INVALID_POLL~;
     return gpui::background_waker(job);
 }
+fn gpui::BackgroundPriority? Context.priority(self) => access(self)!.priority;
 fn ulong? Context.now(self)
 {
     gpui::BackgroundJob* job = access(self)!;

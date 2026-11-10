@@ -19,6 +19,8 @@ struct BackgroundJob @private
     typeid input_type, result_type;
     ulong generation, poll_generation;
     uint slot, worker;
+    BackgroundPriority priority;
+    bool claimed;
     bool running, queued, wake_requested, done, cancelled, has_output, receiver, notified, input_busy;
     fault error;
     ulong timer_deadline, timer_order;
@@ -36,6 +38,9 @@ struct BackgroundEngine @private
     thread::Mutex mx;
     thread::ThreadPool pool;
     bool pool_prepared;
+    uint drainers;
+    thread::ConditionVariable ready_changed;
+    BackgroundReadyState ready;
     thread::Thread timer_thread;
     thread::ConditionVariable timer_changed;
     Clock timer_clock;
@@ -59,7 +64,12 @@ fn void? prepare_background_pool(BackgroundEngine* engine) @private
     // Lazy stdlib submission may signal one idle worker for several queued
     // jobs before that worker wakes. Start the configured width once so an
     // independent accepted job cannot remain behind a blocked first worker.
-    engine.pool.prewarm(2)!; engine.pool_prepared = true;
+    engine.pool.prewarm(2)!;
+    while (engine.drainers < 2)
+    {
+        engine.pool.try_add_task(&drain_background, engine)!; engine.drainers++;
+    }
+    engine.pool_prepared = true;
 }
 
 fn BackgroundEngine*? background_engine(App* app) @private
@@ -70,6 +80,7 @@ fn BackgroundEngine*? background_engine(App* app) @private
     if (app.background_identity == ulong::max) return GENERATION_EXHAUSTED~;
     BackgroundEngine* engine = mem::new(BackgroundEngine); defer catch mem::free(engine);
     engine.mx.init()!; defer catch engine.mx.destroy();
+    engine.ready_changed.init()!; defer catch engine.ready_changed.destroy()!!;
     engine.timer_changed.init()!; defer catch engine.timer_changed.destroy()!!;
     engine.timer_clock = &background_clock;
     engine.signal = wake::open()!; defer catch engine.signal.close();
@@ -95,7 +106,7 @@ fn void background_worker(void* value) @private
 {
     BackgroundJob* job = value; BackgroundEngine* engine = job.engine;
     engine.mx.lock()!!;
-    job.worker = platform::thread_id(); job.running = true; job.queued = false; job.wake_requested = false;
+    job.worker = platform::thread_id(); job.running = true; job.queued = false; job.claimed = false; job.wake_requested = false;
     bool skip = job.cancelled;
     fault error;
     if (job.timer_error) error = job.timer_error;
@@ -127,8 +138,7 @@ fn void background_worker(void* value) @private
     job.done = job.cancelled || error || result == TaskPoll.READY;
     if (!job.done && job.wake_requested)
     {
-        if (catch err = engine.pool.try_add_task(&background_worker, job)) { job.error = err; job.done = true; }
-        else { job.queued = true; }
+        if (catch err = enqueue_background(job)) { job.error = err; job.done = true; }
     }
     // Completion publication and signal reset share mx. A completion can never
     // land between the pump's scan and reset and disappear without a wake.
@@ -208,6 +218,7 @@ fn void? App.shutdown_background(&self)
         if (job.receiver) targets[count++] = job.target;
     }
     engine.timer_changed.signal()!!;
+    engine.ready_changed.broadcast()!!;
     engine.mx.unlock();
     foreach (target : targets[:count])
     {
@@ -218,5 +229,5 @@ fn void? App.shutdown_background(&self)
     if (engine.timer_started) (void)engine.timer_thread.join()!!;
     engine.pool.destroy();
     collect_background(engine);
-    engine.signal.close(); engine.timer_changed.destroy()!!; engine.mx.destroy(); mem::free(engine); self.background = null;
+    engine.signal.close(); engine.timer_changed.destroy()!!; engine.ready_changed.destroy()!!; engine.mx.destroy(); mem::free(engine); self.background = null;
 }

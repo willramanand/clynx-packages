@@ -52,8 +52,7 @@ fn bool? BackgroundWaker.wake(self)
     if (!job || job.generation != self.job || !job.poll || job.done || job.cancelled) return false;
     if (job.queued) return true;
     if (job.running) { job.wake_requested = true; return true; }
-    engine.pool.try_add_task(&background_worker, job)!;
-    job.queued = true; return true;
+    enqueue_background(job)!; return true;
 }
 fn void stop_background_engine(BackgroundEngine* engine) @private
 {
