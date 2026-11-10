@@ -145,7 +145,7 @@ fn void? ScrollHandle.scroll_to_top_of_item(self, uint index) { self.reveal_item
 fn bool path_ancestor(Path ancestor, Path child) @private
 {
     if (!ancestor.depth || ancestor.depth >= child.depth) return false;
-    for (uint i=0;i<ancestor.depth;i++) if (ancestor.keys[i] != child.keys[i]) return false;
+    for (uint i=0;i<ancestor.depth;i++) if (!path_segment_equal(ancestor,child,i)) return false;
     return true;
 }
 fn void? ScrollHandle.reveal(self, ElementId target, RevealOptions alignment={})

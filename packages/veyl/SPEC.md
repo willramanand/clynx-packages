@@ -78,6 +78,8 @@ GPUI architecture/behavior port; small working demos before broad parity.
 
 - I.custom_elements: ui::custom::{Callbacks,Layout,adopt,add} generic Type/LayoutState/PrepaintState; explicit source adoption into frame-owned leaf, request intrinsic state once + optional repeated native measurement, prepaint state + scoped paint primitives; checked CustomContext carries phase/epoch/serial, callback faults poison frame; arbitrary callback side effects outside staged scene remain caller-owned.
 
+- I.composition: ui::component::{RenderFn,adopt,add} builds scoped keyed subtree, consumes explicit owned source only after root admission; ui::view::{View,WeakView,adopt,clone_entity} owns checked typed entity + render callback, explicit clone/take/release/weak upgrade and exclusive model Context during mount; ComposeContext scopes child construction, exact component-type/entity identity namespaces publish with frame; eager uncached build, no retained window dependency/cache claim.
+
 ## §V
 
 V1: every completion claim ! executed evidence; bootstrap ≠ full port.
@@ -224,6 +226,8 @@ V120: frame layout ! default checked Taffy engine owned by address-stable Tree s
 
 V121: custom leaf lifecycle ! explicit adoption clears source only after successful node admission; generic add rejects disposable payload, private erasure only, main-thread frame ownership; request state once across repeated/native/natural layout, optional measurement scoped, prepaint once at final geometry after pending decorations, paint at most once for visible nodes in declaration order under inherited clip; typed owned layout/prepaint states + element drop reverse on commit/abort/fault, failed callback output remains callback responsibility, successful output admitted before validation; copied Context rejects outside matching callback serial/phase/frame/thread incl optimized builds and during reverse disposal, reentrant frame mutation rejects; request/measure/prepaint/paint failure poisons frame, cannot commit partial scene/input/IDs, cleanup exactly once; custom children/dynamic AnyElement/views/accessibility/window contexts remain separate.
 
+V122: typed composition ! checked main-thread BUILD scope with bounded nested depth + monotonic serial, all BUILD Node APIs confined to current subtree, nested scope suspends outer then restores it, expired inner/returned contexts reject incl disposal; layout/commit cannot reenter builder; component adopt retains source on pre-render failure, consumes/disposes once after admitted render, generic add rejects disposable copy; view clone/take/release/weak use entity leases, mount validates App/type/lifetime/exclusive borrow before root mutation and pins model through callback; callback fault poisons whole staging frame, prior scene/IDs/focus/input remain, external model effects not rolled back; exact type/entity namespace tokens and key paths retain IDs for same view across rebuild/clones, replacement/reuse/omission cannot revive old identity, namespace metadata commit-only; composition works with built-ins/custom leaves/list samples and copied text; dynamic AnyView/AnyElement, retained cache/dependencies/window context/accessibility remain separate.
+
 ## §T
 
 id|status|task|cites
@@ -345,6 +349,8 @@ T87|x|T5 full pinned layout-field conversion and device-pixel pipeline: rich typ
 T88|x|T5 default element-frame Taffy migration: checked Tree-owned engine, text/image and mixed-content sizing, list viewports/materialized row subtrees and natural-width samples, preserve staged scene/input/list publication and cleanup; replace old layout solver, reconcile documented prototype differences with pinned/native evidence|V1,V2,V3,V4,V5,V6,V9,V32,V33,V101,V102,V104,V105,V106,V107,V112,V113,V114,V115,V116,V117,V118,V119,V120,I.frame_layout,I.layout_engine,I.layout_style,I.elements,I.variable_lists,I.uniform_lists,I.check
 
 T89|x|T5 custom leaf phase contract: typed frame-owned payload/layout/prepaint states, checked scoped request/measurement/prepaint/paint contexts, native intrinsic measurement, inherited-clipped drawing and explicit reverse disposal; fail/abort/commit/source-admission and copied-context runtime regressions|V1,V2,V3,V5,V6,V9,V10,V16,V17,V18,V19,V21,V32,V33,V117,V118,V120,V121,I.custom_elements,I.elements,I.frame_layout,I.layout_measure,I.check
+
+T90|x|T5 typed stateless component and entity-backed view composition: scoped subtree builders, explicit consumed/value payloads, owned View/WeakView entity lifetimes, exact component/entity namespace identity, staged callback failure and runtime scope/borrow cleanup; actual layout/paint/input plus nested/sample ownership regressions|V1,V2,V3,V4,V5,V6,V9,V10,V12,V15,V16,V17,V18,V19,V21,V32,V33,V120,V121,V122,I.composition,I.elements,I.entities,I.custom_elements,I.check
 
 ## §B
 
@@ -579,3 +585,8 @@ B226|2026-11-10|native min/max can hide negative-margin stretch overflow from fr
 B227|2026-11-10|frame scroll envelope reused unsnapped authored pixel margins while native sizing snapped them|new V120 regression failed before shared snapped margin resolution; scroll limit and layout now agree
 B228|2026-11-10|frame style converter revalidated captured editable description after its caller text slice was cleared, rejecting valid nonzero selections|reconstruct scoped slice from copied frame arena before pure descriptor conversion; existing native field/composition regression first failed, V120
 B229|2026-11-10|custom cleanup reactivated callback busy flag with last paint serial/step, reviving copied scope during dispose|DROP step invalidates phase authority before any payload disposal; negative regression reproduced revival, V121
+B230|2026-11-10|composition scope balance branch omitted required C3 multiline braces|mechanical compile fix, V122 unchanged
+B231|2026-11-10|composition cleanup initially used unreachable which removes rejection in unchecked mode|fallible normal runtime balance guard, cleanup unwrap explicit; V9/V122
+B232|2026-11-10|view ownership fixture used reserved C3 alias keyword as local name|rename alias_copy; mechanical compile fix, V122 unchanged
+B233|2026-11-10|new view-composition fixture filename collided with existing IME composition test and replaced its module|restore pinned working HEAD fixture, new tests in view_composition.c3; source selection retains both modules, V122 verification scope unchanged
+B234|2026-11-10|builder confinement guarded Frame.add only, permitting ancestor mutation through named_context|central validate_node subtree guard for every BUILD Node API; negative regression first reproduced ancestor context write, V122

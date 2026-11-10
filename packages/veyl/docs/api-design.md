@@ -1,5 +1,18 @@
 # API design
 
+## Components and typed views (T90)
+
+`ui::component` builds a scoped subtree from a consumed owned payload or plain
+value. `ui::view::View{Type}` pairs an explicit entity lease with a checked model
+render callback; clone/take/release and weak upgrades preserve the existing
+ownership conventions. Root admission precedes renderer execution. Nested
+ComposeContext scopes confine construction to the current subtree; callback
+faults poison staging and preserve prior committed UI. Exact component-type and
+entity namespaces distinguish model replacement from ordinary rebuilds.
+See [composition API](composition.md) and [T90 evidence](validation-t90.md).
+This is eager uncached construction; dynamic AnyView/AnyElement and retained
+window/cache/dependency integration remain.
+
 ## Custom leaf elements (T89)
 
 `ui::custom` adapts the typed request-layout/prepaint/paint state relationship into
@@ -10,7 +23,8 @@ callbacks poison the frame and preserve prior committed scene/input. Reverse
 cleanup releases each admitted phase state and payload exactly once. Plain
 payloads may use generic value `add`; disposable payloads require `adopt`.
 See [custom element API](custom-elements.md) and [T89 evidence](validation-t89.md).
-General child graphs, dynamic AnyElement, views and window contexts remain.
+General custom child graphs, dynamic AnyElement and window contexts remain; T90
+adds typed eager view/component composition.
 
 ## Production layout engine (T86–T88)
 

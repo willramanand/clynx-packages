@@ -500,8 +500,10 @@
       "members": [
         "render"
       ],
-      "status": "missing",
-      "gap": "Counter manually builds a frame; generic stateful render and owned component render boundaries remain."
+      "status": "partial",
+      "gap": "T90 adds consumed typed components and exclusive-context entity-backed view render callbacks building scoped subtrees. Eager uncached construction; complete ViewElement/window/reactive dependency behavior remains.",
+      "implementation": "src/ui/component/render.c3",
+      "evidence": "tests/unit/view_composition.c3"
     },
     {
       "id": "EL06",
@@ -515,7 +517,7 @@
       "status": "partial",
       "implementation": "src/ui/elements/tree.c3",
       "evidence": "tests/unit/elements.c3",
-      "gap": "Frame.add builds checked trees; general heterogeneous child composition remains."
+      "gap": "Frame.add plus T90 checked nested ComposeContext builders compose built-ins/custom leaves/views. Dynamic owned heterogeneous element collections and full ParentElement facade remain."
     },
     {
       "id": "EL07",
@@ -546,7 +548,7 @@
         "upgrade"
       ],
       "status": "missing",
-      "gap": "Entity weak handles alone are not view type erasure, checked rendering or retained subtree caches."
+      "gap": "T90 typed View/WeakView expose explicit entity leases and render callbacks. Public AnyView type erasure/downcasts, cached boundaries and retained dependency behavior remain missing."
     },
     {
       "id": "VIEW02",
@@ -561,8 +563,10 @@
         "prepaint",
         "paint"
       ],
-      "status": "missing",
-      "gap": "Entity-backed and stateless render boundaries, dependency capture/cache invalidation and empty view remain."
+      "status": "partial",
+      "gap": "T90 typed View owns checked entity/render callback and mounts through exclusive model Context into a scoped subtree; stateless consumed component path also exists. Full ViewElement phases, cached dependencies/invalidation, EmptyView and Window contexts remain.",
+      "implementation": "src/ui/view/view.c3",
+      "evidence": "tests/unit/view_composition.c3"
     },
     {
       "id": "LAY01",
@@ -747,7 +751,7 @@
     }
   ],
   "next_priority": [
-    "Custom child graphs/dynamic elements, stateful/stateless views and entity-to-window dependencies",
+    "Dynamic AnyView/AnyElement and custom child graphs; retained entity/window dependency integration",
     "Rich text/path drawing",
     "Multi-window/native services/accessibility",
     "Window DPI integration and retained layout/style/context breadth"

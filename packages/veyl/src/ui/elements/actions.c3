@@ -47,7 +47,7 @@ fn bool valid_action_listeners(Element element) @private
 fn bool ancestor(Path prefix, Path target) @private
 {
     if (!prefix.depth || prefix.depth > target.depth || target.depth > DEPTH) return false;
-    for (uint i = 0; i < prefix.depth; i++) if (prefix.keys[i] != target.keys[i]) return false;
+    for (uint i = 0; i < prefix.depth; i++) if (!path_segment_equal(prefix,target,i)) return false;
     return true;
 }
 fn void? append_action(State* state, ActionRoute* route, Path origin, uint depth, ActionPhase phase) @private

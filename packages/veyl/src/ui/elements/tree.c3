@@ -151,7 +151,7 @@ fn Element Element.scroll_xy(self) => self.scroll_x().scroll_y();
 
 const LIMIT = 64;
 const DEPTH = 16;
-struct Path { Key[DEPTH] keys; uint depth; }
+struct Path { Key[DEPTH] keys; ulong[DEPTH] namespaces; uint depth; }
 struct Slot
 {
     Path path; ulong generation, activations;
@@ -218,6 +218,11 @@ struct State @private
     ulong custom_serial;
     uint custom_node;
     CustomStep custom_step;
+    ComposeEntry[DEPTH] compose_stack;
+    uint compose_depth;
+    ulong compose_serial, namespace_serial;
+    bool compose_failed;
+    Namespace[LIMIT] namespaces, namespace_candidates;
     ui::layout::Registry layout_registry;
     ui::layout::Engine layout_engine;
     bool active, layout_dirty, measurement, measure_max_width;
@@ -372,6 +377,7 @@ fn State*? require_phase(Frame frame, Phase phase) @private
     State* state = validate_frame(frame)!;
     if (state.custom_busy) return WRONG_PHASE~;
     if (state.custom_failed) return CUSTOM_FAILED~;
+    if (state.compose_failed) return COMPOSITION_FAILED~;
     if (state.phase != phase) return WRONG_PHASE~;
     return state;
 }
@@ -379,12 +385,25 @@ fn NodeData*? validate_node(Frame frame, Node node) @private
 {
     State* state = validate_frame(frame)!;
     if (node.frame.tree != frame.tree || node.frame.epoch != frame.epoch || node.index >= state.node_count) return STALE_NODE~;
+    if (state.compose_depth && state.phase == Phase.BUILD)
+    {
+        Path root=state.nodes[state.compose_stack[state.compose_depth-1].root].path;
+        Path target=state.nodes[node.index].path;
+        if (!path_equals(root,target) && !path_ancestor(root,target)) return WRONG_PHASE~;
+    }
     return &state.nodes[node.index];
 }
 fn bool path_equals(Path a, Path b) @private
 {
     if (a.depth != b.depth) return false;
-    for (uint i = 0; i < a.depth; i++) if (a.keys[i] != b.keys[i]) return false;
+    for (uint i = 0; i < a.depth; i++) if (!path_segment_equal(a,b,i)) return false;
+    return true;
+}
+fn bool path_segment_equal(Path a, Path b, uint i) @private => a.keys[i] == b.keys[i] && a.namespaces[i] == b.namespaces[i];
+fn bool path_keys_equal(Path a, Path b) @private
+{
+    if (a.depth != b.depth) return false;
+    for (uint i=0;i < a.depth;i++) if (a.keys[i] != b.keys[i]) return false;
     return true;
 }
 fn void copy_description(State* state, NodeData* node, Element element, image::Run image_run = {}) @private
@@ -413,6 +432,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     if (root.has_tracker) tracker=capture_scroll(tree,root.tracker,state.epoch+1)!;
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
     state.custom_failed=false;
+    state.compose_failed=false; state.compose_depth=0; state.namespace_candidates={};
     state.node_count = 1; state.text_count = 0; state.uniform_build = false; state.uniform_wrapper = false;
     state.candidate_started=false; state.reserved_candidates={};
     state.nodes[0] = {};
@@ -630,6 +650,7 @@ fn void? Frame.commit(self)
 {
     State* state = require_phase(self, Phase.PAINTED)!;
     drop_customs(state);
+    state.namespaces=state.namespace_candidates;
     foreach (index, slot : state.candidate)
     {
         if (slot.alive && slot.generation == state.slots[index].generation &&
@@ -686,7 +707,7 @@ fn ElementId? Tree.find(&self, Key[] keys)
     foreach (index, key : keys) path.keys[index] = key;
     foreach (index, slot : state.slots)
     {
-        if (slot.alive && path_equals(slot.path, path)) return {self.identity, slot.generation, (uint)index + 1};
+        if (slot.alive && path_keys_equal(slot.path, path)) return {self.identity, slot.generation, (uint)index + 1};
     }
     return STALE_ELEMENT~;
 }

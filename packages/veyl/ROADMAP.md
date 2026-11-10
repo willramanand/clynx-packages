@@ -609,9 +609,13 @@ overflow/containing-block/fractional expectations are reconciled to pinned nativ
 behavior; there is no custom fallback. T89 adds typed custom leaf request/measurement/prepaint/paint callbacks with
 separate owned phase states, checked ephemeral contexts, scoped clipped drawing
 and reverse disposal on commit/abort/fault. Native list samples and incremental
-decorations retain one request per node and final-geometry prepaint. General
-custom child graphs, dynamic AnyElement, stateful/stateless views and entity/window
-dependencies remain next. Live DPI/rendering qualification is unrun.
+decorations retain one request per node and final-geometry prepaint.
+T90 adds consumed stateless components and explicitly leased typed entity-backed
+views, checked nested subtree builders and exact type/entity namespace boundaries.
+Model replacement/omission cannot reuse old control identity; renderer faults
+preserve committed UI and release model scopes. Custom child graphs, dynamic
+AnyView/AnyElement and retained entity/window dependencies remain next.
+Live DPI/rendering qualification is unrun.
 The first label Button/theme from T38 remains a partial Kit slice; Kit expansion
 is deferred under the accepted faster-completion approach.
 

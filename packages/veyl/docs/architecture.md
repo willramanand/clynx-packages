@@ -16,6 +16,9 @@ src/
   ui/
     scene.c3                clipped scene construction
     layout/                 checked engines/IDs, styles, measurement/device rules
+    custom/                 typed adopted custom leaf/phase-state callbacks
+    component/              consumed stateless subtree builders
+    view/                   explicitly owned typed entity-backed view rendering
     elements/               tree/lifecycle, layout, pointer, focus, scrolling
     list/                   owned variable-height cache/index and private frame capture
   kit/                      reusable control descriptions and copied theme values
@@ -95,6 +98,17 @@ blocked, and custom callback faults poison the frame. Native measurement reuses
 the T88 path. Custom prepaint waits for declared decorations' final geometry;
 scoped paint uses the inherited staging clip. Cleanup selects DROP phase before
 calling disposers so old copied contexts cannot revive. See [custom leaf API](custom-elements.md).
+
+T90 adds eager scoped subtree composition in `ui::component` and `ui::view`.
+Common element state tracks a bounded builder stack and staged identity namespace
+ledger. Component types and full entity identities map to monotonic tokens;
+key paths carry those token segments for matching and ancestor routing. Public
+find resolves the current live key path. Namespace descriptions publish alongside
+slots/scene/input on commit. Builder callbacks cannot escape their subtree or
+advance frame phases; returned/inner scopes expire before consumed cleanup.
+Entity-backed View handles use explicit existing leases and exclusive checked
+model Contexts, without retaining native/window pointers or dependency caches.
+See [composition contract](composition.md).
 
 Applications use core state, Kit controls and UI descriptions. Kit creates checked
 built-in element values and carries no native ABI or disposable resources. UI creates C3 render primitives
