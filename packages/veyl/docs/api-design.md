@@ -2090,7 +2090,7 @@ is blocked in relevant active frames, including one omitting the old tracker;
 clone/release and committed-state reads remain available. Capacity is 64 objects/
 256 leases per registry. No implicit destructor, enforced move, Arc or general
 memory/thread-safety claim is made. Query/anchor extensions are described below;
-virtualized lists and full upstream scroll facades remain. See [T70 validation](validation-t70.md).
+fixed-height virtualization is described below; full upstream scroll facades remain. See [T70 validation](validation-t70.md).
 
 
 ## Visible indices and logical scroll anchors
@@ -2116,3 +2116,79 @@ layout on that axis only. Other axes remain unchanged; the usual range clamp,
 missing-index wait and commit-only publication apply. An anchor follows current
 index order; keyed reveal remains the identity-based operation. See
 [T71 validation](validation-t71.md).
+
+## Fixed-height uniform lists
+
+Frame.uniform_list(parent, description, UniformListSpec, ScrollHandle) admits a
+vertical clipped container. UniformListSpec contains count, positive item_height,
+overscan and flipped. The caller supplies the fixed row height; row measurement
+and variable-height lists are separate remaining work. The description supplies
+the usual viewport size, padding, margins, background and border. Rows fill its
+content width. Horizontal scrolling, row gaps and unconstrained row widths are
+not part of this slice.
+
+```c3
+tree.@frame(viewport, el::box((el::Key)1,0).column(0,0); el::Frame frame)
+{
+    el::Node list=frame.uniform_list(frame.root()!,
+        el::box((el::Key)2,200),{1000000,20,1,false},scroll)!;
+    frame.layout()!;
+    frame.@uniform_rows(list; uint index, el::Node row)
+    {
+        // Read the model at index and add its elements beneath row.
+        (void)frame.add(row,el::box((el::Key)7,20).label("Row",1,ui::rgb(0xffffff)))!;
+    }!;
+    frame.prepaint()!; frame.paint()!; frame.commit()!;
+}!;
+```
+
+The callback runs once per materialized row in physical top-to-bottom order.
+flipped maps this to descending logical indices. Each wrapper is a clipped column
+with key (Key)index+1. Children use ordinary sibling keys beneath it. Identity
+follows the logical index, not an application record identifier: shifted model
+indices do not automatically track records. Retained indices keep their IDs;
+omitted rows retire through the normal frame generation rules.
+
+Call layout before @uniform_rows and materialize every list before prepaint.
+The callback may add elements or named context inside its current row. It may
+admit nested uniform lists, whose scopes run after the parent scope completes.
+It cannot add siblings to an ancestor, enter layout/prepaint, or directly add
+children to a list. A failed or early-exited scope cannot publish an incomplete
+frame, even when its caller catches the fault. Use the surrounding @frame scope
+for ordinary cleanup. finish is for frames that need no intermediate row scopes;
+uniform lists use the explicit phases shown above.
+
+The same owned ScrollHandle supplies logical children_count, child_bounds,
+scroll_to_item/top_of_item, reveal_item, top/bottom edge queries, visible_items
+and logical anchors across the full model. set_offset and physical top/bottom
+requests select the next materialization. Missing future indices stay pending.
+Keyed reveal addresses a currently retained ElementId, including descendants,
+and supports tracked normal/virtual ancestors. A stale key reports the existing
+checked diagnostic on commit. Requests and uniform metadata publish only on
+commit; abort retains the previous output and pending request.
+
+Descendant reveal reserves at least one guard row on either side of the coarse
+row-aligned range, because exact alignment of an inset child can expose an
+adjacent row. These rows count against the same frame capacity. Prepaint still
+rejects a final viewport outside the materialized range, for example when a
+target lies far outside its clipped fixed-height row. After layout, transient
+row bounds use the nearby virtual base; use bounds after prepaint or committed
+handle queries for translated world geometry.
+
+uniform_info returns copied spec and the physical half-open rendered range
+[first,end). Geometry queries reject stale layout. Visible indices exclude
+overscan and preserve physical callback order, including descending logical
+indices when flipped. They describe the full local viewport, not occlusion or
+ancestor clipping. Horizontal edge queries use the first physical model row as
+the tie winner because all rows span the same horizontal interval.
+
+Only materialized rows occupy the prototype's 64-node/4096-byte text/16-level
+frame budgets, including wrappers and descendants. Insufficient space rejects
+the frame rather than omitting visible rows. Indices/ranges use bounded integer
+arithmetic; range selection, model displacement and reveal use double
+intermediates. Layout uses a nearby virtual base before float placement. Public
+scroll offsets remain floats: admission rejects row spacing below the float step
+at model extent, and layout rejects steps wider than a positive viewport. The
+maximum rounds downward if needed to remain inside the exact range. These are
+runtime checks in both optimized modes, not arbitrary-precision scrolling.
+See [T72 validation](validation-t72.md).

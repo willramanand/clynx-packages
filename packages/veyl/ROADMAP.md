@@ -416,6 +416,15 @@ range clamps. Portable/Windows headless checked/unchecked geometry/runtime guard
 and 32 compile-time rejections pass. Virtualized lists, scrollbars, gesture policy
 and live/GPU qualification remain open.
 
+T72 adds fixed-height uniform lists with actual viewport-driven row construction,
+flipped physical order and overscan. Existing owned handles provide full logical
+count/index/anchor operations, while row wrappers retain keyed index identity.
+Double subtraction and local row placement preserve fractional viewport geometry
+far down large lists. Nested lists, queued reveal, resize, failed callbacks and
+aborted frames have focused headless evidence. Prototype node/text/depth limits
+still apply to materialized content. Representative measurement, variable heights,
+decorations, richer sizing/width modes, scrollbars and broad/live qualification remain.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.

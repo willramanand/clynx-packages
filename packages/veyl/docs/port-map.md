@@ -808,3 +808,22 @@ separate caller-slice query. Both axes and queued anchor restoration extend the
 selected behavior over existing commit-only requests. This is not an occlusion,
 global visibility or virtualized-list parity claim. See
 [T71 validation](validation-t71.md).
+
+## T72 fixed-height uniform lists
+
+Reviewed range selection, flipped ordering, deferred item reveal and local row
+placement in pinned GPUI
+[uniform_list.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/uniform_list.rs),
+blob `ad31cda493de9cbd6b7bc9a8bca60fa7288ac48e`. The upstream element measures a
+representative row, derives a visible range with double intermediates, renders
+only that range, and subtracts the scroll offset before converting row position
+to float Pixels. No Rust implementation text is copied.
+
+Original C3 adaptation uses an explicit fixed row height, scoped post-layout
+materialization, optional overscan/flipped order and existing owned scroll handles.
+Local rebasing supports the existing transactional tree and nested scroll
+projection. Analytical queries address full logical indices without allocating
+omitted rows. This is a selected behavioral slice: representative measurement,
+infer/auto sizing modes, unconstrained width, decorations, richer scroll strategies
+and full UniformList/UniformListScrollHandle facade parity remain. Variable-height
+List is also separate. See [T72 validation](validation-t72.md).

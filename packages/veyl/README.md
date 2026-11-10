@@ -105,6 +105,10 @@ now support queued prebind offsets/item requests and nested keyed reveal with
 transactional lifetime/geometry evidence in [T70](docs/validation-t70.md). Local
 visible-item/edge queries and logical anchor restoration now have both-axis
 headless evidence in [T71](docs/validation-t71.md).
+Fixed-height uniform lists now construct only visible/overscan rows, with full
+logical index scrolling, flipped order, nested lists and transactional rollback.
+Million-row and large-offset geometry checks are recorded in
+[T72](docs/validation-t72.md); automatic measurement and variable-height lists remain.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

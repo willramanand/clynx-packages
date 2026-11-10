@@ -185,11 +185,17 @@ struct NodeData
     ulong tracker_revision;
     fault tracker_error;
     bool tracker_keep;
+    bool uniform, uniform_planned, uniform_ready;
+    UniformListSpec uniform_spec;
+    UniformPlan uniform_plan;
+    uint uniform_physical;
     sz text_offset, text_length;
 }
 struct State @private
 {
     bool active, layout_dirty;
+    bool uniform_build, uniform_wrapper;
+    uint uniform_row;
     Phase phase;
     ulong epoch, committed_epoch;
     NodeData[LIMIT] nodes;
@@ -369,7 +375,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     ScrollHandle tracker;
     if (root.has_tracker) tracker=capture_scroll(tree,root.tracker,state.epoch+1)!;
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
-    state.node_count = 1; state.text_count = 0;
+    state.node_count = 1; state.text_count = 0; state.uniform_build = false; state.uniform_wrapper = false;
     state.nodes[0] = {};
     state.nodes[0].tracker=tracker;
     copy_description(state, &state.nodes[0], root, image_run);
@@ -401,6 +407,10 @@ fn Node? Frame.add(self, Node parent, Element element)
 {
     State* state = require_phase(self, Phase.BUILD)!;
     NodeData* owner = validate_node(self, parent)!;
+    if (owner.uniform && !state.uniform_wrapper) return WRONG_PHASE~;
+    if (state.uniform_build && !state.uniform_wrapper &&
+        !path_equals(state.nodes[state.uniform_row].path,owner.path) &&
+        !path_ancestor(state.nodes[state.uniform_row].path,owner.path)) return WRONG_PHASE~;
     if (!owner.style.is_container || !valid_element(element)) return INVALID_ELEMENT~;
     if (element.shaped) text::valid(element.text, element.font_size)!;
     for (uint child = owner.first_child; child; child = state.nodes[child - 1].next_sibling)
@@ -454,7 +464,8 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
         state.candidate_scroll_regions[state.candidate_scroll_count++] = {node.id, child_clip, scroll_parent};
         scroll_parent = state.candidate_scroll_count;
         Slot slot=state.candidate[node.id.slot-1];
-        child_shift.x += slot.offset_x; child_shift.y += slot.offset;
+        child_shift.x += slot.offset_x;
+        child_shift.y += node.uniform ? (float)((double)slot.offset-node.uniform_plan.base) : slot.offset;
         if (!math::is_finite(child_shift.x) || !math::is_finite(child_shift.y)) return INVALID_ELEMENT~;
     }
     for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
@@ -465,6 +476,7 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
 fn void? Frame.prepaint(self)
 {
     State* state = require_phase(self, Phase.LAYOUT)!;
+    foreach (node : state.nodes[:state.node_count]) if (node.uniform && !node.uniform_ready) return WRONG_PHASE~;
     bool[LIMIT] retained;
     state.candidate = state.slots;
     for (uint n = 0; n < state.node_count; n++)
@@ -515,6 +527,7 @@ fn void? Frame.prepaint(self)
         if (!slot.scrollable_x) slot.offset_x=0;
     }
     apply_scroll_requests(self.tree)!;
+    validate_uniform_coverage(state)!;
     state.candidate_hit_count = 0;
     state.candidate_scroll_count = 0;
     state.candidate_focus_count = 0;

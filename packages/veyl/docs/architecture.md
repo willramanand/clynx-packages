@@ -362,6 +362,23 @@ prepaint projection, modifying only the selected axis. Snapshot publication and
 request consumption retain existing abort/commit rules. See
 [T71 validation](validation-t71.md).
 
+T72 adds uniform_list.c3 for fixed-height viewport-driven row construction.
+Frame.uniform_list admits a tracked container during BUILD. Initial layout assigns
+its actual viewport and full logical scroll extent without constructing rows.
+The scoped @uniform_rows operation resolves pending offset/index/anchor requests,
+selects the physical visible range plus overscan, and briefly reopens BUILD only
+for the current row subtree. Absolute clipped wrappers carry index-derived keys.
+Nested lists may be admitted inside rows and materialized after their parent scope.
+Incomplete scopes cannot pass prepaint; successful scopes reconcile layout and
+check that the viewport stayed stable. The existing frame abort releases captures.
+
+Row layout rebases against the first materialized physical index. Prepaint subtracts
+offset minus that double-precision base before float translation; nested keyed reveal
+uses the same projection. The scroll handle publishes logical model metadata only
+with the scene, and analytical queries avoid a scan over omitted rows. Runtime
+precision and capacity guards reject unsupported geometry without publishing.
+No platform ABI or worker path changes. See [T72 validation](validation-t72.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

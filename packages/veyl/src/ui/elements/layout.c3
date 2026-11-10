@@ -41,6 +41,7 @@ fn bool? measure(State* state, uint index, bool responsive = false) @private
     if (count > 1) main += (double)(count - 1) * node.style.gap;
     double width = node.style.is_row ? main : cross;
     double height = node.style.is_row ? cross : main;
+    if (node.uniform) { width=0; height=uniform_extent(node.uniform_spec); }
     double text_width = (double)node.text_length * 6 * node.style.scale;
     double text_height = node.text_length ? (double)7 * node.style.scale : 0;
     if (node.style.shaped)
@@ -76,6 +77,7 @@ fn void? layout_children(State* state, uint index) @private
     NodeData* parent = &state.nodes[index];
     ui::Rect area = content_bounds(parent);
     if (!finite_rect(area)) return INVALID_ELEMENT~;
+    if (parent.uniform) { layout_uniform(state,index,area)!; return; }
     bool row = parent.style.is_row;
     FlexLine[LIMIT] lines;
     uint count = prepare_lines(state, index, area, lines[..])!;
@@ -150,6 +152,7 @@ fn void? layout_children(State* state, uint index) @private
 fn void? Frame.layout(self)
 {
     State* state = require_phase(self, Phase.BUILD)!;
+    if (state.uniform_build) return WRONG_PHASE~;
     state.staging.reset_text()!;
     (void)measure(state, 0)!;
     // Reconcile width-dependent heights / height-dependent widths through

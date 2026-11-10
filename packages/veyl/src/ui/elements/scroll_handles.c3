@@ -29,6 +29,8 @@ struct ScrollData @private
     ScrollSnapshot snapshot;
     ui::Rect viewport;
     bool geometry_stale;
+    bool uniform;
+    UniformListInfo uniform_info;
     ScrollChild[LIMIT] children;
 }
 struct ScrollResource @private { ScrollData* data; }
@@ -106,6 +108,7 @@ fn ui::Rect? ScrollHandle.child_bounds(self, uint index)
 {
     ScrollData* data=scroll_geometry(self)!;
     if (index >= data.snapshot.children) return STALE_ELEMENT~;
+    if (data.uniform) return uniform_child_bounds(data,index);
     return data.children[index].bounds;
 }
 fn bool valid_reveal(RevealOptions value) @private => value.x >= RevealAlign.NEAREST && value.x <= RevealAlign.END && value.y >= RevealAlign.NEAREST && value.y <= RevealAlign.END;
@@ -212,6 +215,12 @@ fn void? apply_scroll_requests(Tree* tree) @private
     {
         if (!node.tracker.registry) continue;
         ScrollData* data=scroll_data(node.tracker)!;
+        if (node.uniform)
+        {
+            Slot* slot=&state.candidate[node.id.slot-1];
+            slot.offset=node.uniform_plan.offset.y; slot.offset_x=0;
+            continue;
+        }
         if (data.bound_tree == tree && data.binding.equals(node.id)) continue;
         ScrollSnapshot saved=node.tracker.info()!; Slot* slot=&state.candidate[node.id.slot-1];
         slot.offset_x=clamp_scroll(saved.offset.x,slot.scroll_min_x,slot.scroll_max_x);
@@ -223,6 +232,7 @@ fn void? apply_scroll_requests(Tree* tree) @private
     {
         NodeData* node=&state.nodes[i-1]; if (!node.tracker.registry) continue;
         ScrollData* data=scroll_data(node.tracker)!;
+        if (node.uniform && (data.request != ScrollRequest.KEY || node.tracker_error)) continue;
         if (data.request == ScrollRequest.NONE) continue;
         node.tracker_revision=data.revision;
         Slot* slot=&state.candidate[node.id.slot-1];
@@ -257,7 +267,8 @@ fn void? apply_scroll_requests(Tree* tree) @private
         {
             if ((path_equals(node.path,ancestor.path) || path_ancestor(node.path,ancestor.path)) && path_ancestor(ancestor.path,target.path))
             {
-                Slot current=state.candidate[ancestor.id.slot-1]; x-=current.offset_x; y-=current.offset;
+                Slot current=state.candidate[ancestor.id.slot-1]; x-=current.offset_x;
+                y-=(double)current.offset-(ancestor.uniform ? ancestor.uniform_plan.base : 0);
             }
         }
         ui::Rect viewport=content_bounds(node);
@@ -284,6 +295,8 @@ fn void publish_scrolls(Tree* tree) @private
         ScrollData* data=scroll_data(node.tracker)!!; Slot slot=state.candidate[node.id.slot-1];
         data.bound_tree=tree; data.binding=node.id; data.staging_tree=null; data.staging_epoch=0;
         data.geometry_stale=false;
+        data.uniform=node.uniform;
+        data.uniform_info=node.uniform ? (UniformListInfo){node.uniform_spec,node.uniform_plan.first,node.uniform_plan.end} : (UniformListInfo){};
         data.viewport=content_bounds(node);
         fault previous=data.snapshot.error;
         data.snapshot={.offset={slot.offset_x,slot.offset},.minimum={slot.scroll_min_x,slot.scroll_min},.maximum={slot.scroll_max_x,slot.scroll_max},
@@ -293,9 +306,13 @@ fn void publish_scrolls(Tree* tree) @private
             data.snapshot.error=node.tracker_error;
             if (!node.tracker_keep && data.revision == node.tracker_revision) data.request=ScrollRequest.NONE;
         }
-        for (uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)
+        if (node.uniform) { data.snapshot.children=node.uniform_spec.count; }
+        else
         {
-            NodeData* item=&state.nodes[child-1]; data.children[data.snapshot.children++]={item.id,item.bounds};
+            for (uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)
+            {
+                NodeData* item=&state.nodes[child-1]; data.children[data.snapshot.children++]={item.id,item.bounds};
+            }
         }
         state.tracked[state.tracked_count++]={node.tracker.take(),node.id};
     }
