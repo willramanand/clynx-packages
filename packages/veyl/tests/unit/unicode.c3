@@ -16,5 +16,10 @@ fn void run()
     check(!unicode::valid_utf8((String)surrogate[..]));
     check(unicode::valid_utf8((String)maximum[..]));
     check(!unicode::valid_utf8((String)out_of_range[..]));
+    check(!unicode::single_line("a\nb"));
+    check(!unicode::single_line("ab"));
+    check(!unicode::single_line("a b"));
+    check(!unicode::single_line("a b"));
+    check(unicode::single_line("مرحبا café 😀"));
     io::printn("Portable Unicode scalar validation passed");
 }

@@ -25,3 +25,15 @@ fn bool valid_utf8(String value)
     }
     return true;
 }
+fn bool single_line(String value)
+{
+    if (!valid_utf8(value)) return false;
+    foreach (index, c : value)
+    {
+        if (c < 32 || c == 127) return false;
+        // C1 controls include NEL. Unicode LS and PS also create new lines.
+        if (c == 0xc2 && index + 1 < value.len && value[index + 1] >= 0x80 && value[index + 1] <= 0x9f) return false;
+        if (c == 0xe2 && index + 2 < value.len && value[index + 1] == 0x80 && (value[index + 2] == 0xa8 || value[index + 2] == 0xa9)) return false;
+    }
+    return true;
+}

@@ -29,9 +29,8 @@ fn void? Atlas.reset(&self)
 fn void? valid(String value, uint size)
 {
     if (!size || size > 128 || value.len > MAX_TEXT) return INVALID_TEXT~;
-    foreach (c : value) if (c < 32 || c == 127) return INVALID_TEXT~;
     if (!value.len) return;
-    if (!unicode::valid_utf8(value)) return INVALID_TEXT~;
+    if (!unicode::single_line(value)) return INVALID_TEXT~;
 }
 fn Run? Atlas.prepare(&self, String value, uint size)
 {

@@ -57,7 +57,12 @@ Runtime/window/text/surface contracts isolate Windows implementations; explicit
 target selection and capability values prepare macOS/Linux extensions. A test-only
 backend runs shared core/UI regressions without native platform/GPU linkage.
 
-Next continue T5 with editing/IME.
+T14 adds the portable UTF8 editing model: copied text, checked directional
+selection, atomic replacement, logical scalar navigation/deletion and bounded
+explicit undo/redo. It is not a text-field widget or grapheme/bidi editor yet.
+
+Next continue T5 with native text packets, text-field caret/selection/hit testing,
+shaping-aware movement, clipboard and IME.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
 deferred until then; task numbers do not put Kit ahead of unfinished T5 work.
@@ -66,3 +71,23 @@ Windows x64 comes first because it is executable here. Add Metal/macOS and
 Vulkan/Linux adapters next; do not infer support from a portable renderer alone.
 Broad tests, accessibility/IME, performance and release engineering follow useful
 behavior. Keep a few ownership checks early because they define the public API.
+
+## Remaining completion areas
+
+This working estimate contains 12 major areas, each with multiple features. It is
+not an exhaustive GPUI/Kit API-parity count; that inventory has not been completed.
+
+| Area | Current position |
+|---|---|
+| Text fields and editing | UTF8 model/history implemented; widget, caret, selection, clipboard and grapheme/bidi behavior remain |
+| Keyboard/shortcuts/actions | Four-key focus/activation subset; full map, bindings and propagation remain |
+| IME | Composition lifecycle and candidate integration remain |
+| Advanced layout | Rows/columns/measurement/grow implemented; wrapping, positioning and broader sizing remain |
+| Rich drawing | Quads, clipping and text atlas implemented; images/icons/paths/rounded shapes/shadows remain |
+| Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
+| Async/resources/invalidation | Typed value entities/weak observation implemented; async and resource/dependency scope remain |
+| Kit controls/themes | Foundations under development; selected component ports remain |
+| Accessibility | Native accessibility tree/actions/focus remain |
+| macOS | Architecture seam defined; native adapter/qualification remain |
+| Linux | Architecture seam defined; native adapter/qualification remain |
+| Broad qualification/release | Focused regressions only; broad correctness/performance/platform/release work deferred |

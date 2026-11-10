@@ -491,3 +491,32 @@ References: [DirectWrite rendering interfaces](https://learn.microsoft.com/en-us
 [alpha textures](https://learn.microsoft.com/en-us/windows/win32/api/dwrite/nf-dwrite-idwriteglyphrunanalysis-createalphatexture).
 Wrapping, editing/caret/selection, IME, font/style selection, DPI qualification and
 accessibility remain follow-up work. Native visual review is pending.
+
+### Editing values and history
+
+`text::editing::Buffer` copies up to 2048 bytes of single-line UTF8. Its selection
+has directional anchor/caret byte offsets, validated at scalar boundaries. Public
+methods validate lengths and contents before slicing, including unchecked builds.
+`replace` snapshots borrowed insertion bytes before mutation, so inserting a slice
+of the same buffer works. Invalid encodings, control/line separators, capacity
+failure and revision exhaustion leave the buffer unchanged.
+
+`command(LEFT|RIGHT|HOME|END|BACKSPACE|DELETE|SELECT_ALL, extend)` provides logical
+scalar navigation and directional selection extension. A plain buffer copy owns
+independent byte storage. `value()` borrows a slice only until that buffer changes
+or leaves scope. `Change` distinguishes content and selection changes; content
+revision advances only when bytes change.
+
+`History` is an explicit, caller-owned value with 16 snapshots. Its `replace` and
+`command` methods record content edits; undo/redo restore text and selection while
+issuing fresh content revisions. A new edit discards the redo branch. Untracked
+content mutation produces `HISTORY_DIVERGED` until `clear`. Navigation can change
+selection between history operations. Keep this relatively large value outside
+per-entity stores; explicit heap allocation plus scoped free is suitable for an
+editing session. It owns no native resources.
+
+This is a model, not a text-field widget or full editor. Navigation/deletion is by
+Unicode scalar, not grapheme cluster, shaping cluster or visual bidi position.
+Caret/selection rendering, hit testing, clipboard, shortcut routing, native text
+packets, IME and edit coalescing remain open. Single-line admission includes
+Unicode NEL/LS/PS rejection; see [Unicode newline guidelines](https://www.unicode.org/standard/reports/tr13/tr13-5.html).

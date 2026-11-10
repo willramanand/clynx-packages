@@ -39,6 +39,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.text: UTF8 shaped_label values → private Windows DirectWrite shaping/rasterization → bounded frame-owned grayscale atlas; C3 owns native scoped cleanup + wgpu upload; legacy bitmap labels remain explicit.
 - I.platform: portable runtime/window/text/surface contracts + capability values; target-selected implementations, Windows first; absent backend rejects explicitly before building; no inferred macOS/Linux support.
 - I.architecture: responsibility-based source groups; examples + tests separate from library; target manifest selects backends; generated ABI code colocated with backend/verification consumers.
+- I.editing: bounded copied UTF8 Buffer values + checked byte selections; atomic insert/replace/delete, scalar navigation, explicit edit result/revision; bounded explicit History undo/redo; no widget/IME/grapheme claim yet.
 
 ## §V
 
@@ -75,6 +76,10 @@ V30: shaped text ! strict UTF8→UTF16 validation, bounded size/input/raster/cac
 V31: atlas ! frame-owned copied pixels + exact text/size cache keys; failed frame cannot mutate committed atlas; clipped text adjusts atlas coordinates with geometry; GPU descriptor/default ABI checks + finite bounded UV validation before native upload.
 V32: portable core/UI/input/scene/text-cache code ! no OS/raw ABI imports; native window/input/text/surface details isolated in selected backend; platform capabilities report implemented subset only.
 V33: source selection ! explicit common+target groups, one runtime/window/text/surface implementation; examples/test entrypoints excluded from library; unsupported target fails before compiler/native tool execution.
+V34: editing ! valid single-line UTF8 within capacity; anchor/caret only scalar byte boundaries; malformed/overflow/revision-exhausted edit preserves value+selection; replacement snapshots aliased source before mutation; copied buffer independent.
+V35: editing ! ordered selection bounds for replacement, directional anchor for extension; scalar navigation/deletion never splits encoded scalar; text revision changes only on changed content, no-op/selection-only operations preserve revision.
+V36: single-line text admission ! reject C0/C1 controls + Unicode LS/PS consistently before layout/edit commit; malformed or multiline input cannot enter text atlas/editor.
+V37: edit history ! bounded snapshots + exact current content/revision validation; failed edit leaves buffer/history unchanged; new content edit drops redo branch; undo/redo restore selection but issue new text revision; untracked content edits reject history use.
 
 ## §T
 
@@ -92,6 +97,7 @@ T10|x|T5 input/focus slice: ordered native events, typed batch, keyed Tab focus/
 T11|x|T5 layout slice: rows, constrained pixel/percentage/content sizing, measured nested content, weighted grow/alignment; focused geometry/transaction checks + safe/unchecked/native smoke + pointer/reorder review pass|V1,V16,V18,V19,V21,V22,V26,V28,V29,I.layout,I.elements,I.scroll,I.input,I.run
 T12|~|T5 text slice: private DirectWrite shaping/rasterization, strict Unicode decoding, transactional grayscale atlas + C3 GPU sampling; native text/ownership/geometry checks + safe/unchecked; visual review pending user computer availability|V1,V3,V5,V6,V7,V9,V11,V18,V19,V21,V28,V29,V30,V31,I.text,I.layout,I.gpu,I.bindings,I.check
 T13|x|Reorganize core/UI/input/text/render/platform modules, examples/tests/tooling; target-selected portable contracts + explicit capabilities; headless safe/unchecked + no-native-linkage core/UI + architecture/source-selection checks pass; native/visual review pending|V1,V3,V5,V6,V9,V11,V32,V33,I.architecture,I.platform,I.build,I.check
+T14|x|T5 editing model: bounded UTF8 value buffer, checked directional selection, alias-safe transactional replacement/deletion, scalar navigation/revision, bounded undo/redo; portable + Windows headless safe/unchecked regressions pass; widget/IME remain|V1,V9,V30,V32,V34,V35,V36,V37,I.editing,I.check
 
 ## §B
 
@@ -140,3 +146,5 @@ B41|2026-11-09|C3 rejects negative integer directly cast to Win32 error-sentinel
 B42|2026-11-09|C3 compound uint raster dimensions require explicit widening for slice allocation/comparison|cast checked product to sz; mechanical, no new invariant
 B43|2026-11-09|all-uppercase OS identifier parsed as constant rather than type|use OperatingSystem type name; mechanical, no new invariant
 B44|2026-11-09|desktop process redirects LOCALAPPDATA away from installed Python|try user-profile install path + explicit GPUI_C3_PYTHON override; environment discovery, no new invariant
+B45|2026-11-09|editing candidate copied reference receiver rather than value|explicit dereference for snapshot/commit; mechanical, no new invariant
+B46|2026-11-09|ASCII-only control admission allowed Unicode NEL/LS/PS in single-line labels/editor|shared scalar-aware line policy + regressions; V36
