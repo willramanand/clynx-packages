@@ -1464,8 +1464,8 @@ before closing their stores. Queue/disposal operations reject recursive flush,
 active borrows and reentrant mutation during owned cleanup as appropriate.
 
 There are up to 64 pending events alongside the 64 entity and 64 global changes.
-T55 adds 64 deferred registrations and expands the shared journal to 256 ordered
-effect references. A flush batch can coexist with newly queued
+T55 adds 64 deferred registrations; T57 adds 64 task records, expanding the shared
+journal to 320 ordered effect references. A flush batch can coexist with newly queued
 work. The 64-subscription table is shared across all observer kinds. Capacity,
 emission serial, delivery generation and registration-order exhaustion are
 ordinary checked failures. This extends the selected app behavior; window-bound
@@ -1563,7 +1563,71 @@ cleanup after a clock fault.
 Waiting cancellation disposes its capture and immediately returns slot capacity;
 queued cancellation retains its marker until drain. App.discard_deferred also
 cancels waiting timers, and app shutdown follows the existing capture ownership
-preconditions. These are foreground callbacks, not futures, periodic timers,
-background threads or a native timer service. Repeating behavior can explicitly
+preconditions. These are foreground callbacks, not periodic timers,
+background threads or a native timer service. T57 uses them for cooperative task
+wakeups. Repeating behavior can explicitly
 schedule another callback; drift/precision and platform qualification are open.
 See [T56 validation](validation-t56.md).
+
+## Cooperative foreground tasks
+
+`future::spawn{State, Result}(app, state, poll)` queues a C3 poll function with
+copied ordinary state. `future::adopt` explicitly transfers declared disposable
+state from a source pointer. The function receives a checked Context and returns
+`TaskPoll.PENDING` or READY. It must install exactly one result before READY and
+none before PENDING; invalid combinations become retained INVALID_POLL failures.
+These are explicit C3 state machines rather than compiler-generated Rust async.
+
+Context provides copied read/set for ordinary state, explicit adopt_state,
+take_state/clone_owned for resource wrappers, app(), waker(), cancelled(),
+complete(value) and complete_adopt(&source). Copy operations reject declared
+disposable types. Context authority expires after each poll, including faults.
+State mutation is local to the future; app/entity changes still use their normal
+checked APIs. Ordinary effects performed before a task error are not rolled back.
+
+`tasks::Task{Result}` is an owning lease. Assignment aliases it; clone creates a
+new lease, take clears its source, and release consumes a lease. Last release of
+nondetached pending work cancels it. detach consumes one lease and explicitly
+permits continuation after all owners are gone; unclaimed detached results are
+disposed at completion. No language destructor performs these actions.
+cancel() stops the shared task without consuming its handle, retaining observable
+terminal status until owners release. Already ready results are preserved.
+
+Task.status() returns PENDING, RUNNING, READY, FAILED, CANCELLED or TAKEN plus an
+error and detached flag. Task.is_finished includes all terminal states. Poll
+faults become task failure rather than aborting the app flush. Running cancellation
+retains input/staged output until poll return, then disposes both; cancellation
+takes priority over a concurrently returned result/fault in this main-thread model.
+Disposers are non-fallible explicit conventions.
+
+read_result/try_read copy ordinary results; try_read preserves output while
+pending or on failure. Task.@read_result exposes a checked ResultContext, whose
+read/clone_owned methods expire on scope exit. Borrowing takes an independent
+task lease and shares the existing entity scope table. take_result rejects live
+readers, transfers the one result and changes status to TAKEN. clone_result invokes
+an explicit resource clone under that pin. Result access returns retained task
+errors or explicit pending/cancelled/taken faults. `tasks::ready/ready_adopt` create
+already completed tasks without scheduling a poll.
+
+Wakers are copied weak identity values. wake() coalesces runnable work, rejects
+wrong-thread/closed app access, and returns false for stale/terminal task identity.
+Wakes requested during a poll queue another batch after it returns PENDING.
+sleep_for/sleep_until install a timer wake without blocking; a failed replacement
+preserves the previous timer. register_waker on a task registers another task's
+waker for its completion/cancellation. Registrations coalesce, reject self waits
+and foreign apps, and reject finished recipients without occupying capacity.
+Source completion wakes dependents for a later foreground batch.
+
+The lazy app-owned registry holds 64 records, 256 leases and 64 dependencies.
+Task effects join the existing queues in a 320-entry FIFO journal. A task may
+remain dormant after PENDING until explicitly woken. App.cancel_tasks cancels
+unfinished work, retires timers/dependency markers and preserves completed owned
+results. Task leases must be released before app closure. Explicit cancellation
+can release future state owning app-dependent resources before their stores close.
+
+App memory must remain alive and address-stable for tasks/wakers. State/result
+wrappers follow the same shallow-copy and empty/dispose conventions as entities;
+arbitrary borrowed fields are not recursively retained or made memory-safe.
+Polling is synchronous on the app thread. Cross-thread waking/background work,
+idle/priority scheduling, complete Context/Task facade parity and native wakeup
+qualification remain separate work. See [T57 validation](validation-t57.md).

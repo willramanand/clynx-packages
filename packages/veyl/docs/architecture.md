@@ -116,6 +116,15 @@ same platform millisecond clock for timers and chords. Waiting cancellation free
 its slot immediately; already queued cancellation retains the journal marker.
 See [T56 validation](validation-t56.md).
 
+Foreground tasks use a lazy heap registry attached to the app: 64 task records,
+256 explicit leases and 64 weak dependency registrations. This keeps large
+erased task storage out of each stack App value. A fifth FIFO effect kind queues
+polls, extending the journal to 320 entries. Poll contexts validate task/type/poll
+generation; result contexts share the checked entity scope table and hold their
+own task lease pin. Cancellation drops state/staged results only after an active
+poll returns. Typed result ownership remains until take or final release.
+See [T57 validation](validation-t57.md).
+
 | Seam | Values and responsibility |
 |---|---|
 | `platform` | `OperatingSystem`, implemented `Capabilities`, thread identity and monotonic milliseconds |

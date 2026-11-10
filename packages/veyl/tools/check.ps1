@@ -21,7 +21,7 @@ $output = "$root/build/$Target"
 & "$output/gpui-c3-checks.exe"
 if ($LASTEXITCODE) { throw 'Focused checks failed.' }
 $compiler = "$root/.local/toolchain/c3/c3c.exe"
-$appSources = @("$root/src/core/ownership.c3", "$root/src/core/app.c3", "$root/src/core/release.c3", "$root/src/core/globals.c3", "$root/src/core/global_values.c3", "$root/src/core/entity.c3", "$root/src/core/effects.c3", "$root/src/core/deferred.c3", "$root/src/core/timers.c3", "$root/src/core/deferred_app.c3", "$root/src/core/deferred_values.c3", "$root/src/core/emission.c3", "$root/src/core/event_values.c3", "$root/src/input/events.c3", "$root/src/input/keys.c3", "$root/src/input/key_text.c3", "$root/src/text/unicode.c3", "$root/src/platform/contracts.c3", "$root/src/platform/windows/runtime.c3", "$root/src/platform/windows/raw.c3")
+$appSources = @("$root/src/core/ownership.c3", "$root/src/core/app.c3", "$root/src/core/release.c3", "$root/src/core/globals.c3", "$root/src/core/global_values.c3", "$root/src/core/entity.c3", "$root/src/core/effects.c3", "$root/src/core/deferred.c3", "$root/src/core/timers.c3", "$root/src/core/tasks.c3", "$root/src/core/task_values.c3", "$root/src/core/task_wakeup.c3", "$root/src/core/future.c3", "$root/src/core/deferred_app.c3", "$root/src/core/deferred_values.c3", "$root/src/core/emission.c3", "$root/src/core/event_values.c3", "$root/src/input/events.c3", "$root/src/input/keys.c3", "$root/src/input/key_text.c3", "$root/src/text/unicode.c3", "$root/src/platform/contracts.c3", "$root/src/platform/windows/runtime.c3", "$root/src/platform/windows/raw.c3")
 $fixtures = @(
     @{ File = 'resource_copy.c3'; Sources = @("$root/src/core/ownership.c3"); Diagnostic = 'Owned resources require their typed resource API' },
     @{ File = 'entity_resource.c3'; Sources = $appSources; Diagnostic = 'Disposable entity state requires explicit adopt or typed resource operations' },
@@ -35,6 +35,11 @@ $fixtures = @(
     @{ File = 'deferred_resource_schedule.c3'; Sources = $appSources; Diagnostic = 'Disposable deferred captures require explicit adopt or typed operations' },
     @{ File = 'deferred_resource_read.c3'; Sources = $appSources; Diagnostic = 'Disposable deferred captures require explicit clone_owned or typed operations' },
     @{ File = 'timer_resource_schedule.c3'; Sources = $appSources; Diagnostic = 'Disposable deferred captures require explicit adopt or typed operations' },
+    @{ File = 'future_resource_spawn.c3'; Sources = $appSources; Diagnostic = 'Disposable future state requires explicit adopt or typed operations' },
+    @{ File = 'future_resource_read.c3'; Sources = $appSources; Diagnostic = 'Disposable future state requires explicit clone_owned or typed operations' },
+    @{ File = 'task_resource_complete.c3'; Sources = $appSources; Diagnostic = 'Disposable task results require explicit complete_adopt or typed operations' },
+    @{ File = 'task_resource_read.c3'; Sources = $appSources; Diagnostic = 'Disposable task results require explicit clone_owned or typed operations' },
+    @{ File = 'task_resource_ready.c3'; Sources = $appSources; Diagnostic = 'Disposable task results require explicit ready_adopt or typed operations' },
     @{ File = 'raw_handle.c3'; Sources = @("$root/src/render/wgpu/generated/raw.c3"); Diagnostic = "Implicitly casting 'WGPUDevice' to 'WGPUBuffer'" }
 )
 New-Item -ItemType Directory -Path "$output/compile-fail" -Force | Out-Null

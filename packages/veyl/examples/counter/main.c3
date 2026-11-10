@@ -1,6 +1,6 @@
 module demo;
 import gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input, input::bindings;
-import image, kit, kit::theme, platform, input::context, input::keyboard, gpui::globals, gpui::emission, gpui::event_values, gpui::event_subscription, gpui::deferred, gpui::deferred_values;
+import image, kit, kit::theme, platform, input::context, input::keyboard, gpui::globals, gpui::emission, gpui::event_values, gpui::event_subscription, gpui::future, gpui::tasks;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
@@ -21,6 +21,7 @@ alias CounterContext = entity::Context{Counter};
 alias MetricsStore = entity::Store{Metrics};
 alias MetricsEntity = entity::Entity{Metrics};
 alias MetricsContext = entity::Context{Metrics};
+struct MetricsInit { WeakCounter counter; entity::WeakEntity{Metrics} target; bool waiting; }
 alias EditorStore = entity::Store{EditorState};
 alias EditorEntity = entity::Entity{EditorState};
 alias EditorContext = entity::Context{EditorState};
@@ -67,10 +68,17 @@ fn void? counter_event(entity::WeakEntity{Counter} subject, event_values::View{C
     CounterChange change = event.read()!; Metrics metrics = context.read()!;
     metrics.events++; metrics.last_clicks = change.clicks; context.set(metrics)!;
 }
-fn void? initialize_metrics(deferred_values::View{WeakCounter} capture, MetricsContext context)
+fn gpui::TaskPoll? initialize_metrics(future::Context{MetricsInit, uint} task)
 {
-    WeakCounter source = capture.read()!; Counter state = source.read(context.app()!)!;
-    Metrics metrics = context.read()!; metrics.last_clicks = state.clicks; context.set(metrics)!;
+    MetricsInit init = task.read()!;
+    if (!init.waiting) { init.waiting = true; task.set(init)!; task.sleep_for(1)!; return gpui::TaskPoll.PENDING; }
+    Counter state = init.counter.read(task.app()!)!;
+    MetricsEntity target = init.target.upgrade()!; defer target.release()!!;
+    target.@update(task.app()!; MetricsContext context)
+    {
+        Metrics metrics = context.read()!; metrics.last_clicks = state.clicks; context.set(metrics)!;
+    }!;
+    task.complete(state.clicks)!; return gpui::TaskPoll.READY;
 }
 
 fn ulong local_count(el::Tree* tree, el::Key key)
@@ -342,8 +350,9 @@ fn void? run(bool smoke)
     defer metric_store.close()!!;
     MetricsEntity metrics = metric_store.new({})!;
     defer metrics.release()!!;
-    gpui::Deferred initial_metrics = deferred::after{Metrics, WeakCounter}(&app, metrics, 1, counter.downgrade()!, &initialize_metrics)!;
-    defer initial_metrics.cancel()!!;
+    tasks::Task{uint} initial_metrics = future::spawn{MetricsInit, uint}(&app,
+        {.counter = counter.downgrade()!, .target = metrics.downgrade()!}, &initialize_metrics)!;
+    defer initial_metrics.release()!!;
     EditorStore* editor_store = mem::new(EditorStore);
     defer mem::free(editor_store);
     editor_store.init(&app)!;

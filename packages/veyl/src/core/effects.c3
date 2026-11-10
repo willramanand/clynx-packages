@@ -2,8 +2,8 @@
 // Pinned source identities and selected semantics: docs/port-map.md.
 module gpui;
 excuse { INVALID_EFFECT, STALE_EVENT }
-const EFFECT_LIMIT = LIMIT * 4;
-enum EffectKind : uint { ENTITY, GLOBAL, EVENT, DEFERRED }
+const EFFECT_LIMIT = LIMIT * 5;
+enum EffectKind : uint { ENTITY, GLOBAL, EVENT, DEFERRED, TASK }
 struct Effect { EffectKind kind; uint index; }
 alias EventDeliverFn = fn void?(void* state, App* app, EventToken token);
 struct QueuedEvent
@@ -26,9 +26,9 @@ fn void append_effect(App* app, EffectKind kind, uint index) @private
 }
 fn void? validate_effects(App* app) @private
 {
-    if (app.pending_count > LIMIT || app.pending_globals_count > LIMIT || app.pending_events_count > LIMIT || app.pending_deferred_count > LIMIT || app.effect_count > EFFECT_LIMIT) return CAPACITY~;
-    if (app.effect_count != app.pending_count + app.pending_globals_count + app.pending_events_count + app.pending_deferred_count) return INVALID_EFFECT~;
-    bool[LIMIT] entities, globals, events, deferred;
+    if (app.pending_count > LIMIT || app.pending_globals_count > LIMIT || app.pending_events_count > LIMIT || app.pending_deferred_count > LIMIT || app.pending_tasks_count > LIMIT || app.effect_count > EFFECT_LIMIT) return CAPACITY~;
+    if (app.effect_count != app.pending_count + app.pending_globals_count + app.pending_events_count + app.pending_deferred_count + app.pending_tasks_count) return INVALID_EFFECT~;
+    bool[LIMIT] entities, globals, events, deferred, tasks;
     foreach (effect : app.effects[:app.effect_count])
     {
         switch (effect.kind)
@@ -50,6 +50,12 @@ fn void? validate_effects(App* app) @private
                 if (slot.phase != DeferredPhase.PENDING && slot.phase != DeferredPhase.CANCELLED) return INVALID_EFFECT~;
                 if (!slot.queued || !slot.generation || (slot.phase != DeferredPhase.CANCELLED && (!slot.state || !slot.payload || !slot.deliver || !slot.drop))) return INVALID_EFFECT~;
                 deferred[effect.index] = true;
+            case TASK:
+                if (!app.tasks || effect.index >= LIMIT || tasks[effect.index]) return INVALID_EFFECT~;
+                TaskSlot* task = &app.tasks.slots[effect.index];
+                if (!task.occupied || !task.queued || (task.phase != TaskPhase.PENDING && task.phase != TaskPhase.CANCELLED)) return INVALID_EFFECT~;
+                if (task.phase == TaskPhase.PENDING && (!task.capture || !task.state || !task.output || !task.poll)) return INVALID_EFFECT~;
+                tasks[effect.index] = true;
             default: return INVALID_EFFECT~;
         }
     }

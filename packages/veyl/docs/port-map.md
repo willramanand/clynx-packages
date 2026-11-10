@@ -503,3 +503,26 @@ objects; registration tie order, next-flush batches and finite wait clamping are
 explicit C3 contracts. Default ticks remain behind the private platform seam.
 [T56 validation](validation-t56.md) separates executed deterministic timing/fake
 native checks from unreviewed live wakeup and full executor qualification.
+
+## T57 foreground tasks and results
+
+Reviewed foreground spawn/order in pinned GPUI
+[executor.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/executor.rs),
+blob `18f45e7aac51710db5ed4a894454fdd6f3cc6a8c`. Read scheduler package metadata
+through the GitHub connector: Cargo.toml blob
+`714bcc9d6b1f2218e7b2523a2cb27abfa7640dce` selects src/scheduler.rs, blob
+`6f83a6a139d9c52a00e3aac3419c1b3e0aa118cd`. Its
+[executor.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/scheduler/src/executor.rs),
+blob `f655a5a19b14d3b49d348bfbb0eecce539c2d341`, defines Task ready/spawned state,
+one-time output polling, completion inspection and cancel-on-drop/detach behavior.
+
+Original C3 code uses manually polled typed state, explicit leased handles,
+checked poll/result scopes, weak wakers and bounded timer/dependency wakeups.
+It copies no Rust implementation text. Explicit release replaces Drop; detach
+permits ownerless continuation, and result adoption/clone/take follow C3 ownership
+conventions. Main-thread checked values do not import upstream Arc/thread claims.
+
+The existing C3 next-batch FIFO policy remains instead of claiming identical
+async-task executor scheduling. Background tasks, cross-thread wakes, idle
+dispatch, rendezvous/downcast/fallible Task facade variants and broader context
+parity remain open. [T57 validation](validation-t57.md) records executed scope.

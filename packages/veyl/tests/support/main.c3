@@ -23,6 +23,7 @@ import entity_resource_checks;
 import reservation_checks;
 import deferred_checks;
 import foreground_timer_checks;
+import foreground_task_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -59,6 +60,7 @@ fn int main()
     reservation_checks::run();
     deferred_checks::run();
     foreground_timer_checks::run();
+    foreground_task_checks::run();
     shrink_checks::run();
     wrap_checks::run();
     responsive_checks::run();

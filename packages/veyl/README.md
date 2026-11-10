@@ -77,6 +77,9 @@ cancellation and checked delivery scopes. See [T55](docs/validation-t55.md).
 Typed deadline/delay callbacks, waiting timer reset/cancel and native wait
 composition now have headless checks. See [T56](docs/validation-t56.md); live
 wakeup review and full task/future executors remain open.
+Cooperative foreground tasks now provide checked poll state, explicit result
+ownership and timer/dependency wakeups. See [T57](docs/validation-t57.md);
+background execution and full scheduler parity remain open.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

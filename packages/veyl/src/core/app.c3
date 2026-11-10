@@ -72,6 +72,8 @@ struct App
     uint pending_deferred_count;
     ulong timer_order, timer_clock;
     bool timer_clock_started;
+    TaskRegistry* tasks;
+    uint pending_tasks_count;
 }
 
 fn void? validate_app(App* app) @private
@@ -112,10 +114,11 @@ fn void? App.close(&self)
 {
     validate_app(self)!;
     if (self.global_mutating) return GLOBAL_BUSY~;
-    if (self.active_scopes || self.flushing || self.live_entities || self.live_stores || self.live_resources)
+    if (self.active_scopes || self.flushing || self.live_entities || self.live_stores || self.live_resources || (self.tasks && self.tasks.live_leases))
     {
         return ownership::OWNERS_REMAIN~;
     }
+    self.cancel_tasks()!;
     self.discard_deferred()!;
     self.discard_events()!;
     self.clear_globals(false)!;
@@ -124,6 +127,7 @@ fn void? App.close(&self)
     self.pending_globals_count = 0;
     self.pending_count = 0;
     self.effect_count = 0;
+    if (self.tasks) { mem::free(self.tasks); self.tasks = null; }
     self.closed = true;
 }
 
@@ -273,6 +277,7 @@ fn uint? App.flush(&self)
     Effect[EFFECT_LIMIT] effects = self.effects;
     uint count = self.effect_count; self.effect_count = 0;
     self.pending_deferred_count = 0;
+    self.pending_tasks_count = 0;
     ulong[LIMIT] generations;
     uint[LIMIT] order; uint observer_count = 0;
     foreach (index, slot : self.observers)
@@ -290,6 +295,7 @@ fn uint? App.flush(&self)
     fault first_error;
     foreach (effect : effects[:count])
     {
+        if (effect.kind == EffectKind.TASK) { delivered += run_task(self, effect.index); continue; }
         if (effect.kind == EffectKind.DEFERRED)
         {
             uint? processed = run_deferred(self, effect.index);

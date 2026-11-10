@@ -278,7 +278,16 @@ headless checked/unchecked with thirteen compile-time rejections. The demo build
 with timed weak-target metrics initialization and wait composition; live native
 wakeup/GPU review and full task/future executors remain open.
 
-Next continue T5 with task/executor foundations, remaining app/context and input APIs
+T57 adds cooperative foreground tasks with typed poll state/results, explicit
+task leases/cancellation/detach, checked poll and result scopes, coalesced wakes,
+timer suspension and bounded task dependencies. Result scopes pin ownership;
+ready output is copied/cloned/taken explicitly. Fault/cancellation dispose state
+and staged output while retaining observable terminal status. Portable/Windows
+headless checked/unchecked and eighteen compile-time rejections pass. The demo
+builds with task-based metrics initialization. Background execution, cross-thread
+handoff, full scheduling/context parity and new live/GPU review remain open.
+
+Next continue T5 with background execution/checked main-thread handoff, remaining app/context and input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
@@ -308,7 +317,7 @@ API audit remains open.
 | Advanced layout | Flex/wrap/responsive intrinsic sizing, relative/absolute anchors and per-item cross alignment implemented; margins/grid/reverse and broader style remain |
 | Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
-| Async/resources/invalidation | Typed value/resource entities/reservations, weak observation, globals/services, owned events and deferred/timed callbacks with FIFO effects implemented; full executors/futures, async handoff and dependency tracking remain |
+| Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks and cooperative foreground tasks/results/dependencies implemented; background execution, broader scheduler/context APIs, cross-thread handoff and dependency invalidation remain |
 | Kit controls/themes | First label Button/theme slice and app-scoped theme storage implemented; Button expansion, theme behavior/native services and the remaining component ports remain |
 | Accessibility | Native accessibility tree/actions/focus remain |
 | macOS | Architecture seam defined; native adapter/qualification remain |
