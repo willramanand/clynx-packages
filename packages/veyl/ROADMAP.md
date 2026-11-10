@@ -213,6 +213,13 @@ command guards. The named modifier matrix has 3,668 successful round trips and 4
 explicitly rejected ambiguous forms. Portable/native headless checked/unchecked
 checks pass. Logical character/layout equivalence and standalone modifiers remain.
 
+T49 is in progress: copied layout snapshots, private read-only Windows capture,
+current/explicit US-equivalent mapping and pure native-event matching have focused
+headless checks. Snapshot equality includes labels and dead-key metadata; 1,344
+synthetic modifier cases execute. A read-only current-layout capture succeeded.
+Logical bindings, tree pending-chord integration and layout-change retirement
+remain open; matching values alone do not authorize native input consumption.
+
 Next continue T5 with keyboard layout equivalents and printable integration review, plus
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries

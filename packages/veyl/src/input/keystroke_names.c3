@@ -119,4 +119,5 @@ const NamedKey[] NAMED_KEYS = {
     {input::Key.MODIFIER_SUPER, "platform"},
     {input::Key.MODIFIER_FUNCTION, "function"},
     {input::Key.CONTEXT_MENU, "menu"},
+    {input::Key.ABNT_C1, "abntc1"},
 };

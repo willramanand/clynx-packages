@@ -17,3 +17,7 @@ fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regi
 module image::backend;
 import image;
 fn Decoded? decode(char[] bytes, Format format) => image::UNSUPPORTED_FORMAT~;
+
+module input::keyboard::backend;
+import input::keyboard;
+fn void? capture(keyboard::Snapshot* output) => keyboard::UNAVAILABLE~;

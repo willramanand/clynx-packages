@@ -51,6 +51,7 @@ static uint32_t input_key_code(uint32_t key) {
     case VK_SUBTRACT: return INPUT_KEY_NUMPAD_SUBTRACT;
     case VK_DECIMAL: return INPUT_KEY_NUMPAD_DECIMAL;
     case VK_DIVIDE: return INPUT_KEY_NUMPAD_DIVIDE;
+    case 0xc1: return INPUT_KEY_ABNT_C1; // VK_ABNT_C1, Brazilian keyboard slot.
     case VK_APPS: return INPUT_KEY_CONTEXT_MENU;
     default: return INPUT_KEY_NONE;
     }

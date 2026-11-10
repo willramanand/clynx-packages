@@ -10,6 +10,7 @@
 #include "input_keys.h"
 #include "input_wait.h"
 #include "input_key_text.h"
+#include "keyboard_map.h"
 
 struct NativeWindow {
     HWND window;
@@ -47,6 +48,20 @@ int platform_key_text_supported(void) {
     OSVERSIONINFOW value = {0}; value.dwOSVersionInfoSize = sizeof(value);
     return version(&value) >= 0 && (value.dwMajorVersion > 10 ||
         (value.dwMajorVersion == 10 && value.dwBuildNumber >= 14393));
+}
+int platform_keyboard_snapshot(KeyboardSnapshot* output) {
+    if (!platform_key_text_supported()) return 0;
+    const KeyboardMapApi api = {GetKeyboardLayout, GetKeyboardLayoutNameW, MapVirtualKeyExW, ToUnicodeEx};
+    return keyboard_map_capture(&api, output);
+}
+uint32_t platform_keyboard_fact(uint32_t index) {
+    static const uint32_t facts[] = {
+        sizeof(KeyboardLabel), sizeof(KeyboardEntry), sizeof(KeyboardSnapshot),
+        offsetof(KeyboardLabel, storage), offsetof(KeyboardEntry, flags), offsetof(KeyboardEntry, plain),
+        offsetof(KeyboardEntry, shifted), offsetof(KeyboardSnapshot, count), offsetof(KeyboardSnapshot, entries),
+        KEYBOARD_MAP_LIMIT, KEYBOARD_LABEL_LIMIT
+    };
+    return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }
 static uint32_t modifiers(void) {
     return (GetKeyState(VK_SHIFT) & 0x8000 ? INPUT_SHIFT : 0U) |
@@ -431,7 +446,7 @@ uint32_t platform_input_fact(uint32_t index) {
         sizeof(KeyText), offsetof(KeyText, storage), INPUT_KEY_TEXT_LIMIT,
         INPUT_KEY_TEXT_NONE, INPUT_KEY_TEXT_PREVIEW, INPUT_KEY_TEXT_PREFER_CHARACTER, INPUT_KEY_TEXT_REPLAY,
         sizeof(KeyTicket), offsetof(KeyTicket, sequence), offsetof(InputEvent, key_text), offsetof(InputEvent, key_ticket), INPUT_TEXT_BOUNDARY,
-        INPUT_KEY_OEM_1, INPUT_KEY_OEM_PLUS, INPUT_KEY_OEM_COMMA, INPUT_KEY_OEM_MINUS, INPUT_KEY_OEM_PERIOD, INPUT_KEY_OEM_2, INPUT_KEY_OEM_3, INPUT_KEY_OEM_4, INPUT_KEY_OEM_5, INPUT_KEY_OEM_6, INPUT_KEY_OEM_7, INPUT_KEY_OEM_8, INPUT_KEY_OEM_102, INPUT_KEY_NUMPAD_0, INPUT_KEY_NUMPAD_1, INPUT_KEY_NUMPAD_2, INPUT_KEY_NUMPAD_3, INPUT_KEY_NUMPAD_4, INPUT_KEY_NUMPAD_5, INPUT_KEY_NUMPAD_6, INPUT_KEY_NUMPAD_7, INPUT_KEY_NUMPAD_8, INPUT_KEY_NUMPAD_9, INPUT_KEY_NUMPAD_MULTIPLY, INPUT_KEY_NUMPAD_ADD, INPUT_KEY_NUMPAD_SEPARATOR, INPUT_KEY_NUMPAD_SUBTRACT, INPUT_KEY_NUMPAD_DECIMAL, INPUT_KEY_NUMPAD_DIVIDE, INPUT_KEY_NUMPAD_ENTER, INPUT_KEY_MODIFIER_SHIFT, INPUT_KEY_MODIFIER_CONTROL, INPUT_KEY_MODIFIER_ALT, INPUT_KEY_MODIFIER_SUPER, INPUT_KEY_MODIFIER_FUNCTION, INPUT_KEY_CONTEXT_MENU, INPUT_FUNCTION
+        INPUT_KEY_OEM_1, INPUT_KEY_OEM_PLUS, INPUT_KEY_OEM_COMMA, INPUT_KEY_OEM_MINUS, INPUT_KEY_OEM_PERIOD, INPUT_KEY_OEM_2, INPUT_KEY_OEM_3, INPUT_KEY_OEM_4, INPUT_KEY_OEM_5, INPUT_KEY_OEM_6, INPUT_KEY_OEM_7, INPUT_KEY_OEM_8, INPUT_KEY_OEM_102, INPUT_KEY_NUMPAD_0, INPUT_KEY_NUMPAD_1, INPUT_KEY_NUMPAD_2, INPUT_KEY_NUMPAD_3, INPUT_KEY_NUMPAD_4, INPUT_KEY_NUMPAD_5, INPUT_KEY_NUMPAD_6, INPUT_KEY_NUMPAD_7, INPUT_KEY_NUMPAD_8, INPUT_KEY_NUMPAD_9, INPUT_KEY_NUMPAD_MULTIPLY, INPUT_KEY_NUMPAD_ADD, INPUT_KEY_NUMPAD_SEPARATOR, INPUT_KEY_NUMPAD_SUBTRACT, INPUT_KEY_NUMPAD_DECIMAL, INPUT_KEY_NUMPAD_DIVIDE, INPUT_KEY_NUMPAD_ENTER, INPUT_KEY_MODIFIER_SHIFT, INPUT_KEY_MODIFIER_CONTROL, INPUT_KEY_MODIFIER_ALT, INPUT_KEY_MODIFIER_SUPER, INPUT_KEY_MODIFIER_FUNCTION, INPUT_KEY_CONTEXT_MENU, INPUT_FUNCTION, INPUT_KEY_ABNT_C1
     };
     return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

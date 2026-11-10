@@ -307,3 +307,23 @@ used to distinguish Numpad Enter. OEM identities do not determine a character fo
 every layout. Logical/native keyboard equivalents and standalone modifier
 transport remain separate work. [T48 validation](validation-t48.md) records the
 executed headless scope.
+
+## T49 keyboard mapper seam (in progress)
+
+Read pinned GPUI
+[gpui_windows/src/keyboard.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui_windows/src/keyboard.rs)
+through the GitHub connector, blob `8164bc1564d48b4adcb23deb40e91ee28a00a656`.
+Selected behavior includes 24 candidate virtual keys, plain/shifted label lookup,
+last-candidate collision precedence, explicit US reference equivalents and distinct
+normalized/display binding values. Original C3 code copies labels and layout ID,
+adds bounded atomic capture and compares full snapshot values. It copies no Rust
+implementation text and does not import upstream registry-based friendly names.
+
+Microsoft documents [MapVirtualKeyExW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-mapvirtualkeyexw)
+plain/dead-key output and [ToUnicodeEx](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-tounicodeex)
+nonmutating flag support and UTF16 counts. The private adapter passes its captured
+HKL explicitly and checks it and layout ID again before publication. It never
+activates or installs layouts. The new typed ABNT C1 value identifies the Brazilian
+candidate slot without assigning it a fixed character. Public mapping/matching
+values provide no native consumption authority. [T49 validation](validation-t49.md)
+records current execution; logical map/tree integration remains unfinished.

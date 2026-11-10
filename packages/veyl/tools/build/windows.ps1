@@ -37,6 +37,10 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         if ($LASTEXITCODE) { throw 'Native key preview check compilation failed.' }
         & "$Output/key-text-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native key preview check failed.' }
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/keyboard-map-check.obj" "/Fe$Output/keyboard-map-check.exe" "$Root/tests/platform/windows/keyboard_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native keyboard snapshot check compilation failed.' }
+        & "$Output/keyboard-map-check.exe" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native keyboard snapshot check failed.' }
         foreach ($file in $Backend.verificationSources) {
             $name = [IO.Path]::GetFileNameWithoutExtension($file)
             $object = Join-Path $Output "$name.obj"
