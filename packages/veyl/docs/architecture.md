@@ -77,8 +77,9 @@ qualification.
 Image resources accept already-decoded straight-alpha sRGB RGBA8 bytes through
 typed thread/lease-checked owners. UI frame admission copies pixels into its
 staging color atlas; scene publication carries pixels and quads together. The
-renderer consumes those values through a private sRGB texture. File decoders,
-asset providers and longer-lived GPU caches remain separate work.
+renderer consumes those values through a private sRGB texture. A bounded QOI
+byte decoder reuses the pinned compiler codec behind strict preflight. PNG/JPEG/
+SVG decoding, file/asset providers and longer-lived GPU caches remain separate work.
 
 ## Build and verification
 

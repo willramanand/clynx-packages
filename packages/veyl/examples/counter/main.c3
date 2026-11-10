@@ -163,22 +163,28 @@ fn bool? rebuild(el::Tree* tree, gpui::App* app, CounterEntity counter, MetricsE
 
 fn image::Owner? make_logo(image::Registry* registry)
 {
-    char[32 * 32 * 4] pixels;
+    // Original sample encoded with explicit QOI RGBA packets. This exercises
+    // byte decoding before the normal image resource/frame/GPU path.
+    char[32 * 32 * 5 + 22] encoded;
+    encoded[0] = 'q'; encoded[1] = 'o'; encoded[2] = 'i'; encoded[3] = 'f';
+    encoded[7] = 32; encoded[11] = 32; encoded[12] = 4;
+    encoded[encoded.len - 1] = 1;
     for (uint y = 0; y < 32; y++)
     {
         for (uint x = 0; x < 32; x++)
         {
-            uint offset = (y * 32 + x) * 4;
+            uint offset = 14 + (y * 32 + x) * 5;
             bool warm = ((x / 8) + (y / 8)) % 2 == 0;
             int dx = (int)x - 16;
             int dy = (int)y - 16;
-            pixels[offset] = warm ? 243 : 65;
-            pixels[offset + 1] = warm ? 202 : 155;
-            pixels[offset + 2] = warm ? 101 : 173;
-            pixels[offset + 3] = dx * dx + dy * dy < 225 ? (y < 16 ? 255 : 128) : 0;
+            encoded[offset] = 255;
+            encoded[offset + 1] = warm ? 243 : 65;
+            encoded[offset + 2] = warm ? 202 : 155;
+            encoded[offset + 3] = warm ? 101 : 173;
+            encoded[offset + 4] = dx * dx + dy * dy < 225 ? (y < 16 ? 255 : 128) : 0;
         }
     }
-    return image::rgba(registry, 32, 32, pixels[..]);
+    return image::decode_qoi(registry, encoded[..]);
 }
 fn void? run(bool smoke)
 {

@@ -144,6 +144,9 @@ frame atlas admission, contain/cover/stretch and a private sRGB GPU texture.
 Focused ownership/crop/transaction and native/GPU checks pass; live color/alpha,
 update retention and partial scroll clipping were reviewed. File decode/SVG and
 longer-lived asset caching remain open.
+T35 adds bounded QOI byte decoding through the pinned standard-library codec,
+with independent packet fixtures and an initial-repeat palette compatibility
+step. Portable/native safe/unchecked and decoded-image GPU smoke checks pass.
 
 Next continue T5 with remaining key/text correlation and chords, plus
 remaining layout/rendering foundations.
@@ -170,7 +173,7 @@ API audit remains open.
 | Keyboard/shortcuts/actions | 80 named keys, contextual command maps and committed capture/bubble routes checked; chords, printable key/text correlation and broader map remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
 | Advanced layout | Flex/wrap/responsive intrinsic sizing and relative/absolute anchors implemented; margins/grid/reverse/per-item alignment and broader style remain |
-| Rich drawing | Quads/text, rounded fills/borders and decoded RGBA images implemented; file decode/SVG/icons/paths/shadows/richer masks remain |
+| Rich drawing | Quads/text, rounded fills/borders, RGBA images and QOI byte decode implemented; PNG/JPEG/SVG/providers/paths/shadows/richer masks remain |
 | Windows and multi-window lifecycle | One-window prototype; broader lifecycle and multiple windows remain |
 | Async/resources/invalidation | Typed value entities/weak observation implemented; async and resource/dependency scope remain |
 | Kit controls/themes | Foundations under development; selected component ports remain |
