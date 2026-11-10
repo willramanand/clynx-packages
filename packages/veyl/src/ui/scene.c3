@@ -1,12 +1,12 @@
 // GPUI architectural adaptation: retained entity state, ephemeral element/scene
 // descriptions, separate hit testing. Not an upstream-compatible GPUI port yet.
 module ui;
-import gpu, std::math, text;
+import gpu, std::math, text, render::color;
 
 excuse { SCENE_FULL, INVALID_RECT }
 typedef Action = uint;
 struct Rect { float x, y, width, height; }
-struct Color { float r, g, b, a; }
+alias Color = color::Linear;
 struct Element { Rect bounds; Color background; Action action; }
 struct Column { float x, y, width, gap; }
 struct Scene
@@ -20,11 +20,7 @@ struct Scene
     text::Atlas atlas;
 }
 
-fn Color rgb(uint color) => {
-    (float)((color >> 16) & 255) / 255.0f,
-    (float)((color >> 8) & 255) / 255.0f,
-    (float)(color & 255) / 255.0f, 1.0f
-};
+fn Color rgb(uint packed) => color::srgb(packed);
 
 fn Rect Column.next(&self, float height)
 {

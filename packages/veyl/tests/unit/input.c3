@@ -118,7 +118,8 @@ fn void ordered_dispatch()
     bool outline = false;
     foreach (q : tree.quads()!!)
     {
-        if (q.r > 0.9f && q.g > 0.7f)
+        ui::Color focus = ui::rgb(0xf3ca65);
+        if (q.r == focus.r && q.g == focus.g && q.b == focus.b)
         {
             outline = true;
             check(q.x >= 0 && q.y >= 0 && q.x + q.width <= 100 && q.y + q.height <= 30, "Focus outline shares target clip");

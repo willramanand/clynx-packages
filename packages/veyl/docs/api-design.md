@@ -711,3 +711,14 @@ an absent input method does not prevent ordinary editing. No native input contex
 escapes the adapter. Actual IME/language interaction remains pending.
 See [T23](validation-t23.md), [T20](validation-t20.md),
 [T21](validation-t21.md) and [T22 validation](validation-t22.md).
+
+### Rendering color values
+
+`ui::Color` aliases the portable `render::color::Linear` value. Direct floating
+RGB components are linear intensities; alpha is unencoded. `ui::rgb(0xRRGGBB)`
+decodes packed sRGB bytes to those intensities exactly once. The renderer blends
+linear colors/coverage into an explicitly selected sRGB surface, whose output
+transfer encodes RGB. Do not pre-encode floating RGB or apply a transfer to alpha
+or grayscale glyph coverage. An incompatible output-format list fails explicitly.
+Wide-gamut/HDR and other output transfers are separate future capabilities.
+See [T24 validation](validation-t24.md).

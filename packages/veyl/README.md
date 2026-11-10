@@ -70,7 +70,10 @@ Rows and columns support measured content, pixel/percentage sizes, min/max bound
 weighted grow and alignment. See [T11 validation](docs/validation-t11.md).
 
 Windows text now uses DirectWrite shaping and a grayscale GPU atlas. See
-[T12 validation](docs/validation-t12.md) for its verified scope and pending review.
+[T12 validation](docs/validation-t12.md) for the initial verified scope.
+The latest live text/widget and color review is recorded in
+[T22](docs/validation-t22.md) and [T24 validation](docs/validation-t24.md).
+Packed UI colors are sRGB; shared floating colors and GPU blending are linear.
 
 The UI remains intentionally limited: single-line labels, bounded
 row/column layout and rectangular pointer targets. GPU descriptors, device setup,

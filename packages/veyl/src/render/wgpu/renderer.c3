@@ -3,9 +3,17 @@ alias w = module wgpu::raw;
 alias win = module platform::window;
 import wgpu::raw @public, platform::window @public, gpu::surface @public, platform;
 import ownership::lease @public;
-import std::atomic, std::io, std::math, libc, input, text;
+import std::atomic, std::io, std::math, libc, input, text, render::color;
 
 const char[*] SHADER = $embed("shaders/quad.wgsl");
+fn w::WGPUTextureFormat? srgb_surface(w::WGPUTextureFormat[] formats) @private
+{
+    foreach (format : formats)
+    {
+        if (format == w::TEXTURE_FORMAT_BGRA8_UNORM_SRGB || format == w::TEXTURE_FORMAT_RGBA8_UNORM_SRGB) return format;
+    }
+    return INITIALIZATION_FAILED~;
+}
 
 // Stable heap state owns callback userdata through device and instance retirement.
 // Only the error mailbox is touched by foreign threads, never UI or lease state.
@@ -258,10 +266,10 @@ fn void? initialize(State* state, uint width, uint height) @private
     {
         return INITIALIZATION_FAILED~;
     }
-    if (!caps.formatCount || !caps.alphaModeCount) return INITIALIZATION_FAILED~;
+    if (!caps.formatCount || caps.formatCount > 256 || !caps.formats || !caps.alphaModeCount || !caps.alphaModes) return INITIALIZATION_FAILED~;
     state.config = w::init_surface_configuration();
     state.config.device = state.device;
-    state.config.format = caps.formats[0];
+    state.config.format = srgb_surface(caps.formats[:(sz)caps.formatCount])!;
     state.config.alphaMode = caps.alphaModes[0];
     state.config.width = width;
     state.config.height = height;
@@ -269,7 +277,7 @@ fn void? initialize(State* state, uint width, uint height) @private
     w::wgpuSurfaceConfigure(state.surface, &state.config);
     state.configured = true;
     create_pipeline(state)!;
-    io::printn("C3 wgpu-native ready: generated ABI, device, surface and instanced quad pipeline");
+    io::printn("C3 wgpu-native ready: generated ABI, device, sRGB surface and instanced quad pipeline");
 }
 
 fn RendererOwner? open(RendererRegistry* registry, uint width = 960, uint height = 640) @nodiscard
@@ -351,7 +359,8 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}) @nodiscard
     color.view = frame.view;
     color.loadOp = w::LOAD_OP_CLEAR;
     color.storeOp = w::STORE_OP_STORE;
-    color.clearValue = {0.025, 0.035, 0.055, 1};
+    render::color::Linear background = render::color::srgb(0x0b101a);
+    color.clearValue = {background.r, background.g, background.b, background.a};
     w::WGPURenderPassDescriptor pass = w::init_render_pass_descriptor();
     pass.colorAttachmentCount = 1;
     pass.colorAttachments = &color;

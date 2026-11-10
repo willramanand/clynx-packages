@@ -13,7 +13,7 @@ CONFIG = json.loads((ROOT/'config/targets.json').read_text())
 class Architecture(unittest.TestCase):
     def test_v32_portable_modules_do_not_import_native_abi(self):
         paths = [p for group in ['core', 'input', 'ui', 'text'] for p in (ROOT/'src'/group).rglob('*.c3')]
-        paths.append(ROOT/'src/render/primitives.c3')
+        paths.extend((ROOT/'src/render').glob('*.c3'))
         for path in paths:
             for imports in re.findall(r'\bimport\s+(.*?);', path.read_text(encoding='utf-8'), re.S):
                 self.assertNotRegex(imports, r'(?:windows|macos|linux|wgpu::raw|platform::raw|text::native)', str(path))

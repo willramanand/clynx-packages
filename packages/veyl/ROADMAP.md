@@ -104,7 +104,11 @@ context association and first-candidate positioning. Fake-IMM failure/cleanup an
 caret/identity/abort checks pass. Basic live editing and focus transitions remain
 usable with this adapter active; actual language/IME review is still unverified.
 
-Next fix the color conversion seen in live review, then continue T5 with richer keyboard/action routing and
+T24 fixes packed sRGB interpretation and makes linear color/sRGB output explicit.
+Focused transfer/format checks and GPU smoke pass. Live palette, mixed-script text,
+outer/nested scrolling and clipping review ran with the corrected colors.
+
+Next continue T5 with richer keyboard/action routing and
 remaining layout/rendering foundations.
 Keep renderer/entity boundaries small and reuse proven libraries
 where appropriate. Port Kit controls only after those foundations exist. T6 stays
@@ -122,7 +126,7 @@ not an exhaustive GPUI/Kit API-parity count; that inventory has not been complet
 
 | Area | Current position |
 |---|---|
-| Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; live review, word/visual-bidi behavior remain |
+| Text fields and editing | Model/history, widget/caret/selection, clipboard and logical graphemes have focused checks; basic live review done; word/visual-bidi behavior and broader qualification remain |
 | Keyboard/shortcuts/actions | Activation/edit-key subset + scalar packets; full map, bindings and propagation remain |
 | IME | Owned Windows transport and provisional field/controller checked; native candidate/focus integration and real IME review remain |
 | Advanced layout | Rows/columns/measurement/grow implemented; wrapping, positioning and broader sizing remain |

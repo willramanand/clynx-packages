@@ -70,6 +70,7 @@
   "portableCheckFiles": [
     "src/platform/contracts.c3",
     "src/render/primitives.c3",
+    "src/render/color.c3",
     "tests/support/platform.c3",
     "tests/support/main.c3",
     "src/platform/clipboard.c3"
