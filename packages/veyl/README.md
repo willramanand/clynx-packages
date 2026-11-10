@@ -110,7 +110,10 @@ logical index scrolling, flipped order, nested lists and transactional rollback.
 Million-row and large-offset geometry checks are recorded in
 [T72](docs/validation-t72.md). Representative row measurement now supports
 responsive sizing through a shared sample/visible builder, with isolated layout
-and rollback evidence in [T73](docs/validation-t73.md). Variable-height lists remain.
+and rollback evidence in [T73](docs/validation-t73.md). Fit-list and unconstrained
+natural-width modes now support horizontal scrolling, wide row queries and nested
+reveal/input routing, with headless evidence in [T74](docs/validation-t74.md).
+Variable-height lists remain.
 Contextual shortcuts now route through committed element scopes: Ctrl+I adds,
 F5 resets outside the editor and swaps button order while editing. See
 [T26 action routing](docs/validation-t26.md) and [T27 bindings](docs/validation-t27.md).

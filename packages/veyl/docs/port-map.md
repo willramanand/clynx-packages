@@ -845,3 +845,20 @@ sizing; commit-only copied metadata and ordinary runtime guards preserve the
 existing frame contract. This does not implement upstream MaxContent width,
 Infer/Auto sizing parity, decoration/facade/strategy completeness or variable-height
 List. See [T73 validation](validation-t73.md).
+
+## T74 uniform-list horizontal sizing
+
+Reviewed with_horizontal_sizing_behavior and prepaint in pinned
+[uniform_list.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/uniform_list.rs),
+blob `ad31cda493de9cbd6b7bc9a8bca60fa7288ac48e`. FitList removes horizontal
+overflow; Unconstrained enables it. Prepaint measures the representative without
+a definite list width and chooses max(padded viewport width, representative width)
+for content/row width. No Rust implementation text is copied.
+
+Original C3 adaptation adds typed width options and an isolated intrinsic pass,
+including selected percentage intrinsic contributions before definite layout.
+It shares resolved row width with the existing two-axis transactional scroll,
+reveal, input and copied query paths. An explicit content minimum also supports
+the caller-height API. This selected intrinsic model does not claim complete
+MaxContent/Infer/Auto sizing parity or full UniformList facade/decorations/strategies.
+Variable-height List remains separate. See [T74 validation](validation-t74.md).

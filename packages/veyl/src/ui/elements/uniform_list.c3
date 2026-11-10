@@ -6,7 +6,7 @@ module ui::elements;
 import ui, std::math;
 
 struct UniformListSpec { uint count; float item_height; uint overscan; bool flipped; }
-struct UniformListInfo { UniformListSpec spec; uint first, end; UniformListMeasurement measurement; } // physical half-open rendered range
+struct UniformListInfo { UniformListSpec spec; uint first, end; UniformListMeasurement measurement; UniformListOptions options; float content_width; } // physical half-open rendered range
 struct UniformPlan @private
 {
     ui::Rect viewport;
@@ -43,31 +43,34 @@ fn bool valid_uniform_spec(UniformListSpec spec) @private
     return math::is_finite(spec.item_height) && spec.item_height > 0 && math::is_finite(extent) && extent <= (double)math::FLOAT_MAX &&
         (spec.count <= 1 || (double)((float)extent).nexthigher()-(double)(float)extent <= spec.item_height);
 }
-fn Node? admit_uniform(Frame frame, Node parent, Element description, UniformListSpec spec, ScrollHandle handle, UniformListMeasurement measurement={}) @private
+fn Node? admit_uniform(Frame frame, Node parent, Element description, UniformListSpec spec, ScrollHandle handle, UniformListMeasurement measurement={}, UniformListOptions options={}) @private
 {
     (void)require_phase(frame,Phase.BUILD)!;
-    if ((!measurement.enabled && !valid_uniform_spec(spec)) ||
+    if (!valid_uniform_options(options) || (!measurement.enabled && !valid_uniform_spec(spec)) ||
         description.text.len || description.has_image || description.has_tracker || description.editable) return INVALID_ELEMENT~;
     description=description.column(description.padding,0).no_wrap().scroll_y().track_scroll(handle);
-    description.scrolls_x=false;
+    description.scrolls_x=options.horizontal == UniformWidth.UNCONSTRAINED;
     Node result=frame.add(parent,description)!;
     NodeData* node=validate_node(frame,result)!;
     node.uniform=true; node.uniform_spec=spec; node.uniform_measurement=measurement;
+    node.uniform_options=options;
     return result;
 }
-fn Node? Frame.uniform_list(self, Node parent, Element description, UniformListSpec spec, ScrollHandle handle) => admit_uniform(self,parent,description,spec,handle);
+fn Node? Frame.uniform_list(self, Node parent, Element description, UniformListSpec spec, ScrollHandle handle, UniformListOptions options={}) => admit_uniform(self,parent,description,spec,handle,{},options);
 fn void? layout_uniform(State* state, uint index, ui::Rect area) @private
 {
     NodeData* parent=&state.nodes[index]; UniformListSpec spec=parent.uniform_spec;
     parent.scroll_min=0; parent.scroll_max=uniform_max(uniform_extent(spec)-area.height);
     if (area.height > 0 && (double)parent.scroll_max.nexthigher()-(double)parent.scroll_max > area.height) return INVALID_ELEMENT~;
-    parent.scroll_min_x=0; parent.scroll_max_x=0;
+    parent.uniform_content_width=uniform_row_width(parent,area);
+    parent.scroll_min_x=0; parent.scroll_max_x=uniform_max((double)parent.uniform_content_width-area.width);
+    if (area.width > 0 && (double)parent.scroll_max_x.nexthigher()-(double)parent.scroll_max_x > area.width) return INVALID_ELEMENT~;
     for (uint child=parent.first_child;child;child=state.nodes[child-1].next_sibling)
     {
         NodeData* node=&state.nodes[child-1];
         double y=(double)area.y+((double)node.uniform_physical-parent.uniform_plan.first)*spec.item_height;
         if (!math::is_finite(y) || y > (double)math::FLOAT_MAX || y < -(double)math::FLOAT_MAX) return INVALID_ELEMENT~;
-        node.bounds={area.x,(float)y,area.width,spec.item_height}; node.layout_bounds=node.bounds;
+        node.bounds={area.x,(float)y,parent.uniform_content_width,spec.item_height}; node.layout_bounds=node.bounds;
         layout_children(state,child-1)!;
     }
 }
@@ -81,11 +84,16 @@ fn void? plan_uniform(Frame frame, Node list) @private
     UniformListSpec spec=node.uniform_spec; UniformPlan plan;
     uint overscan=spec.overscan;
     plan.viewport=content_bounds(node);
+    plan.offset.x=clamp_scroll(node.tracker.info()!.offset.x,0,node.scroll_max_x);
     plan.offset.y=clamp_scroll(node.tracker.info()!.offset.y,0,node.scroll_max);
     node.tracker_revision=data.request != ScrollRequest.NONE ? data.revision : 0;
     switch (data.request)
     {
-        case ScrollRequest.OFFSET: plan.offset.y=clamp_scroll(data.requested.y,0,node.scroll_max);
+        case ScrollRequest.OFFSET:
+        {
+            plan.offset.x=clamp_scroll(data.requested.x,0,node.scroll_max_x);
+            plan.offset.y=clamp_scroll(data.requested.y,0,node.scroll_max);
+        }
         case ScrollRequest.TOP: plan.offset.y=0;
         case ScrollRequest.BOTTOM: plan.offset.y=node.scroll_max;
         case ScrollRequest.INDEX:
@@ -95,11 +103,20 @@ fn void? plan_uniform(Frame frame, Node list) @private
             double top=(double)uniform_physical(spec,data.index)*spec.item_height;
             double requested=plan.offset.y;
             if (data.request == ScrollRequest.INDEX)
-            { requested+=reveal_delta(top-plan.offset.y,spec.item_height,0,plan.viewport.height,data.alignment.y); }
+            {
+                requested+=reveal_delta(top-plan.offset.y,spec.item_height,0,plan.viewport.height,data.alignment.y);
+                plan.offset.x=clamp_scroll((double)plan.offset.x+reveal_delta(-(double)plan.offset.x,node.uniform_content_width,0,plan.viewport.width,data.alignment.x),0,node.scroll_max_x);
+            }
             else if (data.anchor_axis == ScrollAxis.VERTICAL)
             {
                 requested=top-data.requested.x;
                 if (data.anchor_edge == ScrollEdge.END) requested+=(double)spec.item_height-plan.viewport.height;
+            }
+            else
+            {
+                double x=-(double)data.requested.x;
+                if (data.anchor_edge == ScrollEdge.END) x+=(double)node.uniform_content_width-plan.viewport.width;
+                plan.offset.x=clamp_scroll(x,0,node.scroll_max_x);
             }
             plan.offset.y=clamp_scroll(requested,0,node.scroll_max);
         }
@@ -183,7 +200,9 @@ fn ui::Rect? uniform_child_bounds(ScrollData* data, uint index) @private
     if (index >= spec.count) return STALE_ELEMENT~;
     double y=((double)uniform_physical(spec,index)*spec.item_height-data.snapshot.offset.y)+(double)data.viewport.y;
     if (!math::is_finite(y) || y > (double)math::FLOAT_MAX || y < -(double)math::FLOAT_MAX) return INVALID_ELEMENT~;
-    return {data.viewport.x,(float)y,data.viewport.width,spec.item_height};
+    double x=(double)data.viewport.x-data.snapshot.offset.x;
+    if (!math::is_finite(x) || x > (double)math::FLOAT_MAX || x < -(double)math::FLOAT_MAX) return INVALID_ELEMENT~;
+    return {(float)x,(float)y,data.uniform_info.content_width,spec.item_height};
 }
 fn uint uniform_edge_item(ScrollData* data, ScrollAxis axis, ScrollEdge edge) @private
 {

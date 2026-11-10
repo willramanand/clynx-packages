@@ -29,6 +29,8 @@ fn bool? measure(State* state, uint index, bool responsive = false) @private
         NodeData* item = &state.nodes[child - 1];
         if (item.style.placement == Placement.ABSOLUTE) continue;
         float width = resolve_length(item.style.width_size, item.intrinsic_width, 0, true)!;
+        if (state.measurement && state.measure_max_width && item.style.width_size.kind == Sizing.PERCENT && item.style.width_size.value > 0)
+        { width=bounded(item.style.width_size,item.intrinsic_width); }
         float height = resolve_length(item.style.height_size, item.intrinsic_height, 0, true)!;
         ResolvedMargins margins=resolve_margins(item.style.margin_edges,0)!;
         double outer_width=(double)width+horizontal_margin(margins);
@@ -41,7 +43,7 @@ fn bool? measure(State* state, uint index, bool responsive = false) @private
     if (count > 1) main += (double)(count - 1) * node.style.gap;
     double width = node.style.is_row ? main : cross;
     double height = node.style.is_row ? cross : main;
-    if (node.uniform) { width=0; height=uniform_extent(node.uniform_spec); }
+    if (node.uniform) { width=uniform_natural_width(node); height=uniform_extent(node.uniform_spec); }
     double text_width = (double)node.text_length * 6 * node.style.scale;
     double text_height = node.text_length ? (double)7 * node.style.scale : 0;
     if (node.style.shaped)

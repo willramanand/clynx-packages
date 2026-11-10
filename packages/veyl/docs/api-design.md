@@ -2123,10 +2123,9 @@ Frame.uniform_list(parent, description, UniformListSpec, ScrollHandle) admits a
 vertical clipped container. UniformListSpec contains count, positive item_height,
 overscan and flipped. The caller supplies the fixed row height; representative
 measurement is described below, and variable-height lists remain separate work.
-The description supplies
-the usual viewport size, padding, margins, background and border. Rows fill its
-content width. Horizontal scrolling, row gaps and unconstrained row widths are
-not part of this slice.
+The description supplies the usual viewport size, padding, margins, background
+and border. Rows fill the viewport width by default; optional unconstrained width
+and horizontal scrolling are described below. Row gaps remain unimplemented.
 
 ```c3
 tree.@frame(viewport, el::box((el::Key)1,0).column(0,0); el::Frame frame)
@@ -2258,3 +2257,61 @@ measurement runs each frame; it does not imply a cross-frame layout cache or
 performance qualification. Windows shaped text uses the selected DirectWrite
 backend; the portable test adapter deliberately has no shaper. See
 [T73 validation](validation-t73.md).
+
+## Uniform-list horizontal width modes
+
+Both uniform_list and measured_uniform_list accept a final optional
+UniformListOptions value with horizontal and content_width. The default
+UniformWidth.FIT_LIST retains the existing viewport-width layout and disables
+horizontal scrolling. UniformWidth.UNCONSTRAINED enables a shared wider row
+width and the existing horizontal scroll pipeline.
+
+```c3
+el::UniformListOptions options={.horizontal=el::UniformWidth.UNCONSTRAINED};
+el::Node list=source.measured_uniform_list(source.root()!,
+    el::box((el::Key)2,200),{.count=1000000,.measure_index=2},scroll,options)!;
+```
+
+In measured unconstrained mode, the selected sample first supplies its natural
+intrinsic width. Nonzero percentage widths contribute intrinsic content width for this
+isolated pass, so a row with width(percent(1)) can measure its child widths and
+gaps. Zero percent retains definite zero sizing and its min/max constraints.
+The sample then lays out at max(viewport width, natural width, content_width)
+to determine height. Actual rows use that same shared width. During definite
+sample/actual layout, percentage lengths follow the existing ordinary rules.
+This is the prototype's selected intrinsic model, not full CSS/Taffy MaxContent.
+
+content_width is an optional explicit minimum, in content pixels. It must be
+finite/nonnegative and may be positive only in unconstrained mode. Explicit-height
+uniform_list has no representative measurement, so this minimum supplies its
+wider content width. In measured mode it can widen the natural result. Empty
+models contribute no natural/minimum overflow; rows otherwise fill at least the
+viewport. Natural width also contributes to a content-sized list's own width,
+subject to the existing description constraints and parent layout.
+
+uniform_info contains options and resolved content_width. Its measurement.width
+reports natural width in unconstrained mode and assigned viewport width in fit-list
+mode; measurement.height reports the actual sample layout height. These values,
+offset/ranges and request consumption publish together only on commit. Width/mode
+changes can alter wrapping and clamp x independently of y. Aborted changes retain
+the previous geometry and pending requests; switching to fit-list clears x at commit.
+
+Horizontal scroll_by/wheel input, set_offset, keyed nested reveal and anchors use
+the existing two-axis rules. child_bounds(index) includes x translation and the
+full row width, including omitted model rows. Horizontal edge indices choose the
+first physical model row because all rows share the same x interval. Left/right
+logical anchors describe that shared interval and restore on the selected axis
+without changing y. Local visible indices retain the existing vertical range and
+ancestor/occlusion limitations.
+
+reveal_item aligns the full row on both enabled axes. Its nearest policy aligns
+an oversized row to physical start, so scroll_to_item/top_of_item can reset x for
+a wide row. Physical scroll_to_top/bottom change y only; one-axis anchor restore
+also preserves the orthogonal offset. Keyed reveal can instead align a retained
+child or end slot and resolves tracked ancestors from inside outward.
+
+Typed mode/finite minimum validation occurs before admission. Both axes retain
+runtime extent/precision guards, stale-layout rules and the materialized frame
+budgets. No native ABI or input injection is added. Complete Infer/Auto sizing,
+decorations, variable-height lists and live/performance qualification remain.
+See [T74 validation](validation-t74.md).

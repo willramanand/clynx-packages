@@ -397,6 +397,24 @@ allocation/shaping costs are not performance-qualified, and user callback side
 effects have no purity or automatic rollback guarantee. See
 [T73 validation](validation-t73.md).
 
+T74 places uniform width options/helpers in uniform_width.c3. Default fit-list
+keeps the existing assigned-width measurement and disables horizontal scrolling.
+Unconstrained mode performs an isolated intrinsic width pass before definite
+sample layout. Nonzero percentage widths contribute their intrinsic widths in
+that pass; zero percent retains definite zero resolution and its min/max constraints.
+The flag is confined to the temporary measurement State and ordinary layout keeps
+its existing percentage rules. The sample then resolves height at the maximum of
+viewport width, natural width and an optional explicit content minimum.
+
+Natural width participates in the container's intrinsic width; uniform row layout
+assigns a shared content width and horizontal extent. Existing candidate offsets,
+inner-to-outer reveal, clipping/input and commit-only snapshots extend to that
+axis. Analytical row queries include horizontal translation and full content
+width. Options, natural measurement and resolved width publish together, with
+runtime numeric/enum/precision guards. This is an original behavioral adaptation,
+not a full CSS/Taffy MaxContent or list sizing implementation. See
+[T74 validation](validation-t74.md).
+
 ## Build and verification
 
 `config/targets.json` selects common source groups and exactly one platform backend.

@@ -436,6 +436,16 @@ native DirectWrite text, capacity boundaries and failed/aborted measurement have
 headless checked/unchecked evidence. Richer list sizing/width modes, decorations,
 variable heights and live/broad qualification remain.
 
+T74 adds typed fit-list/unconstrained width options. The isolated representative
+pass can measure natural width, including intrinsic percentage-row content, then
+lay out at max(viewport, natural, explicit minimum). All rows share that width;
+the uniform container exposes horizontal range, translated full-model geometry,
+item/key reveal and edge anchors. Intrinsic image sizing can determine list width;
+actual DirectWrite width also has native CPU evidence. Nested keyed reveal,
+diagonal residual routing, horizontal wheel events and aborted mode/width changes
+have headless checked/unchecked checks. Full MaxContent/Infer/Auto sizing parity,
+decorations, variable heights and live/broad qualification remain.
+
 Next continue T5 with remaining task/scheduler/context APIs, remaining input APIs
 and printable integration review, plus
 remaining layout/rendering foundations.

@@ -187,6 +187,8 @@ struct NodeData
     bool tracker_keep;
     bool uniform, uniform_planned, uniform_ready;
     UniformListSpec uniform_spec;
+    UniformListOptions uniform_options;
+    float uniform_content_width;
     UniformListMeasurement uniform_measurement;
     bool uniform_measure_ready;
     UniformPlan uniform_plan;
@@ -195,7 +197,7 @@ struct NodeData
 }
 struct State @private
 {
-    bool active, layout_dirty, measurement;
+    bool active, layout_dirty, measurement, measure_max_width;
     bool uniform_build, uniform_wrapper;
     uint uniform_row;
     Phase phase;

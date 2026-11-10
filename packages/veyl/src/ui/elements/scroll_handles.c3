@@ -218,7 +218,7 @@ fn void? apply_scroll_requests(Tree* tree) @private
         if (node.uniform)
         {
             Slot* slot=&state.candidate[node.id.slot-1];
-            slot.offset=node.uniform_plan.offset.y; slot.offset_x=0;
+            slot.offset=node.uniform_plan.offset.y; slot.offset_x=node.uniform_plan.offset.x;
             continue;
         }
         if (data.bound_tree == tree && data.binding.equals(node.id)) continue;
@@ -296,7 +296,7 @@ fn void publish_scrolls(Tree* tree) @private
         data.bound_tree=tree; data.binding=node.id; data.staging_tree=null; data.staging_epoch=0;
         data.geometry_stale=false;
         data.uniform=node.uniform;
-        data.uniform_info=node.uniform ? (UniformListInfo){node.uniform_spec,node.uniform_plan.first,node.uniform_plan.end,node.uniform_measurement} : (UniformListInfo){};
+        data.uniform_info=node.uniform ? (UniformListInfo){node.uniform_spec,node.uniform_plan.first,node.uniform_plan.end,node.uniform_measurement,node.uniform_options,node.uniform_content_width} : (UniformListInfo){};
         data.viewport=content_bounds(node);
         fault previous=data.snapshot.error;
         data.snapshot={.offset={slot.offset_x,slot.offset},.minimum={slot.scroll_min_x,slot.scroll_min},.maximum={slot.scroll_max_x,slot.scroll_max},
