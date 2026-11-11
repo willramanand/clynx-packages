@@ -720,6 +720,7 @@ destructors, compiler-enforced moves, memory-safety or OS-sandboxing claims.
 Portable copied `text::Font` values enter elements, atlas keys and committed field
 snapshots. Measurement, rasterization and editor geometry share the selector. The
 backend owns scoped native collection/format/layout objects and rejects missing
-primary families before publication. Raw DirectWrite objects stay private; future
-bundled font providers must preserve the same explicit ownership and rollback
-boundary. See [font API](fonts.md).
+primary families before publication. Raw DirectWrite objects stay private; bundled font
+providers use explicit FontFile owners, checked weak selector identities and
+scoped native layout pins. Registry epochs separate cached sources. Font bytes
+copy into a private collection; normal assignment does not retain. See [font API](fonts.md).

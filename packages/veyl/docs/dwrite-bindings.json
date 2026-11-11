@@ -1,6 +1,11 @@
 {
   "sdk": "10.0.26100.0",
   "header_sha256": "e991bb9037949bb1c03bdf34eee04a8dd8c0578d2504d41913a711ce77c697de",
+  "extra_headers": {
+    "dwrite_1.h": "72107ea7b01125dcb095eeeec1abe18a05838c8bd0f7e525acf2dcdf28d17bf8",
+    "dwrite_2.h": "64d2ff91eebce0ba23cbb7f8eaf3d3df5babcabbee408deb98ce419c3bc49353",
+    "dwrite_3.h": "1a033492b5bb70e9cc273a948cb76a5ac310d2b205fda58136d13776501c7ad6"
+  },
   "interfaces": {
     "IDWriteFactory": {
       "guid": "b859ee5a-d838-4b5b-a2e8-1adc7d93db48",
@@ -8,13 +13,63 @@
         "GetSystemFontCollection": 3,
         "CreateTextFormat": 15,
         "CreateTextLayout": 18,
-        "CreateGlyphRunAnalysis": 23
+        "CreateGlyphRunAnalysis": 23,
+        "RegisterFontFileLoader": 13,
+        "UnregisterFontFileLoader": 14
       }
     },
     "IDWriteFontCollection": {
       "guid": "a84cee02-3eea-4eee-a827-87c1a02a0fcc",
       "slots": {
-        "FindFamilyName": 5
+        "FindFamilyName": 5,
+        "GetFontFamilyCount": 3,
+        "GetFontFamily": 4
+      }
+    },
+    "IDWriteFontFamily": {
+      "guid": "da20d8ef-812a-4c43-9802-62ec4abd7add",
+      "slots": {
+        "GetFamilyNames": 6
+      }
+    },
+    "IDWriteLocalizedStrings": {
+      "guid": "08256209-099a-4b34-b86d-c22b110e7771",
+      "slots": {
+        "GetCount": 3,
+        "FindLocaleName": 4,
+        "GetStringLength": 7,
+        "GetString": 8
+      }
+    },
+    "IDWriteFactory3": {
+      "guid": "9A1B41C3-D3BB-466A-87FC-FE67556A3B65",
+      "slots": {
+        "CreateFontCollectionFromFontSet": 37
+      }
+    },
+    "IDWriteFactory5": {
+      "guid": "958DB99A-BE2A-4F09-AF7D-65189803D1D3",
+      "slots": {
+        "CreateFontSetBuilder": 43,
+        "CreateInMemoryFontFileLoader": 44
+      }
+    },
+    "IDWriteInMemoryFontFileLoader": {
+      "guid": "DC102F47-A12D-4B1C-822D-9E117E33043F",
+      "slots": {
+        "CreateInMemoryFontFileReference": 4
+      }
+    },
+    "IDWriteFontSetBuilder": {
+      "guid": "2F642AFE-9C68-4F40-B8BE-457401AFCB3D",
+      "slots": {
+        "CreateFontSet": 6
+      }
+    },
+    "IDWriteFontSetBuilder1": {
+      "guid": "3FF7715F-3CDC-4DC6-9B72-EC5621DCCAFD",
+      "slots": {
+        "AddFontFile": 7
       }
     },
     "IDWriteTextFormat": {

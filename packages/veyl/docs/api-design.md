@@ -3039,3 +3039,9 @@ App/thread/lease/frame guards remain active in unchecked builds. See
 the same optional selector. Windows resolves installed primary families explicitly;
 missing-family errors preserve committed state. Native collections/formats remain
 private and scoped. See [font API](fonts.md) and [T96 evidence](validation-t96.md).
+
+`FontRegistry`/`FontFile` add immutable copied bundled fonts and family enumeration.
+Explicit owners keep borrowed Font selectors live; selectors never retain on
+assignment. Native layouts temporarily clone an owner, and source generations
+separate atlas entries even for identical family names. Stale selectors reject
+before cache hits. See [font ownership](fonts.md#bundled-font-files).

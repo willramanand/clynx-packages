@@ -10,7 +10,8 @@ struct Rect { int left, top, right, bottom; }
 struct Matrix { float a, b, c, d, x, y; }
 struct GlyphRun { Object* face; float size; uint count; ushort* indices; float* advances; void* offsets; int sideways; uint bidi; }
 struct HitMetrics { uint position, length; float x, y, width, height; uint bidi; int is_text, trimmed; }
-struct Layout { Object* factory; Object* collection; Object* format; Object* layout; Metrics metrics; Overhang overhang; }
+struct Layout { Object* factory; Object* collection; Object* format; Object* layout; Metrics metrics; Overhang overhang; text::FontFile font_pin; }
+alias AddRef = fn uint(Object*);
 alias Release = fn uint(Object*);
 alias CreateFormat = fn int(Object*, ushort*, Object*, uint, uint, uint, float, ushort*, Object**);
 alias GetCollection = fn int(Object*,Object**,int);
@@ -55,6 +56,7 @@ fn void release(Object** object)
 fn void Layout.close(&self)
 {
     release(&self.layout); release(&self.format); release(&self.collection); release(&self.factory);
+    self.font_pin.dispose();
 }
 fn bool Layout.open(&self, ushort[] value, uint size)
     => self.open_font(value,size,text::font()!!);
@@ -69,8 +71,20 @@ fn bool Layout.open_font(&self,ushort[] value,uint size,text::Font font)
     family[family_length]=0;
     int status = create_factory(0, &factory_guid, &self.factory);
     if (!acquired(status, self.factory)) return false;
-    status=((GetCollection)self.factory.table[s::IDWRITEFACTORY_GETSYSTEMFONTCOLLECTION])(self.factory,&self.collection,0);
-    if (!acquired(status,self.collection)) return false;
+    if (text::sourced(selected))
+    {
+        text::FontFile? pin=selected.source.upgrade();
+        if (catch pin) return false;
+        self.font_pin=pin;
+        FontCollection* source=text::font_resource(self.font_pin)!!.data.state;
+        self.collection=source.collection;
+        (void)((AddRef)self.collection.table[1])(self.collection); live_objects++;
+    }
+    else
+    {
+        status=((GetCollection)self.factory.table[s::IDWRITEFACTORY_GETSYSTEMFONTCOLLECTION])(self.factory,&self.collection,0);
+        if (!acquired(status,self.collection)) return false;
+    }
     uint family_index; int exists;
     if (((FindFamily)self.collection.table[s::IDWRITEFONTCOLLECTION_FINDFAMILYNAME])(self.collection,&family[0],&family_index,&exists) < 0 || !exists) return false;
     ushort[6] locale = {'e','n','-','u','s',0};

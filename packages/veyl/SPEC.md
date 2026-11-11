@@ -96,7 +96,7 @@ optional QuickJS, precise VeryaOS/Lumen and Vortex/Ember & Ash proofs.
 
 - I.paths: checked C3 command Builder + fill/stroke options and affine transform, private pinned Lyon path/tessellation bridge, owned immutable Path meshes with explicit clone/take/release/weak; Scene.path + custom paint context integrate ordered clipped triangle instances through existing renderer. Initial fill rules, caps/joins/curves/transform breadth; dash/SVG arc, antialiasing and full canvas facade remain.
 
-- I.fonts: copied C3 Font family/weight/slant/stretch selector, canonical default + exact atlas identity, optional Font argument on shaping/measurement/caret/hit/selection APIs and Element.font; selected DirectWrite primary family lookup rejects unavailable families before formatting, native format selection matches metrics/raster/edit geometry; bundled/custom collections and richer typography remain.
+- I.fonts: copied C3 Font family/weight/slant/stretch selector, canonical default + exact atlas identity, optional Font argument on shaping/measurement/caret/hit/selection APIs and Element.font; selected DirectWrite primary family lookup rejects unavailable families before formatting, native format selection matches metrics/raster/edit geometry; FontRegistry/FontFile add immutable copied in-memory font collections with explicit clone/take/release/weak upgrades, family enumeration and borrowed source selectors; raw objects private; richer typography remains.
 
 ## §V
 
@@ -258,6 +258,8 @@ V127: paths ! finite typed commands/options/transform and bounded command/mesh a
 
 V128: font selection ! owned bounded UTF8 family bytes + validated weight/slant/stretch, default canonicalization and trailing-byte independence; bad selectors reject before atlas/Frame publication; cache key includes canonical family/face attributes as well as text/size/region, copied strings can deduplicate across fonts; native primary-family lookup explicit, no silent missing-primary substitution, scoped font collection/format/layout cleanup balanced; selected face flows consistently through label intrinsic measurement/raster and editor caret/selection/hit geometry, copied frame descriptions/text fields keep selector lifetime; portable value tests + actual DirectWrite face/cache/fault/geometry execution, no custom font files or font installation implied; partial typography only.
 
+V129: bundled FontFile ! immutable copied input, bounded admission before native work, explicit clone/take/release and checked weak source selectors; registry address/thread/closed/epoch guards active unchecked; selector copies never retain, caller keeps font owner + registry storage alive; source identity participates in atlas key and validates even on cache hits; native collection/loader stays registered through every scoped layout, final retirement unregisters/releases; malformed font/missing family/native failure leaves registry/atlas/committed frame unchanged; portable fake provider ownership tests + actual original-font DirectWrite CPU enumeration/shape/raster/geometry/lifetime/rollback tests, no global installation or live qualification.
+
 ## §T
 
 id|status|task|cites
@@ -393,6 +395,7 @@ T94|x|T5 native multi-window transport: checked desktop Host, per-window rendere
 T95|x|T5 path drawing: pinned private Lyon fill/stroke tessellation, checked C3 builder/owned meshes, triangle scene/shader instances with clipped custom paint integration, deterministic geometry/coverage/ownership/admission rollback checks; compile native renderer, live GPU unrun|V1,V2,V3,V5,V6,V7,V9,V10,V11,V16,V18,V19,V32,V33,V121,V127,I.paths,I.ui,I.gpu,I.custom_elements,I.check
 
 T96|x|T5 copied font family/face selection: canonical Font values, selected DirectWrite collection/format, full atlas identity and text/editor geometry propagation, CPU face/cache/ownership/rollback checks; establish fixed GPUI-core planning progress baseline and reports excluding Kit|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V128,I.fonts,I.text,I.elements,I.check
+T97|x|T5 immutable bundled font files: checked C3 registry/explicit owner and borrowed font source identity, private in-memory DirectWrite collections/family enumeration, original deterministic TTF fixtures, portable ownership and actual CPU shaping/cache/retirement rollback checks|V1,V3,V5,V6,V9,V16,V18,V19,V32,V33,V128,V129,I.fonts,I.ownership,I.check
 
 ## §B
 
@@ -660,3 +663,7 @@ B259|2026-11-10|path builder used comma-separated initialized fields and omitted
 B260|2026-11-10|C3 structs do not support default field initializers|explicit fill/stroke/identity factories, zero structs remain invalid options; mechanical compile fix, V127 unchanged
 B261|2026-11-10|Element font field collided with new font method in C3 member namespace|font_face value field plus font convenience method; mechanical compile fix, V128 unchanged
 B262|2026-11-10|Element admission called a private text normalization helper|public typed Font.canonical method with copied values, helper remains private; compile boundary fix, V128 unchanged
+B263|2026-11-10|font ownership fixture reused reserved alias keyword|rename alias_copy; mechanical fixture compile fix, V129 unchanged
+B264|2026-11-10|font lease-capacity fixture assigned value to foreach reference pointer|explicit dereference on assignment; mechanical fixture fix, V129 unchanged
+B265|2026-11-10|native font raster fixture omitted required multiline loop braces|bracket outer loop; mechanical fixture fix, V129 unchanged
+B266|2026-11-10|bundled-font editor fixture omitted root key in exact path lookup|include root and child keys; fixture identity correction, V129 unchanged

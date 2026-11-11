@@ -13,7 +13,7 @@ fn uint thread_id()
 fn ulong ticks() => 0;
 
 module text::backend;
-import text::geometry, text;
+import text::geometry, text, font_fixture;
 fn bool Layout.open(&self, String value, uint size) => false;
 fn bool Layout.open_font(&self, String value, uint size, text::Font font) => false;
 fn void Layout.close(&self) { self.state = null; }
@@ -21,6 +21,22 @@ fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, fl
 fn bool Layout.caret(&self, String value, uint offset, geometry::Caret* output) => false;
 fn bool Layout.hit(&self, String value, float x, float y, geometry::Hit* output) => false;
 fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regions* output) => false;
+// Explicit test-only provider; no native font parsing or shaping is implied.
+fn bool FontData.open(&self,char[] bytes)
+{
+    if (self.state || ((String)bytes != (String)font_fixture::NARROW[..] && (String)bytes != (String)font_fixture::WIDE[..])) return false;
+    self.state=mem::new(char); return true;
+}
+fn void FontData.close(&self) { mem::free(self.state); self.state=null; }
+fn uint FontData.family_count(&self) => self.state ? 1 : 0;
+fn bool FontData.contains(&self,String name) => self.state && name == "GPUI-C3-TestFont";
+fn uint FontData.family(&self,uint index,char[] output)
+{
+    String name="GPUI-C3-TestFont";
+    if (!self.state || index || output.len<name.len) return 0;
+    foreach (i,byte : name) output[i]=byte;
+    return (uint)name.len;
+}
 
 module image::backend;
 import image;

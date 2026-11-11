@@ -345,8 +345,10 @@
         {
           "id": "TEXT-03",
           "criterion": "Bundled font registration/providers and enumeration",
-          "earned": false,
-          "evidence": []
+          "earned": true,
+          "evidence": [
+            "docs/validation-t97.md"
+          ]
         },
         {
           "id": "TEXT-04",
@@ -804,6 +806,11 @@
       "date": "2026-11-10",
       "earned": 46,
       "note": "T96 installed primary family/face selection and matching editor geometry checked portably and with actual DirectWrite CPU execution."
+    },
+    {
+      "date": "2026-11-10",
+      "earned": 47,
+      "note": "T97 immutable bundled fonts, family enumeration, checked source identity and explicit layout pins; portable provider ownership and actual DirectWrite CPU execution pass."
     }
   ]
 }

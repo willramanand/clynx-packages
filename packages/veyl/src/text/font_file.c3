@@ -1,0 +1,83 @@
+// Immutable font bytes are copied by the selected backend. Selectors are weak
+// borrowed identities, never implicit owners. Registry storage must outlive use.
+module text;
+import ownership, ownership::lease @public, platform, text::backend @public;
+struct FontResource @private { backend::FontData data; }
+fn void FontResource.dispose(&self) { self.data.close(); *self={}; }
+alias FontLeases=lease::Registry{FontResource};
+alias FontOwner=lease::Owner{FontResource};
+alias FontToken=lease::Weak{FontResource};
+struct FontRegistry { FontRegistry* anchor; FontLeases leases; uint thread; bool closed; }
+struct FontFile { FontRegistry* registry; FontOwner token; }
+struct WeakFontFile { FontRegistry* registry; FontToken token; }
+excuse { FONT_REGISTRY_CLOSED, FONT_REGISTRY_MOVED, FONT_ALREADY_INITIALIZED, INVALID_FONT_FILE }
+const MAX_FONT_BYTES=16*1024*1024;
+fn void? font_registry_ok(FontRegistry* registry) @private
+{
+    if (!registry || !registry.anchor || registry.closed) return FONT_REGISTRY_CLOSED~;
+    if (registry.anchor != registry) return FONT_REGISTRY_MOVED~;
+    if (registry.thread != platform::thread_id()) return WRONG_THREAD~;
+}
+fn FontResource*? font_resource(FontFile file) @private
+{
+    if (!file.registry) return ownership::STALE_HANDLE~;
+    font_registry_ok(file.registry)!;
+    if (file.token.registry != &file.registry.leases) return ownership::STALE_HANDLE~;
+    return lease::access{FontResource}(file.token);
+}
+fn void? FontRegistry.init(&self)
+{ if (self.anchor) return FONT_ALREADY_INITIALIZED~; self.anchor=self; self.thread=platform::thread_id(); }
+fn void? FontRegistry.close(&self)
+{ font_registry_ok(self)!; self.leases.close()!; self.closed=true; }
+fn FontFile? font_bytes(FontRegistry* registry,char[] bytes)
+{
+    font_registry_ok(registry)!;
+    if (!bytes.len || bytes.len > MAX_FONT_BYTES) return INVALID_FONT_FILE~;
+    FontResource value;
+    bool published=false;
+    defer { if (!published) value.dispose(); }
+    if (!value.data.open(bytes)) return INVALID_FONT_FILE~;
+    FontOwner token=registry.leases.new(value)!;
+    published=true;
+    return {registry,token};
+}
+fn FontFile? FontFile.clone(self) { (void)font_resource(self)!; return {self.registry,self.token.clone()!}; }
+fn FontFile FontFile.take(&self) { FontFile result=*self; *self={}; return result; }
+fn void? FontFile.release(&self) { (void)font_resource(*self)!; self.token.release()!; *self={}; }
+fn void FontFile.dispose(&self) { if (self.registry) self.release()!!; }
+fn WeakFontFile? FontFile.downgrade(self) { (void)font_resource(self)!; return {self.registry,self.token.downgrade()!}; }
+fn FontFile? WeakFontFile.upgrade(self)
+{
+    if (!self.registry) return ownership::STALE_HANDLE~;
+    font_registry_ok(self.registry)!;
+    if (self.token.registry != &self.registry.leases) return ownership::STALE_HANDLE~;
+    return {self.registry,self.token.upgrade()!};
+}
+fn uint? FontFile.family_count(self) => font_resource(self)!.data.family_count();
+fn uint? FontFile.copy_family(self,uint index,char[] output)
+{
+    FontResource* value=font_resource(self)!;
+    char[512] scratch;
+    uint count=value.data.family(index,scratch[..]);
+    if (!count) return INVALID_TEXT~;
+    if (output.len < count) return TEXT_FULL~;
+    foreach (i,byte : scratch[:count]) output[i]=byte;
+    return count;
+}
+fn Font? FontFile.select(self,String family,uint weight=400,Slant slant=Slant.NORMAL,Stretch stretch=Stretch.NORMAL)
+{
+    Font value=font(family,weight,slant,stretch)!;
+    if (!font_resource(self)!.data.contains(family)) return INVALID_TEXT~;
+    value.source=self.downgrade()!;
+    return value;
+}
+fn bool sourced(Font font) @private
+    => font.source.registry || font.source.token.registry || font.source.token.registry_identity || font.source.token.slot || font.source.token.generation;
+fn void? validate_source(Font font) @private
+{
+    if (!sourced(font)) return;
+    FontFile pin=font.source.upgrade()!; pin.release()!;
+}
+fn bool same_source(Font a,Font b) @private
+    => a.source.registry == b.source.registry && a.source.token.registry == b.source.token.registry &&
+       a.source.token.registry_identity == b.source.token.registry_identity && a.source.token.slot == b.source.token.slot && a.source.token.generation == b.source.token.generation;

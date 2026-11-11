@@ -4,7 +4,7 @@ import text::unicode;
 const FAMILY_LIMIT=127;
 enum Slant : uint { NORMAL, OBLIQUE, ITALIC }
 enum Stretch : uint { DEFAULT, ULTRA_CONDENSED, EXTRA_CONDENSED, CONDENSED, SEMI_CONDENSED, NORMAL, SEMI_EXPANDED, EXPANDED, EXTRA_EXPANDED, ULTRA_EXPANDED }
-struct Font { char[128] storage; uint length,weight; Slant slant; Stretch stretch; }
+struct Font { char[128] storage; uint length,weight; Slant slant; Stretch stretch; WeakFontFile source; }
 fn Font? font(String family="Segoe UI",uint weight=400,Slant slant=Slant.NORMAL,Stretch stretch=Stretch.NORMAL)
 {
     if (!family.len || family.len > FAMILY_LIMIT) return INVALID_TEXT~;
@@ -15,7 +15,8 @@ fn Font? font(String family="Segoe UI",uint weight=400,Slant slant=Slant.NORMAL,
 fn Font? canonical_font(Font value) @private
 {
     if (value.length > FAMILY_LIMIT || value.weight > 999 || value.slant < Slant.NORMAL || value.slant > Slant.ITALIC || value.stretch < Stretch.DEFAULT || value.stretch > Stretch.ULTRA_EXPANDED) return INVALID_TEXT~;
-    Font result={.weight=value.weight ? value.weight : 400,.slant=value.slant,.stretch=value.stretch == Stretch.DEFAULT ? Stretch.NORMAL : value.stretch};
+    validate_source(value)!;
+    Font result={.weight=value.weight ? value.weight : 400,.slant=value.slant,.stretch=value.stretch == Stretch.DEFAULT ? Stretch.NORMAL : value.stretch,.source=value.source};
     String family=value.length ? (String)value.storage[:value.length] : "Segoe UI";
     if (!unicode::single_line(family)) return INVALID_TEXT~;
     foreach (byte : family) if (!byte) return INVALID_TEXT~;
@@ -23,7 +24,7 @@ fn Font? canonical_font(Font value) @private
     foreach (i,byte : family) result.storage[i]=byte;
     return result;
 }
-fn bool same_font(Font a,Font b) @private => a.length == b.length && a.weight == b.weight && a.slant == b.slant && a.stretch == b.stretch && (String)a.storage[:a.length] == (String)b.storage[:b.length];
+fn bool same_font(Font a,Font b) @private => same_source(a,b) && a.length == b.length && a.weight == b.weight && a.slant == b.slant && a.stretch == b.stretch && (String)a.storage[:a.length] == (String)b.storage[:b.length];
 fn Font? Font.canonical(self) => canonical_font(self);
 fn uint? Font.copy_family(self,char[] destination)
 {
