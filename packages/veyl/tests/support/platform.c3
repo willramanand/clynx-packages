@@ -66,6 +66,7 @@ fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regi
     return true;
 }
 fn bool Layout.font_metrics(&self,text::FontMetrics* output) => false;
+fn bool Layout.clusters(&self,String value,text::ShapedCluster[] output,uint* count) => false;
 fn bool Layout.character_metrics(&self,uint scalar,uint pixels,text::GlyphMeasurements* output) => false;
 // Explicit test-only provider; no native font parsing or shaping is implied.
 fn bool FontData.open(&self,char[] bytes)

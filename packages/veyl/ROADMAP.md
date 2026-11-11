@@ -31,8 +31,9 @@ sources and typed custom providers with checked load/list scopes
 parsed/raster SVG caches with independent output leases, invalidation and paired
 LRU ([cache API](docs/svg-cache.md)). T107 adds copied OpenType features across
 font/atlas/field geometry, with actual original-font GSUB and GPU mask evidence
-([feature API](docs/font-features.md)). Next prioritize rich styled spans and
-remaining typography/assets,
+([feature API](docs/font-features.md)). T112 adds pinned ICU/copied shaped-cluster wrap planning
+([evidence](docs/validation-t112.md)). Next connect responsive wrapped painting,
+hard-line paragraph geometry and start/end/middle truncation, then remaining typography/assets,
 full Style facade, arbitrary masks and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
 for the versioned C API, bundle/style tables, typed reactive store, native

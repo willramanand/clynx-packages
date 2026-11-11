@@ -163,3 +163,12 @@ T111 selected underline geometry/snapping/exclusion behavior and wave coverage
 adapt pinned GPUI window.rs/util.rs and gpui_windows/shaders.hlsl, copyright Zed
 Industries, Apache-2.0. The retained GPUI license applies. C3 checked geometry,
 private mode packing and rich/custom integration are original; no new dependency.
+
+T112 selected greedy segment-transition/last-opportunity/emergency/clamp rules
+adapt pinned GPUI text_system/line_layout.rs; segmenter configuration follows
+text_system/line_wrapper.rs. Copyright Zed Industries, Apache-2.0; the retained
+GPUI license applies. Copied C3 cluster/row representation and private ICU ABI are
+original. The native ICU dependency uses exact upstream registry versions and
+checksums; retained package licenses and notices, including Unicode-3.0, are
+listed in [text dependency notices](../third_party/text-dependencies.md) with
+hashes in native/text/pin.json. The new AB ligature test font is original.

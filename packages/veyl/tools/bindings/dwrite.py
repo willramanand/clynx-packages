@@ -29,7 +29,7 @@ SELECTED = {
     'IDWriteFontSetBuilder1': ['AddFontFile'],
     'IDWriteTextLayout1': ['SetCharacterSpacing', 'GetCharacterSpacing'],
     'IDWriteTextFormat': ['SetLineSpacing', 'GetLineSpacing', 'SetWordWrapping', 'GetFontWeight', 'GetFontStyle', 'GetFontStretch'],
-    'IDWriteTextLayout': ['SetMaxWidth', 'SetMaxHeight', 'Draw', 'GetMetrics', 'GetOverhangMetrics', 'HitTestPoint', 'HitTestTextPosition', 'HitTestTextRange', 'SetTypography', 'GetTypography', 'SetFontCollection', 'SetFontFamilyName', 'SetFontWeight', 'SetFontStyle', 'SetFontStretch', 'GetFontCollection', 'GetFontFamilyNameLength', 'GetFontFamilyName', 'GetFontWeight', 'GetFontStyle', 'GetFontStretch', 'SetDrawingEffect', 'SetFontSize', 'GetLineMetrics', 'GetDrawingEffect'],
+    'IDWriteTextLayout': ['SetMaxWidth', 'SetMaxHeight', 'Draw', 'GetMetrics', 'GetOverhangMetrics', 'HitTestPoint', 'HitTestTextPosition', 'HitTestTextRange', 'SetTypography', 'GetTypography', 'SetFontCollection', 'SetFontFamilyName', 'SetFontWeight', 'SetFontStyle', 'SetFontStretch', 'GetFontCollection', 'GetFontFamilyNameLength', 'GetFontFamilyName', 'GetFontWeight', 'GetFontStyle', 'GetFontStretch', 'SetDrawingEffect', 'SetFontSize', 'GetLineMetrics', 'GetDrawingEffect', 'GetClusterMetrics'],
     'IDWriteGlyphRunAnalysis': ['GetAlphaTextureBounds', 'CreateAlphaTexture'],
 }
 

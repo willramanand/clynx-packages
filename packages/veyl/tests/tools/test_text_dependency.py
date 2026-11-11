@@ -1,0 +1,50 @@
+"""Pinned ICU configuration, exact redistribution notices and suite registration."""
+import hashlib
+import json
+from pathlib import Path
+import tomllib
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class TextDependency(unittest.TestCase):
+    def test_v144_pins_and_notices(self):
+        native = ROOT/'native/text'
+        pin = json.loads((native/'pin.json').read_text())
+        manifest = tomllib.loads((native/'Cargo.toml').read_text())
+        packages = tomllib.loads((native/'Cargo.lock').read_text())['package']
+        actual = {(p['name'], p['version']): p for p in packages if 'checksum' in p}
+        expected = {(p['name'], p['version']): p for p in pin['locked_registry_packages']}
+        self.assertEqual(set(actual), set(expected))
+        self.assertEqual(len(actual), 31)
+        self.assertEqual(pin['commit'], 'f0d896f2c18a543335eb155f729d36b624695591')
+        self.assertEqual(manifest['dependencies']['icu_segmenter'], {
+            'version': '=2.3.0', 'default-features': False, 'features': ['compiled_data']})
+        compiled = {(p['name'], p['version']) for p in pin['compiled_registry_packages']}
+        self.assertEqual(compiled, {key for key, p in expected.items() if p['compiled']})
+        self.assertEqual(len(compiled), 28)
+        for key, package in expected.items():
+            self.assertEqual(actual[key]['checksum'], package['checksum'], key)
+            self.assertTrue(package['notices'], key)
+            for notice in package['notices']:
+                self.assertTrue(notice['path'].startswith('third_party/text/'))
+                self.assertEqual(hashlib.sha256((ROOT/notice['path']).read_bytes()).hexdigest(), notice['sha256'])
+        self.assertIn('module text::linebreak::raw @private;', (ROOT/'src/text/linebreak/raw.c3').read_text())
+        service = (native/'src/lib.rs').read_text()
+        self.assertIn('new_for_non_complex_scripts(Default::default())', service)
+        self.assertIn('catch_unwind', service)
+
+    def test_v144_registered_checks(self):
+        for filename in ['tests/unit/runner.c3', 'tests/support/main.c3', 'tests/renderer/typography.c3']:
+            source = (ROOT/filename).read_text()
+            self.assertEqual(source.count('text_wrap_plan_checks::run();'), 1)
+            self.assertIn('import text_wrap_plan_checks;', source)
+            if filename != 'tests/support/main.c3':
+                self.assertEqual(source.count('native_wrap_plan_checks::run();'), 1)
+        focus = (ROOT/'tools/check-typography.ps1').read_text()
+        for filename in ['tests/unit/text_wrap_plan.c3', 'tests/platform/windows/text_wrap_plan.c3']:
+            self.assertIn(filename, focus)
+        for filename in ['tools/build/windows.ps1', 'tools/check-portable.ps1']:
+            self.assertIn('Build-TextNative', (ROOT/filename).read_text())
+        self.assertIn("'--offline'", (ROOT/'tools/build/text.ps1').read_text())

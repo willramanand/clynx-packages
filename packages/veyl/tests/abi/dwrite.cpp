@@ -5,7 +5,14 @@
 #include <dwrite_1.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 extern "C" uint32_t text_c_fact(uint32_t index) {
+    DWRITE_CLUSTER_METRICS wrap = {}, rtl = {};
+    wrap.canWrapLineAfter = 1;
+    rtl.isRightToLeft = 1;
+    uint16_t wrap_flags = 0, rtl_flags = 0;
+    memcpy(&wrap_flags, reinterpret_cast<const char*>(&wrap)+sizeof(wrap)-sizeof(uint16_t), sizeof(uint16_t));
+    memcpy(&rtl_flags, reinterpret_cast<const char*>(&rtl)+sizeof(rtl)-sizeof(uint16_t), sizeof(uint16_t));
     static const uint32_t facts[] = {
         sizeof(GUID), sizeof(DWRITE_TEXT_METRICS), sizeof(DWRITE_OVERHANG_METRICS),
         sizeof(DWRITE_GLYPH_RUN), sizeof(DWRITE_MATRIX), sizeof(RECT),
@@ -37,7 +44,9 @@ extern "C" uint32_t text_c_fact(uint32_t index) {
         DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_ALTERNATES, DWRITE_FONT_FEATURE_TAG_KERNING,
         sizeof(DWRITE_LINE_METRICS), offsetof(DWRITE_LINE_METRICS, height),
         offsetof(DWRITE_LINE_METRICS, baseline), offsetof(DWRITE_LINE_METRICS, isTrimmed),
-        DWRITE_LINE_SPACING_METHOD_UNIFORM, __uuidof(IDWriteTextLayout1).Data1, sizeof(FLOAT)
+        DWRITE_LINE_SPACING_METHOD_UNIFORM, __uuidof(IDWriteTextLayout1).Data1, sizeof(FLOAT),
+        sizeof(DWRITE_CLUSTER_METRICS), offsetof(DWRITE_CLUSTER_METRICS, length),
+        sizeof(DWRITE_CLUSTER_METRICS)-sizeof(uint16_t), wrap_flags, rtl_flags
     };
     return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

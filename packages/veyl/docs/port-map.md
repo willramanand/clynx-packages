@@ -1225,3 +1225,17 @@ follows pinned gpui_windows/shaders.hlsl (blob
 and derivative-normalized distance. Apache-2.0 attribution remains. Bounded copied
 C3 geometry, private mode packing, connected rich-range handling and custom paint
 integration are original. See [T111 evidence](validation-t111.md).
+
+## T112 shaped-cluster wrap plans
+
+At Zed `f0d896f2c18a543335eb155f729d36b624695591`,
+[text_system/line_layout.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/text_system/line_layout.rs),
+blob `0686a7043c3ba8a098888572f0534c35e20fb464` (1075 lines), supplies selected
+greedy segment-transition, candidate/emergency and max-line boundary rules.
+[text_system/line_wrapper.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/text_system/line_wrapper.rs),
+blob `fea2c7921ceb70786c8929ef43cd9854b2cb4eb0` (2069 lines), supplies the selected
+ICU non-complex-script configuration. Apache-2.0 attribution remains. Exact ICU
+2.3.0 and all locked archive checksums match the same upstream Cargo.lock.
+Copied C3 cluster/row values, private adapter and original GSUB ligature fixture
+are original. This does not port the complete per-glyph/LineWrapper/paragraph or
+truncation facade. See [T112 evidence](validation-t112.md).

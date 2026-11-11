@@ -146,7 +146,8 @@
         "SetDrawingEffect": 38,
         "SetFontSize": 35,
         "GetLineMetrics": 59,
-        "GetDrawingEffect": 53
+        "GetDrawingEffect": 53,
+        "GetClusterMetrics": 62
       }
     },
     "IDWriteGlyphRunAnalysis": {

@@ -39,11 +39,20 @@ def substitutions():
     return pack('IHHH', 0x10000, 10, 10+len(scripts), 10+len(scripts)+len(features))+scripts+features+lookup_list
 
 
-def font(width, *, features=False):
-    family = 'GPUI-C3-FeatureFont' if features else 'GPUI-C3-TestFont'
+def ligature_substitutions():
+    script = pack('HH', 4, 0)+pack('HHHH', 0, 0xffff, 1, 0)
+    scripts = pack('H', 2)+b'DFLT'+pack('H', 14)+b'latn'+pack('H', 14)+script
+    features = pack('H', 1)+b'liga'+pack('H', 8)+pack('HHH', 0, 1, 0)
+    sub = pack('4H', 1, 18, 1, 8)+pack('HH', 1, 4)+pack('HHH', 4, 2, 3)+pack('HHH', 1, 1, 2)
+    lookups = pack('HH', 1, 4)+pack('4H', 4, 0, 1, 8)+sub
+    return pack('IHHH', 0x10000, 10, 10+len(scripts), 10+len(scripts)+len(features))+scripts+features+lookups
+
+
+def font(width, *, features=False, ligatures=False):
+    family = 'GPUI-C3-LigatureFont' if ligatures else 'GPUI-C3-FeatureFont' if features else 'GPUI-C3-TestFont'
     glyphs = [rectangle(600), b'', rectangle(width), rectangle(width)]
     advances = [(600, 50), (300, 0), (width, 50), (width, 50)]
-    if features:
+    if features or ligatures:
         glyphs.append(rectangle(900))
         advances.append((900, 50))
     maximum = max(advance for advance, _ in advances)
@@ -70,6 +79,9 @@ def font(width, *, features=False):
     if features:
         names[3] = 'GPUI-C3-Features-600'
         names[6] = 'GPUIC3FeatureFont'
+    if ligatures:
+        names[3] = 'GPUI-C3-Ligatures-600'
+        names[6] = 'GPUIC3LigatureFont'
     records, strings = b'', b''
     for name_id, name in sorted(names.items()):
         encoded = name.encode('utf-16-be')
@@ -88,6 +100,8 @@ def font(width, *, features=False):
               'post': pack('IIhhIIIII', 0x30000, 0, -100, 50, 0, 0, 0, 0, 0)}
     if features:
         tables['GSUB'] = substitutions()
+    if ligatures:
+        tables['GSUB'] = ligature_substitutions()
     count = len(tables)
     result = bytearray(pack('IHHHH', 0x10000, count, 128, 3, count*16-128))
     body, records = bytearray(), bytearray()
@@ -107,6 +121,7 @@ def font(width, *, features=False):
 def outputs():
     result = {ROOT/'tests/data/fonts'/f'original-{width}.ttf': font(width) for width in (600, 900)}
     result[ROOT/'tests/data/fonts/original-features.ttf'] = font(600, features=True)
+    result[ROOT/'tests/data/fonts/original-ligature.ttf'] = font(600, ligatures=True)
     return result
 
 
@@ -121,7 +136,7 @@ def main():
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-    print('Original font fixtures verified: two same-family fonts and calt/ss01 GSUB fixture')
+    print('Original font fixtures verified: two same-family fonts, calt/ss01 and AB ligature GSUB fixtures')
 
 
 if __name__ == '__main__':

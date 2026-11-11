@@ -6,7 +6,7 @@ Reference: [GPUI at `f0d896f2c18a543335eb155f729d36b624695591`](https://github.c
 
 The root file has 41 top-level `pub use` statements, several exporting whole modules or other crates. This is a lexical statement count, not a symbol/feature count. The ledger records their conditions, including profiler, test-support, seeds, queue and non-wasm exports. Public modules, public extern crates and macro-generated APIs also contribute to the real facade. Wildcard targets outside the selected Element/View/Window/layout contracts are explicitly not fully enumerated. Existing entity/input/list work is not silently counted as whole-module coverage.
 
-`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 50 rows group related contracts and cannot be used as an API denominator.
+`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 51 rows group related contracts and cannot be used as an API denominator.
 
 ## Selected contracts
 
@@ -202,3 +202,12 @@ See [line options](line-options.md) and [T110 evidence](validation-t110.md).
 
 See [underline API](underlines.md) and [T111 evidence](validation-t111.md).
 Accumulated line-height/decoration controls earn TEXT-06; audited API coverage stays unset.
+
+## T112 wrap-planning foundation
+
+| Selected contract | Status | Implementation and gap |
+|---|---|---|
+| ICU break_indices and LineLayout wrap boundaries | partial | [Copied shared planner](../src/text/wrap_plan.c3), exact ICU configuration and actual DirectWrite clusters execute. Responsive painting, hard-line paragraphs, wrapped geometry, complete per-glyph representation and truncation remain. |
+
+See [wrap planning](wrap-planning.md) and [T112 evidence](validation-t112.md).
+TEXT-05 remains unearned and audited API coverage remains unset.

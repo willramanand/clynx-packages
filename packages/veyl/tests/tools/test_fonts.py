@@ -41,3 +41,25 @@ class FontFixtures(unittest.TestCase):
             fmt, coverage, glyphs, target = struct.unpack_from('>4H', gsub, offset)
             self.assertEqual((fmt, glyphs, target), (2, 1, 4))
             self.assertEqual(struct.unpack_from('>3H', gsub, offset+coverage), (1, 1, original))
+
+    def test_ligature_fixture_layout(self):
+        data = (ROOT/'tests/data/fonts/original-ligature.ttf').read_bytes()
+        tables = {}
+        for i in range(struct.unpack_from('>H', data, 4)[0]):
+            tag, _, offset, length = struct.unpack_from('>4sIII', data, 12+i*16)
+            tables[tag] = data[offset:offset+length]
+        self.assertEqual(struct.unpack_from('>H', tables[b'hmtx'], 16)[0], 900)
+        gsub = tables[b'GSUB']
+        _, script, feature, lookup = struct.unpack_from('>IHHH', gsub)
+        self.assertEqual(gsub[feature+2:feature+6], b'liga')
+        record = lookup+struct.unpack_from('>H', gsub, lookup+2)[0]
+        kind, flags, count, offset = struct.unpack_from('>4H', gsub, record)
+        self.assertEqual((kind, flags, count), (4, 0, 1))
+        sub = record+offset
+        fmt, coverage, count, set_offset = struct.unpack_from('>4H', gsub, sub)
+        self.assertEqual((fmt, count), (1, 1))
+        self.assertEqual(struct.unpack_from('>3H', gsub, sub+coverage), (1, 1, 2))
+        lig_set = sub+set_offset
+        count, offset = struct.unpack_from('>2H', gsub, lig_set)
+        self.assertEqual(count, 1)
+        self.assertEqual(struct.unpack_from('>3H', gsub, lig_set+offset), (4, 2, 3))

@@ -3,3 +3,4 @@ module font_fixture;
 const char[*] NARROW=$embed("fonts/original-600.ttf");
 const char[*] WIDE=$embed("fonts/original-900.ttf");
 const char[*] FEATURES=$embed("fonts/original-features.ttf");
+const char[*] LIGATURE=$embed("fonts/original-ligature.ttf");

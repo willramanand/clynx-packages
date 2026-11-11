@@ -3101,3 +3101,11 @@ wave strike rejects. `Scene.underline` accepts bounded borrowed absolute exclusi
 spans, and the PAINT CustomContext accepts local spans. Source-snapped geometry
 and CPU coverage helpers use ordinary C3 values. Clips preserve original phase;
 see [underlines](underlines.md) for selected 1x scope and remaining facade work.
+
+`Atlas.shape`, `shape_runs` and `shape_styled` return copied `ShapedLine` values
+with own UTF8 bytes, checked logical cluster coverage and a visual permutation.
+`line_breaks` executes pinned ICU over strict UTF8; `ShapedLine.wrap_plan` filters
+opportunities to cluster starts and returns bounded visual rows with explicit
+clamp/capacity behavior. These geometry operations change no atlas state. Source
+font admission stays checked and explicit; copied results survive native teardown.
+See [wrap planning](wrap-planning.md) for bounds, semantics and integration gaps.

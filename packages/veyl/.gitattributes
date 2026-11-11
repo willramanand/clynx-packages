@@ -4,3 +4,6 @@ docs/reference/** -text
 docs/reference/sources.json text eol=lf
 # Imported SVG dependency notices keep the exact bytes recorded in pin.json.
 third_party/svg/** -text whitespace=cr-at-eol,-blank-at-eof
+
+# Imported ICU dependency notices retain exact recorded bytes.
+third_party/text/** -text whitespace=cr-at-eol,-blank-at-eof

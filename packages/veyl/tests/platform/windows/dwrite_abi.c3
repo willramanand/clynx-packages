@@ -2,7 +2,7 @@ module platform::windows::dwrite;
 extern fn uint fact(uint index) @cname("text_c_fact");
 fn bool verify()
 {
-    uint[66] expected = {Guid::size, Metrics::size, Overhang::size, GlyphRun::size, Matrix::size, Rect::size,
+    uint[71] expected = {Guid::size, Metrics::size, Overhang::size, GlyphRun::size, Matrix::size, Rect::size,
         $reflect(Metrics.trailing_width).offset, $reflect(Metrics.height).offset, $reflect(Metrics.lines).offset,
         $reflect(GlyphRun.indices).offset, $reflect(GlyphRun.advances).offset, $reflect(GlyphRun.bidi).offset,
         1, 5, 1, 65001, 8, factory_guid.a, HitMetrics::size,
@@ -18,7 +18,8 @@ fn bool verify()
         Feature::size,$reflect(Feature.tag).offset,$reflect(Feature.value).offset,TextRange::size,
         $reflect(TextRange.start).offset,$reflect(TextRange.length).offset,
         0x6167696c,0x67696c63,0x746c6163,0x6e72656b,
-        LineMetrics::size,$reflect(LineMetrics.height).offset,$reflect(LineMetrics.baseline).offset,$reflect(LineMetrics.trimmed).offset,1,layout1_guid.a,float::size};
+        LineMetrics::size,$reflect(LineMetrics.height).offset,$reflect(LineMetrics.baseline).offset,$reflect(LineMetrics.trimmed).offset,1,layout1_guid.a,float::size,
+        NativeCluster::size,$reflect(NativeCluster.length).offset,$reflect(NativeCluster.flags).offset,1,16};
     foreach (index, value : expected) if (fact((uint)index) != value) return false;
     Callback callback = {.table = &callback_table, .refs = 1, .active = true};
     void* result;

@@ -120,6 +120,16 @@
       "path": "crates/gpui/src/text_system/line.rs",
       "git_blob": "bbaa8f9cd73fb9d87c15dea5ad9646fdde363a6d",
       "line_count": 1996
+    },
+    {
+      "path": "crates/gpui/src/text_system/line_layout.rs",
+      "git_blob": "0686a7043c3ba8a098888572f0534c35e20fb464",
+      "line_count": 1075
+    },
+    {
+      "path": "crates/gpui/src/text_system/line_wrapper.rs",
+      "git_blob": "fea2c7921ceb70786c8929ef43cd9854b2cb4eb0",
+      "line_count": 2069
     }
   ],
   "root_reexports": [
@@ -1156,6 +1166,20 @@
       "implementation": "src/ui/underline.c3",
       "evidence": "tests/unit/underlines.c3",
       "gap": "T111 bounded copied 1x geometry/source snapping, analytic private WGSL coverage, phase-preserving sorted/merged span clips, rich style/cache/Frame continuity and scoped custom paint execute, including actual mixed-font/GPU evidence. Full Window/opacity/DPI/handler facade, automatic glyph-ink discovery and broad qualification remain."
+    },
+    {
+      "id": "WRAPPLAN01",
+      "source": "crates/gpui/src/text_system/line_layout.rs",
+      "owner": "LineLayout greedy cluster-preserving wrap boundaries",
+      "members": [
+        "compute_wrap_boundaries",
+        "LineWrapper.break_indices",
+        "WrappedLineLayout.wrap_boundaries"
+      ],
+      "status": "partial",
+      "implementation": "src/text/wrap_plan.c3",
+      "evidence": "tests/platform/windows/text_wrap_plan.c3",
+      "gap": "T112 exact pinned ICU configuration and copied native cluster/UTF8 geometry supply source greedy candidate/emergency/clamp plans. Geometry differs from full upstream per-glyph runs. Responsive wrapped painting, hard-line paragraphs, wrapped editor geometry, full facade and start/end/middle/custom-affix truncation remain; no broad Unicode/bidi/platform/performance qualification."
     }
   ],
   "next_priority": [

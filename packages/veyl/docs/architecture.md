@@ -854,3 +854,14 @@ regions before paint. A private mode reuses the existing Quad attributes and
 samples no atlas. Source geometry/CPU coverage, Scene, PAINT CustomContext and
 rich decoration painting share the same boundary; no new native ABI escapes.
 See [underlines](underlines.md) for limits and unqualified areas.
+
+## Shaped cluster snapshots and wrap planning
+
+Text geometry can now cross the backend boundary as copied UTF8, logical clusters
+and a checked deterministic visual permutation, without font pointers/leases. The
+Windows adapter derives that geometry from native cluster/hit queries; shared C3
+code filters pinned ICU opportunities and plans greedy rows before any painting.
+The small private ICU service uses exact upstream versions/configuration and
+retained dependency notices. Normal builds remain offline. Responsive layout,
+paragraph painting and truncation are subsequent integration work; see
+[wrap planning](wrap-planning.md).

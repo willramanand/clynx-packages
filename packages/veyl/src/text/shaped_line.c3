@@ -1,0 +1,78 @@
+// Copied cluster geometry; no native pointers, font leases or implicit ownership.
+module text;
+import text::unicode, text::backend @public, std::math, platform;
+struct ShapedCluster { uint start,end; float x,width; bool rtl; }
+struct ShapedLine
+{
+    char[MAX_TEXT] storage;
+    ShapedCluster[MAX_TEXT] clusters;
+    uint[MAX_TEXT] visual;
+    uint length,count;
+    float width,height;
+}
+fn ShapedLine? shaped_line(String value,ShapedCluster[] clusters,float width,float height)
+{
+    if (value.len>MAX_TEXT || !unicode::single_line(value) || clusters.len>MAX_TEXT ||
+        !math::is_finite(width) || !math::is_finite(height) || width<0 || width>1000000 || height<0 || height>1000000) return INVALID_TEXT~;
+    ShapedLine result; uint offset=0;
+    foreach (i,cluster : clusters)
+    {
+        if (cluster.start!=offset || cluster.end<=offset || cluster.end>value.len ||
+            (cluster.end<value.len && (value[cluster.end]&0xc0)==0x80) ||
+            !math::is_finite(cluster.x) || !math::is_finite(cluster.width) ||
+            math::abs(cluster.x)>1000000 || cluster.width<0 || cluster.width>1000000 ||
+            math::abs(cluster.x+cluster.width)>1000000) return INVALID_TEXT~;
+        result.clusters[i]=cluster; result.visual[i]=(uint)i; offset=cluster.end;
+    }
+    if (offset!=value.len) return INVALID_TEXT~;
+    foreach (i,byte : value) result.storage[i]=byte;
+    result.length=(uint)value.len; result.count=(uint)clusters.len; result.width=width; result.height=height;
+    // Stable visual order: increasing left edge, then original logical ordinal.
+    for (uint i=1;i<result.count;i++)
+    {
+        uint selected=result.visual[i]; uint j=i;
+        while (j && result.clusters[result.visual[j-1]].x>result.clusters[selected].x)
+        { result.visual[j]=result.visual[j-1]; j--; }
+        result.visual[j]=selected;
+    }
+    return result;
+}
+fn ShapedLine? ShapedLine.canonical(&self)
+{
+    if (self.length>MAX_TEXT || self.count>MAX_TEXT) return INVALID_TEXT~;
+    ShapedLine result=shaped_line((String)self.storage[:self.length],self.clusters[:self.count],self.width,self.height)!;
+    foreach (i,index : self.visual[:self.count]) if (index!=result.visual[i]) return INVALID_TEXT~;
+    return result;
+}
+fn ShapedLine? shape_snapshot(backend::Layout* layout,String value) @private
+{
+    ShapedCluster[MAX_TEXT] clusters; uint count;
+    if (!layout.clusters(value,clusters[..],&count) || count>MAX_TEXT) return TEXT_FAILED~;
+    ShapedLine? result=shaped_line(value,clusters[:count],layout.metrics.trailing_width,layout.metrics.height);
+    if (catch result) return TEXT_FAILED~;
+    return result;
+}
+fn ShapedLine? Atlas.shape(&self,String value,uint size,Font font={},LineOptions options={})
+{
+    valid(value,size)!; options=options.canonical()!; font=canonical_font(font)!;
+    if (self.thread!=platform::thread_id()) return WRONG_THREAD~;
+    backend::Layout layout; defer layout.close();
+    if (!layout.open_font(value,size,font) || !layout.configure(value,options)) return TEXT_FAILED~;
+    return shape_snapshot(&layout,value);
+}
+fn ShapedLine? Atlas.shape_runs(&self,String value,uint size,FontRun[] entries,LineOptions options={})
+{
+    valid(value,size)!; options=options.canonical()!; FontRuns runs=font_runs(value,entries)!;
+    if (self.thread!=platform::thread_id()) return WRONG_THREAD~;
+    backend::Layout layout; defer layout.close();
+    if (!layout.open_runs(value,size,runs) || !layout.configure(value,options)) return TEXT_FAILED~;
+    return shape_snapshot(&layout,value);
+}
+fn ShapedLine? Atlas.shape_styled(&self,String value,uint size,TextRun[] entries,LineOptions options={})
+{
+    valid(value,size)!; options=options.canonical()!; TextRuns runs=text_runs(value,entries)!;
+    if (self.thread!=platform::thread_id()) return WRONG_THREAD~;
+    backend::Layout layout; defer layout.close();
+    if (!layout.open_styled(value,size,runs) || !layout.configure(value,options)) return TEXT_FAILED~;
+    return shape_snapshot(&layout,value);
+}
