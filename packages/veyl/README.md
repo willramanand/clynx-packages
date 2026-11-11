@@ -247,3 +247,8 @@ References: [GPUI](https://gpui.rs/),
 The private Taffy kernel references GPUI's layout-conversion patterns; upstream
 attribution and notices are retained in [third-party notices](docs/third-party-notices.md).
 Keep upstream source attribution when implementation portions are adapted.
+
+Primary-font resolution now supports an ordered copied stack, explicit source/
+policy pins and distinct direct/missing/resolved caches. See
+[TextSystem](docs/text-system.md). Family aliases and wider retained line/provider
+services remain; GPUI core planning progress remains 52% overall / 58% Windows.

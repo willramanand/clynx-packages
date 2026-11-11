@@ -234,3 +234,9 @@ conversion, copyright Zed Industries, Apache-2.0. Explicit C3 service/epoch IDs,
 file/policy pins and bounded copied caches are original. The metric fixture's
 outlines, explicit OS/2-v2 values and generator are original project work; no
 additional native runtime dependency or external font is incorporated.
+
+T123 primary-font default order and direct/missing/fallback resolution cache
+behavior adapt the existing pinned GPUI text_system.rs, copyright Zed Industries,
+Apache-2.0. Explicit stack ownership, mutable transactional configuration, bounded
+cache replacement, checked fault propagation and lifetime guards are original C3
+choices. No additional runtime dependency or redistributed font is introduced.

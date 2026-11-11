@@ -1270,7 +1270,7 @@
     {
       "id": "TEXTSYSTEM01",
       "source": "crates/gpui/src/text_system.rs",
-      "owner": "Selected retained FontId/primary metric and isolated query caches",
+      "owner": "Selected retained FontId/primary metric, resolution and isolated query caches",
       "members": [
         "FontId",
         "get_font_for_id",
@@ -1278,12 +1278,15 @@
         "glyph_for_char",
         "typographic_bounds",
         "advance",
-        "layout_width"
+        "layout_width",
+        "resolve_font",
+        "direct/missing/fallback resolution cache",
+        "ordered primary fallback stack"
       ],
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T122 main-thread service/epoch/font/glyph guards, retained private face and explicit file/policy pins, bounded copied caches and immutable metric/em/ch helpers execute with native/fake failure/clear/selector/Frame evidence. No Arc/implicit retention or raw native API. Full retained line/wrapper/provider/primary-resolution services, reporting and Window/TextStyle/broad qualification remain; TEXT-08 unearned."
+      "gap": "T122 retained metrics/query service plus T123 ordered full-selector primary resolution, checked confirmed-absence caching and explicit stack source/policy pins. Native/fake cache/failure/clear/Frame/cleanup evidence executes. Mutable bounded configuration is documented C3 policy. Family aliases, full retained line/wrapper/provider services, reporting, Window/TextStyle and broad qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [

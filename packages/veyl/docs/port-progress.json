@@ -958,6 +958,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T122 adds retained TextSystem FontId/GlyphId epochs, explicit private-face/file/policy lifetime, bounded copied metrics/scalar/glyph/isolated-width caches and selected fractional/em/ch/baseline helpers. Actual source-feature/fallback widths, cache counts/failures, original metric font, selector Frames and explicit clear cleanup execute. Wider retained line/provider/resolution services keep TEXT-08 unearned; fixed 52/100 overall and 52/90 Windows (58% rounded), denominator unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 52,
+      "note": "T123 adds ordered full-selector primary-font resolution, direct/missing/fallback cache distinctions, confirmed native absence and explicit transactional stack source/policy pins. Cache/failure/stale/clear/configuration/Frame evidence executes. Aliases and wider retained line/provider services keep TEXT-08 unearned; unchanged 52/100 overall and 52/90 Windows (58% rounded)."
     }
   ]
 }

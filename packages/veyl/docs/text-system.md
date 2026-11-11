@@ -66,10 +66,50 @@ admission and 1..128 integer shaping sizes. Full fractional layout/TextStyle,
 control characters and wrapped editing are separate work.
 
 This increment supplies the retained metric/isolated-query slice. Full retained
-line caches/wrapper services, primary-resolution stacks/aliases, global font
+line caches/wrapper services, primary-family aliases, global font
 providers, missing-glyph reporting, Window/TextStyle facades and broad language/
 DPI/performance/other-platform qualification remain. TEXT-08 remains unearned
 until the wider font/text cache scope closes. No audited API percentage is inferred.
 
 Run `tools/check-text-system.ps1` (also `-Unchecked`) for focused real native
 queries and ownership. See [T122 evidence](validation-t122.md).
+
+## Primary font resolution
+
+`font_id` remains strict. `resolve_font(requested)` first tries the requested
+complete selector, then each configured primary fallback in order. It returns the
+actual admitted FontId; `get_font_for_id` returns that actual selector, including
+the fallback's own weight/slant/features/source/policy. Requested properties are
+not imposed on a fallback candidate. This is separate from per-character
+`FontFallbacks` mappings inside a native layout.
+
+The initial ten selectors match pinned GPUI order: `.ZedMono`, `.ZedSans`,
+Helvetica, Segoe UI, Ubuntu, Adwaita Sans, Cantarell, Noto Sans, DejaVu Sans,
+Arial. Family alias expansion follows in a later increment; currently these are
+literal names. No default font is installed or bundled by this service.
+
+`set_primary_fallbacks(Font[])` replaces this list with up to 16 complete copied
+selectors. An empty list requests strict resolution with `FONT_NOT_FOUND` for
+confirmed missing families. `primary_fallback_count` and `primary_fallback(index)`
+return copied configuration. Replacement explicitly stages all primary-file and
+per-character-policy pins before changing the list. A later invalid candidate or
+pin-capacity failure releases staged owners and preserves the previous list.
+Caller owners may be released after a successful configuration; registry storage
+must still outlive the service. Copying a returned selector adds no owner.
+
+The 64-entry bounded resolution cache distinguishes direct, missing and resolved
+fallback entries. An already resolved fallback is usable for its original
+request, but is not treated as a directly available stack candidate for another
+request. Every public request validates its weak source/policy before consulting
+the cache. Cache eviction does not invalidate issued face IDs. Only a successful
+native family lookup that confirms absence permits fallback and negative caching.
+Native failures, invalid/stale selectors, metric failures and capacity errors
+propagate; they are not cached as missing families.
+
+Replacing the stack invalidates resolution entries while retaining admitted
+faces and their IDs. `clear` invalidates both face IDs and resolution entries,
+but keeps the configured stack and its explicit pins. `close` also releases that
+stack. Mutable stack configuration and bounded replacement are documented C3
+policies: pinned GPUI constructs its default stack privately and uses a growing
+map. Exhausted resolution returns a fault here rather than source Rust panic.
+See [T123 evidence](validation-t123.md).

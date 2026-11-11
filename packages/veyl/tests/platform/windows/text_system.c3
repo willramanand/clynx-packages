@@ -6,6 +6,8 @@ alias el=module ui::elements;
 dw::Object* original_face;
 uint index_calls,glyph_calls;
 bool fail_index,fail_glyph;
+fn int failed_family_lookup(dw::Object* ignored,ushort* name,uint* index,int* exists)
+{ *index=0; *exists=0; return -2147467259; }
 fn int indices(dw::Object* ignored,uint* scalars,uint count,ushort* output)
 {
     index_calls++;
@@ -51,8 +53,61 @@ fn void frame(text::Font font) @noinline
     }!!;
     checks::check(tree.quads()!!.len>0,"Service-backed borrowed selector reaches committed ordinary text paint");
 }
+fn void resolution() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::TextSystem system; system.init()!!;
+    text::FontRegistry registry; registry.init()!!;
+    text::FontFile metrics=text::font_bytes(&registry,font_fixture::METRICS[..])!!;
+    text::Font selected=metrics.select("GPUI-C3-MetricFont")!!;
+    text::Font missing=text::font("GPUI-C3-Missing-In-Collection")!!; missing.source=selected.source;
+    dw::NativeFace probe; bool absent;
+    checks::check(!probe.open(missing,&absent) && absent,"Real native family lookup distinguishes successful confirmed absence"); probe.close();
+    checks::check(probe.open(selected,&absent) && !absent,"Real successful native face resets the missing-family output"); probe.close();
+    void*[slots::IDWRITEFONTCOLLECTION_FINDFAMILYNAME+1] lookup_table;
+    lookup_table[slots::IDWRITEFONTCOLLECTION_FINDFAMILYNAME]=(void*)&failed_family_lookup;
+    dw::Object collection_shim={&lookup_table[0]}; ushort[1] empty_name;
+    absent=true;
+    checks::check(!dw::lookup_family(&collection_shim,&empty_name[0],&absent) && !absent,"Native failed HRESULT is not classified as absence even when exists output is zero");
+    text::Font[2] candidates={missing,selected}; system.set_primary_fallbacks(candidates[..])!!;
+    text::Font requested=text::font("GPUI-C3-Missing-Requested-Primary-837",700,text::Slant.ITALIC)!!;
+    text::FontId id=system.resolve_font(requested)!!;
+    uint before=dw::live_objects;
+    checks::check(system.resolve_font(requested)!!.equals(id) && dw::live_objects==before && text::same_font(system.get_font_for_id(id)!!,selected),"Native resolved hit returns the actual regular bundled selector without reopening its face");
+    checks::check(system.em_advance(id,20)!!==20 && system.ch_advance(id,20)!!==10,"Resolved actual face feeds retained metric queries");
+    frame(system.get_font_for_id(id)!!);
+    text::FontId direct=system.font_id(selected)!!;
+    checks::check(direct.equals(id) && system.resolve_font(missing)!!.equals(id) && checks::@fault_is(text::direct_candidate(&system,missing),text::FONT_NOT_FOUND),"Native direct and resolved FontIds share the face while cached fallback remains ineligible as a direct candidate");
+    system.set_primary_fallbacks({})!!;
+    checks::check(checks::@fault_is(system.resolve_font(requested),text::FONT_NOT_FOUND) && system.em_advance(id,20)!!==20,"Native empty-stack failure leaves previously issued actual FontId valid");
+    system.clear()!!; metrics.release()!!;
+    text::FontFile primary=text::font_bytes(&registry,font_fixture::ONLY_A[..])!!;
+    text::FontFile target=text::font_bytes(&registry,font_fixture::ONLY_B[..])!!;
+    text::Font[1] targets={target.select("GPUI-C3-OnlyB")!!};
+    text::FontFallbacks policy=text::font_fallback_sources(&registry,targets[..])!!;
+    text::WeakFontFallbacks weak_policy=policy.downgrade()!!;
+    text::WeakFontFile weak_primary=primary.downgrade()!!;
+    text::Font[1] stack={primary.select("GPUI-C3-OnlyA")!!.with_fallbacks(policy)!!};
+    system.set_primary_fallbacks(stack[..])!!;
+    policy.release()!!; target.release()!!; primary.release()!!;
+    checks::check(checks::@fault_is(registry.close(),ownership::OWNERS_REMAIN),"Native configured stack explicitly pins primary file and per-character fallback policy before resolution");
+    id=system.resolve_font(requested)!!;
+    checks::check(system.character_metrics(id,(input::Scalar)'B',20)!!.missing && system.layout_width(id,20,(input::Scalar)'B')!!==18,"Resolved primary stack preserves separate per-character native fallback behavior");
+    system.clear()!!;
+    checks::check(system.primary_fallback_count()!!==1 && system.resolve_font(requested)!!.epoch!=id.epoch,"Native clear keeps stack owners while expiring prior face and resolution epochs");
+    text::FontFile doomed=text::font_bytes(&registry,font_fixture::METRICS[..])!!;
+    text::Font stale=text::font("GPUI-C3-Does-Not-Exist")!!; stale.source=doomed.downgrade()!!;
+    (void)system.resolve_font(stale)!!; doomed.release()!!;
+    checks::check(checks::@fault_is(system.resolve_font(stale),ownership::STALE_HANDLE),"Actual cached fallback validates expired requested source before returning an ID");
+    system.clear()!!; system.set_primary_fallbacks({})!!;
+    checks::check(checks::@fault_is(weak_policy.upgrade(),ownership::STALE_HANDLE) && checks::@fault_is(weak_primary.upgrade(),ownership::STALE_HANDLE),"Clearing faces then replacing stack closes final native source/policy pins");
+    system.close()!!; registry.close()!!;
+    checks::check(dw::live_objects==baseline,"Native primary resolution returns every tracked owner to baseline");
+    io::printn("Native primary resolution V158 passed: confirmed absence, actual selector/metrics/Frame, direct versus fallback cache, source/policy pins and cleanup");
+}
 fn void run() @noinline
 {
+    resolution();
     uint baseline=dw::live_objects;
     text::FontRegistry registry; registry.init()!!;
     text::FontFile file=text::font_bytes(&registry,font_fixture::METRICS[..])!!;

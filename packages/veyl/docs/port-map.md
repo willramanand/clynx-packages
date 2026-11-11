@@ -1354,3 +1354,13 @@ clear/close lifetime guards are original. No Arc/RwLock or implicit retention is
 claimed. The new m/zero/OS/2-v2 font is generated from original project outlines.
 Retained line/provider/resolution services and broad qualification remain.
 See [API](text-system.md) and [T122 evidence](validation-t122.md).
+
+## T123 primary-font resolution
+
+Default ten-font order and direct/missing/fallback lookup behavior adapt pinned
+GPUI text_system.rs `TextSystem::new` and `resolve_font_uncached` (same revision
+as T122). Zed Industries Apache-2.0 attribution remains. Full fallback selectors
+retain their own properties; resolved fallback entries are not direct candidates.
+Bounded FIFO replacement, mutable copied configuration, explicit file/policy
+pins, checked fresh weak requests and faults instead of source panic are original
+C3 choices. Family aliases remain separate. See [API](text-system.md).

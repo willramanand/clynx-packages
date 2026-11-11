@@ -784,3 +784,9 @@ T122 adds [retained primary metrics](docs/text-system.md), typed font/glyph IDs,
 explicit face/source lifetimes and bounded copied query caches. Wider retained
 line/provider/resolution services remain; TEXT-08 stays unearned at 52% overall /
 58% Windows.
+
+T123 adds ordered full-selector primary resolution and direct/missing/fallback
+cache distinctions, with confirmed native absence and transactional explicit
+stack pins. Existing face IDs survive stack replacement; clear preserves the
+configuration while expiring IDs. Family aliases and wider line/provider services
+remain. TEXT-08 is unearned: 52% overall / 58% Windows.

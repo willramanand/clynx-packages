@@ -4,14 +4,15 @@ import text @public, platform::windows::dwrite::slots @public;
 struct NativeFace { Object* face; uint count; }
 alias ReadGlyphCount=fn ushort(Object*);
 fn void NativeFace.close(&self) { release(&self.face); self.count=0; }
-fn bool NativeFace.open(&self,text::Font font)
+fn bool NativeFace.open(&self,text::Font font,bool* missing=null)
 {
+    if (missing) *missing=false;
     if (self.face) return false;
     Object* factory; defer release(&factory);
     int status=create_factory(0,&factory_guid,&factory);
     if (!acquired(status,factory)) return false;
     RangeFont family; defer family.close(); ushort[128] wide;
-    if (!family.open(factory,font,wide[..]) || !family_face(family.collection,font,&self.face)) return false;
+    if (!family.open(factory,font,wide[..],missing) || !family_face(family.collection,font,&self.face)) return false;
     self.count=((ReadGlyphCount)self.face.table[slots::IDWRITEFONTFACE_GETGLYPHCOUNT])(self.face);
     return self.count>0;
 }
@@ -19,11 +20,12 @@ fn bool NativeFace.open(&self,text::Font font)
 module text::backend;
 import text, platform::windows::dwrite @public, platform::windows::dwrite::slots @public;
 alias dw=module platform::windows::dwrite;
-fn bool FaceData.open(&self,text::Font font)
+fn bool FaceData.open(&self,text::Font font,bool* missing=null)
 {
+    if (missing) *missing=false;
     if (self.state) return false;
     dw::NativeFace* state=mem::new(dw::NativeFace);
-    if (!state.open(font)) { state.close(); mem::free(state); return false; }
+    if (!state.open(font,missing)) { state.close(); mem::free(state); return false; }
     self.state=state; return true;
 }
 fn void FaceData.close(&self)

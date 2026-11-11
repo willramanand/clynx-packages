@@ -47,3 +47,8 @@ qualification keep TEXT-08 unearned; the estimate remains 52% / 58%.
 T122 adds [retained metric queries](text-system.md) and checked font/glyph IDs
 ([evidence](validation-t122.md)). Wider retained line/provider/resolution services
 keep TEXT-08 unearned; the fixed estimate remains 52% overall / 58% Windows.
+
+T123 adds checked primary resolution, ordered full selectors and explicit pinned
+stack configuration ([API](text-system.md), [evidence](validation-t123.md)). Family
+aliases and wider line/provider services remain; TEXT-08 stays unearned and the
+fixed estimate remains 52% overall / 58% Windows.

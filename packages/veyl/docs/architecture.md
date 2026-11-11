@@ -959,3 +959,10 @@ retires the epoch and closes faces before their pins. Native primary queries
 share the existing metric conversion helpers; shaping remains a separate scoped
 layout query. `get_font_for_id` bridges copied selectors to existing Atlas/Frame
 APIs. See [retained metric queries](text-system.md).
+
+Primary resolution has a separate bounded direct/missing/fallback cache and an
+ordered copied stack with explicit source/policy pins. Native family lookup
+classifies confirmed absence separately from an operational failure. Stack
+replacement stages pins before publication and clears resolution mappings;
+face IDs remain valid. Service clear expires face IDs but retains configuration.
+Close releases both. These mutable bounded configuration rules are C3 policy.

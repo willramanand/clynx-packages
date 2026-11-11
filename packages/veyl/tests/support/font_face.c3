@@ -2,14 +2,18 @@
 module text::backend;
 import text @public, text::geometry;
 struct FakeFace { text::Font font; }
-uint face_opened,face_closed,face_metric_calls,face_index_calls,face_glyph_calls;
+uint face_opened,face_closed,face_metric_calls,face_index_calls,face_glyph_calls,face_open_attempts;
 bool face_fail_open,face_fail_metrics,face_fail_index,face_fail_glyph;
 uint face_layout_opened,face_layout_closed;
 bool face_fail_layout,face_fail_configure;
-fn bool FaceData.open(&self,text::Font font)
+fn bool FaceData.open(&self,text::Font font,bool* missing=null)
 {
+    if (missing) *missing=false;
+    face_open_attempts++;
     String family=(String)font.storage[:font.length];
-    if (self.state || face_fail_open || (family!="GPUI-C3-MetricsProbe" && family!="GPUI-C3-TestFont")) return false;
+    if (self.state || face_fail_open) return false;
+    if (family!="GPUI-C3-MetricsProbe" && family!="GPUI-C3-TestFont")
+    { if (missing) *missing=true; return false; }
     FakeFace* face=mem::new(FakeFace); face.font=font; self.state=face; face_opened++; return true;
 }
 fn void FaceData.close(&self)

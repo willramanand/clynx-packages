@@ -9,8 +9,9 @@ alias SetFamily=fn int(Object*,ushort*,TextRange);
 alias SetFace=fn int(Object*,uint,TextRange);
 fn void RangeFont.close(&self)
 { release(&self.typography); release(&self.collection); self.pin.dispose(); }
-fn bool RangeFont.open(&self,Object* factory,text::Font font,ushort[] family)
+fn bool RangeFont.open(&self,Object* factory,text::Font font,ushort[] family,bool* missing=null)
 {
+    if (missing) *missing=false;
     if (self.collection || self.typography || self.pin.registry || family.len<128) return false;
     text::Font? selected=text::canonical_font(font); if (catch selected) return false;
     int length=to_utf16(65001,8,&selected.storage[0],(int)selected.length,family.ptr,127);
@@ -27,8 +28,16 @@ fn bool RangeFont.open(&self,Object* factory,text::Font font,ushort[] family)
         int status=((GetCollection)factory.table[slots::IDWRITEFACTORY_GETSYSTEMFONTCOLLECTION])(factory,&self.collection,0);
         if (!acquired(status,self.collection)) return false;
     }
+    return lookup_family(self.collection,family.ptr,missing);
+}
+fn bool lookup_family(Object* collection,ushort* family,bool* missing=null)
+{
+    if (missing) *missing=false;
     uint index; int exists;
-    return ((FindFamily)self.collection.table[slots::IDWRITEFONTCOLLECTION_FINDFAMILYNAME])(self.collection,family.ptr,&index,&exists)>=0 && exists;
+    int status=((FindFamily)collection.table[slots::IDWRITEFONTCOLLECTION_FINDFAMILYNAME])(collection,family,&index,&exists);
+    if (status<0) return false;
+    if (missing) *missing=!exists;
+    return exists!=0;
 }
 fn bool apply_run(Object* layout,Object* collection,ushort* family,text::Font font,TextRange range)
 {

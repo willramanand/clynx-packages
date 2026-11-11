@@ -306,3 +306,13 @@ native/fake cache/failure/clear/selector/Frame checks execute. Full line/provide
 primary-resolution/Window services and broad qualification remain. See
 [API](text-system.md) and [T122](validation-t122.md). The 57 grouped contracts
 remain partial; API coverage stays unset and TEXT-08 remains unearned.
+
+## T123 ordered primary resolution
+
+TEXTSYSTEM01 now includes full-selector primary fallback order, distinct direct/
+missing/resolved cache entries, confirmed-absence native classification and
+explicit transactional stack pins. Native/fake errors, stale cached requests,
+replacement, bounded eviction and cleanup are exercised. Family aliases and
+wider line/provider/Window services remain; 57 grouped contracts remain partial,
+coverage stays unset and estimates remain 52% overall / 58% Windows. See
+[API](text-system.md) and [evidence](validation-t123.md).

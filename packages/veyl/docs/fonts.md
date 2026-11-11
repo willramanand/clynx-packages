@@ -121,3 +121,12 @@ metric/cache facades and broad qualification remain.
 epochs, explicit face/file/policy ownership, copied cached design metrics and
 fractional/em/ch/baseline helpers. Actual shaped width remains separate from
 primary glyph advance; full retained line/provider/resolution services remain.
+
+`TextSystem.resolve_font` now supplies an explicit separate primary-resolution
+path: ordered full-selector candidates, direct/missing/resolved cache entries
+and transactional copied stack configuration with explicit pins. Strict Atlas
+and `font_id` family admission retain their existing behavior. Only confirmed
+native absence triggers resolution fallback. See
+[primary resolution](text-system.md#primary-font-resolution) and
+[T123 evidence](validation-t123.md). Family aliases and wider line/provider
+services remain; TEXT-08 is still unearned.

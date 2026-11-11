@@ -14,7 +14,12 @@ struct FontEntry @private
 }
 fn void FontEntry.dispose(&self)
 { self.face.close(); self.policy.dispose(); self.file.dispose(); *self={}; }
-struct TextSystemState @private { FontEntry[FONT_SERVICE_LIMIT] fonts; uint count; }
+struct TextSystemState @private
+{
+    FontEntry[FONT_SERVICE_LIMIT] fonts; uint count;
+    PrimaryFallbacks primary;
+    ResolutionEntry[FONT_RESOLUTION_CACHE] resolutions; uint resolution_count,resolution_next;
+}
 struct TextSystem
 {
     TextSystem* anchor; TextSystemState* state;
@@ -34,11 +39,13 @@ fn void? TextSystem.init(&self)
     if (next_text_system_identity==ulong::max) return FONT_IDENTITY_EXHAUSTED~;
     self.state=mem::new(TextSystemState); self.anchor=self;
     self.identity=next_text_system_identity++; self.epoch=1; self.thread=platform::thread_id();
+    default_primary_fallbacks(self);
 }
 fn void discard_fonts(TextSystem* system) @private
 {
     for (uint i=system.state.count;i>0;i--) system.state.fonts[i-1].dispose();
     system.state.count=0;
+    system.state.resolution_count=0; system.state.resolution_next=0;
 }
 fn void? TextSystem.clear(&self)
 {
@@ -48,7 +55,7 @@ fn void? TextSystem.clear(&self)
 }
 fn void? TextSystem.close(&self)
 {
-    text_system_ok(self)!; discard_fonts(self);
+    text_system_ok(self)!; discard_fonts(self); self.state.primary.dispose();
     mem::free(self.state); self.state=null; self.closed=true;
 }
 fn void TextSystem.dispose(&self) { if (self.anchor && !self.closed) self.close()!!; }
@@ -59,7 +66,10 @@ fn FontEntry*? font_entry(TextSystem* system,FontId id) @private
     return &system.state.fonts[id.index];
 }
 fn FontId? TextSystem.font_id(&self,Font font={})
+{ return admit_font(self,font); }
+fn FontId? admit_font(TextSystem* self,Font font,bool* missing=null) @private
 {
+    if (missing) *missing=false;
     text_system_ok(self)!; font=canonical_font(font)!;
     foreach (i,&entry : self.state.fonts[:self.state.count])
     { if (same_font(entry.font,font)) return {self.identity,self.epoch,(uint)i}; }
@@ -69,7 +79,7 @@ fn FontId? TextSystem.font_id(&self,Font font={})
     work.font=font;
     if (sourced(font)) work.file=font.source.upgrade()!;
     if (sourced_fallbacks(font)) work.policy=font.fallbacks.upgrade()!;
-    if (!work.face.open(font) || !work.face.metrics(&work.metrics) || !valid_metrics(work.metrics)) return TEXT_FAILED~;
+    if (!work.face.open(font,missing) || !work.face.metrics(&work.metrics) || !valid_metrics(work.metrics)) return TEXT_FAILED~;
     work.glyph_count=work.face.glyph_count();
     if (!work.glyph_count || work.glyph_count>65535) return TEXT_FAILED~;
     uint index=self.state.count++; self.state.fonts[index]=*work; published=true;
