@@ -1,5 +1,6 @@
 module portable_main;
 import context_facade_checks, focus_scope_checks;
+import display_checks, display_probe_checks;
 import text_system_checks, text_system_probe_checks;
 import fallback_checks, fallback_probe_checks;
 import text_wrap_plan_checks;
@@ -95,6 +96,7 @@ fn int main()
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
     ownership_checks::run(); entity_checks::run(); element_checks::run();
     context_facade_checks::run(); focus_scope_checks::run();
+    display_checks::run(); display_probe_checks::run();
     frame_layout_checks::run();
     custom_element_checks::run();
     custom_children_checks::run();

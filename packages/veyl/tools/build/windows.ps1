@@ -76,5 +76,5 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         & "$Output/window-input-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native input check failed.' }
     }
-    return @{ Link = $objects + @('-z', "$Root/.local/wgpu/lib/wgpu_native.dll.lib", '-l', 'user32', '-l', 'dwrite', '-l', 'gdi32', '-l', 'imm32', '-l', 'ole32', '-l', 'windowscodecs', '-l', 'uuid') + $layout.Link + $pathKernel.Link + $svgKernel.Link + $textKernel.Link; Verification = $verification; CompilerOptions = @('--wincrt=dynamic'); RuntimeFiles = @("$Root/.local/wgpu/lib/wgpu_native.dll") + $layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles + $textKernel.RuntimeFiles }
+    return @{ Link = $objects + @('-z', "$Root/.local/wgpu/lib/wgpu_native.dll.lib", '-l', 'user32', '-l', 'dwrite', '-l', 'gdi32', '-l', 'imm32', '-l', 'ole32', '-l', 'windowscodecs', '-l', 'uuid', '-l', 'shcore') + $layout.Link + $pathKernel.Link + $svgKernel.Link + $textKernel.Link; Verification = $verification; CompilerOptions = @('--wincrt=dynamic'); RuntimeFiles = @("$Root/.local/wgpu/lib/wgpu_native.dll") + $layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles + $textKernel.RuntimeFiles }
 }

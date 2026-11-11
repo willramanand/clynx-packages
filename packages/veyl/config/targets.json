@@ -14,7 +14,8 @@
     "src/platform/window.c3",
     "src/platform/clipboard.c3",
     "src/platform/wake.c3",
-    "src/platform/desktop.c3"
+    "src/platform/desktop.c3",
+    "src/platform/displays.c3"
   ],
   "testDirectories": [
     "tests/unit",
@@ -41,7 +42,8 @@
         "tests/abi/generated_wgpu.c",
         "tests/abi/dwrite.cpp",
         "tests/abi/wic.cpp",
-        "tests/abi/clipboard.cpp"
+        "tests/abi/clipboard.cpp",
+        "tests/abi/displays.cpp"
       ],
       "buildFunction": "Build-WindowsNative",
       "compiler": ".local/toolchain/c3/c3c.exe",
@@ -100,6 +102,8 @@
     "tests/support/font_fallbacks.c3",
     "tests/support/font_face.c3",
     "tests/support/text_system.c3",
-    "tests/support/shaped_glyphs.c3"
+    "tests/support/shaped_glyphs.c3",
+    "src/platform/displays.c3",
+    "tests/support/displays.c3"
   ]
 }

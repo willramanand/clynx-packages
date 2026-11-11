@@ -1,6 +1,7 @@
 module checks;
 import text_system_checks, native_text_system_checks, native_shaped_glyph_checks;
 import context_facade_checks, focus_scope_checks;
+import display_checks, native_display_checks;
 import fallback_checks, native_fallback_checks;
 import text_wrap_plan_checks;
 import wrapped_text_checks;
@@ -104,6 +105,7 @@ fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
     context_facade_checks::run(); focus_scope_checks::run();
+    display_checks::run(); native_display_checks::run();
     scroll_checks::run(); input_checks::run(); layout_checks::run(); frame_layout_checks::run(); custom_element_checks::run(); custom_children_checks::run(); dynamic_element_checks::run(); window_checks::run(); desktop_checks::run(); path_checks::run(); svg_checks::run(); svg_cache_checks::run(); asset_checks::run(); svg_frame_checks::run(); gradient_checks::run(); shadow_checks::run(); corner_checks::run(); border_dash_checks::run(); font_checks::run(); font_feature_checks::run(); font_run_checks::run(); styled_text_checks::run(); text_wrap_plan_checks::run(); wrapped_text_checks::run(); wrapped_label_checks::run(); rich_wrap_checks::run(); wrapped_truncation_checks::run(); native_wrap_truncate_checks::run(); color_text_checks::run(); native_color_checks::run(); text_overflow_checks::run(); native_overflow_checks::run(); truncation_checks::run(); native_truncation_checks::run(); paragraph_checks::run(); native_paragraph_checks::run(); native_rich_wrap_checks::run(); native_wrapped_label_checks::run(); native_wrapped_text_checks::run(); native_wrap_plan_checks::run(); line_option_checks::run(); underline_checks::run(); native_feature_checks::run(); native_run_checks::run(); native_styled_checks::run(); native_line_checks::run();
     font_file_checks::run();
     font_metric_checks::run(); composition_checks_ui::run(); any_view_checks::run(); unicode_checks::run();
