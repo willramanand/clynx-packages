@@ -62,3 +62,12 @@ class TextDependency(unittest.TestCase):
         script = (ROOT/'tools/check-wrapped-pixels.ps1').read_text()
         self.assertIn('tests/renderer/wrapped_pixels.c3', script)
         self.assertIn('switch]$Unchecked', script)
+
+    def test_v146_responsive_checks(self):
+        for filename in ['tests/unit/runner.c3', 'tests/support/main.c3', 'tests/renderer/typography.c3']:
+            source = (ROOT/filename).read_text()
+            self.assertEqual(source.count('wrapped_label_checks::run();')-source.count('native_wrapped_label_checks::run();'), 1)
+            self.assertIn('import wrapped_label_checks;', source)
+            if filename != 'tests/support/main.c3':
+                self.assertEqual(source.count('native_wrapped_label_checks::run();'), 1)
+        self.assertIn('.text_wrap()', (ROOT/'tests/renderer/wrapped_pixels.c3').read_text())

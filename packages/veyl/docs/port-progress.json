@@ -366,7 +366,8 @@
           "earned": false,
           "evidence": [
             "docs/validation-t112.md",
-            "docs/validation-t113.md"
+            "docs/validation-t113.md",
+            "docs/validation-t114.md"
           ]
         },
         {
@@ -907,6 +908,11 @@
       "date": "2026-11-11",
       "earned": 51,
       "note": "T113 preserves original glyph shaping in wrapped mono/font-run atlas raster, actual moved-row ink bounds, atomic cache/measure and focused CPU/GPU evidence. Responsive/rich paragraph layout and truncation keep TEXT-05 unearned; denominator unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 51,
+      "note": "T114 connects copied opt-in mono/font-run labels to width-dependent measured Taffy layout and final original-shape raster. Resize/flex/percent/zero/natural/mixed/scroll/measurement-only/rollback and 4-frame focused GPU evidence pass. Hard paragraphs, rich wrapping/alignment and truncation keep TEXT-05 unearned; denominator unchanged."
     }
   ]
 }

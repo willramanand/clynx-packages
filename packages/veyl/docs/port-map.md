@@ -1248,3 +1248,14 @@ advance-prefix transforms, moved-row ink bounds and transactional raster are
 original. Native structure declarations follow the unchanged pinned Windows SDK
 and add independent C++ facts; no SDK implementation is incorporated. Existing
 GPUI Apache-2.0 attribution remains. See [T113 evidence](validation-t113.md).
+
+## T114 responsive label measurement
+
+At Zed `f0d896f2c18a543335eb155f729d36b624695591`,
+[elements/text.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/text.rs),
+blob `4e095fbc23289252da8375dd2944cc001be58e53` (1312 lines), supplies the selected
+TextLayout known-width/definite-available-width wrapping decision. Zed Industries,
+Apache-2.0 attribution remains. Copied opt-in C3 flag, measured Frame bridge,
+measurement-only behavior and final-width raster admission are original. This is
+not the full TextStyle/retained TextLayout/paragraph/truncation facade. See
+[T114 evidence](validation-t114.md).

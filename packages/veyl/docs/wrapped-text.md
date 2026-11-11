@@ -50,7 +50,7 @@ return `TEXT_FULL` when its ink bitmap, string storage or cache exceeds capacity
 Empty wrapped text retains one native-height row without publishing pixels.
 
 This increment handles one-color single physical lines, including mixed fonts and
-features. Rich backgrounds/decorations, responsive Element/Taffy measurement and
-painting, hard-line paragraphs, wrapped editing geometry and start/end/middle/
+features. [Responsive mono/font-run labels](responsive-text.md) now use this operation.
+Rich backgrounds/decorations and hard-line paragraphs, wrapped editing geometry and start/end/middle/
 custom-affix truncation remain subsequent work. Private fake RTL-prefix tests do
 not establish actual language/bidi qualification. See [T113 evidence](validation-t113.md).

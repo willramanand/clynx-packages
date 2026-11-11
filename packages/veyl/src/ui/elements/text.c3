@@ -25,7 +25,7 @@ fn void? paint_text(State* state, NodeData* node) @private
 {
     if (!node.text_length && !node.style.editable) return;
     String value = (String)state.text[node.text_offset:node.text_length];
-    float x = node.bounds.x + node.style.padding;
+    float x = node.style.wrap_text ? content_bounds(node).x : node.bounds.x + node.style.padding;
     float height = node.style.shaped ? node.text_run.height : 7 * node.style.scale;
     float width = node.style.shaped ? node.text_run.width : (float)node.text_length * 6 * node.style.scale;
     float y = node.bounds.y + (node.bounds.height - height) / 2;

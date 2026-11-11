@@ -33,7 +33,8 @@ LRU ([cache API](docs/svg-cache.md)). T107 adds copied OpenType features across
 font/atlas/field geometry, with actual original-font GSUB and GPU mask evidence
 ([feature API](docs/font-features.md)). T112 adds pinned ICU/copied shaped-cluster wrap planning
 ([evidence](docs/validation-t112.md)). T113 adds original-shape mono/font-run wrapped raster
-([evidence](docs/validation-t113.md)). Next connect responsive wrapped painting,
+([evidence](docs/validation-t113.md)). T114 connects responsive mono/font-run labels
+([evidence](docs/validation-t114.md)). Next add rich wrapping/row alignment,
 hard-line paragraph geometry and start/end/middle truncation, then remaining typography/assets,
 full Style facade, arbitrary masks and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams

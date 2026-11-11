@@ -1,5 +1,6 @@
 module wrapped_pixel_check;
-import gpu @public, text, ui, render::color, font_fixture, std::io, std::math;
+import gpu @public, text, ui, ui::elements @public, gpui, render::color, font_fixture, std::io, std::math;
+alias el=module ui::elements;
 const W=96;
 const H=80;
 uint comparisons,mismatches,maximum_error,frames;
@@ -62,7 +63,34 @@ fn void? run()
             compare(bytes,x,y,alpha,ink);
         }
     }
-    io::printfn("Actual wrapped GPU: %d frames, %d channel comparisons, %d mismatches, max ideal error %d/255; independent unwrapped glyph masks, moved negative bearing and clip; no window",frames,comparisons,mismatches,maximum_error);
+    gpui::App app; app.init()!; defer app.close()!!;
+    el::Tree tree; tree.init(&app)!; defer tree.close()!!;
+    foreach (bool narrow : {true,false})
+    {
+        float width=narrow ? 19 : 40;
+        tree.@frame({12,10,width,60},el::box((el::Key)1,0).column(0,0).clip();el::Frame frame)
+        {
+            (void)frame.add(frame.root()!,el::box((el::Key)2,0).height(el::content()).shaped_label("ABAB",20,ink).font(font).text_wrap())!;
+            frame.finish()!;
+        }!;
+        reference.reset()!;
+        text::Run original=reference.prepare(narrow ? "AB" : "ABAB",20,font)!;
+        device.capture(tree.quads()!,bytes,tree.state.scene.atlas.data(),{},(color::Linear){0,0,0,0})!; frames++;
+        ui::Rect clip={12,10,width,60};
+        for (uint y=0;y<H;y++) for (uint x=0;x<W;x++)
+        {
+            int px=(int)x-12; int py=(int)y-10;
+            float alpha=mask(reference,original,px,py);
+            if (narrow)
+            {
+                float below=mask(reference,original,px,py-20);
+                alpha=below+alpha*(1-below);
+            }
+            if (!clip.contains(x+0.5f,y+0.5f)) alpha=0;
+            compare(bytes,x,y,alpha,ink);
+        }
+    }
+    io::printfn("Actual wrapped GPU: %d frames, %d channel comparisons, %d mismatches, max ideal error %d/255; independent unwrapped masks, moved bearing, clip and responsive Frame resize; no window",frames,comparisons,mismatches,maximum_error);
 }
 fn int main()
 {

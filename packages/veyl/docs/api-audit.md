@@ -6,7 +6,7 @@ Reference: [GPUI at `f0d896f2c18a543335eb155f729d36b624695591`](https://github.c
 
 The root file has 41 top-level `pub use` statements, several exporting whole modules or other crates. This is a lexical statement count, not a symbol/feature count. The ledger records their conditions, including profiler, test-support, seeds, queue and non-wasm exports. Public modules, public extern crates and macro-generated APIs also contribute to the real facade. Wildcard targets outside the selected Element/View/Window/layout contracts are explicitly not fully enumerated. Existing entity/input/list work is not silently counted as whole-module coverage.
 
-`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 51 rows group related contracts and cannot be used as an API denominator.
+`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 52 rows group related contracts and cannot be used as an API denominator.
 
 ## Selected contracts
 
@@ -217,3 +217,12 @@ WRAPPLAN01 contract, using original glyph IDs/advances/offsets and actual moved-
 ink bounds. [Wrapped text](wrapped-text.md) documents atomic atlas publication and
 limits; [T113 evidence](validation-t113.md) records CPU and focused GPU execution.
 Responsive/rich paragraph paint, wrapped editor geometry and truncation remain.
+
+## T114 responsive label integration
+
+| Contract | Status | Mapping and gaps |
+|---|---|---|
+| WRAPLABEL01: TextLayout measured wrapping | partial | [Taffy Frame bridge](../src/ui/elements/taffy_layout.c3) uses known/available width, measurement-only probes and final raster. Rich paragraphs, row alignment, truncation, wrapped editing and full retained/inherited TextStyle remain. |
+
+See [responsive text](responsive-text.md) and [T114 evidence](validation-t114.md).
+TEXT-05 remains unearned; audited API coverage stays unset.

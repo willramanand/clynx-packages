@@ -874,3 +874,12 @@ ink, then rasterize translated rows. Shared C3 atlas code stages those rows into
 one bounded bitmap before publishing any pixels/cache/strings. Geometry and cache
 keys remain copied C3 values. The existing Scene glyph quad needs no shader change.
 See [wrapped text](wrapped-text.md); responsive/rich paragraph integration follows.
+
+## Responsive shaped label measurement
+
+Copied opt-in text wrapping routes native width/row measurements through the
+existing scoped Taffy callback, using known or definite available content width.
+Probes leave atlas storage unchanged. Final bounds trigger original-shape raster
+preparation before Frame commit; measurement-only list trees compute dimensions
+without pixels. The same final geometry feeds paint/hit/scroll. Rich paragraphs
+and truncation remain; see [responsive text](responsive-text.md).

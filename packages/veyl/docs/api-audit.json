@@ -130,6 +130,11 @@
       "path": "crates/gpui/src/text_system/line_wrapper.rs",
       "git_blob": "fea2c7921ceb70786c8929ef43cd9854b2cb4eb0",
       "line_count": 2069
+    },
+    {
+      "path": "crates/gpui/src/elements/text.rs",
+      "git_blob": "4e095fbc23289252da8375dd2944cc001be58e53",
+      "line_count": 1312
     }
   ],
   "root_reexports": [
@@ -1180,6 +1185,19 @@
       "implementation": "src/text/wrap_plan.c3",
       "evidence": "tests/platform/windows/text_wrap_plan.c3",
       "gap": "T112 exact pinned ICU/copied clusters plan rows; T113 preserves whole-line glyph IDs/advances/offsets in atomic mono/font-run wrapped atlas raster, with actual moved ink bounds and CPU/focused GPU evidence. Full per-glyph facade, responsive/rich paragraph paint, wrapped editor geometry, hard lines and start/end/middle/custom-affix truncation remain; no broad Unicode/bidi/platform/performance qualification."
+    },
+    {
+      "id": "WRAPLABEL01",
+      "source": "crates/gpui/src/elements/text.rs",
+      "owner": "TextLayout responsive measured wrapping",
+      "members": [
+        "TextLayout.layout",
+        "request_measured_layout.wrap_width"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/elements/taffy_layout.c3",
+      "evidence": "tests/platform/windows/wrapped_label.c3",
+      "gap": "T114 copied opt-in mono/font-run labels use known/definite width probes without raster publication and final-width original-shape atlas preparation. Resize/flex/percent/zero/natural/mixed/scroll/measurement-only/rollback and actual Frame GPU execution pass. Rich paragraphs, per-row alignment, truncation, wrapped editing and full retained/inherited TextStyle facade remain; broad qualification unexecuted."
     }
   ],
   "next_priority": [

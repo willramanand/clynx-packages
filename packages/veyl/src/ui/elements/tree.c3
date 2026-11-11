@@ -62,7 +62,7 @@ struct Element
     text::LineOptions text_options;
     text::FontRun[] run_styles; // borrowed until Frame/owned-description admission
     text::TextRun[] styled_runs;
-    bool rich;
+    bool rich,wrap_text;
     editing::Selection selection;
     editing::Range marked_range;
     ActionListener[ACTION_LISTENERS] action_listeners;
@@ -144,7 +144,7 @@ fn Element Element.enabled(self, bool value = true) { self.disabled = !value; re
 fn Element Element.focus_ring(self, ui::Color color) { self.focus_color = color; self.has_focus_color = true; return self; }
 fn Element Element.label(self, String text, float scale, ui::Color color)
 {
-    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; return self;
+    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; self.wrap_text=false; return self;
 }
 fn Element Element.shaped_label(self, String value, uint pixels, ui::Color color)
 {
@@ -152,6 +152,7 @@ fn Element Element.shaped_label(self, String value, uint pixels, ui::Color color
 }
 fn Element Element.line_height(self,float height) { self.text_options.height=height; return self; }
 fn Element Element.letter_spacing(self,float tracking) { self.text_options.tracking=tracking; return self; }
+fn Element Element.text_wrap(self,bool enabled=true) { self.wrap_text=enabled; return self; }
 fn Element Element.font(self,text::Font font) { self.font_face=font; self.run_styles={}; self.styled_runs={}; self.rich=false; return self; }
 fn Element Element.font_runs(self,text::FontRun[] runs) { self.run_styles=runs; self.styled_runs={}; self.rich=false; return self; }
 fn Element Element.styled_label(self,String value,uint size,text::TextRun[] runs)
@@ -353,6 +354,7 @@ fn bool valid_element(Element e) @private =>
     math::is_finite(e.scale) && (e.shaped ? (e.font_size > 0 && e.font_size <= 128) : (!e.text.len || e.scale > 0)) &&
     (!e.editable || (e.shaped && e.action && e.accepts_focus && selection_valid(e))) &&
     e.text_options.valid() && (e.shaped || (!e.text_options.height && !e.text_options.tracking)) &&
+    (!e.wrap_text || (e.shaped && !e.editable && !e.rich && e.text_alignment==TextAlign.START)) &&
     (!e.composing || e.editable) && (!e.run_styles.len || (e.shaped && !e.editable)) &&
     (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) &&
     (!(e.scrolls || e.scrolls_x) || e.is_container) &&

@@ -3116,3 +3116,9 @@ atlas state. Rows preserve original whole-line shaping and actual moved ink boun
 Cache keys include width/clamp, copied font/runs and height/tracking. Results borrow
 atlas pixels until reset; copying retains no owner. See [wrapped text](wrapped-text.md)
 for bounds, clamp overflow and the still-open responsive/rich/paragraph work.
+
+`Element.text_wrap()` opts static shaped mono/font-run labels into responsive
+measurement and original-shape wrapped paint. Frame/erased descriptions copy the
+flag. Unsupported rich/editable/bitmap/row-alignment combinations reject. Final
+content width determines rows; measurements publish no raster entries. See
+[responsive text](responsive-text.md) for constraints and remaining paragraph work.

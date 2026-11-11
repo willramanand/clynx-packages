@@ -177,3 +177,8 @@ T113 wrapped atlas/cache, glyph-description selection and moved-row ink handling
 are original C3 implementation over T112's attributed wrap plan. The new negative-
 bearing rectangle font is original project software/outlines. Private DirectWrite
 structure declarations follow the existing pinned SDK; no new dependency is added.
+
+T114 selected known/available-width TextLayout measurement behavior adapts pinned
+GPUI elements/text.rs, copyright Zed Industries, Apache-2.0. The retained GPUI
+license applies; source identity is in the port map. Copied opt-in descriptors and
+Frame integration are original, with no new native dependency.

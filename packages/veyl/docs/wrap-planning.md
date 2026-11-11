@@ -61,10 +61,10 @@ The snapshot uses DirectWrite cluster geometry rather than exporting GPUI's full
 per-glyph run representation. Visual sorting, tied/zero-width clusters and native
 fallback can differ from that representation. Focused synthetic RTL/CJK and native
 original-font tests are evidence for the stated rules, not full Unicode/bidi or
-cross-font fidelity qualification. Native line painting, responsive Taffy text
-measurement, hard-line paragraph handling, wrapped hit/caret geometry and
+cross-font fidelity qualification. [Wrapped mono/font-run raster](wrapped-text.md) and
+[responsive labels](responsive-text.md) now use this foundation. Hard-line paragraph handling, wrapped hit/caret geometry and
 start/end/middle/custom-affix truncation remain subsequent integration work.
-No automatic Element wrapping is enabled by this milestone.
+T112 itself did not enable Element wrapping; T114 adds an explicit static-label opt-in.
 
 Normal builds are locked and offline. `tools/bootstrap-text.ps1` explicitly fills
 the project-local cache; all dependency versions/checksums match pinned GPUI.
