@@ -211,3 +211,9 @@ Accumulated line-height/decoration controls earn TEXT-06; audited API coverage s
 
 See [wrap planning](wrap-planning.md) and [T112 evidence](validation-t112.md).
 TEXT-05 remains unearned and audited API coverage remains unset.
+
+T113 adds original-shape mono/font-run raster and measurement to the partial
+WRAPPLAN01 contract, using original glyph IDs/advances/offsets and actual moved-row
+ink bounds. [Wrapped text](wrapped-text.md) documents atomic atlas publication and
+limits; [T113 evidence](validation-t113.md) records CPU and focused GPU execution.
+Responsive/rich paragraph paint, wrapped editor geometry and truncation remain.

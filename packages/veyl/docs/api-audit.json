@@ -1179,7 +1179,7 @@
       "status": "partial",
       "implementation": "src/text/wrap_plan.c3",
       "evidence": "tests/platform/windows/text_wrap_plan.c3",
-      "gap": "T112 exact pinned ICU configuration and copied native cluster/UTF8 geometry supply source greedy candidate/emergency/clamp plans. Geometry differs from full upstream per-glyph runs. Responsive wrapped painting, hard-line paragraphs, wrapped editor geometry, full facade and start/end/middle/custom-affix truncation remain; no broad Unicode/bidi/platform/performance qualification."
+      "gap": "T112 exact pinned ICU/copied clusters plan rows; T113 preserves whole-line glyph IDs/advances/offsets in atomic mono/font-run wrapped atlas raster, with actual moved ink bounds and CPU/focused GPU evidence. Full per-glyph facade, responsive/rich paragraph paint, wrapped editor geometry, hard lines and start/end/middle/custom-affix truncation remain; no broad Unicode/bidi/platform/performance qualification."
     }
   ],
   "next_priority": [

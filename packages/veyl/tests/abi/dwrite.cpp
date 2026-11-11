@@ -46,7 +46,11 @@ extern "C" uint32_t text_c_fact(uint32_t index) {
         offsetof(DWRITE_LINE_METRICS, baseline), offsetof(DWRITE_LINE_METRICS, isTrimmed),
         DWRITE_LINE_SPACING_METHOD_UNIFORM, __uuidof(IDWriteTextLayout1).Data1, sizeof(FLOAT),
         sizeof(DWRITE_CLUSTER_METRICS), offsetof(DWRITE_CLUSTER_METRICS, length),
-        sizeof(DWRITE_CLUSTER_METRICS)-sizeof(uint16_t), wrap_flags, rtl_flags
+        sizeof(DWRITE_CLUSTER_METRICS)-sizeof(uint16_t), wrap_flags, rtl_flags,
+        sizeof(DWRITE_GLYPH_OFFSET), offsetof(DWRITE_GLYPH_OFFSET, ascenderOffset),
+        sizeof(DWRITE_GLYPH_RUN_DESCRIPTION), offsetof(DWRITE_GLYPH_RUN_DESCRIPTION, localeName),
+        offsetof(DWRITE_GLYPH_RUN_DESCRIPTION, string), offsetof(DWRITE_GLYPH_RUN_DESCRIPTION, stringLength),
+        offsetof(DWRITE_GLYPH_RUN_DESCRIPTION, clusterMap), offsetof(DWRITE_GLYPH_RUN_DESCRIPTION, textPosition)
     };
     return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

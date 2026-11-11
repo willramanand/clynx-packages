@@ -1239,3 +1239,12 @@ ICU non-complex-script configuration. Apache-2.0 attribution remains. Exact ICU
 Copied C3 cluster/row values, private adapter and original GSUB ligature fixture
 are original. This does not port the complete per-glyph/LineWrapper/paragraph or
 truncation facade. See [T112 evidence](validation-t112.md).
+
+## T113 original-shape wrapped raster
+
+Selected wrap plans continue the pinned T112 line_layout.rs rules. C3 bounded
+wrapped cache/measurement, private native glyph-description filtering, exact
+advance-prefix transforms, moved-row ink bounds and transactional raster are
+original. Native structure declarations follow the unchanged pinned Windows SDK
+and add independent C++ facts; no SDK implementation is incorporated. Existing
+GPUI Apache-2.0 attribution remains. See [T113 evidence](validation-t113.md).

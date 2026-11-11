@@ -865,3 +865,12 @@ The small private ICU service uses exact upstream versions/configuration and
 retained dependency notices. Normal builds remain offline. Responsive layout,
 paragraph painting and truncation are subsequent integration work; see
 [wrap planning](wrap-planning.md).
+
+## Wrapped glyph raster
+
+The private Windows callback can select full glyph clusters from one unwrapped
+layout, preserve native advance-prefix/RTL origins and offsets, measure their row
+ink, then rasterize translated rows. Shared C3 atlas code stages those rows into
+one bounded bitmap before publishing any pixels/cache/strings. Geometry and cache
+keys remain copied C3 values. The existing Scene glyph quad needs no shader change.
+See [wrapped text](wrapped-text.md); responsive/rich paragraph integration follows.

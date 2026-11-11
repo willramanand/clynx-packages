@@ -3109,3 +3109,10 @@ opportunities to cluster starts and returns bounded visual rows with explicit
 clamp/capacity behavior. These geometry operations change no atlas state. Source
 font admission stays checked and explicit; copied results survive native teardown.
 See [wrap planning](wrap-planning.md) for bounds, semantics and integration gaps.
+
+`Atlas.prepare_wrapped` and `prepare_wrapped_runs` return a copied WrappedRun
+for the existing `Scene.shaped_run` paint path; matching measure variants change no
+atlas state. Rows preserve original whole-line shaping and actual moved ink bounds.
+Cache keys include width/clamp, copied font/runs and height/tracking. Results borrow
+atlas pixels until reset; copying retains no owner. See [wrapped text](wrapped-text.md)
+for bounds, clamp overflow and the still-open responsive/rich/paragraph work.

@@ -20,9 +20,14 @@ uint rich_calls;
 uint rich_fail_layer=uint::max;
 uint rich_region_count=1;
 bool rich_reverse_regions;
+uint wrap_calls,wrap_fail_call;
 struct RichProbe { text::TextRuns styles; }
 fn bool Layout.open(&self, String value, uint size) => false;
-fn bool Layout.open_font(&self, String value, uint size, text::Font font) => false;
+fn bool Layout.open_font(&self, String value, uint size, text::Font font)
+{
+    if (self.state || size!=20 || (value!="AB" && value!="ABAB") || (String)font.storage[:font.length]!="GPUI-C3-WrapProbe") return false;
+    self.state=mem::new(RichProbe); self.metrics={(float)value.len*12,20,16}; self.overhang={}; return true;
+}
 fn bool Layout.open_runs(&self,String value,uint size,text::FontRuns runs) => false;
 fn bool Layout.open_styled(&self,String value,uint size,text::TextRuns runs)
 {
@@ -66,7 +71,21 @@ fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regi
     return true;
 }
 fn bool Layout.font_metrics(&self,text::FontMetrics* output) => false;
-fn bool Layout.clusters(&self,String value,text::ShapedCluster[] output,uint* count) => false;
+fn bool Layout.clusters(&self,String value,text::ShapedCluster[] output,uint* count)
+{
+    if (!self.state || output.len<value.len) return false;
+    foreach (i,byte : value) output[i]={(uint)i,(uint)i+1,(float)i*12,12,false};
+    *count=(uint)value.len; return true;
+}
+fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last)
+{
+    if (!self.state) return false;
+    wrap_calls++;
+    foreach (&byte : bitmap) *byte=(char)(100+wrap_calls);
+    return wrap_calls!=wrap_fail_call;
+}
+fn bool Layout.row_bounds(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,geometry::Rect* output)
+{ if (!self.state || first>=last) return false; *output={x+clusters[visual[first]].x,y,(float)(last-first)*12,20}; return true; }
 fn bool Layout.character_metrics(&self,uint scalar,uint pixels,text::GlyphMeasurements* output) => false;
 // Explicit test-only provider; no native font parsing or shaping is implied.
 fn bool FontData.open(&self,char[] bytes)

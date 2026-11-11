@@ -172,3 +172,8 @@ original. The native ICU dependency uses exact upstream registry versions and
 checksums; retained package licenses and notices, including Unicode-3.0, are
 listed in [text dependency notices](../third_party/text-dependencies.md) with
 hashes in native/text/pin.json. The new AB ligature test font is original.
+
+T113 wrapped atlas/cache, glyph-description selection and moved-row ink handling
+are original C3 implementation over T112's attributed wrap plan. The new negative-
+bearing rectangle font is original project software/outlines. Private DirectWrite
+structure declarations follow the existing pinned SDK; no new dependency is added.

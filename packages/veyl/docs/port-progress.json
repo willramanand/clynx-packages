@@ -365,7 +365,8 @@
           "criterion": "Native line wrapping/truncation and paragraph layout",
           "earned": false,
           "evidence": [
-            "docs/validation-t112.md"
+            "docs/validation-t112.md",
+            "docs/validation-t113.md"
           ]
         },
         {
@@ -901,6 +902,11 @@
       "date": "2026-11-11",
       "earned": 51,
       "note": "T112 adds exact pinned ICU line breaks, copied actual shaped clusters and source greedy cluster-preserving/clamp plans. Responsive painting, hard-line paragraphs and truncation keep TEXT-05 unearned; overall 51/100, Windows 51/90 and denominator unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 51,
+      "note": "T113 preserves original glyph shaping in wrapped mono/font-run atlas raster, actual moved-row ink bounds, atomic cache/measure and focused CPU/GPU evidence. Responsive/rich paragraph layout and truncation keep TEXT-05 unearned; denominator unchanged."
     }
   ]
 }

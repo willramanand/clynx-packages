@@ -19,9 +19,9 @@ def checksum(value):
     return sum(struct.unpack('>'+str(len(padded)//4)+'I', padded)) & 0xffffffff
 
 
-def rectangle(width):
-    return (pack('hhhhhHH', 1, 50, 0, width-50, 700, 3, 0)+b'\x01'*4+
-            pack('hhhhhhhh', 50, 0, width-100, 0, 0, 700, 0, -700)+b'\0\0')
+def rectangle(width, left=50):
+    return (pack('hhhhhHH', 1, left, 0, width-50, 700, 3, 0)+b'\x01'*4+
+            pack('hhhhhhhh', left, 0, width-50-left, 0, 0, 700, 0, -700)+b'\0\0')
 
 
 def substitutions():
@@ -48,10 +48,13 @@ def ligature_substitutions():
     return pack('IHHH', 0x10000, 10, 10+len(scripts), 10+len(scripts)+len(features))+scripts+features+lookups
 
 
-def font(width, *, features=False, ligatures=False):
-    family = 'GPUI-C3-LigatureFont' if ligatures else 'GPUI-C3-FeatureFont' if features else 'GPUI-C3-TestFont'
+def font(width, *, features=False, ligatures=False, bearings=False):
+    family = 'GPUI-C3-BearingFont' if bearings else 'GPUI-C3-LigatureFont' if ligatures else 'GPUI-C3-FeatureFont' if features else 'GPUI-C3-TestFont'
     glyphs = [rectangle(600), b'', rectangle(width), rectangle(width)]
     advances = [(600, 50), (300, 0), (width, 50), (width, 50)]
+    if bearings:
+        glyphs[3] = rectangle(width, -200)
+        advances[3] = (width, -200)
     if features or ligatures:
         glyphs.append(rectangle(900))
         advances.append((900, 50))
@@ -62,9 +65,9 @@ def font(width, *, features=False, ligatures=False):
         offset += len(glyph)
     offsets.append(offset//2)
     head = pack('IIIIHHQQhhhhHHhhh', 0x10000, 0x10000, 0, 0x5f0f3cf5,
-                3, 1000, 0, 0, 50, 0, maximum-50, 700, 0, 8, 2, 0, 0)
+                3, 1000, 0, 0, -200 if bearings else 50, 0, maximum-50, 700, 0, 8, 2, 0, 0)
     hhea = bytearray(36)
-    struct.pack_into('>IhhhHhhh', hhea, 0, 0x10000, 800, -200, 0, maximum, 0, 0, maximum-50)
+    struct.pack_into('>IhhhHhhh', hhea, 0, 0x10000, 800, -200, 0, maximum, -200 if bearings else 0, 0, maximum-50)
     struct.pack_into('>hh', hhea, 18, 1, 0)
     struct.pack_into('>H', hhea, 34, len(glyphs))
     os2 = bytearray(78)
@@ -82,6 +85,9 @@ def font(width, *, features=False, ligatures=False):
     if ligatures:
         names[3] = 'GPUI-C3-Ligatures-600'
         names[6] = 'GPUIC3LigatureFont'
+    if bearings:
+        names[3] = 'GPUI-C3-Bearings-600'
+        names[6] = 'GPUIC3BearingFont'
     records, strings = b'', b''
     for name_id, name in sorted(names.items()):
         encoded = name.encode('utf-16-be')
@@ -122,6 +128,7 @@ def outputs():
     result = {ROOT/'tests/data/fonts'/f'original-{width}.ttf': font(width) for width in (600, 900)}
     result[ROOT/'tests/data/fonts/original-features.ttf'] = font(600, features=True)
     result[ROOT/'tests/data/fonts/original-ligature.ttf'] = font(600, ligatures=True)
+    result[ROOT/'tests/data/fonts/original-bearing.ttf'] = font(600, bearings=True)
     return result
 
 
@@ -136,7 +143,7 @@ def main():
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-    print('Original font fixtures verified: two same-family fonts, calt/ss01 and AB ligature GSUB fixtures')
+    print('Original font fixtures verified: two same-family fonts, calt/ss01, AB ligatures and negative bearings')
 
 
 if __name__ == '__main__':

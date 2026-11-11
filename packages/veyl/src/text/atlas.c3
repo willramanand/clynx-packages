@@ -14,6 +14,8 @@ struct Atlas
     char[4096] strings;
     CachedRun[64] cache;
     StyledCache[8] styled_cache;
+    WrappedCache[8] wrapped_cache;
+    sz wrapped_count;
     sz styled_count;
     sz count, string_count;
     uint x, y, shelf_height, thread;
@@ -27,6 +29,7 @@ fn void? Atlas.reset(&self)
     self.pixels[0] = 255; // solid quads sample this permanent opaque texel
     self.count = 0; self.string_count = 0;
     self.styled_count=0;
+    self.wrapped_count=0;
     self.x = 1; self.y = 1; self.shelf_height = 0;
 }
 fn void? valid(String value, uint size)

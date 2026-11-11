@@ -129,7 +129,7 @@ alias Glyphs = fn int(Callback*, void*, float, float, uint, GlyphRun*, void*, Ob
 alias Decoration = fn int(Callback*, void*, float, float, void*, Object*);
 alias Inline = fn int(Callback*, void*, float, float, Object*, int, int, Object*);
 struct CallbackTable { Query query; Ref add, release; Snapping snapping; Transform transform; Pixels pixels; Glyphs glyphs; Decoration underline, strike; Inline inline_object; }
-struct Callback { CallbackTable* table; Object* factory; char* bitmap; uint width, height, refs, runs; bool active; Object* effect; bool filtering; }
+struct Callback { CallbackTable* table; Object* factory; char* bitmap; uint width, height, refs, runs; bool active; Object* effect; bool filtering; char* included; uint included_length; bool measuring,has_ink; Rect ink; }
 fn uint retain(Callback* self) { self.refs++; return self.refs; }
 fn uint retire(Callback* self) { if (self.refs) self.refs--; return self.refs; }
 fn int query(Callback* self, Guid* iid, void** result)
@@ -149,6 +149,11 @@ fn int glyphs(Callback* self, void* context, float x, float y, uint measuring, G
 {
     if (!self.active || !run || !math::is_finite(x) || !math::is_finite(y)) return -2147024809;
     if (self.filtering && effect != self.effect) return 0;
+    if (self.included) return row_glyphs(self,x,y,measuring,run,(GlyphDescription*)description);
+    return analyse_glyphs(self,x,y,measuring,run);
+}
+fn int analyse_glyphs(Callback* self,float x,float y,uint measuring,GlyphRun* run)
+{
     Object* analysis;
     defer release(&analysis);
     int status = ((Analyse)self.factory.table[s::IDWRITEFACTORY_CREATEGLYPHRUNANALYSIS])(
@@ -158,6 +163,16 @@ fn int glyphs(Callback* self, void* context, float x, float y, uint measuring, G
     {
         Rect bounds;
         if (((AlphaBounds)analysis.table[s::IDWRITEGLYPHRUNANALYSIS_GETALPHATEXTUREBOUNDS])(analysis, kind, &bounds) < 0) return -2147467259;
+        if (self.measuring)
+        {
+            if (bounds.right<bounds.left || bounds.bottom<bounds.top || bounds.left < -1000000 || bounds.top < -1000000 || bounds.right>1000000 || bounds.bottom>1000000) return -2147024809;
+            if (bounds.right>bounds.left && bounds.bottom>bounds.top)
+            {
+                if (!self.has_ink) { self.ink=bounds; self.has_ink=true; }
+                else { self.ink.left=math::min(self.ink.left,bounds.left); self.ink.top=math::min(self.ink.top,bounds.top); self.ink.right=math::max(self.ink.right,bounds.right); self.ink.bottom=math::max(self.ink.bottom,bounds.bottom); }
+            }
+            continue;
+        }
         if (bounds.left < 0) bounds.left = 0;
         if (bounds.top < 0) bounds.top = 0;
         if (bounds.right > (int)self.width) bounds.right = (int)self.width;
@@ -191,7 +206,7 @@ fn bool Layout.raster(&self, char[] bitmap, uint width, uint height, float x, fl
 fn bool Layout.raster_effect(&self,char[] bitmap,uint width,uint height,float x,float y,Object* effect,bool filtering)
 {
     if (!width || !height || width > 2048 || height > 1024 || bitmap.len != (sz)(width * height)) return false;
-    Callback callback = {&callback_table, self.factory, bitmap.ptr, width, height, 1, 0, true,null,false};
+    Callback callback = {.table=&callback_table,.factory=self.factory,.bitmap=bitmap.ptr,.width=width,.height=height,.refs=1,.active=true};
     callback.effect=effect; callback.filtering=filtering;
     int status = ((Draw)self.layout.table[s::IDWRITETEXTLAYOUT_DRAW])(self.layout, null, &callback, x, y);
     callback.active = false;
