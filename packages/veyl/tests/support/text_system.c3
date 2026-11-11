@@ -1,5 +1,5 @@
 module text_system_probe_checks;
-import text @public, text::backend @public, fallback_checks, input, ownership, font_fixture, std::math, std::io;
+import text @public, text::backend @public, fallback_checks, input, ownership, font_fixture, std::math, std::io, shaped_glyph_probe_checks;
 alias checks=module fallback_checks;
 fn void wrapped_geometry_depth(text::WrappedLine line,uint depth) @noinline
 {
@@ -680,6 +680,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    shaped_glyph_probe_checks::run();
     wrapped_geometry();
     retained_paint();
     font_names();

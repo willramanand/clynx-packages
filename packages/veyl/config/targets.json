@@ -99,6 +99,7 @@
     "tests/support/paragraph_probe.c3",
     "tests/support/font_fallbacks.c3",
     "tests/support/font_face.c3",
-    "tests/support/text_system.c3"
+    "tests/support/text_system.c3",
+    "tests/support/shaped_glyphs.c3"
   ]
 }

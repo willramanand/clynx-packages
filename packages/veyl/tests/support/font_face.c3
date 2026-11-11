@@ -13,7 +13,7 @@ fn bool FaceData.open(&self,text::Font font,bool* missing=null)
     face_open_attempts++;
     String family=(String)font.storage[:font.length];
     if (self.state || face_fail_open) return false;
-    if (family!="GPUI-C3-MetricsProbe" && family!="GPUI-C3-TestFont" && family!="GPUI-C3-WrapProbe")
+    if (family!="GPUI-C3-MetricsProbe" && family!="GPUI-C3-TestFont" && family!="GPUI-C3-WrapProbe" && family!="GPUI-C3-ShapedProbe")
     { if (missing) *missing=true; return false; }
     FakeFace* face=mem::new(FakeFace); face.font=font; self.state=face; face_opened++; return true;
 }

@@ -22,6 +22,8 @@ SELECTED = {
     'IDWriteFont': ['CreateFontFace'],
     'IDWriteFontFace': ['GetGlyphIndices', 'GetDesignGlyphMetrics', 'GetGlyphCount'],
     'IDWriteFontFace1': ['GetMetrics', 'GetUnicodeRanges'],
+    'IDWriteFontFace2': ['IsColorFont'],
+    'IDWriteFontFace3': ['GetFamilyNames', 'GetWeight', 'GetStyle', 'GetStretch'],
     'IDWriteLocalizedStrings': ['GetCount', 'FindLocaleName', 'GetStringLength', 'GetString'],
     'IDWriteFactory2': ['GetSystemFontFallback', 'CreateFontFallbackBuilder'],
     'IDWriteFontFallbackBuilder': ['AddMapping', 'AddMappings', 'CreateFontFallback'],

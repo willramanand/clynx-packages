@@ -7,6 +7,8 @@ struct FontData { void* state; }
 struct FallbackData { void* state; }
 struct FaceData { void* state; }
 struct ColorLayerInfo { geometry::Rect bounds; color::Linear color; uint ordinal; bool palette; }
+enum ShapeResult : uint { OK, FAILED, FULL }
+struct ShapeRun { uint font,first,count; float font_size; bool rtl,color_font; }
 enum ColorResult : uint { OK, FAILED, FULL }
 // Selected backend implements Layout.open_font(String,uint,text::Font), close and
 // raster(char[],uint,uint,float,float). Atlas owns only copied C3 values/pixels.

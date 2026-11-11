@@ -16,7 +16,7 @@ $cl=Get-ChildItem 'C:/Program Files/Microsoft Visual Studio' -Filter cl.exe -Rec
 if ($LASTEXITCODE) { throw 'Independent retained text ABI compilation failed.' }
 $sources=@(Get-ProjectSources $root $config $backend)
 $safety=if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
-& "$root/$($backend.compiler)" compile @sources "$root/tests/data/font_fixture.c3" "$root/tests/platform/windows/dwrite_abi.c3" "$root/tests/unit/font_fallbacks.c3" "$root/tests/unit/text_system.c3" "$root/tests/platform/windows/text_system.c3" "$root/tests/renderer/text_system.c3" -O1 $safety @($native.CompilerOptions) -o "$output/text-system" @($native.Link) -z "$output/dwrite.obj"
+& "$root/$($backend.compiler)" compile @sources "$root/tests/data/font_fixture.c3" "$root/tests/platform/windows/dwrite_abi.c3" "$root/tests/unit/font_fallbacks.c3" "$root/tests/unit/text_system.c3" "$root/tests/platform/windows/text_system.c3" "$root/tests/platform/windows/shaped_glyphs.c3" "$root/tests/renderer/text_system.c3" -O1 $safety @($native.CompilerOptions) -o "$output/text-system" @($native.Link) -z "$output/dwrite.obj"
 if ($LASTEXITCODE) { throw 'Retained text check compilation failed.' }
 foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }
 & "$output/text-system.exe"

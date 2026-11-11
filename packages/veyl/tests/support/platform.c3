@@ -25,7 +25,14 @@ uint retained_raster_calls;
 bool retained_raster_fail;
 bool retained_caret_fail,retained_hit_fail,retained_regions_fail;
 uint retained_open_calls,retained_configure_calls,retained_cluster_calls;
-struct RichProbe { text::TextRuns styles; uint metric_scalar; }
+struct RichProbe
+{
+    text::TextRuns styles; uint metric_scalar; text::Font font; bool shape_probe,shape_ready;
+    ShapeRun* shape_runs; text::ShapedGlyph* shape_glyphs; text::ShapedCounts shape_counts;
+}
+uint shape_capture_calls,shape_info_calls,shape_family_calls,shape_metric_calls,shape_closed;
+bool shape_fail_capture,shape_full_capture,shape_fail_info,shape_fail_family,shape_fail_metrics;
+bool shape_bad_info,shape_bad_family,shape_bad_metrics;
 uint fallback_opened,fallback_closed;
 bool fallback_fail;
 fn bool FallbackData.open(&self,text::Font[] families)
@@ -39,15 +46,20 @@ fn bool Layout.open(&self, String value, uint size) => false;
 fn bool Layout.open_font(&self, String value, uint size, text::Font font)
 {
     retained_open_calls++; if (face_fail_layout) return false;
+    if (!self.state && size==20 && (String)font.storage[:font.length]=="GPUI-C3-ShapedProbe")
+    {
+        RichProbe* probe=mem::new(RichProbe); probe.font=font; probe.shape_probe=true; self.state=probe;
+        self.metrics={(float)value.len*12,20,16}; return true;
+    }
     if (!self.state && size==20 && (String)font.storage[:font.length]=="GPUI-C3-MetricsProbe")
     {
         if (face_fail_layout || value.len!=1 || (value!="A" && value!="B" && value!="m" && value!="0")) return false;
-        RichProbe* probe=mem::new(RichProbe); probe.metric_scalar=1; self.state=probe;
+        RichProbe* probe=mem::new(RichProbe); probe.metric_scalar=1; probe.font=font; self.state=probe;
         float width=value=="m" ? 20 : value=="0" ? 10 : value=="B" && text::sourced_fallbacks(font) ? 18 : 12;
         self.metrics={width,20,16}; face_layout_opened++; return true;
     }
     if (self.state || size!=20 || (value!="AB" && value!="ABAB") || (String)font.storage[:font.length]!="GPUI-C3-WrapProbe") return false;
-    self.state=mem::new(RichProbe); self.metrics={(float)value.len*12,20,16}; self.overhang={}; return true;
+    RichProbe* probe=mem::new(RichProbe); probe.font=font; self.state=probe; self.metrics={(float)value.len*12,20,16}; self.overhang={}; return true;
 }
 fn bool Layout.open_runs(&self,String value,uint size,text::FontRuns runs) => false;
 fn bool Layout.open_styled(&self,String value,uint size,text::TextRuns runs)
@@ -100,6 +112,11 @@ fn void Layout.close(&self)
 {
     RichProbe* probe=self.state;
     if (probe && probe.metric_scalar) face_layout_closed++;
+    if (probe)
+    {
+        mem::free(probe.shape_runs); mem::free(probe.shape_glyphs);
+        if (probe.shape_ready) shape_closed++;
+    }
     mem::free(self.state); self.state=null;
 }
 fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, float y)
@@ -164,6 +181,17 @@ fn bool Layout.clusters(&self,String value,text::ShapedCluster[] output,uint* co
     retained_cluster_calls++;
     if (!self.state || output.len<value.len) return false;
     RichProbe* probe=self.state;
+    if (probe.shape_probe)
+    {
+        uint cursor;
+        foreach (i,byte : value)
+        {
+            if ((byte&0xc0)==0x80) continue;
+            uint length=byte<0x80 ? 1 : byte<0xe0 ? 2 : byte<0xf0 ? 3 : 4;
+            output[cursor]={(uint)i,(uint)i+length,(float)cursor*12,12,false}; cursor++;
+        }
+        *count=cursor; return true;
+    }
     if (probe.metric_scalar)
     {
         if (face_fail_clusters) return false;
@@ -188,6 +216,65 @@ fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,flo
 fn bool Layout.row_bounds(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,geometry::Rect* output)
 { if (!self.state || first>=last) return false; *output={x+clusters[visual[first]].x,y,(float)(last-first)*12,20}; return true; }
 fn bool Layout.character_metrics(&self,uint scalar,uint pixels,text::GlyphMeasurements* output) => false;
+// Deterministic copied physical shaping. Failure never publishes staged state.
+fn ShapeResult Layout.shaped_counts(&self,String value,text::ShapedCounts* output)
+{
+    RichProbe* probe=self.state;
+    if (!probe) return ShapeResult.FAILED;
+    if (!probe.shape_ready)
+    {
+        shape_capture_calls++;
+        if (shape_fail_capture) return ShapeResult.FAILED;
+        if (shape_full_capture) return ShapeResult.FULL;
+        uint count;
+        foreach (byte : value) if ((byte&0xc0)!=0x80) count++;
+        if (count>text::SHAPED_RUN_LIMIT) return ShapeResult.FULL;
+        if (count)
+        {
+            probe.shape_runs=mem::new_array(ShapeRun,count).ptr;
+            probe.shape_glyphs=mem::new_array(text::ShapedGlyph,count).ptr;
+        }
+        uint cursor;
+        foreach (i,byte : value)
+        {
+            if ((byte&0xc0)==0x80) continue;
+            uint glyph=byte=='m' ? 5 : byte=='0' ? 4 : byte=='B' ? 3 : 2;
+            probe.shape_runs[cursor]={0,cursor,1,20,cursor%2==1,false};
+            probe.shape_glyphs[cursor]={{glyph},{(float)cursor*12,0},(uint)i}; cursor++;
+        }
+        probe.shape_counts={count ? 1 : 0,count,count}; probe.shape_ready=true;
+    }
+    *output=probe.shape_counts; return ShapeResult.OK;
+}
+fn ShapeRun[] Layout.shaped_runs(&self)
+{ RichProbe* probe=self.state; if (!probe || !probe.shape_ready) return {}; return probe.shape_runs[:probe.shape_counts.runs]; }
+fn text::ShapedGlyph[] Layout.shaped_glyphs(&self)
+{ RichProbe* probe=self.state; if (!probe || !probe.shape_ready) return {}; return probe.shape_glyphs[:probe.shape_counts.glyphs]; }
+fn bool Layout.shaped_font_info(&self,uint index,text::LineFontInfo* output)
+{
+    shape_info_calls++; RichProbe* probe=self.state;
+    if (!probe || !probe.shape_ready || index>=probe.shape_counts.fonts || shape_fail_info) return false;
+    *output={{1000,800,-200,0,-100,50,700,500,{50,0,900,700}},512,probe.font.weight,probe.font.slant,probe.font.stretch,false};
+    if (shape_bad_info) output.metrics.units_per_em=0;
+    return true;
+}
+fn uint Layout.shaped_font_family(&self,uint index,char[] output)
+{
+    shape_family_calls++; RichProbe* probe=self.state;
+    if (!probe || !probe.shape_ready || index>=probe.shape_counts.fonts || shape_fail_family || output.len<probe.font.length) return 0;
+    foreach (i,byte : probe.font.storage[:probe.font.length]) output[i]=byte;
+    if (shape_bad_family) output[0]=0;
+    return probe.font.length;
+}
+fn bool Layout.shaped_glyph_metrics(&self,uint font,uint glyph,text::GlyphMeasurements* output)
+{
+    shape_metric_calls++; RichProbe* probe=self.state;
+    if (!probe || !probe.shape_ready || font>=probe.shape_counts.fonts || glyph>=512 || shape_fail_metrics) return false;
+    float width=glyph==1 ? 300 : glyph==4 ? 500 : glyph==5 ? 1000 : 600;
+    *output={glyph,width,0,glyph==1 ? (text::geometry::Rect){} : (text::geometry::Rect){50,0,width-100,700},glyph==0};
+    if (shape_bad_metrics) output.bounds.width=-1;
+    return true;
+}
 // Explicit test-only provider; no native font parsing or shaping is implied.
 uint font_set_opened,font_set_closed;
 bool font_set_fail;

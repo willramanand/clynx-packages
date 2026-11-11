@@ -12,7 +12,7 @@ struct GlyphRun { Object* face; float size; uint count; ushort* indices; float* 
 struct HitMetrics { uint position, length; float x, y, width, height; uint bidi; int is_text, trimmed; }
 struct LineMetrics { uint length,trailing,newline; float height,baseline; int trimmed; }
 alias GetLineMetrics=fn int(Object*,LineMetrics*,uint,uint*);
-struct Layout { Object* color_factory; Object* factory; Object* collection; Object* format; Object* layout; Object* typography; Metrics metrics; Overhang overhang; text::SourcePin font_pin; text::FontFallbacks fallback_pin; text::Font selected; RangeFont[text::FONT_RUN_LIMIT] range_fonts; Effect[text::FONT_RUN_LIMIT] effects; uint effect_count; float baseline; bool uniform; }
+struct Layout { ShapedCapture* shaped; Object* color_factory; Object* factory; Object* collection; Object* format; Object* layout; Object* typography; Metrics metrics; Overhang overhang; text::SourcePin font_pin; text::FontFallbacks fallback_pin; text::Font selected; RangeFont[text::FONT_RUN_LIMIT] range_fonts; Effect[text::FONT_RUN_LIMIT] effects; uint effect_count; float baseline; bool uniform; }
 alias AddRef = fn uint(Object*);
 alias Release = fn uint(Object*);
 alias CreateFormat = fn int(Object*, ushort*, Object*, uint, uint, uint, float, ushort*, Object**);
@@ -57,6 +57,7 @@ fn void release(Object** object)
 }
 fn void Layout.close(&self)
 {
+    close_shaped(&self.shaped);
     release(&self.layout);
     foreach (&effect : self.effects[:self.effect_count]) effect.close();
     self.effect_count=0;
@@ -128,7 +129,7 @@ alias Glyphs = fn int(Callback*, void*, float, float, uint, GlyphRun*, void*, Ob
 alias Decoration = fn int(Callback*, void*, float, float, void*, Object*);
 alias Inline = fn int(Callback*, void*, float, float, Object*, int, int, Object*);
 struct CallbackTable { Query query; Ref add, release; Snapping snapping; Transform transform; Pixels pixels; Glyphs glyphs; Decoration underline, strike; Inline inline_object; }
-struct Callback { CallbackTable* table; Object* factory; char* bitmap; uint width, height, refs, runs; bool active; Object* effect; bool filtering; char* included; uint included_length; bool measuring,has_ink; Rect ink; Object* color_factory; ColorContext* colors; int draw_error; }
+struct Callback { CallbackTable* table; Object* factory; char* bitmap; uint width, height, refs, runs; bool active; Object* effect; bool filtering; char* included; uint included_length; bool measuring,has_ink; Rect ink; Object* color_factory; ColorContext* colors; int draw_error; ShapedCapture* capture; }
 fn uint retain(Callback* self) { self.refs++; return self.refs; }
 fn uint retire(Callback* self) { if (self.refs) self.refs--; return self.refs; }
 fn int query(Callback* self, Guid* iid, void** result)
@@ -150,6 +151,7 @@ fn int glyphs(Callback* self, void* context, float x, float y, uint measuring, G
 {
     if (self.draw_error<0) return self.draw_error;
     if (!self.active || !run || !math::is_finite(x) || !math::is_finite(y)) return draw_fault(self,-2147024809);
+    if (self.capture) return draw_fault(self,capture_glyphs(self,x,y,run,(GlyphDescription*)description));
     if (self.filtering && effect != self.effect) return 0;
     if (self.colors && !color_foreground(self.colors,effect)) return draw_fault(self,-2147024809);
     int status=self.included ? row_glyphs(self,x,y,measuring,run,(GlyphDescription*)description) : draw_part(self,x,y,measuring,run);

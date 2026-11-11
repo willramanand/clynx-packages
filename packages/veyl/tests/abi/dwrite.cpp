@@ -69,7 +69,7 @@ extern "C" uint32_t text_c_fact(uint32_t index) {
         sizeof(static_cast<IDWriteFontFace*>(nullptr)->GetGlyphCount()),
         sizeof(LOGFONTW), alignof(LOGFONTW), offsetof(LOGFONTW, lfFaceName),
         sizeof(static_cast<LOGFONTW*>(nullptr)->lfFaceName), SPI_GETICONTITLELOGFONT, WC_ERR_INVALID_CHARS,
-        __uuidof(IDWriteFontCollection1).Data1
+        __uuidof(IDWriteFontCollection1).Data1, __uuidof(IDWriteFontFace3).Data1
     };
     return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

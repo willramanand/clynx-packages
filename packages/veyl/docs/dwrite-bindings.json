@@ -69,6 +69,21 @@
         "GetUnicodeRanges": 21
       }
     },
+    "IDWriteFontFace2": {
+      "guid": "d8b768ff-64bc-4e66-982b-ec8e87f693f7",
+      "slots": {
+        "IsColorFont": 30
+      }
+    },
+    "IDWriteFontFace3": {
+      "guid": "D37D7598-09BE-4222-A236-2081341CC1F2",
+      "slots": {
+        "GetFamilyNames": 40,
+        "GetWeight": 37,
+        "GetStyle": 39,
+        "GetStretch": 38
+      }
+    },
     "IDWriteLocalizedStrings": {
       "guid": "08256209-099a-4b34-b86d-c22b110e7771",
       "slots": {
