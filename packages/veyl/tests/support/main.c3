@@ -2,6 +2,8 @@ module portable_main;
 import text_wrap_plan_checks;
 import wrapped_text_checks;
 import wrapped_label_checks;
+import rich_wrap_checks;
+import rich_wrap_probe_checks;
 import wrapped_probe_checks;
 import svg_checks;
 import font_feature_checks;
@@ -90,7 +92,7 @@ fn int main()
     path_checks::run();
     svg_checks::run(); svg_cache_checks::run(); asset_checks::run();
     svg_frame_checks::run(); gradient_checks::run(); shadow_checks::run(); corner_checks::run(); border_dash_checks::run();
-    font_checks::run(); font_feature_checks::run(); font_run_checks::run(); styled_text_checks::run(); text_wrap_plan_checks::run(); wrapped_text_checks::run(); wrapped_label_checks::run();  wrapped_probe_checks::run(); line_option_checks::run(); underline_checks::run(); styled_probe_checks::run();
+    font_checks::run(); font_feature_checks::run(); font_run_checks::run(); styled_text_checks::run(); text_wrap_plan_checks::run(); wrapped_text_checks::run(); wrapped_label_checks::run(); rich_wrap_checks::run(); rich_wrap_probe_checks::run();   wrapped_probe_checks::run(); line_option_checks::run(); underline_checks::run(); styled_probe_checks::run();
     font_file_checks::run();
     font_metric_checks::run();
     composition_checks_ui::run();

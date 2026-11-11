@@ -3122,3 +3122,10 @@ measurement and original-shape wrapped paint. Frame/erased descriptions copy the
 flag. Unsupported rich/editable/bitmap/row-alignment combinations reject. Final
 content width determines rows; measurements publish no raster entries. See
 [responsive text](responsive-text.md) for constraints and remaining paragraph work.
+
+`prepare_wrapped_styled`/`measure_wrapped_styled` return copied WrappedStyledLine
+values, combining ordinary StyledLine paint and a WrapPlan. The optional final
+TextAlignment also reaches mono/font-run wrapped requests. Static rich labels
+accept text_wrap and per-row text_align; wrapped editing remains rejected. See
+[rich wrapping](rich-wrapping.md) for signed offsets, partial-glyph styles, cache
+and capacity semantics and remaining paragraph/truncation work.

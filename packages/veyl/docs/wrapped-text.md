@@ -1,6 +1,7 @@
 # Wrapped monochrome text raster
 
-`Atlas.prepare_wrapped(utf8, size, width, font = {}, options = {}, max_lines = 0)`
+`Atlas.prepare_wrapped(utf8, size, width, font = {}, options = {}, max_lines = 0,
+alignment = TextAlignment.START)`
 returns a copied `WrappedRun { run, plan }`. `prepare_wrapped_runs` substitutes a
 FontRun slice for the font argument. Matching `measure_wrapped` and
 `measure_wrapped_runs` return the same logical dimensions/plan without allocating
@@ -51,6 +52,7 @@ Empty wrapped text retains one native-height row without publishing pixels.
 
 This increment handles one-color single physical lines, including mixed fonts and
 features. [Responsive mono/font-run labels](responsive-text.md) now use this operation.
-Rich backgrounds/decorations and hard-line paragraphs, wrapped editing geometry and start/end/middle/
+[Aligned rich wrapped text](rich-wrapping.md) adds row backgrounds/decorations.
+Hard-line paragraphs, wrapped editing geometry and start/end/middle/
 custom-affix truncation remain subsequent work. Private fake RTL-prefix tests do
 not establish actual language/bidi qualification. See [T113 evidence](validation-t113.md).

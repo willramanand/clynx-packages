@@ -71,3 +71,17 @@ class TextDependency(unittest.TestCase):
             if filename != 'tests/support/main.c3':
                 self.assertEqual(source.count('native_wrapped_label_checks::run();'), 1)
         self.assertIn('.text_wrap()', (ROOT/'tests/renderer/wrapped_pixels.c3').read_text())
+
+    def test_v147_rich_wrapping_checks(self):
+        for filename in ['tests/unit/runner.c3', 'tests/support/main.c3', 'tests/renderer/typography.c3']:
+            source = (ROOT/filename).read_text()
+            self.assertEqual(source.count('rich_wrap_checks::run();')-source.count('native_rich_wrap_checks::run();'), 1)
+            self.assertIn('import rich_wrap_checks;', source)
+            if filename != 'tests/support/main.c3':
+                self.assertEqual(source.count('native_rich_wrap_checks::run();'), 1)
+            else:
+                self.assertEqual(source.count('rich_wrap_probe_checks::run();'), 1)
+        self.assertIn('tests/support/rich_wrap_probe.c3', json.loads((ROOT/'config/targets.json').read_text())['portableCheckFiles'])
+        focused = (ROOT/'tools/check-typography.ps1').read_text()
+        self.assertIn('tests/unit/rich_wrap.c3', focused)
+        self.assertIn('tests/platform/windows/rich_wrap.c3', focused)

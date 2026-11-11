@@ -17,6 +17,10 @@ fn void? append_wave_group(StyledLine* line,backend::Layout* layout,String value
 {
     geometry::Regions regions;
     if (!layout.regions(value,start,end,&regions) || regions.count>regions.storage.len) return TEXT_FAILED~;
+    append_wave_regions(line,regions,layout.metrics.baseline+layout.descent*0.618f,style)!;
+}
+fn void? append_wave_regions(StyledLine* line,geometry::Regions regions,float y,TextRun style) @private
+{
     foreach (region : regions.storage[:regions.count])
     {
         if (!math::is_finite(region.x) || !math::is_finite(region.width) || region.width<0 || !math::is_finite(region.x+region.width)) return TEXT_FAILED~;
@@ -29,7 +33,6 @@ fn void? append_wave_group(StyledLine* line,backend::Layout* layout,String value
     }
     float first=0; float last=0; bool active=false;
     color::Linear color=style.underline.colored ? style.underline.color : style.color;
-    float y=layout.metrics.baseline+layout.descent*0.618f;
     foreach (region : regions.storage[:regions.count])
     {
         if (!region.width) continue;
@@ -56,6 +59,7 @@ fn StyledLine? Atlas.prepare_styled(&self,String value,uint size,TextRun[] runs,
     backend::Layout layout; defer layout.close();
     if (!layout.open_styled(value,size,selected)) return TEXT_FAILED~;
     if (!layout.configure(value,options)) return TEXT_FAILED~;
+    ShapedLine source=shape_snapshot(&layout,value)!;
     TextRuns groups=text::glyph_groups(selected); StyledLine line={.count=groups.count,.width=layout.metrics.trailing_width,.height=layout.metrics.height};
     float left=math::ceil(math::max(0.0f,layout.overhang.left))+1;
     float top=math::ceil(math::max(0.0f,layout.overhang.top))+1;
@@ -81,8 +85,7 @@ fn StyledLine? Atlas.prepare_styled(&self,String value,uint size,TextRun[] runs,
             for (uint j=(uint)i;j<selected.count && same_wave_style(entry,selected.entries[j]);j++) end+=selected.entries[j].length;
             append_wave_group(&line,&layout,value,offset,end,entry)!;
         }
-        geometry::Regions regions;
-        if (!layout.regions(value,offset,offset+entry.length,&regions) || regions.count>regions.storage.len) return TEXT_FAILED~;
+        geometry::Regions regions=wrapped_regions(&layout,value,&source,{0,source.count,0,source.width},offset,offset+entry.length,0,0)!;
         offset+=entry.length;
         foreach (region : regions.storage[:regions.count])
         {

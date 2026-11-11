@@ -1259,3 +1259,12 @@ Apache-2.0 attribution remains. Copied opt-in C3 flag, measured Frame bridge,
 measurement-only behavior and final-width raster admission are original. This is
 not the full TextStyle/retained TextLayout/paragraph/truncation facade. See
 [T114 evidence](validation-t114.md).
+
+## T115 aligned rich rows
+
+Selected per-row START/CENTER/END offsets and ignored partial-glyph style runs
+follow already pinned GPUI text_system/line.rs,
+blob `bbaa8f9cd73fb9d87c15dea5ad9646fdde363a6d` (1996 lines).
+Zed Industries Apache-2.0 attribution remains. C3 copied alignment, row-aware
+background/decoration geometry, private effect-plus-cluster masks and transactional
+rich cache are original. See [T115 evidence](validation-t115.md).

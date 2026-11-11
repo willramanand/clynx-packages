@@ -883,3 +883,13 @@ Probes leave atlas storage unchanged. Final bounds trigger original-shape raster
 preparation before Frame commit; measurement-only list trees compute dimensions
 without pixels. The same final geometry feeds paint/hit/scroll. Rich paragraphs
 and truncation remain; see [responsive text](responsive-text.md).
+
+## Aligned rich rows
+
+The shared wrapped atlas now stages styled glyph layers and row-aware paint
+geometry. Native filtering intersects each drawing effect with its original
+cluster row, and shared alignment moves ink/backgrounds/decorations together.
+Decoration selection follows leading shaped source indices, including ordinary
+unwrapped rich paint. Wavy unions stay within each row. All masks and geometry
+finish before publication; responsive rich measurement remains pixel-free.
+See [rich wrapping](rich-wrapping.md).

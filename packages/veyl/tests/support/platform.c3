@@ -77,10 +77,16 @@ fn bool Layout.clusters(&self,String value,text::ShapedCluster[] output,uint* co
     foreach (i,byte : value) output[i]={(uint)i,(uint)i+1,(float)i*12,12,false};
     *count=(uint)value.len; return true;
 }
-fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last)
+fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,uint layer=uint::max)
 {
     if (!self.state) return false;
     wrap_calls++;
+    if (layer!=uint::max)
+    {
+        rich_calls++;
+        foreach (&byte : bitmap) *byte=(char)(120+layer);
+        return wrap_calls!=wrap_fail_call && layer!=rich_fail_layer;
+    }
     foreach (&byte : bitmap) *byte=(char)(100+wrap_calls);
     return wrap_calls!=wrap_fail_call;
 }

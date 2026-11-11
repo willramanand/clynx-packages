@@ -13,8 +13,12 @@ fn float mask(text::Atlas* atlas,text::Run run,int x,int y)
 fn void compare(char[] bytes,uint x,uint y,float alpha,color::Linear ink)
 {
     float a=ink.a*alpha;
-    float[4] linear={ink.r*a,ink.g*a,ink.b*a,a};
-    float[4] slope={ink.r,ink.g,ink.b,0};
+    compare_value(bytes,x,y,{ink.r*a,ink.g*a,ink.b*a,a},ink);
+}
+fn void compare_value(char[] bytes,uint x,uint y,color::Linear expected_value,color::Linear sensitivity)
+{
+    float[4] linear={expected_value.r,expected_value.g,expected_value.b,expected_value.a};
+    float[4] slope={sensitivity.r,sensitivity.g,sensitivity.b,0};
     foreach (i,value : linear)
     {
         int expected=(int)math::round((i==3 ? value : color::encode_channel(value))*255);
@@ -30,6 +34,20 @@ fn void compare(char[] bytes,uint x,uint y,float alpha,color::Linear ink)
             mismatches++;
         }
     }
+}
+fn color::Linear over(color::Linear source,color::Linear target,float coverage=1)
+{
+    float a=source.a*coverage;
+    return {source.r*a+target.r*(1-a),source.g*a+target.g*(1-a),source.b*a+target.b*(1-a),a+target.a*(1-a)};
+}
+fn float reference_wave(float ox,float oy,float width,float x,float y)
+{
+    if (x<ox || x>=ox+width || y<oy || y>=oy+3) return 0;
+    float frequency=3.14159265358979323846f*2/3;
+    float phase=(x-ox)/3*frequency; float amplitude=0.8f/3;
+    float derivative=math::cos(phase)*amplitude*frequency;
+    float distance=((y-oy)/3-0.5f-math::sin(phase)*amplitude)*3/math::sqrt(1+derivative*derivative);
+    return math::clamp(0.5f-(math::abs(distance)-0.5f),0.0f,1.0f);
 }
 fn void? run()
 {
@@ -89,6 +107,61 @@ fn void? run()
             if (!clip.contains(x+0.5f,y+0.5f)) alpha=0;
             compare(bytes,x,y,alpha,ink);
         }
+    }
+    text::FontFile narrow_font=text::font_bytes(&fonts,font_fixture::NARROW[..])!; defer narrow_font.release()!!;
+    text::FontFile wide_font=text::font_bytes(&fonts,font_fixture::WIDE[..])!; defer wide_font.release()!!;
+    text::Font a=narrow_font.select("GPUI-C3-TestFont")!; text::Font b=wide_font.select("GPUI-C3-TestFont")!;
+    color::Linear red={0.7f,0.1f,0.2f,0.7f}; color::Linear green={0.1f,0.8f,0.3f,0.65f}; color::Linear blue={0.04f,0.2f,0.8f,0.65f};
+    color::Linear bg_a={0.03f,0.04f,0.06f,0.35f}; color::Linear bg_b={0.06f,0.04f,0.03f,0.4f};
+    text::TextRun[4] styles;
+    foreach (i,&style : styles) *style={.length=1,.font=i%2 ? b : a,.color=i%2 ? green : red,.has_background=true,.background=i%2 ? bg_b : bg_a,.underline=text::decoration(1,true)!.tint(blue)!,.strikethrough=text::decoration()!};
+    foreach (el::TextAlign alignment : {el::TextAlign.START,el::TextAlign.CENTER,el::TextAlign.END})
+    {
+        float width=alignment==el::TextAlign.CENTER ? 34 : 32;
+        float shift=alignment==el::TextAlign.START ? 0 : 2;
+        tree.@frame({12,10,width,60},el::box((el::Key)1,0).column(0,0).clip();el::Frame frame)
+        {
+            el::Element description=el::box((el::Key)2,0).height(el::content()).styled_label("ABAB",20,styles[..]).text_wrap().line_height(20); description.text_alignment=alignment;
+            (void)frame.add(frame.root()!,description)!; frame.finish()!;
+        }!;
+        reference.reset()!; text::Run ga=reference.prepare("A",20,a)!; text::Run gb=reference.prepare("B",20,b)!;
+        device.capture(tree.quads()!,bytes,tree.state.scene.atlas.data(),{},(color::Linear){0,0,0,0})!; frames++;
+        ui::Rect clip={12,10,width,60};
+        for (uint y=0;y<H;y++) for (uint x=0;x<W;x++)
+        {
+            float px=x+0.5f; float py=y+0.5f; color::Linear expected={};
+            for (uint row=0;row<2;row++)
+            {
+                float ox=12+shift; float oy=10+20*(float)row;
+                if (((ui::Rect){ox,oy,12,20}).contains(px,py)) expected=over(bg_a,expected);
+                if (((ui::Rect){ox+12,oy,18,20}).contains(px,py)) expected=over(bg_b,expected);
+            }
+            for (uint row=0;row<2;row++)
+            {
+                int mx=(int)x-12-(int)shift; int my=(int)y-10-20*(int)row;
+                expected=over(red,expected,mask(reference,ga,mx,my)); expected=over(green,expected,mask(reference,gb,mx-12,my));
+            }
+            for (uint row=0;row<2;row++)
+            {
+                float ox=12+shift; float oy=10+20*(float)row;
+                expected=over(blue,expected,reference_wave(ox,oy+18,30,px,py));
+                if (((ui::Rect){ox,oy+12,12,1}).contains(px,py)) expected=over(red,expected);
+                if (((ui::Rect){ox+12,oy+12,18,1}).contains(px,py)) expected=over(green,expected);
+            }
+            if (!clip.contains(px,py)) expected={};
+            compare_value(bytes,x,y,expected,{1,1,1,0});
+        }
+    }
+    scene.reset(); scene.reset_text()!; reference.reset()!;
+    text::WrappedRun oversized=scene.atlas.prepare_wrapped("ABAB",20,10,font,{},0,text::TextAlignment.END)!;
+    scene.shaped_run(oversized.run,20,10,ink)!;
+    text::Run original=reference.prepare("AB",20,font)!;
+    device.capture(scene.paint(),bytes,scene.atlas.data(),{},(color::Linear){0,0,0,0})!; frames++;
+    for (uint y=0;y<H;y++) for (uint x=0;x<W;x++)
+    {
+        float alpha=mask(reference,original,(int)x-12,(int)y-10);
+        float below=mask(reference,original,(int)x-12,(int)y-30);
+        compare(bytes,x,y,below+alpha*(1-below),ink);
     }
     io::printfn("Actual wrapped GPU: %d frames, %d channel comparisons, %d mismatches, max ideal error %d/255; independent unwrapped masks, moved bearing, clip and responsive Frame resize; no window",frames,comparisons,mismatches,maximum_error);
 }

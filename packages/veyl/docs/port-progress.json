@@ -367,7 +367,8 @@
           "evidence": [
             "docs/validation-t112.md",
             "docs/validation-t113.md",
-            "docs/validation-t114.md"
+            "docs/validation-t114.md",
+            "docs/validation-t115.md"
           ]
         },
         {
@@ -913,6 +914,11 @@
       "date": "2026-11-11",
       "earned": 51,
       "note": "T114 connects copied opt-in mono/font-run labels to width-dependent measured Taffy layout and final original-shape raster. Resize/flex/percent/zero/natural/mixed/scroll/measurement-only/rollback and 4-frame focused GPU evidence pass. Hard paragraphs, rich wrapping/alignment and truncation keep TEXT-05 unearned; denominator unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 51,
+      "note": "T115 adds signed per-row alignment and original-shape rich wrapped masks/backgrounds/solid/wavy/strike, responsive rich Frames, leading-glyph background fix and atomic cache/measurement. Actual CPU, 8-frame focused and 63-frame regression GPU suites pass both modes. Hard paragraphs and truncation keep TEXT-05 unearned; denominator unchanged."
     }
   ]
 }

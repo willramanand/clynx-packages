@@ -1,6 +1,15 @@
 module ui::elements;
 import text, ui, input, std::math;
 excuse { NOT_EDITABLE }
+fn text::TextAlignment wrapped_alignment(TextAlign alignment) @private
+{
+    switch (alignment)
+    {
+        case TextAlign.CENTER: return text::TextAlignment.CENTER;
+        case TextAlign.END: return text::TextAlignment.END;
+        default: return text::TextAlignment.START;
+    }
+}
 fn float text_origin_x(State* state, NodeData* node) @private =>
     node.bounds.x + node.style.padding - state.candidate[node.id.slot - 1].text_scroll;
 fn void? update_text_scroll(State* state, NodeData* node) @private
@@ -29,7 +38,7 @@ fn void? paint_text(State* state, NodeData* node) @private
     float height = node.style.shaped ? node.text_run.height : 7 * node.style.scale;
     float width = node.style.shaped ? node.text_run.width : (float)node.text_length * 6 * node.style.scale;
     float y = node.bounds.y + (node.bounds.height - height) / 2;
-    if (!node.style.editable)
+    if (!node.style.editable && !node.style.wrap_text)
     {
         double space = (double)content_bounds(node).width - width;
         if (space > 0)

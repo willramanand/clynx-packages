@@ -29,7 +29,7 @@ fn void? prepare_content(State* state) @private
             if (node.style.wrap_text)
             {
                 // Intrinsic/probe dimensions never allocate raster cache entries.
-                node.text_run=node.font_runs.count ? state.staging.atlas.measure_runs(value,node.style.font_size,node.font_runs.entries[:node.font_runs.count],node.style.text_options)! :
+                node.text_run=node.style.rich ? state.staging.atlas.measure_styled(value,node.style.font_size,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options)! : node.font_runs.count ? state.staging.atlas.measure_runs(value,node.style.font_size,node.font_runs.entries[:node.font_runs.count],node.style.text_options)! :
                     state.staging.atlas.measure(value,node.style.font_size,node.style.font_face,node.style.text_options)!;
             }
             else if (node.style.rich)
@@ -62,6 +62,11 @@ fn frame_ly::Size? frame_measure(LayoutPass* pass, frame_ly::LayoutId id, frame_
         if (input.known.width.known) { width=math::min(width,input.known.width.pixels); }
         else if (input.available.width.kind==frame_ly::SpaceKind.DEFINITE) { width=math::min(width,math::max(0.0f,input.available.width.pixels)); }
         String value=(String)pass.state.text[node.text_offset:node.text_length];
+        if (node.style.rich)
+        {
+            text::WrappedStyledLine result=pass.state.staging.atlas.measure_wrapped_styled(value,node.style.font_size,width,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options)!;
+            return {result.line.width,result.line.height};
+        }
         text::WrappedRun result=node.font_runs.count ? pass.state.staging.atlas.measure_wrapped_runs(value,node.style.font_size,width,node.font_runs.entries[:node.font_runs.count],node.style.text_options)! :
             pass.state.staging.atlas.measure_wrapped(value,node.style.font_size,width,node.style.font_face,node.style.text_options)!;
         return {result.run.width,result.run.height};
@@ -193,19 +198,30 @@ fn void? finish_frame_subtree(State* state, uint index) @private
     if (node.style.wrap_text)
     {
         String value=(String)state.text[node.text_offset:node.text_length];
-        float width=math::min(node.content_width,area.width);
-        text::WrappedRun result;
-        if (state.measurement)
+        float width=area.width;
+        text::TextAlignment alignment=wrapped_alignment(node.style.text_alignment);
+        if (node.style.rich)
         {
-            result=node.font_runs.count ? state.staging.atlas.measure_wrapped_runs(value,node.style.font_size,width,node.font_runs.entries[:node.font_runs.count],node.style.text_options)! :
-                state.staging.atlas.measure_wrapped(value,node.style.font_size,width,node.style.font_face,node.style.text_options)!;
+            text::WrappedStyledLine styled=state.measurement ?
+                state.staging.atlas.measure_wrapped_styled(value,node.style.font_size,width,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options,0,alignment)! :
+                state.staging.atlas.prepare_wrapped_styled(value,node.style.font_size,width,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options,0,alignment)!;
+            node.styled_line=styled.line; node.text_run={.width=styled.line.width,.height=styled.line.height};
         }
         else
         {
-            result=node.font_runs.count ? state.staging.atlas.prepare_wrapped_runs(value,node.style.font_size,width,node.font_runs.entries[:node.font_runs.count],node.style.text_options)! :
-                state.staging.atlas.prepare_wrapped(value,node.style.font_size,width,node.style.font_face,node.style.text_options)!;
+            text::WrappedRun result;
+            if (state.measurement)
+            {
+                result=node.font_runs.count ? state.staging.atlas.measure_wrapped_runs(value,node.style.font_size,width,node.font_runs.entries[:node.font_runs.count],node.style.text_options,0,alignment)! :
+                    state.staging.atlas.measure_wrapped(value,node.style.font_size,width,node.style.font_face,node.style.text_options,0,alignment)!;
+            }
+            else
+            {
+                result=node.font_runs.count ? state.staging.atlas.prepare_wrapped_runs(value,node.style.font_size,width,node.font_runs.entries[:node.font_runs.count],node.style.text_options,0,alignment)! :
+                    state.staging.atlas.prepare_wrapped(value,node.style.font_size,width,node.style.font_face,node.style.text_options,0,alignment)!;
+            }
+            node.text_run=result.run;
         }
-        node.text_run=result.run;
     }
     if (node.uniform) { layout_uniform(state,index,area)!; return; }
     if (node.variable) { layout_variable(state,index,area)!; return; }

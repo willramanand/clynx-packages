@@ -226,3 +226,10 @@ Responsive/rich paragraph paint, wrapped editor geometry and truncation remain.
 
 See [responsive text](responsive-text.md) and [T114 evidence](validation-t114.md).
 TEXT-05 remains unearned; audited API coverage stays unset.
+
+T115 extends WRAPPLAN01/WRAPLABEL01 with aligned rich static rows: original
+effect/cluster masks, row-aware backgrounds/solid/wavy/strike, leading-glyph style
+selection and atomic cache publication. START/CENTER/END use actual content width.
+See [rich wrapping](rich-wrapping.md) and [T115 evidence](validation-t115.md).
+Hard paragraphs/truncation/wrapped editing/full facades and broad qualification
+remain; the grouped contract count and audited coverage status are unchanged.

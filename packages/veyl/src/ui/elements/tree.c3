@@ -354,7 +354,7 @@ fn bool valid_element(Element e) @private =>
     math::is_finite(e.scale) && (e.shaped ? (e.font_size > 0 && e.font_size <= 128) : (!e.text.len || e.scale > 0)) &&
     (!e.editable || (e.shaped && e.action && e.accepts_focus && selection_valid(e))) &&
     e.text_options.valid() && (e.shaped || (!e.text_options.height && !e.text_options.tracking)) &&
-    (!e.wrap_text || (e.shaped && !e.editable && !e.rich && e.text_alignment==TextAlign.START)) &&
+    (!e.wrap_text || (e.shaped && !e.editable)) &&
     (!e.composing || e.editable) && (!e.run_styles.len || (e.shaped && !e.editable)) &&
     (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) &&
     (!(e.scrolls || e.scrolls_x) || e.is_container) &&

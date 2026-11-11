@@ -37,17 +37,15 @@ path. Scroll extents and hit rectangles use final layout bounds. Existing node/
 ancestor clipping controls ink overflow. Transparent atlas margins can extend a
 paint quad beyond the text origin without extending the node's hit rectangle.
 
-Wrapping currently requires a shaped, noneditable, nonrich static label with
-START text alignment. Unsupported bitmap text, wrapped editing, rich paint and
-CENTER/END row alignment reject at descriptor admission; they are not silently
-ignored. Use the existing container alignment controls to position the label box.
+Wrapping supports shaped static mono/font-run and rich labels, with START/CENTER/
+END text alignment applied to each row. Bitmap text and wrapped editing reject.
+See [rich wrapping](rich-wrapping.md) for row style/geometry and capacity rules.
 Font-source owners must remain live through native admission, including Frame
 rebuilds. Failed measurement/raster/capacity work leaves the committed scene,
 identity and input state unchanged.
 
 The [wrapped atlas](wrapped-text.md) bounds still apply: 2048 UTF8 bytes, 16 font
 spans, 64 rows, eight wrapped cache entries and a 2048×1024 mask atlas. Text is
-still a single physical line. Hard-line paragraphs, rich backgrounds/decorations,
-per-row alignment, wrapped editing geometry and start/end/middle/custom-affix
+still a single physical line. Hard-line paragraphs, wrapped editing geometry and start/end/middle/custom-affix
 truncation remain. See [executed checks](validation-t114.md). Full bidi/language,
 DPI, accessibility, other-platform and performance qualification remain separate.

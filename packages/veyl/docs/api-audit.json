@@ -1184,7 +1184,7 @@
       "status": "partial",
       "implementation": "src/text/wrap_plan.c3",
       "evidence": "tests/platform/windows/text_wrap_plan.c3",
-      "gap": "T112 exact pinned ICU/copied clusters plan rows; T113 preserves whole-line glyph IDs/advances/offsets in atomic mono/font-run wrapped atlas raster, with actual moved ink bounds and CPU/focused GPU evidence. Full per-glyph facade, responsive/rich paragraph paint, wrapped editor geometry, hard lines and start/end/middle/custom-affix truncation remain; no broad Unicode/bidi/platform/performance qualification."
+      "gap": "T112-T115 pinned ICU/copied clusters and original-shape mono/font-run/rich raster execute, with signed per-row alignment, connected row waves, leading-glyph style selection and atomic cache/measure plus actual CPU/GPU evidence. Hard paragraphs, truncation, wrapped editing, full per-glyph/retained facade and broad Unicode/bidi/platform/performance qualification remain."
     },
     {
       "id": "WRAPLABEL01",
@@ -1197,7 +1197,7 @@
       "status": "partial",
       "implementation": "src/ui/elements/taffy_layout.c3",
       "evidence": "tests/platform/windows/wrapped_label.c3",
-      "gap": "T114 copied opt-in mono/font-run labels use known/definite width probes without raster publication and final-width original-shape atlas preparation. Resize/flex/percent/zero/natural/mixed/scroll/measurement-only/rollback and actual Frame GPU execution pass. Rich paragraphs, per-row alignment, truncation, wrapped editing and full retained/inherited TextStyle facade remain; broad qualification unexecuted."
+      "gap": "T114-T115 copied opt-in mono/font-run/rich labels use known/definite width probes without raster publication and final-width original-shape preparation; START/CENTER/END align each row. Native responsive/rollback and Frame GPU evidence pass. Hard paragraphs, truncation, wrapped editing and full retained/inherited TextStyle defaults remain; broad qualification unexecuted."
     }
   ],
   "next_priority": [

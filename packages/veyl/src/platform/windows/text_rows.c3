@@ -58,10 +58,10 @@ fn int row_glyphs(Callback* callback,float x,float y,uint measuring,GlyphRun* ru
     }
     return 0;
 }
-fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,char[] included)
+fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,char[] included,Object* effect=null,bool filtering=false)
 {
     if (!self.layout || !included.len || included.len>2048 || !width || !height || width>2048 || height>1024 || bitmap.len!=(sz)(width*height) || !math::is_finite(x) || !math::is_finite(y)) return false;
-    Callback callback={.table=&callback_table,.factory=self.factory,.bitmap=bitmap.ptr,.width=width,.height=height,.refs=1,.active=true,.included=included.ptr,.included_length=(uint)included.len};
+    Callback callback={.table=&callback_table,.factory=self.factory,.bitmap=bitmap.ptr,.width=width,.height=height,.refs=1,.active=true,.included=included.ptr,.included_length=(uint)included.len,.effect=effect,.filtering=filtering};
     int status=((Draw)self.layout.table[slots::IDWRITETEXTLAYOUT_DRAW])(self.layout,null,&callback,x,y);
     callback.active=false;
     return status>=0 && callback.refs==1;
@@ -94,12 +94,14 @@ fn bool row_mask(String value,text::ShapedCluster[] clusters,uint[] visual,uint 
     }
     *count=length; return true;
 }
-fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last)
+fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,uint layer=uint::max)
 {
     dw::Layout* state=self.state; if (!state) return false;
     char[2048] included; uint length;
     if (!row_mask(value,clusters,visual,first,last,included[..],&length)) return false;
-    return state.raster_row(bitmap,width,height,x,y,included[:length]);
+    if (layer!=uint::max && layer>=state.effect_count) return false;
+    dw::Object* effect=layer==uint::max ? null : (dw::Object*)&state.effects[layer];
+    return state.raster_row(bitmap,width,height,x,y,included[:length],effect,layer!=uint::max);
 }
 fn bool Layout.row_bounds(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,geometry::Rect* output)
 {
