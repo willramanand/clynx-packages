@@ -389,3 +389,7 @@ The selected physical-glyph diagnostic, common window-target and owned-focus con
 ## T145/T146 raster and current-window routes
 
 Independent physical outline/COLR-v0 A8 output and direct entity/window association now pass complete checked/optimized native and portable runs from one 553-input wave, plus all 58 compiler rejections. The method ledger has 26 reviewed partial mappings. Source effect ordering, full context/text/atlas/positioning behavior and platform qualification remain; audited API coverage is unset and fixed planning estimates remain 52% overall / 58% Windows.
+
+## T147 operation-specific context review
+
+All 11 root AppContext and five VisualContext methods now have [source-backed semantic records](context-parity-review.md). Seven scoped operations are adapted, eight remain partial and one distinct notifying-borrow behavior is missing. These are operation labels within a limited review, not a global coverage denominator. Intentional C3 ownership/flush conventions are separated from missing behavior. Seven dependency-based packages guide follow-up work; the method ledger has 34 reviewed records and coverage remains unset. Fixed estimates stay 52% overall / 58% Windows.

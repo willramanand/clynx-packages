@@ -569,6 +569,7 @@ T143|x|App-owned explicit focus owners/weak IDs, transactional tracked element b
 T144|x|review pinned TextSystem metric/helper methods against executed native/synthetic evidence, retain explicit signature/size/platform gaps in method parity map and deterministic inventory|V157,V171,I.api_inventory,I.text_system,I.check
 T145|x|retained physical per-glyph grayscale/COLR-v0 raster query/fill with copied independent layer masks, exact capacities, phase/scale/bounds/atomic lifetime and independent native/synthetic evidence|V170,V176,V179,I.glyph_raster,I.glyph_images,I.check
 T146|x|explicit entity-to-current-window routing and common scoped lookup, creation seeding/committed render ordering, retirement and bounded publication/lookup failure semantics|V172,V177,V180,I.current_window,I.context_windows,I.check
+T147|x|source-backed semantic review of all11 AppContext and5 VisualContext methods, operation-specific adaptations/gaps/evidence and coherent follow-up packages, no global coverage percentage|V171,I.api_inventory,I.app_context_facade,I.context_windows,I.check
 
 ## §B
 

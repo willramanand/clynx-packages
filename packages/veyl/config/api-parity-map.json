@@ -2,150 +2,202 @@
   "schema": 1,
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
-  "scope": "Reviewed seed of selected context and text contracts, including fourteen metric/helper methods. Every other lexical item remains unreviewed; partial records preserve API, ownership, platform and qualification gaps.",
+  "scope": "Reviewed selected text contracts and every root AppContext/VisualContext method. Scoped adapted, partial and missing labels distinguish actual behavior; all other lexical items remain unreviewed. No semantic global coverage denominator.",
   "mappings": [
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::new",
       "status": "partial",
-      "reason": "Selected typed common-context operation executes over App/entity/global/construction/window origins. Explicit scoped C3 ownership differs from Rust closure/borrow semantics; common window targets/background services and full platform qualification remain.",
+      "reason": "Candidate pointer/explicit adoption replace builder return ownership. Unconsumed private reservation cancels on fault and ordinary early return. Failed publication leaves candidate, including explicit callback edits, with caller. Remaining: General queued EntityCreated observers/order are absent. T146 synchronous creation/insertion seed is an explicit adaptation, not source effect timing. App.flush/pumping is explicit rather than automatic outermost update draining. No durable AsyncWindowContext exists. Future associated weak origins must decide source new's associated-window attempt and App-only fallback; origin.app() alone does not implement that origin-specific behavior.",
       "implementation": [
         {
-          "path": "src/core/entity.c3",
-          "detail": "Typed Store construction, entity ownership and checked construction scopes."
+          "path": "src/core/context_facade.c3",
+          "detail": "plain new and explicit adopt"
         },
         {
           "path": "src/core/context_facade.c3",
-          "detail": "T137 common checked-origin forwarding for this selected operation."
+          "detail": "@new owns private reservation and self-aware builder"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "checked BUILDING scope and publication"
+        },
+        {
+          "path": "src/core/current_window.c3",
+          "detail": "synchronous seed admission"
         }
       ],
       "evidence": [
         {
-          "path": "tests/unit/reservations.c3",
-          "detail": "Construction/reservation ownership and cancellation regressions."
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
         },
         {
-          "path": "docs/api-audit.md",
-          "detail": "CTX01 records selected construction behavior and remaining common-context scope."
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
         },
         {
           "path": "docs/validation-t137.md",
-          "detail": "Common-origin lifetime, ownership, cleanup and dependency evidence."
+          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
+        },
+        {
+          "path": "tests/unit/current_window.c3",
+          "detail": "source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests"
+        },
+        {
+          "path": "docs/current-window.md",
+          "detail": "explicit synchronous seed adaptation; final execution is recorded separately in validation-t146.md"
+        },
+        {
+          "path": "docs/validation-t146.md",
+          "detail": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all64 tooling and all58 compiler rejections; not rerun by this review"
         }
       ]
     },
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::reserve_entity",
-      "status": "partial",
-      "reason": "Selected typed common-context operation executes over App/entity/global/construction/window origins. Explicit scoped C3 ownership differs from Rust closure/borrow semantics; common window targets/background services and full platform qualification remain.",
+      "status": "adapted",
+      "reason": "Explicit cancellation/checks replace implicit Rust slot drop. Caller cleans reservation; fixed capacity/faults are deliberate. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
       "implementation": [
         {
-          "path": "src/core/entity.c3",
-          "detail": "Store.reserve and checked Reservation identity/lifetime."
+          "path": "src/core/context_facade.c3",
+          "detail": "checked common origin/store"
         },
         {
-          "path": "src/core/context_facade.c3",
-          "detail": "T137 common checked-origin forwarding for this selected operation."
+          "path": "src/core/entity.c3",
+          "detail": "RESERVED state, stable id, explicit take/cancel"
         }
       ],
       "evidence": [
         {
-          "path": "tests/unit/reservations.c3",
-          "detail": "Reservation capacity, stale identity and cancellation behavior."
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
         },
         {
-          "path": "docs/api-audit.md",
-          "detail": "CTX01/CTX08 selected reservation contracts."
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
         },
         {
           "path": "docs/validation-t137.md",
-          "detail": "Common-origin lifetime, ownership, cleanup and dependency evidence."
+          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
+        },
+        {
+          "path": "tests/unit/reservations.c3",
+          "detail": "identity, cancellation, unfinished access, cyclic construction and capacity"
         }
       ]
     },
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::insert_entity",
       "status": "partial",
-      "reason": "Selected typed common-context operation executes over App/entity/global/construction/window origins. Explicit scoped C3 ownership differs from Rust closure/borrow semantics; common window targets/background services and full platform qualification remain.",
+      "reason": "Explicit reservation/source pointers replace value moves. Caller reservation survives failed builder, unlike @new private cancellation. T146 seeds insertion synchronously in active window. Remaining: No common-origin builder adapter for existing caller reservation, despite lower-level construction primitive. Define fault/ordinary-return/publication cleanup retaining caller reservation/source. Do not add a fictitious source creation-observer effect to insertion. Future durable visual origins need source associated-window attempt/fallback policy; common origin.app() alone does not provide it.",
       "implementation": [
         {
-          "path": "src/core/entity.c3",
-          "detail": "Reservation insertion and construction identity validation."
+          "path": "src/core/context_facade.c3",
+          "detail": "common prebuilt plain state insertion"
         },
         {
           "path": "src/core/context_facade.c3",
-          "detail": "T137 common checked-origin forwarding for this selected operation."
+          "detail": "common owned insert_adopt"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "Reservation.@construct builder primitive"
         }
       ],
       "evidence": [
         {
-          "path": "tests/unit/reservations.c3",
-          "detail": "Insertion, consumed reservation, stale/foreign identity and cleanup checks."
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
         },
         {
-          "path": "docs/api-audit.md",
-          "detail": "CTX01 selected insertion contract."
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
         },
         {
           "path": "docs/validation-t137.md",
-          "detail": "Common-origin lifetime, ownership, cleanup and dependency evidence."
+          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
+        },
+        {
+          "path": "tests/unit/reservations.c3",
+          "detail": "failed builder restores caller reservation and candidate ownership"
         }
       ]
     },
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::update_entity",
-      "status": "partial",
-      "reason": "Selected typed common-context operation executes over App/entity/global/construction/window origins. Explicit scoped C3 ownership differs from Rust closure/borrow semantics; common window targets/background services and full platform qualification remain.",
+      "status": "adapted",
+      "reason": "Checked read/set/adopt/resource methods replace escaping mutable reference; caller output variables replace R. Admitted writes/effects survive callback faults. Explicit flush replaces automatic outer-update draining. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
       "implementation": [
         {
-          "path": "src/core/entity.c3",
-          "detail": "Checked entity update scopes and explicit owned resource operations."
+          "path": "src/core/context_facade.c3",
+          "detail": "checked common @update_entity"
         },
         {
-          "path": "src/core/context_facade.c3",
-          "detail": "T137 common checked-origin forwarding for this selected operation."
+          "path": "src/core/entity.c3",
+          "detail": "pin/dependency recording/exclusive conflicts"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "explicit notify; set/adopt preflight effects before writes"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "scope and pin cleanup"
         }
       ],
       "evidence": [
         {
-          "path": "tests/unit/ownership.c3",
-          "detail": "Scoped entity ownership/access regressions."
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
         },
         {
-          "path": "docs/api-audit.md",
-          "detail": "CTX02 selected update/read scope and borrowing limitations."
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
         },
         {
           "path": "docs/validation-t137.md",
-          "detail": "Common-origin lifetime, ownership, cleanup and dependency evidence."
+          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
         }
       ]
     },
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::read_entity",
-      "status": "partial",
-      "reason": "Selected typed common-context operation executes over App/entity/global/construction/window origins. Explicit scoped C3 ownership differs from Rust closure/borrow semantics; common window targets/background services and full platform qualification remain.",
+      "status": "adapted",
+      "reason": "Readonly Context/resource operations replace &T; output variables replace R. Resources require explicit operations/clone; readonly target does not freeze unrelated App state. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
       "implementation": [
         {
-          "path": "src/core/entity.c3",
-          "detail": "Scoped typed entity reads and checked ownership identities."
+          "path": "src/core/context_facade.c3",
+          "detail": "common checked reader"
         },
         {
-          "path": "src/core/context_facade.c3",
-          "detail": "T137 common checked-origin forwarding for this selected operation."
+          "path": "src/core/entity.c3",
+          "detail": "pinned readonly scope"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "plain read rejects disposable state; explicit clone_owned"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "checked App accessor"
         }
       ],
       "evidence": [
         {
-          "path": "tests/unit/ownership.c3",
-          "detail": "Entity read/lifetime checks."
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
         },
         {
-          "path": "docs/api-audit.md",
-          "detail": "CTX02 selected read/update behavior."
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
         },
         {
           "path": "docs/validation-t137.md",
-          "detail": "Common-origin lifetime, ownership, cleanup and dependency evidence."
+          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
+        },
+        {
+          "path": "tests/unit/entity_resources.c3",
+          "detail": "owned-state cloning and reader constraints"
         }
       ]
     },
@@ -641,68 +693,407 @@
     },
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::update_window",
-      "status": "partial",
-      "reason": "Checked common-origin window access executes using scoped C3 erased updates or typed root reads. C3 callback/borrow and fault conventions differ; current-window lookup/background/common borrow services and native platform qualification remain.",
+      "status": "adapted",
+      "reason": "Checked Context replaces three arguments; root clones on explicit request. Output variables replace R. Same-window busy faults and cross-window nesting are explicit. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
       "implementation": [
         {
           "path": "src/ui/window/app_context.c3",
-          "detail": "V177 origin validation followed by existing same-App window scope forwarding."
+          "detail": "checked origin and erased target"
+        },
+        {
+          "path": "src/ui/window/context.c3",
+          "detail": "identity/exclusive scope, active route push and serial expiry"
+        },
+        {
+          "path": "src/ui/window/context.c3",
+          "detail": "checked App/root_clone inside body"
         }
       ],
       "evidence": [
         {
-          "path": "docs/validation-t142.md",
-          "detail": "Five origins, expression counts, scope/root/type/nesting, cleanup and retained dependency evidence."
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
         },
         {
           "path": "tests/unit/context_facade.c3",
-          "detail": "Executed checked/optimized common-window regressions."
+          "detail": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
+        },
+        {
+          "path": "docs/validation-t142.md",
+          "detail": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
         }
       ]
     },
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::read_window",
-      "status": "partial",
-      "reason": "Checked common-origin window access executes using scoped C3 erased updates or typed root reads. C3 callback/borrow and fault conventions differ; current-window lookup/background/common borrow services and native platform qualification remain.",
+      "status": "adapted",
+      "reason": "Readonly scoped Context replaces callback-owned parameter; request explicit Entity clone if owner must escape. Output variables replace R. This is ownership convention, not missing root lookup. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
       "implementation": [
         {
           "path": "src/ui/window/app_context.c3",
-          "detail": "V177 origin validation followed by existing same-App window scope forwarding."
+          "detail": "common typed read"
+        },
+        {
+          "path": "src/ui/window/typed.c3",
+          "detail": "handle/current-root type validation"
+        },
+        {
+          "path": "src/ui/window/typed.c3",
+          "detail": "temporary root clone and readonly entity scope"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "body can explicitly clone owned Entity"
         }
       ],
       "evidence": [
         {
-          "path": "docs/validation-t142.md",
-          "detail": "Five origins, expression counts, scope/root/type/nesting, cleanup and retained dependency evidence."
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
         },
         {
           "path": "tests/unit/context_facade.c3",
-          "detail": "Executed checked/optimized common-window regressions."
+          "detail": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
+        },
+        {
+          "path": "docs/validation-t142.md",
+          "detail": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
         }
       ]
     },
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::with_window",
-      "status": "partial",
-      "reason": "Direct retained entity/current-window lookup, committed render ordering, absent/closed/busy behavior and checked scoped callback cleanup execute. C3 seeds READY creation/insertion synchronously rather than using the source queued EntityCreated effect; complete effect/VisualContext/native-platform breadth remains.",
+      "status": "adapted",
+      "reason": "bool? separates presence from faults. Seed is synchronous and includes insertion; independently published entity may keep seed after enclosing render fails. Render route changes are transactional. Remaining: No further operation gap identified in explicit T146 contract; final focused/integrated execution evidence is recorded in validation-t146.md, not rerun here. Source queued creation-observer/order remains CP7, not an absent lookup engine.",
       "implementation": [
         {
-          "path": "src/core/current_window.c3",
-          "detail": "Bounded direct associations, active route scopes, held publication admission and retirement."
+          "path": "src/ui/window/app_context.c3",
+          "detail": "bool? checked scope"
         },
         {
-          "path": "src/ui/window/app_context.c3",
-          "detail": "Common checked-origin with_window forwarding."
+          "path": "src/core/current_window.c3",
+          "detail": "direct App map"
+        },
+        {
+          "path": "src/core/current_window.c3",
+          "detail": "preflight before frame commit; publish after commit"
+        },
+        {
+          "path": "src/ui/window/current_window.c3",
+          "detail": "registry/slot/generation and busy checks"
         }
       ],
       "evidence": [
         {
-          "path": "docs/validation-t146.md",
-          "detail": "Focused/frozen checked and optimized routing, capacity, retirement and cleanup evidence."
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
         },
         {
           "path": "tests/unit/current_window.c3",
-          "detail": "Executed direct-lookup, creation/render order and lifecycle regressions."
+          "detail": "source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests"
+        },
+        {
+          "path": "docs/current-window.md",
+          "detail": "explicit synchronous seed adaptation; final execution is recorded separately in validation-t146.md"
+        },
+        {
+          "path": "docs/validation-t146.md",
+          "detail": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all64 tooling and all58 compiler rejections; not rerun by this review"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::as_mut",
+      "status": "missing",
+      "reason": "Scoped @as_mut is a valid C3 adaptation; implicit destructor/escaping Rust borrow are not required. Source itself does not support every async origin. Remaining: No common operation guarantees one exit notification even for otherwise unmodified mutable borrow. @update_entity is not equivalent. Preflight revision/notification capacity before mutable access so cleanup cannot fail after body edits. Release exclusive state/pins before observer delivery. Specify resource access and effect timing; test unchanged state, ordinary return/fault, capacity, saved-scope expiry and reentrant observers.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "existing fault cleanup is substrate evidence only"
+        },
+        {
+          "path": "tests/unit/entity_resources.c3",
+          "detail": "notification preflight substrate"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::background_spawn",
+      "status": "partial",
+      "reason": "Explicit transferred CPU state with RunFn/PollFn replaces Rust Future closure. C3 does not prove Send or moves; synchronization does not make arbitrary captures safe across threads. Remaining: Real executor exists; checked common-origin background_spawn/adopt_future entry is absent. Validate origin before transfer, preserve input on failed admission, retain Task result/cancel cleanup and forward to real background, never gpui::future.",
+      "implementation": [
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "actual worker admission/publication and explicit input transfer"
+        },
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "adopt/adopt_future and spawn/spawn_future"
+        },
+        {
+          "path": "src/core/task_values.c3",
+          "detail": "typed Task/status/result/cancel/ownership"
+        },
+        {
+          "path": "src/core/future.c3",
+          "detail": "separate main-thread path, not equivalent"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/background.c3",
+          "detail": "real worker completion/ownership/capacity"
+        },
+        {
+          "path": "tests/unit/background_futures.c3",
+          "detail": "resumable worker polls and weak wakes"
+        },
+        {
+          "path": "docs/validation-t58.md",
+          "detail": "recorded worker execution and Send limits"
+        },
+        {
+          "path": "docs/validation-t59.md",
+          "detail": "recorded resumable checked/optimized evidence"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::read_global",
+      "status": "adapted",
+      "reason": "Typed Context/resource clone replaces &G; missing is a checked fault. Output variables replace R; no implicit insertion. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
+      "implementation": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "checked common global reader"
+        },
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "plain read or explicit clone_owned"
+        },
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "readonly guard/deferred cleanup"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
+        },
+        {
+          "path": "docs/validation-t137.md",
+          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
+        },
+        {
+          "path": "tests/unit/globals.c3",
+          "detail": "missing/value/borrow/ownership cases"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::VisualContext::method::window_handle",
+      "status": "partial",
+      "reason": "Associated identity exists; method-name difference alone is no absence. Checked accessor may strengthen stale-scope policy. Durable origin should remain checked weak identity. Remaining: No common validated visual origin/accessor. Copying public Context.handle does not validate original scope, although later handle use checks window. Define scoped versus durable origin, App identity, expiration and unavailable policy.",
+      "implementation": [
+        {
+          "path": "src/ui/window/registry.c3",
+          "detail": "Context already contains associated handle"
+        },
+        {
+          "path": "src/ui/window/typed.c3",
+          "detail": "typed erase copies identity"
+        },
+        {
+          "path": "src/ui/window/context.c3",
+          "detail": "checked active Context validation"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
+        },
+        {
+          "path": "docs/validation-t142.md",
+          "detail": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::VisualContext::method::update_window_entity",
+      "status": "partial",
+      "reason": "Composed checked scopes/output variables replace Rust callback and Result<R>. Target pin covers callback and cleanup. Remaining: No single adapter composes target route and arbitrary exclusive entity update; existing pieces do not yet earn integrated operation credit. Associated A with target-current B must choose B even when target is not B root. Absent/closed/busy current route runs no body and uses explicit missing policy.",
+      "implementation": [
+        {
+          "path": "src/ui/window/app_context.c3",
+          "detail": "target-current scope substrate"
+        },
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "arbitrary entity update substrate"
+        },
+        {
+          "path": "src/ui/window/typed.c3",
+          "detail": "typed WindowHandle update is root-only, not this operation"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/current_window.c3",
+          "detail": "source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests"
+        },
+        {
+          "path": "docs/current-window.md",
+          "detail": "explicit synchronous seed adaptation; final execution is recorded separately in validation-t146.md"
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
+        },
+        {
+          "path": "docs/validation-t137.md",
+          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
+        },
+        {
+          "path": "docs/validation-t146.md",
+          "detail": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all64 tooling and all58 compiler rejections; not rerun by this review"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::VisualContext::method::new_window_entity",
+      "status": "partial",
+      "reason": "Explicit candidate adoption replaces builder return ownership. Live scoped origin needs checked scope reuse, not recursive same-window entry. Remaining: No common visual builder combines association, construction identity, publication, returned owner and exit cleanup. Validate window before reservation/body/transfer; define live scope reuse and weak-origin checks without false busy rejection.",
+      "implementation": [
+        {
+          "path": "src/ui/window/context.c3",
+          "detail": "associated scope substrate"
+        },
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "self-aware @new can compose inside scope"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "construction/publication primitive"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
+        },
+        {
+          "path": "docs/validation-t137.md",
+          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
+        },
+        {
+          "path": "docs/validation-t142.md",
+          "detail": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::VisualContext::method::replace_root_view",
+      "status": "partial",
+      "reason": "Typed render registration replaces Rust Render; explicit owner handoff replaces implicit clone/drop. Prebuilt replacement is useful partial behavior. Remaining: No window-aware builder replacement returning new Entity. Existing replacement rejects Access.UPDATE, so ordinary nested call cannot implement source. Need checked in-scope admission/install, validation before builder, prior root preserved on builder/admission failure and distinct installed/result owners.",
+      "implementation": [
+        {
+          "path": "src/ui/window/registry.c3",
+          "detail": "prebuilt AnyView replacement validates before take and retires old root"
+        },
+        {
+          "path": "src/ui/view/view.c3",
+          "detail": "typed view/entity ownership"
+        },
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "self-aware construction substrate"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/windows.c3",
+          "detail": "prebuilt replacement ownership/type"
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "typed root replacement access"
+        },
+        {
+          "path": "docs/validation-t142.md",
+          "detail": "recorded root access, not builder replacement evidence"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::VisualContext::method::focus",
+      "status": "partial",
+      "reason": "Typed extractor or scoped macro replaces Focusable; explicit cloned owner or checked weak upgrade must cross read scope, then release. Destination retained Tree focus is not OS focus. Remaining: No entity extraction convention and associated-window adapter. Direct FocusHandle.focus(Tree*) is substrate. Define extractor ownership to avoid releasing a copied owner alias. Preserve readonly guard cleanup, same-App/trap checks, associated A versus current B, unbound/remount and disabled/clipped behavior.",
+      "implementation": [
+        {
+          "path": "src/core/focus_values.c3",
+          "detail": "owned FocusHandle/WeakFocusHandle registry"
+        },
+        {
+          "path": "src/ui/elements/owned_focus.c3",
+          "detail": "explicit Tree focus request/logical unbound identity"
+        },
+        {
+          "path": "src/ui/elements/focus_tracking.c3",
+          "detail": "binding/remount/trap gates"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/owned_focus.c3",
+          "detail": "lease/ownership/origin guards"
+        },
+        {
+          "path": "tests/unit/tracked_focus.c3",
+          "detail": "unbound/remount/multiTree/traps/rollback"
+        },
+        {
+          "path": "docs/validation-t143.md",
+          "detail": "recorded four focused/integrated modes; common visual forwarding remains"
         }
       ]
     }
