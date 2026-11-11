@@ -7,7 +7,7 @@ fn void FontResource.dispose(&self) { self.data.close(); *self={}; }
 alias FontLeases=lease::Registry{FontResource};
 alias FontOwner=lease::Owner{FontResource};
 alias FontToken=lease::Weak{FontResource};
-struct FontRegistry { FontRegistry* anchor; FontLeases leases; FallbackLeases* fallbacks; FontSetLeases* sets; uint thread; bool closed; }
+struct FontRegistry { FontRegistry* anchor; FontLeases leases; FallbackLeases* fallbacks; FontSetLeases* sets; FontNamesLeases* names; uint thread; bool closed; }
 struct FontFile { FontRegistry* registry; FontOwner token; }
 struct WeakFontFile { FontRegistry* registry; FontToken token; }
 excuse { FONT_REGISTRY_CLOSED, FONT_REGISTRY_MOVED, FONT_ALREADY_INITIALIZED, INVALID_FONT_FILE }
@@ -30,11 +30,13 @@ fn void? FontRegistry.init(&self)
 fn void? FontRegistry.close(&self)
 {
     font_registry_ok(self)!;
+    if (self.names) self.names.close()!;
     if (self.fallbacks) self.fallbacks.close()!;
     if (self.sets) self.sets.close()!;
     self.leases.close()!;
     mem::free(self.fallbacks); self.fallbacks=null;
     mem::free(self.sets); self.sets=null; self.closed=true;
+    mem::free(self.names); self.names=null;
 }
 fn FontFile? font_bytes(FontRegistry* registry,char[] bytes)
 {

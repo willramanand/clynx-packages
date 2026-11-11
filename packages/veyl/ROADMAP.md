@@ -838,3 +838,9 @@ provider extensions and installed/custom source preservation. Native/fake malfor
 bytes/HRESULT/object/lease/epoch rollback, regular/bold and old-line/cache/Frame
 lifetimes execute. Full name/glyph/row/paint/reporting and qualification remain;
 TEXT-08 stays unearned at 52% overall / 58% Windows.
+
+T132 adds explicit sorted unique copied installed/provider family snapshots,
+packed actual bytes and independent registry ownership. Native/fake family/style
+deduplication, Unicode/order/bounds, late enumeration/admission failure and native-
+free lifetime checks execute. Full glyph/row/paint/reporting/Window and broad
+qualification remain; TEXT-08 stays unearned at 52% overall / 58% Windows.

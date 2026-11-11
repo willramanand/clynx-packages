@@ -178,4 +178,5 @@ through the same metric/layout/line/fallback source contracts. File and set weak
 identity participate in cache keys. A [configured service provider](font-provider.md)
 now supplies provider-first family resolution, immutable fallback snapshots and
 staged epoch replacement. [Copied-byte/file additions](font-loading.md) now extend
-that provider atomically; full name reporting remains open.
+that provider atomically. [Available-family snapshots](font-names.md) now copy a
+sorted unique installed/provider union with independent explicit ownership.

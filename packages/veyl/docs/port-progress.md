@@ -86,3 +86,8 @@ T131 adds [transactional font additions](font-loading.md), flattened source pins
 and installed/custom family preservation ([evidence](validation-t131.md)). Full
 name/glyph/row/paint/reporting services keep TEXT-08 unearned:
 52% overall / 58% Windows.
+
+T132 adds [copied available-family snapshots](font-names.md), sorted unique
+installed/provider names, packed bytes and independent ownership
+([evidence](validation-t132.md)). Full glyph/row/paint/reporting/Window services
+keep TEXT-08 unearned: 52% overall / 58% Windows.

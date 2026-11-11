@@ -3,6 +3,63 @@ import text @public, text::backend @public, platform::windows::dwrite @public, p
 alias dw=module platform::windows::dwrite;
 alias checks=module fallback_checks;
 alias el=module ui::elements;
+fn bool names_contain(text::FontNames names,String family)
+{
+    for (uint i=0;i<names.family_count()!!;i++)
+    { char[512] bytes; uint length=names.copy_family(i,bytes[..])!!; if ((String)bytes[:length]==family) return true; }
+    return false;
+}
+fn uint one_family(dw::Object* ignored) => 1;
+fn int failed_family_at(dw::Object* ignored,uint index,dw::Object** output)
+{ *output=null; return -2147467259; }
+fn void font_names_failure(text::TextSystem* system,text::FontRegistry* registry,text::FontSet collection) @noinline
+{
+    dw::FontCollection* source=text::font_set_resource(collection)!!.data.state;
+    dw::Object* saved=source.collection;
+    void*[slots::IDWRITEFONTCOLLECTION_GETFONTFAMILY+1] table;
+    table[slots::IDWRITEFONTCOLLECTION_GETFONTFAMILYCOUNT]=(void*)&one_family;
+    table[slots::IDWRITEFONTCOLLECTION_GETFONTFAMILY]=(void*)&failed_family_at;
+    dw::Object shim={&table[0]}; source.collection=&shim; defer source.collection=saved;
+    uint before=dw::live_objects; ulong epoch=system.epoch; uint count=system.state.resolution_count;
+    checks::check(checks::@fault_is(system.all_font_names(registry),text::TEXT_FAILED) && before==dw::live_objects && epoch==system.epoch && count==system.state.resolution_count,"Real installed enumeration followed by injected provider-family HRESULT failure closes staged buffers/native snapshot without changing generation or resolutions");
+}
+fn void font_names() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry registry; registry.init()!!;
+    text::TextSystem system; system.init()!!;
+    text::FontSet installed=text::system_fonts(&registry)!!; uint installed_count=installed.family_count()!!;
+    system.set_font_collection(installed)!!;
+    text::FontBytes[5] bytes={{font_fixture::NARROW[..]},{font_fixture::BOLD[..]},{font_fixture::ONLY_A[..]},{font_fixture::ONLY_B[..]},{font_fixture::METRICS[..]}};
+    system.add_fonts(&registry,bytes[..])!!;
+    text::FontSet provider=system.font_collection()!!; text::WeakFontSet weak_provider=provider.downgrade()!!;
+    text::FontId id=system.resolve_font(text::font("GPUI-C3-TestFont")!!)!!;
+    text::FontNames names=system.all_font_names(&registry)!!;
+    checks::check(names.family_count()!!==installed_count+4 && names_contain(names,"GPUI-C3-TestFont") && names_contain(names,"GPUI-C3-OnlyA") && names_contain(names,"GPUI-C3-OnlyB") && names_contain(names,"GPUI-C3-MetricFont"),"Native names union deduplicates installed snapshot and regular/bold styles while adding exactly four original families");
+    for (uint i=0;i<installed_count;i++)
+    {
+        char[512] name; uint length=installed.copy_family(i,name[..])!!;
+        checks::check(names_contain(names,(String)name[:length]),"Every independently copied installed family appears in the snapshot union");
+    }
+    char[512] previous; uint previous_length;
+    for (uint i=0;i<names.family_count()!!;i++)
+    {
+        char[512] current; uint length=names.copy_family(i,current[..])!!;
+        if (i) checks::check(text::compare_family_names((String)previous[:previous_length],(String)current[:length])<0,"Actual native copied union is strictly ordered with no duplicate adjacent names");
+        previous=current; previous_length=length;
+    }
+    font_names_failure(&system,&registry,provider);
+    checks::check(system.advance(id,20,(input::Scalar)'A')!!.width==12,"Enumeration failure preserves original native FontId/face");
+    provider.release()!!; installed.release()!!; system.set_font_collection()!!;
+    checks::check(checks::@fault_is(weak_provider.upgrade(),ownership::STALE_HANDLE) && dw::live_objects==baseline && names_contain(names,"GPUI-C3-TestFont"),"Copied catalog retains no native/collection/file owners after provider unset");
+    text::FontNames fresh=system.all_font_names(&registry)!!;
+    checks::check(fresh.family_count()!!==installed_count && !names_contain(fresh,"GPUI-C3-TestFont") && names_contain(names,"GPUI-C3-TestFont"),"New names reflect provider removal while old copied snapshot remains immutable"); fresh.release()!!;
+    system.close()!!;
+    checks::check(names_contain(names,"GPUI-C3-MetricFont") && checks::@fault_is(registry.close(),ownership::OWNERS_REMAIN),"Native copied name resource remains independently readable after service closure");
+    names.release()!!; registry.close()!!;
+    checks::check(dw::live_objects==baseline,"Actual font-family enumeration and failure probes return native owners to baseline");
+    io::printn("Native family names V167 passed: independent installed/custom union, regular/bold/installed deduplication, sorted copied families, late HRESULT rollback and native-free immutable snapshots after provider/service closure");
+}
 fn void font_addition_failure(text::TextSystem* system,text::FontRegistry* registry,text::FontFile file,text::FontId id) @noinline
 {
     dw::FontCollection* source=text::font_resource(file)!!.data.state;
@@ -617,6 +674,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    font_names();
     font_loading();
     font_provider();
     font_sets();

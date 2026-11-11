@@ -58,6 +58,7 @@ native matching. Other platform adapters remain unimplemented.
 
 The [configured service provider](font-provider.md) adds provider-first resolution
 and explicit epoch replacement. [Font additions](font-loading.md) extend the service's
-collection with flattened file pins. Full font-name reporting breadth and broad
+collection with flattened file pins. [Copied available-family snapshots](font-names.md)
+provide sorted unique installed/provider names. Broader glyph/reporting services and broad
 font/language/DPI/IME/accessibility/performance/non-Windows qualification remain.
 See [T129 evidence](validation-t129.md).

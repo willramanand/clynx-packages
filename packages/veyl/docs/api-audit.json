@@ -1301,12 +1301,14 @@
         "provider-aware immutable fallback snapshots",
         "transactional add_fonts copied bytes",
         "add_font_files immutable extension",
-        "flattened provider file pins and source preservation"
+        "flattened provider file pins and source preservation",
+        "all_font_names sorted unique installed/provider snapshot",
+        "packed copied name bytes and independent explicit snapshot owners"
       ],
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T122-T131 retained metrics/resolution/alias/line/frame services, immutable combined/system FontSet, configured provider-first resolution and transactional copied-byte/file additions with flattened original sources and staged epoch replacement. Native/fake style, HRESULT/malformed data, capacity/epoch, installed snapshot, cache and independent old line/wrapper/Frame lifetimes execute. Full names, force-width/full row/paint/glyph/reporting/Window and qualification remain; TEXT-08 unearned."
+      "gap": "T122-T132 retained metrics/resolution/alias/line/frame services, immutable FontSet, configured provider-first resolution, transactional copied-byte/file additions and independent sorted unique packed installed/provider family snapshots. Native/fake style, HRESULT/malformed enumeration, bounds/capacity/epoch, cache and source/line/Frame/name lifetimes execute. Force-width/full row/paint/glyph/missing-glyph reporting/Window and qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [

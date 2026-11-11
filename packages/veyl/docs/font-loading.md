@@ -44,5 +44,6 @@ Main-thread and lifetime checks remain enabled in optimized builds. These
 conventions do not establish compiler-enforced moves, memory safety or OS sandboxing.
 
 See [provider semantics](font-provider.md) and [T131 evidence](validation-t131.md).
-Full font-name reporting, glyph/row/paint/Window services and broad platform,
+The [copied family snapshot](font-names.md) includes installed and added families.
+Full glyph/row/paint/Window services and broad platform,
 language/DPI/IME/accessibility/performance qualification remain.

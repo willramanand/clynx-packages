@@ -291,3 +291,6 @@ while existing retained lines and immutable fallback policies remain usable.
 
 [Font additions](docs/font-loading.md) now accept copied byte fonts or existing
 file owners, preserve prior styles/families and publish the whole batch atomically.
+
+[Available font families](docs/font-names.md) now return sorted unique copied
+snapshots that remain readable after font changes and text-service closure.

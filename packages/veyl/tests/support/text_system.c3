@@ -1,6 +1,86 @@
 module text_system_probe_checks;
 import text @public, text::backend @public, fallback_checks, input, ownership, font_fixture, std::math, std::io;
 alias checks=module fallback_checks;
+fn bool name_is(text::FontNames names,uint index,String expected)
+{ char[512] bytes; uint length=names.copy_family(index,bytes[..])!!; return (String)bytes[:length]==expected; }
+fn void font_names() @noinline
+{
+    uint opened=text::backend::font_set_opened; uint closed=text::backend::font_set_closed;
+    text::FontRegistry registry; registry.init()!!;
+    text::TextSystem system; system.init()!!;
+    text::backend::font_names_probe_enabled=true;
+    text::FontNames empty=system.all_font_names(&registry)!!;
+    checks::check(!empty.family_count()!! && checks::@fault_is(empty.copy_family(0,{}),text::INVALID_TEXT),"Empty source yields a valid independent empty family snapshot"); empty.release()!!;
+    String[6] installed={"zeta","GPUI-C3-TestFont","Alpha","Alpha","éFamily","a"};
+    text::backend::font_names_probe=installed[..];
+    text::FontBytes[1] source={{font_fixture::NARROW[..]}}; system.add_fonts(&registry,source[..])!!;
+    text::FontId id=system.resolve_font(text::font("GPUI-C3-TestFont")!!)!!; ulong epoch=system.epoch;
+    text::FontSet provider=system.font_collection()!!; text::WeakFontSet weak_provider=provider.downgrade()!!; provider.release()!!;
+    text::FontNames names=system.all_font_names(&registry)!!; text::WeakFontNames weak=names.downgrade()!!;
+    checks::check(names.family_count()!!==5 && name_is(names,0,"Alpha") && name_is(names,1,"GPUI-C3-TestFont") && name_is(names,2,"a") && name_is(names,3,"zeta") && name_is(names,4,"éFamily"),"Snapshot sorts exact case and UTF8 bytes, deduplicates each source and installed/provider union");
+    checks::check(text::font_names_resource(names)!!.bytes.len==34 && text::font_names_resource(names)!!.names.len==5,"Persistent snapshot packs only actual name bytes and spans instead of retaining fixed-size staging buffers");
+    char[1] unchanged={'.'};
+    checks::check(checks::@fault_is(names.copy_family(0,unchanged[..]),text::TEXT_FULL) && unchanged[0]=='.' && checks::@fault_is(names.copy_family(5,{}),text::INVALID_TEXT),"Snapshot copy checks index/capacity before writing caller storage");
+    text::backend::font_set_fail=true;
+    checks::check(checks::@fault_is(system.all_font_names(&registry),text::TEXT_FAILED) && system.epoch==epoch && system.resolve_font(text::font("GPUI-C3-TestFont")!!)!!.equals(id),"Failed installed native snapshot preserves font generation/cache/provider"); text::backend::font_set_fail=false;
+    String[2] broken={"First","bad\nname"}; text::backend::font_names_probe=broken[..];
+    checks::check(checks::@fault_is(system.all_font_names(&registry),text::TEXT_FAILED) && name_is(names,0,"Alpha"),"Later malformed family rejects staged enumeration without altering existing copied snapshots");
+    String[1] malformed={"\xff"}; text::backend::font_names_probe=malformed[..];
+    checks::check(checks::@fault_is(system.all_font_names(&registry),text::TEXT_FAILED),"Malformed enumerated UTF8 is rejected before snapshot publication");
+    text::backend::font_names_extra=4097;
+    checks::check(checks::@fault_is(system.all_font_names(&registry),text::TEXT_FULL),"Source-family bound rejects before accessing unavailable names"); text::backend::font_names_extra=0;
+    char[] digits=mem::new_array(char,4096*4); String[] labels=mem::new_array(String,4096);
+    for (uint i=0;i<4096;i++)
+    {
+        for (uint j=0;j<4;j++) digits[i*4+j]="0123456789abcdef"[(i>>((3-j)*4))&15];
+        labels[i]=(String)digits[i*4:4];
+    }
+    text::backend::font_names_probe=labels;
+    checks::check(checks::@fault_is(system.all_font_names(&registry),text::TEXT_FULL),"Two individually valid sources with 4097 unique union names fail without publishing truncated output");
+    text::TextSystem plain; plain.init()!!;
+    text::FontNames maximum=plain.all_font_names(&registry)!!;
+    checks::check(maximum.family_count()!!==4096 && name_is(maximum,0,"0000") && name_is(maximum,4095,"0fff") && text::font_names_resource(maximum)!!.bytes.len==16384,"Exact 4096-name boundary succeeds with packed actual bytes and original sorted endpoints");
+    maximum.release()!!; mem::free(labels); mem::free(digits);
+    char[512] long_name; foreach (&byte : long_name) *byte='A';
+    String[1] longest={(String)long_name[:511]}; text::backend::font_names_probe=longest[..];
+    maximum=plain.all_font_names(&registry)!!; char[512] copied;
+    checks::check(maximum.copy_family(0,copied[..])!!==511 && text::font_names_resource(maximum)!!.bytes.len==511,"Exact 511-byte family name is packed and copied without truncation"); maximum.release()!!;
+    longest[0]=(String)long_name[..];
+    checks::check(checks::@fault_is(plain.all_font_names(&registry),text::TEXT_FAILED),"Oversized 512-byte native family name fails instead of truncating"); plain.close()!!;
+    text::backend::font_names_probe=installed[..];
+    text::FontNames clone=names.clone()!!; text::FontNames borrowed=names; borrowed.release()!!;
+    checks::check(checks::@fault_is(names.family_count(),ownership::STALE_HANDLE) && clone.family_count()!!==5,"Snapshot assignment aliases one lease and explicit clone retains independently"); names={}; names=clone.take();
+    clone=weak.upgrade()!!; clone.release()!!;
+    system.set_font_collection()!!;
+    checks::check(checks::@fault_is(weak_provider.upgrade(),ownership::STALE_HANDLE) && name_is(names,1,"GPUI-C3-TestFont"),"Copied names retain no provider/source owners after unset");
+    String[1] changed={"Changed"}; text::backend::font_names_probe=changed[..];
+    clone=system.all_font_names(&registry)!!;
+    checks::check(clone.family_count()!!==1 && name_is(clone,0,"Changed") && names.family_count()!!==5,"New source snapshot reflects change while old names remain immutable"); clone.release()!!;
+    text::FontNames[64] objects; uint object_count;
+    while (object_count<objects.len)
+    {
+        text::FontNames? staged=system.all_font_names(&registry);
+        if (catch err=staged) { checks::check(err==ownership::CAPACITY,"Snapshot object bound is explicit"); break; }
+        objects[object_count++]=staged;
+    }
+    checks::check(checks::@fault_is(system.all_font_names(&registry),ownership::CAPACITY) && names.family_count()!!==5,"Late object admission closes staged native/sorted/packed snapshot data");
+    foreach (&entry : objects[:object_count]) entry.release()!!;
+    text::FontNames[255] leases; foreach (&entry : leases) *entry=names.clone()!!;
+    checks::check(checks::@fault_is(names.clone(),ownership::CAPACITY) && checks::@fault_is(system.all_font_names(&registry),ownership::CAPACITY),"Clone and late native snapshot admission respect shared lease bound");
+    foreach (&entry : leases) entry.release()!!;
+    uint thread=registry.thread; registry.thread++;
+    checks::check(checks::@fault_is(names.family_count(),text::WRONG_THREAD),"Snapshot read checks owner thread in optimized builds"); registry.thread=thread;
+    text::FontRegistry foreign; foreign.init()!!; borrowed=names; borrowed.registry=&foreign;
+    checks::check(checks::@fault_is(borrowed.family_count(),ownership::STALE_HANDLE),"Foreign registry cannot interpret a names lease"); foreign.close()!!;
+    text::FontRegistry moved=registry; borrowed=names; borrowed.registry=&moved;
+    checks::check(checks::@fault_is(borrowed.family_count(),text::FONT_REGISTRY_MOVED),"Moved registry is rejected before snapshot access");
+    system.close()!!;
+    checks::check(name_is(names,4,"éFamily") && checks::@fault_is(registry.close(),ownership::OWNERS_REMAIN),"Copied family snapshot outlives text-service closure independently"); names.release()!!;
+    checks::check(checks::@fault_is(weak.upgrade(),ownership::STALE_HANDLE),"Last snapshot owner expires weak identity"); registry.close()!!;
+    checks::check(checks::@fault_is(weak.upgrade(),text::FONT_REGISTRY_CLOSED) && text::backend::font_set_opened-opened==text::backend::font_set_closed-closed,"Closed parent guards released names storage and every staged native system snapshot closes once");
+    text::backend::font_names_probe_enabled=false; text::backend::font_names_probe={};
+    io::printn("Synthetic family names V167 passed: packed copied sort/duplicate/Unicode union, immutable independent snapshots, alias/clone/take/weak, native/enumeration/object/lease rollback and parent guards");
+}
 fn void font_loading() @noinline
 {
     uint opened=text::backend::font_set_opened; uint closed=text::backend::font_set_closed;
@@ -508,6 +588,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    font_names();
     font_loading();
     font_provider();
     font_sets();

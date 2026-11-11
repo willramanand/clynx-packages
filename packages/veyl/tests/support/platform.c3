@@ -167,6 +167,9 @@ uint font_set_opened,font_set_closed;
 bool font_set_fail;
 bool font_set_fail_find;
 uint font_set_find_calls;
+bool font_names_probe_enabled;
+String[] font_names_probe;
+uint font_names_extra;
 fn bool FontData.open(&self,char[] bytes)
 {
     if (self.state || ((String)bytes != (String)font_fixture::NARROW[..] && (String)bytes != (String)font_fixture::WIDE[..])) return false;
@@ -187,7 +190,13 @@ fn bool FontData.open_system(&self)
 }
 fn void FontData.close(&self)
 { if (self.state && *(char*)self.state) font_set_closed++; mem::free(self.state); self.state=null; }
-fn uint FontData.family_count(&self) => self.state ? (*(char*)self.state==1 ? 0 : (*(char*)self.state==4 ? 2 : 1)) : 0;
+fn uint FontData.family_count(&self)
+{
+    if (!self.state) return 0;
+    char mode=*(char*)self.state;
+    if (mode==3 && font_names_probe_enabled) return (uint)font_names_probe.len+font_names_extra;
+    return mode==1 ? 0 : (mode==4 ? 2 : 1);
+}
 fn bool FontData.contains(&self,String name)
 {
     if (!self.state || *(char*)self.state==1) return false;
@@ -205,6 +214,14 @@ fn uint FontData.family(&self,uint index,char[] output)
 {
     if (index>=self.family_count()) return 0;
     char mode=*(char*)self.state;
+    if (mode==3 && font_names_probe_enabled)
+    {
+        if (index>=font_names_probe.len) return 0;
+        String selected=font_names_probe[index];
+        if (output.len<selected.len) return 0;
+        foreach (i,byte : selected) output[i]=byte;
+        return (uint)selected.len;
+    }
     String name=mode==3 || (mode==4 && !index) ? "GPUI-C3-SystemProbe" : "GPUI-C3-TestFont";
     if (output.len<name.len) return 0;
     foreach (i,byte : name) output[i]=byte;
