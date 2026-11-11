@@ -163,3 +163,8 @@ The separate [LineCache owner](line-cache.md) adds bounded current/previous-fram
 unwrapped line reuse, checked usage indices and lazy font-epoch refresh. Close the
 cache before the service; independently returned lines can outlive cache closure.
 Wrapped caches, retained-line painting and wider Window/provider services remain.
+
+[WrappedLine](wrapped-lines.md) adds independent original-line ownership, copied
+row plans and source width/size helpers. Font clear preserves wrappers; service
+close preflights them before line/font state. Wrapped frame-cache integration
+and broader row/paint/Window services remain open.

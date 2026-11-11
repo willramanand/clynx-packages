@@ -987,3 +987,10 @@ clones have independent leases. Typed cache/font/frame indices track bounded
 usage logs; reuse preflights all moves before publication. Lazy parent font-epoch
 refresh drops cache pins while external old lines stay alive. The caller closes
 cache pins before closing the parent service. No Window/paint hook is implied.
+
+WrappedLine resources own an original TextLine lease and copied row plan/options
+in `src/text/line/wrapped_*`. Their independent checked registry shares the parent
+service lifetime without tying lines to font-ID epochs. Plans stage before child
+and wrapper publication; final release retires the child. Native shaping is not
+reopened for widths/clamps. Source intrinsic width can clip an overflowing row.
+Wrapped frame-cache integration and per-row paint/geometry remain separate.

@@ -1393,3 +1393,12 @@ attribution remains. Explicit C3 lease owners, canonical selector/options keys,
 32-per-frame/128-use bounds, typed cache/font/frame indices and stale-index faults
 are documented C3 policies. Wrapped cache and force-width glyph adjustment are
 not claimed. See [API](line-cache.md).
+
+## T127 independently owned wrapped lines
+
+Original-layout retention and min(original,wrap-width)/row-count dimensions adapt
+WrappedLineLayout from the already pinned GPUI line_layout.rs, copyright Zed
+Industries, Apache-2.0. The existing pinned ICU/greedy cluster plan remains in use.
+Explicit C3 wrapper/child leases, checked optional-width values, copied plans and
+independent font-clear lifetimes are original integration policy. Wrapped cache
+and row geometry/paint are not claimed. See [API](wrapped-lines.md).

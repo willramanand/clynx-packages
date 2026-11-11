@@ -808,3 +808,9 @@ selector/options keys, independent returned owners and checked reuse/truncate/
 finish indices. Native/fake frame, capacity, failed-return-clone, epoch and source
 lifetime checks execute. Wrapped cache and retained-line paint/Window breadth
 remain; TEXT-08 stays unearned at 52% overall / 58% Windows.
+
+T127 adds independent WrappedLine owners, checked no-wrap/width/clamp options,
+original-cluster plans and source min-width/row-count dimensions. Native/fake
+ligature, empty/fractional/64-row, nested capacity and source/clear lifetimes
+execute. Wrapped frame caching, row geometry and paint/full-service breadth
+remain; TEXT-08 stays unearned at 52% overall / 58% Windows.

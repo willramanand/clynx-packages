@@ -257,3 +257,8 @@ T126 previous/current frame promotion, usage logs and reuse/truncate/finish
 behavior adapt the already pinned GPUI line_layout.rs LineLayoutCache,
 copyright Zed Industries, Apache-2.0. Explicit bounded C3 cache ownership and
 checked frame indices are original integration policies. No dependency added.
+
+T127 selected WrappedLineLayout original-retention/width/size contracts adapt the
+already pinned GPUI line_layout.rs, copyright Zed Industries, Apache-2.0.
+Explicit checked wrapper/child leases and copied row plans are original C3 policy.
+No new dependency or redistributed font is incorporated.

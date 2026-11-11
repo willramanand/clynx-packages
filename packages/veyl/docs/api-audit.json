@@ -1287,12 +1287,14 @@
         "owned layout_line/layout_line_runs",
         "retained line geometry/cluster queries",
         "LineCache current/previous frames",
-        "layout_index/reuse_layouts/truncate_layouts/finish_frame"
+        "layout_index/reuse_layouts/truncate_layouts/finish_frame",
+        "owned WrappedLine and checked wrap options",
+        "source wrapped width/size and independent original-line clone"
       ],
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T122-T125 retained metrics/resolution/aliases and independent line ownership plus T126 bounded unwrapped current/previous frame maps, checked usage indices, transactional caller clones and lazy font-epoch refresh. Native/fake reuse, keys, capacity/failure, source lifetime and guards execute. Wrapped cache, force-width glyphs, retained-line paint, full glyph/provider/generation/reporting/Window services and qualification remain; TEXT-08 unearned."
+      "gap": "T122-T126 retained metric/resolution/alias/line/frame services plus T127 independently owned WrappedLine, original-cluster plans and source min-width/row-count dimensions. Native/fake ligature/clamp/empty/fractional/64-row, nested lease/resource capacity and clear/source-lifetime evidence executes. Wrapped frame cache, force-width glyphs, row geometry/paint, full glyph/provider/generation/reporting/Window and qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [

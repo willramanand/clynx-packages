@@ -71,3 +71,8 @@ performance or broad typography/platform qualification. See [T125 evidence](vali
 The [explicit frame cache](line-cache.md) now retains unwrapped lines across
 current/previous frames with checked range reuse. Returned TextLine owners remain
 independent of cache pins. Wrapped caches and retained-line painting remain open.
+
+`TextLine.wrap` now creates an independently owned [WrappedLine](wrapped-lines.md)
+with copied original-cluster rows and checked width/clamp options. It keeps the
+same native original and source pins; wrapper clones use separate wrapper leases.
+Wrapped frame caching and per-row paint/geometry remain separate.

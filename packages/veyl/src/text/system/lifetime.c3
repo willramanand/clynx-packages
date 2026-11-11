@@ -20,6 +20,7 @@ struct TextSystemState @private
     PrimaryFallbacks primary;
     ResolutionEntry[FONT_RESOLUTION_CACHE] resolutions; uint resolution_count,resolution_next;
     LineLeases lines;
+    WrappedLineLeases wrapped_lines;
 }
 struct TextSystem
 {
@@ -56,7 +57,7 @@ fn void? TextSystem.clear(&self)
 }
 fn void? TextSystem.close(&self)
 {
-    text_system_ok(self)!; self.state.lines.close()!;
+    text_system_ok(self)!; self.state.wrapped_lines.close()!; self.state.lines.close()!;
     discard_fonts(self); self.state.primary.dispose();
     mem::free(self.state); self.state=null; self.closed=true;
 }

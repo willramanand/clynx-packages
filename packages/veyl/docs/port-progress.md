@@ -64,3 +64,7 @@ painting and broader services keep TEXT-08 unearned: 52% overall / 58% Windows.
 T126 adds [current/previous unwrapped line reuse](line-cache.md) and checked frame
 indices ([evidence](validation-t126.md)). Wrapped cache/paint and wider services
 keep TEXT-08 unearned: unchanged 52% overall / 58% Windows.
+
+T127 adds [independent wrapped lines](wrapped-lines.md), copied original plans
+and source dimensions ([evidence](validation-t127.md)). Wrapped cache and wider
+row/paint/services keep TEXT-08 unearned: 52% overall / 58% Windows.

@@ -349,3 +349,12 @@ and source lifetime checks execute. Wrapped/force-width/paint/Window/provider
 breadth remains; 57 grouped contracts stay partial, coverage is unset and the
 estimate remains 52% overall / 58% Windows. See [API](line-cache.md) and
 [evidence](validation-t126.md).
+
+## T127 independent wrapped lines
+
+TEXTSYSTEM01 now includes WrappedLine owners with checked no-wrap/width/clamp
+values, original-cluster rows and source intrinsic width/size. Native/fake
+ligature, empty/fractional/64-row, source/epoch and nested capacity evidence
+executes. Wrapped cache and full row/paint/glyph/Window breadth remain; 57 grouped
+contracts stay partial, audited coverage is unset and estimates remain 52% overall
+/ 58% Windows. See [API](wrapped-lines.md) and [evidence](validation-t127.md).

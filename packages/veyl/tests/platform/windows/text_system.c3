@@ -33,6 +33,54 @@ fn void retained_depth(text::TextSystem* system,text::FontId id,uint depth) @noi
     text::TextLine line=system.layout_line("m0m",20,id)!!; defer line.release()!!;
     checks::check(line.measurements()!!.width>49 && line.wrap_plan(22)!!.count==3,"Retained native line and cached-cluster wrapper operate at normal depth-16 stack");
 }
+fn void wrapped_owners() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry registry; registry.init()!!;
+    text::FontFile metrics=text::font_bytes(&registry,font_fixture::METRICS[..])!!;
+    text::TextSystem system; system.init()!!;
+    text::FontId id=system.font_id(metrics.select("GPUI-C3-MetricFont")!!)!!;
+    text::TextLine line=system.layout_line("m0m",20,id)!!;
+    text::TextLineData* original=text::line_resource(line)!!;
+    uint held=dw::live_objects;
+    text::WrappedLine none=line.wrap()!!;
+    text::WrappedLine narrow=line.wrap(text::line_wrap(22)!!)!!;
+    text::WrappedLine wide=line.wrap(text::line_wrap(100)!!)!!;
+    text::WrappedLine zero=line.wrap(text::line_wrap(0)!!)!!;
+    text::WrappedLine clamped=line.wrap(text::line_wrap(22,2)!!)!!;
+    checks::check(math::abs(none.width()!!-50)<0.01 && none.plan()!!.count==1 && wide.width()!!==none.width()!! && wide.plan()!!.count==1,"Native no-wrap and wide-wrap intrinsic width match the original line");
+    checks::check(narrow.width()!!==22 && narrow.plan()!!.count==3 && narrow.size()!!.height==60 && narrow.size(20.5f)!!.height==61.5f && zero.width()!!==0 && zero.plan()!!.count==3,"Actual original m/zero cluster plan supplies source min-width and fractional row-count dimensions");
+    checks::check(clamped.plan()!!.count==2 && clamped.plan()!!.clamped && math::abs(clamped.plan()!!.rows[1].width-30)<0.01 && clamped.size()!!.height==40,"Native line clamp preserves remaining original horizontal overflow in the final row");
+    text::TextLine borrowed=narrow.unwrapped()!!;
+    checks::check(text::line_resource(borrowed)!!==original && dw::live_objects==held && borrowed.snapshot()!!.count==3,"Every wrap request retains the same original native layout and copied clusters without reshaping"); borrowed.release()!!;
+    text::TextLine empty=system.layout_line("",20,id)!!;
+    text::WrappedLine empty_wrap=empty.wrap(text::line_wrap(0)!!)!!;
+    checks::check(empty_wrap.length()!!==0 && empty_wrap.plan()!!.count==1 && empty_wrap.width()!!==0 && empty_wrap.size()!!.height==20,"Actual empty wrapped line preserves one empty row and its native height"); empty_wrap.release()!!; empty.release()!!;
+    text::FontFile ligature=text::font_bytes(&registry,font_fixture::LIGATURE[..])!!;
+    text::FontId liga_id=system.font_id(ligature.select("GPUI-C3-LigatureFont")!!)!!;
+    text::TextLine shaped=system.layout_line("ABAB",20,liga_id)!!;
+    text::WrappedLine ligatures=shaped.wrap(text::line_wrap(10)!!)!!;
+    checks::check(shaped.snapshot()!!.count==2 && ligatures.plan()!!.count==2 && ligatures.plan()!!.rows[0].last==1 && ligatures.plan()!!.rows[0].width==18 && ligatures.size()!!.width==10,"Wrapped original GSUB ligatures remain whole while source intrinsic width clips overflowing glyphs"); ligatures.release()!!; shaped.release()!!;
+    char[65] many; foreach (&byte : many) *byte='m';
+    text::TextLine large=system.layout_line((String)many[..],20,id)!!;
+    held=dw::live_objects;
+    checks::check(checks::@fault_is(large.wrap(text::line_wrap(1)!!),text::TEXT_FULL) && dw::live_objects==held && large.snapshot()!!.count==65,"Wrap-row capacity failure publishes no wrapper and preserves original native layout");
+    text::WrappedLine maximum=large.wrap(text::line_wrap(1,64)!!)!!;
+    checks::check(maximum.plan()!!.count==64 && maximum.plan()!!.clamped && maximum.size()!!.height==1280,"Explicit native wrapper clamp reaches 64 rows without atlas allocation"); maximum.release()!!; large.release()!!;
+    none.release()!!; wide.release()!!; zero.release()!!; clamped.release()!!;
+    text::WeakWrappedLine weak=narrow.downgrade()!!;
+    line.release()!!; metrics.release()!!; ligature.release()!!;
+    uint count=system.state.count;
+    checks::check(checks::@fault_is(system.close(),ownership::OWNERS_REMAIN) && system.state.count==count,"Owned native wrapper preflights service close before font state changes");
+    system.clear()!!;
+    checks::check(narrow.plan()!!.count==3 && narrow.size()!!.height==60 && checks::@fault_is(registry.close(),ownership::OWNERS_REMAIN),"Wrapped child keeps original source/native geometry alive after caller and font-ID release");
+    borrowed=narrow.unwrapped()!!;
+    checks::check(text::line_resource(borrowed)!!==original && borrowed.caret(1)!!.x>19,"Unwrapped child upgrade after font clear still queries the exact native original"); borrowed.release()!!;
+    narrow.release()!!;
+    checks::check(checks::@fault_is(weak.upgrade(),ownership::STALE_HANDLE) && dw::live_objects==baseline,"Final native wrapper release expires weak identity and closes original/native/source owners");
+    system.close()!!; registry.close()!!;
+    io::printn("Native wrapped lines V162 passed: original m/zero/ligature plans, source clipped width, clamp overflow, empty/fractional/64-row bounds, no reshaping and independent child/source lifetimes");
+}
 fn void frame_cache() @noinline
 {
     uint baseline=dw::live_objects;
@@ -309,6 +357,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    wrapped_owners();
     frame_cache();
     retained_lines();
     aliases();

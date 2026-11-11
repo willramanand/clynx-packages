@@ -978,6 +978,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T126 adds bounded unwrapped current/previous LineCache maps, checked reuse/truncate/finish indices, independent returned owners and lazy font-epoch refresh. Native/fake exact resource reuse, feature/options keys, capacity, failed clone/native publication and source lifetime checks execute. Wrapped cache/paint and wider services remain; TEXT-08 unearned, unchanged 52/100 overall and 52/90 Windows (58% rounded)."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 52,
+      "note": "T127 adds explicit independently owned WrappedLine resources over original native shaping, checked no-wrap/width/clamp values, copied cluster plans and source intrinsic dimensions. Native/fake ligature, clamp overflow, empty/fractional/64-row and nested owner/source/clear capacity evidence executes. Wrapped frame cache and broader row/paint/services remain; TEXT-08 unearned, unchanged 52/100 overall and 52/90 Windows (58% rounded)."
     }
   ]
 }

@@ -271,3 +271,7 @@ Frame cache/painting and wider text services remain open.
 [LineCache](docs/line-cache.md) adds explicit current/previous-frame unwrapped
 layout reuse and checked layout indices. Returned line owners remain independent
 of cache retirement; wrapped cache and retained-line paint integration remain.
+
+[WrappedLine](docs/wrapped-lines.md) now independently owns original shaping and
+a checked copied row plan. Width/clamp changes preserve ligatures, and intrinsic
+width/size follow the selected source rules. Wrapped cache and painting follow.

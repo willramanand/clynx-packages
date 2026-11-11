@@ -1,6 +1,60 @@
 module text_system_probe_checks;
 import text @public, text::backend @public, fallback_checks, input, ownership, font_fixture, std::math, std::io;
 alias checks=module fallback_checks;
+fn void wrapped_owners() @noinline
+{
+    text::TextSystem system; system.init()!!;
+    text::FontId id=system.font_id(text::font("GPUI-C3-MetricsProbe")!!)!!;
+    uint opened=text::backend::face_layout_opened; uint closed=text::backend::face_layout_closed;
+    text::TextLine original=system.layout_line("m",20,id)!!;
+    text::WrappedLine none=original.wrap()!!;
+    text::WrappedLine wrapped=original.wrap(text::line_wrap(10)!!)!!;
+    checks::check(none.width()!!==20 && none.plan()!!.count==1 && wrapped.width()!!==10 && wrapped.plan()!!.rows[0].width==20 && wrapped.size()!!.height==20,"No-wrap preserves original width while enabled intrinsic width clips the overflowing original row");
+    checks::check(wrapped.size(20.5f)!!.height==20.5f && wrapped.font_size()!!==20 && wrapped.length()!!==1 && wrapped.ascent()!!==16 && wrapped.descent()!!==4,"Wrapped metadata and fractional size override reuse the original line metrics");
+    char[1] output; (void)wrapped.copy_text(output[..])!!;
+    checks::check(output[0]=='m' && checks::@fault_is(wrapped.size(-1),text::INVALID_TEXT),"Wrapped text copies original bytes and rejects invalid size override");
+    text::WrapPlan copy=wrapped.plan()!!; copy.rows[0].width=1;
+    checks::check(wrapped.plan()!!.rows[0].width==20 && wrapped.options()!!.enabled,"Copied plan/options cannot replace retained wrapper metadata");
+    text::TextLine unwrapped=wrapped.unwrapped()!!;
+    checks::check(text::line_resource(unwrapped)!!==text::line_resource(original)!! && text::backend::face_layout_opened==opened+1,"Independent unwrapped clone and multiple wraps share exact original native layout"); unwrapped.release()!!;
+    text::WrappedLine cloned=wrapped.clone()!!;
+    text::WeakWrappedLine weak=wrapped.downgrade()!!;
+    text::WrappedLine borrowed=wrapped; borrowed.release()!!;
+    checks::check(checks::@fault_is(wrapped.width(),ownership::STALE_HANDLE) && cloned.width()!!==10,"Assignment aliases a wrapped lease while explicit clone remains owned"); wrapped={};
+    wrapped=cloned.take();
+    checks::check(!cloned.system,"Wrapped take clears the source by convention");
+    cloned=weak.upgrade()!!; cloned.release()!!;
+    uint count=system.state.count;
+    checks::check(checks::@fault_is(system.close(),ownership::OWNERS_REMAIN) && system.state.count==count && system.font_metrics(id)!!.units_per_em==1000,"Wrapper owners reject service close before changing font state");
+    text::TextSystem foreign; foreign.init()!!;
+    borrowed=wrapped; borrowed.system=&foreign;
+    checks::check(checks::@fault_is(borrowed.width(),ownership::STALE_HANDLE),"Foreign parent cannot interpret a wrapper lease"); foreign.close()!!;
+    uint thread=system.thread; system.thread++;
+    checks::check(checks::@fault_is(wrapped.size(),text::WRONG_THREAD) && checks::@fault_is(weak.upgrade(),text::WRONG_THREAD),"Wrapper queries and weak upgrades retain thread guards"); system.thread=thread;
+    text::TextSystem moved=system; borrowed=wrapped; borrowed.system=&moved;
+    checks::check(checks::@fault_is(borrowed.width(),text::TEXT_SYSTEM_MOVED),"Copied parent rejects wrapped ownership access");
+    none.release()!!; wrapped.release()!!;
+    checks::check(checks::@fault_is(weak.upgrade(),ownership::STALE_HANDLE),"Final wrapper owner release expires its weak token without retiring original line");
+    text::WrappedLine[64] wrappers;
+    foreach (&entry : wrappers) *entry=original.wrap(text::line_wrap(10)!!)!!;
+    checks::check(checks::@fault_is(original.wrap(),ownership::CAPACITY) && original.measurements()!!.width==20,"Wrapper object capacity rolls back staged child clone and preserves original layout");
+    foreach (&entry : wrappers) entry.release()!!;
+    wrapped=original.wrap()!!;
+    text::WrappedLine[255] clones; foreach (&entry : clones) *entry=wrapped.clone()!!;
+    checks::check(checks::@fault_is(wrapped.clone(),ownership::CAPACITY) && checks::@fault_is(original.wrap(),ownership::CAPACITY),"Wrapper lease exhaustion rejects both clone and new wrapper admission with child cleanup");
+    foreach (&entry : clones) entry.release()!!;
+    text::TextLine[254] line_clones; foreach (&entry : line_clones) *entry=original.clone()!!;
+    checks::check(checks::@fault_is(original.wrap(),ownership::CAPACITY) && checks::@fault_is(wrapped.unwrapped(),ownership::CAPACITY),"Child-line lease exhaustion rolls back wrapper staging and unwrapped clone query");
+    cloned=wrapped.clone()!!; cloned.release()!!;
+    foreach (&entry : line_clones) entry.release()!!;
+    original.release()!!; system.clear()!!;
+    checks::check(wrapped.size()!!.width==20 && wrapped.size()!!.height==20,"Wrapped child owns original layout after caller release and font epoch clear");
+    wrapped.release()!!;
+    checks::check(text::backend::face_layout_opened-opened==1 && text::backend::face_layout_closed-closed==1,"All wrapper plans and failures reshape zero times and close the original layout once");
+    system.close()!!;
+    checks::check(checks::@fault_is(weak.upgrade(),text::TEXT_SYSTEM_CLOSED),"Closed parent rejects wrapper weak access before freed registry storage");
+    io::printn("Synthetic wrapped lines V162 passed: width/size/plan copies, original-layout sharing, explicit alias/clone/take/weak, atomic close/clear, object/wrapper/child-lease capacity cleanup");
+}
 fn void frame_cache() @noinline
 {
     text::TextSystem system; system.init()!!;
@@ -208,6 +262,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    wrapped_owners();
     frame_cache();
     retained_lines();
     resolution();
