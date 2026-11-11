@@ -8,6 +8,8 @@ $python = Get-ProjectPython
 if ($LASTEXITCODE) { throw 'Generated wgpu bindings drifted from pinned headers.' }
 & $python "$PSScriptRoot/bindings/dwrite.py" --check
 if ($LASTEXITCODE) { throw 'DirectWrite declarations drifted from pinned SDK.' }
+& $python "$PSScriptRoot/generate-context-facade.py" --check
+if ($LASTEXITCODE) { throw 'Generated AppContext forwarding drifted.' }
 & $python "$PSScriptRoot/bindings/wic.py" --check
 if ($LASTEXITCODE) { throw 'WIC declarations drifted from pinned SDK.' }
 & $python "$PSScriptRoot/fixtures/images.py" --check
@@ -25,6 +27,7 @@ $appSources = @("$root/src/core/rendezvous.c3", "$root/src/core/task_rendezvous.
 $sourceConfig = Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json
 $uiSources = Get-ProjectSources $root $sourceConfig $sourceConfig.targets.$Target
 $fixtures = @(
+    @{ File = 'app_context_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit adopt or typed resource operations' },
     @{ File = 'svg_cache_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'asset_blob_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'asset_source_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },

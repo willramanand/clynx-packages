@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "forwarders": [
+    {
+      "name": "new",
+      "result": "Entity",
+      "parameters": "Type value",
+      "target": "new",
+      "arguments": "value"
+    },
+    {
+      "name": "reserve_entity",
+      "result": "Reservation",
+      "parameters": "",
+      "target": "reserve",
+      "arguments": ""
+    },
+    {
+      "name": "insert_entity",
+      "result": "Entity",
+      "parameters": "Reservation* reservation,Type value",
+      "target": "insert",
+      "arguments": "reservation,value"
+    }
+  ]
+}
