@@ -328,3 +328,14 @@ Retained line/provider/generation/Window breadth and broad qualification remain.
 The 57 grouped contracts remain partial, audited coverage is unset and estimates
 remain 52% overall / 58% Windows. See [API](text-system.md) and
 [evidence](validation-t124.md).
+
+## T125 explicit retained line ownership
+
+TEXTSYSTEM01 now includes independent original native line owners, typed font-ID
+runs, copied source/fonts/clusters and reused geometry/wrap queries. Native/fake
+clear/close, capacity, staged failure, mixed features, empty/supplementary and
+normal-stack checks execute. Frame cache/reuse indices, retained-line paint,
+full glyph/provider/generation/Window services and qualification remain. The
+57 grouped contracts stay partial; audited coverage remains unset and estimates
+remain 52% overall / 58% Windows. See [API](retained-lines.md) and
+[evidence](validation-t125.md).

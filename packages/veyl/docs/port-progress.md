@@ -56,3 +56,7 @@ fixed estimate remains 52% overall / 58% Windows.
 T124 adds exact family aliases and the read-only Windows UI-font snapshot
 ([API](text-system.md), [evidence](validation-t124.md)). Retained line/provider/
 generation services remain; TEXT-08 stays unearned at 52% overall / 58% Windows.
+
+T125 adds [explicit retained line owners](retained-lines.md) and independent
+native geometry/source lifetimes ([evidence](validation-t125.md)). Frame caches,
+painting and broader services keep TEXT-08 unearned: 52% overall / 58% Windows.

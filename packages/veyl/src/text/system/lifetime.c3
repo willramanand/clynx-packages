@@ -1,5 +1,5 @@
 module text;
-import platform, text::backend @public;
+import platform, text::backend @public, ownership::lease @public;
 struct ScalarGlyph @private { uint scalar,index; }
 struct DesignGlyph @private { uint index; GlyphMeasurements design; }
 struct IsolatedWidth @private { uint scalar,size; LineOptions options; float width; }
@@ -19,6 +19,7 @@ struct TextSystemState @private
     FontEntry[FONT_SERVICE_LIMIT] fonts; uint count;
     PrimaryFallbacks primary;
     ResolutionEntry[FONT_RESOLUTION_CACHE] resolutions; uint resolution_count,resolution_next;
+    LineLeases lines;
 }
 struct TextSystem
 {
@@ -55,7 +56,8 @@ fn void? TextSystem.clear(&self)
 }
 fn void? TextSystem.close(&self)
 {
-    text_system_ok(self)!; discard_fonts(self); self.state.primary.dispose();
+    text_system_ok(self)!; self.state.lines.close()!;
+    discard_fonts(self); self.state.primary.dispose();
     mem::free(self.state); self.state=null; self.closed=true;
 }
 fn void TextSystem.dispose(&self) { if (self.anchor && !self.closed) self.close()!!; }

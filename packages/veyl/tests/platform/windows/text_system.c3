@@ -27,6 +27,85 @@ fn void same_pixels(text::Atlas* atlas,text::Run a,text::Run b)
     for (uint y=0;y<a.pixel_height;y++) for (uint x=0;x<a.pixel_width;x++)
     { checks::check(atlas.pixels[(a.y+y)*text::WIDTH+a.x+x]==atlas.pixels[(b.y+y)*text::WIDTH+b.x+x],"Every native alias coverage byte matches the independently selected concrete family"); }
 }
+fn void retained_depth(text::TextSystem* system,text::FontId id,uint depth) @noinline
+{
+    if (depth) { retained_depth(system,id,depth-1); return; }
+    text::TextLine line=system.layout_line("m0m",20,id)!!; defer line.release()!!;
+    checks::check(line.measurements()!!.width>49 && line.wrap_plan(22)!!.count==3,"Retained native line and cached-cluster wrapper operate at normal depth-16 stack");
+}
+fn void retained_lines() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry registry; registry.init()!!;
+    text::FontFile metrics=text::font_bytes(&registry,font_fixture::METRICS[..])!!;
+    text::Font font=metrics.select("GPUI-C3-MetricFont")!!;
+    text::TextSystem system; system.init()!!;
+    text::FontId id=system.font_id(font)!!;
+    retained_depth(&system,id,16);
+    text::LineOptions options=text::line_options(30,1)!!;
+    char[3] source={'m','0','m'};
+    text::TextLine line=system.layout_line((String)source[..],20,id,options)!!;
+    source[0]='0';
+    text::TextLineData* data=text::line_resource(line)!!;
+    void* original=data.layout.state; uint held=dw::live_objects;
+    text::Atlas* atlas=mem::new(text::Atlas); defer mem::free(atlas); atlas.reset()!!;
+    text::ShapedLine independent=atlas.shape("m0m",20,font,options)!!;
+    text::ShapedLine copied=line.snapshot()!!;
+    checks::check(copied.width==independent.width && copied.height==independent.height && copied.count==independent.count && (String)copied.storage[:copied.length]=="m0m","Retained original native clusters match independent scoped shaping and copied source survives caller mutation");
+    foreach (i,cluster : copied.clusters[:copied.count])
+    { checks::check(cluster.start==independent.clusters[i].start && cluster.end==independent.clusters[i].end && cluster.x==independent.clusters[i].x && cluster.width==independent.clusters[i].width,"Each retained cluster preserves original native positions and UTF8 boundaries"); }
+    text::LineMeasurements measurement=line.measurements()!!;
+    checks::check(math::abs(measurement.width-53)<0.01 && measurement.height==30 && line.caret(1)!!.x==atlas.caret("m0m",20,1,font,options)!!.x && line.hit_text(15,0)!!.offset==atlas.hit_text("m0m",20,15,0,font,options)!!.offset,"Retained configured metrics/caret/hit match independent actual native queries");
+    text::Regions regions=line.selection_regions(1,2)!!;
+    text::Regions expected=atlas.selection_regions("m0m",20,1,2,font,options)!!;
+    checks::check(regions.count==expected.count && regions.count==1 && regions.storage[0].width==expected.storage[0].width && line.wrap_plan(22)!!.count==3,"Retained selection and original-cluster wrap reuse agree with native geometry");
+    checks::check(data.layout.state==original && dw::live_objects==held,"Repeated retained geometry/snapshot/wrap queries preserve the same native layout and tracked owner count");
+    char[3] output; uint length=line.copy_text(output[..])!!;
+    checks::check(length==3 && (String)output[..]=="m0m","Retained line returns copied exact source");
+    text::FontFile features=text::font_bytes(&registry,font_fixture::FEATURES[..])!!;
+    text::Font enabled=features.select("GPUI-C3-FeatureFont")!!;
+    text::Font disabled=enabled.with_features(text::disable_ligatures())!!;
+    text::FontId enabled_id=system.font_id(enabled)!!;
+    text::FontId disabled_id=system.font_id(disabled)!!;
+    text::FontIdRun[2] runs={{1,disabled_id},{1,enabled_id}};
+    text::TextLine mixed=system.layout_line_runs("AA",20,runs[..])!!;
+    checks::check(math::abs(mixed.measurements()!!.width-30)<0.01 && math::abs(mixed.caret(1)!!.x-12)<0.01 && mixed.fonts()!!.count==2,"Typed font-ID runs retain original mixed OpenType feature shaping"); mixed.release()!!;
+    text::TextLine empty=system.layout_line("",20,id)!!;
+    checks::check(empty.snapshot()!!.count==0 && !empty.copy_text({})!! && empty.caret(0)!!.x==0 && empty.fonts()!!.count==0,"Explicit empty-font line retains native empty geometry and no fabricated run"); empty.release()!!;
+    empty=system.layout_line_runs("",20,{},{},id)!!;
+    checks::check(empty.measurements()!!.width==0 && empty.primary_font()!!.length==font.length,"Typed-run empty layout uses the explicit empty-font ID"); empty.release()!!;
+    text::TextLine unicode=system.layout_line("A😀B",20,id)!!;
+    checks::check(checks::@fault_is(unicode.caret(2),text::INVALID_TEXT) && unicode.caret(5)!!.height>0 && unicode.selection_regions(1,5)!!.count>0,"Native retained layout preserves supplementary UTF8 boundaries and rejects a split scalar"); unicode.release()!!;
+    text::FontIdRun[1] invalid={{2,id}};
+    checks::check(checks::@fault_is(system.layout_line_runs("A",20,invalid[..]),text::INVALID_TEXT) && checks::@fault_is(system.layout_line("A\nB",20,id),text::INVALID_TEXT),"Invalid typed-run coverage and hard lines reject before native owner admission");
+    text::TextLine[255] clones; foreach (&entry : clones) *entry=line.clone()!!;
+    held=dw::live_objects;
+    checks::check(checks::@fault_is(system.layout_line("m",20,id),ownership::CAPACITY) && dw::live_objects==held && line.measurements()!!.width==measurement.width,"Actual successful native staging followed by line lease exhaustion rolls back every tracked owner");
+    foreach (&entry : clones) entry.release()!!;
+    text::FontFile primary=text::font_bytes(&registry,font_fixture::ONLY_A[..])!!;
+    text::FontFile target=text::font_bytes(&registry,font_fixture::ONLY_B[..])!!;
+    text::Font[1] targets={target.select("GPUI-C3-OnlyB")!!};
+    text::FontFallbacks policy=text::font_fallback_sources(&registry,targets[..])!!;
+    text::WeakFontFallbacks weak_policy=policy.downgrade()!!;
+    text::WeakFontFile weak_metrics=metrics.downgrade()!!;
+    text::Font selected=primary.select("GPUI-C3-OnlyA")!!.with_fallbacks(policy)!!;
+    text::FontId fallback_id=system.font_id(selected)!!;
+    text::TextLine fallback=system.layout_line("AB",20,fallback_id)!!;
+    policy.release()!!; target.release()!!; primary.release()!!; features.release()!!; metrics.release()!!;
+    uint count=system.state.count;
+    checks::check(checks::@fault_is(system.close(),ownership::OWNERS_REMAIN) && system.state.count==count && system.font_metrics(id)!!.units_per_em==1000,"Live retained native lines reject service close atomically");
+    text::WeakTextLine weak_line=line.downgrade()!!;
+    system.clear()!!;
+    checks::check(checks::@fault_is(system.font_metrics(id),text::STALE_FONT_ID) && line.measurements()!!.width==measurement.width && line.caret(1)!!.x>20 && math::abs(fallback.measurements()!!.width-30)<0.01 && math::abs(fallback.selection_regions(1,2)!!.storage[0].width-18)<0.01,"Retained native lines preserve original metrics/features/fallback geometry after every caller source owner and font ID is released");
+    text::Font copied_font=line.primary_font()!!;
+    (void)copied_font.canonical()!!;
+    checks::check(checks::@fault_is(registry.close(),ownership::OWNERS_REMAIN),"Independent retained line source and policy pins keep parent registry alive after font clear");
+    line.release()!!; fallback.release()!!;
+    checks::check(checks::@fault_is(weak_line.upgrade(),ownership::STALE_HANDLE) && checks::@fault_is(weak_policy.upgrade(),ownership::STALE_HANDLE) && checks::@fault_is(weak_metrics.upgrade(),ownership::STALE_HANDLE),"Final line releases retire weak line, source and policy identities");
+    checks::check(checks::@fault_is(copied_font.canonical(),ownership::STALE_HANDLE) && dw::live_objects==baseline,"Borrowed selector expires after final retained line release and all tracked native owners close");
+    system.close()!!; registry.close()!!;
+    io::printn("Native retained lines V160 passed: original clusters/geometry reuse, typed feature runs, empty/supplementary input, depth16, late lease rollback, independent clear lifetimes and atomic close");
+}
 fn void aliases() @noinline
 {
     uint baseline=dw::live_objects;
@@ -180,6 +259,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    retained_lines();
     aliases();
     resolution();
     uint baseline=dw::live_objects;

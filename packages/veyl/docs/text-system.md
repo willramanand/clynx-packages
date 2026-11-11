@@ -150,3 +150,11 @@ when OS preferences change, and TextSystem.clear does not refresh it. Live font/
 preference generations and broader provider services remain separate work.
 The common mapping is portable; macOS/Linux native adapters remain unimplemented.
 See [T124 evidence](validation-t124.md).
+
+## Retained line owners
+
+`layout_line` and typed `layout_line_runs` now return explicit owned TextLine
+resources with copied source/font/cluster metadata and retained original native
+geometry. Line owners survive font-cache clear; service close rejects outstanding
+lines before mutation. See [ownership and queries](retained-lines.md). Frame
+caching, retained-line painting and full glyph/Window facades remain separate.

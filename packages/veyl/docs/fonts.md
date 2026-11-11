@@ -136,3 +136,8 @@ now covers `.SystemUIFont`, current Zed names and legacy Plex names. Windows
 membership/selection/metrics/ranges/fallbacks share expansion; public selectors
 keep logical names and checked weak identities. No alias installs or bundles a
 font. UI preferences are a copied first-use snapshot; live updates remain open.
+
+[Retained line owners](retained-lines.md) now pin copied font selectors and the
+original native layout across font-ID clear. Typed FontId runs retain mixed file/
+feature/fallback geometry. Public snapshots/selectors remain copied values; they
+add no implicit owner. Frame cache/painting and broader font services remain.

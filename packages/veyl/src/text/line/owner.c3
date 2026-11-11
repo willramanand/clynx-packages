@@ -1,0 +1,97 @@
+// Selected retained line behavior follows pinned GPUI text_system/line_layout,
+// Zed Industries, Apache-2.0. Explicit C3 lease/lifetime rules are original.
+module text;
+import ownership, ownership::lease @public, text::backend @public;
+struct LineFontPin @private { FontFile file; FontFallbacks policy; }
+struct TextLineData @private
+{
+    backend::Layout layout;
+    char[MAX_TEXT] storage; uint length,size;
+    Font primary; FontRuns fonts; LineOptions options;
+    LineFontPin[FONT_RUN_LIMIT] pins; uint pin_count;
+    ShapedLine snapshot;
+}
+struct LineResource @private { TextLineData* data; }
+fn void LineResource.dispose(&self)
+{
+    if (self.data)
+    {
+        self.data.layout.close();
+        for (uint i=self.data.pin_count;i>0;i--)
+        { self.data.pins[i-1].policy.dispose(); self.data.pins[i-1].file.dispose(); }
+        mem::free(self.data);
+    }
+    *self={};
+}
+alias LineLeases=lease::Registry{LineResource};
+alias LineOwner=lease::Owner{LineResource};
+alias LineToken=lease::Weak{LineResource};
+struct TextLine { TextSystem* system; LineOwner token; }
+struct WeakTextLine { TextSystem* system; LineToken token; }
+struct FontIdRun { uint length; FontId font; }
+struct LineMeasurements { float width,height,baseline,ascent,descent; }
+fn TextLineData*? line_resource(TextLine value) @private
+{
+    if (!value.system) return ownership::STALE_HANDLE~;
+    text_system_ok(value.system)!;
+    if (value.token.registry!=&value.system.state.lines) return ownership::STALE_HANDLE~;
+    LineResource* resource=lease::access{LineResource}(value.token)!;
+    if (!resource.data) return ownership::STALE_HANDLE~;
+    return resource.data;
+}
+fn TextLine? TextLine.clone(self)
+{ (void)line_resource(self)!; return {self.system,self.token.clone()!}; }
+fn TextLine TextLine.take(&self) { TextLine value=*self; *self={}; return value; }
+fn void? TextLine.release(&self)
+{ (void)line_resource(*self)!; self.token.release()!; *self={}; }
+fn void TextLine.dispose(&self) { if (self.system) self.release()!!; }
+fn WeakTextLine? TextLine.downgrade(self)
+{ (void)line_resource(self)!; return {self.system,self.token.downgrade()!}; }
+fn TextLine? WeakTextLine.upgrade(self)
+{
+    if (!self.system) return ownership::STALE_HANDLE~;
+    text_system_ok(self.system)!;
+    if (self.token.registry!=&self.system.state.lines) return ownership::STALE_HANDLE~;
+    return {self.system,self.token.upgrade()!};
+}
+fn void? pin_line_font(TextLineData* data,Font font) @private
+{
+    LineFontPin* pin=&data.pins[data.pin_count++];
+    if (sourced(font)) pin.file=font.source.upgrade()!;
+    if (sourced_fallbacks(font)) pin.policy=font.fallbacks.upgrade()!;
+}
+fn TextLine? retain_layout(TextSystem* system,String value,uint size,Font primary,FontRuns fonts,LineOptions options) @private @noinline
+{
+    LineResource resource={mem::new(TextLineData)}; bool published=false;
+    defer { if (!published) resource.dispose(); }
+    TextLineData* data=resource.data;
+    data.length=(uint)value.len; data.size=size; data.primary=primary; data.fonts=fonts; data.options=options;
+    if (!fonts.count) { pin_line_font(data,primary)!; }
+    else { foreach (entry : fonts.entries[:fonts.count]) pin_line_font(data,entry.font)!; }
+    foreach (i,byte : value) data.storage[i]=byte;
+    if (fonts.count>1)
+    { if (!data.layout.open_runs(value,size,fonts)) return TEXT_FAILED~; }
+    else { if (!data.layout.open_font(value,size,primary)) return TEXT_FAILED~; }
+    if (!data.layout.configure(value,options)) return TEXT_FAILED~;
+    data.snapshot=shape_snapshot(&data.layout,value)!;
+    LineOwner token=system.state.lines.new(resource)!; published=true;
+    return {system,token};
+}
+fn TextLine? TextSystem.layout_line(&self,String value,uint size,FontId id,LineOptions options={})
+{
+    Font primary=self.get_font_for_id(id)!; valid(value,size)!; options=options.canonical()!;
+    FontRuns fonts;
+    if (value.len) { fonts.count=1; fonts.entries[0]={(uint)value.len,primary}; }
+    return retain_layout(self,value,size,primary,fonts,options);
+}
+fn TextLine? TextSystem.layout_line_runs(&self,String value,uint size,FontIdRun[] entries,LineOptions options={},FontId empty_font={})
+{
+    text_system_ok(self)!; valid(value,size)!; options=options.canonical()!;
+    if (entries.len>FONT_RUN_LIMIT) return INVALID_TEXT~;
+    if (!value.len && !entries.len) return self.layout_line(value,size,empty_font,options);
+    FontRun[FONT_RUN_LIMIT] converted;
+    foreach (i,entry : entries) converted[i]={entry.length,self.get_font_for_id(entry.font)!};
+    FontRuns fonts=font_runs(value,converted[:entries.len])!;
+    if (!fonts.count) return INVALID_TEXT~;
+    return retain_layout(self,value,size,fonts.entries[0].font,fonts,options);
+}

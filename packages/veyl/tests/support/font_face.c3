@@ -6,6 +6,7 @@ uint face_opened,face_closed,face_metric_calls,face_index_calls,face_glyph_calls
 bool face_fail_open,face_fail_metrics,face_fail_index,face_fail_glyph;
 uint face_layout_opened,face_layout_closed;
 bool face_fail_layout,face_fail_configure;
+bool face_fail_clusters;
 fn bool FaceData.open(&self,text::Font font,bool* missing=null)
 {
     if (missing) *missing=false;

@@ -796,3 +796,9 @@ font snapshot, shared by membership/selection/metrics/ranges/fallbacks. Original
 coverage masks and native geometry agree with concrete names. Live font settings,
 retained line/provider services and broad qualification remain; TEXT-08 stays
 unearned at 52% overall / 58% Windows.
+
+T125 adds explicit retained original native line owners, typed FontId runs and
+copied source/cluster/geometry/wrap queries. Native/fake ownership, independent
+clear lifetimes, atomic close, capacity rollback and normal-stack checks execute.
+Previous/current-frame cache/painting and full glyph/provider/Window breadth
+remain; TEXT-08 stays unearned at 52% overall / 58% Windows.

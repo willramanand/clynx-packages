@@ -1374,3 +1374,13 @@ Consistent native expansion, logical C3 cache identities, copied process snapsho
 and strict malformed-value fallback are documented C3 policies. Independent
 Windows SDK facts check the private LOGFONT layout/action/conversion flag.
 No new font or runtime dependency is incorporated. See [API](text-system.md).
+
+## T125 independently retained lines
+
+Selected original-shape line reuse and copied geometry contracts follow the
+already pinned GPUI text_system.rs and line_layout.rs. Zed Industries Apache-2.0
+attribution remains. The C3 TextLine is an explicit lease owner of a private native
+layout, not Arc. Independent line/font epochs, copied source/fonts/cluster data,
+explicit policy/file pins and preflight close are original C3 lifetime policy.
+No full glyph facade, previous/current-frame cache or retained-line paint is
+claimed in this slice. See [API](retained-lines.md).

@@ -1,8 +1,10 @@
 module text_system_checks;
-import text, fallback_checks, std::io;
+import text, fallback_checks, ownership, std::io;
 alias checks=module fallback_checks;
 fn void values()
 {
+    text::TextLine unissued; text::WeakTextLine absent;
+    checks::check(checks::@fault_is(unissued.measurements(),ownership::STALE_HANDLE) && checks::@fault_is(absent.upgrade(),ownership::STALE_HANDLE),"Unissued retained line owner/weak values reject before service access");
     checks::check(text::font_name_with_fallbacks(".SystemUIFont","Custom UI")=="Custom UI" && text::font_name_with_fallbacks(".SystemUIFont","")=="","System UI alias borrows the supplied platform family without owner or availability claim");
     checks::check(text::font_name_with_fallbacks(".ZedSans","")=="IBM Plex Sans" && text::font_name_with_fallbacks("Zed Plex Sans","")=="IBM Plex Sans","Current and legacy sans aliases preserve exact pinned mapping");
     checks::check(text::font_name_with_fallbacks(".ZedMono","")=="Lilex" && text::font_name_with_fallbacks("Zed Plex Mono","")=="Lilex","Current and legacy mono aliases preserve exact pinned mapping");

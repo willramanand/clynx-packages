@@ -973,3 +973,10 @@ face selection, whole/range layout and fallback mapping. The UI family is a
 copied first-use process snapshot from the read-only icon-title LOGFONT query;
 no native pointer or setting mutation escapes. Live preference updates are not
 claimed. Alias and concrete selectors may retain separate cache identities.
+
+Retained line ownership lives in `src/text/line`, separate from primary font
+resolution and metrics in `src/text/system`. A private heap resource stores one
+original native layout, copied source/fonts/options/cluster geometry and explicit
+source/policy pins. Checked typed lease owners live in the service registry;
+clearing FontIds does not retire an owned line. Closing the service preflights
+outstanding lines before mutation. Frame caches and painting follow separately.

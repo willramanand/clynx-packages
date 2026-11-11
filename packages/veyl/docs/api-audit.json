@@ -1283,12 +1283,14 @@
         "direct/missing/fallback resolution cache",
         "ordered primary fallback stack",
         "font_name_with_fallbacks",
-        "Windows system UI font snapshot"
+        "Windows system UI font snapshot",
+        "owned layout_line/layout_line_runs",
+        "retained line geometry/cluster queries"
       ],
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T122 retained metrics/query service, T123 ordered primary resolution and T124 exact logical aliases/shared native expansion plus read-only copied UI-family snapshot. Native/pure masks/ranges/Frame/fallback/cache/lifetime evidence executes; alias/concrete IDs may be distinct. Full retained line/wrapper/provider services, generation/reporting, Window/TextStyle and broad qualification remain; TEXT-08 unearned."
+      "gap": "T122-T124 metrics, primary resolution and aliases plus T125 explicit retained original-layout line owners, copied cluster/source/font metadata and geometry/wrap queries. Clear/close, native/fake failures, lease/object capacity, mixed features, empty/supplementary input and normal-stack ownership evidence execute. Previous/current-frame cache/reuse indices, retained-line painting, full glyph/provider/generation/reporting/Window services and broad qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [

@@ -1,6 +1,64 @@
 module text_system_probe_checks;
 import text @public, text::backend @public, fallback_checks, input, ownership, font_fixture, std::math, std::io;
 alias checks=module fallback_checks;
+fn void retained_lines() @noinline
+{
+    uint opened=text::backend::face_layout_opened; uint closed=text::backend::face_layout_closed;
+    text::TextSystem system; system.init()!!;
+    text::Font font=text::font("GPUI-C3-MetricsProbe")!!;
+    text::FontId id=system.font_id(font)!!;
+    char[1] input_value={'m'};
+    text::TextLine line=system.layout_line((String)input_value[..],20,id,text::line_options(30,1)!!)!!;
+    input_value[0]='0';
+    text::LineMeasurements measurement=line.measurements()!!;
+    char[1] copied; uint length=line.copy_text(copied[..])!!;
+    checks::check(length==1 && copied[0]=='m' && measurement.width==21 && measurement.height==30 && measurement.baseline==21 && measurement.ascent==16 && measurement.descent==4,"Retained line copies original source and separates configured baseline from natural ascent/descent");
+    checks::check(checks::@fault_is(line.copy_text({}),text::TEXT_FULL),"Short output rejects without mutating retained text");
+    text::ShapedLine snapshot=line.snapshot()!!; snapshot.width=1;
+    checks::check(line.snapshot()!!.width==21 && line.fonts()!!.count==1 && text::same_font(line.primary_font()!!,font),"Copied fonts and cluster snapshot cannot replace retained state");
+    checks::check(line.caret(1)!!.x==21 && line.hit_text(11,0)!!.offset==1 && line.selection_regions(0,1)!!.storage[0].width==21 && line.wrap_plan(10)!!.count==1,"Geometry and wrap planning reuse the original retained configured layout");
+    checks::check(checks::@fault_is(line.caret(2),text::INVALID_TEXT) && checks::@fault_is(line.selection_regions(1,0),text::INVALID_TEXT) && checks::@fault_is(line.wrap_plan(-1),text::INVALID_TEXT),"Retained queries guard source offsets, ranges and widths before backend access");
+    checks::check(text::backend::face_layout_opened==opened+1,"Repeated retained line queries open no additional backend layout");
+    text::WeakTextLine weak=line.downgrade()!!;
+    text::TextLine cloned=line.clone()!!;
+    text::TextLine borrowed=line; borrowed.release()!!;
+    checks::check(checks::@fault_is(line.measurements(),ownership::STALE_HANDLE) && cloned.measurements()!!.width==21,"Assignment aliases one line lease; explicit clone preserves an independent owner"); line={};
+    text::TextLine moved=cloned.take();
+    checks::check(!cloned.system && moved.measurements()!!.width==21,"Explicit take clears the source owner by convention");
+    text::TextLine upgraded=weak.upgrade()!!; upgraded.release()!!;
+    uint count=system.state.count;
+    checks::check(checks::@fault_is(system.close(),ownership::OWNERS_REMAIN) && system.state.count==count && system.font_metrics(id)!!.units_per_em==1000 && moved.measurements()!!.width==21,"Outstanding retained line rejects service close before clearing faces or state");
+    system.clear()!!;
+    checks::check(checks::@fault_is(system.font_metrics(id),text::STALE_FONT_ID) && moved.caret(1)!!.x==21,"Font ID clear does not retire independently owned native line geometry");
+    text::TextSystem foreign; foreign.init()!!;
+    text::TextLine forged=moved; forged.system=&foreign;
+    checks::check(checks::@fault_is(forged.measurements(),ownership::STALE_HANDLE),"Foreign service cannot interpret a retained line lease"); foreign.close()!!;
+    uint thread=system.thread; system.thread++;
+    checks::check(checks::@fault_is(moved.measurements(),text::WRONG_THREAD) && checks::@fault_is(weak.upgrade(),text::WRONG_THREAD),"Line queries and weak upgrades retain owner-thread checks"); system.thread=thread;
+    text::TextSystem copied_system=system; forged=moved; forged.system=&copied_system;
+    checks::check(checks::@fault_is(forged.measurements(),text::TEXT_SYSTEM_MOVED),"Copied parent cannot act as retained line owner");
+    moved.release()!!;
+    checks::check(checks::@fault_is(weak.upgrade(),ownership::STALE_HANDLE),"Final line owner release expires weak token before reusing a slot");
+    id=system.font_id(font)!!;
+    text::backend::face_fail_configure=true;
+    checks::check(checks::@fault_is(system.layout_line("m",20,id),text::TEXT_FAILED),"Retained configure failure closes staged native layout without owner"); text::backend::face_fail_configure=false;
+    text::backend::face_fail_clusters=true;
+    checks::check(checks::@fault_is(system.layout_line("m",20,id),text::TEXT_FAILED),"Later cluster failure closes staged layout without resource publication"); text::backend::face_fail_clusters=false;
+    text::TextLine[64] lines;
+    foreach (&entry : lines) *entry=system.layout_line("m",20,id)!!;
+    checks::check(checks::@fault_is(system.layout_line("m",20,id),ownership::CAPACITY) && lines[0].measurements()!!.width==20,"Line object capacity rolls back the staged layout and preserves existing owners");
+    foreach (&entry : lines) entry.release()!!;
+    line=system.layout_line("m",20,id)!!;
+    text::TextLine[255] owners; foreach (&entry : owners) *entry=line.clone()!!;
+    checks::check(checks::@fault_is(line.clone(),ownership::CAPACITY) && checks::@fault_is(system.layout_line("m",20,id),ownership::CAPACITY),"Line lease exhaustion rejects clone and staged new-layout owner publication");
+    owners[0].release()!!; upgraded=line.clone()!!; upgraded.release()!!;
+    for (uint i=1;i<owners.len;i++) owners[i].release()!!;
+    line.release()!!;
+    checks::check(text::backend::face_layout_opened-opened==text::backend::face_layout_closed-closed,"All successful, failed and capacity-rejected synthetic layouts close once");
+    system.close()!!;
+    checks::check(checks::@fault_is(weak.upgrade(),text::TEXT_SYSTEM_CLOSED),"Closed parent rejects weak upgrade before freed line registry access");
+    io::printn("Synthetic retained lines V160 passed: explicit alias/clone/take/weak ownership, copied source/snapshot, reused geometry, clear/atomic close, failure and object/lease capacity cleanup");
+}
 fn void resolution() @noinline
 {
     text::TextSystem system; system.init()!!;
@@ -77,6 +135,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    retained_lines();
     resolution();
     uint opened=text::backend::face_opened; uint closed=text::backend::face_closed;
     text::TextSystem system; system.init()!!;

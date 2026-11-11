@@ -97,10 +97,28 @@ fn void Layout.close(&self)
     mem::free(self.state); self.state=null;
 }
 fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, float y) => false;
-fn bool Layout.caret(&self, String value, uint offset, geometry::Caret* output) => false;
-fn bool Layout.hit(&self, String value, float x, float y, geometry::Hit* output) => false;
+fn bool Layout.caret(&self, String value, uint offset, geometry::Caret* output)
+{
+    RichProbe* probe=self.state;
+    if (!probe || !probe.metric_scalar || value.len!=1 || offset>1) return false;
+    *output={offset ? self.metrics.trailing_width : 0,0,self.metrics.height}; return true;
+}
+fn bool Layout.hit(&self, String value, float x, float y, geometry::Hit* output)
+{
+    RichProbe* probe=self.state;
+    if (!probe || !probe.metric_scalar || value.len!=1) return false;
+    *output={x>self.metrics.trailing_width/2 ? 1 : 0,x>=0 && x<=self.metrics.trailing_width && y>=0 && y<self.metrics.height,x>self.metrics.trailing_width/2}; return true;
+}
 fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regions* output)
 {
+    RichProbe* probe=self.state;
+    if (probe && probe.metric_scalar && value.len==1)
+    {
+        if (start>end || end>1) return false;
+        *output={};
+        if (start!=end) { output.count=1; output.storage[0]={0,0,self.metrics.trailing_width,self.metrics.height}; }
+        return true;
+    }
     if (!self.state || value != "AB" || start>end || end>2) return false;
     *output={};
     if (start != end)
@@ -119,6 +137,12 @@ fn bool Layout.font_metrics(&self,text::FontMetrics* output) => false;
 fn bool Layout.clusters(&self,String value,text::ShapedCluster[] output,uint* count)
 {
     if (!self.state || output.len<value.len) return false;
+    RichProbe* probe=self.state;
+    if (probe.metric_scalar)
+    {
+        if (face_fail_clusters) return false;
+        *count=1; output[0]={0,1,0,self.metrics.trailing_width,false}; return true;
+    }
     foreach (i,byte : value) output[i]={(uint)i,(uint)i+1,(float)i*12,12,false};
     *count=(uint)value.len; return true;
 }

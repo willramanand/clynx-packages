@@ -246,3 +246,9 @@ adapt the already pinned GPUI text_system.rs and gpui_windows/direct_write.rs,
 copyright Zed Industries, Apache-2.0. Strict decoding, stable copied snapshot and
 explicit logical C3 selector/cache identities are original integration policies.
 No external font or additional runtime dependency is incorporated.
+
+T125 selected retained original-line/geometry contracts adapt the already pinned
+GPUI text_system.rs and line_layout.rs, copyright Zed Industries, Apache-2.0.
+Explicit C3 line leases, copied source/cluster metadata, native/file/policy lifetime
+and independent font-clear semantics are original integration policies. No new
+native runtime dependency or font is incorporated.

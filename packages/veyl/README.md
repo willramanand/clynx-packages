@@ -262,3 +262,8 @@ For repeat headless runtime checks, `./tools/check-runtime.ps1` (also
 `-Unchecked`) runs the complete manifest test entry with separate build outputs.
 Tooling/compiler-rejection checks remain in `./tools/check.ps1 -Headless`;
 interactive platform and GPU smoke checks remain separate.
+
+[Retained text lines](docs/retained-lines.md) now provide explicit independent
+owners for original native layouts, typed font-ID runs and copied geometry/wrap
+queries. Lines survive font-ID clear; service close rejects outstanding owners.
+Frame cache/painting and wider text services remain open.
