@@ -3095,3 +3095,9 @@ layout. See [styled text](styled-text.md) for bounds, cache lifetime and open wo
 and geometry requests. Elements expose `line_height` and `letter_spacing`; fields
 commit those copied settings with their text. Invalid options reject before
 publication. Native spacing interfaces remain private; see [line options](line-options.md).
+
+`text::Decoration.wavy` adds copied wave style, with checked canonicalization;
+wave strike rejects. `Scene.underline` accepts bounded borrowed absolute exclusion
+spans, and the PAINT CustomContext accepts local spans. Source-snapped geometry
+and CPU coverage helpers use ordinary C3 values. Clips preserve original phase;
+see [underlines](underlines.md) for selected 1x scope and remaining facade work.

@@ -12,6 +12,7 @@ fn void? Scene.styled_run(&self,text::StyledLine line,float x,float y)
     foreach (rectangle : line.rectangles[:line.rectangle_count])
     {
         if (!rectangle.color.bounded() || !((Rect){rectangle.bounds.x,rectangle.bounds.y,rectangle.bounds.width,rectangle.bounds.height}).valid()) return INVALID_RECT~;
+        if (rectangle.wavy && !rectangle.decoration) return text::INVALID_TEXT~;
     }
     sz previous=self.count; defer catch self.count=previous;
     foreach (rectangle : line.rectangles[:line.rectangle_count])
@@ -21,6 +22,10 @@ fn void? Scene.styled_run(&self,text::StyledLine line,float x,float y)
     foreach (layer : line.layers[:line.count]) self.shaped_run(layer.run,x,y,layer.color)!;
     foreach (rectangle : line.rectangles[:line.rectangle_count])
     {
-        if (rectangle.decoration) self.quad({x+rectangle.bounds.x,y+rectangle.bounds.y,rectangle.bounds.width,rectangle.bounds.height},rectangle.color)!;
+        if (rectangle.decoration && rectangle.bounds.width && rectangle.bounds.height)
+        {
+            text::Decoration style=text::decoration(rectangle.bounds.height/(rectangle.wavy ? 3.0f : 1.0f),rectangle.wavy)!;
+            self.underline(x+rectangle.bounds.x,y+rectangle.bounds.y,rectangle.bounds.width,style,rectangle.color)!;
+        }
     }
 }

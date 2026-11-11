@@ -6,7 +6,7 @@ Reference: [GPUI at `f0d896f2c18a543335eb155f729d36b624695591`](https://github.c
 
 The root file has 41 top-level `pub use` statements, several exporting whole modules or other crates. This is a lexical statement count, not a symbol/feature count. The ledger records their conditions, including profiler, test-support, seeds, queue and non-wasm exports. Public modules, public extern crates and macro-generated APIs also contribute to the real facade. Wildcard targets outside the selected Element/View/Window/layout contracts are explicitly not fully enumerated. Existing entity/input/list work is not silently counted as whole-module coverage.
 
-`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 49 rows group related contracts and cannot be used as an API denominator.
+`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 50 rows group related contracts and cannot be used as an API denominator.
 
 ## Selected contracts
 
@@ -181,7 +181,7 @@ See [font-run API](font-runs.md) and [T108 evidence](validation-t108.md).
 
 | ID | Contract | State | Mapping and gaps |
 |---|---|---|---|
-| TEXTSTYLE01 | TextRun/ShapedLine foreground, background and solid decoration paint | partial | [Copied styled text](../src/text/styled_atlas.c3); native effect masks/line metrics, atomic layers, Scene/Frame/erased snapshots and actual CPU/GPU output execute. Wavy/ink exclusions, retained/wrapped/force-width facade, full inherited TextStyle, richer editing and broad qualification remain. |
+| TEXTSTYLE01 | TextRun/ShapedLine foreground, background and solid decoration paint | partial | [Copied styled text](../src/text/styled_atlas.c3); native effect masks/line metrics, atomic layers, Scene/Frame/erased snapshots and actual CPU/GPU output execute. Full retained/wrapped/force-width/handler facade, automatic ink discovery, inherited TextStyle, richer editing and broad qualification remain. |
 
 See [styled-text API](styled-text.md) and [T109 evidence](validation-t109.md).
 TEXT-04 earns its fixed bounded capability point; audited API coverage remains unset.
@@ -193,3 +193,12 @@ TEXT-04 earns its fixed bounded capability point; audited API coverage remains u
 | LINEBOX01 | ShapedLine line-height baseline and decoration placement | partial | [Copied line options](../src/text/line_options.c3); explicit pixel height/centered natural baseline, overhang and shared mono/rich/editor geometry execute with actual CPU/GPU output. Full TextStyle defaults/units/inheritance/refinement, wrapping, DPI and broad qualification remain. Tracking is an original product extension. |
 
 See [line options](line-options.md) and [T110 evidence](validation-t110.md).
+
+## Selected underline contract (T111)
+
+| ID | Contract | State | Mapping and gaps |
+|---|---|---|---|
+| UNDERLINE01 | UnderlineStyle.wavy and Window underline/exclusion drawing | partial | [Copied geometry and paint](../src/ui/underline.c3); source 1x snapping/analytic wave, sorted/merged exclusions with original phase, mixed-font rich continuity and scoped custom paint execute with actual CPU/GPU output. Full Window/opacity/DPI/handler facade, automatic ink discovery and broad qualification remain. |
+
+See [underline API](underlines.md) and [T111 evidence](validation-t111.md).
+Accumulated line-height/decoration controls earn TEXT-06; audited API coverage stays unset.

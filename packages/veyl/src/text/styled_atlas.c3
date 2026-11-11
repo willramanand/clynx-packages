@@ -1,12 +1,43 @@
 // Original transactional layered atlas; native text still shapes one whole line.
 module text;
 import text::backend @public, text::geometry, render::color, platform, std::math;
-fn void? add_paint(StyledLine* line,geometry::Rect bounds,color::Linear color,bool decoration) @private
+fn void? add_paint(StyledLine* line,geometry::Rect bounds,color::Linear color,bool decoration,bool wavy=false) @private
 {
     if (!math::is_finite(bounds.x) || !math::is_finite(bounds.y) || !math::is_finite(bounds.width) || !math::is_finite(bounds.height) || bounds.width<0 || bounds.height<0 || !math::is_finite(bounds.x+bounds.width) || !math::is_finite(bounds.y+bounds.height)) return TEXT_FAILED~;
     if (!bounds.width || !bounds.height) return;
     if (line.rectangle_count == RICH_RECT_LIMIT) return TEXT_FULL~;
-    line.rectangles[line.rectangle_count++]={bounds,color,decoration};
+    line.rectangles[line.rectangle_count++]={bounds,color,decoration,wavy};
+}
+fn bool same_wave_style(TextRun a,TextRun b) @private
+{
+    if (!a.underline.enabled || !a.underline.wavy || !b.underline.enabled || !b.underline.wavy || a.underline.thickness != b.underline.thickness) return false;
+    return same_color(a.underline.colored ? a.underline.color : a.color,b.underline.colored ? b.underline.color : b.color);
+}
+fn void? append_wave_group(StyledLine* line,backend::Layout* layout,String value,uint start,uint end,TextRun style) @private
+{
+    geometry::Regions regions;
+    if (!layout.regions(value,start,end,&regions) || regions.count>regions.storage.len) return TEXT_FAILED~;
+    foreach (region : regions.storage[:regions.count])
+    {
+        if (!math::is_finite(region.x) || !math::is_finite(region.width) || region.width<0 || !math::is_finite(region.x+region.width)) return TEXT_FAILED~;
+    }
+    for (uint i=1;i<regions.count;i++)
+    {
+        geometry::Rect next=regions.storage[i]; uint j=i;
+        while (j && regions.storage[j-1].x>next.x) { regions.storage[j]=regions.storage[j-1]; j--; }
+        regions.storage[j]=next;
+    }
+    float first=0; float last=0; bool active=false;
+    color::Linear color=style.underline.colored ? style.underline.color : style.color;
+    float y=layout.metrics.baseline+layout.descent*0.618f;
+    foreach (region : regions.storage[:regions.count])
+    {
+        if (!region.width) continue;
+        if (active && region.x<=last) { last=math::max(last,region.x+region.width); continue; }
+        if (active) add_paint(line,{first,y,last-first,style.underline.thickness*3},color,true,true)!;
+        first=region.x; last=region.x+region.width; active=true;
+    }
+    if (active) add_paint(line,{first,y,last-first,style.underline.thickness*3},color,true,true)!;
 }
 fn StyledLine? Atlas.prepare_styled(&self,String value,uint size,TextRun[] runs,LineOptions options={})
 {
@@ -42,15 +73,21 @@ fn StyledLine? Atlas.prepare_styled(&self,String value,uint size,TextRun[] runs,
     }
     // Geometry and every mask finish in temporary storage before atlas mutation.
     uint offset=0;
-    foreach (entry : selected.entries[:selected.count])
+    foreach (i,entry : selected.entries[:selected.count])
     {
+        if (entry.underline.enabled && entry.underline.wavy && (!i || !same_wave_style(selected.entries[i-1],entry)))
+        {
+            uint end=offset;
+            for (uint j=(uint)i;j<selected.count && same_wave_style(entry,selected.entries[j]);j++) end+=selected.entries[j].length;
+            append_wave_group(&line,&layout,value,offset,end,entry)!;
+        }
         geometry::Regions regions;
         if (!layout.regions(value,offset,offset+entry.length,&regions) || regions.count>regions.storage.len) return TEXT_FAILED~;
         offset+=entry.length;
         foreach (region : regions.storage[:regions.count])
         {
             if (entry.has_background) add_paint(&line,{region.x,0,region.width,line.height},entry.background,false)!;
-            if (entry.underline.enabled) add_paint(&line,{region.x,layout.metrics.baseline+layout.descent*0.618f,region.width,entry.underline.thickness},entry.underline.colored ? entry.underline.color : entry.color,true)!;
+            if (entry.underline.enabled && !entry.underline.wavy) add_paint(&line,{region.x,layout.metrics.baseline+layout.descent*0.618f,region.width,entry.underline.thickness},entry.underline.colored ? entry.underline.color : entry.color,true)!;
             if (entry.strikethrough.enabled) add_paint(&line,{region.x,layout.ascent*0.25f+layout.metrics.baseline*0.5f,region.width,entry.strikethrough.thickness},entry.strikethrough.colored ? entry.strikethrough.color : entry.color,true)!;
         }
     }

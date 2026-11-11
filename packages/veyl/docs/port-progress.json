@@ -369,10 +369,11 @@
         {
           "id": "TEXT-06",
           "criterion": "Line-height, spacing and typographic decoration controls",
-          "earned": false,
+          "earned": true,
           "evidence": [
             "docs/validation-t109.md",
-            "docs/validation-t110.md"
+            "docs/validation-t110.md",
+            "docs/validation-t111.md"
           ]
         },
         {
@@ -888,6 +889,11 @@
       "date": "2026-11-11",
       "earned": 50,
       "note": "T110 copied pixel line height and original product tracking propagate through mono/rich/cropped atlas and committed editor geometry, with actual native/GPU execution. Remaining decorations/full TextStyle keep TEXT-06 partial; tracking adds no GPUI score."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 51,
+      "note": "T111 adds selected GPUI analytic wavy underlines, 1x snapping and phase-preserving explicit exclusions, rich mixed-font continuity and scoped custom paint. Accumulated line-height/decoration controls earn TEXT-06 with actual CPU and 63-frame GPU evidence; full facades/automatic ink/DPI/qualification remain. Tracking adds no extra point."
     }
   ]
 }

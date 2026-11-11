@@ -56,8 +56,8 @@ fn void values()
     ui::Scene* scene=mem::new(ui::Scene); defer mem::free(scene); scene.reset_text()!!;
     text::StyledLine line={.count=1,.rectangle_count=2,.width=20,.height=20};
     line.layers[0]={{.x=1,.y=1,.pixel_width=10,.pixel_height=10},ui::rgb(0xff0000)};
-    line.rectangles[0]={{0,0,20,20},ui::rgb(0x0000ff),false};
-    line.rectangles[1]={{0,16,20,1},ui::rgb(0x00ff00),true};
+    line.rectangles[0]={{0,0,20,20},ui::rgb(0x0000ff),false,false};
+    line.rectangles[1]={{0,16,20,1},ui::rgb(0x00ff00),true,false};
     scene.styled_run(line,10,20)!!;
     check(scene.count == 3 && scene.quads[0].b == 1 && scene.quads[1].r == 1 && scene.quads[2].g == 1,"Scene paints backgrounds then glyphs then decorations");
     scene.count=scene.quads.len-1;

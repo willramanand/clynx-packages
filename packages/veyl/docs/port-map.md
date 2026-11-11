@@ -1215,3 +1215,13 @@ native hit-metric normalization and signed tracking are original. Tracking serve
 the supplied product design systems and is not claimed as a pinned GPUI API.
 SDK method declarations remain generated from unchanged pinned headers.
 See [T110 evidence](validation-t110.md).
+
+## T111 analytic underlines
+
+Selected band bounds/snapping/exclusions follow pinned window.rs and util.rs
+(blob `13ee752dadf00ac0f4f2e450bb908ba544550943`, 253 lines). Analytic coverage
+follows pinned gpui_windows/shaders.hlsl (blob
+`2f9a00c4186c37269e1b16f63838816e42179ec1`, 1268 lines), frequency 2/amplitude 0.8
+and derivative-normalized distance. Apache-2.0 attribution remains. Bounded copied
+C3 geometry, private mode packing, connected rich-range handling and custom paint
+integration are original. See [T111 evidence](validation-t111.md).

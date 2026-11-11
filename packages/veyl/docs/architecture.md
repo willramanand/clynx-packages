@@ -843,3 +843,14 @@ normalizes native glyph-hit vertical metrics to an explicit line box. Font pixel
 keep their original size, including overhang beyond short boxes; existing clipping
 decides visibility. Other adapters receive the same C3 values. See
 [line options](line-options.md); tracking is an original product extension.
+
+## Procedural underlines
+
+The UI layer canonicalizes copied decoration values into source-snapped 1x bands.
+Explicit exclusion spans split only visible rectangles; original band geometry
+stays in the private procedural payload so shader phase remains stable. Rich text
+joins matching resolved styles across fonts/backgrounds and connected native
+regions before paint. A private mode reuses the existing Quad attributes and
+samples no atlas. Source geometry/CPU coverage, Scene, PAINT CustomContext and
+rich decoration painting share the same boundary; no new native ABI escapes.
+See [underlines](underlines.md) for limits and unqualified areas.

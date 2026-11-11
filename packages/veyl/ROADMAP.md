@@ -739,3 +739,9 @@ original signed tracking for the product targets. Actual native glyph coverage,
 geometry/options/cache/cleanup and GPU fixtures pass ([API](docs/line-options.md)).
 Remaining decoration and full TextStyle controls keep TEXT-06 partial; the fixed
 estimate stays 50% overall / 56% Windows.
+
+T111 adds selected GPUI analytic wavy underlines, source 1x snapping and explicit
+phase-preserving exclusion spans, including mixed-font rich continuity and custom
+painting ([API](docs/underlines.md)). Accumulated line-height/decoration controls
+earn TEXT-06: 51% overall / 57% Windows. Full inherited/retained/wrapped text,
+Window/handler/DPI facades, automatic ink discovery and broad qualification remain.

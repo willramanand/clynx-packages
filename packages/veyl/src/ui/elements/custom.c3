@@ -2,7 +2,7 @@
 // crates/gpui/src/element.rs, c9ec80acfa97f33def66f5361b22015871960aa3.
 module ui::elements;
 import ui, ui::layout;
-import ui::path, image;
+import ui::path, image, text;
 excuse { CUSTOM_INVALID, CUSTOM_FAILED, STALE_CUSTOM_SCOPE }
 enum CustomStep { REQUEST, MEASURE, PREPAINT, PAINT, DROP }
 struct CustomContext { Frame frame; ulong serial; uint index; CustomStep step; }
@@ -137,6 +137,15 @@ fn void? CustomContext.border(self,ui::Rect local,ui::Color color,ui::BorderWidt
     if (!finite_rect(local) || !finite_color(color) || !widths.valid() || !radii.valid() || !style.valid()) return CUSTOM_INVALID~;
     local.x+=node.bounds.x; local.y+=node.bounds.y;
     self.frame.tree.state.staging.border(local,color,widths,radii,style)!;
+}
+fn void? CustomContext.underline(self,float x,float y,float width,text::Decoration style,ui::Color foreground,ui::HorizontalSpan[] exclusions={})
+{
+    NodeData* node=custom_scope(self)!;
+    if (self.step != CustomStep.PAINT) return WRONG_PHASE~;
+    if (exclusions.len>ui::UNDERLINE_EXCLUSIONS) return CUSTOM_INVALID~;
+    ui::HorizontalSpan[ui::UNDERLINE_EXCLUSIONS] shifted;
+    foreach (i,span : exclusions) shifted[i]={span.start+node.bounds.x,span.end+node.bounds.x};
+    self.frame.tree.state.staging.underline(x+node.bounds.x,y+node.bounds.y,width,style,foreground,shifted[:exclusions.len])!;
 }
 fn void? CustomContext.shadow_corners(self,ui::Rect local,ui::BoxShadow shadow,ui::Corners radii)
 {

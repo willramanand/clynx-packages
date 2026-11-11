@@ -1125,7 +1125,7 @@
       "status": "partial",
       "implementation": "src/text/styled_atlas.c3",
       "evidence": "tests/platform/windows/styled_text.c3",
-      "gap": "T109 bounded rich static paints and native effect layers execute; T110 pixel line height/options and natural-metric decorations execute across geometry/Frame paths. Wavy/ink exclusions, retained/wrapped/force-width/inherited facade, richer editing, DPI and broad qualification remain. Tracking is an original product extension."
+      "gap": "T109 rich static paints, T110 pixel line height/options and T111 copied wavy styles/connected native-region continuity execute with actual CPU/GPU output. Full retained/wrapped/force-width/inherited/underline-handler facade, automatic ink discovery, richer editing, DPI and broad qualification remain. Tracking is an original product extension."
     },
     {
       "id": "LINEBOX01",
@@ -1141,6 +1141,21 @@
       "implementation": "src/text/line_options.c3",
       "evidence": "tests/platform/windows/line_options.c3",
       "gap": "T110 copied explicit pixel height, centered natural baseline and matching mono/rich/editor geometry execute with native line spacing/overhang and actual GPU evidence. Tracking is an original extension. Full TextStyle defaults/proportional/rem units/inheritance/refinement, wrapping, DPI and broad qualification remain."
+    },
+    {
+      "id": "UNDERLINE01",
+      "source": "crates/gpui/src/window.rs",
+      "owner": "UnderlineStyle, analytic underline and explicit exclusions",
+      "members": [
+        "underline_bounds",
+        "paint_underline",
+        "paint_underline_with_exclusions",
+        "UnderlineStyle.wavy"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/underline.c3",
+      "evidence": "tests/unit/underlines.c3",
+      "gap": "T111 bounded copied 1x geometry/source snapping, analytic private WGSL coverage, phase-preserving sorted/merged span clips, rich style/cache/Frame continuity and scoped custom paint execute, including actual mixed-font/GPU evidence. Full Window/opacity/DPI/handler facade, automatic glyph-ink discovery and broad qualification remain."
     }
   ],
   "next_priority": [

@@ -1,9 +1,9 @@
 # Styled static text
 
 `text::TextRun` copies a UTF8 byte length, Font, straight linear foreground color,
-optional background, solid underline and solid strikethrough. The optional
+optional background, solid/wavy underline and solid strikethrough. The optional
 background uses `has_background`; an enabled `Decoration` supplies thickness and
-an optional color override. `text::decoration(thickness = 1)` enables a solid
+an optional color override. `text::decoration(thickness = 1, wavy = false)` enables a
 decoration; `.tint(color)` overrides its color. Otherwise it inherits the run's
 foreground. Enabled thickness must be finite and positive, at most 128px.
 Colors must have finite channels in 0–1; `ui::rgb` converts packed sRGB.
@@ -64,7 +64,8 @@ style requests; temporary native layouts acquire independent source pins.
 
 This implements bounded rich static spans and OpenType shaping features. Shared
 pixel line height and signed tracking are available through [line options](line-options.md).
-Wavy underlines, ink exclusions, rich editing, wrapping/truncation, inherited
+[Wavy underlines and explicit exclusions](underlines.md) are available at 1x.
+Automatic ink discovery, rich editing, wrapping/truncation, inherited
 TextStyle defaults, fractional font sizes, DPI/snapping parity, color glyphs, retained
 TextSystem services and other-platform text remain. Broad visual/language,
 performance, IME and accessibility qualification is unrun.

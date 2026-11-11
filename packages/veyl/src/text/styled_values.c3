@@ -2,7 +2,7 @@
 // follow pinned GPUI text_system.rs, line.rs and style.rs; Zed, Apache-2.0.
 module text;
 import render::color, text::geometry, std::math;
-struct Decoration { float thickness; color::Linear color; bool enabled,colored; }
+struct Decoration { float thickness; color::Linear color; bool enabled,colored,wavy; }
 struct TextRun
 {
     uint length; Font font; color::Linear color,background;
@@ -10,7 +10,7 @@ struct TextRun
 }
 struct TextRuns { TextRun[FONT_RUN_LIMIT] entries; uint count; }
 struct GlyphLayer { Run run; color::Linear color; }
-struct PaintRect { geometry::Rect bounds; color::Linear color; bool decoration; }
+struct PaintRect { geometry::Rect bounds; color::Linear color; bool decoration,wavy; }
 const RICH_RECT_LIMIT=128;
 struct StyledLine
 {
@@ -18,23 +18,24 @@ struct StyledLine
     uint count,rectangle_count; float width,height;
 }
 struct StyledCache @private { StyledLine line; TextRuns styles; sz offset,length; uint size; LineOptions options; }
-fn Decoration? decoration(float thickness=1)
+fn Decoration? decoration(float thickness=1,bool wavy=false)
 {
     if (!math::is_finite(thickness) || thickness<=0 || thickness>128) return INVALID_TEXT~;
-    return {.thickness=thickness,.enabled=true};
+    return {.thickness=thickness,.enabled=true,.wavy=wavy};
 }
 fn Decoration? Decoration.tint(self,color::Linear color)
 { if (!color.bounded()) return INVALID_TEXT~; self.color=color; self.colored=true; return self; }
 fn Decoration? canonical_decoration(Decoration value) @private
 {
     if (!value.enabled) return {};
-    Decoration result=decoration(value.thickness)!;
+    Decoration result=decoration(value.thickness,value.wavy)!;
     if (value.colored) result=result.tint(value.color)!;
     return result;
 }
+fn Decoration? Decoration.canonical(self) => canonical_decoration(self);
 fn bool same_color(color::Linear a,color::Linear b) @private => a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 fn bool same_decoration(Decoration a,Decoration b) @private
-    => a.enabled == b.enabled && a.colored == b.colored && a.thickness == b.thickness && same_color(a.color,b.color);
+    => a.enabled == b.enabled && a.colored == b.colored && a.wavy == b.wavy && a.thickness == b.thickness && same_color(a.color,b.color);
 fn bool same_text_run(TextRun a,TextRun b) @private
     => same_font(a.font,b.font) && same_color(a.color,b.color) && a.has_background == b.has_background && same_color(a.background,b.background) && same_decoration(a.underline,b.underline) && same_decoration(a.strikethrough,b.strikethrough);
 fn TextRuns? text_runs(String value,TextRun[] entries)
@@ -51,6 +52,7 @@ fn TextRuns? text_runs(String value,TextRun[] entries)
         if (!entry.has_background) entry.background={};
         entry.underline=canonical_decoration(entry.underline)!;
         entry.strikethrough=canonical_decoration(entry.strikethrough)!;
+        if (entry.strikethrough.wavy) return INVALID_TEXT~;
         if (result.count && same_text_run(result.entries[result.count-1],entry)) { result.entries[result.count-1].length+=entry.length; }
         else { result.entries[result.count++]=entry; }
     }

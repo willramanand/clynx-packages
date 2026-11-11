@@ -52,6 +52,24 @@ fn void actual()
     int status=((dw::GetTypography)state.layout.table[slots::IDWRITETEXTLAYOUT_GETDRAWINGEFFECT])(state.layout,3,&effect,&range);
     check(dw::acquired(status,effect) && effect == (dw::Object*)&state.effects[2] && range.start == 3 && range.length == 1,"Native marker getter verifies final paint group UTF16 range after supplementary scalar");
     dw::release(&effect); layout.close();
+    text::TextRun[2] wavy_runs=runs;
+    wavy_runs[1].underline.wavy=true;
+    sz old_count=atlas.styled_count;
+    text::StyledLine wavy=atlas.prepare_styled("AB",20,wavy_runs[..])!!;
+    check(wavy.rectangles[1].wavy && wavy.rectangles[1].bounds.height == 3 && atlas.styled_count == old_count+1 && atlas.prepare_styled("AB",20,wavy_runs[..])!!.layers[0].run.x == wavy.layers[0].run.x,"Copied wavy flag participates in actual rich cache identity");
+    ui::Scene* scene=mem::new(ui::Scene); defer mem::free(scene);
+    scene.styled_run(wavy,12,16)!!;
+    check(scene.count == 5 && scene.quads[3].image_mode == 6 && scene.quads[3].shape_y == 34 && scene.quads[3].shape_height == 3 && scene.quads[3].stroke == 1,"Actual native decoration geometry paints snapped analytic wave band");
+    wavy_runs[0].underline=text::decoration(2,true)!!.tint(ui::rgb(0xffffff))!!;
+    wavy_runs[1].underline=wavy_runs[0].underline;
+    text::StyledLine continuous=atlas.prepare_styled("AB",20,wavy_runs[..])!!;
+    uint waves=0;
+    foreach (rectangle : continuous.rectangles[:continuous.rectangle_count])
+    {
+        if (!rectangle.wavy) continue;
+        waves++; check(rectangle.bounds.x == 0 && math::abs(rectangle.bounds.width-30)<0.01,"Same explicit wavy color/style joins adjacent native font ranges");
+    }
+    check(waves == 1,"One continuous wave survives a mixed-font/foreground boundary");
     sz count=atlas.styled_count; sz strings=atlas.string_count; uint x=atlas.x; uint y=atlas.y;
     runs[1].font=text::font("GPUI-C3-MISSING-RICH-V141")!!;
     check(@fault_is(atlas.prepare_styled("AB",20,runs[..]),text::TEXT_FAILED) && atlas.styled_count == count && atlas.string_count == strings && atlas.x == x && atlas.y == y,"Actual late font failure leaves rich atlas metadata unchanged");
@@ -117,7 +135,7 @@ fn void? draw(el::Tree* tree,text::TextRun[] runs,bool mutate=false)
     tree.@frame({0,0,100,40},el::box((el::Key)1,0).column(0,0).align(el::Align.START);el::Frame frame)
     {
         (void)frame.add(frame.root()!,el::box((el::Key)2,0).height(el::content()).styled_label("AB",20,runs))!;
-        if (mutate) runs[0].color=ui::rgb(0xffffff);
+        if (mutate) { runs[0].color=ui::rgb(0xffffff); runs[1].underline.wavy=false; }
         frame.finish()!;
     }!;
 }
@@ -126,8 +144,10 @@ fn void frames()
     uint baseline=dw::live_objects; uint effect_baseline=dw::live_effects;
     text::FontRegistry fonts; fonts.init()!!; text::FontFile file=text::font_bytes(&fonts,font_fixture::NARROW[..])!!;
     text::TextRun[2] runs=styled_text_checks::styles(file.select("GPUI-C3-TestFont")!!);
+    runs[1].underline.wavy=true;
     gpui::App app; app.init()!!; el::Tree tree; tree.init(&app)!!; draw(&tree,runs[..],true)!!;
     check(tree.quads()!!.len == 5 && tree.quads()!![0].b == 1 && tree.quads()!![1].r == 1 && tree.quads()!![1].g == 0,"Production rich Frame keeps captured caller color and ordered background/glyph/decor quads");
+    check(tree.quads()!![3].image_mode == 6,"Frame retains copied wavy flag after caller clears it");
     el::Key[2] path={(el::Key)1,(el::Key)2}; el::ElementId previous=tree.find(path[..])!!;
     runs[1].font=text::font("GPUI-C3-MISSING-RICH-V141")!!;
     check(@fault_is(draw(&tree,runs[..]),text::TEXT_FAILED) && tree.find(path[..])!!.equals(previous) && tree.quads()!!.len == 5,"Failed rich Frame retains committed scene/identity");

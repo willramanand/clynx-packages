@@ -158,3 +158,8 @@ T110 selected centered line-baseline/solid-decoration formulas follow pinned GPU
 text_system.rs and text_system/line.rs, copyright Zed Industries, Apache-2.0.
 The retained GPUI license applies. C3 LineOptions, private line-box normalization
 and signed character tracking are original; no new native dependency is added.
+
+T111 selected underline geometry/snapping/exclusion behavior and wave coverage
+adapt pinned GPUI window.rs/util.rs and gpui_windows/shaders.hlsl, copyright Zed
+Industries, Apache-2.0. The retained GPUI license applies. C3 checked geometry,
+private mode packing and rich/custom integration are original; no new dependency.

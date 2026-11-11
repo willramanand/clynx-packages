@@ -29,5 +29,12 @@ fn void run()
     for (uint i=1;i<8;i++) { entries[0].color.r=(float)i/10; (void)atlas.prepare_styled("AB",20,entries[..])!!; }
     entries[0].color.r=0.99f; calls=backend::rich_calls;
     check(@fault_is(atlas.prepare_styled("AB",20,entries[..]),text::TEXT_FULL) && backend::rich_calls == calls && atlas.styled_count == 8,"Rich cache capacity rejects before rasterization");
+    atlas.reset()!!; backend::rich_region_count=64; backend::rich_reverse_regions=true;
+    entries[0].has_background=false;
+    entries[0].underline=text::decoration(2,true)!!.tint(ui::rgb(0xffffff))!!;
+    entries[1].underline=entries[0].underline; entries[1].strikethrough={};
+    line=atlas.prepare_styled("AB",20,entries[..])!!;
+    check(line.rectangle_count == 1 && line.rectangles[0].wavy && line.rectangles[0].bounds.x == 0 && line.rectangles[0].bounds.width == 87,"Reversed overlapping synthetic regions form one continuous wave without duplicate alpha");
+    backend::rich_region_count=1; backend::rich_reverse_regions=false;
     io::printn("Synthetic rich atlas V141 passed: multi-layer/geometry/placement failures retain bytes/metadata, exact cache identity and bounded admission; no native shaping evidence");
 }

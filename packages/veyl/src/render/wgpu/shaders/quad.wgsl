@@ -228,7 +228,19 @@ fn border_mask(in: Out) -> f32 {
     if (in.style.y == 1 && coverage > 0) { coverage *= border_dashes(in); }
     return coverage;
 }
+// Selected analytic GPUI Windows underline formula, Zed Industries, Apache-2.0.
+fn underline_mask(in: Out) -> f32 {
+    let height = in.shape.w;
+    let st = (in.position.xy - in.shape.xy) / height - vec2f(0, 0.5);
+    let frequency = (3.141592653589793 * 2.0 * in.style.y) / height;
+    let amplitude = (in.style.y * 0.8) / height;
+    let sine = sin(st.x * frequency) * amplitude;
+    let derivative = cos(st.x * frequency) * amplitude * frequency;
+    let distance = (st.y - sine) / sqrt(1.0 + derivative * derivative) * height;
+    return clamp(0.5 - (abs(distance) - in.style.y * 0.5), 0.0, 1.0);
+}
 @fragment fn fs(in: Out) -> @location(0) vec4f {
+    if (in.style.z == 6) { return vec4f(in.color.rgb, in.color.a * underline_mask(in)); }
     if (in.style.z == 3 || in.style.z == 4) { return vec4f(in.color.rgb, in.color.a * shadow_mask(in)); }
     if (in.style.z == 5) { return vec4f(in.color.rgb, in.color.a * border_mask(in)); }
     if (in.style.z == 2) {

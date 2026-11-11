@@ -28,8 +28,12 @@ fn color::Linear rich_reference(ui::Scene* scene,text::StyledLine line,uint px,u
     }
     foreach (rectangle : line.rectangles[:line.rectangle_count])
     {
-        ui::Rect bounds={12+rectangle.bounds.x,16+rectangle.bounds.y,rectangle.bounds.width,rectangle.bounds.height};
-        if (rectangle.decoration && bounds.contains(x,y)) result=over(rectangle.color,result);
+        if (rectangle.decoration)
+        {
+            text::Decoration style=text::decoration(rectangle.bounds.height/(rectangle.wavy ? 3.0f : 1.0f),rectangle.wavy)!!;
+            ui::UnderlineGeometry geometry=ui::underline_geometry(12+rectangle.bounds.x,16+rectangle.bounds.y,rectangle.bounds.width,style)!!;
+            result=over(rectangle.color,result,ui::underline_coverage(geometry,x,y)!!);
+        }
     }
     return result;
 }
@@ -393,7 +397,55 @@ fn void? run()
             for (uint y=0;y<H;y++) for (uint x=0;x<W;x++) pixel("rich configured line box",bytes,x,y,rich_reference(scene,line,x,y),2,{1,1,1,0});
         }
     }
+    // Actual rich wavy band, including fractional authored thickness/line options.
+    scene.reset_text()!;
+    text::TextRun[2] wave_styles={
+        {.length=1,.font=narrow_face,.color=ink,.background={0,0,1,1},.has_background=true},
+        {.length=1,.font=wide_face,.color={0.9,0.06,0.14,0.4},.underline=text::decoration(1.5f,true)!.tint({1,1,1,1})!}};
+    wave_styles[0].underline=wave_styles[1].underline;
+    text::StyledLine wave_line=scene.atlas.prepare_styled("AB",20,wave_styles[..],text::line_options(40,0.5f)!)!;
+    scene.styled_run(wave_line,12,16)!;
+    capture(&device,scene,bytes,true,false,{0,0,0,0})!;
+    for (uint y=0;y<H;y++) for (uint x=0;x<W;x++) pixel("rich wavy underline",bytes,x,y,rich_reference(scene,wave_line,x,y),2,{1,1,1,0});
     narrow_file.release()!; wide_file.release()!; feature_file.release()!;
+    uint wave_partial=0;
+    for (uint variant=0;variant<3;variant++)
+    {
+        scene.reset();
+        float thickness=variant == 0 ? 2.0f : variant == 1 ? 1.5f : 3.0f;
+        float origin_x=variant == 0 ? 7.5f : 9.0f;
+        float origin_y=variant == 0 ? 14.5f : variant == 1 ? 30.0f : 48.0f;
+        text::Decoration style=text::decoration(thickness,true)!;
+        color::Linear color=variant == 1 ? (color::Linear){0.9,0.06,0.14,0.4} : ink;
+        ui::HorizontalSpan[4] excluded={{25.25f,37.75f},{31,42},{-100,-2},{70,68}};
+        ui::HorizontalSpan[] spans=variant == 1 ? excluded[..] : (ui::HorizontalSpan[]){};
+        ui::Rect clip=variant == 0 ? (ui::Rect){15.25f,15,50,4} : (ui::Rect){12,49,60,6};
+        if (variant == 1) { scene.underline(origin_x,origin_y,72,style,color,spans)!; }
+        else { scene.@clip(clip) { scene.underline(origin_x,origin_y,72,style,color,spans)!; }!; }
+        capture(&device,scene,bytes,false,false,{0,0,0,0})!;
+        // Independent source-formula reference, with known 1x snapped geometry.
+        float ox=variant == 0 ? 7.0f : 9.0f;
+        float oy=variant == 0 ? 14.0f : variant == 1 ? 30.0f : 48.0f;
+        float stroke=variant == 1 ? 1.0f : thickness; float height=3*stroke;
+        for (uint y=0;y<H;y++) for (uint x=0;x<W;x++)
+        {
+            float px=x+0.5f; float py=y+0.5f; float mask=0;
+            bool inside=px>=ox && px<ox+72 && py>=oy && py<oy+height && (variant == 1 || clip.contains(px,py));
+            foreach (span : spans) if (span.start<=px && px<span.end) inside=false;
+            if (inside)
+            {
+                float phase=(px-ox)/height*(3.14159265358979323846f*2*stroke/height);
+                float amplitude=stroke*0.8f/height;
+                float slope=math::cos(phase)*amplitude*(3.14159265358979323846f*2*stroke/height);
+                float distance=((py-oy)/height-0.5f-math::sin(phase)*amplitude)*height/math::sqrt(1+slope*slope);
+                mask=math::clamp(0.5f-(math::abs(distance)-stroke/2),0.0f,1.0f);
+                if (mask>0 && mask<1) wave_partial++;
+            }
+            pixel("analytic wave/clipped exclusions",bytes,x,y,over(color,{0,0,0,0},mask),2,color);
+        }
+    }
+    if (wave_partial<30) return gpu::RENDER_FAILED~;
+    io::printfn("Analytic wave probe: %d fractional-coverage pixels, original phase across clips/exclusions",wave_partial);
     // Lyon rectangle with a hole; half alpha catches triangle seam overdraw.
     scene.reset(); paths::Registry paths; paths.init()!; defer paths.close()!!;
     paths::Builder builder=paths::fill();

@@ -19,6 +19,7 @@ import text::geometry, text, font_fixture;
 uint rich_calls;
 uint rich_fail_layer=uint::max;
 uint rich_region_count=1;
+bool rich_reverse_regions;
 struct RichProbe { text::TextRuns styles; }
 fn bool Layout.open(&self, String value, uint size) => false;
 fn bool Layout.open_font(&self, String value, uint size, text::Font font) => false;
@@ -56,7 +57,11 @@ fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regi
     {
         if (rich_region_count>64) return false;
         output.count=rich_region_count;
-        foreach (i,&region : output.storage[:output.count]) *region={(float)start*12+(float)i,0,(float)(end-start)*12,20};
+        foreach (i,&region : output.storage[:output.count])
+        {
+            uint ordinal=rich_reverse_regions ? output.count-1-(uint)i : (uint)i;
+            *region={(float)start*12+(float)ordinal,0,(float)(end-start)*12,20};
+        }
     }
     return true;
 }

@@ -64,6 +64,11 @@ fn bool valid_shape(Quad q) @private
         !math::is_finite(q.shape_width) || !math::is_finite(q.shape_height) ||
         !math::is_finite(q.radius) || !math::is_finite(q.stroke) || !valid_corners(q)) return false;
     if (q.image_mode == 3 || q.image_mode == 4) return valid_shadow(q);
+    if (q.image_mode == 6)
+    {
+        if (q.paint_mode || q.radius || q.stroke<1 || q.stroke>128 || q.shape_width<0 || q.shape_width>1000000 || q.shape_height != 3*q.stroke || math::abs(q.shape_x)>1000000 || math::abs(q.shape_y)>1000000 || math::abs(q.shape_x+q.shape_width)>1000000 || math::abs(q.shape_y+q.shape_height)>1000000 || q.u || q.v || q.uw || q.vh || q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.gradient_x || q.gradient_y || q.stop0 || q.stop1 || has_corners(q)) return false;
+        return q.r>=0 && q.r<=1 && q.g>=0 && q.g<=1 && q.b>=0 && q.b<=1 && q.a>=0 && q.a<=1 && q.x>=q.shape_x && q.y>=q.shape_y && q.x+q.width<=q.shape_x+q.shape_width && q.y+q.height<=q.shape_y+q.shape_height;
+    }
     if (q.image_mode == 5)
     {
         if (q.paint_mode || q.radius || (q.stroke != 0 && q.stroke != 1) || q.shape_width<0 || q.shape_height<0 || q.u<0 || q.v<0 || q.uw<0 || q.vh<0 || q.u>1000000 || q.v>1000000 || q.uw>1000000 || q.vh>1000000 || q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.gradient_x || q.gradient_y || q.stop0 || q.stop1) return false;
@@ -107,7 +112,7 @@ fn bool valid_quad(Quad q) @private =>
     q.width >= 0 && q.height >= 0 && math::is_finite(q.x + q.width) && math::is_finite(q.y + q.height) &&
     math::is_finite(q.r) && math::is_finite(q.g) && math::is_finite(q.b) && math::is_finite(q.a) &&
     math::is_finite(q.u) && math::is_finite(q.v) && math::is_finite(q.uw) && math::is_finite(q.vh) &&
-    ((q.image_mode == 4 || q.image_mode == 5) || (q.u >= 0 && q.v >= 0 && q.u < (q.image_mode ? image::WIDTH : text::WIDTH) && q.v < (q.image_mode ? image::HEIGHT : text::HEIGHT) &&
+    ((q.image_mode == 4 || q.image_mode == 5 || q.image_mode == 6) || (q.u >= 0 && q.v >= 0 && q.u < (q.image_mode ? image::WIDTH : text::WIDTH) && q.v < (q.image_mode ? image::HEIGHT : text::HEIGHT) &&
     q.uw >= 0 && q.vh >= 0 && q.u + q.uw <= (q.image_mode ? image::WIDTH : text::WIDTH) &&
     q.v + q.vh <= (q.image_mode ? image::HEIGHT : text::HEIGHT))) && valid_shape(q);
 fn void? validate_scene(Quad[] quads, char[] pixels = {}, char[] image_pixels = {})

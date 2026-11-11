@@ -73,7 +73,8 @@ and editor geometry. Bundled production Geist/Manrope/Cormorant font assets and 
 licenses have not been added; the tests use original rectangle fonts.
 Copied [mixed-font runs](font-runs.md) support static labels and matching
 atlas/geometry queries. [Styled text](styled-text.md) adds per-run colors,
-backgrounds and solid underline/strike; wavy and ink exclusions remain.
+backgrounds and solid underline/strike. [Analytic wavy underlines](underlines.md)
+and explicit exclusion spans now execute at 1x; automatic ink discovery remains.
 [Line options](line-options.md) control pixel line height and signed tracking
 across static/rich labels and editor geometry; tracking is an original extension.
 [T96 evidence](validation-t96.md) and [T97 evidence](validation-t97.md) cover

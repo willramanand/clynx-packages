@@ -54,7 +54,8 @@ heights can still exceed raster headroom: the existing texture needs padding
 and overhang, and has a fixed 1024px height.
 
 This is pixel-valued line control, not the full GPUI TextStyle/rem/proportional
-default/refinement facade. Wavy decorations, ink exclusions, wrapping/truncation,
+default/refinement facade. [Wavy drawing and explicit exclusions](underlines.md)
+are available at 1x; automatic ink discovery, wrapping/truncation,
 color glyphs, fractional font size, other-platform text and broad qualification
 remain. Tracking adds no separate GPUI checklist point. See
 [T110 evidence](validation-t110.md), Microsoft's
