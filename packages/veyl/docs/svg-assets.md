@@ -54,7 +54,9 @@ contain/cover/stretch sizing, rounded masks, rectangular hits and staged rollbac
 The native resvg/usvg/tiny-skia kernels are private implementation details behind
 a versioned packet; public APIs contain C3 values and typed owners. This shares
 the image path across design systems without introducing a Kit component.
-Named asset providers, raster caches/paging, SVG text/filters/embedded raster,
-full Svg Element transforms and automatic DPI/supersampling remain separate.
+Named providers and bounded parsed/raster reuse are available through
+[SVG cache](svg-cache.md) and [asset sources](asset-sources.md). Paging,
+SVG text/filters/embedded raster, full Svg Element transforms and automatic
+DPI/supersampling remain separate.
 See [T104 evidence](validation-t104.md) and
 [dependency notices](../third_party/svg-dependencies.md).

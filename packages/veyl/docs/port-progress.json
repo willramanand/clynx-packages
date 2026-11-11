@@ -441,10 +441,11 @@
         {
           "id": "RENDER-06",
           "criterion": "SVG/icon asset rendering and providers",
-          "earned": false,
+          "earned": true,
           "evidence": [
             "docs/validation-t104.md",
-            "docs/validation-t105.md"
+            "docs/validation-t105.md",
+            "docs/validation-t106.md"
           ]
         },
         {
@@ -855,6 +856,11 @@
       "date": "2026-11-11",
       "earned": 48,
       "note": "T105 adds explicit named byte/source ownership, copied embedded sources and typed scoped load/list providers. SVG cache integration remains T106; fixed baseline unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 49,
+      "note": "T104-T106 static SVG color/alpha rendering, named embedded/custom sources and bounded parsed/raster reuse now cover RENDER-06 capability categories with checked/unchecked CPU/GPU evidence. Full SVG/async/App and broad qualification remain open; denominator/weights unchanged."
     }
   ]
 }

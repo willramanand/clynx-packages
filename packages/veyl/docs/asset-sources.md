@@ -63,5 +63,6 @@ registries may call one another. Scoped output does not rely on C3 destructors.
 
 This is a synchronous main-thread adaptation of GPUI AssetSource.load/list.
 Thread-safe Send/Sync providers, generic asynchronous Asset/CachedLoad tasks,
-URI/file services and App-global asset integration remain separate. SVG caching
-builds on this source layer; see [T105 evidence](validation-t105.md).
+URI/file services and App-global asset integration remain separate.
+[SVG caching](svg-cache.md) builds on this source layer; see
+[T105 evidence](validation-t105.md).

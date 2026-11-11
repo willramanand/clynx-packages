@@ -13,12 +13,13 @@ checklist with evidence; they do not claim audited API coverage or release readi
 
 Static [SVG assets](docs/svg-assets.md) now parse once into checked owned documents
 and rasterize color or tinted alpha icons through the existing image renderer.
-CPU ownership/geometry and explicit offscreen GPU fixture checks execute; named
-asset providers/caches and full SVG/DPI/platform qualification remain open.
+CPU ownership/geometry and explicit offscreen GPU fixture checks execute;
+[named SVG caching](docs/svg-cache.md) reuses parsed assets and independently owned
+image snapshots. Full SVG/DPI/platform qualification remains open.
 
 [Named asset sources](docs/asset-sources.md) now support copied embedded bytes,
 empty sources and typed custom load/list providers with scoped output and explicit
-resource ownership. SVG caching and the broader asynchronous asset facade remain.
+resource ownership. The broader asynchronous asset facade remains.
 
 ```powershell
 ./tools/bootstrap.ps1   # explicit development downloads, pinned SHA256

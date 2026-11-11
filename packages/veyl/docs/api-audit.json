@@ -1052,7 +1052,7 @@
       "status": "partial",
       "implementation": "src/assets/svg/document.c3",
       "evidence": "tests/unit/svg.c3",
-      "gap": "T104 explicit C3 parsed document ownership and static resvg color/alpha raster into existing image resources, Element/custom sprite and actual GPU fixtures execute. Named AssetSource/provider/cache, SVG text/filters/embedded raster, full Element transform facade, width-based/supersampled sizing and live/DPI/performance/platform qualification remain."
+      "gap": "T104-T106 parsed static vector ownership, named embedded/typed custom providers and bounded parsed/raster LRU with independent output leases execute in CPU/GPU fixtures. SVG text/filters/embedded raster, full Element transforms, width/supersampled/DPI sizing and broad platform/performance qualification remain."
     },
     {
       "id": "ASSETSOURCE01",
@@ -1066,7 +1066,7 @@
       "status": "partial",
       "implementation": "src/assets/source/source.c3",
       "evidence": "tests/unit/assets.c3",
-      "gap": "T105 synchronous main-thread typed providers, copied embedded snapshots, explicit Blob/Source ownership and guarded load/list sinks execute. GPUI Send/Sync, generic asynchronous Asset/CachedLoad and App/URI/file service integration remain."
+      "gap": "T105 synchronous main-thread typed providers, copied embedded snapshots, explicit Blob/Source ownership and guarded load/list sinks execute; T106 integrates named SVG caching. GPUI Send/Sync, generic asynchronous Asset/CachedLoad and App/URI/file service integration remain."
     }
   ],
   "next_priority": [

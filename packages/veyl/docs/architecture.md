@@ -792,3 +792,14 @@ load sinks release partial owners on faults. A temporary independent source leas
 pins callbacks through external owner retirement; scope expiry precedes disposal.
 Embedded sources copy bytes once. This layer has no platform ABI and is explicitly
 synchronous/main-thread. See [asset sources](asset-sources.md).
+
+## Named SVG cache
+
+`src/assets/svg/cache.c3` owns an independent source lease, temporary blob registry
+and bounded parsed/raster entries in caller-owned registries. Exact raster hits
+clone a lease without source work; parsed hits share geometry across variants.
+Acquisition admits every new owner before replacing entries, and document eviction
+drops paired raster variants. Output images retain their own leases. Cache storage
+is address-stable; busy guards block provider reentry and closure precedes user
+disposal. This is a synchronous service, separate from future async Asset tasks
+and Window dependency/invalidation integration. See [cache API](svg-cache.md).

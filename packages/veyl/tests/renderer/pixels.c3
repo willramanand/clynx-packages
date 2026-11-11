@@ -1,5 +1,5 @@
 module renderer_pixel_check;
-import gpu @public, ui, ui::path, render::color, image, svg, text, std::io, std::math;
+import gpu @public, ui, ui::path, render::color, image, svg, assets, text, std::io, std::math;
 alias paths=module ui::path;
 const W=96;
 const H=80; // 384-byte rows require 512-byte GPU copy pitch.
@@ -65,7 +65,7 @@ fn void? run()
         int quantized=(int)math::round(color::encode_channel(bytes[x*4+3]/255.0f)*255);
         if (math::abs((int)bytes[x*4]-quantized)<=1) quantized_fit++;
     }
-    io::printfn("Precision probe: %d/%d ramp values fit source-alpha UNORM8 quantization; half-step envelope used for border/shadow/glyph RGB",quantized_fit,W);
+    io::printfn("Precision probe: %d/%d ramp values fit source-alpha UNORM8 quantization; half-step envelope used for masked draws",quantized_fit,W);
     // Two overlapping translucent instances, including transparent clear.
     foreach (bool transparent : {false,true})
     {
@@ -206,11 +206,16 @@ fn void? run()
     }
     // Actual SVG color/alpha rasters use the same image atlas and tint contract.
     svg::Registry vectors; vectors.init()!; defer vectors.close()!!;
-    svg::Document vector=svg::parse(&vectors,"<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'><rect x='2' y='2' width='16' height='6' fill='#804020' opacity='.5'/></svg>")!;
-    foreach (svg::Mode mode : {svg::Mode.COLOR,svg::Mode.ALPHA})
+    assets::SourceRegistry sources; sources.init()!; defer sources.close()!!;
+    String vector_xml="<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'><rect x='2' y='2' width='16' height='6' fill='#804020' opacity='.5'/></svg>";
+    assets::Item[1] items={{"icons/check.svg",(char[])vector_xml}};
+    assets::Source asset_source=assets::memory(&sources,items[..])!;
+    svg::Cache* vector_cache=mem::new(svg::Cache); defer mem::free(vector_cache);
+    vector_cache.init(asset_source,&vectors,&images)!; asset_source.release()!; defer vector_cache.close()!!;
+    foreach (svg::Mode mode : {svg::Mode.COLOR,svg::Mode.ALPHA,svg::Mode.COLOR})
     {
         scene.reset(); scene.images.reset()!;
-        image::Owner raster=vector.rasterize(&images,{32,16},mode)!;
+        image::Owner raster=vector_cache.rasterize("icons/check.svg",{32,16},mode)!;
         char[2048] cpu; (void)raster.copy_rgba(cpu[..])!;
         ui::Rect target={9,17,32,16}; ui::Rect clipped={13,20,20,10};
         if (mode == svg::Mode.ALPHA) { scene.@clip(clipped) { scene.sprite(raster,target,ink)!; }!; }
@@ -231,7 +236,9 @@ fn void? run()
             }
         }
     }
-    vector.release()!;
+    svg::CacheStats cache_stats=vector_cache.stats()!;
+    if (cache_stats.loads != 1 || cache_stats.parses != 1 || cache_stats.rasters != 2 || cache_stats.hits != 1) return gpu::RENDER_FAILED~;
+    vector_cache.close()!;
     // Actual DirectWrite raster: compare the GPU mask at exact integer placement.
     scene.reset_text()!;
     text::Run glyphs=scene.atlas.prepare("Ag",24)!;

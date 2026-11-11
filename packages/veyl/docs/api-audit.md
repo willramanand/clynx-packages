@@ -152,3 +152,11 @@ See [SVG API](svg-assets.md) and [T104 evidence](validation-t104.md).
 | ASSETSOURCE01 | AssetSource.load/list/default empty | partial | [Named sources](../src/assets/source/source.c3); synchronous main-thread typed providers, copied embedded binary snapshots, Blob/Source leases and scoped atomic output execute. Send/Sync, general asynchronous Asset/CachedLoad and App/URI/file services remain. |
 
 See [asset-source API](asset-sources.md) and [T105 evidence](validation-t105.md).
+
+T106 connects these selected source/SVG contracts through a bounded parsed/raster
+cache with exact size/mode keys, independent output image leases, paired LRU and
+explicit invalidation. Checked/unchecked CPU and actual GPU fixtures execute.
+The fixed SVG/icon/provider capability earns its checklist point (49/100 overall,
+49/90 Windows/shared); these grouped contracts remain partial for their broader
+threading/async/SVG/App surfaces. See [cache API](svg-cache.md) and
+[T106 evidence](validation-t106.md).
