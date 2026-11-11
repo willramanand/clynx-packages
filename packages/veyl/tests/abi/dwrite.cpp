@@ -22,6 +22,29 @@ static uint32_t image_format_slot(bool per_glyph) {
     DWRITE_GLYPH_IMAGE_FORMATS ignored = DWRITE_GLYPH_IMAGE_FORMATS_NONE;
     return static_cast<uint32_t>(face->GetGlyphImageFormats(0, 14, 14, &ignored));
 }
+static uint32_t STDMETHODCALLTYPE raster_slot44(void*) { return 44; }
+static uint32_t STDMETHODCALLTYPE raster_slot31(void*) { return 31; }
+static uint32_t raster_recommend_slot() {
+    void* methods[45] = {};
+    methods[44] = reinterpret_cast<void*>(&raster_slot44);
+    struct FakeFace { void** table; } object = {methods};
+    auto face = reinterpret_cast<IDWriteFontFace3*>(&object);
+    DWRITE_RENDERING_MODE1 mode = DWRITE_RENDERING_MODE1_DEFAULT;
+    DWRITE_GRID_FIT_MODE fit = DWRITE_GRID_FIT_MODE_DEFAULT;
+    return static_cast<uint32_t>(face->GetRecommendedRenderingMode(14, 96, 96, nullptr, FALSE,
+        DWRITE_OUTLINE_THRESHOLD_ANTIALIASED, DWRITE_MEASURING_MODE_NATURAL, nullptr, &mode, &fit));
+}
+static uint32_t raster_analysis_slot() {
+    void* methods[32] = {};
+    methods[31] = reinterpret_cast<void*>(&raster_slot31);
+    struct FakeFactory { void** table; } object = {methods};
+    auto factory = reinterpret_cast<IDWriteFactory3*>(&object);
+    DWRITE_GLYPH_RUN run = {};
+    IDWriteGlyphRunAnalysis* output = nullptr;
+    return static_cast<uint32_t>(factory->CreateGlyphRunAnalysis(&run, nullptr,
+        DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC, DWRITE_MEASURING_MODE_NATURAL,
+        DWRITE_GRID_FIT_MODE_ENABLED, DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE, 0, 0, &output));
+}
 extern "C" uint32_t text_c_fact(uint32_t index) {
     DWRITE_CLUSTER_METRICS wrap = {}, rtl = {};
     wrap.canWrapLineAfter = 1;
@@ -91,7 +114,13 @@ extern "C" uint32_t text_c_fact(uint32_t index) {
         DWRITE_GLYPH_IMAGE_FORMATS_PNG, DWRITE_GLYPH_IMAGE_FORMATS_JPEG,
         DWRITE_GLYPH_IMAGE_FORMATS_TIFF, DWRITE_GLYPH_IMAGE_FORMATS_PREMULTIPLIED_B8G8R8A8,
         DWRITE_GLYPH_IMAGE_FORMATS_COLR_PAINT_TREE,
-        image_format_slot(true), image_format_slot(false)
+        image_format_slot(true), image_format_slot(false),
+        __uuidof(IDWriteFactory3).Data1, DWRITE_OUTLINE_THRESHOLD_ANTIALIASED,
+        DWRITE_MEASURING_MODE_NATURAL, DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+        DWRITE_TEXTURE_ALIASED_1x1, DWRITE_GRID_FIT_MODE_DISABLED, DWRITE_GRID_FIT_MODE_ENABLED,
+        DWRITE_RENDERING_MODE1_OUTLINE, DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC,
+        DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC_DOWNSAMPLED,
+        raster_recommend_slot(), raster_analysis_slot()
     };
     return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

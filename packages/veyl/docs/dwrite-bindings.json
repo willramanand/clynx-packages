@@ -81,7 +81,8 @@
         "GetFamilyNames": 40,
         "GetWeight": 37,
         "GetStyle": 39,
-        "GetStretch": 38
+        "GetStretch": 38,
+        "GetRecommendedRenderingMode": 44
       }
     },
     "IDWriteFontFace4": {
@@ -130,7 +131,8 @@
     "IDWriteFactory3": {
       "guid": "9A1B41C3-D3BB-466A-87FC-FE67556A3B65",
       "slots": {
-        "CreateFontCollectionFromFontSet": 37
+        "CreateFontCollectionFromFontSet": 37,
+        "CreateGlyphRunAnalysis": 31
       }
     },
     "IDWriteFactory4": {

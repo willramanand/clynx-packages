@@ -1,7 +1,7 @@
 module platform::windows::dwrite;
 import platform::windows::dwrite::slots @public;
 extern fn uint fact(uint index) @cname("text_c_fact");
-const DWRITE_ABI_FACTS=127;
+const DWRITE_ABI_FACTS=139;
 fn bool verify()
 {
     uint[DWRITE_ABI_FACTS] expected = {Guid::size, Metrics::size, Overhang::size, GlyphRun::size, Matrix::size, Rect::size,
@@ -32,7 +32,8 @@ fn bool verify()
         1,2,4,65535,bitcast(COLOR_ABSENT,uint),factory4_guid.a,color_enumerator1_guid.a,
         NativeUnicodeRange::size,$reflect(NativeUnicodeRange.last).offset,format1_guid.a,122,bitcast(RANGE_BUFFER_SMALL,uint),layout2_guid.a,ushort::size,
         NativeLogFont::size,NativeLogFont::alignment,$reflect(NativeLogFont.family).offset,ushort::size*32,ICON_TITLE_FONT,STRICT_UTF16,font_collection1_guid.a,font_face3_guid.a,
-        font_face4_guid.a,0,1,2,4,8,16,32,64,128,256,slots::IDWRITEFONTFACE4_GETGLYPHIMAGEFORMATS,50};
+        font_face4_guid.a,0,1,2,4,8,16,32,64,128,256,slots::IDWRITEFONTFACE4_GETGLYPHIMAGEFORMATS,50,
+        raster_factory3_guid.a,0,0,1,0,1,2,6,5,7,slots::IDWRITEFONTFACE3_GETRECOMMENDEDRENDERINGMODE,slots::IDWRITEFACTORY3_CREATEGLYPHRUNANALYSIS};
     foreach (index, value : expected) if (fact((uint)index) != value) return false;
     Callback callback = {.table = &callback_table, .refs = 1, .active = true};
     void* result;
