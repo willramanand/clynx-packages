@@ -1,4 +1,4 @@
-# Full-port inventory
+# GPUI core port inventory
 
 Reference scope: GPUI at `f0d896f2c18a543335eb155f729d36b624695591`
 and GPUI Kit at `0a2a64339c1821e9914e4c19603c0e543f618f7d`.
@@ -43,6 +43,9 @@ committed entity/global read invalidation. T94 connects native Host ownership an
 routing with fake-transport execution and a compiled two-window example. Live
 multi-window/GPU, manual element phase/root APIs and per-view caches remain.
 
+Kit module counts remain historical reference, not part of the current GPUI core
+completion denominator. See [product direction](product-direction.md).
+
 The earlier 12-area estimate describes work streams. A full port contains many
 more behaviors within them. This checklist makes those behaviors explicit;
 splitting a row later does not mean the scope increased. C3 ownership and API
@@ -75,7 +78,7 @@ has not run. The validation reports contain the actual evidence.
 | Clipboard | Unqualified: strict Unicode adapter with fake-service/OS checks; actual cross-application text interoperability remains |
 | Colors and quads | Partial: linear colors/sRGB, uniform rounded fills/inward borders; per-corner/asymmetric styles, rounded masks, gradients, shadows and richer opacity/blending remain |
 | Images/SVG/assets | Partial: typed RGBA lifecycle/frame atlas/paint, contain/cover/stretch, QOI and selected Windows PNG/JPEG decode; profiles/animation/paging, providers, cross-frame caches and SVG remain |
-| Paths/canvas/surfaces | Missing: path building/tessellation, custom canvas and platform surface elements |
+| Paths/canvas/surfaces | Partial: T95 checked path builder, pinned Lyon fill/stroke/curves/transforms, immutable meshes and clipped scene/custom painting; CPU geometry/coverage and headless GPU pipeline pass; edge antialiasing, SVG arcs/dashes, full canvas and platform surfaces remain |
 | Lists and virtualization | Partial: uniform lists construct bounded visible/overscan rows after layout, with explicit or representative measured heights, Auto/Infer sizing and bounded responsive reconciliation, fit-list/unconstrained natural width and horizontal scrolling, flipped startup/viewport reflection with committed history, full-count index/anchor queries, vertical strict/non-strict scroll strategies with row offsets, keyed viewport-local element decorations, nested lists and rebased large coordinates checked headlessly; variable-height measurement index plus cached/measured/lazily discovered viewport/target/end rows, explicit all-item measurement with completed offscreen cache reuse, scoped readiness/provisional hints, retained pending logical anchor/end settling and estimated geometry metadata, transactional feedback, stable splice/reset identities, logical anchors, full-model scroll/queries, Auto/Infer sizing and natural width checked headlessly; full Taffy sizing/facade parity, undiscovered-frontier physical input/endpoint policy, retained readiness facade, proportional anchors, bottom/follow-tail/offscreen focus behavior, anchored/deferred elements and container queries remain |
 | Animation | Missing: frame scheduling, animation and spring values |
 | Async/executors | Partial: typed deferred/timed callbacks, foreground tasks with owned results/dependencies, background CPU jobs/resumable future polls + independent deadline timers, weighted priorities and dedicated native sessions with managed thread-local resources, delayed task rendezvous with checked cross-thread producers, explicit input/result transfer, checked app-thread handoff, weak cross-thread wakes, completion signals and joined shutdown checked headlessly; realtime/device policy and richer task/scheduler/context APIs remain; new live/native message-loop wakeup review unrun |
@@ -88,7 +91,7 @@ has not run. The validation reports contain the actual evidence.
 | Test/inspection/profiling support | Partial: focused regression executables; reusable app UI test context, inspector and profiling remain |
 | Packaging/qualification | Missing: release packaging, broad accessibility/IME/performance/platform qualification |
 
-## Kit coverage
+## Historical Kit coverage — outside current scope
 
 No Kit component module is currently complete. T38 starts a scoped Button/theme
 adaptation: copied light/dark/custom values, five label-button variants, four
@@ -101,16 +104,17 @@ This includes themes, common controls, menus/overlays, lists/tables/trees,
 forms/settings, rich text/editors, charts/plots, docking and speech. Additional
 public facade reexports include icons, calendar/date/time controls, virtual lists,
 title bars and window borders. Kit Base, assets, native menus and facade lifecycle
-need review alongside the components. Selected controls can be implemented first;
-completion of those controls must not be described as the entire Kit being done.
+remain historical reference. Only concrete framework/POC needs justify selected
+reuse; no complete Kit port is part of the current objective.
 
 ## Execution order
 
 Continue the core foundation: remaining layout/style; richer drawing/assets;
 keyboard/text correlation and remaining editor behavior; custom element/view
 contracts; resources/async/dependency invalidation; window/native services.
-Grow themed Kit controls alongside the core requirements once their dependencies
-exist, adding keyboard/focus/accessibility behavior as each capability arrives.
+Do not grow the Kit catalog by default. Reuse a specific behavior only when a
+framework or VeryaOS/Vortex proof requirement justifies it. Add core
+keyboard/focus/accessibility behavior as each capability arrives.
 Implement each platform through the existing private adapters and execute it on
 that OS before claiming support. Broader qualification remains explicitly
 deferred under AGENTS.md until useful behavior exists.

@@ -21,6 +21,7 @@ src/
     component/              consumed stateless subtree builders
     view/                   typed and erased view rendering, separate strong/weak controls
     window/                 retained window/root identity, typed scopes and redraw dependencies
+    path/                   copied path builder, immutable checked mesh owners and scene painting
     elements/               tree/lifecycle, layout, pointer, focus, scrolling
     list/                   owned variable-height cache/index and private frame capture
   kit/                      reusable control descriptions and copied theme values
@@ -147,6 +148,14 @@ registry tombstone remains in caller-owned Host storage. Native attachments belo
 to shared records, so direct shared removal also retires the renderer. Host input
 copies exact identities, rotates polling and preserves per-target key gates.
 See [desktop windows](desktop-windows.md).
+
+T95 adds the private `native/path` Lyon kernel, exact package lock/checksums and
+C3 bridge under `src/render/path`. The public builder/mesh APIs use C3 values and
+explicit leases; native mesh pointers are scoped to build and freed before return.
+Scene painting emits clipped triangle-mode instances in existing paint order.
+Their shader points remain client-pixel values while instance rectangles convert
+to clip space. A separate headless device check validates the actual pipeline
+without creating a window/surface/presentation. See [paths](paths.md).
 
 Applications use core state, Kit controls and UI descriptions. Kit creates checked
 built-in element values and carries no native ABI or disposable resources. UI creates C3 render primitives

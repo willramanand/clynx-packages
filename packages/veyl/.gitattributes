@@ -1,0 +1,2 @@
+# User-supplied reference snapshots retain exact bytes and recorded hashes.
+docs/reference/** -text

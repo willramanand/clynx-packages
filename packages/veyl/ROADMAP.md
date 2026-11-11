@@ -579,9 +579,10 @@ anchors and full facade/input/platform qualification remain.
 
 ## Accepted faster-completion approach
 
-Finish Windows GPUI core coverage first while keeping portable contracts. Defer
-Kit expansion and new macOS/Linux implementation until the shared core is useful;
-all remain part of the full-port objective. After T83, prioritize a pinned public
+Finish Windows GPUI core coverage first while keeping portable contracts. Kit
+expansion is outside current scope except justified reuse for the supplied product
+targets. New macOS/Linux implementation follows shared-core usefulness and remains
+part of the full GPUI core objective. After T83, prioritize a pinned public
 API/behavior audit and evaluate reusing Taffy through a private C ABI before
 expanding the custom layout engine. Then cover custom elements/views, rich text/
 drawing, multi-window lifecycle, native services and accessibility. Do not keep
@@ -660,9 +661,17 @@ regressions fix foreign-window key translation and post-destroy null-filter
 draining. A two-window example compiles; live multi-window/GPU behavior is unrun.
 Next expand Window/AppContext services, DPI and retained per-view caches while
 keeping rich text/drawing and accessibility as breadth priorities.
+T95 adds copied C3 path builders, immutable meshes and private pinned Lyon
+fill/stroke/curve/transform tessellation. Ordered clipped scene/custom painting
+uses triangle instances with checked capacity and rollback. Geometry, CPU edge
+ownership, optimized lifetime checks and the real pipeline on a headless GPU
+device pass. Edges remain binary; smooth antialiasing, SVG arcs/dashes and full
+canvas/material APIs remain. The supplied product targets now prioritize fonts,
+vector assets, gradients/shadows and ordered backdrop blur/fallbacks above any
+generic Kit catalog. See [T95 evidence](docs/validation-t95.md).
 Live DPI/rendering qualification is unrun.
-The first label Button/theme from T38 remains a partial Kit slice; Kit expansion
-is deferred under the accepted faster-completion approach.
+The first label Button/theme from T38 remains a partial historical Kit slice;
+further Kit work requires a concrete framework/POC need under the user's latest scope.
 
 Windows x64 comes first because it is executable here. Add Metal/macOS and
 Vulkan/Linux adapters next; do not infer support from a portable renderer alone.
@@ -683,10 +692,10 @@ API audit remains open.
 | Keyboard/shortcuts/actions | 117 typed named keys (four native modifier state bits; hardware Fn unclaimed), contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission headless checks pass, live review pending; named context conditions integrated with headless checks; layered runtime source/disabled precedence checked headlessly; inspection/current shortcut labels checked headlessly; logical parsing/named conversion checked headlessly; logical layout integration and standalone recognition/needed-timeout policy checked headlessly; owner-scoped pause/final-release resume checked headlessly; live layout/modifier review and broader input APIs remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
 | Advanced layout | Checked Taffy is default for frame text/image/list layout at 1x; rich Style/grid/device conversion has standalone CPU evidence; custom element/Style refinement facade, window DPI and broader qualification remain |
-| Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI and selected Windows PNG/JPEG decode implemented; SVG/providers/paging/paths/shadows/richer masks remain |
+| Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI/Windows decode and pinned Lyon solid fill/stroke/curve/transform paths implemented; clipped triangle scene and headless pipeline checks pass; path antialiasing, SVG/providers/paging, gradients/shadows/ordered blur/richer masks remain |
 | Windows and multi-window lifecycle | Retained typed roots/dependencies and desktop Host ownership/routing have headless CPU/fake-transport evidence; two-window example compiled, live multi-window/GPU and broader Window facade/DPI remain |
 | Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks, foreground tasks/results/dependencies, background CPU jobs/future polling, independent timers, weighted priorities, dedicated workers with managed session-local resources, delayed task rendezvous and weak cross-thread wakes with checked app-thread delivery implemented; realtime/device policy, broader task/scheduler/context APIs and dependency invalidation remain |
-| Kit controls/themes | First label Button/theme slice and app-scoped theme storage implemented; Button expansion, theme behavior/native services and the remaining component ports remain |
+| Kit controls/themes | Historical label Button/theme slice retained; general Kit expansion excluded unless a specific framework/POC requirement justifies reuse |
 | Accessibility | Native accessibility tree/actions/focus remain |
 | macOS | Architecture seam defined; native adapter/qualification remain |
 | Linux | Architecture seam defined; native adapter/qualification remain |

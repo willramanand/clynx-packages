@@ -13,12 +13,14 @@ porting continues; GPUI Kit is outside current scope except justified reuse.
 ./tools/bootstrap.ps1   # explicit development downloads, pinned SHA256
 ./tools/bootstrap-unicode.ps1 # pinned text data for regeneration/checking
 ./tools/bootstrap-layout.ps1 # locked Taffy dependency; installed Rust MSVC toolchain
+./tools/bootstrap-path.ps1 # locked Lyon path dependency, same local Rust cache
 ./tools/run.ps1         # build and open the interactive counter
 ./tools/run.ps1 -Smoke  # render three actual GPU frames, then close
 ./tools/run.ps1 -Multi  # open the two-window example (live review pending)
 ./tools/check.ps1       # focused API/input checks and native smoke
 ./tools/check.ps1 -Headless # focused checks without opening windows
 ./tools/check-portable.ps1 # core/UI with CPU Taffy and stdlib threads; no project window/graphics backend
+./tools/check-path-shader.ps1 # explicit headless GPU pipeline check; no window/presentation
 ```
 
 Requires Visual Studio C++ x64 build tools, pinned Windows SDK 10.0.26100.0 and

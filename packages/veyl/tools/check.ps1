@@ -25,6 +25,7 @@ $appSources = @("$root/src/core/rendezvous.c3", "$root/src/core/task_rendezvous.
 $sourceConfig = Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json
 $uiSources = Get-ProjectSources $root $sourceConfig $sourceConfig.targets.$Target
 $fixtures = @(
+    @{ File = 'path_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'dynamic_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'element_payload_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable element payloads require explicit clone_owned or typed operations' },
     @{ File = 'element_payload_prepare.c3'; Sources = $uiSources; Diagnostic = 'Disposable prepared elements require explicit adopt' },

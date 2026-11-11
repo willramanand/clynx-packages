@@ -3,7 +3,9 @@ import std::math, input, text, image;
 
 excuse { INITIALIZATION_FAILED, RENDER_FAILED, INVALID_SCENE, WRONG_THREAD }
 // Five float4 instance attributes: rect, linear color, atlas, original shape,
-// radius/stroke/reserved. Shape coordinates remain in client pixels when rect
+// radius/stroke/reserved. Triangle mode (2) uses shape.xy/zw and radius/stroke
+// for its three client-pixel points; rect is its clipped bounding rectangle.
+// Shape coordinates remain in client pixels when rect
 // coordinates are converted to clip space by the renderer.
 struct Quad
 {
@@ -19,8 +21,18 @@ fn bool valid_shape(Quad q) @private
 {
     if (!math::is_finite(q.shape_x) || !math::is_finite(q.shape_y) ||
         !math::is_finite(q.shape_width) || !math::is_finite(q.shape_height) ||
-        !math::is_finite(q.radius) || !math::is_finite(q.stroke) || q.radius < 0 || q.stroke < 0 ||
-        q.shape_width < 0 || q.shape_height < 0 || (q.image_mode != 0 && q.image_mode != 1) || q.reserved1) return false;
+        !math::is_finite(q.radius) || !math::is_finite(q.stroke) || q.reserved1) return false;
+    if (q.image_mode == 2)
+    {
+        double area=((double)q.shape_width-q.shape_x)*((double)q.stroke-q.shape_y)-((double)q.shape_height-q.shape_y)*((double)q.radius-q.shape_x);
+        float left=math::min(q.shape_x,math::min(q.shape_width,q.radius));
+        float top=math::min(q.shape_y,math::min(q.shape_height,q.stroke));
+        float right=math::max(q.shape_x,math::max(q.shape_width,q.radius));
+        float bottom=math::max(q.shape_y,math::max(q.shape_height,q.stroke));
+        return area > 0 && left >= -1000000 && top >= -1000000 && right <= 1000000 && bottom <= 1000000 &&
+            q.x >= left && q.y >= top && q.x+q.width <= right && q.y+q.height <= bottom && !q.u && !q.v && !q.uw && !q.vh;
+    }
+    if (q.radius < 0 || q.stroke < 0 || q.shape_width < 0 || q.shape_height < 0 || (q.image_mode != 0 && q.image_mode != 1)) return false;
     if (q.image_mode && (q.radius || q.stroke)) return false;
     if (!q.radius && !q.stroke) return true;
     float half = (q.shape_width < q.shape_height ? q.shape_width : q.shape_height) / 2;
@@ -46,7 +58,7 @@ fn void? validate_scene(Quad[] quads, char[] pixels = {}, char[] image_pixels = 
     if (image_pixels.len && image_pixels.len != image::WIDTH * image::HEIGHT * image::CHANNELS) return INVALID_SCENE~;
     foreach (quad : quads)
     {
-        if (!valid_quad(quad) || (quad.image_mode && !image_pixels.len) ||
+        if (!valid_quad(quad) || (quad.image_mode == 1 && !image_pixels.len) ||
             (!quad.image_mode && !pixels.len && (quad.u || quad.v || quad.uw || quad.vh))) return INVALID_SCENE~;
     }
 }

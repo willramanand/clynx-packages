@@ -76,7 +76,8 @@
     "src/kit",
     "src/text",
     "tests/data",
-    "src/layout/taffy"
+    "src/layout/taffy",
+    "src/render/path"
   ],
   "portableCheckFiles": [
     "src/platform/contracts.c3",

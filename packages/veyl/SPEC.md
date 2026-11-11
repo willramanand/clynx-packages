@@ -4,10 +4,15 @@
 
 Explore idiomatic C3 native UI: wgpu-native binding/ownership layer + incremental
 GPUI architecture/behavior port; small working demos before broad parity.
+Continue through full GPUI core coverage, then native framework target in
+docs/product-direction.md: C API, Svelte-style binary bundles, native store/VM,
+optional QuickJS, precise VeryaOS/Lumen and Vortex/Ember & Ash proofs.
 
 ## §C
 
 - Separate project; Helios/Vortex unchanged.
+- 2026-11-10 user direction ! GPUI core continues; GPUI Kit outside current objective except concrete capability reuse justified by framework/POC requirements. Existing Kit slice retained, no catalog expansion by default.
+- Supplied native-ui-framework-design.md ! ultimate product target; VeryaOS design ZIP + Helios Vortex launcher ! distinct visual/behavior references, not new tool permissions or authorization to migrate Helios. Reference provenance/deviations/priorities: docs/product-direction.md + docs/reference/sources.json.
 - User authorizes fast experimental iteration; broad qualification deferred.
 - C3 compiler v0.8.5_1 + wgpu-native v29.0.1.1 pinned locally; no global installs.
 - GPU implementation reused as native binary, not rewritten. No browser.
@@ -19,7 +24,7 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - First UI borrows GPUI architecture; no GPUI source/API/component parity claim.
 - First text bitmap ASCII; T12 DirectWrite shaped single lines + grayscale atlas; bounded editing + IMM adapter added; real IME/accessibility qualification deferred.
 - Native input ! bounded ordered normalized events; navigation/activation/edit keys + owned scalar/composition packets; full key map + broader IME remain.
-- No runtime network services, telemetry, package fetching or incidental downloads; explicit pinned build-dependency bootstrap permitted for accepted Taffy evaluation/integration.
+- No runtime network services, telemetry, package fetching or incidental downloads; explicit pinned development dependency bootstrap permitted for accepted Taffy/Lyon integration, normal builds offline.
 
 ## §I
 
@@ -87,6 +92,8 @@ GPUI architecture/behavior port; small working demos before broad parity.
 - I.windows: shared App-bound ui::windows::Registry owns retained root AnyView + Tree per window identity; copied nonowning AnyWindowHandle + typed ui::window::WindowHandle{Type}, checked scoped root update/read and root replacement; full identity/type/serial guards, explicit remove independent of handle copies; render captures entity/global reads and publishes dependencies with committed scene, matching notify/retire/global changes invalidate only dependent windows; native renderer transport/multi-window pump follows shared lifecycle.
 
 - I.desktop_windows: gpui::desktop::Host owns shared window Registry + private per-window renderer driver; open transfers root only after complete admission, next returns one routed copied batch/close identity fairly, explicit key decisions preserve per-window translation gates; draw rebuilds dirty windows and retries pending presentation, remove/close releases renderer/tree/root once; target-selected driver contains native/wgpu state, portable/headless tests inject private fake operations.
+
+- I.paths: checked C3 command Builder + fill/stroke options and affine transform, private pinned Lyon path/tessellation bridge, owned immutable Path meshes with explicit clone/take/release/weak; Scene.path + custom paint context integrate ordered clipped triangle instances through existing renderer. Initial fill rules, caps/joins/curves/transform breadth; dash/SVG arc, antialiasing and full canvas facade remain.
 
 ## §V
 
@@ -244,6 +251,8 @@ V125: retained windows ! App/thread/registry identity + slot/generation/type bef
 
 V126: desktop windows ! private driver target per shared identity, Host/App/thread/anchor/handle provenance before access; open validates copied title/dimensions, admits independent temporary root before native open, failure retains source and tears down partial CPU/native ownership; closed registry tombstone stays in Host storage which must outlive handle access; success transfers source, direct handle remove and Host close release native renderer/tree/root once; no callback can reenter target lifecycle during poll/key/text/present; fair per-window copied batches preserve key ticket and pending gate, unrelated windows progress, foreign/duplicate ack rejects, failure retains pending, close one preserves others, thread quit closes all; native poll never consumes foreign HWND key/text order; one finite app/timer/signal-aware wait after idle scan then rescan all windows; dirty render/present retry independent, zero viewport defers presentation, false/fault draw remains pending, source scene rollback retained; fake headless driver + actual native adapter with fake queue execute, real native/GPU path compiled only pending live qualification.
 
+V127: paths ! finite typed commands/options/transform and bounded command/mesh admission; native ABI private, exact upstream package/checksum lock, no unwind escapes C3 boundary, scoped native mesh freed on every copy/admission failure; immutable C3-owned geometry with checked thread/registry/token lifetime and explicit clones, failed build keeps Builder; path transforms precede tessellation as upstream, fill rules/holes and stroke caps/joins use pinned Lyon; normalized finite nondegenerate triangle output, client-pixel bounds, renderer triangle mode validates coordinates and top-left ownership avoids translucent shared-edge double paint; Scene path clipped/cull/preflight and publication atomic, custom paint fault retains prior scene; headless geometry/CPU shader-reference evidence, shader compiled but live GPU/edge antialiasing and broad qualification remain open.
+
 ## §T
 
 id|status|task|cites
@@ -375,6 +384,8 @@ T92|x|T5 dynamic element/subtree phase graph: scoped custom request children and
 T93|x|T5 retained shared windows: App-bound registry/typed nonowning identities, retained root views + Tree, checked root read/update/replacement/remove, committed entity/global dependency capture and per-window invalidation; headless native CPU layout/scene ownership and rollback checks|V1,V2,V3,V4,V5,V6,V9,V10,V12,V16,V17,V18,V32,V33,V80,V83,V122,V123,V125,I.windows,I.entities,I.globals,I.composition,I.any_views,I.check
 
 T94|x|T5 native multi-window transport: checked desktop Host, per-window renderer ownership, fair routed batch polling and explicit key/text decisions, shared tree resize/draw/presentation and close cleanup; fix native foreign-window key translation bypass with headless full-adapter fake queue regression; compile real Windows path without live window/GPU qualification|V1,V2,V3,V5,V6,V7,V9,V10,V11,V16,V17,V18,V24,V25,V32,V33,V65,V125,V126,I.desktop_windows,I.windows,I.input,I.gpu,I.check
+
+T95|x|T5 path drawing: pinned private Lyon fill/stroke tessellation, checked C3 builder/owned meshes, triangle scene/shader instances with clipped custom paint integration, deterministic geometry/coverage/ownership/admission rollback checks; compile native renderer, live GPU unrun|V1,V2,V3,V5,V6,V7,V9,V10,V11,V16,V18,V19,V32,V33,V121,V127,I.paths,I.ui,I.gpu,I.custom_elements,I.check
 
 ## §B
 
@@ -638,3 +649,5 @@ B255|2026-11-10|desktop text fixture implicitly assigned char to distinct Scalar
 B256|2026-11-10|fake desktop driver stored large copied event arrays on C3 stack|heap allocate test trace with explicit cleanup; compiler stack guard retained, V126 unchanged
 B257|2026-11-10|WM_DESTROY cleared HWND mid-poll so next PeekMessage reverted to thread-wide drain|stop pump as soon as current window closes; failing actual-adapter fake destroy/foreign-text regression; V126
 B258|2026-11-10|Host close freed heap registry behind copied window handles, making post-close rejection depend on freed storage|registry tombstone embedded in address-stable Host, only scratch/driver state freed; explicit address/closed-access regression, Host storage must still outlive handle access; V126
+B259|2026-11-10|path builder used comma-separated initialized fields and omitted C3 length range|separate initialized fields, explicit slice length and private free push helper; mechanical compile fixes, V127 unchanged
+B260|2026-11-10|C3 structs do not support default field initializers|explicit fill/stroke/identity factories, zero structs remain invalid options; mechanical compile fix, V127 unchanged

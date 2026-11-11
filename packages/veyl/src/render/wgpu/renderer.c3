@@ -249,13 +249,8 @@ fn void? create_pipeline(State* state) @private
     if (!state.buffer || state.errors.load()) return INITIALIZATION_FAILED~;
 }
 
-fn void? initialize(State* state, String title, uint width, uint height) @private
+fn void? initialize_device(State* state) @private
 {
-    state.window = win::open(title, width, height)!;
-    state.instance = w::wgpuCreateInstance(null);
-    if (!state.instance) return INITIALIZATION_FAILED~;
-    state.surface = surface::create(state.instance, state.window)!;
-
     w::WGPURequestAdapterOptions options = w::init_request_adapter_options();
     options.compatibleSurface = state.surface;
     w::WGPURequestAdapterCallbackInfo adapter_cb = w::init_request_adapter_callback_info();
@@ -280,6 +275,17 @@ fn void? initialize(State* state, String title, uint width, uint height) @privat
     if (!state.device_callback_seen || !state.device) return INITIALIZATION_FAILED~;
     state.queue = w::wgpuDeviceGetQueue(state.device);
     if (!state.queue) return INITIALIZATION_FAILED~;
+
+}
+
+fn void? initialize(State* state, String title, uint width, uint height) @private
+{
+    state.window = win::open(title, width, height)!;
+    state.instance = w::wgpuCreateInstance(null);
+    if (!state.instance) return INITIALIZATION_FAILED~;
+    state.surface = surface::create(state.instance, state.window)!;
+
+    initialize_device(state)!;
 
     w::WGPUSurfaceCapabilities caps = w::init_surface_capabilities();
     defer w::wgpuSurfaceCapabilitiesFreeMembers(caps);
@@ -431,3 +437,16 @@ fn bool? text_input(RendererOwner owner, input::TextInput settings) @nodiscard
 
 fn uint? errors(RendererOwner owner) @nodiscard => state_for(owner)!.errors.load();
 fn ulong ticks() => platform::ticks();
+
+// Diagnostic only: validates the real pipeline without a window/surface/present.
+fn void? validate_pipeline_headless()
+{
+    State* state=mem::new(State); state.thread=platform::thread_id(); defer destroy(state);
+    state.instance=w::wgpuCreateInstance(null);
+    if (!state.instance) return INITIALIZATION_FAILED~;
+    initialize_device(state)!;
+    state.config.format=w::TEXTURE_FORMAT_BGRA8_UNORM_SRGB;
+    create_pipeline(state)!;
+    (void)w::wgpuDevicePoll(state.device,1,null);
+    if (state.errors.load()) return RENDER_FAILED~;
+}

@@ -1,5 +1,15 @@
 # API design
 
+## Path geometry and painting (T95)
+
+`ui::path` exposes copied fill/stroke builders, curves/transforms and immutable
+Path/WeakPath owners over pinned private Lyon tessellation. Scene/custom painting
+preflights clipped triangle instances atomically. Canonical top-left edge
+ownership avoids double alpha at shared edges in the CPU reference. The actual
+WGSL/pipeline validates on a headless device. Binary edges, SVG arcs/dashes and
+full canvas/material behavior remain; see [path API](paths.md) and
+[T95 evidence](validation-t95.md).
+
 ## Native desktop Host (T94)
 
 `gpui::desktop::Host` owns native renderer attachments for retained shared windows.

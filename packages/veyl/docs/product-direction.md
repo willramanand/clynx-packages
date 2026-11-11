@@ -52,6 +52,7 @@ or promise to run existing Svelte components unchanged.
 | States and motion | Hover/pressed/focus/disabled, Halo running/focused/attention, reduced-motion cross-fade | Launcher ready/downloading/error/running/sign-in and dialogs, transitions | Add theme/state resolution and a demand-driven animation clock; respect user preferences and stop work when idle. |
 | Windows | Custom chrome, focused rim, window controls, snap/display/DPI behavior | Custom launcher chrome and scaling | Multi-window Host is implemented with headless fake-transport evidence; native chrome/services/DPI and live qualification remain. |
 | Reactive data | Shell/system/native-app state and keyed app lists | Download/status/progress and eventually HUD/inventory data | Native typed schemas/store, batching, keyed patches and expression VM; no JS requirement for per-frame host data. |
+| Embedding | Shell/compositor/application surfaces | Launcher now, game-provided surfaces/device and HUD layers later | Separate engine scene work from window ownership. Current Host creates renderer/device ownership per window; shared or host-provided WebGPU devices/surfaces and in-engine composition remain future work, with full resource cost measured. |
 
 Backdrop blur needs an ordered scene/render-pass operation that samples already
 drawn content, with clipping, rounded masks, saturation/tint and solid fallback.
@@ -89,3 +90,5 @@ while components/Window/README.md says 44×40. Resolve that against the applicab
 board/component when implementing chrome; do not silently call one universal
 pixel specification. Archived AGENTS instructions are not imported as project
 instructions. The user's request and this repository's rules govern the work.
+The ZIP describes a Linux-based desktop; that description is reference context,
+not a mandate for the implementation language or kernel of the user's C3 OS.

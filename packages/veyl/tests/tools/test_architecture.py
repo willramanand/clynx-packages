@@ -18,7 +18,7 @@ class Architecture(unittest.TestCase):
             for imports in re.findall(r'\bimport\s+(.*?);', path.read_text(encoding='utf-8'), re.S):
                 for imported in imports.split(','):
                     # Match module roots; ui::windows is portable window state.
-                    self.assertNotRegex(imported.strip(), r'^(?:(?:platform::)?(?:windows|macos|linux)(?:::|\s|$)|wgpu::raw\b|platform::raw\b|text::native\b|layout::taffy::raw\b)', str(path))
+                    self.assertNotRegex(imported.strip(), r'^(?:(?:platform::)?(?:windows|macos|linux)(?:::|\s|$)|wgpu::raw\b|platform::raw\b|text::native\b|layout::taffy::raw\b|render::path::raw\b)', str(path))
 
     def test_v33_source_groups_exclude_other_backends_and_entrypoints(self):
         common = []

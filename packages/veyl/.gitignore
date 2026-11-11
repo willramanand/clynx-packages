@@ -1,6 +1,7 @@
 /.local/
 /build/
 /native/layout/target/
+/native/path/target/
 *.obj
 *.pdb
 *.ilk

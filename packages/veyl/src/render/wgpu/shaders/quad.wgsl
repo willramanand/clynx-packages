@@ -24,8 +24,31 @@ struct Out {
     return result;
 }
 
+fn path_edge(a: vec2f, b: vec2f, p: vec2f) -> f32 {
+    var first = a;
+    var last = b;
+    var sign = 1.0;
+    if (a.x > b.x || (a.x == b.x && a.y > b.y)) {
+        first = b;
+        last = a;
+        sign = -1.0;
+    }
+    return sign * ((last.x - first.x) * (p.y - first.y) - (last.y - first.y) * (p.x - first.x));
+}
+fn path_inside(a: vec2f, b: vec2f, p: vec2f) -> bool {
+    let value = path_edge(a, b, p);
+    return value > 0 || (value == 0 && (b.y < a.y || (b.y == a.y && b.x > a.x)));
+}
 @fragment fn fs(in: Out) -> @location(0) vec4f {
-    if (in.style.z > 0) {
+    if (in.style.z == 2) {
+        let a = in.shape.xy;
+        let b = in.shape.zw;
+        let c = in.style.xy;
+        let p = in.position.xy;
+        if (!path_inside(a,b,p) || !path_inside(b,c,p) || !path_inside(c,a,p)) { discard; }
+        return in.color;
+    }
+    if (in.style.z == 1) {
         // RGBA8 sRGB sampling decodes RGB once; source alpha stays linear.
         return textureLoad(images, vec2i(floor(in.uv)), 0) * in.color;
     }

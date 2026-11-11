@@ -65,6 +65,11 @@
       "path": "crates/gpui/src/window.rs",
       "git_blob": "28752574dc8450390fb072f3abf3bbdfe1ebc7bb",
       "line_count": 10682
+    },
+    {
+      "path": "crates/gpui/src/path_builder.rs",
+      "git_blob": "40a6e71e0a1738adf1ed261183d2340682826992",
+      "line_count": 347
     }
   ],
   "root_reexports": [
@@ -808,16 +813,43 @@
       "implementation": "src/ui/window/context.c3",
       "evidence": "tests/unit/windows.c3",
       "gap": "T93 captures full entity and present/absent global reads, commits whole-window dependencies with scene and selectively invalidates matching windows including mid-render changes. Per-view dirty ranges/cached paint, native wakers and full invalidator breadth remain."
+    },
+    {
+      "id": "PATH01",
+      "source": "crates/gpui/src/path_builder.rs",
+      "owner": "PathBuilder",
+      "members": [
+        "fill",
+        "stroke",
+        "move_to",
+        "line_to",
+        "curve_to",
+        "cubic_bezier_to",
+        "arc_to",
+        "relative_arc_to",
+        "add_polygon",
+        "close",
+        "transform",
+        "translate",
+        "scale",
+        "rotate",
+        "dash_array",
+        "build"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/path/builder.c3",
+      "evidence": "tests/unit/paths.c3",
+      "gap": "T95 adds pinned Lyon fill/stroke, caps/joins, quadratic/cubic/polygon paths and transform-before-tessellation, explicit immutable C3 mesh ownership and clipped scene/custom painting. SVG arcs, dashes, full canvas/gradients and smooth path edges remain; actual headless shader/pipeline validates, live visual/performance qualification remains."
     }
   ],
   "next_priority": [
     "Window/AppContext services, DPI integration and remaining manual element APIs; live multi-window qualification pending",
-    "Rich text/path drawing",
+    "Product-driven typography/assets, gradients/shadows and ordered backdrop materials; SVG/path antialiasing",
     "Multi-window/native services/accessibility",
     "Window DPI integration and retained layout/style/context breadth"
   ],
   "deferred": [
-    "Kit expansion",
+    "Kit expansion excluded except justified framework/POC reuse",
     "macOS and Linux implementation",
     "broad platform/IME/accessibility/performance qualification"
   ]
