@@ -119,3 +119,8 @@ C3 lifetime/admission and reused instance payload boundaries remain original.
 T101 corner fields/clamping and solid asymmetric inner-border rules adapt pinned
 GPUI geometry and Windows shader sources, copyright Zed Industries, Apache-2.0.
 Source identities are in the port map; the retained GPUI license applies.
+
+T102 BorderStyle and selected fitted side/arc dash rules adapt pinned GPUI scene
+and Windows shader sources, copyright Zed Industries, Apache-2.0. Exact identities
+are in the port map; the retained GPUI license applies. C3 value/range boundaries
+and defined zero-side/corner guards remain original.

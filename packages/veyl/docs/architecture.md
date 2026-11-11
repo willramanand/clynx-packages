@@ -751,3 +751,11 @@ shadows use it for original element corners, separate from hole corners. Image
 masks keep UV mapping separate from the rounded original mask rectangle. Explicit
 mode admission preserves old primitive contracts. The extra 16 bytes per instance
 are unbenchmarked. See [corner/mask API](corners.md).
+
+## Dash phase
+
+T102 shares the original rectangle/radii/widths across CPU and GPU dash phase.
+Style is a checked scalar in existing border-mode payload; stride stays 128 bytes.
+Shared reciprocal/perimeter bounds reject nonrepresentable f32 work before paint
+publication. Rounded cumulative side/arc phase and straight endpoint fitting
+follow pinned GPUI with explicit zero-side/corner guards. See [dash API](dashed-borders.md).

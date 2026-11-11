@@ -19,6 +19,21 @@ $assert Quad::size == 128 && $reflect(Quad.r).offset == 16 && $reflect(Quad.u).o
     $reflect(Quad.shape_x).offset == 48 && $reflect(Quad.radius).offset == 64 && $reflect(Quad.color1_r).offset == 80 && $reflect(Quad.gradient_x).offset == 96 && $reflect(Quad.corner_tl).offset == 112 : "Quad must match eight shader float4 attributes";
 alias Input = input::Batch;
 const QUAD_CAPACITY = 8192;
+// Shared UI/renderer admission: bound derived f32 phase and reciprocal width,
+// rather than imposing an arbitrary minimum authored border width.
+fn bool dash_range(float width,float height,float top,float right,float bottom,float left) @private
+{
+    double maximum=0;
+    float[4] widths={top,right,bottom,left};
+    foreach (value : widths)
+    {
+        if (!math::is_finite(value) || value<0) return false;
+        if (value>0) maximum=math::max(maximum,1.0/(3*(double)value));
+    }
+    double perimeter=2*((double)width+height)+3.141592653589793*math::min((double)width,(double)height);
+    double limit=(double)float::max/16;
+    return math::is_finite(width) && math::is_finite(height) && width>=0 && height>=0 && maximum<=limit && maximum*perimeter<=limit;
+}
 fn bool has_corners(Quad q) @private => q.corner_tl || q.corner_tr || q.corner_br || q.corner_bl;
 fn bool valid_corners(Quad q) @private
 {
@@ -51,7 +66,8 @@ fn bool valid_shape(Quad q) @private
     if (q.image_mode == 3 || q.image_mode == 4) return valid_shadow(q);
     if (q.image_mode == 5)
     {
-        if (q.paint_mode || q.radius || q.stroke || q.shape_width<0 || q.shape_height<0 || q.u<0 || q.v<0 || q.uw<0 || q.vh<0 || q.u>1000000 || q.v>1000000 || q.uw>1000000 || q.vh>1000000 || q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.gradient_x || q.gradient_y || q.stop0 || q.stop1) return false;
+        if (q.paint_mode || q.radius || (q.stroke != 0 && q.stroke != 1) || q.shape_width<0 || q.shape_height<0 || q.u<0 || q.v<0 || q.uw<0 || q.vh<0 || q.u>1000000 || q.v>1000000 || q.uw>1000000 || q.vh>1000000 || q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.gradient_x || q.gradient_y || q.stop0 || q.stop1) return false;
+        if (q.stroke == 1 && !dash_range(q.shape_width,q.shape_height,q.u,q.v,q.uw,q.vh)) return false;
         return math::is_finite(q.shape_x+q.shape_width) && math::is_finite(q.shape_y+q.shape_height) && q.x>=q.shape_x && q.y>=q.shape_y && q.x+q.width<=q.shape_x+q.shape_width && q.y+q.height<=q.shape_y+q.shape_height;
     }
     if (q.paint_mode != 0 && q.paint_mode != 1 && q.paint_mode != 2) return false;

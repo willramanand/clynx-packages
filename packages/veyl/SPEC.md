@@ -268,6 +268,8 @@ V132: box shadows ! copied bounded color/offset/blur/spread/inset values and ori
 
 V133: copied per-corner radii and per-edge widths ! finite/nonnegative bounded values, GPUI independent half-short-side radius clamping, quadrant-selected outer SDF and solid asymmetric inner ellipse/zero-edge antialias policy; original shape survives clipping across solid/gradient/image/shadow, inset source and element corners remain distinct; packet eight float4 attributes + checked atlas/payload mode separation; Element/custom capture copied corner/edge values, last uniform/asymmetric setter wins, existing rectangular hit/layout policy explicit; invalid values/capacity/faults preserve scene/frame; portable safe/unchecked numeric/packing/state/rollback + actual headless shader/pipeline, no dashed border/full Style/live/performance claim.
 
+V134: copied BorderStyle solid/dashed ! enum validation before culling/admission, same value in Element/custom/Scene/CPU reference; dashed mode reuses border packet tag, pinned 2-width dash/1-width gap and fitting, unrounded independent edges vs rounded cumulative side/arc phase, corner velocity from nonzero slower neighbor; defined zero-side/corner/divisor guards and finite representable dash-space preflight, no NaN publication; original bounds preserve phase after clipping, invalid style/range/capacity/fault preserves frame; portable safe/unchecked anchors/rounded/unequal/zero/state/rollback plus headless GPU pipeline, no readback/live/performance/full Style claim.
+
 ## §T
 
 id|status|task|cites
@@ -408,6 +410,7 @@ T98|x|T5 copied font metrics and primary glyph measurements: pinned GPUI metric/
 T99|x|T5 two-stop gradient primitive: copied sRGB/Oklab values, original-bound clipped rounded fills/strokes, seven-attribute shader/validation, Element/custom integration and CPU geometry/color/state regressions; headless GPU pipeline check|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V127,V131,I.elements,I.check
 T100|x|T5 outer/inset box shadows: copied values, pinned spread/offset/order and Gaussian mask, bounded frame-owned style capture, existing instance payload reuse, ancestor-aware Element and custom painting, CPU numeric/ownership/rollback tests and headless GPU validation|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V131,V132,I.elements,I.check
 T101|x|T5 per-corner rounded fills/gradients/images/shadows and solid per-edge borders: pinned corner clamp/quadrant/inner-ellipse rules, copied style values + Element/custom integration, checked eight-attribute packet, portable numeric/ownership/rollback and headless shader validation|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V131,V132,V133,I.elements,I.check
+T102|x|T5 dashed borders: copied style, pinned straight-side fitting and rounded perimeter side/arc phase with unequal/zero widths, finite range guards, Element/custom/Scene integration in existing packet, portable math/packing/state/failure checks and headless pipeline validation|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V133,V134,I.elements,I.check
 
 ## §B
 
@@ -684,3 +687,4 @@ B268|2026-11-10|shadow draw ternary used Rust-style typed initializer in C3|expl
 B269|2026-11-11|corner/edge helpers used reserved any keyword as method name|rename nonzero and remove ignored private method attribute; mechanical compile fix, V133 unchanged
 B270|2026-11-11|one border call site retained renamed any helper|call nonzero; mechanical migration fix, V133 unchanged
 B271|2026-11-11|review found all-zero raw asymmetric border payload could retain rounded AA fringe while CPU/Scene culled it|explicit shader zero-edge early return and CPU zero-ring regression; V133 zero-edge rule, pixel readback still deferred
+B272|2026-11-11|negative dash-style fixture used a checked C3 integer-to-enum cast that trapped before API admission|forge local enum storage via existing trusted-test pattern; production runtime validation retained, V134 unchanged

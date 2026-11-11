@@ -1006,12 +1006,28 @@
       "status": "partial",
       "implementation": "src/ui/corners.c3",
       "evidence": "tests/unit/corners.c3",
-      "gap": "T101 physical edge widths, zero-edge suppression and approximate inner ellipse map to copied Scene/Element/custom APIs and checked eight-attribute shader. Dashed style, full combined quad/refinement/layout services and pixel/performance qualification remain."
+      "gap": "T101 physical edge widths, zero-edge suppression and approximate inner ellipse map to copied Scene/Element/custom APIs and checked eight-attribute shader. T102 adds dashed style. Full combined quad/refinement/layout services and pixel/performance qualification remain."
+    },
+    {
+      "id": "BORDER02",
+      "source": "crates/gpui/src/scene.rs",
+      "owner": "BorderStyle and dashed quad phase",
+      "members": [
+        "Solid",
+        "Dashed",
+        "corner_dash_velocity",
+        "dash_alpha",
+        "quad_fragment dashed border"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/border_dash.c3",
+      "evidence": "tests/unit/border_dash.c3",
+      "gap": "T102 copied style, straight fitted endpoint dashes and rounded cumulative side/arc phase with unequal widths execute. Explicit zero-side/corner guards and shared float range preflight are documented. Full Style/layout/combined-quad facade and GPU readback/live/performance qualification remain."
     }
   ],
   "next_priority": [
     "Window/AppContext services, DPI integration and remaining manual element APIs; live multi-window qualification pending",
-    "Richer typography/assets, dashed border/style facade, gradient paths/patterns and SVG/path antialiasing; arbitrary masks and ordered backdrop materials after T101 corner/border/image masks",
+    "GPU offscreen pixel evidence, richer typography/assets, gradient paths/patterns and SVG/path antialiasing; full Style/layout and arbitrary mask/backdrop services remain",
     "Multi-window/native services/accessibility",
     "Window DPI integration and retained layout/style/context breadth"
   ],

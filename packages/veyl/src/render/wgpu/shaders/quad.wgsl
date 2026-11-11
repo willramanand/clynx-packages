@@ -130,7 +130,81 @@ fn shadow_mask(in: Out) -> f32 {
     }
     return alpha;
 }
-// Selected GPUI solid asymmetric border inner-edge approximation.
+fn corner_dash_velocity(first: f32, second: f32) -> f32 {
+    if (first == 0) { return second; }
+    if (second == 0) { return first; }
+    return min(first, second);
+}
+fn dash_alpha(phase: f32, period: f32, dash_length: f32, velocity: f32) -> f32 {
+    if (velocity <= 0 || period <= 0) { return 1; }
+    let value = phase + period * 0.5 - dash_length * 0.5;
+    // HLSL fmod uses a quotient truncated toward zero.
+    let centered = value - trunc(value / period) * period - period * 0.5;
+    return clamp(0.5 - (abs(centered) - dash_length * 0.5) / velocity, 0.0, 1.0);
+}
+fn border_dashes(in: Out) -> f32 {
+    let local = in.position.xy - in.shape.xy;
+    let point = local - in.shape.zw * 0.5;
+    let radius = pick_radius(in.radii, point);
+    let corner = abs(point) - in.shape.zw * 0.5 + vec2f(radius);
+    let unrounded = all(in.radii == vec4f(0));
+    var horizontal = corner.x < corner.y;
+    var phase = 0.0;
+    var extent = 0.0;
+    var velocity = 0.0;
+    if (unrounded) {
+        let horizontal_width = max(in.payload.x, in.payload.z);
+        let vertical_width = max(in.payload.y, in.payload.w);
+        if ((horizontal && horizontal_width == 0) || (!horizontal && vertical_width == 0)) { horizontal = !horizontal; }
+        let width = select(vertical_width, horizontal_width, horizontal);
+        if (width == 0) { return 1; }
+        velocity = (1.0 / 3.0) / width;
+        phase = select(local.y, local.x, horizontal) * velocity;
+        extent = select(in.shape.w, in.shape.z, horizontal) * velocity;
+    } else {
+        var speeds = vec4f(0);
+        if (in.payload.x > 0) { speeds.x = (1.0 / 3.0) / in.payload.x; }
+        if (in.payload.y > 0) { speeds.y = (1.0 / 3.0) / in.payload.y; }
+        if (in.payload.z > 0) { speeds.z = (1.0 / 3.0) / in.payload.z; }
+        if (in.payload.w > 0) { speeds.w = (1.0 / 3.0) / in.payload.w; }
+        let vtr = corner_dash_velocity(speeds.x, speeds.y);
+        let vbr = corner_dash_velocity(speeds.z, speeds.y);
+        let vbl = corner_dash_velocity(speeds.z, speeds.w);
+        let vtl = corner_dash_velocity(speeds.x, speeds.w);
+        let tr = (in.shape.z - in.radii.x - in.radii.y) * speeds.x;
+        let right = tr + in.radii.y * 1.57079632679 * vtr;
+        let br = right + (in.shape.w - in.radii.y - in.radii.z) * speeds.y;
+        let bottom = br + in.radii.z * 1.57079632679 * vbr;
+        let bl = bottom + (in.shape.z - in.radii.z - in.radii.w) * speeds.z;
+        let left = bl + in.radii.w * 1.57079632679 * vbl;
+        let tl = left + (in.shape.w - in.radii.w - in.radii.x) * speeds.w;
+        extent = tl + in.radii.x * 1.57079632679 * vtl;
+        if (corner.x >= 0 && corner.y >= 0) {
+            var arc = 0.0;
+            if (radius > 0) { arc = atan2(corner.y, corner.x) * radius; }
+            if (point.x >= 0) {
+                if (point.y < 0) { velocity = vtr; phase = right - arc * velocity; }
+                else { velocity = vbr; phase = br + arc * velocity; }
+            } else {
+                if (point.y >= 0) { velocity = vbl; phase = left - arc * velocity; }
+                else { velocity = vtl; phase = tl + arc * velocity; }
+            }
+        } else if (horizontal) {
+            if (point.y < 0) { velocity = speeds.x; phase = (local.x - in.radii.x) * velocity; }
+            else { velocity = speeds.z; phase = bl - (local.x - in.radii.w) * velocity; }
+        } else {
+            if (point.x < 0) { velocity = speeds.w; phase = tl - (local.y - in.radii.x) * velocity; }
+            else { velocity = speeds.y; phase = right + (local.y - in.radii.y) * velocity; }
+        }
+    }
+    if (velocity <= 0) { return 1; }
+    let dash_length = 2.0 / 3.0;
+    if (unrounded) { extent -= dash_length; }
+    if (extent >= 1) { return dash_alpha(phase, extent / floor(extent), dash_length, velocity); }
+    if (unrounded && extent > dash_length) { return dash_alpha(phase, extent, dash_length, velocity); }
+    return 1;
+}
+// Selected GPUI asymmetric border inner-edge approximation and dash layout.
 fn border_mask(in: Out) -> f32 {
     if (all(in.payload == vec4f(0))) { return 0; }
     let half_size = in.shape.zw * 0.5;
@@ -150,7 +224,9 @@ fn border_mask(in: Out) -> f32 {
         if (ellipse.x == 0 || ellipse.y == 0) { inner = -1; }
         else { inner = (1 - length(corner / ellipse)) * (ellipse.x + ellipse.y) * 0.5; }
     }
-    return clamp(0.5 - inner, 0.0, 1.0) * clamp(0.5 - outer, 0.0, 1.0);
+    var coverage = clamp(0.5 - inner, 0.0, 1.0) * clamp(0.5 - outer, 0.0, 1.0);
+    if (in.style.y == 1 && coverage > 0) { coverage *= border_dashes(in); }
+    return coverage;
 }
 @fragment fn fs(in: Out) -> @location(0) vec4f {
     if (in.style.z == 3 || in.style.z == 4) { return vec4f(in.color.rgb, in.color.a * shadow_mask(in)); }

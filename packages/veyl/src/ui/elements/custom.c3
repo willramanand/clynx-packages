@@ -130,13 +130,13 @@ fn void? CustomContext.gradient_corners(self,ui::Rect local,ui::LinearGradient g
     local.x+=node.bounds.x; local.y+=node.bounds.y;
     self.frame.tree.state.staging.gradient_corners(local,gradient,radii)!;
 }
-fn void? CustomContext.border(self,ui::Rect local,ui::Color color,ui::BorderWidths widths,ui::Corners radii={})
+fn void? CustomContext.border(self,ui::Rect local,ui::Color color,ui::BorderWidths widths,ui::Corners radii={},ui::BorderStyle style=ui::BorderStyle.SOLID)
 {
     NodeData* node=custom_scope(self)!;
     if (self.step != CustomStep.PAINT) return WRONG_PHASE~;
-    if (!finite_rect(local) || !finite_color(color) || !widths.valid() || !radii.valid()) return CUSTOM_INVALID~;
+    if (!finite_rect(local) || !finite_color(color) || !widths.valid() || !radii.valid() || !style.valid()) return CUSTOM_INVALID~;
     local.x+=node.bounds.x; local.y+=node.bounds.y;
-    self.frame.tree.state.staging.border(local,color,widths,radii)!;
+    self.frame.tree.state.staging.border(local,color,widths,radii,style)!;
 }
 fn void? CustomContext.shadow_corners(self,ui::Rect local,ui::BoxShadow shadow,ui::Corners radii)
 {

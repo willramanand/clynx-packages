@@ -45,6 +45,7 @@ struct Element
     float padding, gap, line_gap, scale, grow_weight, shrink_weight, corner_radius, border_width;
     ui::Corners corner_radii;
     ui::BorderWidths border_sides;
+    ui::BorderStyle border_pattern;
     bool has_corners,has_border_sides;
     Align alignment;
     Align self_alignment;
@@ -126,6 +127,7 @@ fn Element Element.rounded(self, float radius) { self.corner_radius = radius; se
 fn Element Element.corners(self,ui::Corners radii) { self.corner_radii=radii; self.has_corners=true; self.corner_radius=0; return self; }
 fn Element Element.border(self, float width, ui::Color color) { self.border_width = width; self.border_color = color; self.has_border_sides=false; self.border_sides={}; return self; }
 fn Element Element.borders(self,ui::BorderWidths widths,ui::Color color) { self.border_sides=widths; self.border_color=color; self.has_border_sides=true; self.border_width=0; return self; }
+fn Element Element.border_style(self,ui::BorderStyle style) { self.border_pattern=style; return self; }
 fn Element Element.picture(self, image::Owner source, ImageFit fit = ImageFit.CONTAIN, ui::Color tint = {1, 1, 1, 1})
 {
     self.image_source = source; self.has_image = true; self.image_fit = fit; self.image_tint = tint; return self;
@@ -329,7 +331,7 @@ fn bool valid_element(Element e) @private =>
     (!e.has_image || (e.image_fit >= ImageFit.CONTAIN && e.image_fit <= ImageFit.COVER)) && finite_color(e.image_tint) &&
     math::is_finite(e.grow_weight) && e.grow_weight >= 0 &&
     math::is_finite(e.shrink_weight) && e.shrink_weight >= 0 &&
-    math::is_finite(e.corner_radius) && e.corner_radius >= 0 && math::is_finite(e.border_width) && e.border_width >= 0 && e.corner_radii.valid() && e.border_sides.valid() &&
+    math::is_finite(e.corner_radius) && e.corner_radius >= 0 && math::is_finite(e.border_width) && e.border_width >= 0 && e.corner_radii.valid() && e.border_sides.valid() && e.border_pattern.valid() &&
     e.alignment >= Align.STRETCH && e.alignment <= Align.FLEX_END &&
     e.line_alignment >= LineAlign.FLEX_START && e.line_alignment <= LineAlign.END &&
     (!e.has_self_alignment || (e.self_alignment >= Align.STRETCH && e.self_alignment <= Align.FLEX_END)) &&
@@ -660,11 +662,11 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
             else { state.staging.shadow(node.bounds,shadow,node.style.corner_radius)!; }
         }
         paint_image(state, node)!;
-        if (node.style.has_border_sides || (node.style.has_corners && node.style.border_width))
+        if (node.style.has_border_sides || ((node.style.has_corners || node.style.border_pattern == ui::BorderStyle.DASHED) && node.style.border_width))
         {
             ui::BorderWidths widths=node.style.has_border_sides ? node.style.border_sides : ui::border_widths(node.style.border_width,node.style.border_width,node.style.border_width,node.style.border_width);
             ui::Corners radii=node.style.has_corners ? node.style.corner_radii : ui::uniform_corners(node.style.corner_radius);
-            state.staging.border(node.bounds,node.style.border_color,widths,radii)!;
+            state.staging.border(node.bounds,node.style.border_color,widths,radii,node.style.border_pattern)!;
         }
         else if (node.style.border_width) { state.staging.rounded(node.bounds, node.style.border_color, node.style.corner_radius, node.style.border_width)!; }
         paint_text(state, node)!;

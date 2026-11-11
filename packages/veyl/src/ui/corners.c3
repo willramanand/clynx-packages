@@ -1,7 +1,7 @@
 // Selected GPUI Corners clamp and solid border SDF rules, pinned in port-map.md.
 // Copyright Zed Industries, Apache-2.0. Original copied C3 value/packet boundary.
 module ui;
-import gpu, image, std::math;
+import gpu @public, image, std::math;
 struct Corners { float top_left,top_right,bottom_right,bottom_left; }
 struct BorderWidths { float top,right,bottom,left; }
 fn Corners corners(float top_left,float top_right,float bottom_right,float bottom_left)
@@ -36,10 +36,11 @@ fn float? Corners.coverage(self,Rect original,float x,float y)
     float radius=self.pick(px,py);
     return math::clamp(0.5f-shape_distance(math::abs(px)-original.width/2+radius,math::abs(py)-original.height/2+radius,radius),0.0f,1.0f);
 }
-fn float? BorderWidths.coverage(self,Rect original,Corners radii,float x,float y)
+fn float? BorderWidths.coverage(self,Rect original,Corners radii,float x,float y,BorderStyle style=BorderStyle.SOLID)
 {
     radii=radii.clamped(original)!;
-    if (!self.valid() || !bounded_shadow_rect(original) || !math::is_finite(x) || !math::is_finite(y) || math::abs(x)>1000000 || math::abs(y)>1000000) return INVALID_RECT~;
+    if (!self.valid() || !style.valid() || !bounded_shadow_rect(original) || !math::is_finite(x) || !math::is_finite(y) || math::abs(x)>1000000 || math::abs(y)>1000000) return INVALID_RECT~;
+    if (style == BorderStyle.DASHED && !gpu::dash_range(original.width,original.height,self.top,self.right,self.bottom,self.left)) return INVALID_RECT~;
     if (!original.width || !original.height || !self.nonzero()) return 0;
     float px=x-original.x-original.width/2; float py=y-original.y-original.height/2;
     float radius=radii.pick(px,py);
@@ -57,7 +58,9 @@ fn float? BorderWidths.coverage(self,Rect original,Corners radii,float x,float y
         if (!rx || !ry) { inner=-1; }
         else { inner=(1-math::sqrt((cx/rx)*(cx/rx)+(cy/ry)*(cy/ry)))*(rx+ry)/2; }
     }
-    return math::clamp(0.5f-inner,0.0f,1.0f)*math::clamp(0.5f-outer,0.0f,1.0f);
+    float coverage=math::clamp(0.5f-inner,0.0f,1.0f)*math::clamp(0.5f-outer,0.0f,1.0f);
+    if (style == BorderStyle.DASHED && coverage>0) coverage*=dashed_coverage(self,original,radii,x,y);
+    return coverage;
 }
 fn void pack_corners(gpu::Quad* quad,Corners radii) @private
 { quad.corner_tl=radii.top_left; quad.corner_tr=radii.top_right; quad.corner_br=radii.bottom_right; quad.corner_bl=radii.bottom_left; }
@@ -68,16 +71,17 @@ fn void? Scene.rounded_corners(&self,Rect original,Color color,Corners radii)
     self.rounded(original,color,0)!;
     if (self.count>prior) pack_corners(&self.quads[prior],radii);
 }
-fn void? Scene.border(&self,Rect original,Color color,BorderWidths widths,Corners radii={})
+fn void? Scene.border(&self,Rect original,Color color,BorderWidths widths,Corners radii={},BorderStyle style=BorderStyle.SOLID)
 {
     radii=radii.clamped(original)!;
-    if (!widths.valid()) return INVALID_RECT~;
+    if (!widths.valid() || !style.valid()) return INVALID_RECT~;
+    if (style == BorderStyle.DASHED && !gpu::dash_range(original.width,original.height,widths.top,widths.right,widths.bottom,widths.left)) return INVALID_RECT~;
     Rect draw=self.clipping ? original.intersection(self.clip_bounds)! : original;
     if (!draw.width || !draw.height || !widths.nonzero()) return;
     if (self.count == self.quads.len) return SCENE_FULL~;
     gpu::Quad quad={.x=draw.x,.y=draw.y,.width=draw.width,.height=draw.height,.r=color.r,.g=color.g,.b=color.b,.a=color.a,
         .shape_x=original.x,.shape_y=original.y,.shape_width=original.width,.shape_height=original.height,.image_mode=5,
-        .u=widths.top,.v=widths.right,.uw=widths.bottom,.vh=widths.left};
+        .u=widths.top,.v=widths.right,.uw=widths.bottom,.vh=widths.left,.stroke=style == BorderStyle.DASHED ? 1 : 0};
     pack_corners(&quad,radii); self.quads[self.count++]=quad;
 }
 fn void? Scene.gradient_corners(&self,Rect original,LinearGradient gradient,Corners radii)

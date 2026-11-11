@@ -3059,3 +3059,7 @@ Frame admission copies it. Source/arena errors preserve committed output. See
 shape with solids/gradients/images/shadows/focus and adds solid per-edge border
 painting. These remain paint styles; layout/hit behavior stays rectangular. See
 [corner/mask API](corners.md).
+
+`BorderStyle.SOLID/DASHED` selects a copied border pattern independently of its
+width/radius. Scene/custom/CPU coverage share the optional style argument; focus
+rings remain solid. See [dash API](dashed-borders.md) for phase and range rules.

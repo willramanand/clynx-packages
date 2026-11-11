@@ -50,5 +50,5 @@ Shadow modes share the common packet and add no native dependencies.
 
 [T100 evidence](validation-t100.md) covers CPU math, copied lifetime/rollback and
 actual headless shader/pipeline validation. T101 adds [per-corner radii, solid asymmetric borders and image masks](corners.md).
-Arbitrary masks, dashed/style facade, readback/live visual review, DPI integration and performance remain
+Arbitrary masks, full Style facade, readback/live visual review, DPI integration and performance remain
 open; the full renderer and its qualification remain incomplete.

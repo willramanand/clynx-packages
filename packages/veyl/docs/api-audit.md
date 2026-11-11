@@ -6,7 +6,7 @@ Reference: [GPUI at `f0d896f2c18a543335eb155f729d36b624695591`](https://github.c
 
 The root file has 41 top-level `pub use` statements, several exporting whole modules or other crates. This is a lexical statement count, not a symbol/feature count. The ledger records their conditions, including profiler, test-support, seeds, queue and non-wasm exports. Public modules, public extern crates and macro-generated APIs also contribute to the real facade. Wildcard targets outside the selected Element/View/Window/layout contracts are explicitly not fully enumerated. Existing entity/input/list work is not silently counted as whole-module coverage.
 
-`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 42 rows group related contracts and cannot be used as an API denominator.
+`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 43 rows group related contracts and cannot be used as an API denominator.
 
 ## Selected contracts
 
@@ -113,6 +113,14 @@ See [shadow API](shadows.md) and [T100 evidence](validation-t100.md).
 | ID | Contract | State | Mapping and gaps |
 |---|---|---|---|
 | CORNERS01 | `Corners clamp and per-corner painting` | partial | [src/ui/corners.c3](../src/ui/corners.c3); T101 copied pixel corners, pinned independent clamp and masks across solids/gradients/images/shadows/focus execute. Full generic geometry/unit facade, rounded subtree clipping and live/readback/DPI qualification remain. |
-| BORDER01 | `Solid asymmetric quad border` | partial | [src/ui/corners.c3](../src/ui/corners.c3); T101 physical edge widths, zero-edge suppression and approximate inner ellipse map to copied Scene/Element/custom APIs and checked eight-attribute shader. Dashed style, full combined quad/refinement/layout services and pixel/performance qualification remain. |
+| BORDER01 | `Solid asymmetric quad border` | partial | [src/ui/corners.c3](../src/ui/corners.c3); T101 physical edge widths, zero-edge suppression and approximate inner ellipse map to copied Scene/Element/custom APIs and checked eight-attribute shader. T102 adds dashed style; full combined quad/refinement/layout services and pixel/performance qualification remain. |
 
 See [corner/mask API](corners.md) and [T101 evidence](validation-t101.md).
+
+## Selected dash contract (T102)
+
+| ID | Contract | State | Mapping and gaps |
+|---|---|---|---|
+| BORDER02 | `BorderStyle and dashed quad phase` | partial | [src/ui/border_dash.c3](../src/ui/border_dash.c3); T102 copied style, straight fitted endpoint dashes and rounded cumulative side/arc phase with unequal widths execute. Explicit zero-side/corner guards and shared float range preflight are documented. Full Style/layout/combined-quad facade and GPU readback/live/performance qualification remain. |
+
+See [dash API](dashed-borders.md) and [T102 evidence](validation-t102.md).

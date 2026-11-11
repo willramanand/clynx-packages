@@ -16,7 +16,7 @@ These helpers do not establish CSS border geometry or pixel-exact GPU agreement.
 Scene APIs share the original geometry after clipping:
 
 - `rounded_corners(bounds, color, corners)` paints a solid fill.
-- `border(bounds, color, widths, corners = {})` paints a solid border ring.
+- `border(bounds, color, widths, corners = {})` paints a border ring; an optional final BorderStyle selects SOLID or DASHED.
 - `gradient_corners(bounds, gradient, corners)` adds the mask to a gradient.
 - `sprite_run_masked(run, image_bounds, mask_bounds, corners, tint)` clips image
   UVs independently from the original rounded mask geometry.
@@ -45,6 +45,10 @@ corners. Their checked mode contracts keep those values separate from real atlas
 coordinates. Mixed legacy/explicit radii, invalid payloads and oversized corners
 reject. This storage cost is explicit; performance remains unmeasured.
 
-See [T101 evidence](validation-t101.md). Dashed borders, arbitrary stencil/path or
+See [T101 evidence](validation-t101.md) and [T102 dashed borders](dashed-borders.md).
+Arbitrary stencil/path or
 rounded subtree clipping, full Style/refinement/layout integration, GPU pixel
 readback, live DPI/visual and broad performance qualification remain open.
+
+BorderWidths.coverage and CustomContext.border accept the same optional final
+BorderStyle. Element.border_style is independent of width/radius setters.

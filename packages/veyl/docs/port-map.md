@@ -1118,3 +1118,18 @@ and selected solid-border SDF/inner-ellipse rules follow:
 
 Apache-2.0 attribution retained. Copied C3 values, checked payload separation and
 Scene/Element/custom integration remain original. See [T101](validation-t101.md).
+
+## T102 dashed border style
+
+At Zed `f0d896f2c18a543335eb155f729d36b624695591`, BorderStyle and selected dash
+phase/fitting rules follow:
+
+| Source | Git blob | Lines |
+|---|---|---|
+| [scene.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs) | `a4116aa52519db1035b8b58cdc7fc2a08e6cc38d` | 949 |
+| [Windows shaders.hlsl](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui_windows/src/shaders.hlsl) | `2f9a00c4186c37269e1b16f63838816e42179ec1` | 1268 |
+
+Apache-2.0 attribution retained. Shared C3 float-range admission, checked style
+values and explicit zero-side/corner guards avoid undefined arithmetic, including
+the pinned shader's noted single-side corner limitation. No new attributes or
+native dependencies; see [T102 evidence](validation-t102.md).
