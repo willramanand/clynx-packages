@@ -1305,12 +1305,14 @@
         "all_font_names sorted unique installed/provider snapshot",
         "packed copied name bytes and independent explicit snapshot owners",
         "Atlas.prepare_line / prepare_line_region original native paint",
-        "Atlas.prepare_wrapped_line original plan/cluster paint"
+        "Atlas.prepare_wrapped_line original plan/cluster paint",
+        "WrappedLine caret/hit_text/selection_regions original geometry",
+        "explicit boundary affinity and visual row/alignment projection"
       ],
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T122-T133 retained metrics/resolution/alias/line/frame/provider/font-loading/name-snapshot services plus monochrome full/crop/wrapped atlas painting from original retained native layouts and plans. Native/fake original Draw, independent masks, phase/alignment, failure/empty/depth/source/cache lifetimes and independent retained-row GPU cases execute. Force-width/full physical glyph/row/styled-color/missing-glyph reporting/Window services and qualification remain; TEXT-08 unearned."
+      "gap": "T122-T134 retained metrics/resolution/alias/line/frame/provider/loading/name/monochrome-paint services plus wrapped original-native caret/hit/selection projection with explicit affinity and stored visual rows. Native/fake authored/ligature/mixed/Unicode/RTL, native failure, bounded regions, alignment/clamp/empty/depth/clear/source evidence executes. Full physical glyph/runs/force-width/styled-color/missing-glyph reporting/Window services and qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [

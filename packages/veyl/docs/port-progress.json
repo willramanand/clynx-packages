@@ -1013,6 +1013,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T133 adds retained original-layout monochrome full/crop/wrapped atlas painting without reopening, reshaping or recomputing original row plans. Native/fake original Draw, independent masks, phase/alignment, failure/capacity/empty/depth/source/cache lifetimes and retained-row offscreen evidence execute. Full physical glyph/row/styled-color/reporting/Window services remain; TEXT-08 unearned, fixed 52/100 overall and 52/90 Windows (58% rounded)."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 52,
+      "note": "T134 adds wrapped original-native caret/hit/selection projection with explicit logical affinity, stored visual rows/alignment, outside nearest hits and bounded copied range intersection. Native/fake authored/ligature/mixed/Unicode/RTL/failure/bounds/clear/depth/source evidence executes. Full physical glyph/runs/force-width/styled-color/reporting/Window services remain; TEXT-08 unearned, fixed 52/100 overall and 52/90 Windows (58% rounded)."
     }
   ]
 }

@@ -23,6 +23,8 @@ bool rich_reverse_regions;
 uint wrap_calls,wrap_fail_call;
 uint retained_raster_calls;
 bool retained_raster_fail;
+bool retained_caret_fail,retained_hit_fail,retained_regions_fail;
+uint retained_open_calls,retained_configure_calls,retained_cluster_calls;
 struct RichProbe { text::TextRuns styles; uint metric_scalar; }
 uint fallback_opened,fallback_closed;
 bool fallback_fail;
@@ -36,6 +38,7 @@ fn void FallbackData.close(&self)
 fn bool Layout.open(&self, String value, uint size) => false;
 fn bool Layout.open_font(&self, String value, uint size, text::Font font)
 {
+    retained_open_calls++; if (face_fail_layout) return false;
     if (!self.state && size==20 && (String)font.storage[:font.length]=="GPUI-C3-MetricsProbe")
     {
         if (face_fail_layout || value.len!=1 || (value!="A" && value!="B" && value!="m" && value!="0")) return false;
@@ -84,6 +87,7 @@ fn bool Layout.raster_color(&self,char[] bitmap,uint width,uint height,float x,f
 }
 fn bool Layout.configure(&self,String value,text::LineOptions options)
 {
+    retained_configure_calls++;
     if (!self.state || !options.valid()) return false;
     RichProbe* probe=self.state;
     if (probe.metric_scalar && face_fail_configure) return false;
@@ -110,18 +114,29 @@ fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, fl
 fn bool Layout.caret(&self, String value, uint offset, geometry::Caret* output)
 {
     RichProbe* probe=self.state;
-    if (!probe || !probe.metric_scalar || value.len!=1 || offset>1) return false;
+    if (!probe || retained_caret_fail) return false;
+    if (!probe.metric_scalar && !probe.styles.count && (value=="AB" || value=="ABAB"))
+    { if (offset>value.len) return false; *output={(float)offset*12,0,self.metrics.height}; return true; }
+    if (!probe.metric_scalar || value.len!=1 || offset>1) return false;
     *output={offset ? self.metrics.trailing_width : 0,0,self.metrics.height}; return true;
 }
 fn bool Layout.hit(&self, String value, float x, float y, geometry::Hit* output)
 {
     RichProbe* probe=self.state;
-    if (!probe || !probe.metric_scalar || value.len!=1) return false;
+    if (!probe || retained_hit_fail) return false;
+    if (!probe.metric_scalar && !probe.styles.count && (value=="AB" || value=="ABAB"))
+    {
+        float column=math::clamp(x,0.0f,self.metrics.trailing_width);
+        uint offset=(uint)math::round(column/12);
+        *output={offset,x>=0 && x<self.metrics.trailing_width && y>=0 && y<self.metrics.height,column>(float)(uint)(column/12)*12+6}; return true;
+    }
+    if (!probe.metric_scalar || value.len!=1) return false;
     *output={x>self.metrics.trailing_width/2 ? 1 : 0,x>=0 && x<=self.metrics.trailing_width && y>=0 && y<self.metrics.height,x>self.metrics.trailing_width/2}; return true;
 }
 fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regions* output)
 {
     RichProbe* probe=self.state;
+    if (retained_regions_fail) return false;
     if (probe && probe.metric_scalar && value.len==1)
     {
         if (start>end || end>1) return false;
@@ -129,7 +144,7 @@ fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regi
         if (start!=end) { output.count=1; output.storage[0]={0,0,self.metrics.trailing_width,self.metrics.height}; }
         return true;
     }
-    if (!self.state || value != "AB" || start>end || end>2) return false;
+    if (!self.state || (value!="AB" && value!="ABAB") || start>end || end>value.len) return false;
     *output={};
     if (start != end)
     {
@@ -146,6 +161,7 @@ fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regi
 fn bool Layout.font_metrics(&self,text::FontMetrics* output) => false;
 fn bool Layout.clusters(&self,String value,text::ShapedCluster[] output,uint* count)
 {
+    retained_cluster_calls++;
     if (!self.state || output.len<value.len) return false;
     RichProbe* probe=self.state;
     if (probe.metric_scalar)

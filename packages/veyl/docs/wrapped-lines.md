@@ -55,5 +55,7 @@ glyph/reporting services remain. See [T127 evidence](validation-t127.md).
 The [frame cache](line-cache.md#wrapped-entries-and-cross-layer-transactions) now
 reuses WrappedLine owners with canonical width/clamp keys and dual frame indices.
 Publication stages both original and wrapper owners. [Monochrome atlas painting](retained-text-paint.md)
-now borrows the original layout/snapshot/plan without reshaping. Full row geometry
-and styled/color retained painting remain separate.
+now borrows the original layout/snapshot/plan without reshaping.
+[Wrapped caret/hit/selection geometry](wrapped-geometry.md) now projects original
+native queries through those stored rows, with explicit boundary affinity.
+Physical glyph/runs, styled/color retained painting and wider services remain.

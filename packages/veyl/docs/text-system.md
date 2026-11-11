@@ -184,3 +184,7 @@ sorted unique installed/provider union with independent explicit ownership.
 [Retained monochrome atlas painting](retained-text-paint.md) now borrows original
 line/wrapper layouts and stored row plans for full/crop/wrapped output without
 reshaping. Full row/physical glyph/styled-color/reporting/Window services remain.
+
+[Wrapped geometry](wrapped-geometry.md) now adds explicit caret affinity, native
+intracluster queries, aligned visual-row hits and bounded selection projection.
+Full physical glyph/runs/force-width/styled-color/reporting/Window services remain.

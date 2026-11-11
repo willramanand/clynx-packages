@@ -37,6 +37,7 @@ geometry, native overhangs, full-cluster rendering and final-row clamp behavior.
 The caller supplies clipping through the ordinary Scene API when needed.
 
 This integrates monochrome retained originals with the explicit atlas/Scene path.
-Retained styled/color painting, full physical glyph/row APIs and automatic Window/
+Wrapped [caret/hit/selection projection](wrapped-geometry.md) now uses the same row
+origins and alignment. Retained styled/color painting, full physical glyph/runs and automatic Window/
 Element text-service binding remain separate work. No new native ABI escapes into
 public interfaces. See [T133 evidence](validation-t133.md).

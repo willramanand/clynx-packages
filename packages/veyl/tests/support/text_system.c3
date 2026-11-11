@@ -1,6 +1,63 @@
 module text_system_probe_checks;
 import text @public, text::backend @public, fallback_checks, input, ownership, font_fixture, std::math, std::io;
 alias checks=module fallback_checks;
+fn void wrapped_geometry_depth(text::WrappedLine line,uint depth) @noinline
+{
+    if (depth) { wrapped_geometry_depth(line,depth-1); return; }
+    checks::check(line.caret(1)!!.y==0 && line.hit_text(2,22)!!.inside && line.selection_regions(0,4)!!.count==4,"Wrapped original geometry operates at normal depth-16 stack");
+}
+fn void wrapped_geometry() @noinline
+{
+    text::TextSystem system; system.init()!!;
+    text::FontId id=system.font_id(text::font("GPUI-C3-WrapProbe")!!)!!;
+    text::TextLine original=system.layout_line("ABAB",20,id)!!;
+    text::WrappedLine line=original.wrap(text::line_wrap(13)!!)!!;
+    text::TextLine fractional=system.layout_line("ABAB",20,id,{.height=20.1f})!!;
+    text::WrappedLine fractional_rows=fractional.wrap(text::line_wrap(13)!!)!!;
+    float boundary=3.0f*text::line_resource(fractional)!!.snapshot.height;
+    uint boundary_bits=bitcast(boundary,uint); float before_boundary=bitcast(boundary_bits-1U,float);
+    checks::check(fractional_rows.hit_text(2,before_boundary)!!.offset==2 && fractional_rows.hit_text(2,boundary)!!.offset==3,"Fractional row lookup follows exact painted origins, including the immediately preceding float");
+    fractional_rows.release()!!;
+    fractional_rows=fractional.wrap(text::line_wrap(13,3)!!)!!;
+    checks::check(fractional_rows.hit_text(2,before_boundary)!!.inside && !fractional_rows.hit_text(2,boundary)!!.inside,"Fractional last-row boundary cannot produce an out-of-bounds row index");
+    fractional_rows.release()!!; fractional.release()!!;
+    uint opened=text::backend::retained_open_calls; uint configured=text::backend::retained_configure_calls; uint shaped=text::backend::retained_cluster_calls;
+    text::backend::face_fail_layout=true; text::backend::face_fail_configure=true; text::backend::face_fail_clusters=true;
+    text::Caret upstream=line.caret(1)!!; text::Caret downstream=line.caret(1,text::CaretAffinity.DOWNSTREAM)!!;
+    checks::check(upstream.x==12 && upstream.y==0 && downstream.x==0 && downstream.y==20 && line.caret(4)!!.y==60,"Wrapped caret affinity chooses preceding/following row at logical byte boundary");
+    checks::check(line.caret(1,text::CaretAffinity.DOWNSTREAM,text::TextAlignment.END)!!.x==1 && line.caret(0,text::CaretAffinity.UPSTREAM,text::TextAlignment.CENTER)!!.x==0.5f,"Wrapped caret row alignment matches paint container width");
+    text::TextHit hit=line.hit_text(2,22)!!;
+    checks::check(hit.inside && hit.offset==1 && !line.hit_text(-1,22)!!.inside && line.hit_text(-1,22)!!.offset==1 && line.hit_text(20,22)!!.offset==2 && line.hit_text(20,22)!!.trailing,"Wrapped hits preserve row-local native lookup and clamp outside visual edges");
+    checks::check(!line.hit_text(2,-1)!!.inside && !line.hit_text(2,100)!!.inside && line.hit_text(2,100)!!.offset==3,"Outside vertical hits clamp to nearest row without unsafe integer conversion");
+    text::Regions selected=line.selection_regions(1,3)!!;
+    checks::check(selected.count==2 && selected.storage[0].x==0 && selected.storage[0].y==20 && selected.storage[0].width==12 && selected.storage[1].y==40,"Native source selection is intersected and translated into exact wrapped rows");
+    checks::check(!line.selection_regions(2,2)!!.count && checks::@fault_is(line.caret(5),text::INVALID_TEXT) && checks::@fault_is(line.selection_regions(3,2),text::INVALID_TEXT),"Wrapped geometry validates offsets and preserves empty selections");
+    uint invalid=99; text::CaretAffinity bad_affinity=bitcast(invalid,text::CaretAffinity); text::TextAlignment bad_alignment=bitcast(invalid,text::TextAlignment);
+    float nonfinite=bitcast(0x7fc00000U,float);
+    checks::check(checks::@fault_is(line.caret(0,bad_affinity),text::INVALID_TEXT) && checks::@fault_is(line.hit_text(0,0,bad_alignment),text::INVALID_TEXT) && checks::@fault_is(line.hit_text(nonfinite,0),text::INVALID_TEXT),"Invalid affinity/alignment and nonfinite coordinates reject explicitly");
+    text::backend::retained_caret_fail=true;
+    checks::check(checks::@fault_is(line.caret(1),text::TEXT_FAILED),"Original native caret failure propagates through projection"); text::backend::retained_caret_fail=false;
+    text::backend::retained_hit_fail=true;
+    checks::check(checks::@fault_is(line.hit_text(2,22),text::TEXT_FAILED),"Original native hit failure propagates through row projection"); text::backend::retained_hit_fail=false;
+    text::backend::retained_regions_fail=true;
+    checks::check(checks::@fault_is(line.selection_regions(0,4),text::TEXT_FAILED),"Original native selection failure publishes no copied regions"); text::backend::retained_regions_fail=false;
+    text::backend::rich_region_count=64;
+    checks::check(checks::@fault_is(line.selection_regions(0,4),text::TEXT_FULL),"Cross-row region overflow returns a fault instead of truncated selection"); text::backend::rich_region_count=1;
+    text::WrappedLine clamped=original.wrap(text::line_wrap(13,2)!!)!!;
+    checks::check(clamped.caret(4)!!.x==36 && clamped.caret(4)!!.y==20 && clamped.selection_regions(1,4)!!.count==1 && clamped.hit_text(30,22)!!.inside,"Clamped final row keeps overflowing original geometry"); clamped.release()!!;
+    text::WrappedLine none=original.wrap()!!;
+    checks::check(none.caret(4)!!.x==48 && none.caret(4)!!.y==0 && none.selection_regions(0,4)!!.count==1,"Disabled wrapping preserves original one-row geometry"); none.release()!!;
+    text::WrappedLine zero=original.wrap(text::line_wrap(0)!!)!!;
+    checks::check(zero.caret(1,text::CaretAffinity.DOWNSTREAM)!!.y==20,"Zero wrap width preserves whole-cluster row boundaries"); zero.release()!!;
+    system.clear()!!; original.release()!!;
+    checks::check(line.caret(2)!!.y==20 && text::backend::retained_open_calls==opened && text::backend::retained_configure_calls==configured && text::backend::retained_cluster_calls==shaped,"Font clear/caller original release preserves projection without reopening/configuring/shaping"); wrapped_geometry_depth(line,16);
+    uint thread=system.thread; system.thread++;
+    checks::check(checks::@fault_is(line.caret(0),text::WRONG_THREAD),"Wrapped geometry preserves optimized owner-thread guards"); system.thread=thread;
+    text::backend::face_fail_layout=false; text::backend::face_fail_configure=false; text::backend::face_fail_clusters=false;
+    line.release()!!;
+    checks::check(checks::@fault_is(line.hit_text(0,0),ownership::STALE_HANDLE),"Stale wrapper rejects before native geometry"); system.close()!!;
+    io::printn("Synthetic wrapped geometry V169 passed: affinity/alignment/caret/hit/selection, outside/empty/no-wrap/zero/clamp, invalid/native failure/region overflow, no reshape and clear/depth/thread/stale lifetimes");
+}
 fn void retained_paint() @noinline
 {
     text::TextSystem system; system.init()!!;
@@ -623,6 +680,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    wrapped_geometry();
     retained_paint();
     font_names();
     font_loading();

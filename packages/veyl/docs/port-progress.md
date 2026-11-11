@@ -96,3 +96,8 @@ T133 adds [retained original-layout atlas painting](retained-text-paint.md), wit
 full/crop/wrapped monochrome raster reuse and atomic publication
 ([evidence](validation-t133.md)). Full glyph/row/styled-color/reporting/Window
 services keep TEXT-08 unearned: 52% overall / 58% Windows.
+
+T134 adds [wrapped original-native geometry](wrapped-geometry.md), explicit caret
+affinity, aligned visual-row hits and bounded copied selections
+([evidence](validation-t134.md)). Full glyph/runs/force-width/styled-color/reporting/
+Window services keep TEXT-08 unearned: 52% overall / 58% Windows.

@@ -850,3 +850,9 @@ line/wrapper owners, with no reopen/shape/plan recompute. Native/fake original D
 independent masks, phase/alignment, failure/empty/depth/source/cache lifetimes and
 retained-row offscreen cases execute. Full glyph/row/styled-color/reporting/Window
 services and qualification remain; TEXT-08 stays unearned at 52% overall / 58% Windows.
+
+T134 adds wrapped original-native caret/hit/selection projection, explicit boundary
+affinity, stored visual-row/alignment transforms and bounded copied range clipping.
+Native/fake authored/ligature/mixed/Unicode/RTL/failure/bounds/clear/depth/source
+checks execute. Full physical glyph/runs/force-width/styled-color/reporting/Window
+services and qualification remain; TEXT-08 stays unearned at 52% overall / 58% Windows.

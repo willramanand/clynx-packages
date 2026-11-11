@@ -3,6 +3,112 @@ import text @public, text::backend @public, platform::windows::dwrite @public, p
 alias dw=module platform::windows::dwrite;
 alias checks=module fallback_checks;
 alias el=module ui::elements;
+dw::Object* geometry_original;
+uint geometry_positions,geometry_points,geometry_ranges;
+bool geometry_fail_position,geometry_fail_point,geometry_fail_range;
+fn int geometry_position(dw::Object* ignored,uint offset,int trailing,float* x,float* y,dw::HitMetrics* hit)
+{
+    geometry_positions++; if (geometry_fail_position) return -2147467259;
+    return ((dw::HitPosition)geometry_original.table[slots::IDWRITETEXTLAYOUT_HITTESTTEXTPOSITION])(geometry_original,offset,trailing,x,y,hit);
+}
+fn int geometry_point(dw::Object* ignored,float x,float y,int* trailing,int* inside,dw::HitMetrics* hit)
+{
+    geometry_points++; if (geometry_fail_point) return -2147467259;
+    return ((dw::HitPoint)geometry_original.table[slots::IDWRITETEXTLAYOUT_HITTESTPOINT])(geometry_original,x,y,trailing,inside,hit);
+}
+fn int geometry_range(dw::Object* ignored,uint offset,uint length,float x,float y,dw::HitMetrics* output,uint capacity,uint* count)
+{
+    geometry_ranges++; if (geometry_fail_range) return -2147467259;
+    return ((dw::HitRange)geometry_original.table[slots::IDWRITETEXTLAYOUT_HITTESTTEXTRANGE])(geometry_original,offset,length,x,y,output,capacity,count);
+}
+fn void wrapped_geometry_probe(text::TextSystem* system,text::TextLine original,text::WrappedLine line) @noinline
+{
+    dw::Layout* native=text::line_resource(original)!!.layout.state; dw::Object* saved=native.layout; geometry_original=saved;
+    void*[slots::IDWRITETEXTLAYOUT_HITTESTTEXTRANGE+1] table;
+    table[slots::IDWRITETEXTLAYOUT_HITTESTTEXTPOSITION]=(void*)&geometry_position;
+    table[slots::IDWRITETEXTLAYOUT_HITTESTPOINT]=(void*)&geometry_point;
+    table[slots::IDWRITETEXTLAYOUT_HITTESTTEXTRANGE]=(void*)&geometry_range;
+    dw::Object shim={&table[0]}; native.layout=&shim; defer { native.layout=saved; geometry_original=null; }
+    geometry_positions=0; geometry_points=0; geometry_ranges=0; uint baseline=dw::live_objects;
+    text::Caret a=line.caret(1)!!; text::Caret b=line.caret(1,text::CaretAffinity.DOWNSTREAM)!!;
+    checks::check(a.x==20 && a.y==0 && b.x==0 && b.y==20 && b.height==20 && line.caret(2)!!.x==10 && line.caret(2)!!.y==20 && line.caret(3)!!.x==20 && line.caret(3)!!.y==40,"Actual m/zero wrapped caret affinity matches authored advance/row oracles");
+    checks::check(line.caret(1,text::CaretAffinity.DOWNSTREAM,text::TextAlignment.CENTER)!!.x==6 && line.caret(0,text::CaretAffinity.UPSTREAM,text::TextAlignment.END)!!.x==2,"Native wrapped caret alignment uses the same row/container offsets as paint");
+    text::TextHit hit=line.hit_text(4,25)!!;
+    checks::check(hit.inside && hit.offset==1 && line.hit_text(8,25)!!.offset==2 && line.hit_text(-1,25)!!.offset==1 && !line.hit_text(-1,25)!!.inside && !line.hit_text(11,25)!!.inside,"Native row-local hits preserve leading/trailing indices and outside-edge nearest offsets");
+    checks::check(!line.hit_text(5,-1)!!.inside && !line.hit_text(5,100)!!.inside && line.hit_text(1e30f,1e30f)!!.offset==3,"Native wrapped outside/large finite coordinates clamp before integer/native conversion");
+    text::Regions selected=line.selection_regions(1,3)!!;
+    checks::check(selected.count==2 && selected.storage[0].x==0 && selected.storage[0].y==20 && selected.storage[0].width==10 && selected.storage[0].height==20 && selected.storage[1].x==0 && selected.storage[1].y==40 && selected.storage[1].width==20,"Actual native source selection projects to authored zero/m row rectangles");
+    checks::check(geometry_positions && geometry_points && geometry_ranges && dw::live_objects==baseline,"All wrapped queries forward through the original native layout without retained native additions");
+    geometry_fail_position=true;
+    checks::check(checks::@fault_is(line.caret(1),text::TEXT_FAILED),"Injected original native position HRESULT failure propagates"); geometry_fail_position=false;
+    geometry_fail_point=true;
+    checks::check(checks::@fault_is(line.hit_text(4,25),text::TEXT_FAILED),"Injected original native point HRESULT failure propagates"); geometry_fail_point=false;
+    geometry_fail_range=true;
+    checks::check(checks::@fault_is(line.selection_regions(0,3),text::TEXT_FAILED),"Injected original native range HRESULT failure publishes no partial rows"); geometry_fail_range=false;
+    system.clear()!!;
+    checks::check(line.caret(3)!!.y==40 && line.selection_regions(0,3)!!.count==3 && dw::live_objects<baseline,"Font clear preserves original native geometry while retiring only cached face references");
+}
+fn void wrapped_geometry() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry registry; registry.init()!!; text::TextSystem system; system.init()!!;
+    text::FontFile metrics=text::font_bytes(&registry,font_fixture::METRICS[..])!!; text::WeakFontFile weak=metrics.downgrade()!!;
+    text::FontId id=system.font_id(metrics.select("GPUI-C3-MetricFont")!!)!!;
+    text::TextLine original=system.layout_line("m0m",20,id)!!; text::WrappedLine line=original.wrap(text::line_wrap(22)!!)!!;
+    text::TextLine fractional=system.layout_line("m0m",20,id,{.height=20.1f})!!;
+    text::WrappedLine fractional_rows=fractional.wrap(text::line_wrap(22)!!)!!;
+    float boundary=3.0f*text::line_resource(fractional)!!.snapshot.height;
+    uint boundary_bits=bitcast(boundary,uint); float before_boundary=bitcast(boundary_bits-1U,float);
+    checks::check(fractional_rows.hit_text(5,before_boundary)!!.inside && fractional_rows.hit_text(5,before_boundary)!!.offset==2 && !fractional_rows.hit_text(5,boundary)!!.inside,"Actual fractional final-row hit matches painted origins without quotient rounding or an out-of-bounds row");
+    fractional_rows.release()!!; fractional.release()!!;
+    metrics.release()!!; wrapped_geometry_probe(&system,original,line);
+    text::WrappedLine clamped=original.wrap(text::line_wrap(22,2)!!)!!;
+    checks::check(clamped.caret(3)!!.x==30 && clamped.caret(3)!!.y==20 && clamped.caret(3,text::CaretAffinity.UPSTREAM,text::TextAlignment.END)!!.x==22 && clamped.selection_regions(1,3)!!.count==1,"Clamped original final row keeps overflowing geometry and signed alignment"); clamped.release()!!;
+    line.release()!!; original.release()!!;
+    checks::check(checks::@fault_is(weak.upgrade(),ownership::STALE_HANDLE),"Final wrapped/original owners retire the old font source after geometry and clear");
+    text::FontFile ligatures=text::font_bytes(&registry,font_fixture::LIGATURE[..])!!;
+    id=system.font_id(ligatures.select("GPUI-C3-LigatureFont")!!)!!;
+    original=system.layout_line("ABAB",20,id)!!; line=original.wrap(text::line_wrap(19)!!)!!;
+    text::Caret inside=original.caret(1)!!;
+    checks::check(line.caret(1)!!.x==inside.x && line.caret(1)!!.y==0 && line.caret(2)!!.x==18 && line.caret(2,text::CaretAffinity.DOWNSTREAM)!!.y==20,"Ligature intracluster caret reuses original native geometry while wrap-boundary affinity stays explicit");
+    text::Regions raw=original.selection_regions(1,2)!!; text::Regions projected=line.selection_regions(1,2)!!;
+    checks::check(projected.count==raw.count && projected.storage[0].x==raw.storage[0].x && projected.storage[0].width==raw.storage[0].width,"Partial ligature selection preserves original native selection semantics"); line.release()!!; original.release()!!; ligatures.release()!!;
+    text::FontFile narrow=text::font_bytes(&registry,font_fixture::NARROW[..])!!;
+    id=system.font_id(narrow.select("GPUI-C3-TestFont")!!)!!;
+    original=system.layout_line("A😀B",20,id)!!; line=original.wrap(text::line_wrap(13)!!)!!;
+    checks::check(checks::@fault_is(line.caret(2),text::INVALID_TEXT) && checks::@fault_is(line.selection_regions(2,5),text::INVALID_TEXT) && line.caret(5,text::CaretAffinity.DOWNSTREAM)!!.y>0,"Wrapped native supplementary text preserves UTF8 byte boundaries and rejects a split scalar"); line.release()!!; original.release()!!;
+    text::FontFile bold=text::font_bytes(&registry,font_fixture::BOLD[..])!!;
+    text::FontId heavy=system.font_id(bold.select("GPUI-C3-TestFont",700)!!)!!;
+    text::FontIdRun[2] fonts={{1,id},{1,heavy}};
+    original=system.layout_line_runs("AB",20,fonts[..])!!; line=original.wrap(text::line_wrap(15)!!)!!;
+    projected=line.selection_regions(0,2)!!;
+    checks::check(line.caret(1)!!.x==12 && line.caret(1,text::CaretAffinity.DOWNSTREAM)!!.x==0 && line.caret(2)!!.x==18 && projected.count==2 && projected.storage[0].width==12 && projected.storage[1].width==18,"Mixed original regular/bold font ranges preserve independent wrapped caret and selection advances"); line.release()!!; original.release()!!; bold.release()!!;
+    original=system.layout_line("AB",20,id)!!; line=original.wrap()!!;
+    checks::check(line.caret(2)!!.x==24 && line.caret(2)!!.y==0 && line.selection_regions(0,2)!!.count==1,"Native no-wrap geometry preserves one original row"); line.release()!!;
+    line=original.wrap(text::line_wrap(0)!!)!!;
+    checks::check(line.caret(1,text::CaretAffinity.DOWNSTREAM)!!.y==20,"Native zero-width wrapping preserves whole clusters"); line.release()!!; original.release()!!;
+    original=system.layout_line("",20,id,{.height=23})!!; line=original.wrap()!!;
+    checks::check(line.caret(0)!!.x==0 && line.caret(0)!!.height==23 && line.hit_text(0,0)!!.offset==0 && !line.hit_text(0,0)!!.inside && !line.selection_regions(0,0)!!.count,"Native empty wrapped geometry stays valid and pixel-free"); line.release()!!; original.release()!!; narrow.release()!!;
+    id=system.font_id(text::font("Segoe UI")!!)!!;
+    original=system.layout_line("אבגד",20,id)!!; line=original.wrap(text::line_wrap(14)!!)!!;
+    text::TextLineData* source=text::line_resource(original)!!; text::WrapPlan plan=line.plan()!!;
+    checks::check(plan.count>=2,"Focused RTL probe spans multiple existing visual rows");
+    foreach (i,row : plan.rows[:plan.count])
+    {
+        text::TextHit raw_hit=original.hit_text(row.origin+row.width/2,source.snapshot.height/2)!!;
+        text::TextHit wrapped_hit=line.hit_text(row.width/2,((float)i+0.5f)*source.snapshot.height)!!;
+        checks::check(wrapped_hit.offset==raw_hit.offset && wrapped_hit.inside,"RTL row-local hit maps back to the same original native source index");
+        for (uint j=row.first;j<row.last;j++)
+        {
+            text::ShapedCluster cluster=source.snapshot.clusters[source.snapshot.visual[j]];
+            text::Caret native_caret=original.caret(cluster.start)!!; text::Caret wrapped_caret=line.caret(cluster.start,text::CaretAffinity.DOWNSTREAM)!!;
+            checks::check(math::abs(wrapped_caret.x-(native_caret.x-row.origin))<0.001f && wrapped_caret.y==(float)i*source.snapshot.height,"Focused RTL leading caret projection matches independently queried native positions");
+        }
+    }
+    line.release()!!; original.release()!!; system.close()!!; registry.close()!!;
+    checks::check(dw::live_objects==baseline,"All wrapped native geometry/source owners return to baseline");
+    io::printn("Native wrapped geometry V169 passed: original position/point/range forwarding and failures, authored affinity/alignment/selection, clamp/empty/no-wrap/zero, ligature/supplementary/RTL and clear/source lifetimes");
+}
 dw::Object* paint_original;
 uint paint_draws,paint_fail_at;
 fn int observed_draw(dw::Object* ignored,void* context,dw::Callback* callback,float x,float y)
@@ -774,6 +880,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    wrapped_geometry();
     retained_paint();
     font_names();
     font_loading();

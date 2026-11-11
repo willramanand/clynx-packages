@@ -297,3 +297,6 @@ snapshots that remain readable after font changes and text-service closure.
 
 [Retained text painting](docs/retained-text-paint.md) now sends original line and
 wrapper layouts into the monochrome atlas without shaping them again.
+
+[Wrapped geometry](docs/wrapped-geometry.md) now reuses original native carets,
+hits and selections, with explicit line-break affinity and stored row alignment.
