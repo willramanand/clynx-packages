@@ -131,3 +131,8 @@ attribution. All 37 selected registry packages, exact versions/checksums and
 redistributed license notices are listed in
 [SVG dependency notices](../third_party/svg-dependencies.md) and native/svg/pin.json.
 The C3 ownership/private ABI/custom sprite integration is original.
+
+T105 selected AssetSource.load/list/default-source contracts follow pinned GPUI
+assets.rs, copyright Zed Industries, Apache-2.0. Existing retained GPUI license
+applies; source identity is in the port map. The C3 ownership/scope/provider code
+is original and adds no native dependency.

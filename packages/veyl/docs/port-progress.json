@@ -443,7 +443,8 @@
           "criterion": "SVG/icon asset rendering and providers",
           "earned": false,
           "evidence": [
-            "docs/validation-t104.md"
+            "docs/validation-t104.md",
+            "docs/validation-t105.md"
           ]
         },
         {
@@ -849,6 +850,11 @@
       "date": "2026-11-11",
       "earned": 48,
       "note": "T104 parsed static SVG color/alpha assets and custom sprites execute on CPU and in GPU pixel fixtures. Named asset providers/caches and full SVG breadth remain; RENDER-06 stays partial, no full checklist point."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 48,
+      "note": "T105 adds explicit named byte/source ownership, copied embedded sources and typed scoped load/list providers. SVG cache integration remains T106; fixed baseline unchanged."
     }
   ]
 }

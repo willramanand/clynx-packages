@@ -105,6 +105,11 @@
       "path": "crates/gpui/src/elements/svg.rs",
       "git_blob": "e87f0da63ca04d814bd8d01d7dbb39eb8491ff86",
       "line_count": 295
+    },
+    {
+      "path": "crates/gpui/src/assets.rs",
+      "git_blob": "cb8b47ed0166ba1bf67842766cd50cdd30e8a6d2",
+      "line_count": 133
     }
   ],
   "root_reexports": [
@@ -1048,6 +1053,20 @@
       "implementation": "src/assets/svg/document.c3",
       "evidence": "tests/unit/svg.c3",
       "gap": "T104 explicit C3 parsed document ownership and static resvg color/alpha raster into existing image resources, Element/custom sprite and actual GPU fixtures execute. Named AssetSource/provider/cache, SVG text/filters/embedded raster, full Element transform facade, width-based/supersampled sizing and live/DPI/performance/platform qualification remain."
+    },
+    {
+      "id": "ASSETSOURCE01",
+      "source": "crates/gpui/src/assets.rs",
+      "owner": "AssetSource load/list and empty source",
+      "members": [
+        "load",
+        "list",
+        "AssetSource for ()"
+      ],
+      "status": "partial",
+      "implementation": "src/assets/source/source.c3",
+      "evidence": "tests/unit/assets.c3",
+      "gap": "T105 synchronous main-thread typed providers, copied embedded snapshots, explicit Blob/Source ownership and guarded load/list sinks execute. GPUI Send/Sync, generic asynchronous Asset/CachedLoad and App/URI/file service integration remain."
     }
   ],
   "next_priority": [

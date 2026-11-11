@@ -25,8 +25,10 @@ borders ([evidence](docs/validation-t102.md)). T103 adds actual offscreen GPU
 pixel comparisons through the production upload/draw path, including DirectWrite
 masks and Lyon holes ([evidence](docs/validation-t103.md)). T104 adds explicitly
 owned parsed static SVG color/alpha assets and scoped custom sprites, with real
-CPU/GPU evidence ([SVG API](docs/svg-assets.md)). Next prioritize named vector
-providers/caches, richer typography/assets, full Style facade, arbitrary masks and
+CPU/GPU evidence ([SVG API](docs/svg-assets.md)). T105 adds copied named embedded
+sources and typed custom providers with checked load/list scopes
+([source API](docs/asset-sources.md)). Next prioritize parsed/raster vector caches,
+richer typography/assets, full Style facade, arbitrary masks and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
 for the versioned C API, bundle/style tables, typed reactive store, native
 expression VM, retained keyed patches and optional QuickJS. Build those as

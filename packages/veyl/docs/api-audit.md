@@ -6,7 +6,7 @@ Reference: [GPUI at `f0d896f2c18a543335eb155f729d36b624695591`](https://github.c
 
 The root file has 41 top-level `pub use` statements, several exporting whole modules or other crates. This is a lexical statement count, not a symbol/feature count. The ledger records their conditions, including profiler, test-support, seeds, queue and non-wasm exports. Public modules, public extern crates and macro-generated APIs also contribute to the real facade. Wildcard targets outside the selected Element/View/Window/layout contracts are explicitly not fully enumerated. Existing entity/input/list work is not silently counted as whole-module coverage.
 
-`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 44 rows group related contracts and cannot be used as an API denominator.
+`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 45 rows group related contracts and cannot be used as an API denominator.
 
 ## Selected contracts
 
@@ -144,3 +144,11 @@ live/DPI, performance and contract breadth remain open. See
 | SVG01 | ParsedSvg, ExactSize, color/alpha raster | partial | [C3 assets](../src/assets/svg/document.c3) and private pinned resvg/usvg backend; explicit parsed lifetimes, independent image ownership, static vector shapes/gradients/clipping/holes/references and custom image painting execute on CPU and in GPU fixtures. Named providers/caches, full SVG Element transforms/text/filters/raster content, automatic DPI/supersampling and broader qualification remain. |
 
 See [SVG API](svg-assets.md) and [T104 evidence](validation-t104.md).
+
+## Selected asset-source contract (T105)
+
+| ID | Contract | State | Mapping and gaps |
+|---|---|---|---|
+| ASSETSOURCE01 | AssetSource.load/list/default empty | partial | [Named sources](../src/assets/source/source.c3); synchronous main-thread typed providers, copied embedded binary snapshots, Blob/Source leases and scoped atomic output execute. Send/Sync, general asynchronous Asset/CachedLoad and App/URI/file services remain. |
+
+See [asset-source API](asset-sources.md) and [T105 evidence](validation-t105.md).

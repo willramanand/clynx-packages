@@ -781,3 +781,14 @@ and tinted icons explicit. A custom sprite call borrows an image only through it
 checked PAINT scope; staged pixel copies survive source retirement. Platform font
 discovery/external image resolution are disabled in this static vector layer.
 See [SVG assets](svg-assets.md) for bounds and remaining provider/cache work.
+
+## Named sources and immutable bytes
+
+`src/assets/source` owns copied Name values, immutable Blob leases and typed Source
+leases. Custom provider models are adopted only after admission and erased through
+private adapters. Callback output lives in a scoped staging sink; registry identity,
+serial, thread and kind validate before access. List bytes publish atomically, and
+load sinks release partial owners on faults. A temporary independent source lease
+pins callbacks through external owner retirement; scope expiry precedes disposal.
+Embedded sources copy bytes once. This layer has no platform ABI and is explicitly
+synchronous/main-thread. See [asset sources](asset-sources.md).

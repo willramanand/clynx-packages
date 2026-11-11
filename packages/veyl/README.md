@@ -16,6 +16,10 @@ and rasterize color or tinted alpha icons through the existing image renderer.
 CPU ownership/geometry and explicit offscreen GPU fixture checks execute; named
 asset providers/caches and full SVG/DPI/platform qualification remain open.
 
+[Named asset sources](docs/asset-sources.md) now support copied embedded bytes,
+empty sources and typed custom load/list providers with scoped output and explicit
+resource ownership. SVG caching and the broader asynchronous asset facade remain.
+
 ```powershell
 ./tools/bootstrap.ps1   # explicit development downloads, pinned SHA256
 ./tools/bootstrap-unicode.ps1 # pinned text data for regeneration/checking

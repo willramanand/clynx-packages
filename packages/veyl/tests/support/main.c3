@@ -1,5 +1,6 @@
 module portable_main;
 import svg_checks;
+import asset_checks;
 import svg_frame_checks;
 import layout_measurement_checks;
 import layout_engine_checks;
@@ -76,7 +77,7 @@ fn int main()
     window_checks::run();
     desktop_checks::run();
     path_checks::run();
-    svg_checks::run();
+    svg_checks::run(); asset_checks::run();
     svg_frame_checks::run(); gradient_checks::run(); shadow_checks::run(); corner_checks::run(); border_dash_checks::run();
     font_checks::run();
     font_file_checks::run();

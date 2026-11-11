@@ -1160,3 +1160,13 @@ versions/checksums and their own notices in native/svg/pin.json. C3 ownership,
 static subset admission, straight RGBA conversion and custom sprites are original.
 Named providers/caching and full Svg Element behavior remain partial; see
 [T104 evidence](validation-t104.md).
+
+## T105 named asset sources
+
+Selected load/list/default-source semantics follow
+[GPUI assets.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/assets.rs),
+blob `cb8b47ed0166ba1bf67842766cd50cdd30e8a6d2`, 133 lines. Zed Industries
+Apache-2.0 attribution remains. C3 canonical identifiers, explicit Blob/Source
+leases, private typed provider adapters and checked load/list sinks are original;
+no upstream Send/Sync or asynchronous Asset facade is claimed. See
+[T105 evidence](validation-t105.md).
