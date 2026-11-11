@@ -41,7 +41,8 @@ fn void? paint_text(State* state, NodeData* node) @private
     if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(x + width)) return INVALID_ELEMENT~;
     if (!node.style.editable)
     {
-        if (node.style.shaped) { state.staging.shaped_run(node.text_run, x, y, node.style.foreground)!; }
+        if (node.style.rich) { state.staging.styled_run(node.styled_line,x,y)!; }
+        else if (node.style.shaped) { state.staging.shaped_run(node.text_run, x, y, node.style.foreground)!; }
         else { state.staging.text(value, x, y, node.style.scale, node.style.foreground)!; }
         return;
     }

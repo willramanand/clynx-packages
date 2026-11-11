@@ -34,7 +34,7 @@ resource ownership. The broader asynchronous asset facade remains.
 ./tools/check.ps1 -Headless # focused checks without opening windows
 ./tools/check-portable.ps1 # core/UI with CPU Taffy and stdlib threads; no project window/graphics backend
 ./tools/check-path-shader.ps1 # explicit headless GPU pipeline check; no window/presentation
-./tools/check-typography.ps1 # actual DirectWrite feature/mixed-font shaping and geometry; no window/GPU device
+./tools/check-typography.ps1 # actual DirectWrite feature/mixed-font/rich paint geometry; no window/GPU device
 ./tools/check-renderer-pixels.ps1 # explicit offscreen GPU drawing/readback against CPU expectations
 ./tools/check-renderer-pixels.ps1 -Unchecked # same pixels and runtime guards in optimized unchecked build
 ```

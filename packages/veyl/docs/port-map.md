@@ -1192,3 +1192,16 @@ Pinned commit and Apache-2.0 attribution remain. C3 bounded copied storage,
 canonical coalescing, checked weak identities and source lifetime handling are
 original. Per-run paint/decorations and the full rich facade remain partial.
 See [T108 evidence](validation-t108.md).
+
+## T109 rich static paint
+
+Selected TextRun/decorations and background-independent glyph grouping follow
+the existing pinned text_system.rs/style.rs/window.rs sources. Line paint baseline
+formulas also use
+[text_system/line.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/text_system/line.rs),
+blob `bbaa8f9cd73fb9d87c15dea5ad9646fdde363a6d`, 1996 lines. Native alternating
+next-up font sizes follow pinned gpui_windows/direct_write.rs. Apache-2.0
+attribution remains. C3 copied values, private IUnknown filter markers,
+transactional grayscale layer staging and explicit source ownership are original.
+Solid decoration scope excludes wavy/ink exclusions and the full retained facade.
+See [T109 evidence](validation-t109.md).

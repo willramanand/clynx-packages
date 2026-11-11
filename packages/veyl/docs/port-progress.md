@@ -2,8 +2,8 @@
 
 Baseline 1, 2026-11-11. Kit excluded.
 
-**Overall estimate: 49%** (49/100 capability milestones).
-**Windows-core estimate: 54%** (49/90 milestones).
+**Overall estimate: 50%** (50/100 capability milestones).
+**Windows-core estimate: 56%** (50/90 milestones).
 
 These are planning estimates from a fixed scope-grouped checklist, not audited
 exported-symbol coverage, engineering-hours completion or release readiness.
@@ -19,7 +19,7 @@ separately and does not inflate this GPUI-port percentage.
 | Elements, views and invalidation | 6 / 10 |
 | Layout and style | 6 / 10 |
 | Input, focus, editing and IME | 6 / 10 |
-| Text and typography | 3 / 10 |
+| Text and typography | 4 / 10 |
 | Rendering, assets and effects | 6 / 10 |
 | Tasks and execution | 7 / 10 |
 | Scrolling and virtualization | 4 / 5 |

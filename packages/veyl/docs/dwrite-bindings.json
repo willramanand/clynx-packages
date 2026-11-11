@@ -133,7 +133,11 @@
         "GetFontFamilyName": 46,
         "GetFontWeight": 47,
         "GetFontStyle": 48,
-        "GetFontStretch": 49
+        "GetFontStretch": 49,
+        "SetDrawingEffect": 38,
+        "SetFontSize": 35,
+        "GetLineMetrics": 59,
+        "GetDrawingEffect": 53
       }
     },
     "IDWriteGlyphRunAnalysis": {

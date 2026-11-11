@@ -19,7 +19,7 @@ fn bool Layout.open_font(&self, String value, uint size, text::Font font)
     dw::Layout* state = mem::new(dw::Layout);
     self.state = state;
     if (!state.open_font(wide[:length], size,selected)) { self.close(); return false; }
-    self.metrics = {state.metrics.trailing_width, state.metrics.height};
+    self.metrics = {state.metrics.trailing_width, state.metrics.height,state.baseline};
     self.overhang = {state.overhang.left, state.overhang.top, state.overhang.right, state.overhang.bottom};
     return true;
 }
@@ -43,9 +43,31 @@ fn bool Layout.open_runs(&self,String value,uint size,text::FontRuns runs)
     }
     dw::Layout* state=mem::new(dw::Layout); self.state=state;
     if (!state.open_runs(wide[:length],size,selected,lengths[:selected.count])) { self.close(); return false; }
-    self.metrics={state.metrics.trailing_width,state.metrics.height};
+    self.metrics={state.metrics.trailing_width,state.metrics.height,state.baseline};
     self.overhang={state.overhang.left,state.overhang.top,state.overhang.right,state.overhang.bottom};
     return true;
+}
+fn bool Layout.open_styled(&self,String value,uint size,text::TextRuns runs)
+{
+    text::TextRuns? selected=runs.canonical(value); if (catch selected) return false;
+    if (!self.open_runs(value,size,text::font_runs_for_styles(selected))) return false;
+    text::TextRuns groups=text::glyph_groups(selected); uint[text::FONT_RUN_LIMIT] lengths;
+    uint offset=0; uint previous=0;
+    foreach (i,entry : groups.entries[:groups.count])
+    {
+        offset+=entry.length; uint end=unicode::utf16_offset(value,offset)!!;
+        lengths[i]=end-previous; previous=end;
+    }
+    dw::Layout* state=self.state;
+    if (!state.set_effects(lengths[:groups.count],size)) { self.close(); return false; }
+    self.metrics={state.metrics.trailing_width,state.metrics.height,state.baseline};
+    self.overhang={state.overhang.left,state.overhang.top,state.overhang.right,state.overhang.bottom};
+    return true;
+}
+fn bool Layout.raster_layer(&self,char[] bitmap,uint width,uint height,float x,float y,uint layer)
+{
+    dw::Layout* state=self.state;
+    return state && layer<state.effect_count && state.raster_effect(bitmap,width,height,x,y,(dw::Object*)&state.effects[layer],true);
 }
 fn bool Layout.caret(&self, String value, uint byte_offset, geometry::Caret* output)
 {

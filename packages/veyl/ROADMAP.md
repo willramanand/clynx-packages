@@ -706,9 +706,12 @@ behavior. Keep a few ownership checks early because they define the public API.
 
 T108 adds shared-layout mixed-font/feature ranges for static labels and matching
 atlas/caret/hit/selection queries, with copied frame/erased descriptions and native
-source pins ([run API](docs/font-runs.md)). Per-run colors/backgrounds/decorations
-and the full rich-text facade remain next typography work; this partial slice
-does not earn a full fixed-checklist point.
+source pins ([run API](docs/font-runs.md)). T109 adds copied per-run foreground,
+background and solid underline/strike, native effect masks/line metrics and atomic
+layered atlas/Scene/Frame paint ([styled API](docs/styled-text.md)). Actual CPU/GPU
+evidence earns TEXT-04, bringing the fixed estimate to 50% overall / 56% Windows.
+Wavy/ink exclusions, line height/tracking, wrapping/truncation, color glyphs, richer
+text services and broad qualification remain.
 
 This summary contains 12 work streams, each with multiple features. The pinned
 [port inventory](docs/port-inventory.md) now lists 30 core behavior families and

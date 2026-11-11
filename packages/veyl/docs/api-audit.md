@@ -6,7 +6,7 @@ Reference: [GPUI at `f0d896f2c18a543335eb155f729d36b624695591`](https://github.c
 
 The root file has 41 top-level `pub use` statements, several exporting whole modules or other crates. This is a lexical statement count, not a symbol/feature count. The ledger records their conditions, including profiler, test-support, seeds, queue and non-wasm exports. Public modules, public extern crates and macro-generated APIs also contribute to the real facade. Wildcard targets outside the selected Element/View/Window/layout contracts are explicitly not fully enumerated. Existing entity/input/list work is not silently counted as whole-module coverage.
 
-`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 47 rows group related contracts and cannot be used as an API denominator.
+`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 48 rows group related contracts and cannot be used as an API denominator.
 
 ## Selected contracts
 
@@ -176,3 +176,12 @@ See [font features](font-features.md) and [T107 evidence](validation-t107.md).
 | FONTRUN01 | UTF8 FontRun conversion and mixed-font line layout | partial | [Copied C3 runs](../src/text/runs.c3); shared native layout applies per-range font collections/faces/features, with atlas/geometry identity and copied static Frame/erased admission. Per-run paint/decorations, rich editors, wrapping/truncation, force-width/retained line facade and broader qualification remain. |
 
 See [font-run API](font-runs.md) and [T108 evidence](validation-t108.md).
+
+## Selected styled-text contract (T109)
+
+| ID | Contract | State | Mapping and gaps |
+|---|---|---|---|
+| TEXTSTYLE01 | TextRun/ShapedLine foreground, background and solid decoration paint | partial | [Copied styled text](../src/text/styled_atlas.c3); native effect masks/line metrics, atomic layers, Scene/Frame/erased snapshots and actual CPU/GPU output execute. Wavy/ink exclusions, retained/wrapped/force-width facade, line height/tracking, richer editing and broad qualification remain. |
+
+See [styled-text API](styled-text.md) and [T109 evidence](validation-t109.md).
+TEXT-04 earns its fixed bounded capability point; audited API coverage remains unset.

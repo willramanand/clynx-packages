@@ -3084,3 +3084,9 @@ the pinned calt-only disable helper. See [font features](font-features.md).
 same whole-line native layout. Frame and erased descriptions copy the borrowed
 slice before later use. FontFile ownership stays explicit. See [run API](font-runs.md)
 for bounds, single-color scope and remaining rich-text work.
+
+`text::TextRun/TextRuns` adds copied foreground, optional background and solid
+underline/strike to those font spans. `Atlas.prepare_styled` stages a StyledLine;
+`Scene.styled_run` paints background/glyph/decoration layers, and static
+`Element.styled_label` captures caller styles. Geometry uses the same whole-line
+layout. See [styled text](styled-text.md) for bounds, cache lifetime and open work.

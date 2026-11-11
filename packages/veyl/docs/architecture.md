@@ -821,3 +821,14 @@ uses one DirectWrite layout with ranged collection/family/face/typography settin
 then refreshes shared metrics/overhang. Atlas identity includes the complete copied
 span sequence. Source guards precede cache reuse. Other text backends can implement
 the same value/range seam; none is inferred complete. See [run API](font-runs.md).
+
+## Layered styled text
+
+Copied TextRuns separate paint styles from native font ranges. Background-only
+changes keep a shared glyph group. Private native effect markers select grayscale
+layers from one shaped layout; actual line metrics anchor solid decorations.
+All glyph masks and bounded paint rectangles stage before atlas publication.
+Scene composition orders backgrounds, glyphs and decorations with count rollback.
+Frame and erased descriptions capture borrowed style inputs, retaining no implicit
+font owners. Rich caches and layers are bounded; their memory/performance targets
+are unmeasured. See [styled-text API](styled-text.md).

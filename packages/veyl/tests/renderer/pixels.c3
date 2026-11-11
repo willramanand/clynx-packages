@@ -9,6 +9,30 @@ fn color::Linear over(color::Linear source,color::Linear background,float covera
     float a=source.a*coverage;
     return {source.r*a+background.r*(1-a),source.g*a+background.g*(1-a),source.b*a+background.b*(1-a),a+background.a*(1-a)};
 }
+fn color::Linear rich_reference(ui::Scene* scene,text::StyledLine line,uint px,uint py)
+{
+    color::Linear result={}; float x=px+0.5f; float y=py+0.5f;
+    foreach (rectangle : line.rectangles[:line.rectangle_count])
+    {
+        ui::Rect bounds={12+rectangle.bounds.x,16+rectangle.bounds.y,rectangle.bounds.width,rectangle.bounds.height};
+        if (!rectangle.decoration && bounds.contains(x,y)) result=over(rectangle.color,result);
+    }
+    foreach (layer : line.layers[:line.count])
+    {
+        float left=12-layer.run.offset_x; float top=16-layer.run.offset_y;
+        if (x>=left && y>=top && x<left+layer.run.pixel_width && y<top+layer.run.pixel_height)
+        {
+            float mask=scene.atlas.pixels[(layer.run.y+py-(uint)top)*text::WIDTH+layer.run.x+px-(uint)left]/255.0f;
+            result=over(layer.color,result,mask);
+        }
+    }
+    foreach (rectangle : line.rectangles[:line.rectangle_count])
+    {
+        ui::Rect bounds={12+rectangle.bounds.x,16+rectangle.bounds.y,rectangle.bounds.width,rectangle.bounds.height};
+        if (rectangle.decoration && bounds.contains(x,y)) result=over(rectangle.color,result);
+    }
+    return result;
+}
 // Fixed-point blending may quantize the alpha factor. Bound half a UNORM8 step
 // before the nonlinear sRGB conversion; never use a blanket 6-byte tolerance.
 // Geometry cases also read alpha on transparent clear, independently of RGB.
@@ -314,6 +338,28 @@ fn void? run()
                 }
                 pixel("shared-layout mixed font mask",bytes,x,y,over(ink,{0,0,0,0},mask),2,ink);
             }
+        }
+    }
+    for (uint variant=0;variant<3;variant++)
+    {
+        text::TextRun[2] styles={
+            {.length=1,.font=narrow_face,.color={1,0,0,1},.background={0,0,1,1},.has_background=true},
+            {.length=1,.font=wide_face,.color={0,1,0,1},.underline=text::decoration(1)!.tint({1,1,1,1})!,.strikethrough=text::decoration(2)!.tint({1,1,1,1})!}};
+        if (variant == 2)
+        {
+            styles[0].has_background=false; styles[0].color=ink;
+            styles[1].underline={}; styles[1].strikethrough={}; styles[1].color={0.9,0.06,0.14,0.4};
+        }
+        scene.reset_text()!;
+        text::StyledLine line=scene.atlas.prepare_styled("AB",20,styles[..])!;
+        ui::Rect clip={18,17,22,25};
+        if (variant == 1) { scene.@clip(clip) { scene.styled_run(line,12,16)!; }!; }
+        else { scene.styled_run(line,12,16)!; }
+        capture(&device,scene,bytes,true,false,{0,0,0,0})!;
+        for (uint y=0;y<H;y++) for (uint x=0;x<W;x++)
+        {
+            color::Linear expected=variant != 1 || clip.contains(x+0.5f,y+0.5f) ? rich_reference(scene,line,x,y) : (color::Linear){};
+            pixel("rich colors/background/solid decorations",bytes,x,y,expected,2,{1,1,1,0});
         }
     }
     narrow_file.release()!; wide_file.release()!; feature_file.release()!;

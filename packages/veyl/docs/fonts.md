@@ -71,8 +71,9 @@ lists, variation axes, full rich text, wrapping, tracking and configurable line 
 remain. Copied [OpenType features](font-features.md) now flow through atlas/paint
 and editor geometry. Bundled production Geist/Manrope/Cormorant font assets and their
 licenses have not been added; the tests use original rectangle fonts.
-Copied [mixed-font runs](font-runs.md) now support static labels and matching
-atlas/geometry queries; per-run colors, backgrounds and decorations remain.
+Copied [mixed-font runs](font-runs.md) support static labels and matching
+atlas/geometry queries. [Styled text](styled-text.md) adds per-run colors,
+backgrounds and solid underline/strike; wavy and ink exclusions remain.
 [T96 evidence](validation-t96.md) and [T97 evidence](validation-t97.md) cover
 portable values/provider lifetime and actual DirectWrite CPU execution. Live
 visual review and other-platform text backends remain unqualified.

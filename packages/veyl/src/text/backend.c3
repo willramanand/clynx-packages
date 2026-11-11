@@ -1,5 +1,5 @@
 module text::backend @private;
-struct Metrics { float trailing_width, height; }
+struct Metrics { float trailing_width, height,baseline; }
 struct Overhang { float left, top, right, bottom; }
 struct Layout { void* state; Metrics metrics; Overhang overhang; }
 struct FontData { void* state; }

@@ -90,6 +90,7 @@
     "src/platform/wake.c3",
     "tests/support/wake.c3",
     "src/platform/desktop.c3",
-    "tests/support/desktop.c3"
+    "tests/support/desktop.c3",
+    "tests/support/styled_probe.c3"
   ]
 }

@@ -8,7 +8,7 @@ excuse { REGISTRY_CLOSED, TYPE_MISMATCH, ELEMENT_BUSY, ELEMENT_EMPTY, IMMUTABLE_
 enum ElementState { PREPARED, ATTACHED, FAILED }
 enum Operation @private { NONE, BORROW, ATTACH }
 struct Info { typeid value_type; ElementState state; bool has_value, busy; }
-struct Description @private { el::Element value; char[4096] text; text::FontRuns runs; }
+struct Description @private { el::Element value; char[4096] text; text::FontRuns runs; text::TextRuns styled; }
 alias AttachFn @private = fn el::Node?(Data* data, el::Frame frame, el::Node parent);
 alias ValueFn @private = fn void*(void* payload);
 alias DropFn @private = fn void(void* payload);
@@ -74,9 +74,12 @@ fn Description*? description(Registry* registry, el::Element source) @private
     if (source.shaped) text::valid(source.text,source.font_size)!;
     text::FontRuns runs;
     if (source.run_styles.len) runs=text::font_runs(source.text,source.run_styles)!;
+    text::TextRuns styled;
+    if (source.rich) styled=text::text_runs(source.text,source.styled_runs)!;
     Description* result=mem::new(Description);
     result.value=source; result.value.image_source={}; result.value.tracker={};
     result.runs=runs; result.value.run_styles=result.runs.entries[:runs.count];
+    result.styled=styled; result.value.styled_runs=result.styled.entries[:styled.count];
     defer catch drop_description(result);
     foreach (i,byte : source.text) result.text[i]=byte;
     result.value.text=(String)result.text[:source.text.len];

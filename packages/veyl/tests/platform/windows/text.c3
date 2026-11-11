@@ -13,7 +13,7 @@ macro bool @fault_is(#expression, fault expected)
 }
 fn void native_text()
 {
-    check(n::verify(), "59 independent Windows SDK facts and COM callback identity");
+    check(n::verify(), "63 independent Windows SDK facts and COM callback identity");
     text::Atlas* atlas = mem::new(text::Atlas);
     defer mem::free(atlas);
     atlas.reset()!!;
@@ -121,5 +121,5 @@ fn void run()
     check(@fault_is(atlas.selection_regions("abc", 20, 2, 1), text::INVALID_TEXT), "Reversed text geometry range rejects");
     check(atlas.caret("", 20, 0)!!.height > 0, "Empty editable line retains caret height");
     check(n::live_objects == 0, "Caret/hit/selection queries release all tracked COM references");
-    io::printn("Text checks passed: 59 SDK facts, COM cleanup, DirectWrite raster/cache/caret/hit/selection, UTF8 positions, atlas crop/rollback");
+    io::printn("Text checks passed: 63 SDK facts, COM cleanup, DirectWrite raster/cache/caret/hit/selection, UTF8 positions, atlas crop/rollback");
 }

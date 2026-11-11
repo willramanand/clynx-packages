@@ -27,6 +27,9 @@ concatenated. The native backend converts copied lengths to UTF16 ranges. Fonts
 from different files, including identical family names, and their feature values
 apply to their own ranges. Atlas keys include the complete canonical span list.
 
+For copied per-run colors/backgrounds/solid decorations, use the separate
+[styled-text API](styled-text.md), added in T109.
+
 For static elements, call `.shaped_label(value, size, color).font_runs(spans)`.
 The slice is borrowed until Frame admission. Frame copies active values and text;
 the erased-element registry copies them when its description is created. Calling

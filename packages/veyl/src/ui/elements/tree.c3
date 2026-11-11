@@ -60,6 +60,8 @@ struct Element
     uint font_size;
     text::Font font_face;
     text::FontRun[] run_styles; // borrowed until Frame/owned-description admission
+    text::TextRun[] styled_runs;
+    bool rich;
     editing::Selection selection;
     editing::Range marked_range;
     ActionListener[ACTION_LISTENERS] action_listeners;
@@ -141,14 +143,16 @@ fn Element Element.enabled(self, bool value = true) { self.disabled = !value; re
 fn Element Element.focus_ring(self, ui::Color color) { self.focus_color = color; self.has_focus_color = true; return self; }
 fn Element Element.label(self, String text, float scale, ui::Color color)
 {
-    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; self.composing = false; self.run_styles={}; return self;
+    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; return self;
 }
 fn Element Element.shaped_label(self, String value, uint pixels, ui::Color color)
 {
-    self.text = value; self.font_size = pixels; self.foreground = color; self.shaped = true; self.editable = false; self.composing = false; self.run_styles={}; return self;
+    self.text = value; self.font_size = pixels; self.foreground = color; self.shaped = true; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; return self;
 }
-fn Element Element.font(self,text::Font font) { self.font_face=font; self.run_styles={}; return self; }
-fn Element Element.font_runs(self,text::FontRun[] runs) { self.run_styles=runs; return self; }
+fn Element Element.font(self,text::Font font) { self.font_face=font; self.run_styles={}; self.styled_runs={}; self.rich=false; return self; }
+fn Element Element.font_runs(self,text::FontRun[] runs) { self.run_styles=runs; self.styled_runs={}; self.rich=false; return self; }
+fn Element Element.styled_label(self,String value,uint size,text::TextRun[] runs)
+{ self=self.shaped_label(value,size,{}); self.styled_runs=runs; self.rich=true; return self; }
 fn Element Element.text_field(self, ui::Action action, String value, uint pixels, editing::Selection selection, ui::Color color)
 {
     self = self.shaped_label(value, pixels, color).on_click(action).clip();
@@ -199,6 +203,8 @@ struct NodeData
     float layout_padding;
     text::Run text_run;
     text::FontRuns font_runs;
+    text::TextRuns styled_runs;
+    text::StyledLine styled_line;
     image::Run image_run;
     ElementId id;
     uint first_child, last_child, next_sibling, context_index;
@@ -343,7 +349,8 @@ fn bool valid_element(Element e) @private =>
     e.justification >= Justify.START && e.justification <= Justify.SPACE_BETWEEN &&
     math::is_finite(e.scale) && (e.shaped ? (e.font_size > 0 && e.font_size <= 128) : (!e.text.len || e.scale > 0)) &&
     (!e.editable || (e.shaped && e.action && e.accepts_focus && selection_valid(e))) &&
-    (!e.composing || e.editable) && (!e.run_styles.len || (e.shaped && !e.editable)) && valid_action_listeners(e) &&
+    (!e.composing || e.editable) && (!e.run_styles.len || (e.shaped && !e.editable)) &&
+    (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) &&
     (!(e.scrolls || e.scrolls_x) || e.is_container) &&
     (!e.has_tracker || e.scrolls || e.scrolls_x) &&
     ui::valid_shadows(e.shadow_styles) && (!e.has_gradient || e.gradient_fill.valid()) && finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color) && finite_color(e.border_color);
@@ -426,11 +433,12 @@ fn bool path_keys_equal(Path a, Path b) @private
     for (uint i=0;i < a.depth;i++) if (a.keys[i] != b.keys[i]) return false;
     return true;
 }
-fn void copy_description(State* state, NodeData* node, Element element, image::Run image_run = {},text::FontRuns runs={}) @private
+fn void copy_description(State* state, NodeData* node, Element element, image::Run image_run = {},text::FontRuns runs={},text::TextRuns styled={}) @private
 {
     node.style = element;
     node.style.text = "";
     node.style.run_styles={}; node.font_runs=runs;
+    node.style.styled_runs={}; node.styled_runs=styled;
     node.style.image_source = {}; node.image_run = image_run;
     node.style.tracker={};
     sz shadow_offset=state.shadow_count;
@@ -450,6 +458,8 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     if (root.shaped) { text::valid(root.text, root.font_size)!; root.font_face=root.font_face.canonical()!; }
     text::FontRuns runs;
     if (root.run_styles.len) runs=text::font_runs(root.text,root.run_styles)!;
+    text::TextRuns styled;
+    if (root.rich) styled=text::text_runs(root.text,root.styled_runs)!;
     if (root.text.len > state.text.len) return CAPACITY~;
     if (state.epoch == ulong::max) return GENERATION_EXHAUSTED~;
     state.staging.images.reset()!;
@@ -464,7 +474,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     state.candidate_started=false; state.reserved_candidates={};
     state.nodes[0] = {};
     state.nodes[0].tracker=tracker;
-    copy_description(state, &state.nodes[0], root, image_run,runs);
+    copy_description(state, &state.nodes[0], root, image_run,runs,styled);
     state.nodes[0].path.depth = 1;
     state.nodes[0].path.keys[0] = root.key;
     state.nodes[0].bounds = viewport;
@@ -509,6 +519,8 @@ fn Node? Frame.add(self, Node parent, Element element)
     if (element.shaped) { text::valid(element.text, element.font_size)!; element.font_face=element.font_face.canonical()!; }
     text::FontRuns runs;
     if (element.run_styles.len) runs=text::font_runs(element.text,element.run_styles)!;
+    text::TextRuns styled;
+    if (element.rich) styled=text::text_runs(element.text,element.styled_runs)!;
     for (uint child = owner.first_child; child; child = state.nodes[child - 1].next_sibling)
     {
         if (state.nodes[child - 1].style.key == element.key) return DUPLICATE_KEY~;
@@ -527,7 +539,7 @@ fn Node? Frame.add(self, Node parent, Element element)
     NodeData* node = &state.nodes[index];
     *node = {};
     node.tracker=tracker.take();
-    copy_description(state, node, element, image_run,runs);
+    copy_description(state, node, element, image_run,runs,styled);
     node.path = owner.path;
     node.path.keys[node.path.depth++] = element.key;
     if (owner.last_child) { state.nodes[owner.last_child - 1].next_sibling = index + 1; }

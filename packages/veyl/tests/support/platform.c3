@@ -14,14 +14,44 @@ fn ulong ticks() => 0;
 
 module text::backend;
 import text::geometry, text, font_fixture;
+// Synthetic rich adapter for deterministic multi-layer failure/publication tests.
+// Only the deliberately nonexistent probe family is accepted; no native evidence.
+uint rich_calls;
+uint rich_fail_layer=uint::max;
+uint rich_region_count=1;
+struct RichProbe { text::TextRuns styles; }
 fn bool Layout.open(&self, String value, uint size) => false;
 fn bool Layout.open_font(&self, String value, uint size, text::Font font) => false;
 fn bool Layout.open_runs(&self,String value,uint size,text::FontRuns runs) => false;
-fn void Layout.close(&self) { self.state = null; }
+fn bool Layout.open_styled(&self,String value,uint size,text::TextRuns runs)
+{
+    if (self.state || value != "AB" || size != 20 || !runs.count) return false;
+    foreach (entry : runs.entries[:runs.count]) if ((String)entry.font.storage[:entry.font.length] != "GPUI-C3-RichProbe") return false;
+    RichProbe* probe=mem::new(RichProbe); probe.styles=runs;
+    self.state=probe; self.metrics={24,20,16}; self.overhang={}; return true;
+}
+fn bool Layout.raster_layer(&self,char[] pixels,uint width,uint height,float x,float y,uint layer)
+{
+    if (!self.state) return false; rich_calls++;
+    foreach (&byte : pixels) *byte=layer ? 200 : 120;
+    return layer != rich_fail_layer;
+}
+fn void Layout.close(&self) { mem::free(self.state); self.state = null; }
 fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, float y) => false;
 fn bool Layout.caret(&self, String value, uint offset, geometry::Caret* output) => false;
 fn bool Layout.hit(&self, String value, float x, float y, geometry::Hit* output) => false;
-fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regions* output) => false;
+fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regions* output)
+{
+    if (!self.state || value != "AB" || start>end || end>2) return false;
+    *output={};
+    if (start != end)
+    {
+        if (rich_region_count>64) return false;
+        output.count=rich_region_count;
+        foreach (i,&region : output.storage[:output.count]) *region={(float)start*12+(float)i,0,(float)(end-start)*12,20};
+    }
+    return true;
+}
 fn bool Layout.font_metrics(&self,text::FontMetrics* output) => false;
 fn bool Layout.character_metrics(&self,uint scalar,uint pixels,text::GlyphMeasurements* output) => false;
 // Explicit test-only provider; no native font parsing or shaping is implied.

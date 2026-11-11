@@ -10,7 +10,9 @@ struct Rect { int left, top, right, bottom; }
 struct Matrix { float a, b, c, d, x, y; }
 struct GlyphRun { Object* face; float size; uint count; ushort* indices; float* advances; void* offsets; int sideways; uint bidi; }
 struct HitMetrics { uint position, length; float x, y, width, height; uint bidi; int is_text, trimmed; }
-struct Layout { Object* factory; Object* collection; Object* format; Object* layout; Object* typography; Metrics metrics; Overhang overhang; text::FontFile font_pin; text::Font selected; RangeFont[text::FONT_RUN_LIMIT] range_fonts; }
+struct LineMetrics { uint length,trailing,newline; float height,baseline; int trimmed; }
+alias GetLineMetrics=fn int(Object*,LineMetrics*,uint,uint*);
+struct Layout { Object* factory; Object* collection; Object* format; Object* layout; Object* typography; Metrics metrics; Overhang overhang; text::FontFile font_pin; text::Font selected; RangeFont[text::FONT_RUN_LIMIT] range_fonts; Effect[text::FONT_RUN_LIMIT] effects; uint effect_count; float baseline; }
 alias AddRef = fn uint(Object*);
 alias Release = fn uint(Object*);
 alias CreateFormat = fn int(Object*, ushort*, Object*, uint, uint, uint, float, ushort*, Object**);
@@ -56,6 +58,8 @@ fn void release(Object** object)
 fn void Layout.close(&self)
 {
     release(&self.layout);
+    foreach (&effect : self.effects[:self.effect_count]) effect.close();
+    self.effect_count=0;
     foreach (&entry : self.range_fonts) entry.close();
     release(&self.typography); release(&self.format); release(&self.collection); release(&self.factory);
     self.font_pin.dispose();
@@ -105,6 +109,9 @@ fn bool Layout.refresh_metrics(&self)
 {
     if (((GetMetrics)self.layout.table[s::IDWRITETEXTLAYOUT_GETMETRICS])(self.layout, &self.metrics) < 0) return false;
     if (!math::is_finite(self.metrics.trailing_width) || !math::is_finite(self.metrics.height) || self.metrics.trailing_width < 0 || self.metrics.height <= 0) return false;
+    LineMetrics line; uint lines;
+    if (((GetLineMetrics)self.layout.table[s::IDWRITETEXTLAYOUT_GETLINEMETRICS])(self.layout,&line,1,&lines)<0 || lines != 1 || !math::is_finite(line.baseline) || line.baseline<0 || line.baseline>self.metrics.height) return false;
+    self.baseline=line.baseline;
     float width = self.metrics.trailing_width > 0 ? self.metrics.trailing_width : 1;
     if (((SetDimension)self.layout.table[s::IDWRITETEXTLAYOUT_SETMAXWIDTH])(self.layout, width) < 0 ||
         ((SetDimension)self.layout.table[s::IDWRITETEXTLAYOUT_SETMAXHEIGHT])(self.layout, self.metrics.height) < 0) return false;
@@ -122,7 +129,7 @@ alias Glyphs = fn int(Callback*, void*, float, float, uint, GlyphRun*, void*, Ob
 alias Decoration = fn int(Callback*, void*, float, float, void*, Object*);
 alias Inline = fn int(Callback*, void*, float, float, Object*, int, int, Object*);
 struct CallbackTable { Query query; Ref add, release; Snapping snapping; Transform transform; Pixels pixels; Glyphs glyphs; Decoration underline, strike; Inline inline_object; }
-struct Callback { CallbackTable* table; Object* factory; char* bitmap; uint width, height, refs, runs; bool active; }
+struct Callback { CallbackTable* table; Object* factory; char* bitmap; uint width, height, refs, runs; bool active; Object* effect; bool filtering; }
 fn uint retain(Callback* self) { self.refs++; return self.refs; }
 fn uint retire(Callback* self) { if (self.refs) self.refs--; return self.refs; }
 fn int query(Callback* self, Guid* iid, void** result)
@@ -141,6 +148,7 @@ fn int inline_object(Callback* self, void* context, float x, float y, Object* ob
 fn int glyphs(Callback* self, void* context, float x, float y, uint measuring, GlyphRun* run, void* description, Object* effect)
 {
     if (!self.active || !run || !math::is_finite(x) || !math::is_finite(y)) return -2147024809;
+    if (self.filtering && effect != self.effect) return 0;
     Object* analysis;
     defer release(&analysis);
     int status = ((Analyse)self.factory.table[s::IDWRITEFACTORY_CREATEGLYPHRUNANALYSIS])(
@@ -179,9 +187,12 @@ fn int glyphs(Callback* self, void* context, float x, float y, uint measuring, G
 }
 CallbackTable callback_table = {&query, &retain, &retire, &snapping, &transform, &pixels, &glyphs, &decoration, &decoration, &inline_object};
 fn bool Layout.raster(&self, char[] bitmap, uint width, uint height, float x, float y)
+    => self.raster_effect(bitmap,width,height,x,y,null,false);
+fn bool Layout.raster_effect(&self,char[] bitmap,uint width,uint height,float x,float y,Object* effect,bool filtering)
 {
     if (!width || !height || width > 2048 || height > 1024 || bitmap.len != (sz)(width * height)) return false;
-    Callback callback = {&callback_table, self.factory, bitmap.ptr, width, height, 1, 0, true};
+    Callback callback = {&callback_table, self.factory, bitmap.ptr, width, height, 1, 0, true,null,false};
+    callback.effect=effect; callback.filtering=filtering;
     int status = ((Draw)self.layout.table[s::IDWRITETEXTLAYOUT_DRAW])(self.layout, null, &callback, x, y);
     callback.active = false;
     return status >= 0 && callback.refs == 1;

@@ -115,6 +115,11 @@
       "path": "crates/gpui/src/text_system/font_features.rs",
       "git_blob": "9ce82d76d3c3c0c126d6b6c74e851c7cc60fc926",
       "line_count": 163
+    },
+    {
+      "path": "crates/gpui/src/text_system/line.rs",
+      "git_blob": "bbaa8f9cd73fb9d87c15dea5ad9646fdde363a6d",
+      "line_count": 1996
     }
   ],
   "root_reexports": [
@@ -1086,7 +1091,7 @@
       "status": "partial",
       "implementation": "src/text/features.c3",
       "evidence": "tests/platform/windows/font_features.c3",
-      "gap": "T107 copied ordered tags/u32 values, first lookup, calt helper, native defaults, atlas/Frame identity and original GSUB raster/geometry execute; T108 applies features per font range. Serde/schema surface, per-run paint/decorations, variation/fallback facade and broader platform/visual/performance qualification remain."
+      "gap": "T107 copied ordered tags/u32 values, first lookup, calt helper and native defaults execute; T108 applies features per font range and T109 adds rich layered static paints. Serde/schema surface, axes/fallback facade and broader platform/visual/performance qualification remain."
     },
     {
       "id": "FONTRUN01",
@@ -1103,7 +1108,24 @@
       "status": "partial",
       "implementation": "src/text/runs.c3",
       "evidence": "tests/platform/windows/font_runs.c3",
-      "gap": "T108 bounded copied UTF8 spans, identical-font coalescing, native shared-layout ranged collection/face/features, atlas and geometry identity, static Frame/erased capture and actual multi-file/font-feature raster/ownership execute. Per-run colors/backgrounds/decorations, rich editable text, wrapping/truncation, force-width/retained line facade and broad qualification remain."
+      "gap": "T108 copied UTF8 font spans and shared native layout/geometry execute; T109 adds copied per-run foreground/background/solid decorations and layered actual Frame/GPU paint. Rich editing, wrapping/truncation, wavy/ink exclusions, force-width/retained facade and broad qualification remain."
+    },
+    {
+      "id": "TEXTSTYLE01",
+      "source": "crates/gpui/src/text_system/line.rs",
+      "owner": "TextRun/ShapedLine foreground/background/solid decorations",
+      "members": [
+        "TextRun.color",
+        "TextRun.background_color",
+        "TextRun.underline",
+        "TextRun.strikethrough",
+        "paint",
+        "paint_background"
+      ],
+      "status": "partial",
+      "implementation": "src/text/styled_atlas.c3",
+      "evidence": "tests/platform/windows/styled_text.c3",
+      "gap": "T109 copied bounded rich static spans, background-independent glyph groups, private native drawing effects/line metrics, transactional layered atlas, Scene/Frame/erased integration and actual CPU/GPU output execute. Wavy/ink exclusions, retained line/cache facade, wrapping/truncation, line-height/tracking, richer editing, DPI and broad qualification remain."
     }
   ],
   "next_priority": [

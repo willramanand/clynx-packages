@@ -147,3 +147,9 @@ T108 selected UTF8 FontRun conversion and shared-layout ranged font application
 adapt the already pinned GPUI text_system.rs and gpui_windows/direct_write.rs,
 copyright Zed Industries, Apache-2.0. The retained GPUI license applies. Bounded
 copied C3 representations and explicit checked source handling are original.
+
+T109 selected TextRun/decoration values, glyph grouping and solid baseline formulas
+adapt pinned GPUI text_system.rs, text_system/line.rs, style.rs and window.rs;
+native paint-boundary sizing follows gpui_windows/direct_write.rs. Copyright Zed
+Industries, Apache-2.0; the retained GPUI license applies. C3 private effects,
+transactional layered atlas and explicit source handling are original.
