@@ -280,3 +280,7 @@ Wrapped entries now join [LineCache](docs/line-cache.md), with clamp-aware keys,
 dual usage indices and staged publication of both original and wrapped layouts.
 Independent returned owners survive cache retirement. Full row/paint and wider
 text services remain.
+
+[FontSet](docs/font-sets.md) now combines explicitly owned font files and provides
+read-only installed-family collections. Matching regular/bold styles, fallback
+and retained layouts share checked source identity; no font installation occurs.

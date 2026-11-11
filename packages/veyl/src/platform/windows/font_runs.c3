@@ -3,7 +3,7 @@
 module platform::windows::dwrite;
 import platform::windows::dwrite::slots @public, text @public;
 alias slots=module platform::windows::dwrite::slots;
-struct RangeFont { Object* collection; Object* typography; text::FontFile pin; }
+struct RangeFont { Object* collection; Object* typography; text::SourcePin pin; }
 alias SetCollection=fn int(Object*,Object*,TextRange);
 alias SetFamily=fn int(Object*,ushort*,TextRange);
 alias SetFace=fn int(Object*,uint,TextRange);
@@ -12,13 +12,13 @@ fn void RangeFont.close(&self)
 fn bool RangeFont.open(&self,Object* factory,text::Font font,ushort[] family,bool* missing=null)
 {
     if (missing) *missing=false;
-    if (self.collection || self.typography || self.pin.registry || family.len<128) return false;
+    if (self.collection || self.typography || (self.pin.file.registry || self.pin.collection.registry) || family.len<128) return false;
     text::Font? selected=text::canonical_font(font); if (catch selected) return false;
     if (!family_to_utf16((String)selected.storage[:selected.length],family)) return false;
     if (text::sourced(selected))
     {
-        text::FontFile? pin=selected.source.upgrade(); if (catch pin) return false; self.pin=pin;
-        FontCollection* source=text::font_resource(self.pin)!!.data.state;
+        text::SourcePin? pin=text::pin_font_source(selected); if (catch pin) return false; self.pin=pin;
+        FontCollection* source=text::source_data(self.pin)!!.state;
         self.collection=source.collection;
         (void)((AddRef)self.collection.table[1])(self.collection); live_objects++;
     }

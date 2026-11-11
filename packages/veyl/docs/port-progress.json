@@ -988,6 +988,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T128 adds clamp-aware wrapped current/previous caches, dual checked usage indices and atomic original/wrapper/caller publication. Native/fake exact original reuse, clamp-order distinctions, range preflight, both-map/log capacity and late plan/owner/clone rollback execute. Force-width glyph and broader row/paint/services remain; TEXT-08 unearned, unchanged 52/100 overall and 52/90 Windows (58% rounded)."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 52,
+      "note": "T129 adds immutable combined/system FontSet sources, actual family/style matching, copied enumeration and typed weak file/set identity/pins across existing text paths. Original bold mask, mixed ranges/Frame/fallback, constituent/clear lifetime and failure/capacity evidence executes. Mutable providers, force-width/full glyph/paint services remain; TEXT-08 unearned, fixed 52/100 overall and 52/90 Windows (58% rounded)."
     }
   ]
 }

@@ -65,7 +65,9 @@ def ligature_substitutions():
     return pack('IHHH', 0x10000, 10, 10+len(scripts), 10+len(scripts)+len(features))+scripts+features+lookups
 
 
-def font(width, *, features=False, ligatures=False, bearings=False, colors=False, coverage="AB", metrics=False):
+def font(width, *, features=False, ligatures=False, bearings=False, colors=False, coverage="AB", metrics=False, bold=False):
+    if bold:
+        assert coverage == 'AB' and not (features or ligatures or bearings or colors or metrics)
     family = 'GPUI-C3-ColorFont' if colors else 'GPUI-C3-BearingFont' if bearings else 'GPUI-C3-LigatureFont' if ligatures else 'GPUI-C3-FeatureFont' if features else 'GPUI-C3-TestFont'
     if coverage != 'AB':
         assert coverage in ('A', 'B') and not (features or ligatures or bearings or colors)
@@ -99,17 +101,17 @@ def font(width, *, features=False, ligatures=False, bearings=False, colors=False
     offsets.append(offset//2)
     head = pack('IIIIHHQQhhhhHHhhh', 0x10000, 0x10000, 0, 0x5f0f3cf5,
                 3, 1000, 0, 0, 0 if colors else -200 if bearings else 50,
-                0, maximum if colors else maximum-50, 700, 0, 8, 2, 0, 0)
+                0, maximum if colors else maximum-50, 700, 1 if bold else 0, 8, 2, 0, 0)
     hhea = bytearray(36)
     struct.pack_into('>IhhhHhhh', hhea, 0, 0x10000, 800, -200, 0, maximum, -200 if bearings else 0, 0, maximum if colors else maximum-50)
     struct.pack_into('>hh', hhea, 18, 1, 0)
     struct.pack_into('>H', hhea, 34, len(glyphs))
     os2 = bytearray(78)
-    struct.pack_into('>HhHHH', os2, 0, 0, width, 400, 5, 0)
+    struct.pack_into('>HhHHH', os2, 0, 0, width, 700 if bold else 400, 5, 0)
     struct.pack_into('>hhhhhhhhhhh', os2, 10, 650, 600, 0, 75, 650, 600, 0, 350, 50, 250, 0)
     struct.pack_into('>I', os2, 42, 1)
     os2[58:62] = b'GPC3'
-    struct.pack_into('>HHHhhhHH', os2, 62, 64, 32, 66, 800, -200, 0, 800, 200)
+    struct.pack_into('>HHHhhhHH', os2, 62, 32 if bold else 64, 32, 66, 800, -200, 0, 800, 200)
     if metrics:
         os2.extend(b'\0'*18)
         struct.pack_into('>H', os2, 0, 2)
@@ -117,6 +119,9 @@ def font(width, *, features=False, ligatures=False, bearings=False, colors=False
     names = {1: family, 2: 'Regular', 3: f'GPUI-C3-Test-{width}',
              4: family+' Regular', 5: 'Version 1.0', 6: 'GPUIC3TestFont',
              16: family, 17: 'Regular'}
+    if bold:
+        names.update({2: 'Bold', 3: 'GPUI-C3-Bold-'+str(width), 4: family+' Bold',
+                      6: 'GPUIC3TestFontBold', 17: 'Bold'})
     if features:
         names[3] = 'GPUI-C3-Features-600'
         names[6] = 'GPUIC3FeatureFont'
@@ -188,6 +193,7 @@ def outputs():
     result[ROOT/'tests/data/fonts/original-bearing.ttf'] = font(600, bearings=True)
     result[ROOT/'tests/data/fonts/original-color.ttf'] = font(600, ligatures=True, colors=True)
     result[ROOT/'tests/data/fonts/original-metrics.ttf'] = font(600, metrics=True)
+    result[ROOT/'tests/data/fonts/original-bold.ttf'] = font(900, bold=True)
     result[ROOT/'tests/data/fonts/original-only-a.ttf'] = font(600, coverage='A')
     result[ROOT/'tests/data/fonts/original-only-b.ttf'] = font(900, coverage='B')
     result[ROOT/'tests/data/fonts/original-only-b-narrow.ttf'] = font(600, coverage='B')

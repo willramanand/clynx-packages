@@ -5,7 +5,7 @@ struct DesignGlyph @private { uint index; GlyphMeasurements design; }
 struct IsolatedWidth @private { uint scalar,size; LineOptions options; float width; }
 struct FontEntry @private
 {
-    Font font; FontFile file; FontFallbacks policy; backend::FaceData face;
+    Font font; SourcePin file; FontFallbacks policy; backend::FaceData face;
     FontMetrics metrics; uint glyph_count;
     ScalarGlyph[FONT_QUERY_CACHE] scalars;
     DesignGlyph[FONT_QUERY_CACHE] glyphs;
@@ -80,7 +80,7 @@ fn FontId? admit_font(TextSystem* self,Font font,bool* missing=null) @private
     FontEntry* work=mem::new(FontEntry); bool published=false;
     defer { if (!published) work.dispose(); mem::free(work); }
     work.font=font;
-    if (sourced(font)) work.file=font.source.upgrade()!;
+    if (sourced(font)) work.file=pin_font_source(font)!;
     if (sourced_fallbacks(font)) work.policy=font.fallbacks.upgrade()!;
     if (!work.face.open(font,missing) || !work.face.metrics(&work.metrics) || !valid_metrics(work.metrics)) return TEXT_FAILED~;
     work.glyph_count=work.face.glyph_count();

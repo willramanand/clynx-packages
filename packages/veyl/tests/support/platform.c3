@@ -163,18 +163,37 @@ fn bool Layout.row_bounds(&self,float x,float y,String value,text::ShapedCluster
 { if (!self.state || first>=last) return false; *output={x+clusters[visual[first]].x,y,(float)(last-first)*12,20}; return true; }
 fn bool Layout.character_metrics(&self,uint scalar,uint pixels,text::GlyphMeasurements* output) => false;
 // Explicit test-only provider; no native font parsing or shaping is implied.
+uint font_set_opened,font_set_closed;
+bool font_set_fail;
 fn bool FontData.open(&self,char[] bytes)
 {
     if (self.state || ((String)bytes != (String)font_fixture::NARROW[..] && (String)bytes != (String)font_fixture::WIDE[..])) return false;
     self.state=mem::new(char); return true;
 }
-fn void FontData.close(&self) { mem::free(self.state); self.state=null; }
-fn uint FontData.family_count(&self) => self.state ? 1 : 0;
-fn bool FontData.contains(&self,String name) => self.state && name == "GPUI-C3-TestFont";
+fn bool FontData.open_sources(&self,FontData[] sources)
+{
+    if (self.state || font_set_fail || sources.len>64) return false;
+    foreach (source : sources) if (!source.state) return false;
+    char* mode=mem::new(char); *mode=sources.len ? 2 : 1; self.state=mode; font_set_opened++; return true;
+}
+fn bool FontData.open_system(&self)
+{
+    if (self.state || font_set_fail) return false;
+    char* mode=mem::new(char); *mode=3; self.state=mode; font_set_opened++; return true;
+}
+fn void FontData.close(&self)
+{ if (self.state && *(char*)self.state) font_set_closed++; mem::free(self.state); self.state=null; }
+fn uint FontData.family_count(&self) => self.state && *(char*)self.state!=1 ? 1 : 0;
+fn bool FontData.contains(&self,String name)
+{
+    if (!self.state || *(char*)self.state==1) return false;
+    return name==(*(char*)self.state==3 ? "GPUI-C3-SystemProbe" : "GPUI-C3-TestFont");
+}
 fn uint FontData.family(&self,uint index,char[] output)
 {
-    String name="GPUI-C3-TestFont";
-    if (!self.state || index || output.len<name.len) return 0;
+    if (!self.state || *(char*)self.state==1 || index) return 0;
+    String name=*(char*)self.state==3 ? "GPUI-C3-SystemProbe" : "GPUI-C3-TestFont";
+    if (output.len<name.len) return 0;
     foreach (i,byte : name) output[i]=byte;
     return (uint)name.len;
 }

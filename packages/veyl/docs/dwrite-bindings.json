@@ -35,6 +35,12 @@
         "GetFontFamily": 4
       }
     },
+    "IDWriteFontCollection1": {
+      "guid": "53585141-D9F8-4095-8321-D73CF6BD116C",
+      "slots": {
+        "GetFontSet": 7
+      }
+    },
     "IDWriteFontFamily": {
       "guid": "da20d8ef-812a-4c43-9802-62ec4abd7add",
       "slots": {
@@ -140,7 +146,8 @@
     "IDWriteFontSetBuilder": {
       "guid": "2F642AFE-9C68-4F40-B8BE-457401AFCB3D",
       "slots": {
-        "CreateFontSet": 6
+        "CreateFontSet": 6,
+        "AddFontSet": 5
       }
     },
     "IDWriteFontSetBuilder1": {

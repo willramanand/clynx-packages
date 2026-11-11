@@ -7,7 +7,7 @@ fn void FontResource.dispose(&self) { self.data.close(); *self={}; }
 alias FontLeases=lease::Registry{FontResource};
 alias FontOwner=lease::Owner{FontResource};
 alias FontToken=lease::Weak{FontResource};
-struct FontRegistry { FontRegistry* anchor; FontLeases leases; FallbackLeases* fallbacks; uint thread; bool closed; }
+struct FontRegistry { FontRegistry* anchor; FontLeases leases; FallbackLeases* fallbacks; FontSetLeases* sets; uint thread; bool closed; }
 struct FontFile { FontRegistry* registry; FontOwner token; }
 struct WeakFontFile { FontRegistry* registry; FontToken token; }
 excuse { FONT_REGISTRY_CLOSED, FONT_REGISTRY_MOVED, FONT_ALREADY_INITIALIZED, INVALID_FONT_FILE }
@@ -31,8 +31,10 @@ fn void? FontRegistry.close(&self)
 {
     font_registry_ok(self)!;
     if (self.fallbacks) self.fallbacks.close()!;
+    if (self.sets) self.sets.close()!;
     self.leases.close()!;
-    mem::free(self.fallbacks); self.fallbacks=null; self.closed=true;
+    mem::free(self.fallbacks); self.fallbacks=null;
+    mem::free(self.sets); self.sets=null; self.closed=true;
 }
 fn FontFile? font_bytes(FontRegistry* registry,char[] bytes)
 {
@@ -76,13 +78,15 @@ fn Font? FontFile.select(self,String family,uint weight=400,Slant slant=Slant.NO
     value.source=self.downgrade()!;
     return value;
 }
-fn bool sourced(Font font) @private
+fn bool file_sourced(Font font) @private
     => font.source.registry || font.source.token.registry || font.source.token.registry_identity || font.source.token.slot || font.source.token.generation;
 fn void? validate_source(Font font) @private
 {
-    if (!sourced(font)) return;
-    FontFile pin=font.source.upgrade()!; pin.release()!;
+    if (file_sourced(font) && set_sourced(font)) return INVALID_TEXT~;
+    SourcePin pin=pin_font_source(font)!; pin.dispose();
 }
 fn bool same_source(Font a,Font b) @private
     => a.source.registry == b.source.registry && a.source.token.registry == b.source.token.registry &&
-       a.source.token.registry_identity == b.source.token.registry_identity && a.source.token.slot == b.source.token.slot && a.source.token.generation == b.source.token.generation;
+       a.source.token.registry_identity == b.source.token.registry_identity && a.source.token.slot == b.source.token.slot && a.source.token.generation == b.source.token.generation &&
+       a.source_set.registry==b.source_set.registry && a.source_set.token.registry==b.source_set.token.registry &&
+       a.source_set.token.registry_identity==b.source_set.token.registry_identity && a.source_set.token.slot==b.source_set.token.slot && a.source_set.token.generation==b.source_set.token.generation;

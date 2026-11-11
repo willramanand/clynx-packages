@@ -72,3 +72,7 @@ row/paint/services keep TEXT-08 unearned: 52% overall / 58% Windows.
 T128 adds [wrapped frame reuse and atomic admission](line-cache.md), with dual
 usage indices and clamp-aware keys ([evidence](validation-t128.md)). Force-width
 and wider row/paint/services keep TEXT-08 unearned: 52% overall / 58% Windows.
+
+T129 adds [explicit immutable font collections](font-sets.md), style matching and
+checked file/set source pins ([evidence](validation-t129.md)). Broader provider/
+glyph/paint services keep TEXT-08 unearned: 52% overall / 58% Windows.

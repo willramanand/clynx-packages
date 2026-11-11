@@ -2,7 +2,7 @@
 // Zed Industries, Apache-2.0. Explicit C3 lease/lifetime rules are original.
 module text;
 import ownership, ownership::lease @public, text::backend @public;
-struct LineFontPin @private { FontFile file; FontFallbacks policy; }
+struct LineFontPin @private { SourcePin file; FontFallbacks policy; }
 struct TextLineData @private
 {
     backend::Layout layout;
@@ -57,7 +57,7 @@ fn TextLine? WeakTextLine.upgrade(self)
 fn void? pin_line_font(TextLineData* data,Font font) @private
 {
     LineFontPin* pin=&data.pins[data.pin_count++];
-    if (sourced(font)) pin.file=font.source.upgrade()!;
+    if (sourced(font)) pin.file=pin_font_source(font)!;
     if (sourced_fallbacks(font)) pin.policy=font.fallbacks.upgrade()!;
 }
 fn TextLine? retain_layout(TextSystem* system,String value,uint size,Font primary,FontRuns fonts,LineOptions options) @private @noinline

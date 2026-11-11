@@ -6,7 +6,7 @@ const FALLBACK_FAMILY_LIMIT=8;
 struct FallbackList @private
 {
     Font[FALLBACK_FAMILY_LIMIT] fonts;
-    FontFile[FALLBACK_FAMILY_LIMIT] pins;
+    SourcePin[FALLBACK_FAMILY_LIMIT] pins;
     uint count;
 }
 struct FallbackResource @private { FallbackList* list; backend::FallbackData data; }
@@ -46,7 +46,7 @@ fn FontFallbacks? font_fallback_sources(FontRegistry* registry,Font[] families)
         font=canonical_font(font)!;
         if (font.weight!=400 || font.slant!=Slant.NORMAL || font.stretch!=Stretch.NORMAL || font.features.count) return INVALID_TEXT~;
         value.list.fonts[i]=font;
-        if (sourced(font)) value.list.pins[i]=font.source.upgrade()!;
+        if (sourced(font)) value.list.pins[i]=pin_font_source(font)!;
         value.list.count++;
     }
     if (!value.data.open(value.list.fonts[:value.list.count])) return TEXT_FAILED~;

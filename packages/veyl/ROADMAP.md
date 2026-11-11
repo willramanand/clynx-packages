@@ -820,3 +820,9 @@ all-or-nothing original/wrapper/caller publication. Native/fake reuse, different
 clamp plans, both-map bounds and late plan/owner/clone rollback execute. Force-width
 glyph adjustment and full row/paint/provider/Window breadth remain; TEXT-08 stays
 unearned at 52% overall / 58% Windows.
+
+T129 adds checked immutable combined/system FontSet sources and private typed
+file/set pins throughout metrics, formats/ranges, fallback, stacks and retained
+lines. Original regular/bold style/mask/Frame and sparse fallback/source-lifetime
+checks execute. Mutable global providers, force-width/full row/paint services and
+qualification remain; TEXT-08 stays unearned at 52% overall / 58% Windows.

@@ -141,3 +141,9 @@ font. UI preferences are a copied first-use snapshot; live updates remain open.
 original native layout across font-ID clear. Typed FontId runs retain mixed file/
 feature/fallback geometry. Public snapshots/selectors remain copied values; they
 add no implicit owner. Frame cache/painting and broader font services remain.
+
+[FontSet](font-sets.md) adds immutable aggregate families/styles and read-only
+installed collection snapshots. Existing FontFile selectors remain supported;
+weak file and set sources are mutually exclusive. Explicit typed source pins now
+cover all existing metrics/layout/fallback/retained/stack paths. Caller file owners
+can release after set construction while the set retains their loader lifetimes.

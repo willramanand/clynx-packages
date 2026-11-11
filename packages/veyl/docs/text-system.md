@@ -172,3 +172,8 @@ and broader row/paint/Window services remain open.
 Wrapped frame-cache entries now share original shaping through clamp-aware keys,
 dual usage indices and staged [cross-layer publication](line-cache.md). Force-width
 glyph adjustment and wider row/paint/Window/provider services remain open.
+
+[Explicit font collections](font-sets.md) now supply aggregate/system selectors
+through the same metric/layout/line/fallback source contracts. File and set weak
+identity participate in cache keys. Mutable global font providers/generations and
+full font-name reporting remain separate work.

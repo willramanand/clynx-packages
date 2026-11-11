@@ -12,7 +12,7 @@ struct GlyphRun { Object* face; float size; uint count; ushort* indices; float* 
 struct HitMetrics { uint position, length; float x, y, width, height; uint bidi; int is_text, trimmed; }
 struct LineMetrics { uint length,trailing,newline; float height,baseline; int trimmed; }
 alias GetLineMetrics=fn int(Object*,LineMetrics*,uint,uint*);
-struct Layout { Object* color_factory; Object* factory; Object* collection; Object* format; Object* layout; Object* typography; Metrics metrics; Overhang overhang; text::FontFile font_pin; text::FontFallbacks fallback_pin; text::Font selected; RangeFont[text::FONT_RUN_LIMIT] range_fonts; Effect[text::FONT_RUN_LIMIT] effects; uint effect_count; float baseline; bool uniform; }
+struct Layout { Object* color_factory; Object* factory; Object* collection; Object* format; Object* layout; Object* typography; Metrics metrics; Overhang overhang; text::SourcePin font_pin; text::FontFallbacks fallback_pin; text::Font selected; RangeFont[text::FONT_RUN_LIMIT] range_fonts; Effect[text::FONT_RUN_LIMIT] effects; uint effect_count; float baseline; bool uniform; }
 alias AddRef = fn uint(Object*);
 alias Release = fn uint(Object*);
 alias CreateFormat = fn int(Object*, ushort*, Object*, uint, uint, uint, float, ushort*, Object**);
@@ -78,10 +78,10 @@ fn bool Layout.open_font(&self,ushort[] value,uint size,text::Font font)
     if (!acquired(status, self.factory)) return false;
     if (text::sourced(selected))
     {
-        text::FontFile? pin=selected.source.upgrade();
+        text::SourcePin? pin=text::pin_font_source(selected);
         if (catch pin) return false;
         self.font_pin=pin;
-        FontCollection* source=text::font_resource(self.font_pin)!!.data.state;
+        FontCollection* source=text::source_data(self.font_pin)!!.state;
         self.collection=source.collection;
         (void)((AddRef)self.collection.table[1])(self.collection); live_objects++;
     }

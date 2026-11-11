@@ -367,3 +367,13 @@ preflight, map/log bounds and late plan/owner/clone rollback execute. Force-widt
 full row/paint/glyph/provider/Window breadth and qualification remain; 57 grouped
 contracts stay partial and coverage is unset. Estimates remain 52% overall / 58%
 Windows. See [API](line-cache.md) and [evidence](validation-t128.md).
+
+## T129 explicit font collections
+
+TEXTSYSTEM01 now includes immutable combined/system FontSet, style-aware native
+aggregation, copied enumeration and private typed file/set source pins. Native/
+fake matching/mask/range/Frame/fallback, parent/clear and staged failure/capacity
+checks execute. Mutable global provider, force-width/full glyph/paint/Window and
+qualification breadth remain. The 57 grouped contracts remain partial; audited
+coverage is unset, estimates 52% overall / 58% Windows. See [API](font-sets.md)
+and [evidence](validation-t129.md).

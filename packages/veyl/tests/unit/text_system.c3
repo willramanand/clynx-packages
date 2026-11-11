@@ -7,6 +7,8 @@ fn void values()
     checks::check(checks::@fault_is(unissued.measurements(),ownership::STALE_HANDLE) && checks::@fault_is(absent.upgrade(),ownership::STALE_HANDLE),"Unissued retained line owner/weak values reject before service access");
     text::WrappedLine no_wrapper; text::WeakWrappedLine no_wrapped_weak;
     checks::check(checks::@fault_is(no_wrapper.size(),ownership::STALE_HANDLE) && checks::@fault_is(no_wrapped_weak.upgrade(),ownership::STALE_HANDLE),"Unissued wrapped line owner and weak value reject before parent access");
+    text::FontSet no_set; text::WeakFontSet no_set_weak;
+    checks::check(checks::@fault_is(no_set.family_count(),ownership::STALE_HANDLE) && checks::@fault_is(no_set_weak.upgrade(),ownership::STALE_HANDLE),"Unissued font-set owners and selectors reject before registry access");
     checks::check(checks::@fault_is(text::line_wrap(-1),text::INVALID_TEXT) && checks::@fault_is(text::line_wrap(1,65),text::INVALID_TEXT),"Wrapped line options reject invalid width and clamp bounds");
     checks::check(text::font_name_with_fallbacks(".SystemUIFont","Custom UI")=="Custom UI" && text::font_name_with_fallbacks(".SystemUIFont","")=="","System UI alias borrows the supplied platform family without owner or availability claim");
     checks::check(text::font_name_with_fallbacks(".ZedSans","")=="IBM Plex Sans" && text::font_name_with_fallbacks("Zed Plex Sans","")=="IBM Plex Sans","Current and legacy sans aliases preserve exact pinned mapping");

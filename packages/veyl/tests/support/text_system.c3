@@ -1,6 +1,69 @@
 module text_system_probe_checks;
 import text @public, text::backend @public, fallback_checks, input, ownership, font_fixture, std::math, std::io;
 alias checks=module fallback_checks;
+fn void font_sets() @noinline
+{
+    uint opened=text::backend::font_set_opened; uint closed=text::backend::font_set_closed;
+    text::FontRegistry registry; registry.init()!!;
+    text::FontSet empty=text::font_set(&registry,{})!!;
+    checks::check(empty.family_count()!!==0 && checks::@fault_is(empty.select("Missing"),text::INVALID_TEXT),"Empty combined collection is an explicit valid owner with no families"); empty.release()!!;
+    text::FontSet installed=text::system_fonts(&registry)!!;
+    char[128] names; uint length=installed.copy_family(0,names[..])!!;
+    checks::check(installed.family_count()!!==1 && (String)names[:length]=="GPUI-C3-SystemProbe" && checks::@fault_is(installed.copy_family(0,{}),text::TEXT_FULL),"Synthetic installed collection copies names and preserves caller output bounds"); installed.release()!!;
+    text::FontFile file=text::font_bytes(&registry,font_fixture::NARROW[..])!!;
+    text::FontFile[2] files={file,file};
+    text::backend::font_set_fail=true;
+    checks::check(checks::@fault_is(text::font_set(&registry,files[..]),text::TEXT_FAILED),"Failed collection backend closes staged constituent pins"); text::backend::font_set_fail=false;
+    text::FontSet owner=text::font_set(&registry,files[..])!!;
+    text::WeakFontSet weak=owner.downgrade()!!;
+    text::WeakFontFile weak_file=file.downgrade()!!;
+    text::Font selected=owner.select("GPUI-C3-TestFont")!!;
+    text::Font ambiguous=selected; ambiguous.source=weak_file;
+    checks::check(checks::@fault_is(ambiguous.canonical(),text::INVALID_TEXT) && text::sourced(selected) && !text::file_sourced(selected),"Set selectors preserve a distinct source kind and reject simultaneous file/set identity");
+    text::FontSet duplicate=text::font_set(&registry,files[..])!!;
+    checks::check(!text::same_font(selected,duplicate.select("GPUI-C3-TestFont")!!),"Independent collection identities remain distinct even with identical constituent files"); duplicate.release()!!;
+    text::FontSet cloned=owner.clone()!!;
+    text::FontSet borrowed=owner; borrowed.release()!!;
+    checks::check(checks::@fault_is(owner.family_count(),ownership::STALE_HANDLE) && cloned.family_count()!!==1,"Font-set assignment aliases a lease and explicit clone retains independently"); owner={};
+    owner=cloned.take(); cloned=weak.upgrade()!!; cloned.release()!!;
+    file.release()!!;
+    checks::check(owner.family_count()!!==1 && checks::@fault_is(registry.close(),ownership::OWNERS_REMAIN),"Constituent files and registry remain pinned after caller file release");
+    text::TextSystem system; system.init()!!;
+    text::FontId id=system.font_id(selected)!!;
+    text::Font[1] targets={selected};
+    text::FontFallbacks policy=text::font_fallback_sources(&registry,targets[..])!!;
+    text::WeakFontFallbacks weak_policy=policy.downgrade()!!;
+    owner.release()!!;
+    checks::check(system.font_metrics(id)!!.units_per_em==1000 && checks::@fault_is(registry.close(),ownership::OWNERS_REMAIN),"Metric service and fallback policy explicitly pin collection source identity");
+    system.clear()!!;
+    cloned=weak.upgrade()!!; cloned.release()!!;
+    policy.release()!!;
+    checks::check(checks::@fault_is(weak.upgrade(),ownership::STALE_HANDLE) && checks::@fault_is(weak_file.upgrade(),ownership::STALE_HANDLE) && checks::@fault_is(weak_policy.upgrade(),ownership::STALE_HANDLE) && checks::@fault_is(selected.canonical(),ownership::STALE_HANDLE),"Final collection/fallback pins retire set, files and weak selectors after font clear"); system.close()!!;
+    file=text::font_bytes(&registry,font_fixture::NARROW[..])!!;
+    text::FontFile[254] file_clones; foreach (&entry : file_clones) *entry=file.clone()!!;
+    files={file,file};
+    checks::check(checks::@fault_is(text::font_set(&registry,files[..]),ownership::CAPACITY),"Late repeated constituent pin exhaustion rolls back the first staged file clone");
+    text::FontFile spare=file.clone()!!; spare.release()!!;
+    foreach (&entry : file_clones) entry.release()!!;
+    text::FontFile invalid; files={file,invalid};
+    checks::check(checks::@fault_is(text::font_set(&registry,files[..]),ownership::STALE_HANDLE),"Later stale constituent leaves no staged file owner");
+    text::FontSet[64] sets; foreach (&entry : sets) *entry=text::font_set(&registry,{})!!;
+    checks::check(checks::@fault_is(text::font_set(&registry,{}),ownership::CAPACITY),"Successful collection backend followed by object capacity failure closes staged native data");
+    foreach (&entry : sets) entry.release()!!;
+    owner=text::font_set(&registry,{})!!;
+    text::FontSet[255] leases; foreach (&entry : leases) *entry=owner.clone()!!;
+    checks::check(checks::@fault_is(owner.clone(),ownership::CAPACITY) && checks::@fault_is(text::system_fonts(&registry),ownership::CAPACITY),"Collection clone and native success followed by lease exhaustion preserve existing owners");
+    foreach (&entry : leases) entry.release()!!;
+    uint thread=registry.thread; registry.thread++;
+    checks::check(checks::@fault_is(owner.family_count(),text::WRONG_THREAD),"Collection queries retain owner-thread checks"); registry.thread=thread;
+    text::FontRegistry foreign; foreign.init()!!; borrowed=owner; borrowed.registry=&foreign;
+    checks::check(checks::@fault_is(borrowed.family_count(),ownership::STALE_HANDLE),"Foreign registry cannot interpret a collection lease"); foreign.close()!!;
+    text::FontRegistry moved=registry; borrowed=owner; borrowed.registry=&moved;
+    checks::check(checks::@fault_is(borrowed.family_count(),text::FONT_REGISTRY_MOVED),"Moved parent cannot act as collection owner");
+    owner.release()!!; file.release()!!; registry.close()!!;
+    checks::check(checks::@fault_is(weak.upgrade(),text::FONT_REGISTRY_CLOSED) && text::backend::font_set_opened-opened==text::backend::font_set_closed-closed,"Closed parent guards freed set storage and every staged/admitted collection closes once");
+    io::printn("Synthetic font sets V164 passed: copied enumeration, explicit file/set identity, alias/clone/take/weak, constituent/metric/fallback pins, staged failure and object/lease cleanup");
+}
 fn void wrapped_cache() @noinline
 {
     text::TextSystem system; system.init()!!;
@@ -324,6 +387,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    font_sets();
     wrapped_cache();
     wrapped_owners();
     frame_cache();

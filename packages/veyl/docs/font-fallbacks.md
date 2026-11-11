@@ -80,3 +80,8 @@ and macOS/Linux adapters remain open. TEXT-08 is still unearned.
 
 Run `tools/check-font-fallbacks.ps1` for focused actual native/ownership checks,
 with `-Unchecked` for optimized guards. See [T121 evidence](validation-t121.md).
+
+Fallback source selectors may now use [FontSet](font-sets.md) collections as well
+as individual files. The same explicit source pin owns the aggregate while native
+coverage mappings and formats/ranges use it. Constituent files remain alive until
+the last dependent collection owner releases. The first-format policy is unchanged.

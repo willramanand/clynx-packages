@@ -70,6 +70,7 @@ optional QuickJS, precise VeryaOS/Lumen and Vortex/Ember & Ash proofs.
 - I.text_lines: TextSystem.layout_line/_runs with typed FontIdRun inputs returns explicit TextLine clone/take/release/downgrade owner; retained private native layout + copied source/fonts/options/cluster snapshot supports copied measurements/caret/hit/selection/wrap queries; font-cache clear preserves independent line owners, service close rejects outstanding lines before mutation; frame caching/paint and raw shaped glyph facade follow.
 - I.line_cache: address-stable explicit LineCache over TextSystem; bounded current/previous-frame owners return independent TextLine clones; copied checked LineLayoutIndex supports layout_index/reuse_layouts/truncate_layouts/finish_frame, lazy font-epoch invalidation releases cache pins while external lines survive; close cache before parent service, empty cache can close after service; wrapped current/previous maps share checked range indices; paint follows.
 - I.wrapped_lines: checked LineWrapOptions plus explicit WrappedLine clone/take/release/downgrade over an independently owned original TextLine; copied original-cluster wrap plan, source min-width/row-count size and borrowed metadata survive font clear, no native reshaping; wrapper cache/row geometry/paint follow.
+- I.font_sets: FontRegistry-owned FontSet clone/take/release/downgrade for immutable combined FontFile sources or read-only installed-family snapshot; copied family enumeration and checked weak set selectors integrate through private typed SourcePin into all font/line/fallback/native paths; preserve explicit file source compatibility, no font installation or implicit retain.
 - I.platform: portable runtime/window/text/surface contracts + capability values; target-selected implementations, Windows first; absent backend rejects explicitly before building; no inferred macOS/Linux support.
 - I.architecture: responsibility-based source groups; examples + tests separate from library; target manifest selects backends; generated ABI code colocated with backend/verification consumers.
 - I.editing: bounded copied UTF8 Buffer values + checked byte selections; atomic insert/replace/delete, Unicode17 extended grapheme navigation, explicit edit result/revision; bounded explicit History undo/redo; IME/visual-bidi/word movement remain.
@@ -336,6 +337,8 @@ V162: wrapped lines ! checked optional-width value and 0..64 clamp, finite width
 
 V163: wrapped frame cache ! original source/font/options plus checked enabled width and max_lines keys, no current-hit usage append, previous promotion and dual-range reuse/truncate/finish follow selected source; stage underlying line and wrapper/caller leases before either map publication, any plan/native/lease/capacity failure leaves both maps/logs unchanged except required font-epoch refresh; preflight all unwrapped/wrapped index bounds/log/map capacities before any range move; 32 entries/128 uses per frame per kind, lazy clear/close retires wrapper pins before base pins, external wrappers survive; native/fake clamp/order/reuse/rollback/capacity/owner evidence, force-width/row geometry/paint/full facade separate.
 
+V164: font sets ! explicit checked immutable owner/weak source identity, at most64 staged file pins, native aggregate/system collection behind private ABI; source file vs set mutually exclusive and both participate in canonical/cache identity, fresh optimized source/parent/thread/alias/capacity guards; combined native family/style matching and enumeration, explicit layouts/fallbacks/lines/primary-stack pins outlive caller release, native closes before constituent file pins, failed late pin/backend/owner admission releases all staged resources; parent close preflights set/fallback/file owners before freeing lazy tables; native/fake/mixed-style/source/fallback/clear/frame/failure evidence, no installation/global provider or qualification claim.
+
 ## §T
 
 id|status|task|cites
@@ -513,6 +516,8 @@ T126|x|T5 bounded current/previous unwrapped line frame cache: explicit owner pi
 T127|x|T5 explicit wrapped-line owners over original shaped lines: checked none/width/clamp options, copied original-cluster plan and source dimensions, independent child/weak/clear lifetimes and staged capacity cleanup; native/portable regressions, wrapped cache follows|V144,V160,V161,V162,I.text_lines,I.wrapped_lines,I.text_system,I.check
 
 T128|x|T5 current/previous wrapped-line caches over original layout reuse: clamp-aware canonical keys, dual checked indices and all-or-nothing base/wrapper publication, shared frame/generation lifetime; native/portable capacity/failure/reuse regressions|V160,V161,V162,V163,I.line_cache,I.wrapped_lines,I.text_system,I.check
+
+T129|x|T5 checked immutable combined/system font sets: explicit registry owner and weak selectors, private typed source pin abstraction across all existing paths, native full-collection aggregation and matching, copied family enumeration and source/style/lifetime/failure regressions|V128,V129,V130,V155,V156,V157,V160,V164,I.fonts,I.font_sets,I.font_fallbacks,I.text_system,I.check
 
 ## §B
 

@@ -4,7 +4,7 @@ import text::unicode;
 const FAMILY_LIMIT=127;
 enum Slant : uint { NORMAL, OBLIQUE, ITALIC }
 enum Stretch : uint { DEFAULT, ULTRA_CONDENSED, EXTRA_CONDENSED, CONDENSED, SEMI_CONDENSED, NORMAL, SEMI_EXPANDED, EXPANDED, EXTRA_EXPANDED, ULTRA_EXPANDED }
-struct Font { char[128] storage; uint length,weight; Slant slant; Stretch stretch; WeakFontFile source; FontFeatures features; WeakFontFallbacks fallbacks; }
+struct Font { char[128] storage; uint length,weight; Slant slant; Stretch stretch; WeakFontFile source; FontFeatures features; WeakFontFallbacks fallbacks; WeakFontSet source_set; }
 fn Font? font(String family="Segoe UI",uint weight=400,Slant slant=Slant.NORMAL,Stretch stretch=Stretch.NORMAL)
 {
     if (!family.len || family.len > FAMILY_LIMIT) return INVALID_TEXT~;
@@ -18,7 +18,7 @@ fn Font? canonical_font(Font value) @private
     FontFeatures features=value.features.canonical()!;
     validate_source(value)!;
     validate_fallbacks(value)!;
-    Font result={.weight=value.weight ? value.weight : 400,.slant=value.slant,.stretch=value.stretch == Stretch.DEFAULT ? Stretch.NORMAL : value.stretch,.source=value.source,.features=features,.fallbacks=value.fallbacks};
+    Font result={.weight=value.weight ? value.weight : 400,.slant=value.slant,.stretch=value.stretch == Stretch.DEFAULT ? Stretch.NORMAL : value.stretch,.source=value.source,.features=features,.fallbacks=value.fallbacks,.source_set=value.source_set};
     String family=value.length ? (String)value.storage[:value.length] : "Segoe UI";
     if (!unicode::single_line(family)) return INVALID_TEXT~;
     foreach (byte : family) if (!byte) return INVALID_TEXT~;

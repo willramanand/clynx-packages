@@ -33,6 +33,82 @@ fn void retained_depth(text::TextSystem* system,text::FontId id,uint depth) @noi
     text::TextLine line=system.layout_line("m0m",20,id)!!; defer line.release()!!;
     checks::check(line.measurements()!!.width>49 && line.wrap_plan(22)!!.count==3,"Retained native line and cached-cluster wrapper operate at normal depth-16 stack");
 }
+fn int failed_collection_query(dw::Object* ignored,dw::Guid* guid,dw::Object** output)
+{ *output=null; return -2147467259; }
+fn void font_set_failure(text::FontRegistry* registry,text::FontFile first,text::FontFile second) @noinline
+{
+    dw::FontCollection* file=text::font_resource(second)!!.data.state;
+    dw::Object* saved=file.collection;
+    void*[3] table; table[0]=(void*)&failed_collection_query;
+    dw::Object shim={&table[0]}; file.collection=&shim; defer file.collection=saved;
+    text::FontFile[2] files={first,second}; uint before=dw::live_objects;
+    checks::check(checks::@fault_is(text::font_set(registry,files[..]),text::TEXT_FAILED) && dw::live_objects==before,"Actual first native source append followed by injected second-source failure closes builder/factory/set references and staged file pins");
+}
+fn void font_sets() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry registry; registry.init()!!;
+    text::FontSet empty=text::font_set(&registry,{})!!;
+    checks::check(empty.family_count()!!==0 && checks::@fault_is(empty.select("Missing"),text::INVALID_TEXT),"Actual empty native aggregate is a valid zero-family source"); empty.release()!!;
+    text::FontFile regular=text::font_bytes(&registry,font_fixture::NARROW[..])!!;
+    text::FontFile bold=text::font_bytes(&registry,font_fixture::BOLD[..])!!;
+    text::FontFile a=text::font_bytes(&registry,font_fixture::ONLY_A[..])!!;
+    text::FontFile b=text::font_bytes(&registry,font_fixture::ONLY_B[..])!!;
+    text::FontFile metrics=text::font_bytes(&registry,font_fixture::METRICS[..])!!;
+    font_set_failure(&registry,regular,bold);
+    text::FontFile[5] files={regular,bold,a,b,metrics};
+    text::FontSet collection=text::font_set(&registry,files[..])!!;
+    checks::check(collection.family_count()!!==4,"Native combined set merges regular/bold files into one family and preserves three additional families");
+    bool saw_test,saw_a,saw_b,saw_metrics;
+    for (uint i=0;i<collection.family_count()!!;i++)
+    {
+        char[512] bytes; uint length=collection.copy_family(i,bytes[..])!!; String family=(String)bytes[:length];
+        saw_test=saw_test || family=="GPUI-C3-TestFont"; saw_a=saw_a || family=="GPUI-C3-OnlyA";
+        saw_b=saw_b || family=="GPUI-C3-OnlyB"; saw_metrics=saw_metrics || family=="GPUI-C3-MetricFont";
+    }
+    checks::check(saw_test && saw_a && saw_b && saw_metrics,"Native collection enumeration copies every original family name");
+    text::Font normal=collection.select("GPUI-C3-TestFont")!!;
+    text::Font heavy=collection.select("GPUI-C3-TestFont",700)!!;
+    text::Font single=bold.select("GPUI-C3-TestFont",700)!!;
+    checks::check(!text::same_font(heavy,single) && text::set_sourced(heavy) && !text::file_sourced(heavy),"Collection source identity remains distinct from an individual file selector");
+    text::Font ambiguous=heavy; ambiguous.source=bold.downgrade()!!;
+    checks::check(checks::@fault_is(ambiguous.canonical(),text::INVALID_TEXT),"Simultaneous live file/collection sources reject before native work");
+    text::TextSystem system; system.init()!!;
+    text::FontId regular_id=system.font_id(normal)!!;
+    text::FontId bold_id=system.font_id(heavy)!!;
+    checks::check(system.advance(regular_id,20,(input::Scalar)'A')!!.width==12 && system.advance(bold_id,20,(input::Scalar)'A')!!.width==18,"Native aggregate matches requested regular/bold faces across separate original font files");
+    text::Atlas* atlas=mem::new(text::Atlas); defer mem::free(atlas); atlas.reset()!!;
+    same_pixels(atlas,atlas.prepare("AB",20,heavy)!!,atlas.prepare("AB",20,single)!!);
+    text::FontIdRun[2] runs={{1,regular_id},{1,bold_id}};
+    text::TextLine mixed=system.layout_line_runs("AB",20,runs[..])!!;
+    checks::check(math::abs(mixed.measurements()!!.width-30)<0.01 && math::abs(mixed.caret(1)!!.x-12)<0.01,"Retained mixed regular/bold ranges use the same aggregate source with distinct face selection"); mixed.release()!!;
+    frame(collection.select("GPUI-C3-MetricFont")!!);
+    text::FontSet duplicate=text::font_set(&registry,files[..])!!;
+    text::FontId duplicate_id=system.font_id(duplicate.select("GPUI-C3-TestFont",700)!!)!!;
+    checks::check(!duplicate_id.equals(bold_id),"Equivalent independently owned native collections have distinct checked cache identities"); duplicate.release()!!;
+    text::FontSet installed=text::system_fonts(&registry)!!;
+    char[512] installed_name; uint installed_length=installed.copy_family(0,installed_name[..])!!;
+    checks::check(installed.family_count()!!>0 && installed_length>0,"Read-only native installed snapshot enumerates actual families without installation");
+    text::FontId ui_id=system.font_id(installed.select(".SystemUIFont")!!)!!;
+    checks::check(system.advance(ui_id,20,(input::Scalar)'A')!!.width>0,"Installed collection source uses the shared logical system-UI alias path"); installed.release()!!;
+    text::Font[1] targets={collection.select("GPUI-C3-OnlyB")!!};
+    text::FontFallbacks policy=text::font_fallback_sources(&registry,targets[..])!!;
+    text::WeakFontFallbacks weak_policy=policy.downgrade()!!;
+    text::WeakFontSet weak=collection.downgrade()!!;
+    text::WeakFontFile weak_regular=regular.downgrade()!!;
+    text::Font fallback=collection.select("GPUI-C3-OnlyA")!!.with_fallbacks(policy)!!;
+    text::FontId fallback_id=system.font_id(fallback)!!;
+    text::TextLine held=system.layout_line("AB",20,fallback_id)!!;
+    checks::check(math::abs(held.measurements()!!.width-30)<0.01 && system.character_metrics(fallback_id,(input::Scalar)'B',20)!!.missing,"Native fallback mappings use collection targets while primary metrics stay primary");
+    collection.release()!!; policy.release()!!; regular.release()!!; bold.release()!!; a.release()!!; b.release()!!; metrics.release()!!;
+    system.clear()!!;
+    checks::check(math::abs(held.selection_regions(1,2)!!.storage[0].width-18)<0.01 && checks::@fault_is(registry.close(),ownership::OWNERS_REMAIN),"Retained collection layout pins aggregate, fallback and constituent files after every caller owner and font ID releases");
+    held.release()!!;
+    checks::check(checks::@fault_is(weak.upgrade(),ownership::STALE_HANDLE) && checks::@fault_is(weak_regular.upgrade(),ownership::STALE_HANDLE) && checks::@fault_is(weak_policy.upgrade(),ownership::STALE_HANDLE) && checks::@fault_is(heavy.canonical(),ownership::STALE_HANDLE),"Final collection layout release retires all weak source/policy/file identities");
+    system.close()!!; registry.close()!!;
+    checks::check(dw::live_objects==baseline,"Native combined/system collections, matching/raster/Frame/fallback paths and all loaders return to baseline");
+    io::printn("Native font sets V164 passed: aggregate family/style matching, original bold mask equivalence, retained mixed ranges/Frame, installed aliases, set fallback and independent constituent/clear lifetimes");
+}
 fn void wrapped_cache() @noinline
 {
     uint baseline=dw::live_objects;
@@ -407,6 +483,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    font_sets();
     wrapped_cache();
     wrapped_owners();
     frame_cache();

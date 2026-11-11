@@ -267,3 +267,8 @@ T128 selected wrapped frame-map and underlying-line reuse rules adapt the alread
 pinned GPUI LineLayoutCache, copyright Zed Industries, Apache-2.0. Clamp-aware keys,
 explicit staged C3 ownership and checked dual frame ranges are original policies.
 No new runtime dependency or font is incorporated.
+
+T129 selected native font-set aggregation follows the pinned GPUI Windows
+collection-loading pattern, copyright Zed Industries, Apache-2.0. Explicit C3
+collection/source ownership and the original bold TrueType fixture are project
+work. No external font or new native runtime dependency is incorporated.

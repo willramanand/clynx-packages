@@ -1,7 +1,7 @@
 // Primary lookup/cache order adapts pinned GPUI text_system.rs, Zed Industries,
 // Apache-2.0. Explicit stack replacement/pins and checked faults are C3 policy.
 module text;
-struct PrimaryCandidate @private { Font font; FontFile file; FontFallbacks policy; }
+struct PrimaryCandidate @private { Font font; SourcePin file; FontFallbacks policy; }
 struct PrimaryFallbacks @private { PrimaryCandidate[PRIMARY_FALLBACK_LIMIT] entries; uint count; }
 enum ResolutionKind : uint @private { DIRECT, MISSING, FALLBACK }
 struct ResolutionEntry @private { Font font; FontId id; ResolutionKind kind; }
@@ -35,7 +35,7 @@ fn void? TextSystem.set_primary_fallbacks(&self,Font[] candidates)
     {
         PrimaryCandidate* entry=&work.entries[i]; work.count++;
         entry.font=canonical_font(candidate)!;
-        if (sourced(entry.font)) entry.file=entry.font.source.upgrade()!;
+        if (sourced(entry.font)) entry.file=pin_font_source(entry.font)!;
         if (sourced_fallbacks(entry.font)) entry.policy=entry.font.fallbacks.upgrade()!;
     }
     self.state.primary.dispose(); self.state.primary=*work; published=true;

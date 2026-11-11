@@ -1411,3 +1411,14 @@ Apache-2.0. The C3 key additionally includes max_lines (the pinned source CacheK
 omits it). Typed frame indices, bounds and all-or-nothing staged original/wrapper/
 caller ownership are explicit C3 policies. No force-width glyph mutation or row
 paint is claimed. See [API](line-cache.md).
+
+## T129 immutable font collections and typed source pins
+
+Selected Windows collection construction aggregates native font sets, following
+the already pinned GPUI gpui_windows/direct_write.rs add_fonts path. Zed Industries
+Apache-2.0 attribution remains. The explicit public C3 FontSet, per-file pins,
+read-only installed snapshot, weak source-kind identity and private SourcePin are
+original integration policies. The pinned SDK independently provides method slots
+for collection GetFontSet and builder AddFontSet, plus the collection interface ID.
+The original bold TTF fixture encodes its own 700 weight/style and 900-unit advances;
+no external font is redistributed. Global provider/generation work remains.

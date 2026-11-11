@@ -1001,3 +1001,11 @@ original without mutating cache state. Wrapped admission completes its plan and
 both wrapper leases before committing either layer. Range operations preflight
 both kinds; frame/epoch cleanup releases wrapper pins before original pins.
 Clamp values are included in C3 wrapped keys to prevent cross-clamp row reuse.
+
+Font files and immutable sets share the private SourcePin adapter in
+`src/text/font_source.c3`; public Font keeps mutually exclusive checked weak file
+or set identity. FontSet owns a private collection plus explicit constituent file
+pins. Native and retained text/fallback/stack paths borrow only typed source data,
+with native resources closed before source pins. The Windows adapter aggregates
+font sets and supports a read-only installed collection; no global installation
+or mutable provider is implied. Registry collection tables are lazy heap storage.

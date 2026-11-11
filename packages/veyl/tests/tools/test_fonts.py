@@ -8,6 +8,25 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class FontFixtures(unittest.TestCase):
+    def test_bold_collection_style_fixture(self):
+        data = (ROOT/'tests/data/fonts/original-bold.ttf').read_bytes()
+        tables = {}
+        for i in range(struct.unpack_from('>H', data, 4)[0]):
+            tag, _, offset, length = struct.unpack_from('>4sIII', data, 12+i*16)
+            tables[tag] = data[offset:offset+length]
+        self.assertEqual(struct.unpack_from('>H', tables[b'OS/2'], 4)[0], 700)
+        self.assertEqual(struct.unpack_from('>H', tables[b'OS/2'], 62)[0], 32)
+        self.assertEqual(struct.unpack_from('>H', tables[b'head'], 44)[0], 1)
+        self.assertEqual(struct.unpack_from('>H', tables[b'hmtx'], 8)[0], 900)
+        names = tables[b'name']
+        count, strings = struct.unpack_from('>HH', names, 2)
+        decoded = {}
+        for i in range(count):
+            _, _, _, ident, length, offset = struct.unpack_from('>6H', names, 6+i*12)
+            decoded[ident] = names[strings+offset:strings+offset+length].decode('utf-16-be')
+        self.assertEqual(decoded[1], 'GPUI-C3-TestFont')
+        self.assertEqual((decoded[2], decoded[17]), ('Bold', 'Bold'))
+
     def test_metric_fixture_explicit_em_ch_geometry(self):
         data = (ROOT/'tests/data/fonts/original-metrics.ttf').read_bytes()
         tables = {}
