@@ -10,7 +10,7 @@ struct Rect { int left, top, right, bottom; }
 struct Matrix { float a, b, c, d, x, y; }
 struct GlyphRun { Object* face; float size; uint count; ushort* indices; float* advances; void* offsets; int sideways; uint bidi; }
 struct HitMetrics { uint position, length; float x, y, width, height; uint bidi; int is_text, trimmed; }
-struct Layout { Object* factory; Object* collection; Object* format; Object* layout; Metrics metrics; Overhang overhang; text::FontFile font_pin; text::Font selected; }
+struct Layout { Object* factory; Object* collection; Object* format; Object* layout; Object* typography; Metrics metrics; Overhang overhang; text::FontFile font_pin; text::Font selected; }
 alias AddRef = fn uint(Object*);
 alias Release = fn uint(Object*);
 alias CreateFormat = fn int(Object*, ushort*, Object*, uint, uint, uint, float, ushort*, Object**);
@@ -55,14 +55,14 @@ fn void release(Object** object)
 }
 fn void Layout.close(&self)
 {
-    release(&self.layout); release(&self.format); release(&self.collection); release(&self.factory);
+    release(&self.layout); release(&self.typography); release(&self.format); release(&self.collection); release(&self.factory);
     self.font_pin.dispose();
 }
 fn bool Layout.open(&self, ushort[] value, uint size)
     => self.open_font(value,size,text::font()!!);
 fn bool Layout.open_font(&self,ushort[] value,uint size,text::Font font)
 {
-    if (self.factory || self.format || self.layout || self.collection || !size || size > 128) return false;
+    if (self.factory || self.format || self.layout || self.collection || self.typography || !size || size > 128) return false;
     text::Font? selected=text::canonical_font(font);
     if (catch selected) return false;
     self.selected=selected;
@@ -96,6 +96,7 @@ fn bool Layout.open_font(&self,ushort[] value,uint size,text::Font font)
     status = ((CreateLayout)self.factory.table[s::IDWRITEFACTORY_CREATETEXTLAYOUT])(
         self.factory, value.ptr, (uint)value.len, self.format, 2048, 1024, &self.layout);
     if (!acquired(status, self.layout)) return false;
+    if (!apply_features(self.factory,self.layout,selected.features,(uint)value.len,&self.typography)) return false;
     if (((GetMetrics)self.layout.table[s::IDWRITETEXTLAYOUT_GETMETRICS])(self.layout, &self.metrics) < 0) return false;
     if (!math::is_finite(self.metrics.trailing_width) || !math::is_finite(self.metrics.height) || self.metrics.trailing_width < 0 || self.metrics.height <= 0) return false;
     float width = self.metrics.trailing_width > 0 ? self.metrics.trailing_width : 1;

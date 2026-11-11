@@ -14,7 +14,8 @@ EXTRA_HEADERS = {
     'dwrite_3.h': '1a033492b5bb70e9cc273a948cb76a5ac310d2b205fda58136d13776501c7ad6',
 }
 SELECTED = {
-    'IDWriteFactory': ['GetSystemFontCollection', 'CreateTextFormat', 'CreateTextLayout', 'CreateGlyphRunAnalysis', 'RegisterFontFileLoader', 'UnregisterFontFileLoader'],
+    'IDWriteFactory': ['GetSystemFontCollection', 'CreateTextFormat', 'CreateTextLayout', 'CreateGlyphRunAnalysis', 'RegisterFontFileLoader', 'UnregisterFontFileLoader', 'CreateTypography'],
+    'IDWriteTypography': ['AddFontFeature', 'GetFontFeatureCount', 'GetFontFeature'],
     'IDWriteFontCollection': ['FindFamilyName', 'GetFontFamilyCount', 'GetFontFamily'],
     'IDWriteFontFamily': ['GetFamilyNames', 'GetFirstMatchingFont'],
     'IDWriteFont': ['CreateFontFace'],
@@ -27,7 +28,7 @@ SELECTED = {
     'IDWriteFontSetBuilder': ['CreateFontSet'],
     'IDWriteFontSetBuilder1': ['AddFontFile'],
     'IDWriteTextFormat': ['SetWordWrapping', 'GetFontWeight', 'GetFontStyle', 'GetFontStretch'],
-    'IDWriteTextLayout': ['SetMaxWidth', 'SetMaxHeight', 'Draw', 'GetMetrics', 'GetOverhangMetrics', 'HitTestPoint', 'HitTestTextPosition', 'HitTestTextRange'],
+    'IDWriteTextLayout': ['SetMaxWidth', 'SetMaxHeight', 'Draw', 'GetMetrics', 'GetOverhangMetrics', 'HitTestPoint', 'HitTestTextPosition', 'HitTestTextRange', 'SetTypography', 'GetTypography'],
     'IDWriteGlyphRunAnalysis': ['GetAlphaTextureBounds', 'CreateAlphaTexture'],
 }
 

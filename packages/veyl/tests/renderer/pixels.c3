@@ -1,5 +1,5 @@
 module renderer_pixel_check;
-import gpu @public, ui, ui::path, render::color, image, svg, assets, text, std::io, std::math;
+import gpu @public, ui, ui::path, render::color, image, svg, assets, text, font_fixture, std::io, std::math;
 alias paths=module ui::path;
 const W=96;
 const H=80; // 384-byte rows require 512-byte GPU copy pitch.
@@ -260,6 +260,36 @@ fn void? run()
         }
     }
     if (partial<10) return gpu::RENDER_FAILED~;
+    // Original GSUB font: feature-selected shaping must upload the matching mask.
+    text::FontRegistry feature_fonts; feature_fonts.init()!; defer feature_fonts.close()!!;
+    text::FontFile feature_file=text::font_bytes(&feature_fonts,font_fixture::FEATURES[..])!;
+    text::Font primary=feature_file.select("GPUI-C3-FeatureFont")!;
+    text::FontFeature[2] stylistic_entries={text::feature("calt",0)!,text::feature("ss01",1)!};
+    text::FontFeature[1] both_entries={text::feature("ss01",1)!};
+    text::Font[4] faces={primary,primary.with_features(text::disable_ligatures())!,primary.with_features(text::font_features(stylistic_entries[..])!)!,primary.with_features(text::font_features(both_entries[..])!)!};
+    float[4] advances={30,24,30,36};
+    foreach (i,face : faces)
+    {
+        scene.reset_text()!;
+        text::Run shaped=scene.atlas.prepare("AB",20,face)!;
+        if (math::abs(shaped.width-advances[i])>0.01f) return gpu::RENDER_FAILED~;
+        float left=12-shaped.offset_x; float top=16-shaped.offset_y;
+        scene.shaped_run(shaped,12,16,ink)!;
+        capture(&device,scene,bytes,true,false,{0,0,0,0})!;
+        for (uint y=0;y<H;y++)
+        {
+            for (uint x=0;x<W;x++)
+            {
+                float mask=0;
+                if (x+0.5f>=left && y+0.5f>=top && x+0.5f<left+shaped.pixel_width && y+0.5f<top+shaped.pixel_height)
+                {
+                    mask=scene.atlas.pixels[(shaped.y+y-(uint)top)*text::WIDTH+shaped.x+x-(uint)left]/255.0f;
+                }
+                pixel("GSUB feature glyph mask",bytes,x,y,over(ink,{0,0,0,0},mask),2,ink);
+            }
+        }
+    }
+    feature_file.release()!;
     // Lyon rectangle with a hole; half alpha catches triangle seam overdraw.
     scene.reset(); paths::Registry paths; paths.init()!; defer paths.close()!!;
     paths::Builder builder=paths::fill();

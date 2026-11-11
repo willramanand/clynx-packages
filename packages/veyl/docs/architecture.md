@@ -803,3 +803,12 @@ drops paired raster variants. Output images retain their own leases. Cache stora
 is address-stable; busy guards block provider reentry and closure precedes user
 disposal. This is a synchronous service, separate from future async Asset tasks
 and Window dependency/invalidation integration. See [cache API](svg-cache.md).
+
+## Copied font features
+
+Font values include a bounded ordered feature list, canonicalized before source
+lookup/cache/native work. That identity follows existing text atlas, element
+measurement/paint and editor geometry paths. Windows translates tag bytes only
+inside the private DirectWrite layer and holds typography references through
+layout teardown. Other platform text engines can consume the same C3 value list
+without native ABI in public text modules. See [feature API](font-features.md).

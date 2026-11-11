@@ -29,7 +29,12 @@ extern "C" uint32_t text_c_fact(uint32_t index) {
         offsetof(DWRITE_GLYPH_METRICS, advanceWidth), offsetof(DWRITE_GLYPH_METRICS, rightSideBearing),
         offsetof(DWRITE_GLYPH_METRICS, topSideBearing), offsetof(DWRITE_GLYPH_METRICS, advanceHeight),
         offsetof(DWRITE_GLYPH_METRICS, bottomSideBearing), offsetof(DWRITE_GLYPH_METRICS, verticalOriginY),
-        __uuidof(IDWriteFontFace1).Data1
+        __uuidof(IDWriteFontFace1).Data1,
+        sizeof(DWRITE_FONT_FEATURE), offsetof(DWRITE_FONT_FEATURE, nameTag),
+        offsetof(DWRITE_FONT_FEATURE, parameter), sizeof(DWRITE_TEXT_RANGE),
+        offsetof(DWRITE_TEXT_RANGE, startPosition), offsetof(DWRITE_TEXT_RANGE, length),
+        DWRITE_FONT_FEATURE_TAG_STANDARD_LIGATURES, DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_LIGATURES,
+        DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_ALTERNATES, DWRITE_FONT_FEATURE_TAG_KERNING
     };
     return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

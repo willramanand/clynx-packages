@@ -1170,3 +1170,15 @@ Apache-2.0 attribution remains. C3 canonical identifiers, explicit Blob/Source
 leases, private typed provider adapters and checked load/list sinks are original;
 no upstream Send/Sync or asynchronous Asset facade is claimed. See
 [T105 evidence](validation-t105.md).
+
+## T107 OpenType feature values
+
+At Zed `f0d896f2c18a543335eb155f729d36b624695591`,
+[font_features.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/text_system/font_features.rs),
+blob `9ce82d76d3c3c0c126d6b6c74e851c7cc60fc926` (163 lines), defines the selected
+ordered tag/value list, first calt lookup and calt-only disable helper. Native
+application follows the already pinned Windows direct_write.rs default policy.
+Apache-2.0 attribution remains. C3 copied/bounded storage, canonical identity and
+private ABI implementation are original. The new GSUB/rectangle fixture is original
+software generated from Microsoft's OpenType format, with no third-party outlines.
+See [T107 evidence](validation-t107.md).

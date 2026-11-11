@@ -2,7 +2,7 @@ module platform::windows::dwrite;
 extern fn uint fact(uint index) @cname("text_c_fact");
 fn bool verify()
 {
-    uint[49] expected = {Guid::size, Metrics::size, Overhang::size, GlyphRun::size, Matrix::size, Rect::size,
+    uint[59] expected = {Guid::size, Metrics::size, Overhang::size, GlyphRun::size, Matrix::size, Rect::size,
         $reflect(Metrics.trailing_width).offset, $reflect(Metrics.height).offset, $reflect(Metrics.lines).offset,
         $reflect(GlyphRun.indices).offset, $reflect(GlyphRun.advances).offset, $reflect(GlyphRun.bidi).offset,
         1, 5, 1, 65001, 8, factory_guid.a, HitMetrics::size,
@@ -14,7 +14,10 @@ fn bool verify()
         $reflect(NativeFontMetrics.left).offset,$reflect(NativeFontMetrics.bottom).offset,$reflect(NativeFontMetrics.has_typographic).offset,
         NativeGlyphMetrics::size,$reflect(NativeGlyphMetrics.left).offset,$reflect(NativeGlyphMetrics.advance_width).offset,
         $reflect(NativeGlyphMetrics.right).offset,$reflect(NativeGlyphMetrics.top).offset,$reflect(NativeGlyphMetrics.advance_height).offset,
-        $reflect(NativeGlyphMetrics.bottom).offset,$reflect(NativeGlyphMetrics.vertical_origin).offset,font_face1_guid.a};
+        $reflect(NativeGlyphMetrics.bottom).offset,$reflect(NativeGlyphMetrics.vertical_origin).offset,font_face1_guid.a,
+        Feature::size,$reflect(Feature.tag).offset,$reflect(Feature.value).offset,TextRange::size,
+        $reflect(TextRange.start).offset,$reflect(TextRange.length).offset,
+        0x6167696c,0x67696c63,0x746c6163,0x6e72656b};
     foreach (index, value : expected) if (fact((uint)index) != value) return false;
     Callback callback = {.table = &callback_table, .refs = 1, .active = true};
     void* result;

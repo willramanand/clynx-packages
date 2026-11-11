@@ -13,7 +13,7 @@ $sources = @(Get-ProjectSources $root $config $backend)
 $link = $native.Link
 $options = $native.CompilerOptions
 $safety = if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
-& "$root/$($backend.compiler)" compile @sources "$root/tests/renderer/pixels.c3" -O1 $safety @options -o "$output/renderer-pixels" @link
+& "$root/$($backend.compiler)" compile @sources "$root/tests/data/font_fixture.c3" "$root/tests/renderer/pixels.c3" -O1 $safety @options -o "$output/renderer-pixels" @link
 if ($LASTEXITCODE) { throw 'Offscreen pixel check compilation failed.' }
 foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }
 & "$output/renderer-pixels.exe"

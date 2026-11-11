@@ -1,0 +1,21 @@
+# Focused actual DirectWrite CPU execution, no window or GPU-device request.
+param([switch]$Unchecked)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$config = Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json
+$backend = $config.targets.'windows-x64'
+. "$PSScriptRoot/lib/project.ps1"
+. "$PSScriptRoot/build/windows.ps1"
+$output = "$root/build/typography"
+New-Item -ItemType Directory -Path $output -Force | Out-Null
+$native = Build-WindowsNative $root $output $backend $false $false
+$sources = @(Get-ProjectSources $root $config $backend)
+$link = $native.Link
+$options = $native.CompilerOptions
+$safety = if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
+$fixtures = @("$root/tests/data/font_fixture.c3", "$root/tests/unit/font_features.c3", "$root/tests/platform/windows/font_features.c3", "$root/tests/renderer/typography.c3")
+& "$root/$($backend.compiler)" compile @sources @fixtures -O1 $safety @options -o "$output/typography" @link
+if ($LASTEXITCODE) { throw 'Typography check compilation failed.' }
+foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }
+& "$output/typography.exe"
+if ($LASTEXITCODE) { throw 'Actual DirectWrite typography checks failed.' }

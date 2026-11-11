@@ -354,7 +354,9 @@
           "id": "TEXT-04",
           "criterion": "Rich styled spans and shaping features",
           "earned": false,
-          "evidence": []
+          "evidence": [
+            "docs/validation-t107.md"
+          ]
         },
         {
           "id": "TEXT-05",
@@ -861,6 +863,11 @@
       "date": "2026-11-11",
       "earned": 49,
       "note": "T104-T106 static SVG color/alpha rendering, named embedded/custom sources and bounded parsed/raster reuse now cover RENDER-06 capability categories with checked/unchecked CPU/GPU evidence. Full SVG/async/App and broad qualification remain open; denominator/weights unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 49,
+      "note": "T107 copied OpenType feature settings reach actual DirectWrite GSUB shaping, raster and editor geometry, plus GPU glyph fixtures. Rich styled spans keep TEXT-04 partial; no full checklist point added."
     }
   ]
 }

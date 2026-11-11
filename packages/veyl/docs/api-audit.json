@@ -110,6 +110,11 @@
       "path": "crates/gpui/src/assets.rs",
       "git_blob": "cb8b47ed0166ba1bf67842766cd50cdd30e8a6d2",
       "line_count": 133
+    },
+    {
+      "path": "crates/gpui/src/text_system/font_features.rs",
+      "git_blob": "9ce82d76d3c3c0c126d6b6c74e851c7cc60fc926",
+      "line_count": 163
     }
   ],
   "root_reexports": [
@@ -1067,6 +1072,21 @@
       "implementation": "src/assets/source/source.c3",
       "evidence": "tests/unit/assets.c3",
       "gap": "T105 synchronous main-thread typed providers, copied embedded snapshots, explicit Blob/Source ownership and guarded load/list sinks execute; T106 integrates named SVG caching. GPUI Send/Sync, generic asynchronous Asset/CachedLoad and App/URI/file service integration remain."
+    },
+    {
+      "id": "FONTFEATURE01",
+      "source": "crates/gpui/src/text_system/font_features.rs",
+      "owner": "FontFeatures tag/value list and calt helper",
+      "members": [
+        "tag_value_list",
+        "disable_ligatures",
+        "is_calt_enabled",
+        "apply_font_features"
+      ],
+      "status": "partial",
+      "implementation": "src/text/features.c3",
+      "evidence": "tests/platform/windows/font_features.c3",
+      "gap": "T107 copied bounded ordered tags/u32 values and first lookup, calt-only helper, private DirectWrite defaults/range application, atlas/Frame identity and actual GSUB shaping/raster/geometry/cleanup execute. Serde/schema surface, rich spans, variation/fallback facade and broader platform/visual/performance qualification remain."
     }
   ],
   "next_priority": [

@@ -136,3 +136,9 @@ T105 selected AssetSource.load/list/default-source contracts follow pinned GPUI
 assets.rs, copyright Zed Industries, Apache-2.0. Existing retained GPUI license
 applies; source identity is in the port map. The C3 ownership/scope/provider code
 is original and adds no native dependency.
+
+T107 FontFeatures values/lookup/calt helper and selected DirectWrite default
+feature policy adapt pinned GPUI text_system/font_features.rs and Windows
+direct_write.rs, copyright Zed Industries, Apache-2.0. The retained GPUI license
+applies. New GSUB/rectangle test font software and outlines are original project
+fixtures generated from the public OpenType format specification.

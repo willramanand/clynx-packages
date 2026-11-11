@@ -29,7 +29,10 @@ CPU/GPU evidence ([SVG API](docs/svg-assets.md)). T105 adds copied named embedde
 sources and typed custom providers with checked load/list scopes
 ([source API](docs/asset-sources.md)). T106 connects named sources to bounded
 parsed/raster SVG caches with independent output leases, invalidation and paired
-LRU ([cache API](docs/svg-cache.md)). Next prioritize richer typography/assets,
+LRU ([cache API](docs/svg-cache.md)). T107 adds copied OpenType features across
+font/atlas/field geometry, with actual original-font GSUB and GPU mask evidence
+([feature API](docs/font-features.md)). Next prioritize rich styled spans and
+remaining typography/assets,
 full Style facade, arbitrary masks and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
 for the versioned C API, bundle/style tables, typed reactive store, native

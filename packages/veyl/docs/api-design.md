@@ -3073,3 +3073,8 @@ Rasterizing at an exact size returns an independent existing image owner; COLOR
 preserves colors, ALPHA supplies white coverage for tinting. Element.picture and
 the PAINT-scoped CustomContext.sprite share existing image admission and clipping.
 See [SVG assets](svg-assets.md) for lifetimes, supported subset and remaining facade.
+
+`text::FontFeatures` copies ordered OpenType tag/parameter pairs. Font.with_features
+returns a validated selector used consistently for shaping/raster and editor
+geometry. Feature inspection preserves missing/explicit-zero distinctions and
+the pinned calt-only disable helper. See [font features](font-features.md).

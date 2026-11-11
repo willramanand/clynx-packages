@@ -1,5 +1,6 @@
 """Original TrueType fixtures reproduce exactly with valid whole-font checksums."""
 import importlib.util
+import struct
 from pathlib import Path
 import unittest
 
@@ -15,3 +16,28 @@ class FontFixtures(unittest.TestCase):
             self.assertEqual(path.read_bytes(), data)
             self.assertEqual(module.checksum(data), 0xb1b0afba)
         self.assertNotEqual(module.font(600), module.font(900))
+
+    def test_feature_fixture_layout_tables(self):
+        data = (ROOT/'tests/data/fonts/original-features.ttf').read_bytes()
+        count = struct.unpack_from('>H', data, 4)[0]
+        tables = {}
+        for i in range(count):
+            tag, _, offset, length = struct.unpack_from('>4sIII', data, 12+i*16)
+            tables[tag] = data[offset:offset+length]
+        self.assertEqual(struct.unpack_from('>H', tables[b'maxp'], 4)[0], 5)
+        self.assertEqual(struct.unpack_from('>H', tables[b'hmtx'], 16)[0], 900)
+        gsub = tables[b'GSUB']
+        version, script, feature, lookup = struct.unpack_from('>IHHH', gsub)
+        self.assertEqual(version, 0x10000)
+        self.assertEqual(struct.unpack_from('>H', gsub, script)[0], 2)
+        self.assertEqual([gsub[script+2+i*6:script+6+i*6] for i in range(2)], [b'DFLT', b'latn'])
+        self.assertEqual([gsub[feature+2+i*6:feature+6+i*6] for i in range(2)], [b'calt', b'ss01'])
+        self.assertEqual(struct.unpack_from('>H', gsub, lookup)[0], 2)
+        for i, original in enumerate([2, 3]):
+            record = lookup+struct.unpack_from('>H', gsub, lookup+2+i*2)[0]
+            kind, flags, subcount, sub = struct.unpack_from('>4H', gsub, record)
+            self.assertEqual((kind, flags, subcount), (1, 0, 1))
+            offset = record+sub
+            fmt, coverage, glyphs, target = struct.unpack_from('>4H', gsub, offset)
+            self.assertEqual((fmt, glyphs, target), (2, 1, 4))
+            self.assertEqual(struct.unpack_from('>3H', gsub, offset+coverage), (1, 1, original))

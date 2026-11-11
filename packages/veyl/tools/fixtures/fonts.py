@@ -24,20 +24,40 @@ def rectangle(width):
             pack('hhhhhhhh', 50, 0, width-100, 0, 0, 700, 0, -700)+b'\0\0')
 
 
-def font(width):
-    family = 'GPUI-C3-TestFont'
+def substitutions():
+    # OpenType GSUB 1.0: DFLT/latn default languages expose calt and ss01.
+    # Two SingleSubst format-2 lookups map A/B to the unencoded wide glyph.
+    script = pack('HH', 4, 0)+pack('HHHHH', 0, 0xffff, 2, 0, 1)
+    scripts = pack('H', 2)+b'DFLT'+pack('H', 14)+b'latn'+pack('H', 14)+script
+    features = (pack('H', 2)+b'calt'+pack('H', 14)+b'ss01'+pack('H', 20)+
+                pack('HHH', 0, 1, 0)+pack('HHH', 0, 1, 1))
+    lookups = []
+    for glyph in (2, 3):
+        single = pack('HHHH', 2, 8, 1, 4)+pack('HHH', 1, 1, glyph)
+        lookups.append(pack('HHHH', 1, 0, 1, 8)+single)
+    lookup_list = pack('HHH', 2, 6, 6+len(lookups[0]))+b''.join(lookups)
+    return pack('IHHH', 0x10000, 10, 10+len(scripts), 10+len(scripts)+len(features))+scripts+features+lookup_list
+
+
+def font(width, *, features=False):
+    family = 'GPUI-C3-FeatureFont' if features else 'GPUI-C3-TestFont'
     glyphs = [rectangle(600), b'', rectangle(width), rectangle(width)]
+    advances = [(600, 50), (300, 0), (width, 50), (width, 50)]
+    if features:
+        glyphs.append(rectangle(900))
+        advances.append((900, 50))
+    maximum = max(advance for advance, _ in advances)
     offsets, offset = [], 0
     for glyph in glyphs:
         offsets.append(offset//2)
         offset += len(glyph)
     offsets.append(offset//2)
     head = pack('IIIIHHQQhhhhHHhhh', 0x10000, 0x10000, 0, 0x5f0f3cf5,
-                3, 1000, 0, 0, 50, 0, width-50, 700, 0, 8, 2, 0, 0)
+                3, 1000, 0, 0, 50, 0, maximum-50, 700, 0, 8, 2, 0, 0)
     hhea = bytearray(36)
-    struct.pack_into('>IhhhHhhh', hhea, 0, 0x10000, 800, -200, 0, width, 0, 0, width-50)
+    struct.pack_into('>IhhhHhhh', hhea, 0, 0x10000, 800, -200, 0, maximum, 0, 0, maximum-50)
     struct.pack_into('>hh', hhea, 18, 1, 0)
-    struct.pack_into('>H', hhea, 34, 4)
+    struct.pack_into('>H', hhea, 34, len(glyphs))
     os2 = bytearray(78)
     struct.pack_into('>HhHHH', os2, 0, 0, width, 400, 5, 0)
     struct.pack_into('>hhhhhhhhhhh', os2, 10, 650, 600, 0, 75, 650, 600, 0, 350, 50, 250, 0)
@@ -47,6 +67,9 @@ def font(width):
     names = {1: family, 2: 'Regular', 3: f'GPUI-C3-Test-{width}',
              4: family+' Regular', 5: 'Version 1.0', 6: 'GPUIC3TestFont',
              16: family, 17: 'Regular'}
+    if features:
+        names[3] = 'GPUI-C3-Features-600'
+        names[6] = 'GPUIC3FeatureFont'
     records, strings = b'', b''
     for name_id, name in sorted(names.items()):
         encoded = name.encode('utf-16-be')
@@ -57,13 +80,14 @@ def font(width):
              pack('H', 0)+pack('4H', 32, 65, 66, 65535)+
              pack('4h', -31, -63, -63, 1)+pack('4H', 0, 0, 0, 0))
     tables = {'head': head, 'hhea': bytes(hhea),
-              'maxp': pack('IH13H', 0x10000, 4, 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0),
+              'maxp': pack('IH13H', 0x10000, len(glyphs), 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0),
               'OS/2': bytes(os2), 'name': name,
               'cmap': pack('HHHHI', 0, 1, 3, 1, 12)+cmap4,
-              'glyf': b''.join(glyphs), 'loca': pack('5H', *offsets),
-              'hmtx': b''.join(pack('Hh', advance, bearing) for advance, bearing in
-                               [(600, 50), (300, 0), (width, 50), (width, 50)]),
+              'glyf': b''.join(glyphs), 'loca': pack(str(len(offsets))+'H', *offsets),
+              'hmtx': b''.join(pack('Hh', advance, bearing) for advance, bearing in advances),
               'post': pack('IIhhIIIII', 0x30000, 0, -100, 50, 0, 0, 0, 0, 0)}
+    if features:
+        tables['GSUB'] = substitutions()
     count = len(tables)
     result = bytearray(pack('IHHHH', 0x10000, count, 128, 3, count*16-128))
     body, records = bytearray(), bytearray()
@@ -81,7 +105,9 @@ def font(width):
 
 
 def outputs():
-    return {ROOT/'tests/data/fonts'/f'original-{width}.ttf': font(width) for width in (600, 900)}
+    result = {ROOT/'tests/data/fonts'/f'original-{width}.ttf': font(width) for width in (600, 900)}
+    result[ROOT/'tests/data/fonts/original-features.ttf'] = font(600, features=True)
+    return result
 
 
 def main():
@@ -95,7 +121,7 @@ def main():
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-    print('Original font fixtures verified: two same-family fonts, independent metrics')
+    print('Original font fixtures verified: two same-family fonts and calt/ss01 GSUB fixture')
 
 
 if __name__ == '__main__':

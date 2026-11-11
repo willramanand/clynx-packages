@@ -15,7 +15,16 @@
         "CreateTextLayout": 18,
         "CreateGlyphRunAnalysis": 23,
         "RegisterFontFileLoader": 13,
-        "UnregisterFontFileLoader": 14
+        "UnregisterFontFileLoader": 14,
+        "CreateTypography": 16
+      }
+    },
+    "IDWriteTypography": {
+      "guid": "55f1112b-1dc2-4b3c-9541-f46894ed85b6",
+      "slots": {
+        "AddFontFeature": 3,
+        "GetFontFeatureCount": 4,
+        "GetFontFeature": 5
       }
     },
     "IDWriteFontCollection": {
@@ -111,7 +120,9 @@
         "GetOverhangMetrics": 61,
         "HitTestPoint": 64,
         "HitTestTextPosition": 65,
-        "HitTestTextRange": 66
+        "HitTestTextRange": 66,
+        "SetTypography": 40,
+        "GetTypography": 55
       }
     },
     "IDWriteGlyphRunAnalysis": {

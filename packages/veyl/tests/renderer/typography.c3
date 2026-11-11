@@ -1,0 +1,8 @@
+module typography_check;
+import native_feature_checks, font_feature_checks, std::io;
+fn int main()
+{
+    font_feature_checks::run(); native_feature_checks::run();
+    io::printn("Focused actual DirectWrite typography CPU checks passed; no window, surface or GPU device requested");
+    return 0;
+}

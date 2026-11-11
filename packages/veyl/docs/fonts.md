@@ -67,8 +67,9 @@ manually edited selectors also fail native lookup without partial publication.
 
 One FontFile currently describes one input file, including its collection faces.
 Combining several independent files into a pack, WOFF unpacking, explicit fallback
-lists, OpenType features/axes, rich runs, wrapping, tracking and configurable line
-height remain. Bundled production Geist/Manrope/Cormorant font assets and their
+lists, variation axes, rich runs, wrapping, tracking and configurable line height
+remain. Copied [OpenType features](font-features.md) now flow through atlas/paint
+and editor geometry. Bundled production Geist/Manrope/Cormorant font assets and their
 licenses have not been added; the tests use original rectangle fonts.
 [T96 evidence](validation-t96.md) and [T97 evidence](validation-t97.md) cover
 portable values/provider lifetime and actual DirectWrite CPU execution. Live
