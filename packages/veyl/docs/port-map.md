@@ -1384,3 +1384,12 @@ layout, not Arc. Independent line/font epochs, copied source/fonts/cluster data,
 explicit policy/file pins and preflight close are original C3 lifetime policy.
 No full glyph facade, previous/current-frame cache or retained-line paint is
 claimed in this slice. See [API](retained-lines.md).
+
+## T126 previous/current unwrapped line cache
+
+Map promotion, usage append rules, truncation and frame turnover adapt the
+already pinned LineLayoutCache in GPUI line_layout.rs. Zed Industries Apache-2.0
+attribution remains. Explicit C3 lease owners, canonical selector/options keys,
+32-per-frame/128-use bounds, typed cache/font/frame indices and stale-index faults
+are documented C3 policies. Wrapped cache and force-width glyph adjustment are
+not claimed. See [API](line-cache.md).

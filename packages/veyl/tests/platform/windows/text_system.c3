@@ -33,6 +33,56 @@ fn void retained_depth(text::TextSystem* system,text::FontId id,uint depth) @noi
     text::TextLine line=system.layout_line("m0m",20,id)!!; defer line.release()!!;
     checks::check(line.measurements()!!.width>49 && line.wrap_plan(22)!!.count==3,"Retained native line and cached-cluster wrapper operate at normal depth-16 stack");
 }
+fn void frame_cache() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry registry; registry.init()!!;
+    text::FontFile file=text::font_bytes(&registry,font_fixture::METRICS[..])!!;
+    text::Font font=file.select("GPUI-C3-MetricFont")!!;
+    text::TextSystem system; system.init()!!;
+    text::FontId id=system.font_id(font)!!;
+    text::LineCache cache; cache.init(&system)!!;
+    text::LineLayoutIndex start=cache.layout_index()!!;
+    text::TextLine first=cache.layout_line("m0m",20,id)!!;
+    text::TextLineData* original=text::line_resource(first)!!;
+    text::LineLayoutIndex end=cache.layout_index()!!;
+    uint held=dw::live_objects;
+    text::TextLine repeat=cache.layout_line("m0m",20,id)!!;
+    checks::check(text::line_resource(repeat)!!==original && dw::live_objects==held && cache.layout_index()!!.position==1,"Actual current-frame hit returns an independent owner of the exact original native layout"); repeat.release()!!;
+    text::FontFile features=text::font_bytes(&registry,font_fixture::FEATURES[..])!!;
+    text::Font enabled=features.select("GPUI-C3-FeatureFont")!!;
+    text::FontId on=system.font_id(enabled)!!;
+    text::FontId off=system.font_id(enabled.with_features(text::disable_ligatures())!!)!!;
+    text::TextLine a=cache.layout_line("A",20,on)!!;
+    text::TextLine b=cache.layout_line("A",20,off)!!;
+    checks::check(math::abs(a.measurements()!!.width-18)<0.01 && math::abs(b.measurements()!!.width-12)<0.01 && text::line_resource(a)!!!=text::line_resource(b)!!,"Actual frame keys preserve distinct OpenType feature selectors"); a.release()!!; b.release()!!;
+    text::LineLayoutIndex all=cache.layout_index()!!;
+    cache.finish_frame()!!;
+    text::LineLayoutIndex current_start=cache.layout_index()!!;
+    repeat=cache.layout_line("m0m",20,id)!!;
+    checks::check(text::line_resource(repeat)!!==original && cache.layout_index()!!.position==1,"Previous exact lookup promotes the same original native line"); repeat.release()!!;
+    cache.reuse_layouts(start,all)!!;
+    checks::check(cache.state.current.count==3 && cache.layout_index()!!.position==4,"Actual previous-frame range moves unused feature lines and records already promoted usage");
+    cache.truncate_layouts(current_start)!!; cache.finish_frame()!!;
+    repeat=cache.layout_line("m0m",20,id,text::line_options(30,1)!!)!!;
+    checks::check(text::line_resource(repeat)!!!=original && math::abs(repeat.measurements()!!.width-53)<0.01 && repeat.measurements()!!.height==30,"Line options participate in actual frame cache identity"); repeat.release()!!;
+    cache.close()!!;
+    checks::check(first.measurements()!!.height==20 && first.caret(1)!!.x>19,"External original line remains usable after frame cache closure");
+    cache={}; cache.init(&system)!!;
+    text::LineLayoutIndex old=cache.layout_index()!!;
+    repeat=cache.layout_line("0",20,id)!!;
+    text::WeakTextLine cached_only=repeat.downgrade()!!; repeat.release()!!;
+    file.release()!!; features.release()!!; system.clear()!!;
+    checks::check(cache.layout_index()!!.position==0 && checks::@fault_is(cached_only.upgrade(),ownership::STALE_HANDLE) && first.caret(1)!!.x>19,"Actual lazy font-generation refresh retires cache-only layouts while external original lines remain live");
+    checks::check(checks::@fault_is(cache.reuse_layouts(old,old),text::STALE_LAYOUT_INDEX) && checks::@fault_is(cache.layout_line("m0m",20,id),text::STALE_FONT_ID),"Old generation indices and font IDs reject before native frame cache access");
+    text::Font borrowed=first.primary_font()!!;
+    text::FontId fresh=system.font_id(borrowed)!!;
+    repeat=cache.layout_line("m0m",20,fresh)!!;
+    checks::check(math::abs(repeat.measurements()!!.width-50)<0.01 && text::line_resource(repeat)!!!=original,"Fresh font epoch can admit a new native layout from an independently pinned old selector"); repeat.release()!!;
+    first.release()!!; cache.close()!!; system.close()!!; registry.close()!!;
+    checks::check(dw::live_objects==baseline,"Native frame cache releases all current/previous/returned layout and source owners");
+    io::printn("Native line cache V161 passed: exact original resource reuse, features/options keys, previous range promotion/truncation, independent cache closure and font-generation lifetimes");
+}
 fn void retained_lines() @noinline
 {
     uint baseline=dw::live_objects;
@@ -259,6 +309,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    frame_cache();
     retained_lines();
     aliases();
     resolution();

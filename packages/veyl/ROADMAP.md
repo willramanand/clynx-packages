@@ -802,3 +802,9 @@ copied source/cluster/geometry/wrap queries. Native/fake ownership, independent
 clear lifetimes, atomic close, capacity rollback and normal-stack checks execute.
 Previous/current-frame cache/painting and full glyph/provider/Window breadth
 remain; TEXT-08 stays unearned at 52% overall / 58% Windows.
+
+T126 adds explicit bounded current/previous unwrapped line caches, exact full
+selector/options keys, independent returned owners and checked reuse/truncate/
+finish indices. Native/fake frame, capacity, failed-return-clone, epoch and source
+lifetime checks execute. Wrapped cache and retained-line paint/Window breadth
+remain; TEXT-08 stays unearned at 52% overall / 58% Windows.

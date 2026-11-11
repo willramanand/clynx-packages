@@ -980,3 +980,10 @@ original native layout, copied source/fonts/options/cluster geometry and explici
 source/policy pins. Checked typed lease owners live in the service registry;
 clearing FontIds does not retire an owned line. Closing the service preflights
 outstanding lines before mutation. Frame caches and painting follow separately.
+
+The explicit LineCache owner in `src/text/line/cache_*` keeps current/previous
+unwrapped line pins separately from the TextSystem font/line registry. Returned
+clones have independent leases. Typed cache/font/frame indices track bounded
+usage logs; reuse preflights all moves before publication. Lazy parent font-epoch
+refresh drops cache pins while external old lines stay alive. The caller closes
+cache pins before closing the parent service. No Window/paint hook is implied.

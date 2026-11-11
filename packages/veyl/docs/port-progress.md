@@ -60,3 +60,7 @@ generation services remain; TEXT-08 stays unearned at 52% overall / 58% Windows.
 T125 adds [explicit retained line owners](retained-lines.md) and independent
 native geometry/source lifetimes ([evidence](validation-t125.md)). Frame caches,
 painting and broader services keep TEXT-08 unearned: 52% overall / 58% Windows.
+
+T126 adds [current/previous unwrapped line reuse](line-cache.md) and checked frame
+indices ([evidence](validation-t126.md)). Wrapped cache/paint and wider services
+keep TEXT-08 unearned: unchanged 52% overall / 58% Windows.

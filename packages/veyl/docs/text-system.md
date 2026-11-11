@@ -158,3 +158,8 @@ resources with copied source/font/cluster metadata and retained original native
 geometry. Line owners survive font-cache clear; service close rejects outstanding
 lines before mutation. See [ownership and queries](retained-lines.md). Frame
 caching, retained-line painting and full glyph/Window facades remain separate.
+
+The separate [LineCache owner](line-cache.md) adds bounded current/previous-frame
+unwrapped line reuse, checked usage indices and lazy font-epoch refresh. Close the
+cache before the service; independently returned lines can outlive cache closure.
+Wrapped caches, retained-line painting and wider Window/provider services remain.

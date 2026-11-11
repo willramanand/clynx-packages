@@ -973,6 +973,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T125 adds explicit original-native-layout TextLine owners, copied source/fonts/cluster snapshots, typed FontId runs and reused geometry/wrap queries. Native/fake independent-clear lifetimes, atomic close, source/policy pins, late capacity rollback, mixed features, empty/supplementary and normal-depth checks execute. Frame cache/paint and broader glyph/provider/Window services remain; unchanged 52/100 overall and 52/90 Windows (58% rounded), TEXT-08 unearned."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 52,
+      "note": "T126 adds bounded unwrapped current/previous LineCache maps, checked reuse/truncate/finish indices, independent returned owners and lazy font-epoch refresh. Native/fake exact resource reuse, feature/options keys, capacity, failed clone/native publication and source lifetime checks execute. Wrapped cache/paint and wider services remain; TEXT-08 unearned, unchanged 52/100 overall and 52/90 Windows (58% rounded)."
     }
   ]
 }

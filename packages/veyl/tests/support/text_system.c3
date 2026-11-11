@@ -1,6 +1,79 @@
 module text_system_probe_checks;
 import text @public, text::backend @public, fallback_checks, input, ownership, font_fixture, std::math, std::io;
 alias checks=module fallback_checks;
+fn void frame_cache() @noinline
+{
+    text::TextSystem system; system.init()!!;
+    text::FontId id=system.font_id(text::font("GPUI-C3-MetricsProbe")!!)!!;
+    text::LineCache cache; cache.init(&system)!!;
+    uint opened=text::backend::face_layout_opened; uint closed=text::backend::face_layout_closed;
+    text::LineLayoutIndex start=cache.layout_index()!!;
+    text::TextLine m=cache.layout_line("m",20,id)!!;
+    text::WeakTextLine weak_m=m.downgrade()!!;
+    text::TextLine zero=cache.layout_line("0",20,id)!!; zero.release()!!;
+    text::LineLayoutIndex end=cache.layout_index()!!;
+    text::TextLine repeat=cache.layout_line("m",20,id)!!; repeat.release()!!;
+    text::FontIdRun[1] run={{1,id}};
+    repeat=cache.layout_line_runs("m",20,run[..])!!; repeat.release()!!;
+    checks::check(text::backend::face_layout_opened==opened+2 && end.position==2 && cache.layout_index()!!.position==2,"Current exact and canonical-run hits clone the same layouts without additional usage records");
+    cache.finish_frame()!!;
+    text::LineLayoutIndex current_start=cache.layout_index()!!;
+    cache.reuse_layouts(start,end)!!; cache.reuse_layouts(start,end)!!;
+    checks::check(cache.layout_index()!!.position==4 && cache.state.current.count==2 && text::backend::face_layout_opened==opened+2,"Previous-frame range reuse moves each owner once and records repeated usage without native work");
+    cache.truncate_layouts(current_start)!!;
+    checks::check(cache.layout_index()!!.position==0 && cache.state.current.count==2,"Truncation changes usage records while retaining current cache owners");
+    cache.finish_frame()!!;
+    checks::check(checks::@fault_is(cache.reuse_layouts(start,end),text::STALE_LAYOUT_INDEX),"Only immediately previous frame indices can be reused");
+    zero=cache.layout_line("0",20,id)!!; zero.release()!!;
+    checks::check(cache.layout_index()!!.position==1 && text::backend::face_layout_opened==opened+2,"Previous exact lookup promotes an entry omitted from truncated usage log");
+    cache.finish_frame()!!;
+    checks::check(m.measurements()!!.width==20,"Caller line owner survives unused previous-frame cache retirement");
+    cache.close()!!;
+    checks::check(m.measurements()!!.width==20 && checks::@fault_is(system.close(),ownership::OWNERS_REMAIN),"Cache close releases its pins while an independent returned line protects the parent");
+    m.release()!!;
+    checks::check(checks::@fault_is(weak_m.upgrade(),ownership::STALE_HANDLE) && text::backend::face_layout_opened-opened==text::backend::face_layout_closed-closed,"All retired/closed cache resources release once after final external owner");
+    cache={}; cache.init(&system)!!;
+    start=cache.layout_index()!!; m=cache.layout_line("m",20,id)!!; m.release()!!; end=cache.layout_index()!!;
+    cache.finish_frame()!!;
+    for (uint i=0;i<128;i++) cache.reuse_layouts(start,end)!!;
+    checks::check(checks::@fault_is(cache.reuse_layouts(start,end),text::TEXT_FULL) && cache.layout_index()!!.position==128 && cache.state.current.count==1,"Usage-capacity rejection preflights the entire range before mutation");
+    m=cache.layout_line("m",20,id)!!;
+    checks::check(cache.layout_index()!!.position==128,"Current cache hit remains available when usage log is full"); m.release()!!;
+    text::LineLayoutIndex foreign=start; foreign.cache++;
+    checks::check(checks::@fault_is(cache.reuse_layouts(foreign,end),text::STALE_LAYOUT_INDEX),"Foreign cache indices reject before range access");
+    uint thread=cache.thread; cache.thread++;
+    checks::check(checks::@fault_is(cache.layout_index(),text::WRONG_THREAD),"Cache index queries enforce owner thread"); cache.thread=thread;
+    text::LineCache copied=cache;
+    checks::check(checks::@fault_is(copied.layout_index(),text::LINE_CACHE_MOVED),"Copied address-stable cache rejects operation");
+    m=cache.layout_line("m",20,id)!!;
+    system.clear()!!;
+    checks::check(cache.layout_index()!!.position==0 && !cache.state.previous.count && !cache.state.current.count && m.measurements()!!.width==20,"Lazy font-epoch invalidation drops both cache frames while an external old line stays usable");
+    checks::check(checks::@fault_is(cache.reuse_layouts(start,end),text::STALE_LAYOUT_INDEX) && checks::@fault_is(cache.layout_line("m",20,id),text::STALE_FONT_ID),"Old font epochs invalidate both reuse indices and requested FontIds");
+    m.release()!!; cache.close()!!;
+    id=system.font_id(text::font("GPUI-C3-MetricsProbe")!!)!!;
+    cache={}; cache.init(&system)!!;
+    for (uint i=0;i<32;i++)
+    { m=cache.layout_line("m",20,id,text::line_options(0,(float)i/10)!!)!!; m.release()!!; }
+    uint attempts=text::backend::face_layout_opened;
+    checks::check(checks::@fault_is(cache.layout_line("0",20,id),text::TEXT_FULL) && text::backend::face_layout_opened==attempts && cache.state.current.count==32,"Frame-entry capacity rejects before native staging");
+    cache.finish_frame()!!;
+    for (uint i=32;i<64;i++)
+    { m=cache.layout_line("m",20,id,text::line_options(0,(float)i/10)!!)!!; m.release()!!; }
+    checks::check(cache.state.current.count==32 && cache.state.previous.count==32,"Both frame maps can own their inclusive 32-entry capacities"); cache.close()!!;
+    cache={}; cache.init(&system)!!;
+    text::backend::face_fail_configure=true;
+    checks::check(checks::@fault_is(cache.layout_line("m",20,id),text::TEXT_FAILED) && !cache.state.current.count && !cache.state.current.used,"Failed native construction publishes no frame entry or usage"); text::backend::face_fail_configure=false;
+    m=cache.layout_line("m",20,id)!!; cache.finish_frame()!!;
+    text::TextLine[254] clones; foreach (&entry : clones) *entry=m.clone()!!;
+    checks::check(checks::@fault_is(cache.layout_line("m",20,id),ownership::CAPACITY) && !cache.state.current.count && cache.state.previous.lines[0].system && !cache.state.current.used,"Previous promotion clone failure leaves maps and log unchanged");
+    clones[0].release()!!; attempts=text::backend::face_layout_opened;
+    checks::check(checks::@fault_is(cache.layout_line("0",20,id),ownership::CAPACITY) && text::backend::face_layout_opened==attempts+1 && !cache.state.current.count && !cache.state.current.used,"New layout owner succeeds but return-clone exhaustion rolls back staged cache publication");
+    for (uint i=1;i<clones.len;i++) clones[i].release()!!;
+    m.release()!!; cache.close()!!;
+    cache={}; cache.init(&system)!!; system.close()!!; cache.close()!!;
+    checks::check(checks::@fault_is(cache.layout_index(),text::LINE_CACHE_CLOSED),"Empty cache can close after parent closure and retains a guarded tombstone");
+    io::printn("Synthetic line cache V161 passed: exact current/previous hits, independent clones, range reuse/truncation, epoch/index guards, inclusive frame/log bounds and transactional native/return-clone failures");
+}
 fn void retained_lines() @noinline
 {
     uint opened=text::backend::face_layout_opened; uint closed=text::backend::face_layout_closed;
@@ -135,6 +208,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    frame_cache();
     retained_lines();
     resolution();
     uint opened=text::backend::face_opened; uint closed=text::backend::face_closed;

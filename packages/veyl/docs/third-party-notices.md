@@ -252,3 +252,8 @@ GPUI text_system.rs and line_layout.rs, copyright Zed Industries, Apache-2.0.
 Explicit C3 line leases, copied source/cluster metadata, native/file/policy lifetime
 and independent font-clear semantics are original integration policies. No new
 native runtime dependency or font is incorporated.
+
+T126 previous/current frame promotion, usage logs and reuse/truncate/finish
+behavior adapt the already pinned GPUI line_layout.rs LineLayoutCache,
+copyright Zed Industries, Apache-2.0. Explicit bounded C3 cache ownership and
+checked frame indices are original integration policies. No dependency added.

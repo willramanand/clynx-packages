@@ -339,3 +339,13 @@ full glyph/provider/generation/Window services and qualification remain. The
 57 grouped contracts stay partial; audited coverage remains unset and estimates
 remain 52% overall / 58% Windows. See [API](retained-lines.md) and
 [evidence](validation-t125.md).
+
+## T126 bounded frame cache
+
+TEXTSYSTEM01 now includes current/previous unwrapped maps, independent returned
+line clones, checked layout-index ranges and lazy font-epoch refresh. Native and
+synthetic resource reuse, keys, retirement, bounds, failed clone/native staging
+and source lifetime checks execute. Wrapped/force-width/paint/Window/provider
+breadth remains; 57 grouped contracts stay partial, coverage is unset and the
+estimate remains 52% overall / 58% Windows. See [API](line-cache.md) and
+[evidence](validation-t126.md).

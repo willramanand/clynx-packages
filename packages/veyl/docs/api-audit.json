@@ -1285,12 +1285,14 @@
         "font_name_with_fallbacks",
         "Windows system UI font snapshot",
         "owned layout_line/layout_line_runs",
-        "retained line geometry/cluster queries"
+        "retained line geometry/cluster queries",
+        "LineCache current/previous frames",
+        "layout_index/reuse_layouts/truncate_layouts/finish_frame"
       ],
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T122-T124 metrics, primary resolution and aliases plus T125 explicit retained original-layout line owners, copied cluster/source/font metadata and geometry/wrap queries. Clear/close, native/fake failures, lease/object capacity, mixed features, empty/supplementary input and normal-stack ownership evidence execute. Previous/current-frame cache/reuse indices, retained-line painting, full glyph/provider/generation/reporting/Window services and broad qualification remain; TEXT-08 unearned."
+      "gap": "T122-T125 retained metrics/resolution/aliases and independent line ownership plus T126 bounded unwrapped current/previous frame maps, checked usage indices, transactional caller clones and lazy font-epoch refresh. Native/fake reuse, keys, capacity/failure, source lifetime and guards execute. Wrapped cache, force-width glyphs, retained-line paint, full glyph/provider/generation/reporting/Window services and qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [
