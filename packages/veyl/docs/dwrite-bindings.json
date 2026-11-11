@@ -58,7 +58,8 @@
     "IDWriteFontFace1": {
       "guid": "a71efdb4-9fdb-4838-ad90-cfc3be8c3daf",
       "slots": {
-        "GetMetrics": 18
+        "GetMetrics": 18,
+        "GetUnicodeRanges": 21
       }
     },
     "IDWriteLocalizedStrings": {
@@ -68,6 +69,34 @@
         "FindLocaleName": 4,
         "GetStringLength": 7,
         "GetString": 8
+      }
+    },
+    "IDWriteFactory2": {
+      "guid": "0439fc60-ca44-4994-8dee-3a9af7b732ec",
+      "slots": {
+        "GetSystemFontFallback": 26,
+        "CreateFontFallbackBuilder": 27
+      }
+    },
+    "IDWriteFontFallbackBuilder": {
+      "guid": "FD882D06-8ABA-4FB8-B849-8BE8B73E14DE",
+      "slots": {
+        "AddMapping": 3,
+        "AddMappings": 4,
+        "CreateFontFallback": 5
+      }
+    },
+    "IDWriteTextLayout2": {
+      "guid": "1093C18F-8D5E-43F0-B064-0917311B525E",
+      "slots": {
+        "GetFontFallback": 79
+      }
+    },
+    "IDWriteTextFormat1": {
+      "guid": "5F174B49-0D8B-4CFB-8BCA-F1CCE9D06C67",
+      "slots": {
+        "SetFontFallback": 34,
+        "GetFontFallback": 35
       }
     },
     "IDWriteFactory3": {

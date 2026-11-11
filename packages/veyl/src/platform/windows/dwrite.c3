@@ -12,7 +12,7 @@ struct GlyphRun { Object* face; float size; uint count; ushort* indices; float* 
 struct HitMetrics { uint position, length; float x, y, width, height; uint bidi; int is_text, trimmed; }
 struct LineMetrics { uint length,trailing,newline; float height,baseline; int trimmed; }
 alias GetLineMetrics=fn int(Object*,LineMetrics*,uint,uint*);
-struct Layout { Object* color_factory; Object* factory; Object* collection; Object* format; Object* layout; Object* typography; Metrics metrics; Overhang overhang; text::FontFile font_pin; text::Font selected; RangeFont[text::FONT_RUN_LIMIT] range_fonts; Effect[text::FONT_RUN_LIMIT] effects; uint effect_count; float baseline; bool uniform; }
+struct Layout { Object* color_factory; Object* factory; Object* collection; Object* format; Object* layout; Object* typography; Metrics metrics; Overhang overhang; text::FontFile font_pin; text::FontFallbacks fallback_pin; text::Font selected; RangeFont[text::FONT_RUN_LIMIT] range_fonts; Effect[text::FONT_RUN_LIMIT] effects; uint effect_count; float baseline; bool uniform; }
 alias AddRef = fn uint(Object*);
 alias Release = fn uint(Object*);
 alias CreateFormat = fn int(Object*, ushort*, Object*, uint, uint, uint, float, ushort*, Object**);
@@ -62,7 +62,7 @@ fn void Layout.close(&self)
     self.effect_count=0;
     foreach (&entry : self.range_fonts) entry.close();
     release(&self.color_factory); release(&self.typography); release(&self.format); release(&self.collection); release(&self.factory);
-    self.font_pin.dispose(); self.uniform=false;
+    self.font_pin.dispose(); self.fallback_pin.dispose(); self.uniform=false;
 }
 fn bool Layout.open(&self, ushort[] value, uint size)
     => self.open_font(value,size,text::font()!!);
@@ -98,6 +98,7 @@ fn bool Layout.open_font(&self,ushort[] value,uint size,text::Font font)
     status = ((CreateFormat)self.factory.table[s::IDWRITEFACTORY_CREATETEXTFORMAT])(
         self.factory, &family[0], self.collection, selected.weight, (uint)selected.slant, (uint)selected.stretch, (float)size, &locale[0], &self.format);
     if (!acquired(status, self.format)) return false;
+    if (!self.apply_fallbacks(selected)) return false;
     if (((SetWrapping)self.format.table[s::IDWRITETEXTFORMAT_SETWORDWRAPPING])(self.format, 1) < 0) return false;
     status = ((CreateLayout)self.factory.table[s::IDWRITEFACTORY_CREATETEXTLAYOUT])(
         self.factory, value.ptr, (uint)value.len, self.format, 2048, 1024, &self.layout);

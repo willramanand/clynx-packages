@@ -948,6 +948,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T120 adds selected static Windows COLR v0 palettes/current foreground and mixed ordinary outlines, checked ordered cropped mask-plane cache, pixel-free measurement and responsive rich LF/wrap/clamp/overflow. Native capacity/callback-failure/ownership/depth-16 checks and focused offscreen pixel comparisons execute. Linear C3 layer compositing deliberately differs from pinned encoded bitmap alpha/gamma. Expanded raster options and bitmap/COLRv1 remain; TEXT-07 unearned. Estimate remains 52/100 overall, 52/90 Windows (58% rounded); denominator unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 52,
+      "note": "T121 adds explicit ordered named/bundled font fallback policies, checked weak Font identity and policy/file/layout pins, private native coverage mappings/system tail and shared text/loader factory context. Sparse original masks, priority, color/static/rich/editor/depth/Frame/hidden-cache and native/synthetic failure checks execute. Full metrics/cache services, primary-resolution stacks/aliases and broad qualification keep TEXT-08 unearned; 52/100 overall, 52/90 Windows (58% rounded), denominator unchanged."
     }
   ]
 }

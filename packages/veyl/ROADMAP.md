@@ -773,3 +773,9 @@ T120 adds selected native COLR color layers, checked ordered mask caches and
 static mixed/rich responsive text ([API](docs/color-glyphs.md)). Expanded raster
 controls and bitmap/COLRv1 remain, keeping TEXT-07 unearned and the estimate at
 52% overall / 58% Windows. Font fallback/services and full raster policy follow.
+
+T121 adds [explicit font fallback](docs/font-fallbacks.md) with ordered named/
+bundled policies, checked weak selectors and native layout/target-file pins.
+The shared Windows loader/text factory context resolves in-memory fallback.
+Complete metrics/cache services, primary-resolution stacks/aliases and broad
+qualification keep TEXT-08 unearned: 52% overall / 58% Windows.

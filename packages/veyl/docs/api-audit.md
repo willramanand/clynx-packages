@@ -6,7 +6,7 @@ Reference: [GPUI at `f0d896f2c18a543335eb155f729d36b624695591`](https://github.c
 
 The root file has 41 top-level `pub use` statements, several exporting whole modules or other crates. This is a lexical statement count, not a symbol/feature count. The ledger records their conditions, including profiler, test-support, seeds, queue and non-wasm exports. Public modules, public extern crates and macro-generated APIs also contribute to the real facade. Wildcard targets outside the selected Element/View/Window/layout contracts are explicitly not fully enumerated. Existing entity/input/list work is not silently counted as whole-module coverage.
 
-`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 55 rows group related contracts and cannot be used as an API denominator.
+`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 56 rows group related contracts and cannot be used as an API denominator.
 
 ## Selected contracts
 
@@ -284,3 +284,14 @@ bitmap alpha/gamma path and full raster controls remain distinct gaps. See
 [color text](color-glyphs.md) and [T120 evidence](validation-t120.md). The 55
 grouped contracts remain a partial ledger, with coverage percentage unset.
 TEXT-07 remains unearned; estimates remain 52% overall / 58% Windows.
+
+## T121 explicit font fallback
+
+FALLBACK01 adds ordered named/bundled policies with explicit policy/file owners,
+weak Font/cache identity and selected first-format coverage mappings/system tail.
+The compatible shared native loader/text context resolves in-memory fallback;
+actual sparse masks, failure/pin/Frame/hidden-cache/deep/editor/color checks execute.
+Full metrics/cache services, primary-resolution stacks, aliases and broad
+qualification remain. See [API](font-fallbacks.md) and [T121](validation-t121.md).
+These 56 grouped contracts remain partial, API coverage unset, and TEXT-08
+unearned; estimates remain 52% overall / 58% Windows.

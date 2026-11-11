@@ -32,6 +32,7 @@ $fixtures = @(
     @{ File = 'svg_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'offscreen_private.c3'; Sources = $uiSources; Diagnostic = "The struct 'gpu::Offscreen' is '@private'" },
     @{ File = 'font_file_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
+    @{ File = 'font_fallback_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'path_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'dynamic_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'element_payload_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable element payloads require explicit clone_owned or typed operations' },

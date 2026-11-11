@@ -1326,3 +1326,19 @@ transactional responsive/rich paragraph integration are original. Upstream
 encoded CPU bitmap alpha/gamma correction is not reproduced. Bitmap/COLRv1,
 expanded raster policy and broad qualification remain; TEXT-07 is unearned.
 See [API](color-glyphs.md) and [T120 evidence](validation-t120.md).
+
+## T121 explicit fallback policies
+
+Ordered lists adapt pinned GPUI text_system/font_fallbacks.rs, blob
+`63dc89ba41ea9cf44bdffb7d81d3015d696f4413` (21 lines). Native per-family Unicode
+coverage mappings, ordered system tail and first-format application follow the
+already pinned gpui_windows/direct_write.rs `generate_font_fallbacks` and
+`layout_line_without_separators`. Zed Industries Apache-2.0 attribution remains.
+
+Explicit policy/file leases and weak C3 selectors replace source Arc ownership;
+bundled source mappings, bounded family lists and identity-based cache keys are
+original. Shared native factory/loader context fixes in-memory fallback while
+preserving explicit per-file registration lifetimes. Unavailable named targets
+keep the system tail, while primary-family resolution stays strict. Full primary
+resolution/aliases, metrics/cache services and broad qualification remain.
+See [API](font-fallbacks.md) and [T121 evidence](validation-t121.md).

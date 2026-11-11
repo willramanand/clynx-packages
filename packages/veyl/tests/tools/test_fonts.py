@@ -8,6 +8,22 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class FontFixtures(unittest.TestCase):
+    def test_sparse_fallback_fixture_coverage(self):
+        for name, expected, advance in [
+            ('original-only-a.ttf', (2, 0), 600),
+            ('original-only-b.ttf', (0, 3), 900),
+            ('original-only-b-narrow.ttf', (0, 3), 600),
+        ]:
+            data = (ROOT/'tests/data/fonts'/name).read_bytes()
+            tables = {}
+            for i in range(struct.unpack_from('>H', data, 4)[0]):
+                tag, _, offset, length = struct.unpack_from('>4sIII', data, 12+i*16)
+                tables[tag] = data[offset:offset+length]
+            self.assertEqual(struct.unpack_from('>H', tables[b'cmap'], 12)[0], 4)
+            delta = struct.unpack_from('>4h', tables[b'cmap'], 12+32)
+            self.assertEqual(((65+delta[1]) & 65535, (66+delta[2]) & 65535), expected)
+            self.assertEqual(struct.unpack_from('>H', tables[b'hmtx'], 12)[0], advance)
+
     def test_color_fixture_palette_and_ordered_layers(self):
         data = (ROOT/'tests/data/fonts/original-color.ttf').read_bytes()
         tables = {}

@@ -6,3 +6,6 @@ const char[*] FEATURES=$embed("fonts/original-features.ttf");
 const char[*] LIGATURE=$embed("fonts/original-ligature.ttf");
 const char[*] BEARING=$embed("fonts/original-bearing.ttf");
 const char[*] COLOR=$embed("fonts/original-color.ttf");
+const char[*] ONLY_A=$embed("fonts/original-only-a.ttf");
+const char[*] ONLY_B=$embed("fonts/original-only-b.ttf");
+const char[*] ONLY_B_NARROW=$embed("fonts/original-only-b-narrow.ttf");

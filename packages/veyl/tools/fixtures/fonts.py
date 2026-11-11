@@ -65,8 +65,11 @@ def ligature_substitutions():
     return pack('IHHH', 0x10000, 10, 10+len(scripts), 10+len(scripts)+len(features))+scripts+features+lookups
 
 
-def font(width, *, features=False, ligatures=False, bearings=False, colors=False):
+def font(width, *, features=False, ligatures=False, bearings=False, colors=False, coverage="AB"):
     family = 'GPUI-C3-ColorFont' if colors else 'GPUI-C3-BearingFont' if bearings else 'GPUI-C3-LigatureFont' if ligatures else 'GPUI-C3-FeatureFont' if features else 'GPUI-C3-TestFont'
+    if coverage != 'AB':
+        assert coverage in ('A', 'B') and not (features or ligatures or bearings or colors)
+        family = 'GPUI-C3-Only'+coverage
     glyphs = [rectangle(600), b'', rectangle(width), rectangle(width)]
     advances = [(600, 50), (300, 0), (width, 50), (width, 50)]
     if bearings:
@@ -116,6 +119,9 @@ def font(width, *, features=False, ligatures=False, bearings=False, colors=False
     if colors:
         names[3] = 'GPUI-C3-Colors-600'
         names[6] = 'GPUIC3ColorFont'
+    if coverage != 'AB':
+        names[3] = family+'-'+str(width)
+        names[6] = family.replace('-', '')+str(width)
     records, strings = b'', b''
     for name_id, name in sorted(names.items()):
         encoded = name.encode('utf-16-be')
@@ -124,7 +130,7 @@ def font(width, *, features=False, ligatures=False, bearings=False, colors=False
     name = pack('HHH', 0, len(names), 6+len(records))+records+strings
     cmap4 = (pack('7H', 4, 48, 0, 8, 8, 2, 0)+pack('4H', 32, 65, 66, 65535)+
              pack('H', 0)+pack('4H', 32, 65, 66, 65535)+
-             pack('4h', -31, -63, -63, 1)+pack('4H', 0, 0, 0, 0))
+             pack('4h', -31, -63 if 'A' in coverage else -65, -63 if 'B' in coverage else -66, 1)+pack('4H', 0, 0, 0, 0))
     tables = {'head': head, 'hhea': bytes(hhea),
               'maxp': pack('IH13H', 0x10000, len(glyphs), 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0),
               'OS/2': bytes(os2), 'name': name,
@@ -160,6 +166,9 @@ def outputs():
     result[ROOT/'tests/data/fonts/original-ligature.ttf'] = font(600, ligatures=True)
     result[ROOT/'tests/data/fonts/original-bearing.ttf'] = font(600, bearings=True)
     result[ROOT/'tests/data/fonts/original-color.ttf'] = font(600, ligatures=True, colors=True)
+    result[ROOT/'tests/data/fonts/original-only-a.ttf'] = font(600, coverage='A')
+    result[ROOT/'tests/data/fonts/original-only-b.ttf'] = font(900, coverage='B')
+    result[ROOT/'tests/data/fonts/original-only-b-narrow.ttf'] = font(600, coverage='B')
     return result
 
 
@@ -174,7 +183,7 @@ def main():
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-    print('Original font fixtures verified: same-family, calt/ss01, ligatures, negative bearings and two-palette COLR')
+    print('Original font fixtures verified: same-family, calt/ss01, ligatures, negative bearings, two-palette COLR and sparse fallback coverage')
 
 
 if __name__ == '__main__':

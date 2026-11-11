@@ -941,3 +941,12 @@ measurement shares the color row planner directly; separate nonrecursive request
 helpers avoid retaining unrelated large results on the native measurement stack.
 Native Draw completion also checks a callback error latch independently of its
 outer HRESULT. See [color text](color-glyphs.md).
+
+FontRegistry now lazily owns separate fallback leases. Immutable copied family
+lists hold explicit target-file pins; Font stores only a checked weak policy
+identity. Native layouts pin the policy until native format/layout references
+close. Actual Unicode coverage mappings retain caller order and append the
+system tail. Per-file loader registrations use the same shared DirectWrite
+factory context as fallback/text layout; individual registrations and collections
+still close with their explicit resource lifetime. This fixes native in-memory
+fallback without installing fonts. See [fallback ownership](font-fallbacks.md).

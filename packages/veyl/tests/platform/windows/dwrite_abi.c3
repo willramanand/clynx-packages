@@ -1,8 +1,9 @@
 module platform::windows::dwrite;
 extern fn uint fact(uint index) @cname("text_c_fact");
+const DWRITE_ABI_FACTS=105;
 fn bool verify()
 {
-    uint[99] expected = {Guid::size, Metrics::size, Overhang::size, GlyphRun::size, Matrix::size, Rect::size,
+    uint[DWRITE_ABI_FACTS] expected = {Guid::size, Metrics::size, Overhang::size, GlyphRun::size, Matrix::size, Rect::size,
         $reflect(Metrics.trailing_width).offset, $reflect(Metrics.height).offset, $reflect(Metrics.lines).offset,
         $reflect(GlyphRun.indices).offset, $reflect(GlyphRun.advances).offset, $reflect(GlyphRun.bidi).offset,
         1, 5, 1, 65001, 8, factory_guid.a, HitMetrics::size,
@@ -27,7 +28,8 @@ fn bool verify()
         NativeColorRun::size,$reflect(NativeColorRun.description).offset,$reflect(NativeColorRun.x).offset,
         $reflect(NativeColorRun.y).offset,$reflect(NativeColorRun.color).offset,$reflect(NativeColorRun.palette).offset,
         NativeColorRun1::size,$reflect(NativeColorRun1.format).offset,$reflect(NativeColorRun1.measuring).offset,
-        1,2,4,65535,bitcast(COLOR_ABSENT,uint),factory4_guid.a,color_enumerator1_guid.a};
+        1,2,4,65535,bitcast(COLOR_ABSENT,uint),factory4_guid.a,color_enumerator1_guid.a,
+        NativeUnicodeRange::size,$reflect(NativeUnicodeRange.last).offset,format1_guid.a,122,bitcast(RANGE_BUFFER_SMALL,uint),layout2_guid.a};
     foreach (index, value : expected) if (fact((uint)index) != value) return false;
     Callback callback = {.table = &callback_table, .refs = 1, .active = true};
     void* result;

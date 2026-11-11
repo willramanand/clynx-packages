@@ -37,7 +37,9 @@ stable address until every handle/selector use ends. Initialize it with `init`,
 then load a font with `text::font_bytes(&registry, bytes)`. Loading copies the
 input: a caller can clear or release its input buffer after success. The current
 limit is 16 MiB per file; malformed/empty/oversized input rejects. Windows uses
-an isolated DirectWrite in-memory collection and does not install a system font.
+a private per-file DirectWrite in-memory collection and does not install a system
+font. Since T121, its independently owned loader registration uses the shared
+text/fallback factory context so native in-memory fallback targets can resolve.
 This path needs DirectWrite 5 (Windows 10 build 15063 or newer); failure to obtain
 that interface returns `INVALID_FONT_FILE` rather than silently substituting fonts.
 
@@ -109,3 +111,8 @@ Queries obey atlas thread/source guards and do not publish runs/pixels. Native
 face references remain scoped. [T98 evidence](validation-t98.md) records execution
 and independent SDK structure checks. Full retained text services/cache/fallback,
 rich runs and other-platform text remain incomplete.
+
+[Explicit fallback policies](font-fallbacks.md) now provide copied ordered named
+or bundled families, checked borrowed Font selectors and scoped policy/file pins.
+Primary metrics stay separate from shaped fallback resolution. Full text services,
+metric/cache facades and broad qualification remain.

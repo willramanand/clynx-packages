@@ -28,7 +28,7 @@ fn bool FontCollection.open(&self,char[] bytes)
     if (self.factory || !bytes.len || bytes.len > 16*1024*1024) return false;
     Object* file; Object* builder; Object* set;
     defer { release(&set); release(&builder); release(&file); }
-    int status=create_factory(1,&factory5_guid,&self.factory); // isolated loader lifetime
+    int status=create_factory(0,&factory5_guid,&self.factory); // shared text/loader context; per-resource registration lifetime
     if (!acquired(status,self.factory)) return false;
     status=((CreateObject)self.factory.table[slots::IDWRITEFACTORY5_CREATEINMEMORYFONTFILELOADER])(self.factory,&self.loader);
     if (!acquired(status,self.loader)) return false;

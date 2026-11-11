@@ -38,3 +38,8 @@ version/rescore; completion must not be manufactured by dropping missing work.
 T120 adds selected native COLR color layers and static mixed/rich responsive text
 ([API](color-glyphs.md), [evidence](validation-t120.md)). Expanded raster controls
 and bitmap/COLRv1 remain, so TEXT-07 is still unearned: 52% overall / 58% Windows.
+
+T121 adds explicit ordered named/bundled fallback policies and checked native
+source/layout lifetimes ([API](font-fallbacks.md), [evidence](validation-t121.md)).
+Full metrics/cache services, primary-resolution stacks/aliases and broad
+qualification keep TEXT-08 unearned; the estimate remains 52% / 58%.

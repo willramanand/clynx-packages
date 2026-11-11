@@ -1,4 +1,5 @@
 module checks;
+import fallback_checks, native_fallback_checks;
 import text_wrap_plan_checks;
 import wrapped_text_checks;
 import wrapped_label_checks;
@@ -109,6 +110,7 @@ fn void run()
     clipboard_checks::run();
     composition_checks::run();
     composition_packet_checks::run();
+    fallback_checks::values(); native_fallback_checks::run();
     color_checks::run();
     key_checks::run();
     action_checks::run();

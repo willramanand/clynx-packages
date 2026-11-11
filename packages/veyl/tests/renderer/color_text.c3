@@ -4,6 +4,6 @@ fn int main()
 {
     if (!platform::windows::dwrite::verify()) { io::eprintn("DirectWrite color SDK ABI mismatch"); return 1; }
     color_text_checks::run(); native_color_checks::run();
-    io::printn("Focused color text CPU checks passed with 99 independent SDK ABI facts; no window or GPU device");
+    io::printfn("Focused color text CPU checks passed with %d independent SDK ABI facts; no window or GPU device",platform::windows::dwrite::DWRITE_ABI_FACTS);
     return 0;
 }

@@ -19,17 +19,23 @@ fn bool Layout.face(&self,Object** output)
 {
     *output=null;
     if (!self.collection || !self.format || !self.layout) return false;
+    return family_face(self.collection,self.selected,output);
+}
+fn bool family_face(Object* collection,text::Font selected,Object** output)
+{
+    *output=null;
+    if (!collection) return false;
     ushort[128] wide;
-    int length=to_utf16(65001,8,&self.selected.storage[0],(int)self.selected.length,&wide[0],127);
+    int length=to_utf16(65001,8,&selected.storage[0],(int)selected.length,&wide[0],127);
     if (length<=0) return false;
     wide[length]=0;
     uint index; int exists;
-    if (((FindFamily)self.collection.table[slots::IDWRITEFONTCOLLECTION_FINDFAMILYNAME])(self.collection,&wide[0],&index,&exists)<0 || !exists) return false;
+    if (((FindFamily)collection.table[slots::IDWRITEFONTCOLLECTION_FINDFAMILYNAME])(collection,&wide[0],&index,&exists)<0 || !exists) return false;
     Object* family; Object* font; Object* base;
     defer { release(&base); release(&font); release(&family); }
-    int status=((FamilyAt)self.collection.table[slots::IDWRITEFONTCOLLECTION_GETFONTFAMILY])(self.collection,index,&family);
+    int status=((FamilyAt)collection.table[slots::IDWRITEFONTCOLLECTION_GETFONTFAMILY])(collection,index,&family);
     if (!acquired(status,family)) return false;
-    status=((MatchFont)family.table[slots::IDWRITEFONTFAMILY_GETFIRSTMATCHINGFONT])(family,self.selected.weight,(uint)self.selected.stretch,(uint)self.selected.slant,&font);
+    status=((MatchFont)family.table[slots::IDWRITEFONTFAMILY_GETFIRSTMATCHINGFONT])(family,selected.weight,(uint)selected.stretch,(uint)selected.slant,&font);
     if (!acquired(status,font)) return false;
     status=((CreateObject)font.table[slots::IDWRITEFONT_CREATEFONTFACE])(font,&base);
     if (!acquired(status,base)) return false;

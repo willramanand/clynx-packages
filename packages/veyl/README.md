@@ -35,7 +35,8 @@ resource ownership. The broader asynchronous asset facade remains.
 ./tools/check-portable.ps1 # core/UI with CPU Taffy and stdlib threads; no project window/graphics backend
 ./tools/check-path-shader.ps1 # explicit headless GPU pipeline check; no window/presentation
 ./tools/check-typography.ps1 # actual fonts/rich paint/line options/underlines; no window/GPU device
-./tools/check-color-text.ps1 # actual native COLR/cache/Frame/failure and 99 SDK facts; no window/GPU
+./tools/check-font-fallbacks.ps1 # ordered native named/bundled fallback, checked lifetimes; no window/GPU
+./tools/check-color-text.ps1 # actual native COLR/cache/Frame/failure and 105 SDK facts; no window/GPU
 ./tools/check-color-pixels.ps1 # explicit offscreen ordered color-layer comparisons; no presentation
 ./tools/check-renderer-pixels.ps1 # explicit offscreen GPU drawing/readback against CPU expectations
 ./tools/check-renderer-pixels.ps1 -Unchecked # same pixels and runtime guards in optimized unchecked build
@@ -226,13 +227,14 @@ The latest live text/widget and color review is recorded in
 [T22](docs/validation-t22.md) and [T24 validation](docs/validation-t24.md).
 Packed UI colors are sRGB; shared floating colors and GPU blending are linear.
 
-The UI remains intentionally limited: single-line labels, bounded
-row/column layout and rectangular pointer targets. GPU descriptors, device setup,
+The framework includes bounded responsive static/rich text, measured layout,
+keyed custom elements and virtual lists. Full context/Window/Style surfaces and
+broad qualification remain. GPU descriptors, device setup,
 pipelines, frame submission and cleanup now run in C3 through generated bindings.
 The native C adapter handles only Win32 windows/input; generated C verification
 code independently checks ABI layouts/defaults. This is a renderer-sized wgpu
 subset, not a complete C3 wgpu binding or GPUI-compatible port. Broader editing,
-IME, full keyboard/input, accessibility, Kit components and macOS/Linux
+IME, full keyboard/input, accessibility and macOS/Linux
 adapters remain
 follow-up work. See [T4 validation](docs/validation-t4.md) and
 [third-party notices](docs/third-party-notices.md).

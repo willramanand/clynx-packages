@@ -135,6 +135,11 @@
       "path": "crates/gpui/src/elements/text.rs",
       "git_blob": "4e095fbc23289252da8375dd2944cc001be58e53",
       "line_count": 1312
+    },
+    {
+      "path": "crates/gpui/src/text_system/font_fallbacks.rs",
+      "git_blob": "63dc89ba41ea9cf44bdffb7d81d3015d696f4413",
+      "line_count": 21
     }
   ],
   "root_reexports": [
@@ -923,7 +928,7 @@
       "status": "partial",
       "implementation": "src/text/font.c3",
       "evidence": "tests/unit/fonts.c3",
-      "gap": "T96/T97 copied family/weight/slant/stretch and checked borrowed bundled source, T107 ordered OpenType features and T108 mixed-font ranges execute; float weights, FontFallbacks, virtual system aliases and full facade remain."
+      "gap": "T96/T97 copied family/weight/slant/stretch and checked borrowed bundled sources, T107 ordered features, T108 mixed runs and T121 explicit weak fallback selectors/policy/file ownership execute. Float weights, virtual aliases, primary-resolution stacks and the full retained facade remain."
     },
     {
       "id": "TEXT02",
@@ -979,7 +984,7 @@
       "status": "partial",
       "implementation": "src/text/font_file.c3",
       "evidence": "tests/platform/windows/font_files.c3",
-      "gap": "T97 immutable copied single-file collections, family enumeration and source-specific selection execute. Global sorted system enumeration, combined font sets, registration-generation invalidation, prewarm and full resolution/fallback remain."
+      "gap": "T97 copied private single-file collections and source-specific family selection plus T121 owned ordered named/bundled fallback mappings execute. Global sorted enumeration, combined sets, prewarm, registration-generation services, virtual aliases and full primary-resolution/cache facade remain."
     },
     {
       "id": "COLOR01",
@@ -1246,6 +1251,21 @@
       "implementation": "src/text/color/atlas.c3",
       "evidence": "tests/platform/windows/color_text.c3",
       "gap": "T120 explicit static COLR v0 opt-in, palette/current-foreground/mixed outlines, checked ordered mask-plane cache, responsive/rich LF/wrap/clamp/overflow, original fixtures and native/offscreen checks. C3 linear per-layer composition deliberately differs from pinned encoded CPU bitmap alpha/gamma correction. Bitmap/SVG/COLRv1, full raster options/Window/inheritance, editable color text, DPI and broad qualification remain; TEXT-07 stays unearned."
+    },
+    {
+      "id": "FALLBACK01",
+      "source": "crates/gpui/src/text_system/font_fallbacks.rs",
+      "owner": "FontFallbacks ordered families and selected Windows mapping policy",
+      "members": [
+        "FontFallbacks.from_fonts",
+        "FontFallbacks.fallback_list",
+        "generate_font_fallbacks",
+        "layout_line_without_separators first-format fallback"
+      ],
+      "status": "partial",
+      "implementation": "src/text/font_fallbacks.c3",
+      "evidence": "tests/platform/windows/font_fallbacks.c3",
+      "gap": "T121 copied ordered named/bundled families, explicit checked policy/file leases, weak Font cache identity, native coverage mappings/system tail and compatible shared loader/text factory context execute. Static/rich/editor/color/paragraph/source/cache/failure/depth evidence is native CPU; existing pipeline GPU regressions run separately. Bounded 8-family identity-based C3 resources differ from source Arc/Vec value equality. Full primary-resolution stacks/aliases, retained metrics/cache services and broad language/DPI/platform qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [

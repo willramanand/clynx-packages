@@ -61,7 +61,11 @@ extern "C" uint32_t text_c_fact(uint32_t index) {
         offsetof(DWRITE_COLOR_GLYPH_RUN1, measuringMode),
         DWRITE_GLYPH_IMAGE_FORMATS_TRUETYPE, DWRITE_GLYPH_IMAGE_FORMATS_CFF, DWRITE_GLYPH_IMAGE_FORMATS_COLR,
         DWRITE_NO_PALETTE_INDEX, static_cast<uint32_t>(DWRITE_E_NOCOLOR),
-        __uuidof(IDWriteFactory4).Data1, __uuidof(IDWriteColorGlyphRunEnumerator1).Data1
+        __uuidof(IDWriteFactory4).Data1, __uuidof(IDWriteColorGlyphRunEnumerator1).Data1,
+        sizeof(DWRITE_UNICODE_RANGE), offsetof(DWRITE_UNICODE_RANGE, last),
+        __uuidof(IDWriteTextFormat1).Data1, ERROR_INSUFFICIENT_BUFFER,
+        static_cast<uint32_t>(HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)),
+        __uuidof(IDWriteTextLayout2).Data1
     };
     return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

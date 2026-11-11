@@ -22,6 +22,15 @@ uint rich_region_count=1;
 bool rich_reverse_regions;
 uint wrap_calls,wrap_fail_call;
 struct RichProbe { text::TextRuns styles; }
+uint fallback_opened,fallback_closed;
+bool fallback_fail;
+fn bool FallbackData.open(&self,text::Font[] families)
+{
+    if (self.state || fallback_fail) return false;
+    self.state=mem::new(char); fallback_opened++; return true;
+}
+fn void FallbackData.close(&self)
+{ if (self.state) { mem::free(self.state); self.state=null; fallback_closed++; } }
 fn bool Layout.open(&self, String value, uint size) => false;
 fn bool Layout.open_font(&self, String value, uint size, text::Font font)
 {
