@@ -1059,3 +1059,18 @@ Keyed exact alignment covers neighboring height even when the selected row is mu
 taller than adjacent rows. This does not establish follow-tail, proportional
 remeasurement anchors, full retained facade or broad/live parity. See
 [T83 validation](validation-t83.md).
+
+## T98 text metrics
+
+Selected metric scaling, baseline/underline and glyph bounds follow GPUI at
+`f0d896f2c18a543335eb155f729d36b624695591`:
+
+| Source | Git blob | Lines |
+|---|---|---|
+| [text_system.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/text_system.rs) | `0b75b980e6e440682a78db3e8b8ef94d71189026` | 1400 |
+| [Windows direct_write.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui_windows/src/direct_write.rs) | `82ff963c1d7136af3d387f05169f9f3fcbcc0455` | 2076 |
+
+Apache-2.0 attribution remains. Descent is negative and metric boxes use baseline
+design coordinates with upward Y. UI rectangles remain downward Y. Missing
+primary scalars report glyph zero/.notdef, separate from shaped fallback. Retained
+text cache/services and full typography remain; see [T98](validation-t98.md).

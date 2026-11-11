@@ -13,7 +13,9 @@ T95 adds filled/stroked paths. T96 adds copied installed font family/face select
 and matching atlas/editor geometry ([evidence](docs/validation-t96.md)).
 [Progress](docs/port-progress.md) uses a fixed core checklist, with Kit excluded.
 T97 adds bundled font files and family enumeration with checked source ownership
-([evidence](docs/validation-t97.md)). Next prioritize richer typography/assets,
+([evidence](docs/validation-t97.md)). T98 adds font/glyph measurements and baseline
+helpers ([evidence](docs/validation-t98.md)); the text system remains partial.
+Next prioritize richer typography/assets,
 gradients/shadows and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
 for the versioned C API, bundle/style tables, typed reactive store, native

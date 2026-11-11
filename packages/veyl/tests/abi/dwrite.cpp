@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dwrite.h>
+#include <dwrite_1.h>
 #include <stddef.h>
 #include <stdint.h>
 extern "C" uint32_t text_c_fact(uint32_t index) {
@@ -18,7 +19,17 @@ extern "C" uint32_t text_c_fact(uint32_t index) {
         offsetof(DWRITE_HIT_TEST_METRICS, left), offsetof(DWRITE_HIT_TEST_METRICS, bidiLevel),
         DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_STYLE_OBLIQUE,
         DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STRETCH_ULTRA_CONDENSED,
-        DWRITE_FONT_STRETCH_ULTRA_EXPANDED, sizeof(BOOL)
+        DWRITE_FONT_STRETCH_ULTRA_EXPANDED, sizeof(BOOL),
+        sizeof(DWRITE_FONT_METRICS1), offsetof(DWRITE_FONT_METRICS1, descent),
+        offsetof(DWRITE_FONT_METRICS1, lineGap), offsetof(DWRITE_FONT_METRICS1, underlinePosition),
+        offsetof(DWRITE_FONT_METRICS1, underlineThickness), offsetof(DWRITE_FONT_METRICS1, capHeight),
+        offsetof(DWRITE_FONT_METRICS1, xHeight), offsetof(DWRITE_FONT_METRICS1, glyphBoxLeft),
+        offsetof(DWRITE_FONT_METRICS1, glyphBoxBottom), offsetof(DWRITE_FONT_METRICS1, hasTypographicMetrics),
+        sizeof(DWRITE_GLYPH_METRICS), offsetof(DWRITE_GLYPH_METRICS, leftSideBearing),
+        offsetof(DWRITE_GLYPH_METRICS, advanceWidth), offsetof(DWRITE_GLYPH_METRICS, rightSideBearing),
+        offsetof(DWRITE_GLYPH_METRICS, topSideBearing), offsetof(DWRITE_GLYPH_METRICS, advanceHeight),
+        offsetof(DWRITE_GLYPH_METRICS, bottomSideBearing), offsetof(DWRITE_GLYPH_METRICS, verticalOriginY),
+        __uuidof(IDWriteFontFace1).Data1
     };
     return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

@@ -9,7 +9,7 @@ import dynamic_element_checks;
 import window_checks;
 import desktop_checks;
 import path_checks;
-import font_checks, font_file_checks;
+import font_checks, font_file_checks, font_metric_checks;
 import composition_checks_ui;
 import any_view_checks;
 import ownership_checks, entity_checks, element_checks, scroll_checks, input_checks, layout_checks, unicode_checks, grapheme_checks, editing_checks, edit_input_checks, clipboard_checks, platform, std::io;
@@ -76,6 +76,7 @@ fn int main()
     path_checks::run();
     font_checks::run();
     font_file_checks::run();
+    font_metric_checks::run();
     composition_checks_ui::run();
     any_view_checks::run();
     scroll_checks::run(); input_checks::run(); layout_checks::run(); unicode_checks::run();

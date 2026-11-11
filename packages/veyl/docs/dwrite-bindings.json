@@ -29,7 +29,27 @@
     "IDWriteFontFamily": {
       "guid": "da20d8ef-812a-4c43-9802-62ec4abd7add",
       "slots": {
-        "GetFamilyNames": 6
+        "GetFamilyNames": 6,
+        "GetFirstMatchingFont": 7
+      }
+    },
+    "IDWriteFont": {
+      "guid": "acd16696-8c14-4f5d-877e-fe3fc1d32737",
+      "slots": {
+        "CreateFontFace": 13
+      }
+    },
+    "IDWriteFontFace": {
+      "guid": "5f49804d-7024-4d43-bfa9-d25984f53849",
+      "slots": {
+        "GetGlyphIndices": 11,
+        "GetDesignGlyphMetrics": 10
+      }
+    },
+    "IDWriteFontFace1": {
+      "guid": "a71efdb4-9fdb-4838-ad90-cfc3be8c3daf",
+      "slots": {
+        "GetMetrics": 18
       }
     },
     "IDWriteLocalizedStrings": {

@@ -10,7 +10,7 @@ struct Rect { int left, top, right, bottom; }
 struct Matrix { float a, b, c, d, x, y; }
 struct GlyphRun { Object* face; float size; uint count; ushort* indices; float* advances; void* offsets; int sideways; uint bidi; }
 struct HitMetrics { uint position, length; float x, y, width, height; uint bidi; int is_text, trimmed; }
-struct Layout { Object* factory; Object* collection; Object* format; Object* layout; Metrics metrics; Overhang overhang; text::FontFile font_pin; }
+struct Layout { Object* factory; Object* collection; Object* format; Object* layout; Metrics metrics; Overhang overhang; text::FontFile font_pin; text::Font selected; }
 alias AddRef = fn uint(Object*);
 alias Release = fn uint(Object*);
 alias CreateFormat = fn int(Object*, ushort*, Object*, uint, uint, uint, float, ushort*, Object**);
@@ -65,6 +65,7 @@ fn bool Layout.open_font(&self,ushort[] value,uint size,text::Font font)
     if (self.factory || self.format || self.layout || self.collection || !size || size > 128) return false;
     text::Font? selected=text::canonical_font(font);
     if (catch selected) return false;
+    self.selected=selected;
     ushort[128] family;
     int family_length=to_utf16(65001,8,&selected.storage[0],(int)selected.length,&family[0],127);
     if (family_length <= 0) return false;

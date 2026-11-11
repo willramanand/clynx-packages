@@ -96,7 +96,7 @@ optional QuickJS, precise VeryaOS/Lumen and Vortex/Ember & Ash proofs.
 
 - I.paths: checked C3 command Builder + fill/stroke options and affine transform, private pinned Lyon path/tessellation bridge, owned immutable Path meshes with explicit clone/take/release/weak; Scene.path + custom paint context integrate ordered clipped triangle instances through existing renderer. Initial fill rules, caps/joins/curves/transform breadth; dash/SVG arc, antialiasing and full canvas facade remain.
 
-- I.fonts: copied C3 Font family/weight/slant/stretch selector, canonical default + exact atlas identity, optional Font argument on shaping/measurement/caret/hit/selection APIs and Element.font; selected DirectWrite primary family lookup rejects unavailable families before formatting, native format selection matches metrics/raster/edit geometry; FontRegistry/FontFile add immutable copied in-memory font collections with explicit clone/take/release/weak upgrades, family enumeration and borrowed source selectors; raw objects private; richer typography remains.
+- I.fonts: copied C3 Font family/weight/slant/stretch selector, canonical default + exact atlas identity, optional Font argument on shaping/measurement/caret/hit/selection APIs and Element.font; selected DirectWrite primary family lookup rejects unavailable families before formatting, native format selection matches metrics/raster/edit geometry; FontRegistry/FontFile add immutable copied in-memory font collections with explicit clone/take/release/weak upgrades, family enumeration and borrowed source selectors; raw objects private; Atlas.font_metrics returns copied design values with checked at_size scaling/baseline/underline helpers, character_metrics returns primary ideal glyph bounds/advance and explicit missing diagnostics; retained text service/cache/fallback and richer typography remain.
 
 ## §V
 
@@ -260,6 +260,8 @@ V128: font selection ! owned bounded UTF8 family bytes + validated weight/slant/
 
 V129: bundled FontFile ! immutable copied input, bounded admission before native work, explicit clone/take/release and checked weak source selectors; registry address/thread/closed/epoch guards active unchecked; selector copies never retain, caller keeps font owner + registry storage alive; source identity participates in atlas key and validates even on cache hits; native collection/loader stays registered through every scoped layout, final retirement unregisters/releases; malformed font/missing family/native failure leaves registry/atlas/committed frame unchanged; portable fake provider ownership tests + actual original-font DirectWrite CPU enumeration/shape/raster/geometry/lifetime/rollback tests, no global installation or live qualification.
 
+V130: font/design glyph metrics ! copied C3 values, finite validated units/bounds + checked size scaling; source/thread guards before native work and no atlas publication; native primary family/face shared with selected Font, explicit temporary face references released on success/failure; scalar lookup includes supplementary Unicode, malformed scalars reject, zero glyph explicitly reported missing without hidden fallback; signed descent/baseline/underline formulas match pinned GPUI contract, font bounding boxes use baseline design coordinates; portable arithmetic/admission and actual original-font/system metrics/glyph geometry + SDK layout facts checked safe/unchecked; no rich runs/line-height paint/full typography claim.
+
 ## §T
 
 id|status|task|cites
@@ -396,6 +398,7 @@ T95|x|T5 path drawing: pinned private Lyon fill/stroke tessellation, checked C3 
 
 T96|x|T5 copied font family/face selection: canonical Font values, selected DirectWrite collection/format, full atlas identity and text/editor geometry propagation, CPU face/cache/ownership/rollback checks; establish fixed GPUI-core planning progress baseline and reports excluding Kit|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V128,I.fonts,I.text,I.elements,I.check
 T97|x|T5 immutable bundled font files: checked C3 registry/explicit owner and borrowed font source identity, private in-memory DirectWrite collections/family enumeration, original deterministic TTF fixtures, portable ownership and actual CPU shaping/cache/retirement rollback checks|V1,V3,V5,V6,V9,V16,V18,V19,V32,V33,V128,V129,I.fonts,I.ownership,I.check
+T98|x|T5 copied font metrics and primary glyph measurements: pinned GPUI metric/sign/baseline/underline semantics, private DirectWrite face metrics/glyph lookup, bounded scaling, original font geometry and source/ABI/cleanup checks; richer typography remains|V1,V5,V6,V9,V16,V18,V19,V32,V33,V128,V129,V130,I.fonts,I.text,I.check
 
 ## §B
 

@@ -21,6 +21,8 @@ fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, fl
 fn bool Layout.caret(&self, String value, uint offset, geometry::Caret* output) => false;
 fn bool Layout.hit(&self, String value, float x, float y, geometry::Hit* output) => false;
 fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regions* output) => false;
+fn bool Layout.font_metrics(&self,text::FontMetrics* output) => false;
+fn bool Layout.character_metrics(&self,uint scalar,uint pixels,text::GlyphMeasurements* output) => false;
 // Explicit test-only provider; no native font parsing or shaping is implied.
 fn bool FontData.open(&self,char[] bytes)
 {

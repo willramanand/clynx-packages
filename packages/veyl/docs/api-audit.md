@@ -6,7 +6,7 @@ Reference: [GPUI at `f0d896f2c18a543335eb155f729d36b624695591`](https://github.c
 
 The root file has 41 top-level `pub use` statements, several exporting whole modules or other crates. This is a lexical statement count, not a symbol/feature count. The ledger records their conditions, including profiler, test-support, seeds, queue and non-wasm exports. Public modules, public extern crates and macro-generated APIs also contribute to the real facade. Wildcard targets outside the selected Element/View/Window/layout contracts are explicitly not fully enumerated. Existing entity/input/list work is not silently counted as whole-module coverage.
 
-`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 34 rows group related contracts and cannot be used as an API denominator.
+`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 38 rows group related contracts and cannot be used as an API denominator.
 
 ## Selected contracts
 
@@ -76,3 +76,18 @@ T89 adds the first typed custom leaf phase contract with explicit owned state an
 ## Evidence and limits
 
 See [T84 validation](validation-t84.md), [T85 validation](validation-t85.md), [T86 validation](validation-t86.md), [T87 validation](validation-t87.md) [T88 validation](validation-t88.md), [T89 validation](validation-t89.md), [T90 validation](validation-t90.md), [T91 validation](validation-t91.md), [T92 validation](validation-t92.md), [T93 validation](validation-t93.md), [T94 validation](validation-t94.md), [T95 validation](validation-t95.md) and [bridge instructions](../experiments/taffy-bridge/README.md). Default frame integration is executed at 1x. These checks do not establish general CSS/GPUI layout parity, native macOS/Linux support, real IME/accessibility behavior or broad performance qualification. The public C3 ownership model remains explicit clone/take/release and checked weak upgrades; no implicit retain, compiler-enforced moves, Arc semantics or memory-safety claim follows from this dependency.
+
+## Selected text contracts (T96–T98)
+
+Exact sources are in the machine-readable ledger. This extends the selected audit;
+the transitive text facade remains incomplete and the audited percentage is unset.
+
+| ID | Contract | State | Mapping and gaps |
+|---|---|---|---|
+| TEXT01 | `Font/FontWeight/FontStyle` | partial | [src/text/font.c3](../src/text/font.c3); T96/T97 copied family/weight/slant/stretch and checked borrowed bundled source exist; float weights, FontFeatures/FontFallbacks, virtual system aliases and full facade remain. |
+| TEXT02 | `FontMetrics/TextSystem metric helpers` | partial | [src/text/metrics.c3](../src/text/metrics.c3); T98 copied design values, checked at_size scaling and signed baseline/underline formulas execute with real DirectWrite. Retained TextSystem/FontId cache and other OS backends remain. |
+| TEXT03 | `TextSystem character measurements` | partial | [src/text/metrics.c3](../src/text/metrics.c3); T98 primary character_metrics returns ideal advance, baseline bounds and explicit missing-glyph diagnostics; shaped Atlas.measure is separate. Convenience em/ch wrappers, stable glyph facade and broader fallback/shaping services remain. |
+| TEXT04 | `TextSystem font providers` | partial | [src/text/font_file.c3](../src/text/font_file.c3); T97 immutable copied single-file collections, family enumeration and source-specific selection execute. Global sorted system enumeration, combined font sets, registration-generation invalidation, prewarm and full resolution/fallback remain. |
+
+See [T96](validation-t96.md), [T97](validation-t97.md), [T98](validation-t98.md)
+and [font API](fonts.md) for evidence and lifetime conventions.

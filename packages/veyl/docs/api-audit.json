@@ -3,7 +3,7 @@
   "as_of": "2026-11-10",
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
-  "scope": "Root facade ledger and selected context/Element/View/Window/Taffy contracts plus pinned layout-style, device-pixel and grid-placement fields; transitive wildcard exports, full Style paint/refinement API and platform APIs not exhaustively enumerated.",
+  "scope": "Root facade ledger and selected context/Element/View/Window/Taffy/text contracts plus pinned layout-style, device-pixel and grid-placement fields; transitive wildcard exports, full Style paint/refinement API and platform APIs not exhaustively enumerated.",
   "coverage_percentage": null,
   "sources": [
     {
@@ -70,6 +70,16 @@
       "path": "crates/gpui/src/path_builder.rs",
       "git_blob": "40a6e71e0a1738adf1ed261183d2340682826992",
       "line_count": 347
+    },
+    {
+      "path": "crates/gpui/src/text_system.rs",
+      "git_blob": "0b75b980e6e440682a78db3e8b8ef94d71189026",
+      "line_count": 1400
+    },
+    {
+      "path": "crates/gpui_windows/src/direct_write.rs",
+      "git_blob": "82ff963c1d7136af3d387f05169f9f3fcbcc0455",
+      "line_count": 2076
     }
   ],
   "root_reexports": [
@@ -840,6 +850,81 @@
       "implementation": "src/ui/path/builder.c3",
       "evidence": "tests/unit/paths.c3",
       "gap": "T95 adds pinned Lyon fill/stroke, caps/joins, quadratic/cubic/polygon paths and transform-before-tessellation, explicit immutable C3 mesh ownership and clipped scene/custom painting. SVG arcs, dashes, full canvas/gradients and smooth path edges remain; actual headless shader/pipeline validates, live visual/performance qualification remains."
+    },
+    {
+      "id": "TEXT01",
+      "source": "crates/gpui/src/text_system.rs",
+      "owner": "Font/FontWeight/FontStyle",
+      "members": [
+        "font",
+        "bold",
+        "italic",
+        "family",
+        "features",
+        "fallbacks",
+        "weight",
+        "style"
+      ],
+      "status": "partial",
+      "implementation": "src/text/font.c3",
+      "evidence": "tests/unit/fonts.c3",
+      "gap": "T96/T97 copied family/weight/slant/stretch and checked borrowed bundled source exist; float weights, FontFeatures/FontFallbacks, virtual system aliases and full facade remain."
+    },
+    {
+      "id": "TEXT02",
+      "source": "crates/gpui/src/text_system.rs",
+      "owner": "FontMetrics/TextSystem metric helpers",
+      "members": [
+        "units_per_em",
+        "ascent",
+        "descent",
+        "line_gap",
+        "underline_position",
+        "underline_thickness",
+        "cap_height",
+        "x_height",
+        "bounding_box",
+        "baseline_offset",
+        "underline_y_offset"
+      ],
+      "status": "partial",
+      "implementation": "src/text/metrics.c3",
+      "evidence": "tests/platform/windows/font_metrics.c3",
+      "gap": "T98 copied design values, checked at_size scaling and signed baseline/underline formulas execute with real DirectWrite. Retained TextSystem/FontId cache and other OS backends remain."
+    },
+    {
+      "id": "TEXT03",
+      "source": "crates/gpui/src/text_system.rs",
+      "owner": "TextSystem character measurements",
+      "members": [
+        "advance",
+        "typographic_bounds",
+        "em_width",
+        "em_advance",
+        "ch_width",
+        "ch_advance",
+        "layout_width"
+      ],
+      "status": "partial",
+      "implementation": "src/text/metrics.c3",
+      "evidence": "tests/platform/windows/font_metrics.c3",
+      "gap": "T98 primary character_metrics returns ideal advance, baseline bounds and explicit missing-glyph diagnostics; shaped Atlas.measure is separate. Convenience em/ch wrappers, stable glyph facade and broader fallback/shaping services remain."
+    },
+    {
+      "id": "TEXT04",
+      "source": "crates/gpui/src/text_system.rs",
+      "owner": "TextSystem font providers",
+      "members": [
+        "all_font_names",
+        "add_fonts",
+        "resolve_font",
+        "get_font_for_id",
+        "prewarm_fonts"
+      ],
+      "status": "partial",
+      "implementation": "src/text/font_file.c3",
+      "evidence": "tests/platform/windows/font_files.c3",
+      "gap": "T97 immutable copied single-file collections, family enumeration and source-specific selection execute. Global sorted system enumeration, combined font sets, registration-generation invalidation, prewarm and full resolution/fallback remain."
     }
   ],
   "next_priority": [

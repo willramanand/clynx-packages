@@ -16,7 +16,10 @@ EXTRA_HEADERS = {
 SELECTED = {
     'IDWriteFactory': ['GetSystemFontCollection', 'CreateTextFormat', 'CreateTextLayout', 'CreateGlyphRunAnalysis', 'RegisterFontFileLoader', 'UnregisterFontFileLoader'],
     'IDWriteFontCollection': ['FindFamilyName', 'GetFontFamilyCount', 'GetFontFamily'],
-    'IDWriteFontFamily': ['GetFamilyNames'],
+    'IDWriteFontFamily': ['GetFamilyNames', 'GetFirstMatchingFont'],
+    'IDWriteFont': ['CreateFontFace'],
+    'IDWriteFontFace': ['GetGlyphIndices', 'GetDesignGlyphMetrics'],
+    'IDWriteFontFace1': ['GetMetrics'],
     'IDWriteLocalizedStrings': ['GetCount', 'FindLocaleName', 'GetStringLength', 'GetString'],
     'IDWriteFactory3': ['CreateFontCollectionFromFontSet'],
     'IDWriteFactory5': ['CreateFontSetBuilder', 'CreateInMemoryFontFileLoader'],

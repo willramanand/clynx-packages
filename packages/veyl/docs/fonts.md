@@ -73,3 +73,31 @@ licenses have not been added; the tests use original rectangle fonts.
 [T96 evidence](validation-t96.md) and [T97 evidence](validation-t97.md) cover
 portable values/provider lifetime and actual DirectWrite CPU execution. Live
 visual review and other-platform text backends remain unqualified.
+
+## Font and glyph measurements
+
+`Atlas.font_metrics(font = {})` returns copied design units: units per em, ascent,
+signed descent, line gap, underline position/thickness, cap/x heights and the
+font-wide bounding box. `FontMetrics.at_size(pixels)` scales into copied
+`FontMeasurements`, accepting positive finite sizes up to 128px, including
+fractional sizes. Invalid units/signs/bounds, nonfinite values and scaled overflow
+reject. Copied results remain usable after their source font is released.
+
+The signed convention and formulas follow pinned GPUI. Descent is negative and
+font/glyph boxes use baseline design coordinates with upward Y.
+`FontMeasurements.baseline_offset(line_height)` computes
+`(line_height - ascent - descent) / 2 + ascent`; `underline_y_offset` adds
+`descent * 0.618`. These preserve the upstream contract. They do not yet change
+element line-height painting or add decorations.
+
+`Atlas.character_metrics(scalar, pixels, font = {})` returns a copied primary-face
+glyph index, ideal horizontal advance and typographic bounds. An unmapped valid
+scalar explicitly returns `missing = true`, glyph zero and .notdef measurements;
+there is no hidden fallback. Glyph indices are diagnostic values, not owning
+handles. Space can have advance with empty bounds. Contextual shaping can differ
+from an individual character's ideal advance; use `Atlas.measure` for line width.
+
+Queries obey atlas thread/source guards and do not publish runs/pixels. Native
+face references remain scoped. [T98 evidence](validation-t98.md) records execution
+and independent SDK structure checks. Full retained text services/cache/fallback,
+rich runs and other-platform text remain incomplete.
