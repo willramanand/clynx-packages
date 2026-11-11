@@ -36,7 +36,7 @@ fn void scene_values()
     check(@fault_is(gpu::validate_scene(invalid[..]), gpu::INVALID_SCENE), "Unclamped forged border rejects");
     invalid[0] = q; invalid[0].shape_x = 41;
     check(@fault_is(gpu::validate_scene(invalid[..]), gpu::INVALID_SCENE), "Crop outside original shape rejects");
-    invalid[0] = q; invalid[0].reserved1 = 1;
+    invalid[0] = q; invalid[0].paint_mode = 3;
     check(@fault_is(gpu::validate_scene(invalid[..]), gpu::INVALID_SCENE), "Reserved shader attribute rejects");
     scene.reset();
     scene.rounded({0, 0, 2, 1}, color, 100, 100)!!;

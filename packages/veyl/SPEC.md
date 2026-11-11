@@ -262,6 +262,8 @@ V129: bundled FontFile ! immutable copied input, bounded admission before native
 
 V130: font/design glyph metrics ! copied C3 values, finite validated units/bounds + checked size scaling; source/thread guards before native work and no atlas publication; native primary family/face shared with selected Font, explicit temporary face references released on success/failure; scalar lookup includes supplementary Unicode, malformed scalars reject, zero glyph explicitly reported missing without hidden fallback; signed descent/baseline/underline formulas match pinned GPUI contract, font bounding boxes use baseline design coordinates; portable arithmetic/admission and actual original-font/system metrics/glyph geometry + SDK layout facts checked safe/unchecked; no rich runs/line-height paint/full typography claim.
 
+V131: two-stop gradients ! copied bounded angle/stops/colors/space, explicit equal-stop hard edge and invalid-input rollback; packed scene identity/layout + shader share seven float4 attributes, old primitive modes reject incompatible gradient payload; original bounds/direction survive clipping, CPU reference follows pinned GPUI angle/aspect mapping and sRGB/Oklab interpolation with existing exact linear-output transfer; Element/custom share renderer, solid interaction states override gradient, failed frames preserve prior scene; portable checked/unchecked value/geometry/state checks + actual headless shader/pipeline validation, live pixels/dither/performance remain unqualified.
+
 ## §T
 
 id|status|task|cites
@@ -399,6 +401,7 @@ T95|x|T5 path drawing: pinned private Lyon fill/stroke tessellation, checked C3 
 T96|x|T5 copied font family/face selection: canonical Font values, selected DirectWrite collection/format, full atlas identity and text/editor geometry propagation, CPU face/cache/ownership/rollback checks; establish fixed GPUI-core planning progress baseline and reports excluding Kit|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V128,I.fonts,I.text,I.elements,I.check
 T97|x|T5 immutable bundled font files: checked C3 registry/explicit owner and borrowed font source identity, private in-memory DirectWrite collections/family enumeration, original deterministic TTF fixtures, portable ownership and actual CPU shaping/cache/retirement rollback checks|V1,V3,V5,V6,V9,V16,V18,V19,V32,V33,V128,V129,I.fonts,I.ownership,I.check
 T98|x|T5 copied font metrics and primary glyph measurements: pinned GPUI metric/sign/baseline/underline semantics, private DirectWrite face metrics/glyph lookup, bounded scaling, original font geometry and source/ABI/cleanup checks; richer typography remains|V1,V5,V6,V9,V16,V18,V19,V32,V33,V128,V129,V130,I.fonts,I.text,I.check
+T99|x|T5 two-stop gradient primitive: copied sRGB/Oklab values, original-bound clipped rounded fills/strokes, seven-attribute shader/validation, Element/custom integration and CPU geometry/color/state regressions; headless GPU pipeline check|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V127,V131,I.elements,I.check
 
 ## §B
 
@@ -670,3 +673,4 @@ B263|2026-11-10|font ownership fixture reused reserved alias keyword|rename alia
 B264|2026-11-10|font lease-capacity fixture assigned value to foreach reference pointer|explicit dereference on assignment; mechanical fixture fix, V129 unchanged
 B265|2026-11-10|native font raster fixture omitted required multiline loop braces|bracket outer loop; mechanical fixture fix, V129 unchanged
 B266|2026-11-10|bundled-font editor fixture omitted root key in exact path lookup|include root and child keys; fixture identity correction, V129 unchanged
+B267|2026-11-10|old shape rejection fixture referenced renamed reserved instance field|paint_mode3 now tests unknown paint tag; mechanical migration, V131 unchanged

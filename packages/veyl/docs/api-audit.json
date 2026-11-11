@@ -80,6 +80,16 @@
       "path": "crates/gpui_windows/src/direct_write.rs",
       "git_blob": "82ff963c1d7136af3d387f05169f9f3fcbcc0455",
       "line_count": 2076
+    },
+    {
+      "path": "crates/gpui/src/color.rs",
+      "git_blob": "3bd893f99357051e1936f52e22c4c40d6dd24887",
+      "line_count": 1070
+    },
+    {
+      "path": "crates/gpui_windows/src/shaders.hlsl",
+      "git_blob": "2f9a00c4186c37269e1b16f63838816e42179ec1",
+      "line_count": 1268
     }
   ],
   "root_reexports": [
@@ -925,11 +935,31 @@
       "implementation": "src/text/font_file.c3",
       "evidence": "tests/platform/windows/font_files.c3",
       "gap": "T97 immutable copied single-file collections, family enumeration and source-specific selection execute. Global sorted system enumeration, combined font sets, registration-generation invalidation, prewarm and full resolution/fallback remain."
+    },
+    {
+      "id": "COLOR01",
+      "source": "crates/gpui/src/color.rs",
+      "owner": "Background/LinearColorStop/ColorSpace",
+      "members": [
+        "solid_background",
+        "linear_gradient",
+        "linear_color_stop",
+        "color_space",
+        "opacity",
+        "is_transparent",
+        "as_solid",
+        "pattern_slash",
+        "checkerboard"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/gradient.c3",
+      "evidence": "tests/unit/gradients.c3",
+      "gap": "T99 copied two-stop sRGB/Oklab values and clipped rounded scene/Element/custom gradients execute with selected angle/aspect geometry; solid overrides and shader admission checked. Full Background/opacity/refinement/pattern APIs, gradient paths and live/readback/performance qualification remain."
     }
   ],
   "next_priority": [
     "Window/AppContext services, DPI integration and remaining manual element APIs; live multi-window qualification pending",
-    "Richer typography/assets after T96 installed faces and T97 bundled font files; gradients/shadows, ordered backdrop materials and SVG/path antialiasing",
+    "Richer typography/assets, shadow/mask primitives and ordered backdrop materials; gradient path fills, patterns and SVG/path antialiasing after T99 gradient quads",
     "Multi-window/native services/accessibility",
     "Window DPI integration and retained layout/style/context breadth"
   ],

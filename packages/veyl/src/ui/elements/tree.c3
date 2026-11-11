@@ -61,6 +61,8 @@ struct Element
     uint action_listener_count;
     bindings::Context context_tag;
     ui::Color background, hover, pressed, foreground, focus_color, border_color;
+    ui::LinearGradient gradient_fill;
+    bool has_gradient;
     ui::Action action;
     String text;
     bool is_container, is_row, reverses, wraps, wrap_reverses, has_background, has_hover, has_pressed, clips, scrolls, scrolls_x;
@@ -112,7 +114,8 @@ fn Element Element.bottom(self, Length offset)
 {
     self.insets.bottom = {offset, true}; if (self.placement == Placement.FLOW) self.placement = Placement.RELATIVE; return self;
 }
-fn Element Element.bg(self, ui::Color color) { self.background = color; self.has_background = true; return self; }
+fn Element Element.bg(self, ui::Color color) { self.background = color; self.has_background = true; self.has_gradient=false; return self; }
+fn Element Element.gradient(self, ui::LinearGradient gradient) { self.gradient_fill=gradient; self.has_gradient=true; self.has_background=true; return self; }
 fn Element Element.rounded(self, float radius) { self.corner_radius = radius; return self; }
 fn Element Element.border(self, float width, ui::Color color) { self.border_width = width; self.border_color = color; return self; }
 fn Element Element.picture(self, image::Owner source, ImageFit fit = ImageFit.CONTAIN, ui::Color tint = {1, 1, 1, 1})
@@ -328,7 +331,7 @@ fn bool valid_element(Element e) @private =>
     (!e.composing || e.editable) && valid_action_listeners(e) &&
     (!(e.scrolls || e.scrolls_x) || e.is_container) &&
     (!e.has_tracker || e.scrolls || e.scrolls_x) &&
-    finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color) && finite_color(e.border_color);
+    (!e.has_gradient || e.gradient_fill.valid()) && finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color) && finite_color(e.border_color);
 
 fn State*? validate_tree(Tree* tree) @private
 {
@@ -609,12 +612,14 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
         if (node.style.has_background)
         {
             ui::Color color = node.style.background;
+            bool gradient=node.style.has_gradient;
             if (node.id.equals(hovered))
             {
-                if (node.style.has_hover) color = node.style.hover;
-                if (node.style.has_pressed && state.pointer.down && node.id.equals(state.armed) && node.style.action == state.armed_action) color = node.style.pressed;
+                if (node.style.has_hover) { color = node.style.hover; gradient=false; }
+                if (node.style.has_pressed && state.pointer.down && node.id.equals(state.armed) && node.style.action == state.armed_action) { color = node.style.pressed; gradient=false; }
             }
-            state.staging.rounded(node.bounds, color, node.style.corner_radius)!;
+            if (gradient) { state.staging.gradient(node.bounds,node.style.gradient_fill,node.style.corner_radius)!; }
+            else { state.staging.rounded(node.bounds, color, node.style.corner_radius)!; }
         }
         paint_image(state, node)!;
         if (node.style.border_width) state.staging.rounded(node.bounds, node.style.border_color, node.style.corner_radius, node.style.border_width)!;

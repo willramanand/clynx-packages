@@ -15,8 +15,9 @@ and matching atlas/editor geometry ([evidence](docs/validation-t96.md)).
 T97 adds bundled font files and family enumeration with checked source ownership
 ([evidence](docs/validation-t97.md)). T98 adds font/glyph measurements and baseline
 helpers ([evidence](docs/validation-t98.md)); the text system remains partial.
-Next prioritize richer typography/assets,
-gradients/shadows and
+T99 adds two-stop sRGB/Oklab gradients for scenes/elements/custom paint
+([evidence](docs/validation-t99.md)); gradient paths/patterns and richer primitives
+remain. Next prioritize richer typography/assets, shadows and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
 for the versioned C API, bundle/style tables, typed reactive store, native
 expression VM, retained keyed patches and optional QuickJS. Build those as

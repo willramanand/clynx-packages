@@ -8,7 +8,7 @@ import custom_children_checks;
 import dynamic_element_checks;
 import window_checks;
 import desktop_checks;
-import path_checks;
+import path_checks, gradient_checks;
 import font_checks, font_file_checks, font_metric_checks;
 import composition_checks_ui;
 import any_view_checks;
@@ -69,7 +69,7 @@ import variable_pending_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
-    scroll_checks::run(); input_checks::run(); layout_checks::run(); frame_layout_checks::run(); custom_element_checks::run(); custom_children_checks::run(); dynamic_element_checks::run(); window_checks::run(); desktop_checks::run(); path_checks::run(); font_checks::run();
+    scroll_checks::run(); input_checks::run(); layout_checks::run(); frame_layout_checks::run(); custom_element_checks::run(); custom_children_checks::run(); dynamic_element_checks::run(); window_checks::run(); desktop_checks::run(); path_checks::run(); gradient_checks::run(); font_checks::run();
     font_file_checks::run();
     font_metric_checks::run(); composition_checks_ui::run(); any_view_checks::run(); unicode_checks::run();
     grapheme_checks::run();

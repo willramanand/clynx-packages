@@ -6,7 +6,7 @@ Reference: [GPUI at `f0d896f2c18a543335eb155f729d36b624695591`](https://github.c
 
 The root file has 41 top-level `pub use` statements, several exporting whole modules or other crates. This is a lexical statement count, not a symbol/feature count. The ledger records their conditions, including profiler, test-support, seeds, queue and non-wasm exports. Public modules, public extern crates and macro-generated APIs also contribute to the real facade. Wildcard targets outside the selected Element/View/Window/layout contracts are explicitly not fully enumerated. Existing entity/input/list work is not silently counted as whole-module coverage.
 
-`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 38 rows group related contracts and cannot be used as an API denominator.
+`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 39 rows group related contracts and cannot be used as an API denominator.
 
 ## Selected contracts
 
@@ -91,3 +91,11 @@ the transitive text facade remains incomplete and the audited percentage is unse
 
 See [T96](validation-t96.md), [T97](validation-t97.md), [T98](validation-t98.md)
 and [font API](fonts.md) for evidence and lifetime conventions.
+
+## Selected background contract (T99)
+
+| ID | Contract | State | Mapping and gaps |
+|---|---|---|---|
+| COLOR01 | `Background/LinearColorStop/ColorSpace` | partial | [src/ui/gradient.c3](../src/ui/gradient.c3); T99 copied two-stop sRGB/Oklab values and clipped rounded scene/Element/custom gradients execute with selected angle/aspect geometry; solid overrides and shader admission checked. Full Background/opacity/refinement/pattern APIs, gradient paths and live/readback/performance qualification remain. |
+
+See [gradient API](gradients.md) and [T99 evidence](validation-t99.md).

@@ -2,18 +2,19 @@ module gpu;
 import std::math, input, text, image;
 
 excuse { INITIALIZATION_FAILED, RENDER_FAILED, INVALID_SCENE, WRONG_THREAD }
-// Five float4 instance attributes: rect, linear color, atlas, original shape,
-// radius/stroke/reserved. Triangle mode (2) uses shape.xy/zw and radius/stroke
+// Seven float4 instance attributes: rect, color0, atlas, original shape,
+// radius/stroke/modes, color1 and gradient direction/stops. Triangle mode (2) uses shape.xy/zw and radius/stroke
 // for its three client-pixel points; rect is its clipped bounding rectangle.
 // Shape coordinates remain in client pixels when rect
 // coordinates are converted to clip space by the renderer.
 struct Quad
 {
     float x, y, width, height, r, g, b, a, u, v, uw, vh;
-    float shape_x, shape_y, shape_width, shape_height, radius, stroke, image_mode, reserved1;
+    float shape_x, shape_y, shape_width, shape_height, radius, stroke, image_mode, paint_mode;
+    float color1_r,color1_g,color1_b,color1_a,gradient_x,gradient_y,stop0,stop1;
 }
-$assert Quad::size == 80 && $reflect(Quad.r).offset == 16 && $reflect(Quad.u).offset == 32 &&
-    $reflect(Quad.shape_x).offset == 48 && $reflect(Quad.radius).offset == 64 : "Quad must match five shader float4 attributes";
+$assert Quad::size == 112 && $reflect(Quad.r).offset == 16 && $reflect(Quad.u).offset == 32 &&
+    $reflect(Quad.shape_x).offset == 48 && $reflect(Quad.radius).offset == 64 && $reflect(Quad.color1_r).offset == 80 && $reflect(Quad.gradient_x).offset == 96 : "Quad must match seven shader float4 attributes";
 alias Input = input::Batch;
 const QUAD_CAPACITY = 8192;
 
@@ -21,7 +22,19 @@ fn bool valid_shape(Quad q) @private
 {
     if (!math::is_finite(q.shape_x) || !math::is_finite(q.shape_y) ||
         !math::is_finite(q.shape_width) || !math::is_finite(q.shape_height) ||
-        !math::is_finite(q.radius) || !math::is_finite(q.stroke) || q.reserved1) return false;
+        !math::is_finite(q.radius) || !math::is_finite(q.stroke)) return false;
+    if (q.paint_mode != 0 && q.paint_mode != 1 && q.paint_mode != 2) return false;
+    if (!q.paint_mode)
+    {
+        if (q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.gradient_x || q.gradient_y || q.stop0 || q.stop1) return false;
+    }
+    else
+    {
+        if (q.image_mode || !math::is_finite(q.color1_r) || !math::is_finite(q.color1_g) || !math::is_finite(q.color1_b) || !math::is_finite(q.color1_a) || !math::is_finite(q.gradient_x) || !math::is_finite(q.gradient_y) || !math::is_finite(q.stop0) || !math::is_finite(q.stop1)) return false;
+        if (q.a<0 || q.a>1 || q.color1_a<0 || q.color1_a>1 || q.stop0<0 || q.stop1>1 || q.stop0>q.stop1 || math::abs(q.gradient_x*q.gradient_x+q.gradient_y*q.gradient_y-1)>0.0001f || q.shape_width<=0 || q.shape_height<=0) return false;
+        if (q.paint_mode == 1 && (q.r<0 || q.r>1 || q.g<0 || q.g>1 || q.b<0 || q.b>1 || q.color1_r<0 || q.color1_r>1 || q.color1_g<0 || q.color1_g>1 || q.color1_b<0 || q.color1_b>1)) return false;
+        if (q.paint_mode == 2 && (q.r<0 || q.r>1.00001f || math::abs(q.g)>1 || math::abs(q.b)>1 || q.color1_r<0 || q.color1_r>1.00001f || math::abs(q.color1_g)>1 || math::abs(q.color1_b)>1)) return false;
+    }
     if (q.image_mode == 2)
     {
         double area=((double)q.shape_width-q.shape_x)*((double)q.stroke-q.shape_y)-((double)q.shape_height-q.shape_y)*((double)q.radius-q.shape_x);
@@ -34,7 +47,7 @@ fn bool valid_shape(Quad q) @private
     }
     if (q.radius < 0 || q.stroke < 0 || q.shape_width < 0 || q.shape_height < 0 || (q.image_mode != 0 && q.image_mode != 1)) return false;
     if (q.image_mode && (q.radius || q.stroke)) return false;
-    if (!q.radius && !q.stroke) return true;
+    if (!q.radius && !q.stroke && !q.paint_mode) return true;
     float half = (q.shape_width < q.shape_height ? q.shape_width : q.shape_height) / 2;
     return q.radius <= half && q.stroke <= half &&
         math::is_finite(q.shape_x + q.shape_width) && math::is_finite(q.shape_y + q.shape_height) &&

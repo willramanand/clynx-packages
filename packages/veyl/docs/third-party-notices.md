@@ -105,3 +105,8 @@ T98 selected font metric scaling, signed glyph/font bounds and baseline/underlin
 formulas adapt pinned GPUI `text_system.rs` and `gpui_windows/direct_write.rs`.
 Copyright Zed Industries, Apache-2.0; source identities are in the port map.
 The retained GPUI license applies; C3 ownership and native ABI code are original.
+
+T99 gradient values, angle/aspect mapping and selected Oklab transforms adapt
+GPUI `color.rs` and Windows `shaders.hlsl`, copyright Zed Industries, Apache-2.0.
+Source identities are in the port map; the existing retained GPUI license applies.
+The C3/renderer boundary and exact sRGB output conversion remain original.

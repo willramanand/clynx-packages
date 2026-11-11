@@ -724,3 +724,12 @@ primary families before publication. Raw DirectWrite objects stay private; bundl
 providers use explicit FontFile owners, checked weak selector identities and
 scoped native layout pins. Registry epochs separate cached sources. Font bytes
 copy into a private collection; normal assignment does not retain. See [font API](fonts.md).
+
+## Gradient primitives
+
+Copied two-stop values enter scene/Element/custom painting through shared admission.
+The renderer packet has seven float4 attributes (112 bytes): rect, color0, atlas,
+original shape, radius/stroke/modes, color1 and direction/stops. Gradient endpoints
+are prepared once as encoded sRGB or Oklab; the fragment returns linear RGB to the
+existing output target. Clipping preserves original bounds. This adds 32 bytes
+per instance; no performance improvement is claimed. See [gradient API](gradients.md).

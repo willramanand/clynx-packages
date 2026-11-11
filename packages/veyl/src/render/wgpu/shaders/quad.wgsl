@@ -4,6 +4,8 @@ struct Out {
     @location(1) uv: vec2f,
     @location(2) @interpolate(flat) shape: vec4f,
     @location(3) @interpolate(flat) style: vec4f,
+    @location(4) @interpolate(flat) color1: vec4f,
+    @location(5) @interpolate(flat) gradient: vec4f,
 };
 @group(0) @binding(0) var atlas: texture_2d<f32>;
 @group(0) @binding(1) var images: texture_2d<f32>;
@@ -11,7 +13,8 @@ struct Out {
 @vertex fn vs(@builtin(vertex_index) index: u32,
               @location(0) rect: vec4f, @location(1) color: vec4f,
               @location(2) uv: vec4f, @location(3) shape: vec4f,
-              @location(4) style: vec4f) -> Out {
+              @location(4) style: vec4f, @location(5) color1: vec4f,
+              @location(6) gradient: vec4f) -> Out {
     let corners = array<vec2f, 6>(
         vec2f(0,0), vec2f(1,0), vec2f(0,1),
         vec2f(0,1), vec2f(1,0), vec2f(1,1));
@@ -21,6 +24,8 @@ struct Out {
     result.uv = uv.xy + corners[index] * uv.zw;
     result.shape = shape;
     result.style = style;
+    result.color1 = color1;
+    result.gradient = gradient;
     return result;
 }
 
@@ -39,6 +44,30 @@ fn path_inside(a: vec2f, b: vec2f, p: vec2f) -> bool {
     let value = path_edge(a, b, p);
     return value > 0 || (value == 0 && (b.y < a.y || (b.y == a.y && b.x > a.x)));
 }
+// Selected gradient mapping and Oklab conversion adapted from GPUI shaders.hlsl.
+// Copyright Zed Industries, Apache-2.0; see docs/third-party-notices.md.
+fn srgb_decode(c: vec3f) -> vec3f {
+    return select(pow((c + vec3f(0.055)) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
+}
+fn gradient_color(in: Out) -> vec4f {
+    let offset = in.position.xy - in.shape.xy - in.shape.zw * 0.5;
+    let extent = select(in.shape.w, in.shape.z, abs(in.gradient.x) > abs(in.gradient.y));
+    let position = dot(offset, in.gradient.xy) / extent + 0.5;
+    var t = select(0.0, 1.0, position >= in.gradient.w);
+    if (in.gradient.z != in.gradient.w) {
+        t = clamp((position - in.gradient.z) / (in.gradient.w - in.gradient.z), 0.0, 1.0);
+    }
+    let color = mix(in.color, in.color1, t);
+    if (in.style.w == 1) { return vec4f(srgb_decode(color.rgb), color.a); }
+    let lms = vec3f(color.r + 0.3963377774 * color.g + 0.2158037573 * color.b,
+                   color.r - 0.1055613458 * color.g - 0.0638541728 * color.b,
+                   color.r - 0.0894841775 * color.g - 1.2914855480 * color.b);
+    let cube = lms * lms * lms;
+    let linear = vec3f(4.0767416621 * cube.x - 3.3077115913 * cube.y + 0.2309699292 * cube.z,
+                     -1.2684380046 * cube.x + 2.6097574011 * cube.y - 0.3413193965 * cube.z,
+                     -0.0041960863 * cube.x - 0.7034186147 * cube.y + 1.7076147010 * cube.z);
+    return vec4f(clamp(linear, vec3f(0), vec3f(1)), color.a);
+}
 @fragment fn fs(in: Out) -> @location(0) vec4f {
     if (in.style.z == 2) {
         let a = in.shape.xy;
@@ -52,7 +81,10 @@ fn path_inside(a: vec2f, b: vec2f, p: vec2f) -> bool {
         // RGBA8 sRGB sampling decodes RGB once; source alpha stays linear.
         return textureLoad(images, vec2i(floor(in.uv)), 0) * in.color;
     }
-    var coverage = textureLoad(atlas, vec2i(floor(in.uv)), 0).r;
+    var color = in.color;
+    var coverage = 1.0;
+    if (in.style.w == 0) { coverage = textureLoad(atlas, vec2i(floor(in.uv)), 0).r; }
+    else { color = gradient_color(in); }
     if (in.style.x > 0 || in.style.y > 0) {
         let half_size = in.shape.zw * 0.5;
         let q = abs(in.position.xy - in.shape.xy - half_size) - half_size + vec2f(in.style.x);
@@ -63,5 +95,5 @@ fn path_inside(a: vec2f, b: vec2f, p: vec2f) -> bool {
         }
         coverage *= shape_coverage;
     }
-    return vec4f(in.color.rgb, in.color.a * coverage);
+    return vec4f(color.rgb, color.a * coverage);
 }

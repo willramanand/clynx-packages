@@ -3045,3 +3045,7 @@ Explicit owners keep borrowed Font selectors live; selectors never retain on
 assignment. Native layouts temporarily clone an owner, and source generations
 separate atlas entries even for identical family names. Stale selectors reject
 before cache hits. See [font ownership](fonts.md#bundled-font-files).
+
+`ui::linear_gradient` creates copied two-stop sRGB/Oklab values. Scene.gradient,
+Element.gradient and CustomContext.gradient share clipped rounded rendering.
+Explicit solid hover/pressed states override the base gradient. See [gradients](gradients.md).

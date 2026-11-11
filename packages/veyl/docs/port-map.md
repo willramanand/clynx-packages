@@ -1074,3 +1074,18 @@ Apache-2.0 attribution remains. Descent is negative and metric boxes use baselin
 design coordinates with upward Y. UI rectangles remain downward Y. Missing
 primary scalars report glyph zero/.notdef, separate from shaped fallback. Retained
 text cache/services and full typography remain; see [T98](validation-t98.md).
+
+## T99 gradient values and angle mapping
+
+At Zed `f0d896f2c18a543335eb155f729d36b624695591`, selected two-stop values,
+color-space conversion and aspect-adjusted angle mapping follow:
+
+| Source | Git blob | Lines |
+|---|---|---|
+| [color.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs) | `3bd893f99357051e1936f52e22c4c40d6dd24887` | 1070 |
+| [Windows shaders.hlsl](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui_windows/src/shaders.hlsl) | `2f9a00c4186c37269e1b16f63838816e42179ec1` | 1268 |
+
+Apache-2.0 attribution retained. Exact sRGB transfer/linear output replace the
+reference gamma approximation. Equal stops have an explicit hard edge; dither is
+deferred. C3 scene lifetime/admission and WGSL interface adaptation are original.
+See [T99 evidence](validation-t99.md); no full Background/CSS or live parity claim.
