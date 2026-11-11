@@ -289,7 +289,34 @@ fn void? run()
             }
         }
     }
-    feature_file.release()!;
+    text::FontFile narrow_file=text::font_bytes(&feature_fonts,font_fixture::NARROW[..])!;
+    text::FontFile wide_file=text::font_bytes(&feature_fonts,font_fixture::WIDE[..])!;
+    text::Font narrow_face=narrow_file.select("GPUI-C3-TestFont")!;
+    text::Font wide_face=wide_file.select("GPUI-C3-TestFont")!;
+    for (uint variant=0;variant<3;variant++)
+    {
+        text::FontRun[2] font_runs={{1,variant == 0 ? narrow_face : wide_face},{1,variant == 0 ? wide_face : narrow_face}};
+        if (variant == 2) font_runs={{1,faces[1]},{1,faces[3]}};
+        scene.reset_text()!;
+        text::Run shaped=scene.atlas.prepare_runs("AB",20,font_runs[..])!;
+        if (math::abs(shaped.width-30)>0.01f) return gpu::RENDER_FAILED~;
+        float left=12-shaped.offset_x; float top=16-shaped.offset_y;
+        scene.shaped_run(shaped,12,16,ink)!;
+        capture(&device,scene,bytes,true,false,{0,0,0,0})!;
+        for (uint y=0;y<H;y++)
+        {
+            for (uint x=0;x<W;x++)
+            {
+                float mask=0;
+                if (x+0.5f>=left && y+0.5f>=top && x+0.5f<left+shaped.pixel_width && y+0.5f<top+shaped.pixel_height)
+                {
+                    mask=scene.atlas.pixels[(shaped.y+y-(uint)top)*text::WIDTH+shaped.x+x-(uint)left]/255.0f;
+                }
+                pixel("shared-layout mixed font mask",bytes,x,y,over(ink,{0,0,0,0},mask),2,ink);
+            }
+        }
+    }
+    narrow_file.release()!; wide_file.release()!; feature_file.release()!;
     // Lyon rectangle with a hole; half alpha catches triangle seam overdraw.
     scene.reset(); paths::Registry paths; paths.init()!; defer paths.close()!!;
     paths::Builder builder=paths::fill();

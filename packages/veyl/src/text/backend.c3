@@ -5,5 +5,7 @@ struct Layout { void* state; Metrics metrics; Overhang overhang; }
 struct FontData { void* state; }
 // Selected backend implements Layout.open_font(String,uint,text::Font), close and
 // raster(char[],uint,uint,float,float). Atlas owns only copied C3 values/pixels.
+// Layout.open_runs(String,uint,text::FontRuns) shapes the entire UTF8 line in
+// one native layout; the backend converts validated run lengths to native ranges.
 // Geometry queries accept the original UTF8 value + byte positions and return
 // text::geometry values. Backend-specific code handles native offset conversion.

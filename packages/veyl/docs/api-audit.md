@@ -6,7 +6,7 @@ Reference: [GPUI at `f0d896f2c18a543335eb155f729d36b624695591`](https://github.c
 
 The root file has 41 top-level `pub use` statements, several exporting whole modules or other crates. This is a lexical statement count, not a symbol/feature count. The ledger records their conditions, including profiler, test-support, seeds, queue and non-wasm exports. Public modules, public extern crates and macro-generated APIs also contribute to the real facade. Wildcard targets outside the selected Element/View/Window/layout contracts are explicitly not fully enumerated. Existing entity/input/list work is not silently counted as whole-module coverage.
 
-`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 46 rows group related contracts and cannot be used as an API denominator.
+`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 47 rows group related contracts and cannot be used as an API denominator.
 
 ## Selected contracts
 
@@ -168,3 +168,11 @@ threading/async/SVG/App surfaces. See [cache API](svg-cache.md) and
 | FONTFEATURE01 | FontFeatures tag/value list, calt helper and native application | partial | [Copied C3 features](../src/text/features.c3); ordered bounded pairs/first lookup, pinned calt-only helper/default policy, font/atlas/Frame identity and actual original-font DirectWrite GSUB/raster/geometry/fault checks execute. Rich spans, serde/schema facade, axes/fallbacks and broad platform/visual/performance qualification remain. |
 
 See [font features](font-features.md) and [T107 evidence](validation-t107.md).
+
+## Selected font-run layout contract (T108)
+
+| ID | Contract | State | Mapping and gaps |
+|---|---|---|---|
+| FONTRUN01 | UTF8 FontRun conversion and mixed-font line layout | partial | [Copied C3 runs](../src/text/runs.c3); shared native layout applies per-range font collections/faces/features, with atlas/geometry identity and copied static Frame/erased admission. Per-run paint/decorations, rich editors, wrapping/truncation, force-width/retained line facade and broader qualification remain. |
+
+See [font-run API](font-runs.md) and [T108 evidence](validation-t108.md).

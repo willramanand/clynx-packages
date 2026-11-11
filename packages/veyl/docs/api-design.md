@@ -3078,3 +3078,9 @@ See [SVG assets](svg-assets.md) for lifetimes, supported subset and remaining fa
 returns a validated selector used consistently for shaping/raster and editor
 geometry. Feature inspection preserves missing/explicit-zero distinctions and
 the pinned calt-only disable helper. See [font features](font-features.md).
+
+`text::FontRun` uses UTF8 byte lengths and copied selectors. Static labels accept
+`.font_runs(spans)`; atlas preparation/measurement and geometry queries share the
+same whole-line native layout. Frame and erased descriptions copy the borrowed
+slice before later use. FontFile ownership stays explicit. See [run API](font-runs.md)
+for bounds, single-color scope and remaining rich-text work.

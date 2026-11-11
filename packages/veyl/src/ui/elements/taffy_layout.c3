@@ -26,7 +26,8 @@ fn void? prepare_content(State* state) @private
         if (node.style.shaped)
         {
             String value=(String)state.text[node.text_offset:node.text_length];
-            node.text_run=node.style.editable ? state.staging.atlas.measure(value,node.style.font_size,node.style.font_face)! : state.staging.atlas.prepare(value,node.style.font_size,node.style.font_face)!;
+            if (node.font_runs.count) { node.text_run=state.staging.atlas.prepare_runs(value,node.style.font_size,node.font_runs.entries[:node.font_runs.count])!; }
+            else { node.text_run=node.style.editable ? state.staging.atlas.measure(value,node.style.font_size,node.style.font_face)! : state.staging.atlas.prepare(value,node.style.font_size,node.style.font_face)!; }
             width=node.text_run.width; height=node.text_run.height;
         }
         if (node.style.has_image)
@@ -63,6 +64,7 @@ fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
     // scoped slice for descriptor validation (including selection/composition).
     Element description=node.style;
     description.text=(String)state.text[node.text_offset:node.text_length];
+    description.run_styles=node.font_runs.entries[:node.font_runs.count];
     frame_ly::Style style=description.layout_style()!;
     if (pass.natural)
     {

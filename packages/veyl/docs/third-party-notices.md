@@ -142,3 +142,8 @@ feature policy adapt pinned GPUI text_system/font_features.rs and Windows
 direct_write.rs, copyright Zed Industries, Apache-2.0. The retained GPUI license
 applies. New GSUB/rectangle test font software and outlines are original project
 fixtures generated from the public OpenType format specification.
+
+T108 selected UTF8 FontRun conversion and shared-layout ranged font application
+adapt the already pinned GPUI text_system.rs and gpui_windows/direct_write.rs,
+copyright Zed Industries, Apache-2.0. The retained GPUI license applies. Bounded
+copied C3 representations and explicit checked source handling are original.

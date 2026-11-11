@@ -704,6 +704,12 @@ behavior. Keep a few ownership checks early because they define the public API.
 
 ## Remaining completion areas
 
+T108 adds shared-layout mixed-font/feature ranges for static labels and matching
+atlas/caret/hit/selection queries, with copied frame/erased descriptions and native
+source pins ([run API](docs/font-runs.md)). Per-run colors/backgrounds/decorations
+and the full rich-text facade remain next typography work; this partial slice
+does not earn a full fixed-checklist point.
+
 This summary contains 12 work streams, each with multiple features. The pinned
 [port inventory](docs/port-inventory.md) now lists 30 core behavior families and
 records 46 GPUI root module declarations plus 70 public Kit component modules.

@@ -1182,3 +1182,13 @@ Apache-2.0 attribution remains. C3 copied/bounded storage, canonical identity an
 private ABI implementation are original. The new GSUB/rectangle fixture is original
 software generated from Microsoft's OpenType format, with no third-party outlines.
 See [T107 evidence](validation-t107.md).
+
+## T108 mixed-font ranges
+
+Selected UTF8 font-run lengths/conversion follow the already pinned text_system.rs,
+blob `0b75b980e6e440682a78db3e8b8ef94d71189026`; native ranged formatting follows
+gpui_windows/direct_write.rs, blob `82ff963c1d7136af3d387f05169f9f3fcbcc0455`.
+Pinned commit and Apache-2.0 attribution remain. C3 bounded copied storage,
+canonical coalescing, checked weak identities and source lifetime handling are
+original. Per-run paint/decorations and the full rich facade remain partial.
+See [T108 evidence](validation-t108.md).

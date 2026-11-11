@@ -17,6 +17,8 @@ fn Feature native_feature(text::FontFeature feature)
     return {tag,feature.value};
 }
 fn bool apply_features(Object* factory,Object* layout,text::FontFeatures features,uint length,Object** typography)
+    => apply_features_range(factory,layout,features,{0,length},typography);
+fn bool apply_features_range(Object* factory,Object* layout,text::FontFeatures features,TextRange range,Object** typography)
 {
     if (!factory || !layout || !typography || *typography) return false;
     text::FontFeatures? selected=features.canonical(); if (catch selected) return false;
@@ -36,5 +38,5 @@ fn bool apply_features(Object* factory,Object* layout,text::FontFeatures feature
     {
         if (((AddFeature)(*typography).table[slots::IDWRITETYPOGRAPHY_ADDFONTFEATURE])(*typography,feature)<0) return false;
     }
-    return ((SetTypography)layout.table[slots::IDWRITETEXTLAYOUT_SETTYPOGRAPHY])(layout,*typography,{0,length})>=0;
+    return ((SetTypography)layout.table[slots::IDWRITETEXTLAYOUT_SETTYPOGRAPHY])(layout,*typography,range)>=0;
 }

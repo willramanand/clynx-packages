@@ -12,10 +12,11 @@ class SvgDependency(unittest.TestCase):
     def test_v136_svg_fixtures_run_in_both_suites(self):
         for filename in ['tests/unit/runner.c3', 'tests/support/main.c3']:
             text = (ROOT/filename).read_text()
-            for module in ['svg_checks', 'svg_frame_checks', 'svg_cache_checks', 'asset_checks', 'font_feature_checks']:
+            for module in ['svg_checks', 'svg_frame_checks', 'svg_cache_checks', 'asset_checks', 'font_feature_checks', 'font_run_checks']:
                 self.assertIn('import '+module+';', text)
                 self.assertEqual(text.count(module+'::run();'), 1, filename)
         self.assertEqual((ROOT/'tests/unit/runner.c3').read_text().count('native_feature_checks::run();'), 1)
+        self.assertEqual((ROOT/'tests/unit/runner.c3').read_text().count('native_run_checks::run();'), 1)
 
     def test_v136_pinned_kernel_and_notices(self):
         native = ROOT / 'native/svg'

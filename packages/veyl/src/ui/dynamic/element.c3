@@ -8,7 +8,7 @@ excuse { REGISTRY_CLOSED, TYPE_MISMATCH, ELEMENT_BUSY, ELEMENT_EMPTY, IMMUTABLE_
 enum ElementState { PREPARED, ATTACHED, FAILED }
 enum Operation @private { NONE, BORROW, ATTACH }
 struct Info { typeid value_type; ElementState state; bool has_value, busy; }
-struct Description @private { el::Element value; char[4096] text; }
+struct Description @private { el::Element value; char[4096] text; text::FontRuns runs; }
 alias AttachFn @private = fn el::Node?(Data* data, el::Frame frame, el::Node parent);
 alias ValueFn @private = fn void*(void* payload);
 alias DropFn @private = fn void(void* payload);
@@ -72,8 +72,11 @@ fn Description*? description(Registry* registry, el::Element source) @private
     if (!el::valid_element(source)) return el::INVALID_ELEMENT~;
     if (source.text.len > 4096) return el::CAPACITY~;
     if (source.shaped) text::valid(source.text,source.font_size)!;
+    text::FontRuns runs;
+    if (source.run_styles.len) runs=text::font_runs(source.text,source.run_styles)!;
     Description* result=mem::new(Description);
     result.value=source; result.value.image_source={}; result.value.tracker={};
+    result.runs=runs; result.value.run_styles=result.runs.entries[:runs.count];
     defer catch drop_description(result);
     foreach (i,byte : source.text) result.text[i]=byte;
     result.value.text=(String)result.text[:source.text.len];

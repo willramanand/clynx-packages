@@ -28,6 +28,25 @@ fn bool Layout.raster(&self, char[] bitmap, uint width, uint height, float x, fl
     dw::Layout* state = self.state;
     return state && state.raster(bitmap, width, height, x, y);
 }
+fn bool Layout.open_runs(&self,String value,uint size,text::FontRuns runs)
+{
+    text::FontRuns? selected=runs.canonical(value); if (catch selected) return false;
+    if (self.state || value.len>2048) return false;
+    ushort[2048] wide; uint[text::FONT_RUN_LIMIT] lengths;
+    int length=value.len ? dw::to_utf16(65001,8,value.ptr,(int)value.len,&wide[0],2048) : 0;
+    if (value.len && !length) return false;
+    uint offset=0; uint previous=0;
+    foreach (i,entry : selected.entries[:selected.count])
+    {
+        offset+=entry.length; uint end=unicode::utf16_offset(value,offset)!!;
+        lengths[i]=end-previous; previous=end;
+    }
+    dw::Layout* state=mem::new(dw::Layout); self.state=state;
+    if (!state.open_runs(wide[:length],size,selected,lengths[:selected.count])) { self.close(); return false; }
+    self.metrics={state.metrics.trailing_width,state.metrics.height};
+    self.overhang={state.overhang.left,state.overhang.top,state.overhang.right,state.overhang.bottom};
+    return true;
+}
 fn bool Layout.caret(&self, String value, uint byte_offset, geometry::Caret* output)
 {
     dw::Layout* state = self.state;

@@ -16,6 +16,7 @@ module text::backend;
 import text::geometry, text, font_fixture;
 fn bool Layout.open(&self, String value, uint size) => false;
 fn bool Layout.open_font(&self, String value, uint size, text::Font font) => false;
+fn bool Layout.open_runs(&self,String value,uint size,text::FontRuns runs) => false;
 fn void Layout.close(&self) { self.state = null; }
 fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, float y) => false;
 fn bool Layout.caret(&self, String value, uint offset, geometry::Caret* output) => false;

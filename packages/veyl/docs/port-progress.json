@@ -355,7 +355,8 @@
           "criterion": "Rich styled spans and shaping features",
           "earned": false,
           "evidence": [
-            "docs/validation-t107.md"
+            "docs/validation-t107.md",
+            "docs/validation-t108.md"
           ]
         },
         {
@@ -868,6 +869,11 @@
       "date": "2026-11-11",
       "earned": 49,
       "note": "T107 copied OpenType feature settings reach actual DirectWrite GSUB shaping, raster and editor geometry, plus GPU glyph fixtures. Rich styled spans keep TEXT-04 partial; no full checklist point added."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 49,
+      "note": "T108 shared-layout mixed-font/feature runs reach static Frame paint, copied erased descriptions and matching native geometry, with actual GPU evidence. Per-run paint/decorations keep TEXT-04 partial; no full checklist point added."
     }
   ]
 }

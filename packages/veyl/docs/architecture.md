@@ -812,3 +812,12 @@ measurement/paint and editor geometry paths. Windows translates tag bytes only
 inside the private DirectWrite layer and holds typography references through
 layout teardown. Other platform text engines can consume the same C3 value list
 without native ABI in public text modules. See [feature API](font-features.md).
+
+## Mixed-font line ranges
+
+`text::FontRuns` copies bounded UTF8 font spans. Frame/erased descriptions capture
+borrowed inputs, while native layouts temporarily pin each font source. Windows
+uses one DirectWrite layout with ranged collection/family/face/typography settings,
+then refreshes shared metrics/overhang. Atlas identity includes the complete copied
+span sequence. Source guards precede cache reuse. Other text backends can implement
+the same value/range seam; none is inferred complete. See [run API](font-runs.md).

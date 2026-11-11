@@ -122,7 +122,18 @@
         "HitTestTextPosition": 65,
         "HitTestTextRange": 66,
         "SetTypography": 40,
-        "GetTypography": 55
+        "GetTypography": 55,
+        "SetFontCollection": 30,
+        "SetFontFamilyName": 31,
+        "SetFontWeight": 32,
+        "SetFontStyle": 33,
+        "SetFontStretch": 34,
+        "GetFontCollection": 44,
+        "GetFontFamilyNameLength": 45,
+        "GetFontFamilyName": 46,
+        "GetFontWeight": 47,
+        "GetFontStyle": 48,
+        "GetFontStretch": 49
       }
     },
     "IDWriteGlyphRunAnalysis": {

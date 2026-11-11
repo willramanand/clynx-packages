@@ -903,7 +903,7 @@
       "status": "partial",
       "implementation": "src/text/font.c3",
       "evidence": "tests/unit/fonts.c3",
-      "gap": "T96/T97 copied family/weight/slant/stretch and checked borrowed bundled source exist; float weights, FontFeatures/FontFallbacks, virtual system aliases and full facade remain."
+      "gap": "T96/T97 copied family/weight/slant/stretch and checked borrowed bundled source, T107 ordered OpenType features and T108 mixed-font ranges execute; float weights, FontFallbacks, virtual system aliases and full facade remain."
     },
     {
       "id": "TEXT02",
@@ -1086,7 +1086,24 @@
       "status": "partial",
       "implementation": "src/text/features.c3",
       "evidence": "tests/platform/windows/font_features.c3",
-      "gap": "T107 copied bounded ordered tags/u32 values and first lookup, calt-only helper, private DirectWrite defaults/range application, atlas/Frame identity and actual GSUB shaping/raster/geometry/cleanup execute. Serde/schema surface, rich spans, variation/fallback facade and broader platform/visual/performance qualification remain."
+      "gap": "T107 copied ordered tags/u32 values, first lookup, calt helper, native defaults, atlas/Frame identity and original GSUB raster/geometry execute; T108 applies features per font range. Serde/schema surface, per-run paint/decorations, variation/fallback facade and broader platform/visual/performance qualification remain."
+    },
+    {
+      "id": "FONTRUN01",
+      "source": "crates/gpui/src/text_system.rs",
+      "owner": "FontRun conversion and mixed-font line layout",
+      "members": [
+        "font_runs",
+        "layout_line",
+        "FontRun.len",
+        "FontRun.font_id",
+        "TextRun.len",
+        "TextRun.font"
+      ],
+      "status": "partial",
+      "implementation": "src/text/runs.c3",
+      "evidence": "tests/platform/windows/font_runs.c3",
+      "gap": "T108 bounded copied UTF8 spans, identical-font coalescing, native shared-layout ranged collection/face/features, atlas and geometry identity, static Frame/erased capture and actual multi-file/font-feature raster/ownership execute. Per-run colors/backgrounds/decorations, rich editable text, wrapping/truncation, force-width/retained line facade and broad qualification remain."
     }
   ],
   "next_priority": [
