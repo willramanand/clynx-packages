@@ -18,7 +18,7 @@ from the private platform snapshot. It uses the same copied enumeration and
 selector API. It does not activate fonts, install files or promise automatic
 updates when the OS font database changes.
 
-FontSet supplies `family_count`, `copy_family(index,caller_slice)` and
+FontSet supplies checked `has_family`, `family_count`, `copy_family(index,caller_slice)` and
 `select(family,weight=400,slant=NORMAL,stretch=NORMAL)`. Family output is copied
 through bounded caller storage. Existing UTF8/family/face limits apply. Alias
 expansion is shared with the existing native selection path. A missing collection
@@ -56,7 +56,7 @@ context, retaining explicit per-file loader lifetimes. Installed collection acce
 is read-only. The portable fake backend tests lifetime contracts, not parsing or
 native matching. Other platform adapters remain unimplemented.
 
-This is an explicit collection/source capability. A mutable global TextSystem font
-provider/add-fonts generation facade, full font-name reporting breadth and broad
+The [configured service provider](font-provider.md) adds provider-first resolution
+and explicit epoch replacement. A mutable global add-fonts facade, full font-name reporting breadth and broad
 font/language/DPI/IME/accessibility/performance/non-Windows qualification remain.
 See [T129 evidence](validation-t129.md).

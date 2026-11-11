@@ -76,3 +76,8 @@ and wider row/paint/services keep TEXT-08 unearned: 52% overall / 58% Windows.
 T129 adds [explicit immutable font collections](font-sets.md), style matching and
 checked file/set source pins ([evidence](validation-t129.md)). Broader provider/
 glyph/paint services keep TEXT-08 unearned: 52% overall / 58% Windows.
+
+T130 adds [configured text providers](font-provider.md), checked source priority,
+staged epoch replacement and immutable fallback snapshots ([evidence](validation-t130.md)).
+Mutable add-fonts and full name/glyph/row/paint services keep TEXT-08 unearned:
+52% overall / 58% Windows.

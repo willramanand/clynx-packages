@@ -826,3 +826,9 @@ file/set pins throughout metrics, formats/ranges, fallback, stacks and retained
 lines. Original regular/bold style/mask/Frame and sparse fallback/source-lifetime
 checks execute. Mutable global providers, force-width/full row/paint services and
 qualification remain; TEXT-08 stays unearned at 52% overall / 58% Windows.
+
+T130 adds configured per-service FontSet providers, checked provider-first family
+resolution, explicit source priority and staged font-epoch replacement. Native/fake
+style/HRESULT/source/cache/epoch/capacity and old line/wrapper/fallback/Frame lifetime
+checks execute. Mutable add-fonts, full name/glyph/row/paint services and broader
+qualification remain; TEXT-08 stays unearned at 52% overall / 58% Windows.

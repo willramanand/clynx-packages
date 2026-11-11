@@ -62,6 +62,13 @@ fn FontSet? WeakFontSet.upgrade(self)
     return {self.registry,self.token.upgrade()!};
 }
 fn uint? FontSet.family_count(self) => font_set_resource(self)!.data.family_count();
+fn bool? FontSet.has_family(self,String family)
+{
+    FontSetData* value=font_set_resource(self)!; (void)font(family)!;
+    bool exists;
+    if (!value.data.find_family(family,&exists)) return TEXT_FAILED~;
+    return exists;
+}
 fn uint? FontSet.copy_family(self,uint index,char[] output)
 {
     FontSetData* value=font_set_resource(self)!; char[512] scratch;

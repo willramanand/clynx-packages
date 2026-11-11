@@ -21,6 +21,7 @@ struct TextSystemState @private
     ResolutionEntry[FONT_RESOLUTION_CACHE] resolutions; uint resolution_count,resolution_next;
     LineLeases lines;
     WrappedLineLeases wrapped_lines;
+    FontSet provider;
 }
 struct TextSystem
 {
@@ -58,7 +59,7 @@ fn void? TextSystem.clear(&self)
 fn void? TextSystem.close(&self)
 {
     text_system_ok(self)!; self.state.wrapped_lines.close()!; self.state.lines.close()!;
-    discard_fonts(self); self.state.primary.dispose();
+    discard_fonts(self); self.state.primary.dispose(); self.state.provider.dispose();
     mem::free(self.state); self.state=null; self.closed=true;
 }
 fn void TextSystem.dispose(&self) { if (self.anchor && !self.closed) self.close()!!; }
@@ -73,7 +74,7 @@ fn FontId? TextSystem.font_id(&self,Font font={})
 fn FontId? admit_font(TextSystem* self,Font font,bool* missing=null) @private
 {
     if (missing) *missing=false;
-    text_system_ok(self)!; font=canonical_font(font)!;
+    text_system_ok(self)!; font=canonical_font(font)!; font=provider_font(self,font)!;
     foreach (i,&entry : self.state.fonts[:self.state.count])
     { if (same_font(entry.font,font)) return {self.identity,self.epoch,(uint)i}; }
     if (self.state.count==FONT_SERVICE_LIMIT) return TEXT_FULL~;

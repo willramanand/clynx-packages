@@ -165,6 +165,8 @@ fn bool Layout.character_metrics(&self,uint scalar,uint pixels,text::GlyphMeasur
 // Explicit test-only provider; no native font parsing or shaping is implied.
 uint font_set_opened,font_set_closed;
 bool font_set_fail;
+bool font_set_fail_find;
+uint font_set_find_calls;
 fn bool FontData.open(&self,char[] bytes)
 {
     if (self.state || ((String)bytes != (String)font_fixture::NARROW[..] && (String)bytes != (String)font_fixture::WIDE[..])) return false;
@@ -188,6 +190,12 @@ fn bool FontData.contains(&self,String name)
 {
     if (!self.state || *(char*)self.state==1) return false;
     return name==(*(char*)self.state==3 ? "GPUI-C3-SystemProbe" : "GPUI-C3-TestFont");
+}
+fn bool FontData.find_family(&self,String name,bool* exists)
+{
+    font_set_find_calls++;
+    if (!self.state || !exists || font_set_fail_find) return false;
+    *exists=self.contains(name); return true;
 }
 fn uint FontData.family(&self,uint index,char[] output)
 {

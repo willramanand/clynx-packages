@@ -1,6 +1,66 @@
 module text_system_probe_checks;
 import text @public, text::backend @public, fallback_checks, input, ownership, font_fixture, std::math, std::io;
 alias checks=module fallback_checks;
+fn void font_provider() @noinline
+{
+    text::FontRegistry registry; registry.init()!!;
+    text::FontFile file=text::font_bytes(&registry,font_fixture::NARROW[..])!!;
+    text::FontFile[1] files={file};
+    text::FontSet first=text::font_set(&registry,files[..])!!;
+    text::FontSet second=text::font_set(&registry,files[..])!!;
+    text::WeakFontSet weak=first.downgrade()!!;
+    text::TextSystem system; system.init()!!;
+    ulong epoch=system.epoch;
+    system.set_font_collection()!!;
+    checks::check(!system.has_font_collection()!! && system.epoch==epoch && checks::@fault_is(system.font_collection(),text::FONT_COLLECTION_UNSET),"Unset provider is explicit and repeated unset preserves generation");
+    system.set_font_collection(first)!!;
+    checks::check(system.has_font_collection()!! && system.epoch==epoch+1 && first.has_family("GPUI-C3-TestFont")!! && !first.has_family("Missing")!!,"Configured collection stages an explicit owner and distinguishes present/absent names");
+    text::Font requested=text::font("GPUI-C3-TestFont")!!;
+    text::FontId id=system.resolve_font(requested)!!;
+    checks::check(text::same_font(system.get_font_for_id(id)!!,first.select("GPUI-C3-TestFont")!!) && text::same_font(system.select_font(requested)!!,system.get_font_for_id(id)!!),"Unsourced resolution and copied selection return actual collection selectors");
+    text::FontSet copy=system.font_collection()!!;
+    epoch=system.epoch; system.set_font_collection(copy)!!; copy.release()!!;
+    checks::check(system.epoch==epoch && system.resolve_font(requested)!!.equals(id),"Independent lease for the same provider preserves FontIds and resolution cache");
+    text::FontId installed=system.font_id(text::font("GPUI-C3-MetricsProbe")!!)!!;
+    checks::check(!text::sourced(system.get_font_for_id(installed)!!),"Confirmed provider absence preserves unsourced installed lookup");
+    text::backend::font_set_fail_find=true;
+    uint count=system.state.resolution_count; uint faces=text::backend::face_opened;
+    checks::check(checks::@fault_is(system.resolve_font(text::font("Uncached-Provider-Probe")!!),text::TEXT_FAILED) && count==system.state.resolution_count && faces==text::backend::face_opened,"Provider lookup failure does not become cached absence or enter primary fallback");
+    text::Font explicit_file=file.select("GPUI-C3-TestFont")!!;
+    uint finds=text::backend::font_set_find_calls;
+    text::FontId direct=system.font_id(explicit_file)!!;
+    checks::check(text::same_font(system.get_font_for_id(direct)!!,explicit_file) && finds==text::backend::font_set_find_calls,"Explicit file source bypasses configured collection including failed membership query");
+    text::backend::font_set_fail_find=false;
+    String[1] names={"GPUI-C3-TestFont"};
+    text::FontFallbacks policy=system.font_fallbacks(&registry,names[..])!!;
+    checks::check(text::same_font(text::fallback_resource(policy)!!.list.fonts[0],first.select("GPUI-C3-TestFont")!!),"Provider fallback factory snapshots actual source identity");
+    text::FontSet[255] leases; uint lease_count;
+    while (lease_count<leases.len)
+    {
+        text::FontSet? staged=second.clone();
+        if (catch err=staged) { checks::check(err==ownership::CAPACITY,"Provider staged clone reaches checked shared lease limit"); break; }
+        leases[lease_count++]=staged;
+    }
+    checks::check(checks::@fault_is(system.set_font_collection(second),ownership::CAPACITY) && system.epoch==epoch && system.resolve_font(requested)!!.equals(id),"Failed replacement clone preserves provider, epoch and live cached FontId");
+    foreach (&entry : leases[:lease_count]) entry.release()!!;
+    system.epoch=ulong::max;
+    checks::check(checks::@fault_is(system.set_font_collection(second),text::FONT_IDENTITY_EXHAUSTED) && system.state.count>0,"Exhausted provider generation rejects before discarding faces"); system.epoch=epoch;
+    text::FontSet moved=first.take();
+    system.set_font_collection(first)!!;
+    checks::check(!system.has_font_collection()!! && system.epoch==epoch+1,"Empty taken provider is the explicit unset value");
+    system.set_font_collection(moved)!!; moved.release()!!;
+    id=system.resolve_font(requested)!!;
+    system.set_font_collection(second)!!;
+    text::FontSet retained=weak.upgrade()!!;
+    checks::check(checks::@fault_is(system.font_metrics(id),text::STALE_FONT_ID) && text::same_font(text::fallback_resource(policy)!!.list.fonts[0],retained.select("GPUI-C3-TestFont")!!),"Replacement invalidates FontIds while preexisting fallback targets retain the original snapshot"); retained.release()!!;
+    policy.release()!!;
+    system.clear()!!;
+    checks::check(system.has_font_collection()!! && text::set_sourced(system.select_font(requested)!!),"Font clear retains provider configuration");
+    second.release()!!; file.release()!!;
+    checks::check(checks::@fault_is(registry.close(),ownership::OWNERS_REMAIN),"Service pins provider before and after font clear");
+    system.close()!!; registry.close()!!;
+    io::printn("Synthetic provider V165 passed: source priority, same-set no-op, failure atomicity, cache generation and immutable fallback snapshots");
+}
 fn void font_sets() @noinline
 {
     uint opened=text::backend::font_set_opened; uint closed=text::backend::font_set_closed;
@@ -387,6 +447,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    font_provider();
     font_sets();
     wrapped_cache();
     wrapped_owners();

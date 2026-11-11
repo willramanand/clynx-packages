@@ -1294,12 +1294,16 @@
         "dual layout indices",
         "atomic base/wrapper publication",
         "explicit combined/system FontSet",
-        "typed file/set source identity and pins"
+        "typed file/set source identity and pins",
+        "configured per-service FontSet provider",
+        "checked provider membership and explicit source priority",
+        "staged provider epoch replacement",
+        "provider-aware immutable fallback snapshots"
       ],
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T122-T128 retained metrics/resolution/alias/line/frame services plus T129 immutable combined/system FontSet, full collection matching/enumeration and typed file/set source pins throughout existing paths. Native/fake style masks, ranges/Frame/fallback/clear and staged owner/failure evidence executes. Global mutable provider/add-fonts generation, force-width/full row/paint/glyph/reporting/Window and qualification remain; TEXT-08 unearned."
+      "gap": "T122-T130 retained metrics/resolution/alias/line/frame services, immutable combined/system FontSet and configured provider-first resolution with checked native absence/error distinctions, explicit source priority, staged epoch replacement and immutable fallback snapshots. Native/fake style, source, HRESULT, capacity/epoch, cache and independent old line/wrapper/Frame lifetimes execute. Mutable add-fonts, full name reporting, force-width/full row/paint/glyph/reporting/Window and qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [

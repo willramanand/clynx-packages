@@ -175,5 +175,6 @@ glyph adjustment and wider row/paint/Window/provider services remain open.
 
 [Explicit font collections](font-sets.md) now supply aggregate/system selectors
 through the same metric/layout/line/fallback source contracts. File and set weak
-identity participate in cache keys. Mutable global font providers/generations and
-full font-name reporting remain separate work.
+identity participate in cache keys. A [configured service provider](font-provider.md)
+now supplies provider-first family resolution, immutable fallback snapshots and
+staged epoch replacement. Global add-fonts and full name reporting remain open.

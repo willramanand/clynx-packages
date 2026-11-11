@@ -284,3 +284,7 @@ text services remain.
 [FontSet](docs/font-sets.md) now combines explicitly owned font files and provides
 read-only installed-family collections. Matching regular/bold styles, fallback
 and retained layouts share checked source identity; no font installation occurs.
+
+[Configured text providers](docs/font-provider.md) now route unsourced names
+through an explicitly owned collection. Staged replacement advances font epochs
+while existing retained lines and immutable fallback policies remain usable.

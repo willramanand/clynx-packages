@@ -3,6 +3,77 @@ import text @public, text::backend @public, platform::windows::dwrite @public, p
 alias dw=module platform::windows::dwrite;
 alias checks=module fallback_checks;
 alias el=module ui::elements;
+fn void provider_failure(text::TextSystem* system,text::FontSet collection,text::FontFile file) @noinline
+{
+    dw::FontCollection* state=text::font_set_resource(collection)!!.data.state;
+    dw::Object* saved=state.collection;
+    void*[slots::IDWRITEFONTCOLLECTION_FINDFAMILYNAME+1] table;
+    table[slots::IDWRITEFONTCOLLECTION_FINDFAMILYNAME]=(void*)&failed_family_lookup;
+    dw::Object shim={&table[0]}; state.collection=&shim; defer state.collection=saved;
+    uint count=system.state.count; uint resolutions=system.state.resolution_count; uint before=dw::live_objects;
+    checks::check(checks::@fault_is(collection.has_family("GPUI-C3-TestFont"),text::TEXT_FAILED) && checks::@fault_is(system.resolve_font(text::font("Provider-Uncached-HRESULT-Probe")!!),text::TEXT_FAILED) && count==system.state.count && resolutions==system.state.resolution_count && before==dw::live_objects,"Actual collection membership HRESULT failure is not missing-family fallback and publishes neither faces nor resolutions");
+    text::Font explicit_file=file.select("GPUI-C3-TestFont")!!;
+    text::FontId id=system.font_id(explicit_file)!!;
+    checks::check(system.advance(id,20,(input::Scalar)'A')!!.width==12 && text::file_sourced(system.get_font_for_id(id)!!),"Explicit file lookup bypasses even a failing configured native collection");
+}
+fn void font_provider() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry registry; registry.init()!!;
+    text::FontFile regular=text::font_bytes(&registry,font_fixture::NARROW[..])!!;
+    text::FontFile bold=text::font_bytes(&registry,font_fixture::BOLD[..])!!;
+    text::FontFile a=text::font_bytes(&registry,font_fixture::ONLY_A[..])!!;
+    text::FontFile b=text::font_bytes(&registry,font_fixture::ONLY_B[..])!!;
+    text::FontFile wide=text::font_bytes(&registry,font_fixture::WIDE[..])!!;
+    text::FontFile metrics=text::font_bytes(&registry,font_fixture::METRICS[..])!!;
+    text::FontFile[4] first_files={regular,bold,a,b}; text::FontFile[2] second_files={wide,metrics};
+    text::FontSet first=text::font_set(&registry,first_files[..])!!;
+    text::FontSet second=text::font_set(&registry,second_files[..])!!;
+    text::WeakFontSet old_set=first.downgrade()!!;
+    text::WeakFontFile old_file=regular.downgrade()!!;
+    text::TextSystem system; system.init()!!;
+    system.set_font_collection(first)!!;
+    text::Font requested=text::font("GPUI-C3-TestFont")!!;
+    text::FontId normal=system.resolve_font(requested)!!;
+    text::FontId heavy=system.resolve_font(text::font("GPUI-C3-TestFont",700)!!)!!;
+    checks::check(system.advance(normal,20,(input::Scalar)'A')!!.width==12 && system.advance(heavy,20,(input::Scalar)'A')!!.width==18 && text::same_font(system.select_font(requested)!!,first.select("GPUI-C3-TestFont")!!),"Native provider routes unsourced regular/bold names to aggregate faces and copies the resolved source selector");
+    text::FontSet copy=system.font_collection()!!; ulong epoch=system.epoch;
+    system.set_font_collection(copy)!!; copy.release()!!;
+    checks::check(system.epoch==epoch && system.resolve_font(requested)!!.equals(normal),"Native same-set replacement through a cloned lease preserves cached IDs");
+    text::FontId override=system.font_id(second.select("GPUI-C3-TestFont")!!)!!;
+    checks::check(system.advance(override,20,(input::Scalar)'A')!!.width==18,"Explicit alternative collection takes priority over provider regular face");
+    provider_failure(&system,first,regular);
+    text::FontId installed=system.font_id(text::font("Segoe UI")!!)!!;
+    checks::check(!text::sourced(system.get_font_for_id(installed)!!),"Confirmed native provider absence falls through to installed family");
+    text::LineCache cache; cache.init(&system)!!;
+    text::TextLine old_line=cache.layout_line("AB",20,normal)!!;
+    text::WrappedLine old_wrap=cache.layout_wrapped_line("AB",20,normal,text::line_wrap(12)!!)!!;
+    String[1] names={"GPUI-C3-OnlyB"};
+    text::FontFallbacks policy=system.font_fallbacks(&registry,names[..])!!;
+    text::FontId sparse=system.resolve_font(text::font("GPUI-C3-OnlyA")!!.with_fallbacks(policy)!!)!!;
+    text::TextLine fallback_line=system.layout_line("AB",20,sparse)!!;
+    checks::check(math::abs(fallback_line.measurements()!!.width-30)<0.01,"Named provider-aware fallback policy resolves custom sparse target from the configured set");
+    system.set_font_collection(second)!!;
+    checks::check(checks::@fault_is(system.font_metrics(normal),text::STALE_FONT_ID) && old_line.measurements()!!.width==24 && old_wrap.plan()!!.count==2 && math::abs(fallback_line.measurements()!!.width-30)<0.01,"Provider generation expires old IDs while original line/wrapper/fallback native layouts remain usable");
+    text::FontId current=system.resolve_font(requested)!!;
+    text::TextLine fresh=cache.layout_line("AB",20,current)!!;
+    checks::check(fresh.measurements()!!.width==36 && cache.state.current.count==1 && !cache.state.current.wrapped_count,"Lazy line-cache epoch refresh uses replacement source and drops obsolete cache-owned originals/wrappers"); fresh.release()!!;
+    first.release()!!; regular.release()!!; bold.release()!!; a.release()!!; b.release()!!;
+    checks::check(checks::@fault_is(registry.close(),ownership::OWNERS_REMAIN) && text::same_set_identity(text::fallback_resource(policy)!!.list.fonts[0].source_set,old_set),"Old immutable policy retains its original collection snapshot after provider replacement");
+    frame(system.select_font(text::font("GPUI-C3-MetricFont")!!)!!);
+    cache.close()!!; fallback_line.release()!!; policy.release()!!;
+    old_wrap.release()!!;
+    checks::check(old_line.measurements()!!.width==24,"Independent old line still retains source after cache, wrapper and policy release"); old_line.release()!!;
+    checks::check(checks::@fault_is(old_set.upgrade(),ownership::STALE_HANDLE) && checks::@fault_is(old_file.upgrade(),ownership::STALE_HANDLE),"Last old line release retires obsolete provider and constituent files");
+    system.clear()!!; second.release()!!; wide.release()!!; metrics.release()!!;
+    checks::check(system.has_font_collection()!! && system.advance(system.resolve_font(requested)!!,20,(input::Scalar)'A')!!.width==18,"Clear retains replacement provider for subsequent native resolution");
+    checks::check(checks::@fault_is(registry.close(),ownership::OWNERS_REMAIN),"Configured native provider stays explicitly owned until unset or close");
+    system.set_font_collection()!!;
+    checks::check(!system.has_font_collection()!! && checks::@fault_is(system.font_collection(),text::FONT_COLLECTION_UNSET),"Explicit unset clears provider and issues no borrowed dangling source");
+    system.close()!!; registry.close()!!;
+    checks::check(dw::live_objects==baseline,"All provider replacements, fallback snapshots and retained line references return native objects to baseline");
+    io::printn("Native provider V165 passed: configured style/source priority, checked HRESULT, installed tail, fallback snapshot, cache generation, old line/wrapper/Frame and source lifetimes");
+}
 dw::Object* original_face;
 uint index_calls,glyph_calls;
 bool fail_index,fail_glyph;
@@ -483,6 +554,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    font_provider();
     font_sets();
     wrapped_cache();
     wrapped_owners();

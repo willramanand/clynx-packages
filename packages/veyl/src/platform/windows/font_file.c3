@@ -49,11 +49,18 @@ fn uint FontCollection.family_count(&self)
     => self.collection ? ((GetFaceValue)self.collection.table[slots::IDWRITEFONTCOLLECTION_GETFONTFAMILYCOUNT])(self.collection) : 0;
 fn bool FontCollection.contains(&self,String family)
 {
-    if (!self.collection || !family.len || family.len>127) return false;
-    ushort[128] wide;
+    bool exists;
+    return self.find_family(family,&exists) && exists;
+}
+fn bool FontCollection.find_family(&self,String family,bool* exists)
+{
+    if (!exists || !self.collection || !family.len || family.len>127) return false;
+    *exists=false; ushort[128] wide;
     if (!family_to_utf16(family,wide[..])) return false;
-    uint index; int exists;
-    return ((FindFamily)self.collection.table[slots::IDWRITEFONTCOLLECTION_FINDFAMILYNAME])(self.collection,&wide[0],&index,&exists)>=0 && exists;
+    bool missing;
+    bool found=lookup_family(self.collection,&wide[0],&missing);
+    if (!found && !missing) return false;
+    *exists=found; return true;
 }
 fn uint FontCollection.family(&self,uint index,char[] output)
 {
@@ -95,3 +102,5 @@ fn void FontData.close(&self)
 fn uint FontData.family_count(&self) { dw::FontCollection* data=self.state; return data ? data.family_count() : 0; }
 fn uint FontData.family(&self,uint index,char[] output) { dw::FontCollection* data=self.state; return data ? data.family(index,output) : 0; }
 fn bool FontData.contains(&self,String name) { dw::FontCollection* data=self.state; return data && data.contains(name); }
+fn bool FontData.find_family(&self,String name,bool* exists)
+{ dw::FontCollection* data=self.state; return data && data.find_family(name,exists); }
