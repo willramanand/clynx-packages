@@ -294,3 +294,6 @@ file owners, preserve prior styles/families and publish the whole batch atomical
 
 [Available font families](docs/font-names.md) now return sorted unique copied
 snapshots that remain readable after font changes and text-service closure.
+
+[Retained text painting](docs/retained-text-paint.md) now sends original line and
+wrapper layouts into the monochrome atlas without shaping them again.

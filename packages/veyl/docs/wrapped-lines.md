@@ -49,10 +49,11 @@ do not establish memory safety, Arc/shared-thread ownership, automatic retention
 or compiler-enforced moves.
 
 The copied plan representation and bounded explicit ownership are C3 policies.
-Wrapped frame-cache integration, full row geometry, retained-line painting and
-Window/TextStyle/glyph/provider services remain. See [T127 evidence](validation-t127.md).
+Full row geometry, styled/color retained painting and Window/TextStyle/physical
+glyph/reporting services remain. See [T127 evidence](validation-t127.md).
 
 The [frame cache](line-cache.md#wrapped-entries-and-cross-layer-transactions) now
 reuses WrappedLine owners with canonical width/clamp keys and dual frame indices.
-Publication stages both original and wrapper owners. Row geometry and painting
-remain separate.
+Publication stages both original and wrapper owners. [Monochrome atlas painting](retained-text-paint.md)
+now borrows the original layout/snapshot/plan without reshaping. Full row geometry
+and styled/color retained painting remain separate.

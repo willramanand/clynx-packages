@@ -180,3 +180,7 @@ now supplies provider-first family resolution, immutable fallback snapshots and
 staged epoch replacement. [Copied-byte/file additions](font-loading.md) now extend
 that provider atomically. [Available-family snapshots](font-names.md) now copy a
 sorted unique installed/provider union with independent explicit ownership.
+
+[Retained monochrome atlas painting](retained-text-paint.md) now borrows original
+line/wrapper layouts and stored row plans for full/crop/wrapped output without
+reshaping. Full row/physical glyph/styled-color/reporting/Window services remain.

@@ -21,6 +21,8 @@ uint rich_fail_layer=uint::max;
 uint rich_region_count=1;
 bool rich_reverse_regions;
 uint wrap_calls,wrap_fail_call;
+uint retained_raster_calls;
+bool retained_raster_fail;
 struct RichProbe { text::TextRuns styles; uint metric_scalar; }
 uint fallback_opened,fallback_closed;
 bool fallback_fail;
@@ -96,7 +98,15 @@ fn void Layout.close(&self)
     if (probe && probe.metric_scalar) face_layout_closed++;
     mem::free(self.state); self.state=null;
 }
-fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, float y) => false;
+fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, float y)
+{
+    RichProbe* probe=self.state;
+    if (!probe || !probe.metric_scalar || pixels.len!=(sz)(width*height)) return false;
+    retained_raster_calls++;
+    for (uint row=0;row<height;row++) for (uint col=0;col<width;col++)
+    { if ((float)col>=x && (float)col<x+self.metrics.trailing_width && (float)row>=y && (float)row<y+self.metrics.height) pixels[row*width+col]=150; }
+    return !retained_raster_fail;
+}
 fn bool Layout.caret(&self, String value, uint offset, geometry::Caret* output)
 {
     RichProbe* probe=self.state;

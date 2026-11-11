@@ -7,8 +7,9 @@ struct WrappedCache @private
     WrappedRun result; Font font; FontRuns runs; LineOptions options;
     sz offset,length; uint size,max_lines; float wrap_width,phase_y; TextAlignment alignment; bool soft_wrap;
 }
-fn WrappedRun? wrapped(Atlas* atlas,String value,uint size,float width,uint max_lines,Font font,FontRuns runs,LineOptions options,bool paint,TextAlignment alignment,bool soft_wrap=true,float phase_y=0) @private
+fn WrappedRun? wrapped(Atlas* atlas,String value,uint size,float width,uint max_lines,Font font,FontRuns runs,LineOptions options,bool paint,TextAlignment alignment,bool soft_wrap=true,float phase_y=0,backend::Layout* retained=null,ShapedLine* original=null,WrapPlan* original_plan=null) @private
 {
+    if ((retained!=null)!=(original!=null) || (retained!=null)!=(original_plan!=null)) return INVALID_TEXT~;
     valid(value,size)!; options=options.canonical()!; font=canonical_font(font)!;
     if (runs.count) runs=runs.canonical(value)!;
     if (!math::is_finite(width) || width<0 || width>1000000 || max_lines>WRAP_ROW_LIMIT) return INVALID_TEXT~;
@@ -28,16 +29,21 @@ fn WrappedRun? wrapped(Atlas* atlas,String value,uint size,float width,uint max_
         }
         if (atlas.wrapped_count==atlas.wrapped_cache.len || (string_offset<0 && value.len>atlas.strings.len-atlas.string_count)) return TEXT_FULL~;
     }
-    backend::Layout layout; defer layout.close();
-    if (runs.count ? !layout.open_runs(value,size,runs) : !layout.open_font(value,size,font)) return TEXT_FAILED~;
-    if (!layout.configure(value,options)) return TEXT_FAILED~;
-    ShapedLine* line=mem::new(ShapedLine); defer mem::free(line);
-    *line=shape_snapshot(&layout,value)!;
-    WrapPlan plan=line.wrap_plan(soft_wrap ? width : line.width,max_lines)!;
+    backend::Layout owned; defer owned.close();
+    backend::Layout* layout=retained ? retained : &owned;
+    if (!retained)
+    {
+        if (runs.count ? !layout.open_runs(value,size,runs) : !layout.open_font(value,size,font)) return TEXT_FAILED~;
+        if (!layout.configure(value,options)) return TEXT_FAILED~;
+    }
+    ShapedLine* line=original ? original : mem::new(ShapedLine);
+    defer { if (!original) mem::free(line); }
+    if (!original) *line=shape_snapshot(layout,value)!;
+    WrapPlan plan=original_plan ? *original_plan : line.wrap_plan(soft_wrap ? width : line.width,max_lines)!;
     WrappedRun result={.run={.width=soft_wrap ? math::min(width,line.width) : line.width,.height=line.height*(float)plan.count},.plan=plan};
     if (!math::is_finite(result.run.height) || result.run.height>1000000) return TEXT_FULL~;
     if (!paint || !value.len) return result;
-    WrappedBitmapBounds bounds=wrapped_bounds(&layout,value,line,&plan,width,alignment,phase_y)!;
+    WrappedBitmapBounds bounds=wrapped_bounds(layout,value,line,&plan,width,alignment,phase_y)!;
     float left=bounds.left; float top=bounds.top;
     uint pixels_w=bounds.width; uint pixels_h=bounds.height;
     uint x=atlas.x; uint y=atlas.y; uint shelf=atlas.shelf_height;

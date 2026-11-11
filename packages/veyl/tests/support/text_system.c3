@@ -1,6 +1,41 @@
 module text_system_probe_checks;
 import text @public, text::backend @public, fallback_checks, input, ownership, font_fixture, std::math, std::io;
 alias checks=module fallback_checks;
+fn void retained_paint() @noinline
+{
+    text::TextSystem system; system.init()!!;
+    text::FontId id=system.font_id(text::font("GPUI-C3-MetricsProbe")!!)!!;
+    text::TextLine line=system.layout_line("m",20,id)!!;
+    text::WrappedLine wrapper=line.wrap(text::line_wrap(10)!!)!!;
+    text::Atlas* atlas=mem::new(text::Atlas); defer mem::free(atlas); atlas.reset()!!;
+    uint opened=text::backend::face_layout_opened; uint closed=text::backend::face_layout_closed;
+    text::backend::face_fail_layout=true; text::backend::face_fail_configure=true; text::backend::face_fail_clusters=true;
+    text::Run painted=atlas.prepare_line(line)!!; uint draws=text::backend::retained_raster_calls;
+    checks::check(painted.width==20 && painted.height==20 && draws>0 && atlas.prepare_line(line)!!.x==painted.x && text::backend::retained_raster_calls==draws,"Retained unwrapped atlas uses original layout once and then exact cache hit despite disabled open/configure/shape");
+    checks::check(atlas.prepare("m",20,text::font("GPUI-C3-MetricsProbe")!!)!!.x==painted.x && text::backend::retained_raster_calls==draws,"Retained uniform line shares the ordinary single-font cache key");
+    text::Run cropped=atlas.prepare_line_region(line,4,8)!!;
+    checks::check(cropped.span==8 && cropped.width==20 && checks::@fault_is(atlas.prepare_line_region(line,0,0),text::INVALID_TEXT) && checks::@fault_is(atlas.prepare_line_region(line,22,1),text::INVALID_TEXT),"Retained crop preserves original logical width and validates span/start");
+    text::WrappedRun rows=atlas.prepare_wrapped_line(wrapper)!!; uint row_draws=text::backend::wrap_calls;
+    checks::check(rows.run.width==10 && rows.run.height==20 && rows.plan.count==1 && atlas.prepare_wrapped_line(wrapper)!!.run.x==rows.run.x && row_draws==text::backend::wrap_calls,"Retained wrapped atlas uses original rows and caches without shape/reopen");
+    checks::check(checks::@fault_is(atlas.prepare_wrapped_line(wrapper,text::TextAlignment.START,1),text::INVALID_TEXT),"Retained wrapped phase validates the half-open pixel interval");
+    system.clear()!!; atlas.reset()!!;
+    checks::check(atlas.prepare_line(line)!!.width==20 && atlas.prepare_wrapped_line(wrapper)!!.run.width==10,"Font clear preserves retained original atlas painting");
+    atlas.reset()!!; text::backend::retained_raster_fail=true;
+    checks::check(checks::@fault_is(atlas.prepare_line(line),text::TEXT_FAILED) && !atlas.count && !atlas.string_count && atlas.x==1 && atlas.y==1 && atlas.pixels[0]==255 && atlas.pixels[1]==0,"Late retained raster failure changes no atlas pixels/cache/cursors"); text::backend::retained_raster_fail=false;
+    text::backend::wrap_fail_call=text::backend::wrap_calls+1;
+    checks::check(checks::@fault_is(atlas.prepare_wrapped_line(wrapper),text::TEXT_FAILED) && !atlas.wrapped_count && !atlas.string_count && atlas.x==1 && atlas.pixels[1]==0,"Failed retained row raster publishes no partial wrapped entry"); text::backend::wrap_fail_call=0;
+    for (uint i=1;i<=8;i++)
+    { text::WrappedLine sized=line.wrap(text::line_wrap((float)i)!!)!!; (void)atlas.prepare_wrapped_line(sized)!!; sized.release()!!; }
+    text::WrappedLine extra=line.wrap(text::line_wrap(9)!!)!!; row_draws=text::backend::wrap_calls;
+    checks::check(checks::@fault_is(atlas.prepare_wrapped_line(extra),text::TEXT_FULL) && text::backend::wrap_calls==row_draws,"Wrapped atlas capacity rejects before touching original native rows"); extra.release()!!;
+    uint thread=atlas.thread; atlas.thread++;
+    checks::check(checks::@fault_is(atlas.prepare_line(line),text::WRONG_THREAD) && checks::@fault_is(atlas.prepare_wrapped_line(wrapper),text::WRONG_THREAD),"Retained paint keeps atlas owner-thread guards"); atlas.thread=thread;
+    checks::check(text::backend::face_layout_opened==opened && text::backend::face_layout_closed==closed,"Retained paint neither opens nor closes the borrowed native layout");
+    text::backend::face_fail_layout=false; text::backend::face_fail_configure=false; text::backend::face_fail_clusters=false;
+    wrapper.release()!!; line.release()!!;
+    checks::check(checks::@fault_is(atlas.prepare_line(line),ownership::STALE_HANDLE) && checks::@fault_is(atlas.prepare_wrapped_line(wrapper),ownership::STALE_HANDLE),"Stale retained owners reject before atlas cache lookup"); system.close()!!;
+    io::printn("Synthetic retained paint V168 passed: no reopen/configure/shape/close, direct full/crop/wrapped caching, epoch survival, raster/capacity rollback and stale/thread guards");
+}
 fn bool name_is(text::FontNames names,uint index,String expected)
 { char[512] bytes; uint length=names.copy_family(index,bytes[..])!!; return (String)bytes[:length]==expected; }
 fn void font_names() @noinline
@@ -588,6 +623,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    retained_paint();
     font_names();
     font_loading();
     font_provider();

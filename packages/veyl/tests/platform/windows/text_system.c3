@@ -3,6 +3,106 @@ import text @public, text::backend @public, platform::windows::dwrite @public, p
 alias dw=module platform::windows::dwrite;
 alias checks=module fallback_checks;
 alias el=module ui::elements;
+dw::Object* paint_original;
+uint paint_draws,paint_fail_at;
+fn int observed_draw(dw::Object* ignored,void* context,dw::Callback* callback,float x,float y)
+{
+    paint_draws++;
+    if (paint_fail_at && paint_draws==paint_fail_at) return -2147467259;
+    return ((dw::Draw)paint_original.table[slots::IDWRITETEXTLAYOUT_DRAW])(paint_original,context,callback,x,y);
+}
+fn void same_retained_pixels(text::Atlas* actual,text::Run a,text::Atlas* reference,text::Run b)
+{
+    checks::check(a.width==b.width && a.height==b.height && a.offset_x==b.offset_x && a.offset_y==b.offset_y && a.pixel_width==b.pixel_width && a.pixel_height==b.pixel_height && a.span==b.span,"Retained and independently reopened native layouts produce identical logical/raster geometry");
+    for (uint y=0;y<a.pixel_height;y++) for (uint x=0;x<a.pixel_width;x++)
+    { checks::check(actual.pixels[(a.y+y)*text::WIDTH+a.x+x]==reference.pixels[(b.y+y)*text::WIDTH+b.x+x],"Every retained original-layout coverage byte matches independent native shaping/raster"); }
+}
+fn void retained_paint_probe(text::TextLine line,text::WrappedLine wrapper) @noinline
+{
+    text::TextLineData* data=text::line_resource(line)!!;
+    dw::Layout* native=data.layout.state;
+    dw::Object* saved=native.layout; paint_original=saved;
+    void*[slots::IDWRITETEXTLAYOUT_DRAW+1] table; table[slots::IDWRITETEXTLAYOUT_DRAW]=(void*)&observed_draw;
+    dw::Object shim={&table[0]}; native.layout=&shim; defer { native.layout=saved; paint_original=null; paint_fail_at=0; }
+    text::Atlas* atlas=mem::new(text::Atlas); defer mem::free(atlas);
+    text::Atlas* reference=mem::new(text::Atlas); defer mem::free(reference); atlas.reset()!!; reference.reset()!!;
+    String value=(String)data.storage[:data.length]; bool mixed=data.fonts.count>1;
+    uint baseline=dw::live_objects; paint_draws=0;
+    text::Run expected=mixed ? reference.prepare_runs(value,data.size,data.fonts.entries[:data.fonts.count],data.options)!! : reference.prepare(value,data.size,data.primary,data.options)!!;
+    text::Run actual=atlas.prepare_line(line)!!;
+    checks::check(paint_draws>0 && dw::live_objects==baseline,"Retained paint forwards Draw through the exact original native layout without closing it or retaining additional native references");
+    same_retained_pixels(atlas,actual,reference,expected);
+    uint count=paint_draws; (void)atlas.prepare_line(line)!!;
+    checks::check(paint_draws==count,"Exact retained atlas hit does not draw again");
+    expected=mixed ? reference.prepare_runs_region(value,data.size,4,8,data.fonts.entries[:data.fonts.count],data.options)!! : reference.prepare_region(value,data.size,4,8,data.primary,data.options)!!;
+    actual=atlas.prepare_line_region(line,4,8)!!; same_retained_pixels(atlas,actual,reference,expected);
+    text::LineWrapOptions wrap=wrapper.options()!!;
+    foreach (text::TextAlignment alignment : {text::TextAlignment.START,text::TextAlignment.CENTER,text::TextAlignment.END})
+    {
+        atlas.reset()!!; reference.reset()!!;
+        text::WrappedRun old=mixed ? reference.prepare_wrapped_runs(value,data.size,wrap.width,data.fonts.entries[:data.fonts.count],data.options,wrap.max_lines,alignment)!! : reference.prepare_wrapped(value,data.size,wrap.width,data.primary,data.options,wrap.max_lines,alignment)!!;
+        text::WrappedRun painted=atlas.prepare_wrapped_line(wrapper,alignment)!!;
+        checks::check(painted.plan.count==old.plan.count && painted.plan.clamped==old.plan.clamped,"Retained wrapped raster preserves the original row plan");
+        same_retained_pixels(atlas,painted.run,reference,old.run);
+        count=paint_draws; (void)atlas.prepare_wrapped_line(wrapper,alignment)!!;
+        checks::check(paint_draws==count,"Exact retained wrapped hit avoids bounds and row draw callbacks");
+    }
+    atlas.reset()!!; reference.reset()!!;
+    text::WrappedRun phased=text::wrapped(reference,value,data.size,wrap.width,wrap.max_lines,text::retained_font_key(data),text::retained_runs_key(data),data.options,true,text::TextAlignment.START,true,0.5f)!!;
+    same_retained_pixels(atlas,atlas.prepare_wrapped_line(wrapper,text::TextAlignment.START,0.5f)!!.run,reference,phased.run);
+    atlas.reset()!!; paint_fail_at=paint_draws+1;
+    checks::check(checks::@fault_is(atlas.prepare_line(line),text::TEXT_FAILED) && !atlas.count && !atlas.string_count && atlas.x==1 && atlas.y==1 && atlas.pixels[1]==0,"Injected original Draw HRESULT failure leaves full-line atlas untouched");
+    paint_fail_at=paint_draws+wrapper.plan()!!.count+2;
+    checks::check(checks::@fault_is(atlas.prepare_wrapped_line(wrapper),text::TEXT_FAILED) && !atlas.wrapped_count && !atlas.string_count && atlas.x==1 && atlas.y==1 && atlas.pixels[1]==0,"Original wrapped bounds/first-row success followed by later Draw failure publishes no pixels or cache entry");
+    paint_fail_at=0;
+    checks::check(dw::live_objects==baseline,"Forwarded original draw failure cleanup preserves exact native reference baseline");
+}
+fn void retained_paint_depth(text::Atlas* atlas,text::TextLine line,text::WrappedLine wrapper,uint depth) @noinline
+{
+    if (depth) { retained_paint_depth(atlas,line,wrapper,depth-1); return; }
+    atlas.reset()!!;
+    checks::check(atlas.prepare_line(line)!!.width>0 && atlas.prepare_wrapped_line(wrapper)!!.plan.count>=2,"Retained original-layout atlas paint operates at normal depth-16 stack");
+}
+fn void retained_paint() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry registry; registry.init()!!;
+    text::TextSystem system; system.init()!!;
+    text::FontFile metrics=text::font_bytes(&registry,font_fixture::METRICS[..])!!;
+    text::WeakFontFile weak=metrics.downgrade()!!;
+    text::FontId metric_id=system.font_id(metrics.select("GPUI-C3-MetricFont")!!)!!;
+    text::TextLine original=system.layout_line("m0m",20,metric_id,{.height=24,.tracking=1})!!;
+    text::WrappedLine rows=original.wrap(text::line_wrap(22)!!)!!;
+    metrics.release()!!; system.clear()!!;
+    retained_paint_probe(original,rows);
+    text::Atlas* atlas=mem::new(text::Atlas); defer mem::free(atlas); retained_paint_depth(atlas,original,rows,16);
+    rows.release()!!; original.release()!!;
+    checks::check(checks::@fault_is(weak.upgrade(),ownership::STALE_HANDLE),"Retained atlas bytes keep no source pin after final independent original-line owner release");
+    text::FontFile ligatures=text::font_bytes(&registry,font_fixture::LIGATURE[..])!!;
+    text::FontId id=system.font_id(ligatures.select("GPUI-C3-LigatureFont")!!)!!;
+    original=system.layout_line("ABAB",20,id)!!; rows=original.wrap(text::line_wrap(19)!!)!!;
+    retained_paint_probe(original,rows); rows.release()!!; original.release()!!; ligatures.release()!!;
+    text::FontFile bearing=text::font_bytes(&registry,font_fixture::BEARING[..])!!;
+    id=system.font_id(bearing.select("GPUI-C3-BearingFont")!!)!!;
+    original=system.layout_line("AB",20,id)!!; rows=original.wrap(text::line_wrap(13)!!)!!;
+    retained_paint_probe(original,rows); rows.release()!!; original.release()!!; bearing.release()!!;
+    text::FontFile narrow=text::font_bytes(&registry,font_fixture::NARROW[..])!!;
+    text::FontFile bold=text::font_bytes(&registry,font_fixture::BOLD[..])!!;
+    text::FontId normal=system.font_id(narrow.select("GPUI-C3-TestFont")!!)!!;
+    text::FontId heavy=system.font_id(bold.select("GPUI-C3-TestFont",700)!!)!!;
+    text::FontIdRun[2] runs={{1,normal},{1,heavy}};
+    original=system.layout_line_runs("AB",20,runs[..])!!; rows=original.wrap(text::line_wrap(15)!!)!!;
+    retained_paint_probe(original,rows); rows.release()!!; original.release()!!;
+    original=system.layout_line_runs("AB",20,runs[..])!!; rows=original.wrap()!!;
+    atlas.reset()!!;
+    checks::check(atlas.prepare_wrapped_line(rows)!!.plan.count==1 && atlas.prepare_wrapped_line(rows)!!.run.width==30,"Disabled retained wrapping preserves one original row and its full logical width"); rows.release()!!; original.release()!!;
+    original=system.layout_line("",20,normal,{.height=23})!!; rows=original.wrap()!!;
+    atlas.reset()!!;
+    checks::check(atlas.prepare_line(original)!!.height==23 && atlas.prepare_wrapped_line(rows)!!.run.height==23 && !atlas.count && !atlas.wrapped_count && checks::@fault_is(atlas.prepare_line_region(original,1,4),text::INVALID_TEXT),"Empty retained originals preserve actual line height with no raster allocation/cache entry"); rows.release()!!; original.release()!!;
+    narrow.release()!!; bold.release()!!; system.close()!!; registry.close()!!;
+    checks::check(dw::live_objects==baseline,"Retained atlas native probes return every font/layout/draw owner to baseline");
+    io::printn("Native retained paint V168 passed: forwarded original Draw, exact independent full/crop/aligned wrapped masks, ligature/bearing/mixed/tracking/height, late draw rollback, empty/depth16 and font-clear/source lifetimes");
+}
 fn bool names_contain(text::FontNames names,String family)
 {
     for (uint i=0;i<names.family_count()!!;i++)
@@ -674,6 +774,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    retained_paint();
     font_names();
     font_loading();
     font_provider();

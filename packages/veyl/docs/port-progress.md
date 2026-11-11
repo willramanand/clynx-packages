@@ -91,3 +91,8 @@ T132 adds [copied available-family snapshots](font-names.md), sorted unique
 installed/provider names, packed bytes and independent ownership
 ([evidence](validation-t132.md)). Full glyph/row/paint/reporting/Window services
 keep TEXT-08 unearned: 52% overall / 58% Windows.
+
+T133 adds [retained original-layout atlas painting](retained-text-paint.md), with
+full/crop/wrapped monochrome raster reuse and atomic publication
+([evidence](validation-t133.md)). Full glyph/row/styled-color/reporting/Window
+services keep TEXT-08 unearned: 52% overall / 58% Windows.

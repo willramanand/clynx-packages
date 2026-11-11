@@ -1303,12 +1303,14 @@
         "add_font_files immutable extension",
         "flattened provider file pins and source preservation",
         "all_font_names sorted unique installed/provider snapshot",
-        "packed copied name bytes and independent explicit snapshot owners"
+        "packed copied name bytes and independent explicit snapshot owners",
+        "Atlas.prepare_line / prepare_line_region original native paint",
+        "Atlas.prepare_wrapped_line original plan/cluster paint"
       ],
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T122-T132 retained metrics/resolution/alias/line/frame services, immutable FontSet, configured provider-first resolution, transactional copied-byte/file additions and independent sorted unique packed installed/provider family snapshots. Native/fake style, HRESULT/malformed enumeration, bounds/capacity/epoch, cache and source/line/Frame/name lifetimes execute. Force-width/full row/paint/glyph/missing-glyph reporting/Window and qualification remain; TEXT-08 unearned."
+      "gap": "T122-T133 retained metrics/resolution/alias/line/frame/provider/font-loading/name-snapshot services plus monochrome full/crop/wrapped atlas painting from original retained native layouts and plans. Native/fake original Draw, independent masks, phase/alignment, failure/empty/depth/source/cache lifetimes and independent retained-row GPU cases execute. Force-width/full physical glyph/row/styled-color/missing-glyph reporting/Window services and qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [

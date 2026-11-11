@@ -91,3 +91,7 @@ independent callers or other caches retain resources.
 
 See [T128 evidence](validation-t128.md). This adds no row painting or force-width
 mutation of original shaped glyphs, and makes no measured-performance claim.
+
+[Retained atlas painting](retained-text-paint.md) now accepts independently returned
+line/wrapper owners directly. Cache reuse can feed full/crop/wrapped monochrome
+paint without reopening the native layout or recomputing its row plan.

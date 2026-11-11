@@ -844,3 +844,9 @@ packed actual bytes and independent registry ownership. Native/fake family/style
 deduplication, Unicode/order/bounds, late enumeration/admission failure and native-
 free lifetime checks execute. Full glyph/row/paint/reporting/Window and broad
 qualification remain; TEXT-08 stays unearned at 52% overall / 58% Windows.
+
+T133 adds original-layout full/crop/wrapped monochrome atlas painting from retained
+line/wrapper owners, with no reopen/shape/plan recompute. Native/fake original Draw,
+independent masks, phase/alignment, failure/empty/depth/source/cache lifetimes and
+retained-row offscreen cases execute. Full glyph/row/styled-color/reporting/Window
+services and qualification remain; TEXT-08 stays unearned at 52% overall / 58% Windows.

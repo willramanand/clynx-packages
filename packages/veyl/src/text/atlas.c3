@@ -46,7 +46,7 @@ fn void? valid(String value, uint size)
     if (!value.len) return;
     if (!unicode::single_line(value)) return INVALID_TEXT~;
 }
-fn Run? prepare(Atlas* self, String value, uint size, uint start, uint requested_span, bool region, Font font,FontRuns runs={},LineOptions options={}) @private
+fn Run? prepare(Atlas* self, String value, uint size, uint start, uint requested_span, bool region, Font font,FontRuns runs={},LineOptions options={},n::Layout* retained=null) @private
 {
     valid(value, size)!; options=options.canonical()!;
     font=canonical_font(font)!;
@@ -62,10 +62,13 @@ fn Run? prepare(Atlas* self, String value, uint size, uint start, uint requested
         if (entry.font_size == size && same_font(entry.font,font) && same_runs(entry.runs,runs) && same_options(entry.options,options) && entry.region == region && entry.start == start && entry.span == requested_span) return entry.run;
     }
     if (self.count == self.cache.len || (string_offset < 0 && value.len > self.strings.len - self.string_count)) return TEXT_FULL~;
-    n::Layout layout;
-    defer layout.close();
-    if (runs.count ? !layout.open_runs(value,size,runs) : !layout.open_font(value, size, font)) return TEXT_FAILED~;
-    if (!layout.configure(value,options)) return TEXT_FAILED~;
+    n::Layout owned; defer owned.close();
+    n::Layout* layout=retained ? retained : &owned;
+    if (!retained)
+    {
+        if (runs.count ? !layout.open_runs(value,size,runs) : !layout.open_font(value, size, font)) return TEXT_FAILED~;
+        if (!layout.configure(value,options)) return TEXT_FAILED~;
+    }
     float left = math::ceil(layout.overhang.left > 0 ? layout.overhang.left : 0) + 1;
     float top = math::ceil(layout.overhang.top > 0 ? layout.overhang.top : 0) + 1;
     float right = math::ceil(layout.overhang.right > 0 ? layout.overhang.right : 0) + 1;

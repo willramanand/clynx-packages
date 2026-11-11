@@ -60,11 +60,23 @@ fn void? baseline_pixels() @noinline
     text::FontFile bearings=text::font_bytes(&fonts,font_fixture::BEARING[..])!; defer bearings.release()!!;
     text::Font font=ligatures.select("GPUI-C3-LigatureFont")!;
     text::Font bearing=bearings.select("GPUI-C3-BearingFont")!;
+    text::TextSystem retained_system; retained_system.init()!; defer retained_system.close()!!;
     color::Linear ink={0.13f,0.57f,0.91f,0.65f};
     foreach (bool negative : {false,true})
+    foreach (bool retained : {false,true})
     {
         scene.reset(); scene.reset_text()!; reference.reset()!;
-        text::WrappedRun wrapped=scene.atlas.prepare_wrapped(negative ? "AB" : "ABAB",20,negative ? 13 : 19,negative ? bearing : font)!;
+        text::WrappedRun wrapped;
+        if (retained)
+        {
+            text::FontId id=retained_system.font_id(negative ? bearing : font)!;
+            text::TextLine original=retained_system.layout_line(negative ? "AB" : "ABAB",20,id)!;
+            text::WrappedLine rows=original.wrap(text::line_wrap(negative ? 13 : 19)!)!;
+            retained_system.clear()!;
+            wrapped=scene.atlas.prepare_wrapped_line(rows)!;
+            rows.release()!; original.release()!;
+        }
+        else { wrapped=scene.atlas.prepare_wrapped(negative ? "AB" : "ABAB",20,negative ? 13 : 19,negative ? bearing : font)!; }
         // Exercise clipping that removes some first-row ink and spans both rows.
         ui::Rect clip={10,14,70,40};
         scene.@clip(clip) { scene.shaped_run(wrapped.run,12,10,ink)!; }!;
@@ -293,7 +305,7 @@ fn void? run()
 {
     baseline_pixels()!;
     overflow_pixels()!;
-    io::printfn("Actual wrapped GPU: %d frames, %d channel comparisons, %d mismatches, max ideal error %d/255; independent masks, moved bearing, clip, responsive overflow/clamp and Frame resize; no window",frames,comparisons,mismatches,maximum_error);
+    io::printfn("Actual wrapped GPU: %d frames, %d channel comparisons, %d mismatches, max ideal error %d/255; independent masks, retained originals after font clear, moved bearing, clip, responsive overflow/clamp and Frame resize; no window",frames,comparisons,mismatches,maximum_error);
 }
 fn int main()
 {
