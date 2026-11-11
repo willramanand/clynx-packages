@@ -18,6 +18,7 @@ struct Atlas
     WrappedStyledCache[8] wrapped_styled_cache;
     ParagraphCache[8] paragraph_cache;
     ColorStorage colors;
+    GlyphAtlasStorage glyphs;
     sz paragraph_count;
     sz wrapped_styled_count;
     sz wrapped_count;
@@ -29,7 +30,9 @@ fn void? Atlas.reset(&self)
 {
     uint thread = platform::thread_id();
     if (self.thread && self.thread != thread) return WRONG_THREAD~;
+    glyph_reset_preflight(self)!;
     color_reset(self)!;
+    glyph_reset_commit(self);
     self.thread = thread;
     self.pixels = {};
     self.pixels[0] = 255; // solid quads sample this permanent opaque texel

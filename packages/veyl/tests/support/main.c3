@@ -6,6 +6,7 @@ import owned_focus_checks, tracked_focus_checks;
 import glyph_raster_checks, glyph_raster_probe_checks;
 import current_window_checks;
 import visual_context_checks;
+import glyph_snapshot_checks, glyph_atlas_checks, glyph_snapshot_probe_checks;
 import text_system_checks, text_system_probe_checks;
 import fallback_checks, fallback_probe_checks;
 import text_wrap_plan_checks;
@@ -106,6 +107,7 @@ fn int main()
     owned_focus_checks::run(); tracked_focus_checks::run();
     glyph_image_checks::run(); glyph_image_probe_checks::run();
     glyph_raster_checks::run(); glyph_raster_probe_checks::run();
+    glyph_snapshot_checks::run(); glyph_atlas_checks::run(); glyph_snapshot_probe_checks::run();
     display_checks::run(); display_probe_checks::run();
     frame_layout_checks::run();
     custom_element_checks::run();

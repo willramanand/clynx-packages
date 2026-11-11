@@ -33,19 +33,23 @@ fn bool glyph_raster_bounds_valid(GlyphRasterBounds value) @private
 }
 fn bool valid_glyph_raster(backend::GlyphRasterData* data,bool pixels) @private
 {
-    GlyphRasterInfo info=data.info;
+    return valid_glyph_raster_values(data.info,data.layers[:data.info.layers<=GLYPH_RASTER_LAYER_LIMIT ? data.info.layers : 0],data.masks,pixels);
+}
+fn bool valid_glyph_raster_values(GlyphRasterInfo info,GlyphRasterLayer[] layers,char[] masks,bool pixels) @private
+{
     if (info.layers>GLYPH_RASTER_LAYER_LIMIT || info.mask_bytes>GLYPH_RASTER_BYTES || (uint)info.kind>2) return false;
+    if (layers.len!=info.layers) return false;
     if (!info.layers)
     {
         return info.kind==GlyphRasterKind.EMPTY && !info.mask_bytes && !info.bounds.x && !info.bounds.y &&
-            !info.bounds.width && !info.bounds.height && !data.masks.len;
+            !info.bounds.width && !info.bounds.height && !masks.len;
     }
     if (info.kind==GlyphRasterKind.EMPTY || !glyph_raster_bounds_valid(info.bounds) ||
         (info.kind==GlyphRasterKind.OUTLINE && info.layers!=1)) return false;
     uint bytes=0; GlyphRasterBounds bounds;
     for (uint i=0;i<info.layers;i++)
     {
-        GlyphRasterLayer layer=data.layers[i];
+        GlyphRasterLayer layer=layers[i];
         if (!glyph_raster_bounds_valid(layer.bounds) || !layer.color.bounded() || layer.offset!=bytes) return false;
         ulong area=(ulong)layer.bounds.width*(ulong)layer.bounds.height;
         if (area!=layer.length || area>(ulong)(GLYPH_RASTER_BYTES-bytes)) return false;
@@ -64,7 +68,7 @@ fn bool valid_glyph_raster(backend::GlyphRasterData* data,bool pixels) @private
         }
     }
     return bytes==info.mask_bytes && same_glyph_raster_bounds(bounds,info.bounds) &&
-        (pixels ? data.masks.len==bytes : !data.masks.len);
+        (pixels ? masks.len==bytes : !masks.len);
 }
 fn void? glyph_raster_status(backend::GlyphRasterResult status) @private
 {

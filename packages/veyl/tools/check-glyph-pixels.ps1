@@ -1,0 +1,28 @@
+# Explicit offscreen glyph-sprite GPU readback; no window or presentation.
+param([switch]$Unchecked, [string]$Wave)
+$ErrorActionPreference='Stop'
+$root=Split-Path $PSScriptRoot -Parent
+. "$PSScriptRoot/lib/verification-wave.ps1"
+$waveState=Get-VerificationWave $root $Wave
+$config=if ($waveState) { $waveState.Config } else { Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json }
+$backend=Get-VerificationBackend $root $waveState $config.targets.'windows-x64'
+. "$PSScriptRoot/lib/project.ps1"
+. "$PSScriptRoot/build/windows.ps1"
+$mode=if ($Unchecked) { 'unchecked' } else { 'checked' }
+$output=Get-VerificationOutput $root $waveState 'glyph-pixels' $mode 'build/glyph-pixels'
+New-Item -ItemType Directory -Path $output -Force | Out-Null
+$native=if ($waveState) { Build-WindowsNative $root $output $backend $false $false $waveState.InputRoot } else { Build-WindowsNative $root $output $backend $false $false }
+$sources=if ($waveState) { @(Get-VerificationSources $root $waveState 'runtime' -Relative) } else { @(Get-ProjectSources $root $config $backend) }
+$focused=@(foreach ($path in @('tests/data/font_fixture.c3','tests/renderer/glyph_pixels.c3')) { Resolve-VerificationInput $root $waveState $path -Relative })
+$safety=if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
+# BEGIN SCOPED VERIFICATION COMPILE
+$compileLocationPushed=$false
+try {
+    if ($waveState) { Push-Location -LiteralPath $waveState.InputRoot; $compileLocationPushed=$true }
+    & "$root/$($backend.compiler)" compile @sources @focused -O1 $safety @($native.CompilerOptions) -o "$output/glyph-pixels" @($native.Link)
+} finally { if ($compileLocationPushed) { Pop-Location } }
+# END SCOPED VERIFICATION COMPILE
+if ($LASTEXITCODE) { throw 'Glyph pixel check compilation failed.' }
+foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }
+& "$output/glyph-pixels.exe"
+if ($LASTEXITCODE) { throw 'Actual glyph-sprite GPU pixel comparison failed.' }

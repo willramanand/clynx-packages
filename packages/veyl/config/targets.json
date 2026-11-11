@@ -106,6 +106,7 @@
     "src/platform/displays.c3",
     "tests/support/displays.c3",
     "tests/support/glyph_images.c3",
-    "tests/support/glyph_raster.c3"
+    "tests/support/glyph_raster.c3",
+    "tests/support/glyph_snapshot.c3"
   ]
 }

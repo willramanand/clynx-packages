@@ -28,6 +28,7 @@ $sourceConfig = Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json
 $appSources += @("$root/src/core/focus_values.c3", "$root/src/core/focus_ownership.c3", "$root/src/core/current_window.c3")
 $uiSources = Get-ProjectSources $root $sourceConfig $sourceConfig.targets.$Target
 $fixtures = @(
+    @{ File = 'glyph_snapshot_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'focus_handle_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'app_context_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit adopt or typed resource operations' },
     @{ File = 'svg_cache_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },

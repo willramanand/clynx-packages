@@ -187,7 +187,7 @@ class VerificationWave(unittest.TestCase):
         self.assertEqual(Path(value['live_input']), self.root / 'src/common/core.c3')
 
     def test_script_entrypoints_have_wave_option_and_preserve_native_glyph_source(self):
-        for filename in ('check-runtime.ps1', 'check-portable.ps1', 'check-text-system.ps1', 'check-color-pixels.ps1', 'check-wrapped-pixels.ps1'):
+        for filename in ('check-runtime.ps1', 'check-portable.ps1', 'check-text-system.ps1', 'check-color-pixels.ps1', 'check-wrapped-pixels.ps1', 'check-glyph-pixels.ps1'):
             text = (ROOT / 'tools' / filename).read_text(encoding='utf-8')
             self.assertIn('[string]$Wave', text)
             self.assertIn('Get-VerificationWave', text)

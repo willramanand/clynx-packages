@@ -7,6 +7,7 @@ import owned_focus_checks, tracked_focus_checks;
 import glyph_raster_checks, native_glyph_raster_checks;
 import current_window_checks;
 import visual_context_checks;
+import glyph_snapshot_checks, glyph_atlas_checks, native_glyph_snapshot_checks;
 import fallback_checks, native_fallback_checks;
 import text_wrap_plan_checks;
 import wrapped_text_checks;
@@ -127,6 +128,7 @@ fn void run()
     native_shaped_glyph_checks::run();
     glyph_image_checks::run(); native_glyph_image_checks::run();
     glyph_raster_checks::run(); native_glyph_raster_checks::run();
+    glyph_snapshot_checks::run(); glyph_atlas_checks::run(); native_glyph_snapshot_checks::run();
     fallback_checks::values(); native_fallback_checks::run();
     color_checks::run();
     key_checks::run();
