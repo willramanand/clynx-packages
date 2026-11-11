@@ -34,9 +34,10 @@ entry and the body. A typed read checks the current root type. Cross-window
 nesting is allowed; same-window reentry follows the existing busy guard. Normal
 returns and faults close temporary scopes/pins through existing cleanup.
 
-This does not add `with_window(entity_id, ...)`: selecting the entity's most
-recently referenced window requires a separate retained association. It does not
-infer that association from the window dependency list.
+`@with_window(origin, entity_id; window)` uses a separate direct
+[current-window association](current-window.md). It returns false for an absent,
+closed or busy target and propagates callback faults. It does not infer the
+association by searching window dependency lists.
 
 See [T137 evidence](validation-t137.md). Wider background/context APIs keep
 CORE-08 partial. These conventions provide runtime checks and explicit cleanup;

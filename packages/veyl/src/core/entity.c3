@@ -81,12 +81,16 @@ fn Entity? create(Store* store, Type value, State state = State.READY) @private
     validate_store(store)!;
     if (store.app.global_mutating) return gpui::GLOBAL_BUSY~;
     if (store.app.live_entities == uint::max) return gpui::CAPACITY~;
+    gpui::WindowSeed seed;
+    if (state==State.READY) seed=gpui::prepare_window_seed(store.app)!;
+    defer gpui::cancel_window_seed(store.app,&seed);
     Pin pin = store.storage.new({ .value = value, .app = store.app, .state = state })!;
     Cell* cell = lease::access{Cell}(pin)!;
     cell.id = { (uptr)store, Type, pin.registry_identity,
                 pin.registry.slots[pin.registry.leases[pin.lease - 1].slot].generation,
                 pin.registry.leases[pin.lease - 1].slot + 1 };
     store.app.live_entities++;
+    gpui::commit_window_seed(store.app,&seed,cell.id);
     store.app.dirty = true;
     return {store, pin};
 }
@@ -288,10 +292,14 @@ fn Cell*? insertion(Store* store, Reservation* reservation, Type* source, bool b
     admit_source(store, source)!;
     return cell;
 }
-fn Entity publish_reserved(Reservation* reservation, Type* source, Cell* cell) @private
+fn Entity? publish_reserved(Reservation* reservation, Type* source, Cell* cell) @private
 {
+    gpui::App* app=reservation.store.app;
+    gpui::WindowSeed seed=gpui::prepare_window_seed(app,cell.id)!;
+    defer gpui::cancel_window_seed(app,&seed);
     cell.value = *source; *source = {}; cell.state = State.READY;
     Entity result = {reservation.store, reservation.pin};
+    gpui::commit_window_seed(result.store.app,&seed,cell.id);
     *reservation = {}; result.store.app.dirty = true; return result;
 }
 macro Entity? Store.insert(&self, Reservation* reservation, Type value)

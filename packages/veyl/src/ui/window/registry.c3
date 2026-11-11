@@ -15,6 +15,7 @@ struct Record @private
     gpui::Dependencies dependencies;
     ui::Rect bounds;
     ulong serial;
+    gpui::WindowRouteScope route_scope;
     Access access;
     bool dirty, remove_requested;
     bool desktop_busy;
@@ -142,6 +143,7 @@ fn void? AnyWindowHandle.remove(self)
     Record* record=access(self)!; Registry* registry=self.registry;
     if (record.access != Access.NONE || record.desktop_busy || registry.mutating) return WINDOW_BUSY~;
     registry.mutating=true; defer registry.mutating=false;
+    gpui::retire_current_window_route(registry.app,window_route(self));
     registry.slots[self.id.slot-1].record=null; registry.count--;
     desktop::Attachment attachment=record.desktop; record.desktop={};
     if (attachment.target) attachment.driver.close(attachment.driver.user,attachment.target);

@@ -680,6 +680,31 @@
           "detail": "Executed checked/optimized common-window regressions."
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::with_window",
+      "status": "partial",
+      "reason": "Direct retained entity/current-window lookup, committed render ordering, absent/closed/busy behavior and checked scoped callback cleanup execute. C3 seeds READY creation/insertion synchronously rather than using the source queued EntityCreated effect; complete effect/VisualContext/native-platform breadth remains.",
+      "implementation": [
+        {
+          "path": "src/core/current_window.c3",
+          "detail": "Bounded direct associations, active route scopes, held publication admission and retirement."
+        },
+        {
+          "path": "src/ui/window/app_context.c3",
+          "detail": "Common checked-origin with_window forwarding."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t146.md",
+          "detail": "Focused/frozen checked and optimized routing, capacity, retirement and cleanup evidence."
+        },
+        {
+          "path": "tests/unit/current_window.c3",
+          "detail": "Executed direct-lookup, creation/render order and lifecycle regressions."
+        }
+      ]
     }
   ]
 }

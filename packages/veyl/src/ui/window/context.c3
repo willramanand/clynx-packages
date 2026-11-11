@@ -7,6 +7,7 @@ fn Context? begin_context(AnyWindowHandle handle, gpui::App* app=null) @private
     Record* record=access(handle,app)!;
     if (record.access != Access.NONE || record.desktop_busy || handle.registry.mutating) return WINDOW_BUSY~;
     if (record.serial == ulong::max) return gpui::GENERATION_EXHAUSTED~;
+    record.route_scope=gpui::push_window_route(handle.registry.app,window_route(handle))!;
     record.access=Access.UPDATE; record.serial++;
     return {handle,record.serial};
 }
@@ -18,7 +19,8 @@ fn Record*? context_data(Context context) @private
 }
 fn void end_context(Context context) @private
 {
-    Record* record=context_data(context)!!; record.access=Access.NONE;
+    Record* record=context_data(context)!!;
+    gpui::pop_window_route(record.route_scope); record.route_scope={}; record.access=Access.NONE;
     if (record.remove_requested && !record.desktop_busy) context.handle.remove()!!;
 }
 macro void? AnyWindowHandle.@update(self, gpui::App* app; @body(Context window))
@@ -38,9 +40,12 @@ fn bool? AnyWindowHandle.render(self)
     if (!record.dirty) return false;
     if (app.global_mutating) return gpui::GLOBAL_BUSY~;
     if (app.active_scopes || app.flushing) return gpui::BORROW_CONFLICT~;
-    record.access=Access.RENDER; defer record.access=Access.NONE;
+    gpui::WindowRouteScope route_scope=gpui::push_window_route(app,window_route(self))!;
+    record.access=Access.RENDER;
+    defer { gpui::pop_window_route(route_scope); record.access=Access.NONE; }
     record.dirty=false; defer catch record.dirty=true;
     app.capture={.active=true,.recording=true}; defer app.capture={};
+    gpui::WindowRouteBatch* routes; defer gpui::discard_render_window_routes(app,routes);
     record.tree.@frame(record.bounds,el::box((el::Key)1,0).column(0,0); el::Frame frame)
     {
         (void)record.root.mount(frame,frame.root()!,el::box((el::Key)2,record.bounds.height).width(el::px(record.bounds.width)).column(0,0))!;
@@ -49,8 +54,10 @@ fn bool? AnyWindowHandle.render(self)
         // Cleanup is not a rendered read, but changes to captured values during
         // commit must still schedule another frame.
         app.capture.recording=false;
+        routes=gpui::prepare_render_window_routes(app,window_route(self))!;
         frame.commit()!;
     }!;
+    gpui::publish_render_window_routes(app,routes);
     record.dependencies=app.capture.reads;
     record.dirty=record.dirty || app.capture.changed;
     return true;

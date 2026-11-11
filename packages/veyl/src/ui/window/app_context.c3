@@ -19,3 +19,18 @@ macro void? @read_window(origin,window::WindowHandle{Type} target; @body(entity:
     window::WindowHandle{Type} checked_target=target;
     checked_target.@read(app; entity::Context{Type} model) { @body(model); }!;
 }
+
+// The current route is looked up directly; no retained dependency-list search.
+// Successful C3 publication seeds synchronously, before a first render.
+macro bool? @with_window(origin,gpui::EntityId subject; @body(windows::Context context))
+{
+    gpui::App* app=origin_app(origin)!;
+    gpui::EntityId checked_entity=subject;
+    gpui::WindowRoute route=gpui::lookup_current_window(app,checked_entity)!;
+    windows::AnyWindowHandle target=windows::current_window_target(app,route);
+    if (!target.registry) return false;
+    windows::Context context=windows::begin_context(target,app)!;
+    defer windows::end_context(context);
+    @body(context);
+    return true;
+}

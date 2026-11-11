@@ -1430,3 +1430,7 @@ Original shaped-run/glyph/font metadata follows the pinned GPUI text_system.rs a
 ## T141–T144 glyph/context/focus references
 
 The singleton color-translation probe follows pinned gpui_windows direct_write.rs; declared image formats and successful translation remain independent. GPUI text_system.rs metric helpers are reviewed in docs/metric-api-review.md. Common window access follows pinned gpui.rs AppContext; explicit focus identities/tab behavior follow pinned window.rs. Zed Industries Apache-2.0 attribution remains. Bounded C3 leases, copied per-glyph diagnostics, trap tokens and runtime guards are adaptation policy. Independent MSVC SDK dispatch verifies Face4 same-interface overload order; native SDK ABI stays private.
+
+## T145/T146 physical raster and route references
+
+Physical singleton rendering recommendations/analysis and flat COLR selection follow pinned GPUI Windows direct_write.rs and core RenderGlyphParams. The copied A8/linear-color model deliberately differs from source BGRA/system gamma. Current-window lookup follows pinned app.rs; synchronous C3 READY insertion seeding is an explicit adaptation. Zed Industries Apache-2.0 attribution remains. C3 packed-output ownership, bounded admission and private generational routing are original policies; SDK facts verify the private native ABI.

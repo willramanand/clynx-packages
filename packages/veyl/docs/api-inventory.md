@@ -23,7 +23,7 @@ The [JSON inventory](api-inventory.json) retains every item, source identity, sk
 |---|---:|
 | lexical items | 5177 |
 | review eligible candidates | 4166 |
-| reviewed items | 25 |
+| reviewed items | 26 |
 | skipped records | 1579 |
 | unresolved records | 2156 |
 
@@ -67,8 +67,8 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::text_system::line_layout` | 16 | 51 |
 | `gpui::platform::app_menu` | 15 | 49 |
 | `gpui::app::headless_app_context` | 14 | 18 |
-| `gpui` | 13 | 89 |
 | `gpui::text_system::line` | 13 | 33 |
+| `gpui` | 12 | 89 |
 | `gpui::elements::image_cache` | 12 | 21 |
 | `gpui::action` | 10 | 41 |
 | `gpui::elements::animation` | 10 | 20 |
@@ -116,6 +116,7 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `AppContext::reserve_entity` | partial | Selected typed common-context operation executes over App/entity/global/construction/window origins. Explicit scoped C3 ownership differs from Rust closure/borrow semantics; common window targets/background services and full platform qualification remain. [src/core/entity.c3](../src/core/entity.c3), [src/core/context_facade.c3](../src/core/context_facade.c3), [tests/unit/reservations.c3](../tests/unit/reservations.c3), [docs/api-audit.md](../docs/api-audit.md), [docs/validation-t137.md](../docs/validation-t137.md) |
 | `AppContext::update_entity` | partial | Selected typed common-context operation executes over App/entity/global/construction/window origins. Explicit scoped C3 ownership differs from Rust closure/borrow semantics; common window targets/background services and full platform qualification remain. [src/core/entity.c3](../src/core/entity.c3), [src/core/context_facade.c3](../src/core/context_facade.c3), [tests/unit/ownership.c3](../tests/unit/ownership.c3), [docs/api-audit.md](../docs/api-audit.md), [docs/validation-t137.md](../docs/validation-t137.md) |
 | `AppContext::update_window` | partial | Checked common-origin window access executes using scoped C3 erased updates or typed root reads. C3 callback/borrow and fault conventions differ; current-window lookup/background/common borrow services and native platform qualification remain. [src/ui/window/app_context.c3](../src/ui/window/app_context.c3), [docs/validation-t142.md](../docs/validation-t142.md), [tests/unit/context_facade.c3](../tests/unit/context_facade.c3) |
+| `AppContext::with_window` | partial | Direct retained entity/current-window lookup, committed render ordering, absent/closed/busy behavior and checked scoped callback cleanup execute. C3 seeds READY creation/insertion synchronously rather than using the source queued EntityCreated effect; complete effect/VisualContext/native-platform breadth remains. [src/core/current_window.c3](../src/core/current_window.c3), [src/ui/window/app_context.c3](../src/ui/window/app_context.c3), [docs/validation-t146.md](../docs/validation-t146.md), [tests/unit/current_window.c3](../tests/unit/current_window.c3) |
 | `TextSystem::add_fonts` | partial | Transactional copied font registration invalidates service font/cache epochs while old retained lines pin their sources. Main-thread C3 registry/explicit ownership differs from Rust shared synchronization; other OS and broad qualification remain deferred. [src/text/system/font_loading.c3](../src/text/system/font_loading.c3), [docs/validation-t131.md](../docs/validation-t131.md), [tests/support/text_system.c3](../tests/support/text_system.c3) |
 | `TextSystem::advance` | partial | Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains. [src/text/system/metrics.c3](../src/text/system/metrics.c3), [docs/metric-api-review.md](../docs/metric-api-review.md), [docs/validation-t122.md](../docs/validation-t122.md), [tests/platform/windows/text_system.c3](../tests/platform/windows/text_system.c3), [tests/support/text_system.c3](../tests/support/text_system.c3) |
 | `TextSystem::all_font_names` | partial | Sorted unique copied family snapshots combine installed/provider names with explicit bounded ownership. The C3 return/lifetime contract differs from Vec<String>; other platform and broad font qualification remain deferred. [src/text/system/font_names.c3](../src/text/system/font_names.c3), [docs/validation-t132.md](../docs/validation-t132.md), [tests/support/text_system.c3](../tests/support/text_system.c3) |
@@ -1130,7 +1131,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/global.rs:48](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/global.rs#L48) | `UpdateGlobal::update_global` | unconditional lexical declaration |
 | [crates/gpui/src/global.rs:54](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/global.rs#L54) | `UpdateGlobal::set_global` | unconditional lexical declaration |
 | [crates/gpui/src/gpui.rs:203](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gpui.rs#L203) | `AppContext::as_mut` | unconditional lexical declaration |
-| [crates/gpui/src/gpui.rs:222](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gpui.rs#L222) | `AppContext::with_window` | unconditional lexical declaration |
 | [crates/gpui/src/gpui.rs:238](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gpui.rs#L238) | `AppContext::background_spawn` | unconditional lexical declaration |
 | [crates/gpui/src/gpui.rs:243](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gpui.rs#L243) | `AppContext::read_global` | unconditional lexical declaration |
 | [crates/gpui/src/gpui.rs:254](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gpui.rs#L254) | `Reservation::entity_id` | unconditional lexical declaration |

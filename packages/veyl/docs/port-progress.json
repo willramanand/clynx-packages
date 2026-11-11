@@ -74,7 +74,8 @@
           "earned": false,
           "evidence": [
             "docs/validation-t137.md",
-            "docs/validation-t142.md"
+            "docs/validation-t142.md",
+            "docs/validation-t146.md"
           ]
         },
         {
@@ -403,7 +404,8 @@
           "earned": false,
           "evidence": [
             "docs/validation-t135.md",
-            "docs/validation-t141.md"
+            "docs/validation-t141.md",
+            "docs/validation-t145.md"
           ]
         },
         {
@@ -1039,6 +1041,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T141-T144 add copied retained per-glyph diagnostics, common checked window targets, explicit owned/unbound focus and transactional tracking/tab behavior, plus fourteen reviewed metric methods. All four 545-input frozen native/portable checked+optimized suites and 64 tooling tests pass; isolated ownership rejection58 passes. Twenty-five reviewed method mappings remain partial, API coverage unset. Full text/context/focus/platform and qualification breadth remains; fixed 52/100 overall and 52/90 Windows (58% rounded), denominator unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 52,
+      "note": "T145/T146 add independent physical outline/COLR-v0 A8 raster query/fill and direct checked entity/current-window associations. All four 553-input Windows/portable checked and optimized suites, 64 tooling tests, all 58 compiler-rejection fixtures and 139 DirectWrite SDK facts pass. Typed atlas/force-width/Window text, full common/visual contexts and qualification remain. Fixed 52/100 overall and 52/90 Windows (58% rounded); API coverage unset and denominator unchanged."
     }
   ]
 }

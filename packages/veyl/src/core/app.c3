@@ -48,7 +48,7 @@ struct Subscription { App* app; ulong app_identity, generation; uint slot; }
 // Private shared dependency boundary; UI/window types and native ABI stay out.
 enum ChangeKind @private { ENTITY, GLOBAL, ALL }
 struct Dependencies @private { EntityId[LIMIT] entities; typeid[LIMIT] globals; uint entity_count, global_count; }
-struct DependencyCapture @private { Dependencies reads; bool active, recording, failed, changed; }
+struct DependencyCapture @private { Dependencies reads; bool[LIMIT] route_retired; bool active, recording, failed, changed; }
 alias InvalidateFn @private = fn void(void* state, ChangeKind kind, EntityId entity, typeid global_type);
 struct InvalidationSink @private { void* state; InvalidateFn invalidate; }
 struct App
@@ -83,6 +83,7 @@ struct App
     uint pending_tasks_count;
     BackgroundEngine* background;
     FocusState* focus_state;
+    CurrentWindowState* current_windows;
     ulong background_identity;
     DependencyCapture capture;
     InvalidationSink[LIMIT] window_sinks;
@@ -126,7 +127,7 @@ fn void? App.close(&self)
 {
     validate_app(self)!;
     if (self.global_mutating) return GLOBAL_BUSY~;
-    if (self.active_scopes || self.flushing || self.live_entities || self.live_stores || self.live_resources || (self.tasks && self.tasks.live_leases) ||
+    if (self.active_scopes || self.flushing || self.live_entities || self.live_stores || self.live_resources || (self.current_windows && self.current_windows.depth) || (self.tasks && self.tasks.live_leases) ||
         (self.background && (self.background.live_dedicated_leases || has_sender_owners(self.background))))
     {
         return ownership::OWNERS_REMAIN~;
@@ -143,6 +144,7 @@ fn void? App.close(&self)
     self.effect_count = 0;
     if (self.tasks) { mem::free(self.tasks); self.tasks = null; }
     if (self.focus_state) { self.focus_state.leases.close()!; mem::free(self.focus_state); self.focus_state=null; }
+    if (self.current_windows) { mem::free(self.current_windows); self.current_windows=null; }
     self.closed = true;
 }
 
@@ -227,6 +229,7 @@ fn void retire_entity(App* app, EntityId id) @private
 {
     validate_app(app)!!;
     app.live_entities--;
+    retire_current_window_entity(app,id);
     record_release(app, id);
     invalidate_dependencies(app,ChangeKind.ENTITY,id);
     for (uint i = 0; i < LIMIT; i++)

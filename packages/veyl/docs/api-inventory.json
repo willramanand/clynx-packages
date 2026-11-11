@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "8bb1746bcdd3ffb742c1dd9add08c2280fac42d50b27deebfda4a33620ee7e1a",
+  "parity_map_digest": "ebe9cfeaf6f29e56a6fa6e412c946b6e34366fcc0877b0697a3d76b6dc1ace40",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -39074,7 +39074,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gpui.rs::AppContext::method::with_window",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Direct retained entity/current-window lookup, committed render ordering, absent/closed/busy behavior and checked scoped callback cleanup execute. C3 seeds READY creation/insertion synchronously rather than using the source queued EntityCreated effect; complete effect/VisualContext/native-platform breadth remains.",
+        "implementation": [
+          {
+            "path": "src/core/current_window.c3",
+            "detail": "Bounded direct associations, active route scopes, held publication admission and retirement."
+          },
+          {
+            "path": "src/ui/window/app_context.c3",
+            "detail": "Common checked-origin with_window forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-t146.md",
+            "detail": "Focused/frozen checked and optimized routing, capacity, retirement and cleanup evidence."
+          },
+          {
+            "path": "tests/unit/current_window.c3",
+            "detail": "Executed direct-lookup, creation/render order and lifecycle regressions."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -149735,10 +149758,10 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 25,
+    "reviewed_items": 26,
     "statuses": {
-      "partial": 25,
-      "unreviewed": 5152
+      "partial": 26,
+      "unreviewed": 5151
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

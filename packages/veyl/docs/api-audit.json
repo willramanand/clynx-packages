@@ -429,7 +429,7 @@
         "read_window"
       ],
       "status": "partial",
-      "gap": "T142 common checked-origin erased window updates and typed root reads execute, including scope/type/identity/nesting and dependency/cleanup evidence. Current-window-by-entity association, full VisualContext/window services and live multi-window/DPI qualification remain.",
+      "gap": "T142/T146 common window targets and direct entity/current-window lookup execute with committed render order, synchronous C3 publication seeding and strict retirement/busy/capacity guards. Source queued creation effects, complete VisualContext and native Window/DPI qualification remain.",
       "implementation": "src/ui/window/app_context.c3",
       "evidence": "docs/validation-t142.md"
     },
@@ -1310,12 +1310,13 @@
         "explicit boundary affinity and visual row/alignment projection",
         "TextLine shaped_counts/copy_shaped_runs/copy_shaped_glyphs",
         "weak line-scoped actual physical font metadata/family/glyph metrics",
-        "TextLine independent per-glyph format/missing/color-translation diagnostics"
+        "TextLine independent per-glyph format/missing/color-translation diagnostics",
+        "physical outline/COLR-v0 grayscale raster query/fill with independent A8 layers"
       ],
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T122-T141 retained font/line/cache/provider/loading/name/mono-paint/geometry and physical glyph metadata services execute. Actual per-glyph image flags and independent color translation now have127 SDK facts, same-face color/mono and malformed/failure/source lifetime evidence. Physical raster, force-width, styled/color retained paint, reporting and Window text breadth remain; TEXT-08 unearned."
+      "gap": "T122-T145 retained font/line/cache/provider/loading/name/paint/geometry/physical-glyph diagnostics and independent grayscale/COLR-v0 raster execute. Typed atlas/Scene bridge, forced positioning, source BGRA/gamma/wider-format raster, reporting, complete WindowTextSystem and broad qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [
