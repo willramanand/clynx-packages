@@ -3,6 +3,12 @@
 Independent C3 native UI experiment: checked ownership APIs, a GPUI-style state /
 element / scene model, and wgpu-native rendering. Windows x64 first.
 
+The target is a fast, lightweight cross-platform C3 framework with a C API,
+Svelte-style compiled bundles, native reactive bindings and optional scripting.
+[Product direction](docs/product-direction.md) records the supplied framework
+design and the VeryaOS/Lumen and Vortex/Ember & Ash proof targets. GPUI core
+porting continues; GPUI Kit is outside current scope except justified reuse.
+
 ```powershell
 ./tools/bootstrap.ps1   # explicit development downloads, pinned SHA256
 ./tools/bootstrap-unicode.ps1 # pinned text data for regeneration/checking

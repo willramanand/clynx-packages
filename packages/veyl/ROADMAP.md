@@ -1,5 +1,27 @@
 # GPUI C3
 
+## Current product direction — 2026-11-10
+
+Continue the full GPUI core port toward the native C3 framework in
+[product direction](docs/product-direction.md). GPUI Kit is outside current scope
+unless a concrete capability helps the framework or its first proof applications.
+VeryaOS/Lumen and the Vortex launcher/Ember & Ash are distinct design acceptance
+targets, with custom typography, vector assets, materials, states and motion.
+Helios is read-only reference; no launcher migration is authorized here.
+
+After the active path slice, prioritize typography/assets, gradients/shadows and
+ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
+for the versioned C API, bundle/style tables, typed reactive store, native
+expression VM, retained keyed patches and optional QuickJS. Build those as
+separate layers after the necessary core capability, rather than making Kit or a
+browser the authoring/runtime foundation. Performance targets require measured
+startup/idle/memory/interaction/frame evidence, including all native dependencies.
+The existing Taffy integration and checked ownership remain until evidence
+justifies a different backend or simpler public facade. Accessibility/RTL and
+other-platform coverage remain in the full core backlog; broad qualification
+stays explicit. This direction supersedes older statements that Kit expansion is
+an unconditional part of the active full-port objective.
+
 First make a small native app work. The initial vertical slice contains a retained
 counter entity, transient layout/paint descriptions, pointer interaction, visible
 bitmap labels and a real wgpu-native render pass. This is the starting point for
