@@ -288,3 +288,6 @@ and retained layouts share checked source identity; no font installation occurs.
 [Configured text providers](docs/font-provider.md) now route unsourced names
 through an explicitly owned collection. Staged replacement advances font epochs
 while existing retained lines and immutable fallback policies remain usable.
+
+[Font additions](docs/font-loading.md) now accept copied byte fonts or existing
+file owners, preserve prior styles/families and publish the whole batch atomically.

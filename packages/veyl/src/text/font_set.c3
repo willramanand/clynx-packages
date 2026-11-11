@@ -21,6 +21,8 @@ alias FontSetOwner=lease::Owner{FontSetResource};
 alias FontSetToken=lease::Weak{FontSetResource};
 struct FontSet { FontRegistry* registry; FontSetOwner token; }
 struct WeakFontSet { FontRegistry* registry; FontSetToken token; }
+fn bool font_set_owner_present(FontSet value) @private
+{ return value.registry || value.token.registry || value.token.registry_identity || value.token.lease || value.token.generation; }
 fn FontSetData*? font_set_resource(FontSet value) @private
 {
     if (!value.registry) return ownership::STALE_HANDLE~;
@@ -28,26 +30,38 @@ fn FontSetData*? font_set_resource(FontSet value) @private
     if (!value.registry.sets || value.token.registry!=value.registry.sets) return ownership::STALE_HANDLE~;
     return lease::access{FontSetResource}(value.token)!.value;
 }
-fn FontSet? make_font_set(FontRegistry* registry,FontFile[] files,bool system) @private
+fn FontSet? make_font_set(FontRegistry* registry,FontFile[] files,bool system,FontSet base={}) @private
 {
     font_registry_ok(registry)!;
     if (files.len>FONT_SET_FILE_LIMIT) return INVALID_TEXT~;
+    FontSetData* original;
+    if (font_set_owner_present(base)) original=font_set_resource(base)!;
+    if (original && (uint)files.len>FONT_SET_FILE_LIMIT-original.count) return INVALID_TEXT~;
     FontSetResource work={mem::new(FontSetData)}; bool published=false;
     defer { if (!published) work.dispose(); }
-    backend::FontData[FONT_SET_FILE_LIMIT] sources;
-    foreach (i,file : files)
+    backend::FontData[FONT_SET_FILE_LIMIT+1] sources; uint source_count;
+    if (original)
     {
-        work.value.files[i]=file.clone()!; work.value.count++;
-        sources[i]=font_resource(work.value.files[i])!.data;
+        sources[source_count++]=original.data;
+        foreach (file : original.files[:original.count])
+        { work.value.files[work.value.count]=file.clone()!; work.value.count++; }
+    }
+    foreach (file : files)
+    {
+        work.value.files[work.value.count]=file.clone()!;
+        uint index=work.value.count++;
+        sources[source_count++]=font_resource(work.value.files[index])!.data;
     }
     if (system)
     { if (!work.value.data.open_system()) return TEXT_FAILED~; }
-    else { if (!work.value.data.open_sources(sources[:files.len])) return TEXT_FAILED~; }
+    else { if (!work.value.data.open_sources(sources[:source_count])) return TEXT_FAILED~; }
     if (!registry.sets) registry.sets=mem::new(FontSetLeases);
     FontSetOwner token=registry.sets.new(work)!; published=true;
     return {registry,token};
 }
 fn FontSet? font_set(FontRegistry* registry,FontFile[] files) => make_font_set(registry,files,false);
+fn FontSet? extend_font_set(FontRegistry* registry,FontSet base,FontFile[] files) @private
+    => make_font_set(registry,files,false,base);
 fn FontSet? system_fonts(FontRegistry* registry) => make_font_set(registry,{},true);
 fn FontSet? FontSet.clone(self) { (void)font_set_resource(self)!; return {self.registry,self.token.clone()!}; }
 fn FontSet FontSet.take(&self) { FontSet value=*self; *self={}; return value; }

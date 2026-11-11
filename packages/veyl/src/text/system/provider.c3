@@ -3,8 +3,6 @@
 // Apache-2.0 source attribution retained; no process font installation.
 module text;
 excuse { FONT_COLLECTION_UNSET }
-fn bool font_set_owner_present(FontSet value) @private
-{ return value.registry || value.token.registry || value.token.registry_identity || value.token.lease || value.token.generation; }
 fn bool same_set_identity(WeakFontSet a,WeakFontSet b) @private
 {
     return a.registry==b.registry && a.token.registry==b.token.registry && a.token.registry_identity==b.token.registry_identity &&

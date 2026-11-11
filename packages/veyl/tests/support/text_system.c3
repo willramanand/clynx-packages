@@ -1,6 +1,67 @@
 module text_system_probe_checks;
 import text @public, text::backend @public, fallback_checks, input, ownership, font_fixture, std::math, std::io;
 alias checks=module fallback_checks;
+fn void font_loading() @noinline
+{
+    uint opened=text::backend::font_set_opened; uint closed=text::backend::font_set_closed;
+    text::FontRegistry registry; registry.init()!!;
+    text::TextSystem system; system.init()!!; ulong epoch=system.epoch;
+    system.add_fonts(&registry,{})!!; system.add_font_files(&registry,{})!!;
+    checks::check(!system.has_font_collection()!! && system.epoch==epoch,"Empty additions do not create a provider or invalidate font generation");
+    text::FontBytes[1] bytes={{font_fixture::NARROW[..]}};
+    system.add_fonts(&registry,bytes[..])!!;
+    text::Font requested=text::font("GPUI-C3-TestFont")!!;
+    text::FontId id=system.resolve_font(requested)!!; epoch=system.epoch;
+    text::FontSet owner=system.font_collection()!!; text::WeakFontSet old=owner.downgrade()!!;
+    text::WeakFontFile constituent=text::font_set_resource(owner)!!.files[0].downgrade()!!; owner.release()!!;
+    text::FontBytes[2] bad; bad[0].bytes=font_fixture::WIDE[..];
+    checks::check(checks::@fault_is(system.add_fonts(&registry,bad[..]),text::INVALID_FONT_FILE) && system.epoch==epoch && system.resolve_font(requested)!!.equals(id),"Valid first byte font followed by invalid second bytes rolls back without publishing provider or invalidating IDs");
+    text::backend::font_set_fail=true;
+    checks::check(checks::@fault_is(system.add_fonts(&registry,bytes[..]),text::TEXT_FAILED) && system.epoch==epoch && system.resolve_font(requested)!!.equals(id),"Failed native extension closes staged original/new file pins and preserves cached provider"); text::backend::font_set_fail=false;
+    system.epoch=ulong::max;
+    checks::check(checks::@fault_is(system.add_fonts(&registry,bytes[..]),text::FONT_IDENTITY_EXHAUSTED),"Nonempty addition preflights generation exhaustion before source creation");
+    system.add_fonts(&registry,{})!!; system.epoch=epoch;
+    text::FontFile file=text::font_bytes(&registry,font_fixture::WIDE[..])!!;
+    text::FontFile[2] stale={file,{}};
+    checks::check(checks::@fault_is(system.add_font_files(&registry,stale[..]),ownership::STALE_HANDLE) && system.resolve_font(requested)!!.equals(id),"Later invalid file rejects after staged original and first addition pins without changing provider");
+    text::FontSet[63] objects; uint object_count;
+    while (object_count<objects.len)
+    {
+        text::FontSet? staged=text::font_set(&registry,{});
+        if (catch err=staged) { checks::check(err==ownership::CAPACITY,"Collection object bound is checked"); break; }
+        objects[object_count++]=staged;
+    }
+    checks::check(checks::@fault_is(system.add_fonts(&registry,bytes[..]),ownership::CAPACITY) && system.epoch==epoch && system.resolve_font(requested)!!.equals(id),"Native extension followed by collection-object admission failure preserves old generation and closes new byte font");
+    foreach (&entry : objects[:object_count]) entry.release()!!;
+    text::FontSet[255] leases; uint lease_count;
+    owner=system.font_collection()!!;
+    while (lease_count<leases.len)
+    {
+        text::FontSet? staged=owner.clone();
+        if (catch err=staged) { checks::check(err==ownership::CAPACITY,"Extension source registry lease bound is checked"); break; }
+        leases[lease_count++]=staged;
+    }
+    leases[--lease_count].release()!!;
+    checks::check(checks::@fault_is(system.add_fonts(&registry,bytes[..]),ownership::CAPACITY) && system.epoch==epoch && system.resolve_font(requested)!!.equals(id),"One free set lease admits extension but failed provider publication clone rolls the entire addition back");
+    foreach (&entry : leases[:lease_count]) entry.release()!!; owner.release()!!;
+    text::FontFile[1] addition={file}; system.add_font_files(&registry,addition[..])!!;
+    checks::check(checks::@fault_is(system.font_metrics(id),text::STALE_FONT_ID) && checks::@fault_is(old.upgrade(),ownership::STALE_HANDLE),"Successful addition advances generation without retaining the previous collection object");
+    text::FontFile retained=constituent.upgrade()!!; retained.release()!!;
+    owner=system.font_collection()!!;
+    checks::check(text::font_set_resource(owner)!!.count==2,"New immutable provider flattens old/new constituent file pins"); owner.release()!!;
+    system.set_font_collection()!!;
+    checks::check(checks::@fault_is(constituent.upgrade(),ownership::STALE_HANDLE),"Flattened original file closes after last replacement provider pin");
+    text::FontSet installed=text::system_fonts(&registry)!!; system.set_font_collection(installed)!!; installed.release()!!;
+    text::FontFile[64] full; foreach (&entry : full) *entry=file;
+    system.add_font_files(&registry,full[..])!!;
+    owner=system.font_collection()!!;
+    checks::check(owner.family_count()!!==2 && owner.has_family("GPUI-C3-SystemProbe")!! && owner.has_family("GPUI-C3-TestFont")!! && text::font_set_resource(owner)!!.count==64,"Installed provider plus 64 additions preserves native source and all flattened file pins"); owner.release()!!;
+    epoch=system.epoch;
+    checks::check(checks::@fault_is(system.add_fonts(&registry,bytes[..]),text::INVALID_TEXT) && system.epoch==epoch,"Cumulative 65th file rejects before byte creation or provider mutation");
+    file.release()!!; system.close()!!; registry.close()!!;
+    checks::check(text::backend::font_set_opened-opened==text::backend::font_set_closed-closed,"Every admitted/rejected extension backend closes once");
+    io::printn("Synthetic font addition V166 passed: copied-byte/file staging, native/object/lease/epoch rollback, flattened sources, installed snapshot and cumulative limits");
+}
 fn void font_provider() @noinline
 {
     text::FontRegistry registry; registry.init()!!;
@@ -447,6 +508,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    font_loading();
     font_provider();
     font_sets();
     wrapped_cache();

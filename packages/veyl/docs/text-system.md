@@ -177,4 +177,5 @@ glyph adjustment and wider row/paint/Window/provider services remain open.
 through the same metric/layout/line/fallback source contracts. File and set weak
 identity participate in cache keys. A [configured service provider](font-provider.md)
 now supplies provider-first family resolution, immutable fallback snapshots and
-staged epoch replacement. Global add-fonts and full name reporting remain open.
+staged epoch replacement. [Copied-byte/file additions](font-loading.md) now extend
+that provider atomically; full name reporting remains open.

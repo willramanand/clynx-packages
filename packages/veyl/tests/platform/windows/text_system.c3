@@ -3,6 +3,69 @@ import text @public, text::backend @public, platform::windows::dwrite @public, p
 alias dw=module platform::windows::dwrite;
 alias checks=module fallback_checks;
 alias el=module ui::elements;
+fn void font_addition_failure(text::TextSystem* system,text::FontRegistry* registry,text::FontFile file,text::FontId id) @noinline
+{
+    dw::FontCollection* source=text::font_resource(file)!!.data.state;
+    dw::Object* saved=source.collection;
+    void*[3] table; table[0]=(void*)&failed_collection_query;
+    dw::Object shim={&table[0]}; source.collection=&shim; defer source.collection=saved;
+    text::FontFile[1] files={file}; uint before=dw::live_objects; ulong epoch=system.epoch;
+    checks::check(checks::@fault_is(system.add_font_files(registry,files[..]),text::TEXT_FAILED) && before==dw::live_objects && system.epoch==epoch && system.resolve_font(text::font("GPUI-C3-TestFont")!!)!!.equals(id),"Successful native base append followed by failed addition query closes partial builder/set/file pins and preserves live provider generation");
+}
+fn void font_loading() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry registry; registry.init()!!;
+    text::TextSystem system; system.init()!!;
+    char[font_fixture::NARROW.len] borrowed;
+    foreach (i,byte : font_fixture::NARROW) borrowed[i]=byte;
+    text::FontBytes[1] bytes={{borrowed[..]}};
+    system.add_fonts(&registry,bytes[..])!!;
+    foreach (&byte : borrowed) *byte=0;
+    text::Font request=text::font("GPUI-C3-TestFont")!!;
+    text::FontId id=system.resolve_font(request)!!;
+    checks::check(system.advance(id,20,(input::Scalar)'A')!!.width==12,"Add-font bytes are copied before return; subsequent caller storage overwrite cannot alter native face");
+    text::FontSet old_owner=system.font_collection()!!;
+    text::WeakFontSet old=old_owner.downgrade()!!;
+    text::WeakFontFile original=text::font_set_resource(old_owner)!!.files[0].downgrade()!!;
+    old_owner.release()!!;
+    text::LineCache cache; cache.init(&system)!!;
+    text::TextLine previous=cache.layout_line("AB",20,id)!!;
+    text::WrappedLine previous_wrap=cache.layout_wrapped_line("AB",20,id,text::line_wrap(12)!!)!!;
+    ulong epoch=system.epoch; uint before=dw::live_objects;
+    char[3] malformed={1,2,3}; text::FontBytes[2] invalid={{font_fixture::BOLD[..]},{malformed[..]}};
+    checks::check(checks::@fault_is(system.add_fonts(&registry,invalid[..]),text::INVALID_FONT_FILE) && system.epoch==epoch && system.resolve_font(request)!!.equals(id) && dw::live_objects==before,"Actual valid first byte source followed by malformed second font rolls back all native loaders/files without changing provider");
+    text::FontFile file=text::font_bytes(&registry,font_fixture::BOLD[..])!!;
+    font_addition_failure(&system,&registry,file,id);
+    bytes[0].bytes=font_fixture::BOLD[..]; system.add_fonts(&registry,bytes[..])!!;
+    checks::check(checks::@fault_is(system.font_metrics(id),text::STALE_FONT_ID) && previous.measurements()!!.width==24 && previous_wrap.plan()!!.count==2,"Successful font addition expires old IDs while existing original line/wrapper remain usable");
+    text::FontId normal=system.resolve_font(request)!!;
+    text::FontId heavy=system.resolve_font(text::font("GPUI-C3-TestFont",700)!!)!!;
+    checks::check(system.advance(normal,20,(input::Scalar)'A')!!.width==12 && system.advance(heavy,20,(input::Scalar)'A')!!.width==18,"Native extension preserves original regular file and adds matching bold style across byte calls");
+    text::TextLine current=cache.layout_line("AB",20,heavy)!!;
+    checks::check(current.measurements()!!.width==36 && cache.state.current.count==1 && !cache.state.current.wrapped_count,"Font addition triggers lazy dual cache refresh and new style shaping"); current.release()!!;
+    previous_wrap.release()!!; previous.release()!!;
+    checks::check(checks::@fault_is(old.upgrade(),ownership::STALE_HANDLE),"New provider owns flattened file pins instead of an obsolete collection chain");
+    text::FontFile retained=original.upgrade()!!; retained.release()!!;
+    text::FontSet provider=system.font_collection()!!;
+    checks::check(text::font_set_resource(provider)!!.count==2 && provider.has_family("GPUI-C3-TestFont")!!,"Native appended provider has exactly two independently retained constituent files"); provider.release()!!;
+    bytes[0].bytes=font_fixture::METRICS[..]; system.add_fonts(&registry,bytes[..])!!;
+    frame(system.select_font(text::font("GPUI-C3-MetricFont")!!)!!);
+    cache.close()!!; system.set_font_collection()!!;
+    checks::check(checks::@fault_is(original.upgrade(),ownership::STALE_HANDLE),"Final unsetting releases flattened original file after obsolete line/cache owners retire");
+    text::FontSet installed=text::system_fonts(&registry)!!;
+    uint installed_count=installed.family_count()!!;
+    system.set_font_collection(installed)!!; installed.release()!!;
+    text::FontFile[64] repeated; foreach (&entry : repeated) *entry=file;
+    system.add_font_files(&registry,repeated[..])!!;
+    provider=system.font_collection()!!;
+    checks::check(provider.family_count()!!==installed_count+1 && provider.has_family("Segoe UI")!! && provider.has_family("GPUI-C3-TestFont")!! && text::font_set_resource(provider)!!.count==64,"Actual installed snapshot plus 64 file additions uses 65 private native sources while retaining installed/custom families"); provider.release()!!;
+    epoch=system.epoch;
+    checks::check(checks::@fault_is(system.add_fonts(&registry,bytes[..]),text::INVALID_TEXT) && system.epoch==epoch,"Actual cumulative 65th file rejects without native mutation");
+    file.release()!!; system.close()!!; registry.close()!!;
+    checks::check(dw::live_objects==baseline,"Native byte/file additions, failed stages and flattened installed/custom sources return all tracked references to baseline");
+    io::printn("Native font addition V166 passed: copied caller bytes, appended style/family matching, staged malformed/HRESULT rollback, old line/wrapper/cache/Frame lifetimes, flattened pins and installed plus 64-file extension");
+}
 fn void provider_failure(text::TextSystem* system,text::FontSet collection,text::FontFile file) @noinline
 {
     dw::FontCollection* state=text::font_set_resource(collection)!!.data.state;
@@ -554,6 +617,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    font_loading();
     font_provider();
     font_sets();
     wrapped_cache();

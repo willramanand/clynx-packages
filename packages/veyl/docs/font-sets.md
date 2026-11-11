@@ -57,6 +57,7 @@ is read-only. The portable fake backend tests lifetime contracts, not parsing or
 native matching. Other platform adapters remain unimplemented.
 
 The [configured service provider](font-provider.md) adds provider-first resolution
-and explicit epoch replacement. A mutable global add-fonts facade, full font-name reporting breadth and broad
+and explicit epoch replacement. [Font additions](font-loading.md) extend the service's
+collection with flattened file pins. Full font-name reporting breadth and broad
 font/language/DPI/IME/accessibility/performance/non-Windows qualification remain.
 See [T129 evidence](validation-t129.md).

@@ -15,7 +15,7 @@ fn bool append_source_set(Object* builder,Object* collection)
 }
 fn bool FontCollection.open_sources(&self,Object*[] sources)
 {
-    if (self.factory || sources.len>text::FONT_SET_FILE_LIMIT) return false;
+    if (self.factory || sources.len>text::FONT_SET_FILE_LIMIT+1) return false;
     int status=create_factory(0,&factory5_guid,&self.factory);
     if (!acquired(status,self.factory)) return false;
     Object* builder; Object* set;
@@ -42,8 +42,8 @@ import text, platform::windows::dwrite @public;
 alias dw=module platform::windows::dwrite;
 fn bool FontData.open_sources(&self,FontData[] sources)
 {
-    if (self.state || sources.len>text::FONT_SET_FILE_LIMIT) return false;
-    dw::Object*[text::FONT_SET_FILE_LIMIT] collections;
+    if (self.state || sources.len>text::FONT_SET_FILE_LIMIT+1) return false;
+    dw::Object*[text::FONT_SET_FILE_LIMIT+1] collections;
     foreach (i,source : sources)
     {
         dw::FontCollection* file=source.state;

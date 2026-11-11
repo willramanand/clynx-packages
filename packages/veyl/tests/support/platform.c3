@@ -174,9 +174,11 @@ fn bool FontData.open(&self,char[] bytes)
 }
 fn bool FontData.open_sources(&self,FontData[] sources)
 {
-    if (self.state || font_set_fail || sources.len>64) return false;
+    if (self.state || font_set_fail || sources.len>65) return false;
     foreach (source : sources) if (!source.state) return false;
-    char* mode=mem::new(char); *mode=sources.len ? 2 : 1; self.state=mode; font_set_opened++; return true;
+    bool system;
+    foreach (source : sources) { char mode=*(char*)source.state; system=system || mode==3 || mode==4; }
+    char* mode=mem::new(char); *mode=sources.len ? (system ? 4 : 2) : 1; self.state=mode; font_set_opened++; return true;
 }
 fn bool FontData.open_system(&self)
 {
@@ -185,11 +187,13 @@ fn bool FontData.open_system(&self)
 }
 fn void FontData.close(&self)
 { if (self.state && *(char*)self.state) font_set_closed++; mem::free(self.state); self.state=null; }
-fn uint FontData.family_count(&self) => self.state && *(char*)self.state!=1 ? 1 : 0;
+fn uint FontData.family_count(&self) => self.state ? (*(char*)self.state==1 ? 0 : (*(char*)self.state==4 ? 2 : 1)) : 0;
 fn bool FontData.contains(&self,String name)
 {
     if (!self.state || *(char*)self.state==1) return false;
-    return name==(*(char*)self.state==3 ? "GPUI-C3-SystemProbe" : "GPUI-C3-TestFont");
+    char mode=*(char*)self.state;
+    if (mode==4) return name=="GPUI-C3-SystemProbe" || name=="GPUI-C3-TestFont";
+    return name==(mode==3 ? "GPUI-C3-SystemProbe" : "GPUI-C3-TestFont");
 }
 fn bool FontData.find_family(&self,String name,bool* exists)
 {
@@ -199,8 +203,9 @@ fn bool FontData.find_family(&self,String name,bool* exists)
 }
 fn uint FontData.family(&self,uint index,char[] output)
 {
-    if (!self.state || *(char*)self.state==1 || index) return 0;
-    String name=*(char*)self.state==3 ? "GPUI-C3-SystemProbe" : "GPUI-C3-TestFont";
+    if (index>=self.family_count()) return 0;
+    char mode=*(char*)self.state;
+    String name=mode==3 || (mode==4 && !index) ? "GPUI-C3-SystemProbe" : "GPUI-C3-TestFont";
     if (output.len<name.len) return 0;
     foreach (i,byte : name) output[i]=byte;
     return (uint)name.len;

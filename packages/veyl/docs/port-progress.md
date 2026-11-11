@@ -81,3 +81,8 @@ T130 adds [configured text providers](font-provider.md), checked source priority
 staged epoch replacement and immutable fallback snapshots ([evidence](validation-t130.md)).
 Mutable add-fonts and full name/glyph/row/paint services keep TEXT-08 unearned:
 52% overall / 58% Windows.
+
+T131 adds [transactional font additions](font-loading.md), flattened source pins
+and installed/custom family preservation ([evidence](validation-t131.md)). Full
+name/glyph/row/paint/reporting services keep TEXT-08 unearned:
+52% overall / 58% Windows.

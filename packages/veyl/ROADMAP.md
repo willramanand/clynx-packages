@@ -832,3 +832,9 @@ resolution, explicit source priority and staged font-epoch replacement. Native/f
 style/HRESULT/source/cache/epoch/capacity and old line/wrapper/fallback/Frame lifetime
 checks execute. Mutable add-fonts, full name/glyph/row/paint services and broader
 qualification remain; TEXT-08 stays unearned at 52% overall / 58% Windows.
+
+T131 adds transactional copied-byte/file font additions, flattened immutable
+provider extensions and installed/custom source preservation. Native/fake malformed
+bytes/HRESULT/object/lease/epoch rollback, regular/bold and old-line/cache/Frame
+lifetimes execute. Full name/glyph/row/paint/reporting and qualification remain;
+TEXT-08 stays unearned at 52% overall / 58% Windows.

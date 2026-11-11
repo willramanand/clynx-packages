@@ -998,6 +998,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T130 adds configured per-service provider-first font resolution, checked membership/native-error distinction, explicit source priority, staged epoch replacement and immutable provider-aware fallback snapshots. Native/fake source/style/HRESULT/cache/epoch/capacity/old-line/Frame lifetime evidence executes. Mutable add-fonts and full row/glyph/paint/reporting services remain; TEXT-08 unearned, fixed 52/100 overall and 52/90 Windows (58% rounded)."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 52,
+      "note": "T131 adds transactional copied-byte/file font additions, immutable native provider extension, flattened file pins without collection chains, installed/custom source preservation and cumulative 64-file guards. Native/fake malformed/HRESULT/object/lease/epoch rollback, styles and old-line/cache/Frame lifetimes execute. Full name/glyph/row/paint/reporting services remain; TEXT-08 unearned, fixed 52/100 overall and 52/90 Windows (58% rounded)."
     }
   ]
 }

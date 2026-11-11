@@ -1298,12 +1298,15 @@
         "configured per-service FontSet provider",
         "checked provider membership and explicit source priority",
         "staged provider epoch replacement",
-        "provider-aware immutable fallback snapshots"
+        "provider-aware immutable fallback snapshots",
+        "transactional add_fonts copied bytes",
+        "add_font_files immutable extension",
+        "flattened provider file pins and source preservation"
       ],
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T122-T130 retained metrics/resolution/alias/line/frame services, immutable combined/system FontSet and configured provider-first resolution with checked native absence/error distinctions, explicit source priority, staged epoch replacement and immutable fallback snapshots. Native/fake style, source, HRESULT, capacity/epoch, cache and independent old line/wrapper/Frame lifetimes execute. Mutable add-fonts, full name reporting, force-width/full row/paint/glyph/reporting/Window and qualification remain; TEXT-08 unearned."
+      "gap": "T122-T131 retained metrics/resolution/alias/line/frame services, immutable combined/system FontSet, configured provider-first resolution and transactional copied-byte/file additions with flattened original sources and staged epoch replacement. Native/fake style, HRESULT/malformed data, capacity/epoch, installed snapshot, cache and independent old line/wrapper/Frame lifetimes execute. Full names, force-width/full row/paint/glyph/reporting/Window and qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [

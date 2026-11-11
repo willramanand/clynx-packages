@@ -46,7 +46,8 @@ candidates without explicit sources also resolve through the current provider.
 `select_font` returns the actual resolved Font value for existing Atlas/Element
 APIs; copying it does not retain. Its source collection must remain retained while
 it is used. Hold an explicit collection owner if the selector must survive provider
-replacement or release of the service's last source pin. There is no automatic global Atlas/Element rebinding, mutable
-add-fonts facade or OS font-database refresh. Broader reporting, glyph/row/paint
+replacement or release of the service's last source pin. [Font additions](font-loading.md)
+now stage immutable provider extensions from copied bytes or existing files.
+There is no automatic global Atlas/Element rebinding or OS font-database refresh. Broader reporting, glyph/row/paint
 services and platform/language/DPI/IME/accessibility/performance qualification
 remain. See [T130 evidence](validation-t130.md).
