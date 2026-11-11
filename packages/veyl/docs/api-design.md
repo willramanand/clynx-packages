@@ -3137,3 +3137,13 @@ original UTF8 coverage including separators. Per-line original shaping, optional
 soft wrapping/alignment and fractional raster phase share bounded atomic staging.
 Results retain no source/pixel owners. See [paragraphs](paragraphs.md) for API
 arguments, limits and remaining controls/truncation/editing work.
+
+## Single-line truncation values (T117)
+
+`Atlas.truncate`, `truncate_runs` and `truncate_styled` return copied UTF8 and
+canonical spans without publishing pixels. Native shaped-fit admission precedes
+pinned isolated-character Start/End/Middle decisions; custom affixes and exact
+run-boundary inheritance are explicit. `TruncationPlan.apply/apply_fonts/apply_styles`
+also support checked caller-provided scalar-width plans. Result views borrow
+their copied container and font selectors remain checked weak identities.
+See [API and limits](truncation.md) and [T117 evidence](validation-t117.md).

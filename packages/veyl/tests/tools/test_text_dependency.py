@@ -86,6 +86,20 @@ class TextDependency(unittest.TestCase):
         self.assertIn('tests/unit/rich_wrap.c3', focused)
         self.assertIn('tests/platform/windows/rich_wrap.c3', focused)
 
+    def test_v150_truncation_checks(self):
+        for filename in ['tests/unit/runner.c3', 'tests/support/main.c3', 'tests/renderer/typography.c3']:
+            source = (ROOT/filename).read_text()
+            self.assertEqual(source.count('truncation_checks::run();')-source.count('native_truncation_checks::run();'), 1)
+            self.assertIn('import truncation_checks;', source)
+            if filename != 'tests/support/main.c3':
+                self.assertEqual(source.count('native_truncation_checks::run();'), 1)
+            else:
+                self.assertEqual(source.count('truncation_probe_checks::run();'), 1)
+        self.assertIn('tests/support/truncation_probe.c3', json.loads((ROOT/'config/targets.json').read_text())['portableCheckFiles'])
+        focused = (ROOT/'tools/check-typography.ps1').read_text()
+        self.assertIn('tests/unit/truncation.c3', focused)
+        self.assertIn('tests/platform/windows/truncation.c3', focused)
+
     def test_v148_paragraph_checks(self):
         for filename in ['tests/unit/runner.c3', 'tests/support/main.c3', 'tests/renderer/typography.c3']:
             source = (ROOT/filename).read_text()

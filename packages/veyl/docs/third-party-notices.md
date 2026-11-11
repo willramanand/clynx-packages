@@ -193,3 +193,9 @@ the already pinned GPUI text_system.rs, copyright Zed Industries, Apache-2.0.
 The retained GPUI license applies. Copied paragraph values/span clipping, staged
 atlas composition, raster phase and stack-pressure fixes are original C3 work;
 no new dependency is incorporated.
+
+T117 selected Start/End/Middle decisions, affix style inheritance and honestly
+shaped fit guard adapt the pinned GPUI text_system/line_wrapper.rs and
+elements/text.rs, copyright Zed Industries, Apache-2.0. The retained GPUI license
+applies. Bounded copied C3 plans/output, checked span remapping and scoped native
+measurement are original; no new dependency is incorporated.

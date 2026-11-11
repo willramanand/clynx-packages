@@ -749,3 +749,9 @@ phase-preserving exclusion spans, including mixed-font rich continuity and custo
 painting ([API](docs/underlines.md)). Accumulated line-height/decoration controls
 earn TEXT-06: 51% overall / 57% Windows. Full inherited/retained/wrapped text,
 Window/handler/DPI facades, automatic ink discovery and broad qualification remain.
+
+T117 adds single-line Start/End/Middle/custom-affix copied truncation output and
+font/style remapping with an honest native shaped-fit guard and scoped isolated
+measurements ([API](docs/truncation.md)). Native/pure failure and lifetime checks
+execute without atlas publication. Multiline/clamp/responsive integration keeps
+TEXT-05 unearned; the estimate remains 51% overall / 57% Windows.

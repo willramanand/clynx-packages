@@ -1212,6 +1212,22 @@
       "implementation": "src/text/paragraph/atlas.c3",
       "evidence": "tests/platform/windows/paragraph.c3",
       "gap": "T116 strict LF paragraphs preserve empty/trailing lines, source byte spans, clipped fonts/styles, optional soft wrap/alignment and exact global fractional native phase in bounded atomic flattened masks. Static/erased/measurement-only Frames and normal-stack depth-16 regression execute. CR/tab/other controls, truncation, wrapped editing/full TextStyle defaults and broad qualification remain."
+    },
+    {
+      "id": "TRUNCATE01",
+      "source": "crates/gpui/src/text_system/line_wrapper.rs",
+      "owner": "LineWrapper directional truncation and TextLayout shaped-fit guard",
+      "members": [
+        "TruncateFrom",
+        "truncate_line",
+        "update_runs_after_truncation",
+        "update_runs_after_middle_truncation",
+        "TextLayout honest shaped-fit bypass"
+      ],
+      "status": "partial",
+      "implementation": "src/text/truncation/atlas.c3",
+      "evidence": "tests/platform/windows/truncation.c3",
+      "gap": "T117 single-line Start/End/Middle/custom-affix copied UTF8 plans/output, source font/style boundary remapping, scoped full-run shaped-fit and isolated-scalar measurement execute in checked/unchecked native and pure fixtures. Multiline/line-clamp/Element integration, full inherited TextStyle/Window facade, grapheme-aware cuts and broad qualification remain."
     }
   ],
   "next_priority": [

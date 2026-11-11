@@ -1278,3 +1278,13 @@ Zed Industries Apache-2.0 attribution remains. Bounded C3 source spans/global ro
 plans, staged flattened masks, fractional phase handling and Frame integration
 are original. CR/tab/other controls, truncation and the full retained facade are
 not established by this increment. See [T116 evidence](validation-t116.md).
+
+## T117 single-line truncation
+
+Selected directional/affix/budget/trim/span rules follow pinned GPUI
+text_system/line_wrapper.rs, blob `fea2c7921ceb70786c8929ef43cd9854b2cb4eb0`
+(2069 lines). The honest shaped-fit guard follows elements/text.rs, blob
+`4e095fbc23289252da8375dd2944cc001be58e53` (1312 lines). Zed Industries,
+Apache-2.0 attribution remains. Copied C3 plans/results, checked scalar and
+span admission and native scoped measurement are original. Multiline/Element
+integration is pending. See [T117 evidence](validation-t117.md).

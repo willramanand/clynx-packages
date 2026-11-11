@@ -903,3 +903,13 @@ Y phase. A final bounded composition publishes flattened masks and rich paint
 geometry atomically. No native layout survives a line call. Internal validation
 avoids redundant large shaped stack copies, and nonrecursive text preparation
 keeps large results out of each tree traversal frame. See [paragraphs](paragraphs.md).
+
+## Copied truncation decisions
+
+The text/truncation module separates checked scalar-width/source-byte plans,
+copied text/span remapping and scoped native measurement. Native calls first
+shape actual full runs to preserve honest fits, then measure isolated scalars
+with one wrapper font. No atlas storage changes during truncation. Result bytes
+and canonical font/style values feed ordinary preparation; weak font selectors
+still require live sources. Multiline/Element integration follows. See
+[truncation](truncation.md).

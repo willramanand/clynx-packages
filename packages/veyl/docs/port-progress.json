@@ -369,7 +369,8 @@
             "docs/validation-t113.md",
             "docs/validation-t114.md",
             "docs/validation-t115.md",
-            "docs/validation-t116.md"
+            "docs/validation-t116.md",
+            "docs/validation-t117.md"
           ]
         },
         {
@@ -925,6 +926,11 @@
       "date": "2026-11-11",
       "earned": 51,
       "note": "T116 adds LF hard/blank/trailing lines, original source span clipping, atomic flattened mono/font-run/rich paragraph masks, exact fractional native phase and static/erased/measurement-only Frame integration. Native depth-16 normal-stack, CPU, 11-frame GPU and headless evidence pass; truncation keeps TEXT-05 unearned. Denominator unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 51,
+      "note": "T117 adds single-line Start/End/Middle/custom-affix copied truncation plans/output and font/style remapping, native whole-run shaped-fit guard and scoped isolated-character measurement. Actual CPU and synthetic late-failure checks preserve prior atlas data; multiline/clamp/Element integration keeps TEXT-05 unearned. Denominator unchanged."
     }
   ]
 }

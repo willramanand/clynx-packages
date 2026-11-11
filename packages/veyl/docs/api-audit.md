@@ -6,7 +6,7 @@ Reference: [GPUI at `f0d896f2c18a543335eb155f729d36b624695591`](https://github.c
 
 The root file has 41 top-level `pub use` statements, several exporting whole modules or other crates. This is a lexical statement count, not a symbol/feature count. The ledger records their conditions, including profiler, test-support, seeds, queue and non-wasm exports. Public modules, public extern crates and macro-generated APIs also contribute to the real facade. Wildcard targets outside the selected Element/View/Window/layout contracts are explicitly not fully enumerated. Existing entity/input/list work is not silently counted as whole-module coverage.
 
-`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 53 rows group related contracts and cannot be used as an API denominator.
+`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 54 rows group related contracts and cannot be used as an API denominator.
 
 ## Selected contracts
 
@@ -243,3 +243,12 @@ remain; the grouped contract count and audited coverage status are unchanged.
 See [paragraphs](paragraphs.md) and [T116 evidence](validation-t116.md).
 TEXT-05 remains unearned until its truncation category is implemented; audited
 API coverage stays unset.
+
+## T117 single-line truncation
+
+| Contract | Status | Mapping and gaps |
+|---|---|---|
+| TRUNCATE01: LineWrapper truncation and TextLayout shaped-fit guard | partial | [Scoped text API](../src/text/truncation/atlas.c3) implements copied Start/End/Middle/custom-affix output and source font/style remapping with checked native/pure evidence. Multiline/clamp/responsive Element integration and full TextStyle/Window facades remain. |
+
+See [truncation API](truncation.md) and [T117 evidence](validation-t117.md).
+TEXT-05 remains unearned; these 54 grouped contracts are not an API denominator.
