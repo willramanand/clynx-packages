@@ -43,6 +43,9 @@ struct Element
     ScrollHandle tracker;
     bool has_tracker;
     float padding, gap, line_gap, scale, grow_weight, shrink_weight, corner_radius, border_width;
+    ui::Corners corner_radii;
+    ui::BorderWidths border_sides;
+    bool has_corners,has_border_sides;
     Align alignment;
     Align self_alignment;
     LineAlign line_alignment;
@@ -119,8 +122,10 @@ fn Element Element.bg(self, ui::Color color) { self.background = color; self.has
 fn Element Element.gradient(self, ui::LinearGradient gradient) { self.gradient_fill=gradient; self.has_gradient=true; self.has_background=true; return self; }
 // Borrowed until Frame admission; Frame captures every shadow value.
 fn Element Element.shadows(self,ui::BoxShadow[] styles) { self.shadow_styles=styles; return self; }
-fn Element Element.rounded(self, float radius) { self.corner_radius = radius; return self; }
-fn Element Element.border(self, float width, ui::Color color) { self.border_width = width; self.border_color = color; return self; }
+fn Element Element.rounded(self, float radius) { self.corner_radius = radius; self.has_corners=false; self.corner_radii={}; return self; }
+fn Element Element.corners(self,ui::Corners radii) { self.corner_radii=radii; self.has_corners=true; self.corner_radius=0; return self; }
+fn Element Element.border(self, float width, ui::Color color) { self.border_width = width; self.border_color = color; self.has_border_sides=false; self.border_sides={}; return self; }
+fn Element Element.borders(self,ui::BorderWidths widths,ui::Color color) { self.border_sides=widths; self.border_color=color; self.has_border_sides=true; self.border_width=0; return self; }
 fn Element Element.picture(self, image::Owner source, ImageFit fit = ImageFit.CONTAIN, ui::Color tint = {1, 1, 1, 1})
 {
     self.image_source = source; self.has_image = true; self.image_fit = fit; self.image_tint = tint; return self;
@@ -324,7 +329,7 @@ fn bool valid_element(Element e) @private =>
     (!e.has_image || (e.image_fit >= ImageFit.CONTAIN && e.image_fit <= ImageFit.COVER)) && finite_color(e.image_tint) &&
     math::is_finite(e.grow_weight) && e.grow_weight >= 0 &&
     math::is_finite(e.shrink_weight) && e.shrink_weight >= 0 &&
-    math::is_finite(e.corner_radius) && e.corner_radius >= 0 && math::is_finite(e.border_width) && e.border_width >= 0 &&
+    math::is_finite(e.corner_radius) && e.corner_radius >= 0 && math::is_finite(e.border_width) && e.border_width >= 0 && e.corner_radii.valid() && e.border_sides.valid() &&
     e.alignment >= Align.STRETCH && e.alignment <= Align.FLEX_END &&
     e.line_alignment >= LineAlign.FLEX_START && e.line_alignment <= LineAlign.END &&
     (!e.has_self_alignment || (e.self_alignment >= Align.STRETCH && e.self_alignment <= Align.FLEX_END)) &&
@@ -620,7 +625,12 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
     {
         state.staging.@clip(node.shadow_clip_bounds)
         {
-            foreach (shadow : node.style.shadow_styles) if (!shadow.inset) state.staging.shadow(node.bounds,shadow,node.style.corner_radius)!;
+            foreach (shadow : node.style.shadow_styles)
+            {
+                if (shadow.inset) continue;
+                if (node.style.has_corners) { state.staging.shadow_corners(node.bounds,shadow,node.style.corner_radii)!; }
+                else { state.staging.shadow(node.bounds,shadow,node.style.corner_radius)!; }
+            }
         }!;
     }
     if (!node.clip_bounds.width || !node.clip_bounds.height) return;
@@ -635,12 +645,28 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
                 if (node.style.has_hover) { color = node.style.hover; gradient=false; }
                 if (node.style.has_pressed && state.pointer.down && node.id.equals(state.armed) && node.style.action == state.armed_action) { color = node.style.pressed; gradient=false; }
             }
-            if (gradient) { state.staging.gradient(node.bounds,node.style.gradient_fill,node.style.corner_radius)!; }
+            if (node.style.has_corners)
+            {
+                if (gradient) { state.staging.gradient_corners(node.bounds,node.style.gradient_fill,node.style.corner_radii)!; }
+                else { state.staging.rounded_corners(node.bounds,color,node.style.corner_radii)!; }
+            }
+            else if (gradient) { state.staging.gradient(node.bounds,node.style.gradient_fill,node.style.corner_radius)!; }
             else { state.staging.rounded(node.bounds, color, node.style.corner_radius)!; }
         }
-        foreach (shadow : node.style.shadow_styles) if (shadow.inset) state.staging.shadow(node.bounds,shadow,node.style.corner_radius)!;
+        foreach (shadow : node.style.shadow_styles)
+        {
+            if (!shadow.inset) continue;
+            if (node.style.has_corners) { state.staging.shadow_corners(node.bounds,shadow,node.style.corner_radii)!; }
+            else { state.staging.shadow(node.bounds,shadow,node.style.corner_radius)!; }
+        }
         paint_image(state, node)!;
-        if (node.style.border_width) state.staging.rounded(node.bounds, node.style.border_color, node.style.corner_radius, node.style.border_width)!;
+        if (node.style.has_border_sides || (node.style.has_corners && node.style.border_width))
+        {
+            ui::BorderWidths widths=node.style.has_border_sides ? node.style.border_sides : ui::border_widths(node.style.border_width,node.style.border_width,node.style.border_width,node.style.border_width);
+            ui::Corners radii=node.style.has_corners ? node.style.corner_radii : ui::uniform_corners(node.style.corner_radius);
+            state.staging.border(node.bounds,node.style.border_color,widths,radii)!;
+        }
+        else if (node.style.border_width) { state.staging.rounded(node.bounds, node.style.border_color, node.style.corner_radius, node.style.border_width)!; }
         paint_text(state, node)!;
         paint_custom(state,index)!;
         for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)

@@ -31,9 +31,9 @@ straight interpolation, matching the selected GPUI policy. Oklab output clips
 out-of-gamut linear components to 0–1. This renderer preserves its existing exact
 sRGB transfer instead of the reference shader's gamma-2.2 approximation.
 
-The private instance packet now has seven float4 attributes, 112 bytes versus 80:
-the additional two attributes store the second color and direction/stops. This
-increases instance storage/bandwidth by 32 bytes per quad. Color-space preparation
+The current private instance packet has eight float4 attributes, 128 bytes versus
+the initial 80. Two attributes store second color and direction/stops, and T101
+adds per-corner radii. This increases instance storage/bandwidth by 48 bytes per quad. Color-space preparation
 happens once when emitting the quad. No performance improvement is claimed; future
 material batching/storage changes need measurements. Triangle/image/text/solid
 modes reject incompatible gradient payloads.
@@ -43,3 +43,5 @@ pattern/checkerboard backgrounds, complete Background/opacity/refinement APIs,
 gradient path fills and broad visual/performance qualification remain. The actual
 headless GPU pipeline validates; GPU pixel readback and live presentation have not
 been executed for this slice.
+
+T101 adds `gradient_corners` and Element corner styles; see [corners](corners.md).

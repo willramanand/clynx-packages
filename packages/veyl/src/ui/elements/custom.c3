@@ -114,6 +114,38 @@ fn void? CustomContext.shadow(self,ui::Rect local,ui::BoxShadow shadow,float rad
     local.x+=node.bounds.x; local.y+=node.bounds.y;
     self.frame.tree.state.staging.shadow(local,shadow,radius)!;
 }
+fn void? CustomContext.rounded_corners(self,ui::Rect local,ui::Color color,ui::Corners radii)
+{
+    NodeData* node=custom_scope(self)!;
+    if (self.step != CustomStep.PAINT) return WRONG_PHASE~;
+    if (!finite_rect(local) || !finite_color(color) || !radii.valid()) return CUSTOM_INVALID~;
+    local.x+=node.bounds.x; local.y+=node.bounds.y;
+    self.frame.tree.state.staging.rounded_corners(local,color,radii)!;
+}
+fn void? CustomContext.gradient_corners(self,ui::Rect local,ui::LinearGradient gradient,ui::Corners radii)
+{
+    NodeData* node=custom_scope(self)!;
+    if (self.step != CustomStep.PAINT) return WRONG_PHASE~;
+    if (!finite_rect(local) || !gradient.valid() || !radii.valid()) return CUSTOM_INVALID~;
+    local.x+=node.bounds.x; local.y+=node.bounds.y;
+    self.frame.tree.state.staging.gradient_corners(local,gradient,radii)!;
+}
+fn void? CustomContext.border(self,ui::Rect local,ui::Color color,ui::BorderWidths widths,ui::Corners radii={})
+{
+    NodeData* node=custom_scope(self)!;
+    if (self.step != CustomStep.PAINT) return WRONG_PHASE~;
+    if (!finite_rect(local) || !finite_color(color) || !widths.valid() || !radii.valid()) return CUSTOM_INVALID~;
+    local.x+=node.bounds.x; local.y+=node.bounds.y;
+    self.frame.tree.state.staging.border(local,color,widths,radii)!;
+}
+fn void? CustomContext.shadow_corners(self,ui::Rect local,ui::BoxShadow shadow,ui::Corners radii)
+{
+    NodeData* node=custom_scope(self)!;
+    if (self.step != CustomStep.PAINT) return WRONG_PHASE~;
+    if (!finite_rect(local) || !shadow.valid() || !radii.valid()) return CUSTOM_INVALID~;
+    local.x+=node.bounds.x; local.y+=node.bounds.y;
+    self.frame.tree.state.staging.shadow_corners(local,shadow,radii)!;
+}
 fn void? CustomContext.path(self,ui::path::Path path,ui::path::Point origin,ui::Color color)
 {
     NodeData* node=custom_scope(self)!;

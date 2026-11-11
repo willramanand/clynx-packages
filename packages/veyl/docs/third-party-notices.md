@@ -115,3 +115,7 @@ T100 BoxShadow fields, window placement/layering and Gaussian mask adapt pinned
 GPUI style/window/scene and Windows shader sources, copyright Zed Industries,
 Apache-2.0. Exact identities are in the port map; the retained GPUI license applies.
 C3 lifetime/admission and reused instance payload boundaries remain original.
+
+T101 corner fields/clamping and solid asymmetric inner-border rules adapt pinned
+GPUI geometry and Windows shader sources, copyright Zed Industries, Apache-2.0.
+Source identities are in the port map; the retained GPUI license applies.

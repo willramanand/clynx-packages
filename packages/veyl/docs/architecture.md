@@ -728,11 +728,11 @@ copy into a private collection; normal assignment does not retain. See [font API
 ## Gradient primitives
 
 Copied two-stop values enter scene/Element/custom painting through shared admission.
-The renderer packet has seven float4 attributes (112 bytes): rect, color0, atlas,
-original shape, radius/stroke/modes, color1 and direction/stops. Gradient endpoints
+The current renderer packet has eight float4 attributes (128 bytes): rect, color0,
+atlas/payload, original shape, radius/stroke/modes, color1, direction/stops and corners. Gradient endpoints
 are prepared once as encoded sRGB or Oklab; the fragment returns linear RGB to the
-existing output target. Clipping preserves original bounds. This adds 32 bytes
-per instance; no performance improvement is claimed. See [gradient API](gradients.md).
+existing output target. Clipping preserves original bounds. Compared with the initial
+80-byte packet this adds 48 bytes per instance; no performance improvement is claimed. See [gradient API](gradients.md).
 
 ## Shadow values and frame capture
 
@@ -742,3 +742,12 @@ committed output contains packed values. Outer shadows use inherited clipping
 before background, then inset shadows precede content. Existing seven-attribute
 packets carry source/element geometry using distinct checked modes, without
 additional native dependencies. See [shadow API](shadows.md).
+
+## Independent corner and edge values
+
+T101 adds one common corner attribute: packets are now eight float4s/128 bytes.
+Border mode 5 reuses the atlas payload for top/right/bottom/left widths; inset
+shadows use it for original element corners, separate from hole corners. Image
+masks keep UV mapping separate from the rounded original mask rectangle. Explicit
+mode admission preserves old primitive contracts. The extra 16 bytes per instance
+are unbenchmarked. See [corner/mask API](corners.md).

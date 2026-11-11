@@ -453,9 +453,10 @@
         {
           "id": "RENDER-08",
           "criterion": "Shadows, asymmetric corners/borders and richer masks",
-          "earned": false,
+          "earned": true,
           "evidence": [
-            "docs/validation-t100.md"
+            "docs/validation-t100.md",
+            "docs/validation-t101.md"
           ]
         },
         {
@@ -820,6 +821,11 @@
       "date": "2026-11-11",
       "earned": 47,
       "note": "T99 gradients and T100 outer/inset shadows advance partial RENDER-07/08; broader primitive/mask milestones remain open, no full checklist points added."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 48,
+      "note": "T101 per-corner shapes, solid asymmetric borders and rounded image masks join T100 shadows to cover the named RENDER-08 capability categories; full Style/layout and broad pixel/performance qualification remain open."
     }
   ]
 }

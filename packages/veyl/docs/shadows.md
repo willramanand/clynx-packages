@@ -41,13 +41,14 @@ source. They do not enlarge layout or hit bounds. Insets follow the element clip
 the existing checked paint scope. It follows that scope's current clip. Failed or
 uncommitted frames retain the previous committed scene.
 
-The existing 112-byte/seven-attribute packet is reused: image modes 3 and 4 identify
+The current 128-byte/eight-attribute packet is shared: image modes 3 and 4 identify
 outer/inset shadows, shape holds the blur source, radius/stroke hold source radius
-and sigma, and inset-only spare fields hold element bounds/radius. Renderer
+and sigma, and inset-only spare fields hold element bounds/radius. T101 adds explicit source
+corner radii and reuses inset atlas payload for original element corner radii. Renderer
 validation rejects incompatible mode/atlas/gradient payloads and forged draw bounds.
-No extra instance attributes or native dependencies are introduced.
+Shadow modes share the common packet and add no native dependencies.
 
 [T100 evidence](validation-t100.md) covers CPU math, copied lifetime/rollback and
-actual headless shader/pipeline validation. Per-corner radii, asymmetric borders,
-richer masks, readback/live visual review, DPI integration and performance remain
-open; this does not complete the broader rendering milestone.
+actual headless shader/pipeline validation. T101 adds [per-corner radii, solid asymmetric borders and image masks](corners.md).
+Arbitrary masks, dashed/style facade, readback/live visual review, DPI integration and performance remain
+open; the full renderer and its qualification remain incomplete.

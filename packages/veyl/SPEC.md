@@ -266,6 +266,8 @@ V131: two-stop gradients ! copied bounded angle/stops/colors/space, explicit equ
 
 V132: box shadows ! copied bounded color/offset/blur/spread/inset values and original-geometry preservation after clipping; outer spread/offset + 3-sigma tail before fill, inset complementary hole after fill and clipped to element; zero blur AA SDF, finite normalized Gaussian integration avoids tiny-sigma overflow; existing seven-attribute instance ABI reused with checked distinct modes; Element borrowed shadow slice captured into bounded frame arena before caller expiry, atomic capacity/admission, source order and ancestor/self-clip separation; custom scopes reuse same primitive, failures preserve committed scene; portable checked/unchecked geometry/coverage/capture/order/rollback plus actual headless shader/pipeline validation, no readback/live/performance qualification.
 
+V133: copied per-corner radii and per-edge widths ! finite/nonnegative bounded values, GPUI independent half-short-side radius clamping, quadrant-selected outer SDF and solid asymmetric inner ellipse/zero-edge antialias policy; original shape survives clipping across solid/gradient/image/shadow, inset source and element corners remain distinct; packet eight float4 attributes + checked atlas/payload mode separation; Element/custom capture copied corner/edge values, last uniform/asymmetric setter wins, existing rectangular hit/layout policy explicit; invalid values/capacity/faults preserve scene/frame; portable safe/unchecked numeric/packing/state/rollback + actual headless shader/pipeline, no dashed border/full Style/live/performance claim.
+
 ## §T
 
 id|status|task|cites
@@ -405,6 +407,7 @@ T97|x|T5 immutable bundled font files: checked C3 registry/explicit owner and bo
 T98|x|T5 copied font metrics and primary glyph measurements: pinned GPUI metric/sign/baseline/underline semantics, private DirectWrite face metrics/glyph lookup, bounded scaling, original font geometry and source/ABI/cleanup checks; richer typography remains|V1,V5,V6,V9,V16,V18,V19,V32,V33,V128,V129,V130,I.fonts,I.text,I.check
 T99|x|T5 two-stop gradient primitive: copied sRGB/Oklab values, original-bound clipped rounded fills/strokes, seven-attribute shader/validation, Element/custom integration and CPU geometry/color/state regressions; headless GPU pipeline check|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V127,V131,I.elements,I.check
 T100|x|T5 outer/inset box shadows: copied values, pinned spread/offset/order and Gaussian mask, bounded frame-owned style capture, existing instance payload reuse, ancestor-aware Element and custom painting, CPU numeric/ownership/rollback tests and headless GPU validation|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V131,V132,I.elements,I.check
+T101|x|T5 per-corner rounded fills/gradients/images/shadows and solid per-edge borders: pinned corner clamp/quadrant/inner-ellipse rules, copied style values + Element/custom integration, checked eight-attribute packet, portable numeric/ownership/rollback and headless shader validation|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V131,V132,V133,I.elements,I.check
 
 ## §B
 
@@ -678,3 +681,6 @@ B265|2026-11-10|native font raster fixture omitted required multiline loop brace
 B266|2026-11-10|bundled-font editor fixture omitted root key in exact path lookup|include root and child keys; fixture identity correction, V129 unchanged
 B267|2026-11-10|old shape rejection fixture referenced renamed reserved instance field|paint_mode3 now tests unknown paint tag; mechanical migration, V131 unchanged
 B268|2026-11-10|shadow draw ternary used Rust-style typed initializer in C3|explicit typed local + conditional assignment; mechanical compile fix, V132 unchanged
+B269|2026-11-11|corner/edge helpers used reserved any keyword as method name|rename nonzero and remove ignored private method attribute; mechanical compile fix, V133 unchanged
+B270|2026-11-11|one border call site retained renamed any helper|call nonzero; mechanical migration fix, V133 unchanged
+B271|2026-11-11|review found all-zero raw asymmetric border payload could retain rounded AA fringe while CPU/Scene culled it|explicit shader zero-edge early return and CPU zero-ring regression; V133 zero-edge rule, pixel readback still deferred

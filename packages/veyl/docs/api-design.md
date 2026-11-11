@@ -3054,3 +3054,8 @@ Explicit solid hover/pressed states override the base gradient. See [gradients](
 CustomContext.shadow paint explicitly; Element.shadows borrows a slice until
 Frame admission copies it. Source/arena errors preserve committed output. See
 [shadow API](shadows.md) for bounds, ordering and lifetime requirements.
+
+`ui::Corners` and `BorderWidths` are copied values. T101 shares their selected
+shape with solids/gradients/images/shadows/focus and adds solid per-edge border
+painting. These remain paint styles; layout/hit behavior stays rectangular. See
+[corner/mask API](corners.md).

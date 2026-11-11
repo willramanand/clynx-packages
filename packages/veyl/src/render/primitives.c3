@@ -2,8 +2,9 @@ module gpu;
 import std::math, input, text, image;
 
 excuse { INITIALIZATION_FAILED, RENDER_FAILED, INVALID_SCENE, WRONG_THREAD }
-// Seven float4 instance attributes: rect, color0, atlas, original shape,
-// radius/stroke/modes, color1 and gradient direction/stops. Triangle mode (2) uses shape.xy/zw and radius/stroke
+// Eight float4 attributes: rect, color0, atlas/payload, original shape,
+// radius/stroke/modes, color1, gradient direction/stops and corner radii.
+// Triangle mode (2) uses shape.xy/zw and radius/stroke
 // for its three client-pixel points; rect is its clipped bounding rectangle.
 // Shape coordinates remain in client pixels when rect
 // coordinates are converted to clip space by the renderer.
@@ -12,14 +13,24 @@ struct Quad
     float x, y, width, height, r, g, b, a, u, v, uw, vh;
     float shape_x, shape_y, shape_width, shape_height, radius, stroke, image_mode, paint_mode;
     float color1_r,color1_g,color1_b,color1_a,gradient_x,gradient_y,stop0,stop1;
+    float corner_tl,corner_tr,corner_br,corner_bl;
 }
-$assert Quad::size == 112 && $reflect(Quad.r).offset == 16 && $reflect(Quad.u).offset == 32 &&
-    $reflect(Quad.shape_x).offset == 48 && $reflect(Quad.radius).offset == 64 && $reflect(Quad.color1_r).offset == 80 && $reflect(Quad.gradient_x).offset == 96 : "Quad must match seven shader float4 attributes";
+$assert Quad::size == 128 && $reflect(Quad.r).offset == 16 && $reflect(Quad.u).offset == 32 &&
+    $reflect(Quad.shape_x).offset == 48 && $reflect(Quad.radius).offset == 64 && $reflect(Quad.color1_r).offset == 80 && $reflect(Quad.gradient_x).offset == 96 && $reflect(Quad.corner_tl).offset == 112 : "Quad must match eight shader float4 attributes";
 alias Input = input::Batch;
 const QUAD_CAPACITY = 8192;
+fn bool has_corners(Quad q) @private => q.corner_tl || q.corner_tr || q.corner_br || q.corner_bl;
+fn bool valid_corners(Quad q) @private
+{
+    if (!math::is_finite(q.corner_tl) || !math::is_finite(q.corner_tr) || !math::is_finite(q.corner_br) || !math::is_finite(q.corner_bl)) return false;
+    if (q.corner_tl<0 || q.corner_tr<0 || q.corner_br<0 || q.corner_bl<0 || (has_corners(q) && q.radius)) return false;
+    if (q.image_mode == 2) return !has_corners(q);
+    float half=math::min(q.shape_width,q.shape_height)/2;
+    return q.corner_tl<=half && q.corner_tr<=half && q.corner_br<=half && q.corner_bl<=half;
+}
 fn bool valid_shadow(Quad q) @private
 {
-    if (q.paint_mode || q.u || q.v || q.uw || q.vh || q.radius<0 || q.stroke<0 || q.stroke>256 || q.r<0 || q.r>1 || q.g<0 || q.g>1 || q.b<0 || q.b>1 || q.a<0 || q.a>1 || q.shape_width<0 || q.shape_height<0 || q.shape_width>1000000 || q.shape_height>1000000 || math::abs(q.shape_x)>1000000 || math::abs(q.shape_y)>1000000 || math::abs(q.shape_x+q.shape_width)>1000000 || math::abs(q.shape_y+q.shape_height)>1000000 || q.radius>math::min(q.shape_width,q.shape_height)/2) return false;
+    if (q.paint_mode || (q.image_mode == 3 && (q.u || q.v || q.uw || q.vh)) || q.radius<0 || q.stroke<0 || q.stroke>256 || q.r<0 || q.r>1 || q.g<0 || q.g>1 || q.b<0 || q.b>1 || q.a<0 || q.a>1 || q.shape_width<0 || q.shape_height<0 || q.shape_width>1000000 || q.shape_height>1000000 || math::abs(q.shape_x)>1000000 || math::abs(q.shape_y)>1000000 || math::abs(q.shape_x+q.shape_width)>1000000 || math::abs(q.shape_y+q.shape_height)>1000000 || q.radius>math::min(q.shape_width,q.shape_height)/2) return false;
     if (q.image_mode == 3)
     {
         if (!q.shape_width || !q.shape_height || q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.gradient_x || q.gradient_y || q.stop0 || q.stop1) return false;
@@ -27,6 +38,8 @@ fn bool valid_shadow(Quad q) @private
         return q.x>=q.shape_x-margin && q.y>=q.shape_y-margin && q.x+q.width<=q.shape_x+q.shape_width+margin && q.y+q.height<=q.shape_y+q.shape_height+margin;
     }
     if (!math::is_finite(q.color1_r) || !math::is_finite(q.color1_g) || !math::is_finite(q.color1_b) || !math::is_finite(q.color1_a) || !math::is_finite(q.gradient_x) || q.gradient_x<0 || q.gradient_y || q.stop0 || q.stop1 || q.color1_b<=0 || q.color1_a<=0 || q.color1_b>1000000 || q.color1_a>1000000 || math::abs(q.color1_r)>1000000 || math::abs(q.color1_g)>1000000 || math::abs(q.color1_r+q.color1_b)>1000000 || math::abs(q.color1_g+q.color1_a)>1000000 || q.gradient_x>math::min(q.color1_b,q.color1_a)/2) return false;
+    float element_half=math::min(q.color1_b,q.color1_a)/2;
+    if (q.u<0 || q.v<0 || q.uw<0 || q.vh<0 || q.u>element_half || q.v>element_half || q.uw>element_half || q.vh>element_half || ((q.u || q.v || q.uw || q.vh) && q.gradient_x)) return false;
     return q.x>=q.color1_r && q.y>=q.color1_g && q.x+q.width<=q.color1_r+q.color1_b && q.y+q.height<=q.color1_g+q.color1_a;
 }
 
@@ -34,8 +47,13 @@ fn bool valid_shape(Quad q) @private
 {
     if (!math::is_finite(q.shape_x) || !math::is_finite(q.shape_y) ||
         !math::is_finite(q.shape_width) || !math::is_finite(q.shape_height) ||
-        !math::is_finite(q.radius) || !math::is_finite(q.stroke)) return false;
+        !math::is_finite(q.radius) || !math::is_finite(q.stroke) || !valid_corners(q)) return false;
     if (q.image_mode == 3 || q.image_mode == 4) return valid_shadow(q);
+    if (q.image_mode == 5)
+    {
+        if (q.paint_mode || q.radius || q.stroke || q.shape_width<0 || q.shape_height<0 || q.u<0 || q.v<0 || q.uw<0 || q.vh<0 || q.u>1000000 || q.v>1000000 || q.uw>1000000 || q.vh>1000000 || q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.gradient_x || q.gradient_y || q.stop0 || q.stop1) return false;
+        return math::is_finite(q.shape_x+q.shape_width) && math::is_finite(q.shape_y+q.shape_height) && q.x>=q.shape_x && q.y>=q.shape_y && q.x+q.width<=q.shape_x+q.shape_width && q.y+q.height<=q.shape_y+q.shape_height;
+    }
     if (q.paint_mode != 0 && q.paint_mode != 1 && q.paint_mode != 2) return false;
     if (!q.paint_mode)
     {
@@ -60,22 +78,22 @@ fn bool valid_shape(Quad q) @private
     }
     if (q.radius < 0 || q.stroke < 0 || q.shape_width < 0 || q.shape_height < 0 || (q.image_mode != 0 && q.image_mode != 1)) return false;
     if (q.image_mode && (q.radius || q.stroke)) return false;
-    if (!q.radius && !q.stroke && !q.paint_mode) return true;
+    if (!q.radius && !q.stroke && !q.paint_mode && !has_corners(q)) return true;
     float half = (q.shape_width < q.shape_height ? q.shape_width : q.shape_height) / 2;
     return q.radius <= half && q.stroke <= half &&
         math::is_finite(q.shape_x + q.shape_width) && math::is_finite(q.shape_y + q.shape_height) &&
         q.x >= q.shape_x && q.y >= q.shape_y &&
         q.x + q.width <= q.shape_x + q.shape_width && q.y + q.height <= q.shape_y + q.shape_height &&
-        !q.u && !q.v && !q.uw && !q.vh;
+        (q.image_mode == 1 || (!q.u && !q.v && !q.uw && !q.vh));
 }
 fn bool valid_quad(Quad q) @private =>
     math::is_finite(q.x) && math::is_finite(q.y) && math::is_finite(q.width) && math::is_finite(q.height) &&
     q.width >= 0 && q.height >= 0 && math::is_finite(q.x + q.width) && math::is_finite(q.y + q.height) &&
     math::is_finite(q.r) && math::is_finite(q.g) && math::is_finite(q.b) && math::is_finite(q.a) &&
     math::is_finite(q.u) && math::is_finite(q.v) && math::is_finite(q.uw) && math::is_finite(q.vh) &&
-    q.u >= 0 && q.v >= 0 && q.u < (q.image_mode ? image::WIDTH : text::WIDTH) && q.v < (q.image_mode ? image::HEIGHT : text::HEIGHT) &&
+    ((q.image_mode == 4 || q.image_mode == 5) || (q.u >= 0 && q.v >= 0 && q.u < (q.image_mode ? image::WIDTH : text::WIDTH) && q.v < (q.image_mode ? image::HEIGHT : text::HEIGHT) &&
     q.uw >= 0 && q.vh >= 0 && q.u + q.uw <= (q.image_mode ? image::WIDTH : text::WIDTH) &&
-    q.v + q.vh <= (q.image_mode ? image::HEIGHT : text::HEIGHT) && valid_shape(q);
+    q.v + q.vh <= (q.image_mode ? image::HEIGHT : text::HEIGHT))) && valid_shape(q);
 fn void? validate_scene(Quad[] quads, char[] pixels = {}, char[] image_pixels = {})
 {
     if (quads.len > QUAD_CAPACITY) return INVALID_SCENE~;

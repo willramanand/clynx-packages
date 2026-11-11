@@ -18,8 +18,10 @@ helpers ([evidence](docs/validation-t98.md)); the text system remains partial.
 T99 adds two-stop sRGB/Oklab gradients for scenes/elements/custom paint
 ([evidence](docs/validation-t99.md)); gradient paths/patterns and richer primitives
 remain. T100 adds outer/inset shadows with copied frame lists and ancestor-aware
-clipping ([evidence](docs/validation-t100.md)). Next prioritize richer typography/
-assets, asymmetric corners/borders/masks and
+clipping ([evidence](docs/validation-t100.md)). T101 adds per-corner fills/gradients/
+shadows, asymmetric solid borders and rounded image masks
+([evidence](docs/validation-t101.md)). Next prioritize richer typography/assets,
+dashed/style facade, arbitrary masks and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
 for the versioned C API, bundle/style tables, typed reactive store, native
 expression VM, retained keyed patches and optional QuickJS. Build those as

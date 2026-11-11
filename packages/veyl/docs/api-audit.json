@@ -977,11 +977,41 @@
       "implementation": "src/ui/shadow.c3",
       "evidence": "tests/unit/shadows.c3",
       "gap": "T100 copied box shadow values, bounded frame list capture, uniform-rounded outer/inset masks and offset/spread/order/ancestor clipping execute; normalized Gaussian avoids tiny-sigma density overflow. Full per-corner shadow/window facade, DPI, GPU readback/live/performance qualification remain."
+    },
+    {
+      "id": "CORNERS01",
+      "source": "crates/gpui/src/geometry.rs",
+      "owner": "Corners clamp and per-corner painting",
+      "members": [
+        "top_left",
+        "top_right",
+        "bottom_right",
+        "bottom_left",
+        "clamp_radii_for_quad_size"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/corners.c3",
+      "evidence": "tests/unit/corners.c3",
+      "gap": "T101 copied pixel corners, pinned independent clamp and masks across solids/gradients/images/shadows/focus execute. Full generic geometry/unit facade, rounded subtree clipping and live/readback/DPI qualification remain."
+    },
+    {
+      "id": "BORDER01",
+      "source": "crates/gpui_windows/src/shaders.hlsl",
+      "owner": "Solid asymmetric quad border",
+      "members": [
+        "quad_sdf",
+        "quarter_ellipse_sdf",
+        "quad_fragment solid border"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/corners.c3",
+      "evidence": "tests/unit/corners.c3",
+      "gap": "T101 physical edge widths, zero-edge suppression and approximate inner ellipse map to copied Scene/Element/custom APIs and checked eight-attribute shader. Dashed style, full combined quad/refinement/layout services and pixel/performance qualification remain."
     }
   ],
   "next_priority": [
     "Window/AppContext services, DPI integration and remaining manual element APIs; live multi-window qualification pending",
-    "Richer typography/assets, asymmetric corners/borders/masks and ordered backdrop materials; gradient paths/patterns and SVG/path antialiasing after T99 gradients and T100 shadows",
+    "Richer typography/assets, dashed border/style facade, gradient paths/patterns and SVG/path antialiasing; arbitrary masks and ordered backdrop materials after T101 corner/border/image masks",
     "Multi-window/native services/accessibility",
     "Window DPI integration and retained layout/style/context breadth"
   ],

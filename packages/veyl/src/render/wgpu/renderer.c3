@@ -159,7 +159,7 @@ fn void? create_pipeline(State* state) @private
     if (!shader) return INITIALIZATION_FAILED~;
     defer w::wgpuShaderModuleRelease(shader);
 
-    w::WGPUVertexAttribute[7] attributes;
+    w::WGPUVertexAttribute[8] attributes;
     foreach (index, &attribute : attributes)
     {
         *attribute = w::init_vertex_attribute();
@@ -170,7 +170,7 @@ fn void? create_pipeline(State* state) @private
     w::WGPUVertexBufferLayout layout = w::init_vertex_buffer_layout();
     layout.arrayStride = Quad::size;
     layout.stepMode = w::VERTEX_STEP_MODE_INSTANCE;
-    layout.attributeCount = 7;
+    layout.attributeCount = 8;
     layout.attributes = &attributes[0];
     w::WGPUBlendState blend = w::init_blend_state();
     blend.color.srcFactor = w::BLEND_FACTOR_SRC_ALPHA;

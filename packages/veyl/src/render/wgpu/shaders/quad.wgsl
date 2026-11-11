@@ -6,6 +6,8 @@ struct Out {
     @location(3) @interpolate(flat) style: vec4f,
     @location(4) @interpolate(flat) color1: vec4f,
     @location(5) @interpolate(flat) gradient: vec4f,
+    @location(6) @interpolate(flat) radii: vec4f,
+    @location(7) @interpolate(flat) payload: vec4f,
 };
 @group(0) @binding(0) var atlas: texture_2d<f32>;
 @group(0) @binding(1) var images: texture_2d<f32>;
@@ -14,7 +16,7 @@ struct Out {
               @location(0) rect: vec4f, @location(1) color: vec4f,
               @location(2) uv: vec4f, @location(3) shape: vec4f,
               @location(4) style: vec4f, @location(5) color1: vec4f,
-              @location(6) gradient: vec4f) -> Out {
+              @location(6) gradient: vec4f, @location(7) radii: vec4f) -> Out {
     let corners = array<vec2f, 6>(
         vec2f(0,0), vec2f(1,0), vec2f(0,1),
         vec2f(0,1), vec2f(1,0), vec2f(1,1));
@@ -26,6 +28,8 @@ struct Out {
     result.style = style;
     result.color1 = color1;
     result.gradient = gradient;
+    result.radii = radii;
+    result.payload = uv;
     return result;
 }
 
@@ -70,11 +74,23 @@ fn gradient_color(in: Out) -> vec4f {
 }
 // Selected GPUI Gaussian shadow integral. Evaluate its vertical Gaussian in
 // dimensionless units to avoid density overflow for very small positive sigma.
-fn rounded_mask(shape: vec4f, radius: f32, point: vec2f) -> f32 {
+fn pick_radius(radii: vec4f, point: vec2f) -> f32 {
+    if (point.x < 0) { return select(radii.w, radii.x, point.y < 0); }
+    return select(radii.z, radii.y, point.y < 0);
+}
+fn source_radii(in: Out) -> vec4f {
+    return select(in.radii, vec4f(in.style.x), all(in.radii == vec4f(0)));
+}
+fn quad_distance(q: vec2f, radius: f32) -> f32 {
+    return length(max(q, vec2f(0))) + min(max(q.x, q.y), 0) - radius;
+}
+fn rounded_mask(shape: vec4f, radii: vec4f, point: vec2f) -> f32 {
     if (shape.z <= 0 || shape.w <= 0) { return 0; }
     let half_size = shape.zw * 0.5;
-    let q = abs(point - shape.xy - half_size) - half_size + vec2f(radius);
-    let distance = length(max(q, vec2f(0))) + min(max(q.x, q.y), 0) - radius;
+    let delta = point - shape.xy - half_size;
+    let radius = pick_radius(radii, delta);
+    let q = abs(delta) - half_size + vec2f(radius);
+    let distance = quad_distance(q, radius);
     return clamp(0.5 - distance, 0.0, 1.0);
 }
 fn shadow_erf(value: vec2f) -> vec2f {
@@ -87,10 +103,11 @@ fn shadow_mask(in: Out) -> f32 {
     let sigma = in.style.y;
     var alpha = 0.0;
     if (in.shape.z > 0 && in.shape.w > 0) {
-        if (sigma == 0) { alpha = rounded_mask(in.shape, in.style.x, in.position.xy); }
+        if (sigma == 0) { alpha = rounded_mask(in.shape, source_radii(in), in.position.xy); }
         else {
             let half_size = in.shape.zw * 0.5;
             let point = in.position.xy - in.shape.xy - half_size;
+            let radius = pick_radius(source_radii(in), point);
             let low = max((point.y - half_size.y) / sigma, -3.0);
             let high = min((point.y + half_size.y) / sigma, 3.0);
             if (high > low) {
@@ -98,8 +115,8 @@ fn shadow_mask(in: Out) -> f32 {
                 for (var i = 0u; i < 4u; i++) {
                     let u = low + (f32(i) + 0.5) * step;
                     let y = point.y - u * sigma;
-                    let delta = min(half_size.y - in.style.x - abs(y), 0.0);
-                    let curved = half_size.x - in.style.x + sqrt(max(0.0, in.style.x * in.style.x - delta * delta));
+                    let delta = min(half_size.y - radius - abs(y), 0.0);
+                    let curved = half_size.x - radius + sqrt(max(0.0, radius * radius - delta * delta));
                     let integral = 0.5 * shadow_erf(((point.x + vec2f(-curved, curved)) * 0.70710678118) / sigma);
                     alpha += (integral.y - integral.x) * exp(-0.5 * u * u) * 0.3989422804 * step;
                 }
@@ -107,11 +124,37 @@ fn shadow_mask(in: Out) -> f32 {
         }
     }
     alpha = clamp(alpha, 0.0, 1.0);
-    if (in.style.z == 4) { alpha = (1.0 - alpha) * rounded_mask(in.color1, in.gradient.x, in.position.xy); }
+    if (in.style.z == 4) {
+        let element_radii = select(in.payload, vec4f(in.gradient.x), all(in.payload == vec4f(0)));
+        alpha = (1.0 - alpha) * rounded_mask(in.color1, element_radii, in.position.xy);
+    }
     return alpha;
+}
+// Selected GPUI solid asymmetric border inner-edge approximation.
+fn border_mask(in: Out) -> f32 {
+    if (all(in.payload == vec4f(0))) { return 0; }
+    let half_size = in.shape.zw * 0.5;
+    let point = in.position.xy - in.shape.xy - half_size;
+    let radius = pick_radius(in.radii, point);
+    var border = vec2f(select(in.payload.y, in.payload.w, point.x < 0), select(in.payload.z, in.payload.x, point.y < 0));
+    border = select(border, vec2f(-0.5), border == vec2f(0));
+    let corner = abs(point) - half_size + vec2f(radius);
+    let straight = corner - vec2f(radius) + border;
+    let outer = quad_distance(corner, radius);
+    var inner = 0.0;
+    if (corner.x <= 0 || corner.y <= 0) { inner = -max(straight.x, straight.y); }
+    else if (straight.x > 0 || straight.y > 0) { inner = -1; }
+    else if (border.x == border.y) { inner = -(outer + border.x); }
+    else {
+        let ellipse = max(vec2f(radius) - border, vec2f(0));
+        if (ellipse.x == 0 || ellipse.y == 0) { inner = -1; }
+        else { inner = (1 - length(corner / ellipse)) * (ellipse.x + ellipse.y) * 0.5; }
+    }
+    return clamp(0.5 - inner, 0.0, 1.0) * clamp(0.5 - outer, 0.0, 1.0);
 }
 @fragment fn fs(in: Out) -> @location(0) vec4f {
     if (in.style.z == 3 || in.style.z == 4) { return vec4f(in.color.rgb, in.color.a * shadow_mask(in)); }
+    if (in.style.z == 5) { return vec4f(in.color.rgb, in.color.a * border_mask(in)); }
     if (in.style.z == 2) {
         let a = in.shape.xy;
         let b = in.shape.zw;
@@ -122,16 +165,20 @@ fn shadow_mask(in: Out) -> f32 {
     }
     if (in.style.z == 1) {
         // RGBA8 sRGB sampling decodes RGB once; source alpha stays linear.
-        return textureLoad(images, vec2i(floor(in.uv)), 0) * in.color;
+        var color = textureLoad(images, vec2i(floor(in.uv)), 0) * in.color;
+        if (any(in.radii != vec4f(0))) { color.a *= rounded_mask(in.shape, in.radii, in.position.xy); }
+        return color;
     }
     var color = in.color;
     var coverage = 1.0;
     if (in.style.w == 0) { coverage = textureLoad(atlas, vec2i(floor(in.uv)), 0).r; }
     else { color = gradient_color(in); }
-    if (in.style.x > 0 || in.style.y > 0) {
+    if (in.style.x > 0 || in.style.y > 0 || any(in.radii != vec4f(0))) {
         let half_size = in.shape.zw * 0.5;
-        let q = abs(in.position.xy - in.shape.xy - half_size) - half_size + vec2f(in.style.x);
-        let distance = length(max(q, vec2f(0))) + min(max(q.x, q.y), 0) - in.style.x;
+        let point = in.position.xy - in.shape.xy - half_size;
+        let radius = pick_radius(source_radii(in), point);
+        let q = abs(point) - half_size + vec2f(radius);
+        let distance = quad_distance(q, radius);
         var shape_coverage = clamp(0.5 - distance, 0, 1);
         if (in.style.y > 0 && in.style.y < min(half_size.x, half_size.y)) {
             shape_coverage -= clamp(0.5 - distance - in.style.y, 0, 1);

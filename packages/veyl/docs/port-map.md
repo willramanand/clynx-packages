@@ -1105,3 +1105,16 @@ follow pinned Zed `f0d896f2c18a543335eb155f729d36b624695591`:
 Apache-2.0 attribution remains. C3 uses dimensionless Gaussian weighting, copied
 frame-owned shadow arrays and checked reused instance modes. Full per-corner/DPI
 facade and visual/performance qualification remain; see [T100](validation-t100.md).
+
+## T101 corners and solid asymmetric borders
+
+At pinned Zed `f0d896f2c18a543335eb155f729d36b624695591`, corner fields/clamping
+and selected solid-border SDF/inner-ellipse rules follow:
+
+| Source | Git blob | Lines |
+|---|---|---|
+| [geometry.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/geometry.rs) | `234299825c92fd53e05d284559d166cce0d33dac` | 4088 |
+| [Windows shaders.hlsl](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui_windows/src/shaders.hlsl) | `2f9a00c4186c37269e1b16f63838816e42179ec1` | 1268 |
+
+Apache-2.0 attribution retained. Copied C3 values, checked payload separation and
+Scene/Element/custom integration remain original. See [T101](validation-t101.md).
