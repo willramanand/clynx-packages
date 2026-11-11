@@ -1,9 +1,10 @@
 // Original bounded C3 focus-scope/trap implementation. Selected focus ancestry
 // and restoration concepts follow pinned GPUI window.rs (Zed, Apache-2.0).
 module ui::elements;
+import gpui @public;
 excuse { NOT_FOCUS_SCOPE, FOCUS_TRAPPED, STALE_FOCUS_TRAP, NOT_FOCUS_DESCENDANT }
 struct FocusTrap { ulong tree,generation; uint depth; }
-struct FocusTrapEntry @private { FocusTrap token; ElementId scope,saved; }
+struct FocusTrapEntry @private { FocusTrap token; ElementId scope,saved; gpui::WeakFocusHandle saved_owner; }
 fn Element Element.focus_scope(self,bool enabled=true) { self.has_focus_scope=enabled; return self; }
 fn State*? focus_mutation(Tree* tree) @private
 {
@@ -36,7 +37,7 @@ fn ElementId first_scope_focus(State* state) @private
 }
 fn void focus_boundary(State* state,ElementId target) @private
 {
-    retire_chords(state); cancel_held(state); state.focused=target;
+    retire_chords(state); cancel_held(state); select_element_focus(state,target);
 }
 fn FocusTrap? Tree.push_focus_trap(&self,ElementId scope)
 {
@@ -47,7 +48,7 @@ fn FocusTrap? Tree.push_focus_trap(&self,ElementId scope)
     if (state.focus_trap_serial==ulong::max) return GENERATION_EXHAUSTED~;
     self.app.invalidate()!;
     FocusTrap token={self.identity,++state.focus_trap_serial,state.focus_trap_count+1};
-    state.focus_traps[state.focus_trap_count++]={token,scope,state.focused};
+    state.focus_traps[state.focus_trap_count++]={token,scope,state.focused,state.logical_focus};
     ElementId target=focus_eligible(state,state.focused) ? state.focused : first_scope_focus(state);
     focus_boundary(state,target); return token;
 }
@@ -57,42 +58,44 @@ fn void? Tree.pop_focus_trap(&self,FocusTrap token)
     if (!state.focus_trap_count || token.tree!=self.identity || token.depth!=state.focus_trap_count ||
         token.generation!=state.focus_traps[state.focus_trap_count-1].token.generation) return STALE_FOCUS_TRAP~;
     self.app.invalidate()!;
-    ElementId saved=state.focus_traps[--state.focus_trap_count].saved;
+    FocusTrapEntry prior=state.focus_traps[--state.focus_trap_count];
     state.focus_traps[state.focus_trap_count]={};
-    ElementId target=focus_eligible(state,saved) ? saved : (state.focus_trap_count ? first_scope_focus(state) : (ElementId){});
-    focus_boundary(state,target);
+    restore_focus_target(state,prior.saved,prior.saved_owner);
 }
-fn void tab_scope_focus(State* state,bool reverse) @private
+fn void restore_focus_target(State* state,ElementId saved,gpui::WeakFocusHandle owner) @private
 {
-    ElementId[LIMIT] choices; uint count=0;
-    foreach (entry : state.focus_entries[:state.focus_count]) if (focus_allowed(state,entry.id)) choices[count++]=entry.id;
-    if (!count) { focus_boundary(state,{}); return; }
-    uint target=reverse ? count-1 : 0;
-    foreach (i,id : choices[:count])
+    if (gpui::focus_weak_alive(owner))
     {
-        if (!id.equals(state.focused)) continue;
-        target=reverse ? ((uint)i+count-1)%count : ((uint)i+1)%count; break;
+        ElementId binding=focus_binding(state,owner);
+        if (focus_eligible(state,binding) || (!state.focus_trap_count && !binding.slot))
+        { focus_boundary(state,binding); state.logical_focus=owner; return; }
     }
-    focus_boundary(state,choices[target]);
+    // An owned saved identity must not fall back to an ElementId now tracking
+    // a different owner, even if that keyed element retained its generation.
+    ElementId legacy=owner.app ? (ElementId){} : saved;
+    ElementId target=focus_eligible(state,legacy) ? legacy : (state.focus_trap_count ? first_scope_focus(state) : (ElementId){});
+    focus_boundary(state,target);
 }
 // Run only after candidate slots/scopes/focus entries publish at commit. Abort
 // never visits this path and cannot alter the committed trap stack or focus.
 fn void commit_focus_scopes(State* state) @private
 {
-    bool boundary=false; ElementId saved=state.focused;
+    bool boundary=false; ElementId saved=state.focused; gpui::WeakFocusHandle owner=state.logical_focus;
     for (uint i=0;i<state.focus_trap_count;i++)
     {
         if (live_focus_scope(state,state.focus_traps[i].scope)) continue;
         saved=state.focus_traps[i].saved;
+        owner=state.focus_traps[i].saved_owner;
         for (uint j=i;j<state.focus_trap_count;j++) state.focus_traps[j]={};
         state.focus_trap_count=i; boundary=true; break;
     }
+    if (boundary) { restore_focus_target(state,saved,owner); state.owner.app.invalidate()!!; return; }
     ElementId target=state.focused;
     if (boundary || !focus_eligible(state,target))
     {
         target=focus_eligible(state,saved) ? saved : (state.focus_trap_count ? first_scope_focus(state) : (ElementId){});
     }
-    if (boundary || !target.equals(state.focused))
+    if (boundary || !target.equals(state.focused) || (state.focus_trap_count && state.logical_focus.app && !focus_allowed(state,state.focused)))
     {
         focus_boundary(state,target); state.owner.app.invalidate()!!;
     }

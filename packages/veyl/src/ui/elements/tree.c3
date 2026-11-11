@@ -41,6 +41,8 @@ struct Element
     Length width_size, height_size;
     Margins margin_edges;
     ScrollHandle tracker;
+    gpui::FocusHandle focus_tracker;
+    bool has_focus_tracker;
     bool has_tracker;
     float padding, gap, line_gap, scale, grow_weight, shrink_weight, corner_radius, border_width;
     ui::Corners corner_radii;
@@ -201,6 +203,7 @@ struct ScrollResult2D { ScrollDelta consumed, remaining; }
 struct Pointer { float x, y; bool pressed, released, down, cancelled; }
 struct NodeData
 {
+    gpui::FocusHandle focus_tracker;
     CustomRecord custom;
     Element style; // text slice is cleared after copying into the frame text arena
     Path path;
@@ -283,6 +286,9 @@ struct State @private
     uint tracked_count;
     FocusEntry[LIMIT] focus_entries, candidate_focus;
     uint focus_count, candidate_focus_count;
+    TrackedFocus[LIMIT] tracked_focus;
+    uint tracked_focus_count;
+    gpui::WeakFocusHandle logical_focus;
     ElementId[LIMIT] focus_scopes,candidate_focus_scopes;
     uint focus_scope_count,candidate_focus_scope_count;
     FocusTrapEntry[DEPTH] focus_traps;
@@ -381,6 +387,7 @@ fn State*? validate_tree(Tree* tree) @private
     if (tree.anchor != tree) return TREE_MOVED~;
     gpui::validate_app(tree.app)!;
     if (tree.app_identity != tree.app.identity) return gpui::WRONG_APP~;
+    sync_owned_focus(tree.state);
     return tree.state;
 }
 fn void? Tree.init(&self, gpui::App* app)
@@ -408,6 +415,7 @@ fn void? Tree.close(&self)
     if (state.active) return FRAME_BUSY~;
     clear_timeout_owner(state);
     unbind_scrolls(self);
+    drop_focus_bindings(state);
     state.layout_engine.release()!; state.layout_registry.close()!;
     mem::free(state.scene); mem::free(state.staging); mem::free(state);
     self.state = null;
@@ -461,6 +469,7 @@ fn void copy_description(State* state, NodeData* node, Element element, image::R
     node.style.styled_runs={}; node.styled_runs=styled;
     node.style.image_source = {}; node.image_run = image_run;
     node.style.tracker={};
+    node.style.focus_tracker={};
     sz shadow_offset=state.shadow_count;
     foreach (index,shadow : element.shadow_styles) state.shadow_styles[shadow_offset+index]=shadow;
     state.shadow_count+=element.shadow_styles.len;
@@ -495,6 +504,13 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     if (root.has_image) image_run = state.staging.images.prepare(root.image_source)!;
     ScrollHandle tracker;
     if (root.has_tracker) tracker=capture_scroll(tree,root.tracker,state.epoch+1)!;
+    defer catch drop_scroll_capture(tree,state.epoch+1,&tracker);
+    gpui::FocusHandle focus_tracker;
+    if (root.has_focus_tracker)
+    {
+        validate_focus_tracker(tree,root.focus_tracker)!;
+        if (!state.measurement) focus_tracker=root.focus_tracker.clone()!;
+    }
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
     state.custom_failed=false;
     state.compose_failed=false; state.compose_depth=0; state.namespace_candidates={};
@@ -502,6 +518,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     state.candidate_started=false; state.reserved_candidates={};
     state.nodes[0] = {};
     state.nodes[0].tracker=tracker;
+    state.nodes[0].focus_tracker=focus_tracker.take();
     copy_description(state, &state.nodes[0], root, image_run,runs,styled);
     state.nodes[0].path.depth = 1;
     state.nodes[0].path.keys[0] = root.key;
@@ -520,6 +537,7 @@ fn void abort(Frame frame) @private
         foreach (&node : state.nodes[:state.node_count])
         {
             drop_scroll_capture(frame.tree,frame.epoch,&node.tracker);
+            node.focus_tracker.dispose();
             ui::list::drop_capture(&node.variable_capture);
             mem::free(node.variable_snapshot); node.variable_snapshot=null;
         }
@@ -569,12 +587,16 @@ fn Node? Frame.add(self, Node parent, Element element)
         else { tracker=capture_scroll(self.tree,element.tracker,self.epoch)!; }
     }
     defer catch drop_scroll_capture(self.tree,self.epoch,&tracker);
+    gpui::FocusHandle focus_tracker;
+    if (element.has_focus_tracker) focus_tracker=capture_focus(self.tree,element.focus_tracker)!;
+    defer catch focus_tracker.dispose();
     image::Run image_run;
     if (element.has_image) image_run = state.staging.images.prepare(element.image_source)!;
     uint index = state.node_count++;
     NodeData* node = &state.nodes[index];
     *node = {};
     node.tracker=tracker.take();
+    node.focus_tracker=focus_tracker.take();
     copy_description(state, node, element, image_run,runs,styled);
     node.path = owner.path;
     node.path.keys[node.path.depth++] = element.key;
@@ -784,6 +806,7 @@ fn void? Frame.commit(self)
     state.named_contexts = state.candidate_named_contexts;
     state.action_root = state.nodes[0].id; state.committed_epoch = self.epoch;
     state.committed_text = state.text;
+    publish_focus_bindings(state);
     commit_focus_scopes(state);
     FocusEntry focused = focus_entry(state.focus_entries[:state.focus_count], state.focused);
     if (state.key_arm.action && (focused.editable || state.key_arm.action != focused.action || !state.key_arm.id.equals(state.focused))) state.key_arm = {};

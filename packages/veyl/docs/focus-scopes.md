@@ -9,8 +9,8 @@ do not create focus targets. Enter/Space activation remains action-gated.
 It supplies `focus`, `is_focused`, `contains`, `contains_focused` and
 `within_focused`. Views validate the tree, current element identity, committed
 layout and owner thread. They retain nothing and expire on removal, namespace
-replacement or tree closure. Independent owned/unbound FocusHandle and
-WeakFocusHandle remain separate missing APIs.
+replacement or tree closure. [Owned FocusHandle and WeakFocusHandle](owned-focus.md)
+provide separate logical identities and explicit leases.
 
 `push_focus_trap(scope)` returns a tree-scoped LIFO token. Nested traps must be
 strict descendants. Push saves current focus and selects the first eligible
@@ -25,5 +25,5 @@ removed/disabled/clipped scopes and repairs focus. Failed frames publish no focu
 trap changes. Trap boundaries cancel held activation and pending chords even when
 the focused element does not change.
 
-See [T138 evidence](validation-t138.md). Full owned/unbound handles, tab properties,
-listeners and accessibility integration keep INPUT-08 partial.
+See [T138 evidence](validation-t138.md). Tab-group ordering, listeners and
+accessibility integration keep INPUT-08 partial.

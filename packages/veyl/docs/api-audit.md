@@ -381,3 +381,7 @@ and [evidence](validation-t129.md).
 ## T135–T140 checked additions and method ledger
 
 Selected original shaped glyphs/physical-font views, common AppContext forwarding, committed focus traps and copied display metadata now have integrated checked/optimized native/portable evidence. See validation-t135/137/138/139. The [method ledger](api-inventory.md) inventories all 96 pinned source files, with explicit skipped/unresolved records and nine reviewed partial mappings. Its lexical counts are not an API denominator. The older 57 grouped contracts remain partial; fixed estimates stay 52% overall / 58% Windows and audited API coverage stays unset. [Verification waves](verification-waves.md) freeze project inputs while subsequent lanes proceed.
+
+## T141–T144 physical diagnostics, context targets and owned focus
+
+The selected physical-glyph diagnostic, common window-target and owned-focus contracts now pass checked/optimized native and portable suites from one 545-input wave. The method ledger now has 25 reviewed partial mappings, including fourteen source-reviewed metric helpers and the two common window operations. General fractional shaping, raster/forced positioning, current-window association, listeners/tab groups, complete Window/style services and platform qualification remain. The 57 older grouped contracts remain partial, with API coverage unset and fixed 52% overall / 58% Windows estimates.

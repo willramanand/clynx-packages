@@ -33,6 +33,7 @@ fn void drop_description(Description* description) @private
 {
     if (description.value.image_source.registry) description.value.image_source.release()!!;
     if (description.value.tracker.registry) description.value.tracker.release()!!;
+    description.value.focus_tracker.dispose();
     mem::free(description);
 }
 fn void Resource.dispose(&self)
@@ -84,7 +85,7 @@ fn Description*? description(Registry* registry, el::Element source) @private
     text::TextRuns styled;
     if (source.rich) styled=source.hard_text ? text::paragraph_styles(source.text,source.styled_runs)! : text::text_runs(source.text,source.styled_runs)!;
     Description* result=mem::new(Description);
-    result.value=source; result.value.image_source={}; result.value.tracker={};
+    result.value=source; result.value.image_source={}; result.value.tracker={}; result.value.focus_tracker={};
     result.runs=runs; result.value.run_styles=result.runs.entries[:runs.count];
     result.styled=styled; result.value.styled_runs=result.styled.entries[:styled.count];
     defer catch drop_description(result);
@@ -95,6 +96,11 @@ fn Description*? description(Registry* registry, el::Element source) @private
     {
         result.value.tracker=source.tracker.clone()!;
         if (result.value.tracker.registry.app != registry.app) return gpui::WRONG_APP~;
+    }
+    if (source.has_focus_tracker)
+    {
+        if (source.focus_tracker.app!=registry.app) return gpui::WRONG_APP~;
+        result.value.focus_tracker=source.focus_tracker.clone()!;
     }
     return result;
 }

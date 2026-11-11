@@ -20,7 +20,7 @@ fn void? update_text_scroll(State* state, NodeData* node) @private
     float limit = node.text_run.width + 1 - area.width;
     if (limit < 0) limit = 0;
     if (slot.text_scroll > limit) slot.text_scroll = limit;
-    if (state.window_active && !node.style.disabled && node.id.equals(state.focused))
+    if (state.window_active && !node.style.disabled && node.id.equals(candidate_focus_target(state)))
     {
         String value = (String)state.text[node.text_offset:node.text_length];
         text::Caret caret = state.staging.atlas.caret(value, node.style.font_size, node.style.selection.caret,node.style.font_face,node.style.text_options)!;
@@ -67,7 +67,7 @@ fn void? paint_text(State* state, NodeData* node) @private
         return;
     }
     x = text_origin_x(state, node);
-    bool active = state.window_active && !node.style.disabled && node.id.equals(state.focused);
+    bool active = state.window_active && !node.style.disabled && node.id.equals(candidate_focus_target(state));
     state.staging.@clip(node.clip_bounds.intersection(content_bounds(node))!)
     {
         if (active && node.style.selection.anchor != node.style.selection.caret)

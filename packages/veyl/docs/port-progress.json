@@ -73,7 +73,8 @@
           "criterion": "Full common AppContext construction/update/read facade",
           "earned": false,
           "evidence": [
-            "docs/validation-t137.md"
+            "docs/validation-t137.md",
+            "docs/validation-t142.md"
           ]
         },
         {
@@ -309,7 +310,8 @@
           "criterion": "Focus scopes/traps and complete focus handle facade",
           "earned": false,
           "evidence": [
-            "docs/validation-t138.md"
+            "docs/validation-t138.md",
+            "docs/validation-t143.md"
           ]
         },
         {
@@ -400,7 +402,8 @@
           "criterion": "Full font metrics/text cache and font fallback facade",
           "earned": false,
           "evidence": [
-            "docs/validation-t135.md"
+            "docs/validation-t135.md",
+            "docs/validation-t141.md"
           ]
         },
         {
@@ -1031,6 +1034,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T135-T140 add original physical shaped-glyph/font views, common scoped AppContext, committed focus scopes/traps, read-only copied display snapshots, a 96-source pinned lexical API inventory with missing-only provisioning, and immutable verification waves. Complete frozen Windows/portable checked+optimized checks and 64 tooling tests pass; offscreen color/wrapped comparisons pass. Nine reviewed mappings remain partial; API coverage unset. Full text/window/focus/context breadth and qualification remain; fixed 52/100 overall and 52/90 Windows (58% rounded), denominator unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 52,
+      "note": "T141-T144 add copied retained per-glyph diagnostics, common checked window targets, explicit owned/unbound focus and transactional tracking/tab behavior, plus fourteen reviewed metric methods. All four 545-input frozen native/portable checked+optimized suites and 64 tooling tests pass; isolated ownership rejection58 passes. Twenty-five reviewed method mappings remain partial, API coverage unset. Full text/context/focus/platform and qualification breadth remains; fixed 52/100 overall and 52/90 Windows (58% rounded), denominator unchanged."
     }
   ]
 }

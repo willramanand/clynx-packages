@@ -858,3 +858,5 @@ checks execute. Full physical glyph/runs/force-width/styled-color/reporting/Wind
 services and qualification remain; TEXT-08 stays unearned at 52% overall / 58% Windows.
 
 T135–T140 add retained physical glyph/font access, common scoped AppContext, focus scopes/traps, read-only display snapshots, pinned method inventory and frozen verification waves. See docs/implementation-workflow.md for the six acceleration changes and docs/validation-t135.md through validation-t140.md for scoped evidence. Per-glyph image queries/raster, forced positioning, full focus handles, common window targets, Window text/style services and platform breadth remain.
+
+T141–T144 add retained per-glyph diagnostics, common-context window access, explicit owned focus/tracking/tab stops, and source-reviewed metric mappings. The 545-input integrated wave passes native/portable checked and optimized checks; see docs/validation-t141.md, docs/validation-t142.md, docs/validation-t143.md and docs/metric-api-review.md. Per-glyph raster and explicit current-window association are the next active lanes.

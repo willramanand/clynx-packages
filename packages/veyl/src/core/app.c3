@@ -82,6 +82,7 @@ struct App
     TaskRegistry* tasks;
     uint pending_tasks_count;
     BackgroundEngine* background;
+    FocusState* focus_state;
     ulong background_identity;
     DependencyCapture capture;
     InvalidationSink[LIMIT] window_sinks;
@@ -141,6 +142,7 @@ fn void? App.close(&self)
     self.pending_count = 0;
     self.effect_count = 0;
     if (self.tasks) { mem::free(self.tasks); self.tasks = null; }
+    if (self.focus_state) { self.focus_state.leases.close()!; mem::free(self.focus_state); self.focus_state=null; }
     self.closed = true;
 }
 

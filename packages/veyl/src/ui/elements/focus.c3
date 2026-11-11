@@ -1,7 +1,7 @@
 // Original C3 keyed-focus adaptation. Reference: pinned GPUI window.rs focus and
 // dispatch concepts. This is not its full focus tree or key-binding engine.
 module ui::elements;
-import input, ui;
+import input, ui, gpui @public;
 
 fn FocusEntry focus_entry(FocusEntry[] entries, ElementId id) @private
 {
@@ -24,9 +24,10 @@ fn void? Tree.focus(&self, ElementId id)
         if (!focus_entry(state.focus_entries[:state.focus_count], id).id.slot) return NOT_FOCUSABLE~;
     }
     if (!focus_allowed(state,id)) return FOCUS_TRAPPED~;
-    if (!state.focused.equals(id))
+    gpui::WeakFocusHandle owner=tracked_focus(state,id);
+    if (!state.focused.equals(id) || !gpui::same_focus_weak(state.logical_focus,owner))
     {
-        retire_chords(state); cancel_held(state); state.focused = id; self.app.invalidate()!;
+        focus_boundary(state,id); self.app.invalidate()!;
     }
 }
 fn ElementId? Tree.focused(&self) => validate_tree(self)!.focused;
@@ -89,8 +90,9 @@ fn ui::Action? Tree.key(&self, input::Key key, bool down, bool repeat = false, i
 }
 fn void? paint_focus(State* state, NodeData* node) @private
 {
-    if (!state.window_active || !node.id.equals(state.focused)) return;
-    FocusEntry entry = focus_entry(state.candidate_focus[:state.candidate_focus_count], state.focused);
+    ElementId focused=candidate_focus_target(state);
+    if (!state.window_active || !node.id.equals(focused)) return;
+    FocusEntry entry = focus_entry(state.candidate_focus[:state.candidate_focus_count], focused);
     if (!entry.id.slot) return;
     ui::Rect r = entry.bounds;
     float thickness = r.width < 4 || r.height < 4 ? 1 : 2;

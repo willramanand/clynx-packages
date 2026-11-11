@@ -1426,3 +1426,7 @@ no external font is redistributed. Global provider/generation work remains.
 ## T135–T140 behavior references
 
 Original shaped-run/glyph/font metadata follows the pinned GPUI text_system.rs and platform text contracts, copyright Zed Industries, Apache-2.0. Common app-context operations follow pinned gpui.rs; focus containment/trap behavior follows pinned window.rs and element contracts. Explicit bounded C3 leases, checked non-owning element focus views, trap tokens and atomic copied display snapshots are adaptation policies. Windows display facts and physical font slots use the pinned SDK. The lexical inventory preserves all upstream source/hash identities and attribution; no upstream font/source is relicensed. Verification-wave tooling is original project workflow infrastructure. See the feature API and validation documents.
+
+## T141–T144 glyph/context/focus references
+
+The singleton color-translation probe follows pinned gpui_windows direct_write.rs; declared image formats and successful translation remain independent. GPUI text_system.rs metric helpers are reviewed in docs/metric-api-review.md. Common window access follows pinned gpui.rs AppContext; explicit focus identities/tab behavior follow pinned window.rs. Zed Industries Apache-2.0 attribution remains. Bounded C3 leases, copied per-glyph diagnostics, trap tokens and runtime guards are adaptation policy. Independent MSVC SDK dispatch verifies Face4 same-interface overload order; native SDK ABI stays private.

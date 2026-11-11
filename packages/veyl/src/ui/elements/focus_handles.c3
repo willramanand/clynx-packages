@@ -1,6 +1,6 @@
 // Selected GPUI window.rs focus containment concepts: Zed Industries,
 // Apache-2.0. This original C3 facade is a non-owning keyed element view.
-// FocusHandle/WeakFocusHandle names remain reserved for independent ownership.
+// gpui::FocusHandle/WeakFocusHandle separately provide explicit logical owners.
 module ui::elements;
 struct ElementFocusHandle { Tree* tree; ElementId id; }
 fn State*? element_focus_view(ElementFocusHandle view) @private
