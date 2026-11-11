@@ -47,10 +47,12 @@ atlas run or replace a committed Frame. Public values contain no native pointers
 
 Selected UTF8 length/font semantics follow pinned GPUI FontRun/TextRun conversion
 and its Windows single-layout ranged formatting. This is a monochrome font-run
-slice, not full TextRun or StyledText parity. Per-run colors/backgrounds/decorations,
-rich editable text, wrapping/truncation, configurable line height/tracking, explicit
-fallbacks, variation axes and other-platform text remain. Identical adjacent fonts
-are coalesced; a later color/decorations layer must retain relevant paint boundaries.
+slice, not full TextRun or StyledText parity. [Styled text](styled-text.md) provides
+per-run colors/backgrounds/solid decorations and retains paint boundaries;
+[line options](line-options.md) add shared pixel height/tracking. Rich editable
+text, wrapping/truncation, inherited TextStyle defaults, explicit fallbacks,
+variation axes and other-platform text remain. Identical adjacent font-only runs
+are coalesced.
 
 Microsoft documents native [collection ranges](https://learn.microsoft.com/en-us/windows/win32/api/dwrite/nf-dwrite-idwritetextlayout-setfontcollection)
 and [family ranges](https://learn.microsoft.com/en-us/windows/win32/api/dwrite/nf-dwrite-idwritetextlayout-setfontfamilyname).

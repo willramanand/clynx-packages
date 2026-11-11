@@ -12,7 +12,7 @@ struct GlyphRun { Object* face; float size; uint count; ushort* indices; float* 
 struct HitMetrics { uint position, length; float x, y, width, height; uint bidi; int is_text, trimmed; }
 struct LineMetrics { uint length,trailing,newline; float height,baseline; int trimmed; }
 alias GetLineMetrics=fn int(Object*,LineMetrics*,uint,uint*);
-struct Layout { Object* factory; Object* collection; Object* format; Object* layout; Object* typography; Metrics metrics; Overhang overhang; text::FontFile font_pin; text::Font selected; RangeFont[text::FONT_RUN_LIMIT] range_fonts; Effect[text::FONT_RUN_LIMIT] effects; uint effect_count; float baseline; }
+struct Layout { Object* factory; Object* collection; Object* format; Object* layout; Object* typography; Metrics metrics; Overhang overhang; text::FontFile font_pin; text::Font selected; RangeFont[text::FONT_RUN_LIMIT] range_fonts; Effect[text::FONT_RUN_LIMIT] effects; uint effect_count; float baseline; bool uniform; }
 alias AddRef = fn uint(Object*);
 alias Release = fn uint(Object*);
 alias CreateFormat = fn int(Object*, ushort*, Object*, uint, uint, uint, float, ushort*, Object**);
@@ -62,7 +62,7 @@ fn void Layout.close(&self)
     self.effect_count=0;
     foreach (&entry : self.range_fonts) entry.close();
     release(&self.typography); release(&self.format); release(&self.collection); release(&self.factory);
-    self.font_pin.dispose();
+    self.font_pin.dispose(); self.uniform=false;
 }
 fn bool Layout.open(&self, ushort[] value, uint size)
     => self.open_font(value,size,text::font()!!);
@@ -110,7 +110,7 @@ fn bool Layout.refresh_metrics(&self)
     if (((GetMetrics)self.layout.table[s::IDWRITETEXTLAYOUT_GETMETRICS])(self.layout, &self.metrics) < 0) return false;
     if (!math::is_finite(self.metrics.trailing_width) || !math::is_finite(self.metrics.height) || self.metrics.trailing_width < 0 || self.metrics.height <= 0) return false;
     LineMetrics line; uint lines;
-    if (((GetLineMetrics)self.layout.table[s::IDWRITETEXTLAYOUT_GETLINEMETRICS])(self.layout,&line,1,&lines)<0 || lines != 1 || !math::is_finite(line.baseline) || line.baseline<0 || line.baseline>self.metrics.height) return false;
+    if (((GetLineMetrics)self.layout.table[s::IDWRITETEXTLAYOUT_GETLINEMETRICS])(self.layout,&line,1,&lines)<0 || lines != 1 || !math::is_finite(line.baseline) || (!self.uniform && (line.baseline<0 || line.baseline>self.metrics.height))) return false;
     self.baseline=line.baseline;
     float width = self.metrics.trailing_width > 0 ? self.metrics.trailing_width : 1;
     if (((SetDimension)self.layout.table[s::IDWRITETEXTLAYOUT_SETMAXWIDTH])(self.layout, width) < 0 ||

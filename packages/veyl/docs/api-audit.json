@@ -1125,7 +1125,22 @@
       "status": "partial",
       "implementation": "src/text/styled_atlas.c3",
       "evidence": "tests/platform/windows/styled_text.c3",
-      "gap": "T109 copied bounded rich static spans, background-independent glyph groups, private native drawing effects/line metrics, transactional layered atlas, Scene/Frame/erased integration and actual CPU/GPU output execute. Wavy/ink exclusions, retained line/cache facade, wrapping/truncation, line-height/tracking, richer editing, DPI and broad qualification remain."
+      "gap": "T109 bounded rich static paints and native effect layers execute; T110 pixel line height/options and natural-metric decorations execute across geometry/Frame paths. Wavy/ink exclusions, retained/wrapped/force-width/inherited facade, richer editing, DPI and broad qualification remain. Tracking is an original product extension."
+    },
+    {
+      "id": "LINEBOX01",
+      "source": "crates/gpui/src/text_system/line.rs",
+      "owner": "ShapedLine line-height baseline and decoration placement",
+      "members": [
+        "paint.line_height",
+        "paint_background.line_height",
+        "baseline_offset",
+        "underline_y_offset"
+      ],
+      "status": "partial",
+      "implementation": "src/text/line_options.c3",
+      "evidence": "tests/platform/windows/line_options.c3",
+      "gap": "T110 copied explicit pixel height, centered natural baseline and matching mono/rich/editor geometry execute with native line spacing/overhang and actual GPU evidence. Tracking is an original extension. Full TextStyle defaults/proportional/rem units/inheritance/refinement, wrapping, DPI and broad qualification remain."
     }
   ],
   "next_priority": [

@@ -832,3 +832,14 @@ Scene composition orders backgrounds, glyphs and decorations with count rollback
 Frame and erased descriptions capture borrowed style inputs, retaining no implicit
 font owners. Rich caches and layers are bounded; their memory/performance targets
 are unmeasured. See [styled-text API](styled-text.md).
+
+## Line options and committed geometry
+
+Copied pixel height/tracking follows each text request, cache key and committed
+editor snapshot. Windows applies optional character spacing and uniform native
+line spacing only within the private backend. Natural ascent/descent remain
+separate from the requested line box for decoration placement. The backend
+normalizes native glyph-hit vertical metrics to an explicit line box. Font pixels
+keep their original size, including overhang beyond short boxes; existing clipping
+decides visibility. Other adapters receive the same C3 values. See
+[line options](line-options.md); tracking is an original product extension.

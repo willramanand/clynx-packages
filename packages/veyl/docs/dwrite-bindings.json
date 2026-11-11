@@ -101,9 +101,18 @@
         "AddFontFile": 7
       }
     },
+    "IDWriteTextLayout1": {
+      "guid": "9064D822-80A7-465C-A986-DF65F78B8FEB",
+      "slots": {
+        "SetCharacterSpacing": 69,
+        "GetCharacterSpacing": 70
+      }
+    },
     "IDWriteTextFormat": {
       "guid": "9c906818-31d7-4fd3-a151-7c5e225db55a",
       "slots": {
+        "SetLineSpacing": 10,
+        "GetLineSpacing": 18,
         "SetWordWrapping": 5,
         "GetFontWeight": 22,
         "GetFontStyle": 23,

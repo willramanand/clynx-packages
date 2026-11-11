@@ -62,9 +62,10 @@ copying a style does not retain its source. Keep explicit owners and registry
 storage alive under the [font rules](fonts.md). Stale sources reject even cached
 style requests; temporary native layouts acquire independent source pins.
 
-This implements bounded rich static spans and OpenType shaping features. Wavy
-underlines, ink exclusions, rich editing, wrapping/truncation, configurable line
-height/tracking, fractional font sizes, DPI/snapping parity, color glyphs, retained
+This implements bounded rich static spans and OpenType shaping features. Shared
+pixel line height and signed tracking are available through [line options](line-options.md).
+Wavy underlines, ink exclusions, rich editing, wrapping/truncation, inherited
+TextStyle defaults, fractional font sizes, DPI/snapping parity, color glyphs, retained
 TextSystem services and other-platform text remain. Broad visual/language,
 performance, IME and accessibility qualification is unrun.
 

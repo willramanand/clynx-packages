@@ -8,22 +8,23 @@ fn void? add_paint(StyledLine* line,geometry::Rect bounds,color::Linear color,bo
     if (line.rectangle_count == RICH_RECT_LIMIT) return TEXT_FULL~;
     line.rectangles[line.rectangle_count++]={bounds,color,decoration};
 }
-fn StyledLine? Atlas.prepare_styled(&self,String value,uint size,TextRun[] runs)
+fn StyledLine? Atlas.prepare_styled(&self,String value,uint size,TextRun[] runs,LineOptions options={})
 {
-    valid(value,size)!; TextRuns selected=text_runs(value,runs)!;
+    valid(value,size)!; options=options.canonical()!; TextRuns selected=text_runs(value,runs)!;
     if (self.thread != platform::thread_id()) return WRONG_THREAD~;
-    if (!value.len) return {};
+    if (!value.len) return {.height=options.height};
     sz string_offset=-1;
     foreach (entry : self.cache[:self.count]) if (entry.length == value.len && (String)self.strings[entry.offset:entry.length] == value) { string_offset=entry.offset; break; }
     foreach (entry : self.styled_cache[:self.styled_count])
     {
         if (entry.length != value.len || (String)self.strings[entry.offset:entry.length] != value) continue;
         string_offset=entry.offset;
-        if (entry.size == size && same_text_runs(entry.styles,selected)) return entry.line;
+        if (entry.size == size && same_options(entry.options,options) && same_text_runs(entry.styles,selected)) return entry.line;
     }
     if (self.styled_count == self.styled_cache.len || (string_offset<0 && value.len>self.strings.len-self.string_count)) return TEXT_FULL~;
     backend::Layout layout; defer layout.close();
     if (!layout.open_styled(value,size,selected)) return TEXT_FAILED~;
+    if (!layout.configure(value,options)) return TEXT_FAILED~;
     TextRuns groups=text::glyph_groups(selected); StyledLine line={.count=groups.count,.width=layout.metrics.trailing_width,.height=layout.metrics.height};
     float left=math::ceil(math::max(0.0f,layout.overhang.left))+1;
     float top=math::ceil(math::max(0.0f,layout.overhang.top))+1;
@@ -49,8 +50,8 @@ fn StyledLine? Atlas.prepare_styled(&self,String value,uint size,TextRun[] runs)
         foreach (region : regions.storage[:regions.count])
         {
             if (entry.has_background) add_paint(&line,{region.x,0,region.width,line.height},entry.background,false)!;
-            if (entry.underline.enabled) add_paint(&line,{region.x,layout.metrics.baseline+(line.height-layout.metrics.baseline)*0.618f,region.width,entry.underline.thickness},entry.underline.colored ? entry.underline.color : entry.color,true)!;
-            if (entry.strikethrough.enabled) add_paint(&line,{region.x,layout.metrics.baseline*0.75f,region.width,entry.strikethrough.thickness},entry.strikethrough.colored ? entry.strikethrough.color : entry.color,true)!;
+            if (entry.underline.enabled) add_paint(&line,{region.x,layout.metrics.baseline+layout.descent*0.618f,region.width,entry.underline.thickness},entry.underline.colored ? entry.underline.color : entry.color,true)!;
+            if (entry.strikethrough.enabled) add_paint(&line,{region.x,layout.ascent*0.25f+layout.metrics.baseline*0.5f,region.width,entry.strikethrough.thickness},entry.strikethrough.colored ? entry.strikethrough.color : entry.color,true)!;
         }
     }
     usz area=(usz)width*height;
@@ -69,7 +70,7 @@ fn StyledLine? Atlas.prepare_styled(&self,String value,uint size,TextRun[] runs)
         foreach (i,byte : value) self.strings[self.string_count+i]=byte;
         self.string_count+=value.len;
     }
-    self.styled_cache[self.styled_count++]={line,selected,string_offset,value.len,size};
+    self.styled_cache[self.styled_count++]={line,selected,string_offset,value.len,size,options};
     self.x=x; self.y=y; self.shelf_height=shelf;
     return line;
 }

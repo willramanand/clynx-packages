@@ -7,7 +7,7 @@ const WIDTH = 2048;
 const HEIGHT = 1024;
 const MAX_TEXT = 2048;
 struct Run { float width, height; uint x, y, pixel_width, pixel_height; float offset_x, offset_y; uint span; }
-struct CachedRun { Run run; sz offset, length; uint font_size, start, span; bool region; Font font; FontRuns runs; }
+struct CachedRun { Run run; sz offset, length; uint font_size, start, span; bool region; Font font; FontRuns runs; LineOptions options; }
 struct Atlas
 {
     char[WIDTH * HEIGHT] pixels;
@@ -35,25 +35,26 @@ fn void? valid(String value, uint size)
     if (!value.len) return;
     if (!unicode::single_line(value)) return INVALID_TEXT~;
 }
-fn Run? prepare(Atlas* self, String value, uint size, uint start, uint requested_span, bool region, Font font,FontRuns runs={}) @private
+fn Run? prepare(Atlas* self, String value, uint size, uint start, uint requested_span, bool region, Font font,FontRuns runs={},LineOptions options={}) @private
 {
-    valid(value, size)!;
+    valid(value, size)!; options=options.canonical()!;
     font=canonical_font(font)!;
     if (runs.count) runs=runs.canonical(value)!;
     if (self.thread != platform::thread_id()) return WRONG_THREAD~;
-    if (!value.len) return {};
+    if (!value.len) return {.height=options.height};
     if (region && !requested_span) return INVALID_TEXT~;
     sz string_offset = -1;
     foreach (entry : self.cache[:self.count])
     {
         if (entry.length != value.len || (String)self.strings[entry.offset:entry.length] != value) continue;
         string_offset = entry.offset;
-        if (entry.font_size == size && same_font(entry.font,font) && same_runs(entry.runs,runs) && entry.region == region && entry.start == start && entry.span == requested_span) return entry.run;
+        if (entry.font_size == size && same_font(entry.font,font) && same_runs(entry.runs,runs) && same_options(entry.options,options) && entry.region == region && entry.start == start && entry.span == requested_span) return entry.run;
     }
     if (self.count == self.cache.len || (string_offset < 0 && value.len > self.strings.len - self.string_count)) return TEXT_FULL~;
     n::Layout layout;
     defer layout.close();
     if (runs.count ? !layout.open_runs(value,size,runs) : !layout.open_font(value, size, font)) return TEXT_FAILED~;
+    if (!layout.configure(value,options)) return TEXT_FAILED~;
     float left = math::ceil(layout.overhang.left > 0 ? layout.overhang.left : 0) + 1;
     float top = math::ceil(layout.overhang.top > 0 ? layout.overhang.top : 0) + 1;
     float right = math::ceil(layout.overhang.right > 0 ? layout.overhang.right : 0) + 1;
@@ -92,32 +93,34 @@ fn Run? prepare(Atlas* self, String value, uint size, uint start, uint requested
         foreach (index, c : value) self.strings[self.string_count + index] = c;
         self.string_count += value.len;
     }
-    self.cache[self.count++] = {run, string_offset, value.len, size, start, requested_span, region,font,runs};
+    self.cache[self.count++] = {run, string_offset, value.len, size, start, requested_span, region,font,runs,options};
     self.x = x + width; self.y = y; self.shelf_height = height > shelf ? height : shelf;
     return run;
 }
-fn Run? Atlas.prepare(&self, String value, uint size, Font font={}) => prepare(self, value, size, 0, 0, false,font);
-fn Run? Atlas.prepare_region(&self, String value, uint size, uint start, uint span, Font font={}) => prepare(self, value, size, start, span, true,font);
-fn Run? Atlas.prepare_runs(&self,String value,uint size,FontRun[] runs)
-    => prepare(self,value,size,0,0,false,{},font_runs(value,runs)!);
-fn Run? Atlas.prepare_runs_region(&self,String value,uint size,uint start,uint span,FontRun[] runs)
-    => prepare(self,value,size,start,span,true,{},font_runs(value,runs)!);
-fn Run? Atlas.measure_runs(&self,String value,uint size,FontRun[] runs)
+fn Run? Atlas.prepare(&self, String value, uint size, Font font={},LineOptions options={}) => prepare(self, value, size, 0, 0, false,font,{},options);
+fn Run? Atlas.prepare_region(&self, String value, uint size, uint start, uint span, Font font={},LineOptions options={}) => prepare(self, value, size, start, span, true,font,{},options);
+fn Run? Atlas.prepare_runs(&self,String value,uint size,FontRun[] runs,LineOptions options={})
+    => prepare(self,value,size,0,0,false,{},font_runs(value,runs)!,options);
+fn Run? Atlas.prepare_runs_region(&self,String value,uint size,uint start,uint span,FontRun[] runs,LineOptions options={})
+    => prepare(self,value,size,start,span,true,{},font_runs(value,runs)!,options);
+fn Run? Atlas.measure_runs(&self,String value,uint size,FontRun[] runs,LineOptions options={})
 {
-    valid(value,size)!; FontRuns selected=font_runs(value,runs)!;
+    valid(value,size)!; options=options.canonical()!; FontRuns selected=font_runs(value,runs)!;
     if (self.thread != platform::thread_id()) return WRONG_THREAD~;
     n::Layout layout; defer layout.close();
     if (!layout.open_runs(value,size,selected)) return TEXT_FAILED~;
+    if (!layout.configure(value,options)) return TEXT_FAILED~;
     return {.width=layout.metrics.trailing_width,.height=layout.metrics.height};
 }
-fn Run? Atlas.measure(&self, String value, uint size, Font font={})
+fn Run? Atlas.measure(&self, String value, uint size, Font font={},LineOptions options={})
 {
-    valid(value, size)!;
+    valid(value, size)!; options=options.canonical()!;
     font=canonical_font(font)!;
     if (self.thread != platform::thread_id()) return WRONG_THREAD~;
     n::Layout layout;
     defer layout.close();
     if (!layout.open_font(value, size, font)) return TEXT_FAILED~;
+    if (!layout.configure(value,options)) return TEXT_FAILED~;
     return {.width = layout.metrics.trailing_width, .height = layout.metrics.height};
 }
 fn char[] Atlas.data(&self) => self.pixels[..];

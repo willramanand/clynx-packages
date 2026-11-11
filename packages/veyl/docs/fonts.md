@@ -67,13 +67,15 @@ manually edited selectors also fail native lookup without partial publication.
 
 One FontFile currently describes one input file, including its collection faces.
 Combining several independent files into a pack, WOFF unpacking, explicit fallback
-lists, variation axes, full rich text, wrapping, tracking and configurable line height
+lists, variation axes, the full rich-text/Style facade and wrapping
 remain. Copied [OpenType features](font-features.md) now flow through atlas/paint
 and editor geometry. Bundled production Geist/Manrope/Cormorant font assets and their
 licenses have not been added; the tests use original rectangle fonts.
 Copied [mixed-font runs](font-runs.md) support static labels and matching
 atlas/geometry queries. [Styled text](styled-text.md) adds per-run colors,
 backgrounds and solid underline/strike; wavy and ink exclusions remain.
+[Line options](line-options.md) control pixel line height and signed tracking
+across static/rich labels and editor geometry; tracking is an original extension.
 [T96 evidence](validation-t96.md) and [T97 evidence](validation-t97.md) cover
 portable values/provider lifetime and actual DirectWrite CPU execution. Live
 visual review and other-platform text backends remain unqualified.
@@ -92,7 +94,8 @@ font/glyph boxes use baseline design coordinates with upward Y.
 `FontMeasurements.baseline_offset(line_height)` computes
 `(line_height - ascent - descent) / 2 + ascent`; `underline_y_offset` adds
 `descent * 0.618`. These preserve the upstream contract. They do not yet change
-element line-height painting or add decorations.
+element painting by themselves. Line options separately use actual natural line
+metrics for centered line-height painting and solid decorations.
 
 `Atlas.character_metrics(scalar, pixels, font = {})` returns a copied primary-face
 glyph index, ideal horizontal advance and typographic bounds. An unmapped valid

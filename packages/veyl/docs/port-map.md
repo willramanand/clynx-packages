@@ -1205,3 +1205,13 @@ attribution remains. C3 copied values, private IUnknown filter markers,
 transactional grayscale layer staging and explicit source ownership are original.
 Solid decoration scope excludes wavy/ink exclusions and the full retained facade.
 See [T109 evidence](validation-t109.md).
+
+## T110 line options
+
+Centered line baseline/solid-decoration placement follows already pinned GPUI
+text_system/line.rs (`bbaa8f9cd73fb9d87c15dea5ad9646fdde363a6d`) and text_system.rs.
+Apache-2.0 attribution remains. Copied C3 options, private uniform line-box handling,
+native hit-metric normalization and signed tracking are original. Tracking serves
+the supplied product design systems and is not claimed as a pinned GPUI API.
+SDK method declarations remain generated from unchanged pinned headers.
+See [T110 evidence](validation-t110.md).

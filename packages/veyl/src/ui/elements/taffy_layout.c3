@@ -28,11 +28,11 @@ fn void? prepare_content(State* state) @private
             String value=(String)state.text[node.text_offset:node.text_length];
             if (node.style.rich)
             {
-                node.styled_line=state.staging.atlas.prepare_styled(value,node.style.font_size,node.styled_runs.entries[:node.styled_runs.count])!;
+                node.styled_line=state.staging.atlas.prepare_styled(value,node.style.font_size,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options)!;
                 node.text_run={.width=node.styled_line.width,.height=node.styled_line.height};
             }
-            else if (node.font_runs.count) { node.text_run=state.staging.atlas.prepare_runs(value,node.style.font_size,node.font_runs.entries[:node.font_runs.count])!; }
-            else { node.text_run=node.style.editable ? state.staging.atlas.measure(value,node.style.font_size,node.style.font_face)! : state.staging.atlas.prepare(value,node.style.font_size,node.style.font_face)!; }
+            else if (node.font_runs.count) { node.text_run=state.staging.atlas.prepare_runs(value,node.style.font_size,node.font_runs.entries[:node.font_runs.count],node.style.text_options)!; }
+            else { node.text_run=node.style.editable ? state.staging.atlas.measure(value,node.style.font_size,node.style.font_face,node.style.text_options)! : state.staging.atlas.prepare(value,node.style.font_size,node.style.font_face,node.style.text_options)!; }
             width=node.text_run.width; height=node.text_run.height;
         }
         if (node.style.has_image)

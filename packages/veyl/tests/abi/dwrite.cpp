@@ -36,7 +36,8 @@ extern "C" uint32_t text_c_fact(uint32_t index) {
         DWRITE_FONT_FEATURE_TAG_STANDARD_LIGATURES, DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_LIGATURES,
         DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_ALTERNATES, DWRITE_FONT_FEATURE_TAG_KERNING,
         sizeof(DWRITE_LINE_METRICS), offsetof(DWRITE_LINE_METRICS, height),
-        offsetof(DWRITE_LINE_METRICS, baseline), offsetof(DWRITE_LINE_METRICS, isTrimmed)
+        offsetof(DWRITE_LINE_METRICS, baseline), offsetof(DWRITE_LINE_METRICS, isTrimmed),
+        DWRITE_LINE_SPACING_METHOD_UNIFORM, __uuidof(IDWriteTextLayout1).Data1, sizeof(FLOAT)
     };
     return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

@@ -36,6 +36,14 @@ fn bool Layout.raster_layer(&self,char[] pixels,uint width,uint height,float x,f
     foreach (&byte : pixels) *byte=layer ? 200 : 120;
     return layer != rich_fail_layer;
 }
+fn bool Layout.configure(&self,String value,text::LineOptions options)
+{
+    if (!self.state || !options.valid()) return false;
+    self.ascent=self.metrics.baseline; self.descent=self.metrics.height-self.metrics.baseline;
+    self.metrics.trailing_width+=2*options.tracking;
+    if (options.height) { self.metrics.baseline+=(options.height-self.metrics.height)/2; self.metrics.height=options.height; }
+    return true;
+}
 fn void Layout.close(&self) { mem::free(self.state); self.state = null; }
 fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, float y) => false;
 fn bool Layout.caret(&self, String value, uint offset, geometry::Caret* output) => false;

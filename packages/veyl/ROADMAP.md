@@ -710,7 +710,7 @@ source pins ([run API](docs/font-runs.md)). T109 adds copied per-run foreground,
 background and solid underline/strike, native effect masks/line metrics and atomic
 layered atlas/Scene/Frame paint ([styled API](docs/styled-text.md)). Actual CPU/GPU
 evidence earns TEXT-04, bringing the fixed estimate to 50% overall / 56% Windows.
-Wavy/ink exclusions, line height/tracking, wrapping/truncation, color glyphs, richer
+Wavy/ink exclusions, full inherited TextStyle, wrapping/truncation, color glyphs, richer
 text services and broad qualification remain.
 
 This summary contains 12 work streams, each with multiple features. The pinned
@@ -733,3 +733,9 @@ API audit remains open.
 | macOS | Architecture seam defined; native adapter/qualification remain |
 | Linux | Architecture seam defined; native adapter/qualification remain |
 | Broad qualification/release | Focused regressions only; broad correctness/performance/platform/release work deferred |
+
+T110 adds copied pixel line height across static/rich text and editors, plus
+original signed tracking for the product targets. Actual native glyph coverage,
+geometry/options/cache/cleanup and GPU fixtures pass ([API](docs/line-options.md)).
+Remaining decoration and full TextStyle controls keep TEXT-06 partial; the fixed
+estimate stays 50% overall / 56% Windows.

@@ -153,3 +153,8 @@ adapt pinned GPUI text_system.rs, text_system/line.rs, style.rs and window.rs;
 native paint-boundary sizing follows gpui_windows/direct_write.rs. Copyright Zed
 Industries, Apache-2.0; the retained GPUI license applies. C3 private effects,
 transactional layered atlas and explicit source handling are original.
+
+T110 selected centered line-baseline/solid-decoration formulas follow pinned GPUI
+text_system.rs and text_system/line.rs, copyright Zed Industries, Apache-2.0.
+The retained GPUI license applies. C3 LineOptions, private line-box normalization
+and signed character tracking are original; no new native dependency is added.

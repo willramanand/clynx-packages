@@ -371,7 +371,8 @@
           "criterion": "Line-height, spacing and typographic decoration controls",
           "earned": false,
           "evidence": [
-            "docs/validation-t109.md"
+            "docs/validation-t109.md",
+            "docs/validation-t110.md"
           ]
         },
         {
@@ -882,6 +883,11 @@
       "date": "2026-11-11",
       "earned": 50,
       "note": "T109 bounded rich static spans supply foreground/background and solid underline/strike, shared native font/features/geometry, atomic layered atlas and Frame paint. Actual CPU and 55-frame GPU evidence earns TEXT-04; wavy/ink exclusion, line height/tracking and broader typography/qualification remain."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 50,
+      "note": "T110 copied pixel line height and original product tracking propagate through mono/rich/cropped atlas and committed editor geometry, with actual native/GPU execution. Remaining decorations/full TextStyle keep TEXT-06 partial; tracking adds no GPUI score."
     }
   ]
 }

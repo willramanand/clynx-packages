@@ -3090,3 +3090,8 @@ underline/strike to those font spans. `Atlas.prepare_styled` stages a StyledLine
 `Scene.styled_run` paints background/glyph/decoration layers, and static
 `Element.styled_label` captures caller styles. Geometry uses the same whole-line
 layout. See [styled text](styled-text.md) for bounds, cache lifetime and open work.
+
+`text::LineOptions` supplies an optional final height/tracking argument to atlas
+and geometry requests. Elements expose `line_height` and `letter_spacing`; fields
+commit those copied settings with their text. Invalid options reject before
+publication. Native spacing interfaces remain private; see [line options](line-options.md).

@@ -47,7 +47,8 @@ and [layout range method](https://learn.microsoft.com/en-us/windows/win32/api/dw
 `tools/check-typography.ps1 [-Unchecked]` executes focused value checks and actual
 DirectWrite shaping/raster/geometry tests without opening a window or requesting
 a GPU device. The original GSUB font has calt/ss01 substitutions with independently
-known advances; it contains no third-party outlines. Full styled spans, tracking,
-line-height/decorations, explicit fallback/variation axes, color glyphs and portable
+known advances; it contains no third-party outlines. Bounded [styled static spans](styled-text.md)
+and [line options](line-options.md) now execute. Full retained/inherited/wrapped
+text, wavy/ink exclusions, explicit fallback/variation axes, color glyphs and portable
 text backends remain open. No broad visual/performance/DPI/IME qualification is
 implied by these focused checks. See [T107 evidence](validation-t107.md).

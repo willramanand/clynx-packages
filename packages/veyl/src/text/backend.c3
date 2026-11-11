@@ -1,7 +1,7 @@
 module text::backend @private;
 struct Metrics { float trailing_width, height,baseline; }
 struct Overhang { float left, top, right, bottom; }
-struct Layout { void* state; Metrics metrics; Overhang overhang; }
+struct Layout { void* state; Metrics metrics; Overhang overhang; float ascent,descent; }
 struct FontData { void* state; }
 // Selected backend implements Layout.open_font(String,uint,text::Font), close and
 // raster(char[],uint,uint,float,float). Atlas owns only copied C3 values/pixels.

@@ -362,6 +362,37 @@ fn void? run()
             pixel("rich colors/background/solid decorations",bytes,x,y,expected,2,{1,1,1,0});
         }
     }
+    for (uint variant=0;variant<4;variant++)
+    {
+        text::LineOptions options=text::line_options(variant%2 ? 8.0f : 40.0f,variant%2 ? -2.0f : 3.0f)!;
+        scene.reset_text()!;
+        if (variant<2)
+        {
+            text::Run run=scene.atlas.prepare("AB",20,narrow_face,options)!;
+            if (math::abs(run.width-(variant == 0 ? 30.0f : 20.0f))>0.01f || run.height != options.height) return gpu::RENDER_FAILED~;
+            scene.shaped_run(run,12,16,ink)!;
+            capture(&device,scene,bytes,true,false,{0,0,0,0})!;
+            float left=12-run.offset_x; float top=16-run.offset_y;
+            for (uint y=0;y<H;y++) for (uint x=0;x<W;x++)
+            {
+                float mask=0;
+                if (x+0.5f>=left && y+0.5f>=top && x+0.5f<left+run.pixel_width && y+0.5f<top+run.pixel_height)
+                { mask=scene.atlas.pixels[(run.y+y-(uint)top)*text::WIDTH+run.x+x-(uint)left]/255.0f; }
+                pixel("line height and tracking glyphs",bytes,x,y,over(ink,{0,0,0,0},mask),2,ink);
+            }
+        }
+        else
+        {
+            text::TextRun[2] styles={
+                {.length=1,.font=narrow_face,.color={1,0,0,1},.background={0,0,1,1},.has_background=true},
+                {.length=1,.font=wide_face,.color={0,1,0,1},.underline=text::decoration()!.tint({1,1,1,1})!,.strikethrough=text::decoration(2)!.tint({1,1,1,1})!}};
+            text::StyledLine line=scene.atlas.prepare_styled("AB",20,styles[..],options)!;
+            if (math::abs(line.width-(variant == 2 ? 36.0f : 26.0f))>0.01f || line.height != options.height) return gpu::RENDER_FAILED~;
+            scene.styled_run(line,12,16)!;
+            capture(&device,scene,bytes,true,false,{0,0,0,0})!;
+            for (uint y=0;y<H;y++) for (uint x=0;x<W;x++) pixel("rich configured line box",bytes,x,y,rich_reference(scene,line,x,y),2,{1,1,1,0});
+        }
+    }
     narrow_file.release()!; wide_file.release()!; feature_file.release()!;
     // Lyon rectangle with a hole; half alpha catches triangle seam overdraw.
     scene.reset(); paths::Registry paths; paths.init()!; defer paths.close()!!;

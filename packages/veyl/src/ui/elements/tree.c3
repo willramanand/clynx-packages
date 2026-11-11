@@ -59,6 +59,7 @@ struct Element
     ui::Color image_tint;
     uint font_size;
     text::Font font_face;
+    text::LineOptions text_options;
     text::FontRun[] run_styles; // borrowed until Frame/owned-description admission
     text::TextRun[] styled_runs;
     bool rich;
@@ -149,6 +150,8 @@ fn Element Element.shaped_label(self, String value, uint pixels, ui::Color color
 {
     self.text = value; self.font_size = pixels; self.foreground = color; self.shaped = true; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; return self;
 }
+fn Element Element.line_height(self,float height) { self.text_options.height=height; return self; }
+fn Element Element.letter_spacing(self,float tracking) { self.text_options.tracking=tracking; return self; }
 fn Element Element.font(self,text::Font font) { self.font_face=font; self.run_styles={}; self.styled_runs={}; self.rich=false; return self; }
 fn Element Element.font_runs(self,text::FontRun[] runs) { self.run_styles=runs; self.styled_runs={}; self.rich=false; return self; }
 fn Element Element.styled_label(self,String value,uint size,text::TextRun[] runs)
@@ -182,7 +185,7 @@ struct Slot
 }
 struct Hit { ElementId id; ui::Rect bounds; ui::Action action; }
 struct FocusEntry { ElementId id; ui::Rect bounds; ui::Action action; bool editable; }
-struct TextField { ElementId id; ui::Rect clip; float x, y; sz offset, length; uint font_size, caret; text::Font font; }
+struct TextField { ElementId id; ui::Rect clip; float x, y; sz offset, length; uint font_size, caret; text::Font font; text::LineOptions options; }
 struct KeyArm { ElementId id; ui::Action action; input::Key key; }
 struct ScrollRegion { ElementId id; ui::Rect bounds; uint parent; }
 struct ScrollInfo { float offset, limit, minimum; }
@@ -349,6 +352,7 @@ fn bool valid_element(Element e) @private =>
     e.justification >= Justify.START && e.justification <= Justify.SPACE_BETWEEN &&
     math::is_finite(e.scale) && (e.shaped ? (e.font_size > 0 && e.font_size <= 128) : (!e.text.len || e.scale > 0)) &&
     (!e.editable || (e.shaped && e.action && e.accepts_focus && selection_valid(e))) &&
+    e.text_options.valid() && (e.shaped || (!e.text_options.height && !e.text_options.tracking)) &&
     (!e.composing || e.editable) && (!e.run_styles.len || (e.shaped && !e.editable)) &&
     (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) &&
     (!(e.scrolls || e.scrolls_x) || e.is_container) &&
@@ -455,7 +459,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     State* state = validate_tree(tree)!;
     if (state.active) return FRAME_BUSY~;
     if (!finite_rect(viewport) || !valid_element(root)) return INVALID_ELEMENT~;
-    if (root.shaped) { text::valid(root.text, root.font_size)!; root.font_face=root.font_face.canonical()!; }
+    if (root.shaped) { text::valid(root.text, root.font_size)!; root.font_face=root.font_face.canonical()!; root.text_options=root.text_options.canonical()!; }
     text::FontRuns runs;
     if (root.run_styles.len) runs=text::font_runs(root.text,root.run_styles)!;
     text::TextRuns styled;
@@ -516,7 +520,7 @@ fn Node? Frame.add(self, Node parent, Element element)
         !path_equals(state.nodes[state.uniform_row].path,owner.path) &&
         !path_ancestor(state.nodes[state.uniform_row].path,owner.path)) return WRONG_PHASE~;
     if (!owner.style.is_container || !valid_element(element)) return INVALID_ELEMENT~;
-    if (element.shaped) { text::valid(element.text, element.font_size)!; element.font_face=element.font_face.canonical()!; }
+    if (element.shaped) { text::valid(element.text, element.font_size)!; element.font_face=element.font_face.canonical()!; element.text_options=element.text_options.canonical()!; }
     text::FontRuns runs;
     if (element.run_styles.len) runs=text::font_runs(element.text,element.run_styles)!;
     text::TextRuns styled;
@@ -566,7 +570,7 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
             ui::Rect clip = node.clip_bounds.intersection(content_bounds(node))!;
             state.candidate_fields[state.candidate_field_count++] = {node.id, clip,
                 text_origin_x(state, node), node.bounds.y + (node.bounds.height - node.text_run.height) / 2,
-                node.text_offset, node.text_length, node.style.font_size, node.style.selection.caret,node.style.font_face};
+                node.text_offset, node.text_length, node.style.font_size, node.style.selection.caret,node.style.font_face,node.style.text_options};
         }
     }
     ui::Rect child_clip = node.clip_bounds;

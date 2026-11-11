@@ -69,6 +69,16 @@ fn bool Layout.raster_layer(&self,char[] bitmap,uint width,uint height,float x,f
     dw::Layout* state=self.state;
     return state && layer<state.effect_count && state.raster_effect(bitmap,width,height,x,y,(dw::Object*)&state.effects[layer],true);
 }
+fn bool Layout.configure(&self,String value,text::LineOptions options)
+{
+    dw::Layout* state=self.state; if (!state || !options.valid()) return false;
+    self.ascent=self.metrics.baseline; self.descent=self.metrics.height-self.metrics.baseline;
+    uint? length=unicode::utf16_offset(value,(uint)value.len); if (catch length) return false;
+    if (!state.apply_options(options,length)) return false;
+    self.metrics={state.metrics.trailing_width,state.metrics.height,state.baseline};
+    self.overhang={state.overhang.left,state.overhang.top,state.overhang.right,state.overhang.bottom};
+    return true;
+}
 fn bool Layout.caret(&self, String value, uint byte_offset, geometry::Caret* output)
 {
     dw::Layout* state = self.state;
@@ -77,7 +87,9 @@ fn bool Layout.caret(&self, String value, uint byte_offset, geometry::Caret* out
     {
         dw::HitMetrics hit;
         if (!state.position(offset, &output.x, &output.y, &hit)) return false;
-        output.height = hit.height; return true;
+        output.height = hit.height;
+        if (state.uniform) { output.y=0; output.height=self.metrics.height; }
+        return true;
     }
     return false;
 }
@@ -91,6 +103,7 @@ fn bool Layout.hit(&self, String value, float x, float y, geometry::Hit* output)
     if (!state.point(x, y, &trailing, &inside, &hit)) return false;
     if (try offset = unicode::utf8_offset(value, hit.position + (trailing ? hit.length : 0)))
     {
+        if (state.uniform) inside=x>=0 && x<self.metrics.trailing_width && y>=0 && y<self.metrics.height ? 1 : 0;
         *output = {offset, (bool)inside, (bool)trailing}; return true;
     }
     return false;
@@ -109,6 +122,6 @@ fn bool Layout.regions(&self, String value, uint start, uint end, geometry::Regi
     if (!state.regions((uint)first, (uint)last - (uint)first, metrics[..], &count) || count > 64) return false;
     geometry::Regions candidate;
     candidate.count = count;
-    for (uint i = 0; i < count; i++) candidate.storage[i] = {metrics[i].x, metrics[i].y, metrics[i].width, metrics[i].height};
+    for (uint i = 0; i < count; i++) candidate.storage[i] = {metrics[i].x, state.uniform ? 0.0f : metrics[i].y, metrics[i].width, state.uniform ? self.metrics.height : metrics[i].height};
     *output = candidate; return true;
 }
