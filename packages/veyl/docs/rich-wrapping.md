@@ -56,7 +56,12 @@ capacity before reaching every other bound.
 
 Measurement callbacks and measurement-only trees create no raster cache entries.
 Frame/erased descriptions capture styles and alignment before later use. Wrapped
-editing remains rejected. Hard-line paragraphs, start/end/middle/custom-affix
+editing remains rejected. Remaining paragraph controls, start/end/middle/custom-affix
 truncation, complete retained TextStyle/Window facades and broad language/bidi,
 DPI, accessibility, other-platform and performance qualification remain open.
 See [executed checks](validation-t115.md).
+
+[LF paragraphs](paragraphs.md) now combine these physical-line operations into
+hard/empty/trailing lines with global source spans, aligned staged masks and
+fractional native phase. Static shaped labels detect LF automatically. Truncation,
+wrapped editing and the documented broad qualifications remain open.

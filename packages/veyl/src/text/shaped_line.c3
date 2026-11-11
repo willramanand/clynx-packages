@@ -44,6 +44,28 @@ fn ShapedLine? ShapedLine.canonical(&self)
     foreach (i,index : self.visual[:self.count]) if (index!=result.visual[i]) return INVALID_TEXT~;
     return result;
 }
+fn void? ShapedLine.validate(&self)
+{
+    if (self.length>MAX_TEXT || self.count>MAX_TEXT || !unicode::single_line((String)self.storage[:self.length]) ||
+        !math::is_finite(self.width) || !math::is_finite(self.height) || self.width<0 || self.width>1000000 || self.height<0 || self.height>1000000) return INVALID_TEXT~;
+    uint offset=0;
+    foreach (cluster : self.clusters[:self.count])
+    {
+        if (cluster.start!=offset || cluster.end<=offset || cluster.end>self.length ||
+            (cluster.end<self.length && (self.storage[cluster.end]&0xc0)==0x80) ||
+            !math::is_finite(cluster.x) || !math::is_finite(cluster.width) || math::abs(cluster.x)>1000000 || cluster.width<0 || cluster.width>1000000 || math::abs(cluster.x+cluster.width)>1000000) return INVALID_TEXT~;
+        offset=cluster.end;
+    }
+    if (offset!=self.length) return INVALID_TEXT~;
+    bool[MAX_TEXT] seen;
+    uint previous=0;
+    foreach (i,index : self.visual[:self.count])
+    {
+        if (index>=self.count || seen[index]) return INVALID_TEXT~;
+        if (i && (self.clusters[index].x<self.clusters[previous].x || (self.clusters[index].x==self.clusters[previous].x && index<previous))) return INVALID_TEXT~;
+        seen[index]=true; previous=index;
+    }
+}
 fn ShapedLine? shape_snapshot(backend::Layout* layout,String value) @private
 {
     ShapedCluster[MAX_TEXT] clusters; uint count;

@@ -26,7 +26,20 @@ fn void? prepare_content(State* state) @private
         if (node.style.shaped)
         {
             String value=(String)state.text[node.text_offset:node.text_length];
-            if (node.style.wrap_text)
+            if (node.style.hard_text)
+            {
+                if (node.style.rich)
+                {
+                    text::StyledParagraph paragraph=state.staging.atlas.measure_paragraph_styled(value,node.style.font_size,1000000,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options,false)!;
+                    node.text_run={.width=paragraph.line.width,.height=paragraph.line.height};
+                }
+                else
+                {
+                    node.text_run=node.font_runs.count ? state.staging.atlas.measure_paragraph_runs(value,node.style.font_size,1000000,node.font_runs.entries[:node.font_runs.count],node.style.text_options,false)!.run :
+                        state.staging.atlas.measure_paragraph(value,node.style.font_size,1000000,node.style.font_face,node.style.text_options,false)!.run;
+                }
+            }
+            else if (node.style.wrap_text)
             {
                 // Intrinsic/probe dimensions never allocate raster cache entries.
                 node.text_run=node.style.rich ? state.staging.atlas.measure_styled(value,node.style.font_size,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options)! : node.font_runs.count ? state.staging.atlas.measure_runs(value,node.style.font_size,node.font_runs.entries[:node.font_runs.count],node.style.text_options)! :
@@ -56,12 +69,24 @@ fn frame_ly::Size? frame_measure(LayoutPass* pass, frame_ly::LayoutId id, frame_
     if (id.index >= pass.source.len || !pass.source[id.index]) return INVALID_ELEMENT~;
     NodeData* node=&pass.state.nodes[pass.source[id.index]-1];
     if (node.custom.payload) return measure_custom(pass.state,pass.source[id.index]-1,input);
-    if (node.style.wrap_text)
+    if (node.style.wrap_text || node.style.hard_text)
     {
         float width=node.content_width;
         if (input.known.width.known) { width=math::min(width,input.known.width.pixels); }
         else if (input.available.width.kind==frame_ly::SpaceKind.DEFINITE) { width=math::min(width,math::max(0.0f,input.available.width.pixels)); }
         String value=(String)pass.state.text[node.text_offset:node.text_length];
+        if (node.style.hard_text)
+        {
+            if (node.style.rich)
+            {
+                text::StyledParagraph paragraph=pass.state.staging.atlas.measure_paragraph_styled(value,node.style.font_size,width,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options,node.style.wrap_text)!;
+                return {paragraph.line.width,paragraph.line.height};
+            }
+            text::ParagraphRun paragraph=node.font_runs.count ?
+                pass.state.staging.atlas.measure_paragraph_runs(value,node.style.font_size,width,node.font_runs.entries[:node.font_runs.count],node.style.text_options,node.style.wrap_text)! :
+                pass.state.staging.atlas.measure_paragraph(value,node.style.font_size,width,node.style.font_face,node.style.text_options,node.style.wrap_text)!;
+            return {paragraph.run.width,paragraph.run.height};
+        }
         if (node.style.rich)
         {
             text::WrappedStyledLine result=pass.state.staging.atlas.measure_wrapped_styled(value,node.style.font_size,width,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options)!;
@@ -190,12 +215,38 @@ fn void? solve_frame_subtree(State* state, uint index, bool natural=false) @priv
         if (node.layout_padding < 0) node.layout_padding=0;
     }
 }
-fn void? finish_frame_subtree(State* state, uint index) @private
+// Keep large copied text results out of each recursive traversal frame.
+// The non-inlining boundary is intentional; normal stack limits remain in use.
+fn void? finish_text_content(State* state,NodeData* node,ui::Rect area) @noinline @private
 {
-    NodeData* node=&state.nodes[index];
-    ui::Rect area=content_bounds(node);
-    if (!finite_rect(area)) return INVALID_ELEMENT~;
-    if (node.style.wrap_text)
+    if (node.style.hard_text)
+    {
+        String value=(String)state.text[node.text_offset:node.text_length];
+        text::TextAlignment alignment=wrapped_alignment(node.style.text_alignment);
+        if (node.style.rich)
+        {
+            text::StyledParagraph paragraph=state.measurement ?
+                state.staging.atlas.measure_paragraph_styled(value,node.style.font_size,area.width,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options,node.style.wrap_text,alignment)! :
+                state.staging.atlas.prepare_paragraph_styled(value,node.style.font_size,area.width,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options,node.style.wrap_text,alignment)!;
+            node.styled_line=paragraph.line; node.text_run={.width=paragraph.line.width,.height=paragraph.line.height};
+        }
+        else
+        {
+            text::ParagraphRun paragraph;
+            if (state.measurement)
+            {
+                paragraph=node.font_runs.count ? state.staging.atlas.measure_paragraph_runs(value,node.style.font_size,area.width,node.font_runs.entries[:node.font_runs.count],node.style.text_options,node.style.wrap_text,alignment)! :
+                    state.staging.atlas.measure_paragraph(value,node.style.font_size,area.width,node.style.font_face,node.style.text_options,node.style.wrap_text,alignment)!;
+            }
+            else
+            {
+                paragraph=node.font_runs.count ? state.staging.atlas.prepare_paragraph_runs(value,node.style.font_size,area.width,node.font_runs.entries[:node.font_runs.count],node.style.text_options,node.style.wrap_text,alignment)! :
+                    state.staging.atlas.prepare_paragraph(value,node.style.font_size,area.width,node.style.font_face,node.style.text_options,node.style.wrap_text,alignment)!;
+            }
+            node.text_run=paragraph.run;
+        }
+    }
+    else if (node.style.wrap_text)
     {
         String value=(String)state.text[node.text_offset:node.text_length];
         float width=area.width;
@@ -223,6 +274,13 @@ fn void? finish_frame_subtree(State* state, uint index) @private
             node.text_run=result.run;
         }
     }
+}
+fn void? finish_frame_subtree(State* state, uint index) @private
+{
+    NodeData* node=&state.nodes[index];
+    ui::Rect area=content_bounds(node);
+    if (!finite_rect(area)) return INVALID_ELEMENT~;
+    if (node.style.hard_text || node.style.wrap_text) finish_text_content(state,node,area)!;
     if (node.uniform) { layout_uniform(state,index,area)!; return; }
     if (node.variable) { layout_variable(state,index,area)!; return; }
     double left=area.x; double right=(double)area.x+area.width;

@@ -35,8 +35,8 @@ font/atlas/field geometry, with actual original-font GSUB and GPU mask evidence
 ([evidence](docs/validation-t112.md)). T113 adds original-shape mono/font-run wrapped raster
 ([evidence](docs/validation-t113.md)). T114 connects responsive mono/font-run labels
 ([evidence](docs/validation-t114.md)). T115 adds rich wrapping and per-row alignment
-([evidence](docs/validation-t115.md)). Next add hard-line paragraph geometry
-and start/end/middle truncation, then remaining typography/assets,
+([evidence](docs/validation-t115.md)). T116 adds LF paragraph geometry and staging
+([evidence](docs/validation-t116.md)). Next add start/end/middle truncation, then remaining typography/assets,
 full Style facade, arbitrary masks and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
 for the versioned C API, bundle/style tables, typed reactive store, native

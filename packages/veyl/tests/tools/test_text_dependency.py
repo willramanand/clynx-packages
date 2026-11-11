@@ -85,3 +85,17 @@ class TextDependency(unittest.TestCase):
         focused = (ROOT/'tools/check-typography.ps1').read_text()
         self.assertIn('tests/unit/rich_wrap.c3', focused)
         self.assertIn('tests/platform/windows/rich_wrap.c3', focused)
+
+    def test_v148_paragraph_checks(self):
+        for filename in ['tests/unit/runner.c3', 'tests/support/main.c3', 'tests/renderer/typography.c3']:
+            source = (ROOT/filename).read_text()
+            self.assertEqual(source.count('paragraph_checks::run();')-source.count('native_paragraph_checks::run();'), 1)
+            self.assertIn('import paragraph_checks;', source)
+            if filename != 'tests/support/main.c3':
+                self.assertEqual(source.count('native_paragraph_checks::run();'), 1)
+            else:
+                self.assertEqual(source.count('paragraph_probe_checks::run();'), 1)
+        self.assertIn('tests/support/paragraph_probe.c3', json.loads((ROOT/'config/targets.json').read_text())['portableCheckFiles'])
+        fixture = (ROOT/'tests/renderer/wrapped_pixels.c3').read_text()
+        self.assertIn('AB\\nAB', fixture)
+        self.assertIn('phase_reference', fixture)

@@ -16,6 +16,8 @@ struct Atlas
     StyledCache[8] styled_cache;
     WrappedCache[8] wrapped_cache;
     WrappedStyledCache[8] wrapped_styled_cache;
+    ParagraphCache[8] paragraph_cache;
+    sz paragraph_count;
     sz wrapped_styled_count;
     sz wrapped_count;
     sz styled_count;
@@ -33,6 +35,7 @@ fn void? Atlas.reset(&self)
     self.styled_count=0;
     self.wrapped_count=0;
     self.wrapped_styled_count=0;
+    self.paragraph_count=0;
     self.x = 1; self.y = 1; self.shelf_height = 0;
 }
 fn void? valid(String value, uint size)

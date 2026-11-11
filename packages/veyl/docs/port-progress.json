@@ -368,7 +368,8 @@
             "docs/validation-t112.md",
             "docs/validation-t113.md",
             "docs/validation-t114.md",
-            "docs/validation-t115.md"
+            "docs/validation-t115.md",
+            "docs/validation-t116.md"
           ]
         },
         {
@@ -919,6 +920,11 @@
       "date": "2026-11-11",
       "earned": 51,
       "note": "T115 adds signed per-row alignment and original-shape rich wrapped masks/backgrounds/solid/wavy/strike, responsive rich Frames, leading-glyph background fix and atomic cache/measurement. Actual CPU, 8-frame focused and 63-frame regression GPU suites pass both modes. Hard paragraphs and truncation keep TEXT-05 unearned; denominator unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 51,
+      "note": "T116 adds LF hard/blank/trailing lines, original source span clipping, atomic flattened mono/font-run/rich paragraph masks, exact fractional native phase and static/erased/measurement-only Frame integration. Native depth-16 normal-stack, CPU, 11-frame GPU and headless evidence pass; truncation keeps TEXT-05 unearned. Denominator unchanged."
     }
   ]
 }

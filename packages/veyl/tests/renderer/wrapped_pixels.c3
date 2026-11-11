@@ -1,5 +1,5 @@
 module wrapped_pixel_check;
-import gpu @public, text, ui, ui::elements @public, gpui, render::color, font_fixture, std::io, std::math;
+import gpu @public, text, text::backend @public, ui, ui::elements @public, gpui, render::color, font_fixture, std::io, std::math;
 alias el=module ui::elements;
 const W=96;
 const H=80;
@@ -162,6 +162,51 @@ fn void? run()
         float alpha=mask(reference,original,(int)x-12,(int)y-10);
         float below=mask(reference,original,(int)x-12,(int)y-30);
         compare(bytes,x,y,below+alpha*(1-below),ink);
+    }
+    tree.@frame({12,10,19,70},el::box((el::Key)1,0).column(0,0).clip();el::Frame frame)
+    {
+        (void)frame.add(frame.root()!,el::box((el::Key)2,0).height(el::content()).shaped_label("AB\n\nAB",20,ink).font(font).line_height(20).text_wrap())!; frame.finish()!;
+    }!;
+    reference.reset()!; text::Run ab=reference.prepare("AB",20,font)!;
+    device.capture(tree.quads()!,bytes,tree.state.scene.atlas.data(),{},(color::Linear){0,0,0,0})!; frames++;
+    for (uint y=0;y<H;y++) for (uint x=0;x<W;x++)
+    {
+        float alpha=mask(reference,ab,(int)x-12,(int)y-10);
+        float last=mask(reference,ab,(int)x-12,(int)y-50);
+        compare(bytes,x,y,last+alpha*(1-last),ink);
+    }
+    text::LineOptions phase_options=text::line_options(20.5f)!;
+    tree.@frame({12,10,20,70},el::box((el::Key)1,0).column(0,0).clip();el::Frame frame)
+    {
+        (void)frame.add(frame.root()!,el::box((el::Key)2,0).height(el::content()).shaped_label("AB\nAB",20,ink).font(font).line_height(20.5f).text_wrap())!; frame.finish()!;
+    }!;
+    char[W*H] phase_reference;
+    text::backend::Layout native_line; defer native_line.close();
+    if (!native_line.open_font("AB",20,font) || !native_line.configure("AB",phase_options) || !native_line.raster(phase_reference[..],W,H,12,10) || !native_line.raster(phase_reference[..],W,H,12,30.5f)) return gpu::RENDER_FAILED~;
+    native_line.close();
+    device.capture(tree.quads()!,bytes,tree.state.scene.atlas.data(),{},(color::Linear){0,0,0,0})!; frames++;
+    for (uint y=0;y<H;y++) for (uint x=0;x<W;x++) compare(bytes,x,y,phase_reference[y*W+x]/255.0f,ink);
+    text::TextRun[3] paragraph_styles={{.length=1,.font=a,.color=red,.has_background=true,.background=bg_a,.underline=text::decoration(1,true)!.tint(blue)!},
+                                      {.length=1,.font=a,.color=blue},
+                                      {.length=1,.font=b,.color=green,.has_background=true,.background=bg_b,.underline=text::decoration(1,true)!.tint(blue)!,.strikethrough=text::decoration()!}};
+    tree.@frame({12,10,24,70},el::box((el::Key)1,0).column(0,0).clip();el::Frame frame)
+    {
+        (void)frame.add(frame.root()!,el::box((el::Key)2,0).height(el::content()).styled_label("A\nB",20,paragraph_styles[..]).line_height(20).text_align(el::TextAlign.END))!; frame.finish()!;
+    }!;
+    reference.reset()!; text::Run aa=reference.prepare("A",20,a)!; text::Run bb=reference.prepare("B",20,b)!;
+    device.capture(tree.quads()!,bytes,tree.state.scene.atlas.data(),{},(color::Linear){0,0,0,0})!; frames++;
+    for (uint y=0;y<H;y++) for (uint x=0;x<W;x++)
+    {
+        float px=x+0.5f; float py=y+0.5f; color::Linear expected={};
+        if (((ui::Rect){24,10,12,20}).contains(px,py)) expected=over(bg_a,expected);
+        if (((ui::Rect){18,30,18,20}).contains(px,py)) expected=over(bg_b,expected);
+        expected=over(red,expected,mask(reference,aa,(int)x-24,(int)y-10));
+        expected=over(green,expected,mask(reference,bb,(int)x-18,(int)y-30));
+        expected=over(blue,expected,reference_wave(24,28,12,px,py));
+        expected=over(blue,expected,reference_wave(18,48,18,px,py));
+        if (((ui::Rect){18,42,18,1}).contains(px,py)) expected=over(green,expected);
+        if (!((ui::Rect){12,10,24,70}).contains(px,py)) expected={};
+        compare_value(bytes,x,y,expected,{1,1,1,0});
     }
     io::printfn("Actual wrapped GPU: %d frames, %d channel comparisons, %d mismatches, max ideal error %d/255; independent unwrapped masks, moved bearing, clip and responsive Frame resize; no window",frames,comparisons,mismatches,maximum_error);
 }

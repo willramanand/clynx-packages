@@ -38,12 +38,12 @@ fn bool same_decoration(Decoration a,Decoration b) @private
     => a.enabled == b.enabled && a.colored == b.colored && a.wavy == b.wavy && a.thickness == b.thickness && same_color(a.color,b.color);
 fn bool same_text_run(TextRun a,TextRun b) @private
     => same_font(a.font,b.font) && same_color(a.color,b.color) && a.has_background == b.has_background && same_color(a.background,b.background) && same_decoration(a.underline,b.underline) && same_decoration(a.strikethrough,b.strikethrough);
-fn TextRuns? text_runs(String value,TextRun[] entries)
+fn TextRuns? text_runs_value(String value,TextRun[] entries,bool paragraph) @private
 {
     if (entries.len>FONT_RUN_LIMIT) return INVALID_TEXT~;
     FontRun[FONT_RUN_LIMIT] fonts;
     foreach (i,entry : entries) fonts[i]={entry.length,entry.font};
-    (void)font_runs(value,fonts[:entries.len])!;
+    (void)font_runs_value(value,fonts[:entries.len],paragraph)!;
     TextRuns result;
     foreach (entry : entries)
     {
@@ -58,6 +58,10 @@ fn TextRuns? text_runs(String value,TextRun[] entries)
     }
     return result;
 }
+fn TextRuns? text_runs(String value,TextRun[] entries) => text_runs_value(value,entries,false);
+fn TextRuns? paragraph_styles(String value,TextRun[] entries) => text_runs_value(value,entries,true);
+fn TextRuns? TextRuns.canonical_paragraph(self,String value)
+{ if (self.count>FONT_RUN_LIMIT) return INVALID_TEXT~; return paragraph_styles(value,self.entries[:self.count]); }
 fn TextRuns? TextRuns.canonical(self,String value)
 { if (self.count>FONT_RUN_LIMIT) return INVALID_TEXT~; return text_runs(value,self.entries[:self.count]); }
 fn FontRuns font_runs_for_styles(TextRuns self) @private

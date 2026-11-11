@@ -62,7 +62,7 @@ struct Element
     text::LineOptions text_options;
     text::FontRun[] run_styles; // borrowed until Frame/owned-description admission
     text::TextRun[] styled_runs;
-    bool rich,wrap_text;
+    bool rich,wrap_text,hard_text; // hard_text is recomputed from copied source at admission
     editing::Selection selection;
     editing::Range marked_range;
     ActionListener[ACTION_LISTENERS] action_listeners;
@@ -144,7 +144,7 @@ fn Element Element.enabled(self, bool value = true) { self.disabled = !value; re
 fn Element Element.focus_ring(self, ui::Color color) { self.focus_color = color; self.has_focus_color = true; return self; }
 fn Element Element.label(self, String text, float scale, ui::Color color)
 {
-    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; self.wrap_text=false; return self;
+    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; self.wrap_text=false; self.hard_text=false; return self;
 }
 fn Element Element.shaped_label(self, String value, uint pixels, ui::Color color)
 {
@@ -461,11 +461,18 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     State* state = validate_tree(tree)!;
     if (state.active) return FRAME_BUSY~;
     if (!finite_rect(viewport) || !valid_element(root)) return INVALID_ELEMENT~;
-    if (root.shaped) { text::valid(root.text, root.font_size)!; root.font_face=root.font_face.canonical()!; root.text_options=root.text_options.canonical()!; }
+    root.hard_text=false;
+    if (root.shaped)
+    {
+        if (root.editable) { text::valid(root.text,root.font_size)!; }
+        else { text::valid_paragraph(root.text,root.font_size)!; }
+        root.hard_text=!root.editable && text::has_hard_lines(root.text);
+        root.font_face=root.font_face.canonical()!; root.text_options=root.text_options.canonical()!;
+    }
     text::FontRuns runs;
-    if (root.run_styles.len) runs=text::font_runs(root.text,root.run_styles)!;
+    if (root.run_styles.len) runs=root.hard_text ? text::paragraph_runs(root.text,root.run_styles)! : text::font_runs(root.text,root.run_styles)!;
     text::TextRuns styled;
-    if (root.rich) styled=text::text_runs(root.text,root.styled_runs)!;
+    if (root.rich) styled=root.hard_text ? text::paragraph_styles(root.text,root.styled_runs)! : text::text_runs(root.text,root.styled_runs)!;
     if (root.text.len > state.text.len) return CAPACITY~;
     if (state.epoch == ulong::max) return GENERATION_EXHAUSTED~;
     state.staging.images.reset()!;
@@ -522,11 +529,18 @@ fn Node? Frame.add(self, Node parent, Element element)
         !path_equals(state.nodes[state.uniform_row].path,owner.path) &&
         !path_ancestor(state.nodes[state.uniform_row].path,owner.path)) return WRONG_PHASE~;
     if (!owner.style.is_container || !valid_element(element)) return INVALID_ELEMENT~;
-    if (element.shaped) { text::valid(element.text, element.font_size)!; element.font_face=element.font_face.canonical()!; element.text_options=element.text_options.canonical()!; }
+    element.hard_text=false;
+    if (element.shaped)
+    {
+        if (element.editable) { text::valid(element.text,element.font_size)!; }
+        else { text::valid_paragraph(element.text,element.font_size)!; }
+        element.hard_text=!element.editable && text::has_hard_lines(element.text);
+        element.font_face=element.font_face.canonical()!; element.text_options=element.text_options.canonical()!;
+    }
     text::FontRuns runs;
-    if (element.run_styles.len) runs=text::font_runs(element.text,element.run_styles)!;
+    if (element.run_styles.len) runs=element.hard_text ? text::paragraph_runs(element.text,element.run_styles)! : text::font_runs(element.text,element.run_styles)!;
     text::TextRuns styled;
-    if (element.rich) styled=text::text_runs(element.text,element.styled_runs)!;
+    if (element.rich) styled=element.hard_text ? text::paragraph_styles(element.text,element.styled_runs)! : text::text_runs(element.text,element.styled_runs)!;
     for (uint child = owner.first_child; child; child = state.nodes[child - 1].next_sibling)
     {
         if (state.nodes[child - 1].style.key == element.key) return DUPLICATE_KEY~;

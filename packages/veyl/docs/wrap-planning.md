@@ -62,7 +62,8 @@ per-glyph run representation. Visual sorting, tied/zero-width clusters and nativ
 fallback can differ from that representation. Focused synthetic RTL/CJK and native
 original-font tests are evidence for the stated rules, not full Unicode/bidi or
 cross-font fidelity qualification. [Wrapped mono/font-run raster](wrapped-text.md) and
-[responsive labels](responsive-text.md) now use this foundation. Hard-line paragraph handling, wrapped hit/caret geometry and
+[responsive labels](responsive-text.md) now use this foundation. LF paragraphs
+combine it as described below; wrapped hit/caret geometry and
 start/end/middle/custom-affix truncation remain subsequent integration work.
 T112 itself did not enable Element wrapping; T114 adds an explicit static-label opt-in.
 
@@ -70,3 +71,8 @@ Normal builds are locked and offline. `tools/bootstrap-text.ps1` explicitly fill
 the project-local cache; all dependency versions/checksums match pinned GPUI.
 See [dependency notices](../third_party/text-dependencies.md),
 [source map](port-map.md) and [executed checks](validation-t112.md).
+
+[LF paragraphs](paragraphs.md) now combine these physical-line operations into
+hard/empty/trailing lines with global source spans, aligned staged masks and
+fractional native phase. Static shaped labels detect LF automatically. Truncation,
+wrapped editing and the documented broad qualifications remain open.

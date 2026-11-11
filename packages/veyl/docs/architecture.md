@@ -893,3 +893,13 @@ Decoration selection follows leading shaped source indices, including ordinary
 unwrapped rich paint. Wavy unions stay within each row. All masks and geometry
 finish before publication; responsive rich measurement remains pixel-free.
 See [rich wrapping](rich-wrapping.md).
+
+## LF paragraph staging
+
+Paragraphs split original UTF8 into LF physical lines and clip copied font/style
+spans without shaping separator bytes. Scoped per-line layouts feed independent
+staged mask pieces; global row plans retain source offsets and fractional native
+Y phase. A final bounded composition publishes flattened masks and rich paint
+geometry atomically. No native layout survives a line call. Internal validation
+avoids redundant large shaped stack copies, and nonrecursive text preparation
+keeps large results out of each tree traversal frame. See [paragraphs](paragraphs.md).

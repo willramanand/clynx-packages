@@ -3129,3 +3129,11 @@ TextAlignment also reaches mono/font-run wrapped requests. Static rich labels
 accept text_wrap and per-row text_align; wrapped editing remains rejected. See
 [rich wrapping](rich-wrapping.md) for signed offsets, partial-glyph styles, cache
 and capacity semantics and remaining paragraph/truncation work.
+
+Static shaped mono/font-run/rich labels now recognize LF paragraphs automatically.
+Paragraph prepare/measure APIs return copied ParagraphRun or StyledParagraph plus
+global row/source metadata; paragraph_runs/styles and clipped-span helpers retain
+original UTF8 coverage including separators. Per-line original shaping, optional
+soft wrapping/alignment and fractional raster phase share bounded atomic staging.
+Results retain no source/pixel owners. See [paragraphs](paragraphs.md) for API
+arguments, limits and remaining controls/truncation/editing work.

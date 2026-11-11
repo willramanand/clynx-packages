@@ -9,7 +9,8 @@ struct WrapPlan { WrapRow[WRAP_ROW_LIMIT] rows; uint count; bool clamped; }
 fn WrapPlan? ShapedLine.wrap_plan(&self,float width,uint max_lines=0)
 {
     if (!math::is_finite(width) || width<0 || width>1000000 || max_lines>WRAP_ROW_LIMIT) return INVALID_TEXT~;
-    ShapedLine line=self.canonical()!;
+    self.validate()!;
+    ShapedLine* line=self;
     LineBreaks opportunities=line_breaks((String)line.storage[:line.length])!;
     uint[MAX_TEXT+1] breaks; uint break_count=0;
     foreach (offset : opportunities.offsets[:opportunities.count])

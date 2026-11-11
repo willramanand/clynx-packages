@@ -53,6 +53,11 @@ Empty wrapped text retains one native-height row without publishing pixels.
 This increment handles one-color single physical lines, including mixed fonts and
 features. [Responsive mono/font-run labels](responsive-text.md) now use this operation.
 [Aligned rich wrapped text](rich-wrapping.md) adds row backgrounds/decorations.
-Hard-line paragraphs, wrapped editing geometry and start/end/middle/
-custom-affix truncation remain subsequent work. Private fake RTL-prefix tests do
+LF paragraphs use the separate paragraph APIs described below. Wrapped editing
+geometry and start/end/middle/custom-affix truncation remain subsequent work. Private fake RTL-prefix tests do
 not establish actual language/bidi qualification. See [T113 evidence](validation-t113.md).
+
+[LF paragraphs](paragraphs.md) now combine these physical-line operations into
+hard/empty/trailing lines with global source spans, aligned staged masks and
+fractional native phase. Static shaped labels detect LF automatically. Truncation,
+wrapped editing and the documented broad qualifications remain open.

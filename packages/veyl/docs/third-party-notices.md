@@ -187,3 +187,9 @@ T115 selected aligned_origin_x/row offsets and partial-glyph style skipping adap
 the already pinned GPUI text_system/line.rs, copyright Zed Industries, Apache-2.0.
 The retained GPUI license applies. C3 row/source geometry, layered wrapped cache
 and private effect-plus-cluster filtering are original; no new dependency.
+
+T116 selected LF physical-line splitting and source TextRun consumption adapt
+the already pinned GPUI text_system.rs, copyright Zed Industries, Apache-2.0.
+The retained GPUI license applies. Copied paragraph values/span clipping, staged
+atlas composition, raster phase and stack-pressure fixes are original C3 work;
+no new dependency is incorporated.

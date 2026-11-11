@@ -5,7 +5,7 @@ struct WrappedStyledLine { StyledLine line; WrapPlan plan; }
 struct WrappedStyledCache @private
 {
     WrappedStyledLine result; TextRuns styles; LineOptions options;
-    sz offset,length; uint size,max_lines; float width; TextAlignment alignment;
+    sz offset,length; uint size,max_lines; float width,phase_y; TextAlignment alignment; bool soft_wrap;
 }
 fn void? wrapped_paints(backend::Layout* layout,String value,ShapedLine* source,WrapPlan* plan,TextRuns styles,float width,TextAlignment alignment,StyledLine* output) @private
 {
@@ -36,10 +36,11 @@ fn void? wrapped_paints(backend::Layout* layout,String value,ShapedLine* source,
         }
     }
 }
-fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,uint size,float width,TextRuns styles,LineOptions options,uint max_lines,TextAlignment alignment,bool paint) @private
+fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,uint size,float width,TextRuns styles,LineOptions options,uint max_lines,TextAlignment alignment,bool paint,bool soft_wrap=true,float phase_y=0) @private
 {
     valid(value,size)!; options=options.canonical()!; styles=styles.canonical(value)!;
     (void)row_alignment_offset(0,width,alignment)!;
+    if (!math::is_finite(phase_y) || phase_y<0 || phase_y>=1) return INVALID_TEXT~;
     if (max_lines>WRAP_ROW_LIMIT) return INVALID_TEXT~;
     if (atlas.thread!=platform::thread_id()) return WRONG_THREAD~;
     sz string_offset=-1;
@@ -52,28 +53,29 @@ fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,uint size,float w
         {
             if (entry.length!=value.len || (String)atlas.strings[entry.offset:entry.length]!=value) continue;
             string_offset=entry.offset;
-            if (entry.size==size && entry.width==width && entry.max_lines==max_lines && entry.alignment==alignment && same_options(entry.options,options) && same_text_runs(entry.styles,styles)) return entry.result;
+            if (entry.size==size && entry.width==width && entry.max_lines==max_lines && entry.phase_y==phase_y && entry.soft_wrap==soft_wrap && entry.alignment==alignment && same_options(entry.options,options) && same_text_runs(entry.styles,styles)) return entry.result;
         }
         if (atlas.wrapped_styled_count==atlas.wrapped_styled_cache.len || (string_offset<0 && value.len>atlas.strings.len-atlas.string_count)) return TEXT_FULL~;
     }
     backend::Layout layout; defer layout.close();
     if (!layout.open_styled(value,size,styles) || !layout.configure(value,options)) return TEXT_FAILED~;
-    ShapedLine source=shape_snapshot(&layout,value)!; WrapPlan plan=source.wrap_plan(width,max_lines)!;
-    WrappedStyledLine result={.line={.width=math::min(width,source.width),.height=source.height*(float)plan.count},.plan=plan};
+    ShapedLine* source=mem::new(ShapedLine); defer mem::free(source);
+    *source=shape_snapshot(&layout,value)!; WrapPlan plan=source.wrap_plan(soft_wrap ? width : source.width,max_lines)!;
+    WrappedStyledLine result={.line={.width=soft_wrap ? math::min(width,source.width) : source.width,.height=source.height*(float)plan.count},.plan=plan};
     if (!math::is_finite(result.line.height) || result.line.height>1000000) return TEXT_FULL~;
     if (!paint || !value.len) return result;
     TextRuns groups=glyph_groups(styles); result.line.count=groups.count;
-    WrappedBitmapBounds bounds=wrapped_bounds(&layout,value,&source,&plan,width,alignment)!;
+    WrappedBitmapBounds bounds=wrapped_bounds(&layout,value,source,&plan,width,alignment,phase_y)!;
     uint w=bounds.width; uint h=bounds.height;
     uint x=atlas.x; uint y=atlas.y; uint shelf=atlas.shelf_height;
     foreach (i,group : groups.entries[:groups.count])
     {
         if (x+w>WIDTH) { x=0; y+=shelf; shelf=0; }
         if (y+h>HEIGHT) return TEXT_FULL~;
-        result.line.layers[i]={{result.line.width,result.line.height,x,y,w,h,bounds.left,bounds.top,0},group.color};
+        result.line.layers[i]={{result.line.width,result.line.height,x,y,w,h,bounds.left,bounds.top+phase_y,0},group.color};
         x+=w; shelf=math::max(shelf,h);
     }
-    wrapped_paints(&layout,value,&source,&plan,styles,width,alignment,&result.line)!;
+    wrapped_paints(&layout,value,source,&plan,styles,width,alignment,&result.line)!;
     usz area=(usz)w*h;
     char[] pixels=mem::new_array(char,(sz)(area*(usz)groups.count)); defer mem::free(pixels);
     foreach (i,group : groups.entries[:groups.count])
@@ -82,7 +84,7 @@ fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,uint size,float w
         foreach (j,row : plan.rows[:plan.count])
         {
             float shift=row_alignment_offset(row.width,width,alignment)!;
-            if (!layout.raster_row(bitmap,w,h,bounds.left+shift-row.origin,bounds.top+(float)j*source.height,value,source.clusters[:source.count],source.visual[:source.count],row.first,row.last,(uint)i)) return TEXT_FAILED~;
+            if (!layout.raster_row(bitmap,w,h,bounds.left+shift-row.origin,bounds.top+phase_y+(float)j*source.height,value,source.clusters[:source.count],source.visual[:source.count],row.first,row.last,(uint)i)) return TEXT_FAILED~;
         }
     }
     // Every row/layer/geometry has succeeded; publish together.
@@ -96,7 +98,7 @@ fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,uint size,float w
         foreach (i,byte : value) atlas.strings[atlas.string_count+i]=byte;
         atlas.string_count+=value.len;
     }
-    atlas.wrapped_styled_cache[atlas.wrapped_styled_count++]={result,styles,options,string_offset,value.len,size,max_lines,width,alignment};
+    atlas.wrapped_styled_cache[atlas.wrapped_styled_count++]={result,styles,options,string_offset,value.len,size,max_lines,width,phase_y,alignment,soft_wrap};
     atlas.x=x; atlas.y=y; atlas.shelf_height=shelf; return result;
 }
 fn WrappedStyledLine? Atlas.prepare_wrapped_styled(&self,String value,uint size,float width,TextRun[] styles,LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)

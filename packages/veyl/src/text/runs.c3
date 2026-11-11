@@ -6,9 +6,9 @@ import text::unicode;
 const FONT_RUN_LIMIT=16;
 struct FontRun { uint length; Font font; }
 struct FontRuns { FontRun[FONT_RUN_LIMIT] entries; uint count; }
-fn FontRuns? font_runs(String value,FontRun[] entries)
+fn FontRuns? font_runs_value(String value,FontRun[] entries,bool paragraph) @private
 {
-    if (entries.len>FONT_RUN_LIMIT || value.len>MAX_TEXT || !unicode::single_line(value)) return INVALID_TEXT~;
+    if (entries.len>FONT_RUN_LIMIT || value.len>MAX_TEXT || !(paragraph ? paragraph_utf8(value) : unicode::single_line(value))) return INVALID_TEXT~;
     FontRuns result; uint offset=0;
     foreach (entry : entries)
     {
@@ -22,6 +22,10 @@ fn FontRuns? font_runs(String value,FontRun[] entries)
     if (offset != value.len) return INVALID_TEXT~;
     return result;
 }
+fn FontRuns? font_runs(String value,FontRun[] entries) => font_runs_value(value,entries,false);
+fn FontRuns? paragraph_runs(String value,FontRun[] entries) => font_runs_value(value,entries,true);
+fn FontRuns? FontRuns.canonical_paragraph(self,String value)
+{ if (self.count>FONT_RUN_LIMIT) return INVALID_TEXT~; return paragraph_runs(value,self.entries[:self.count]); }
 fn FontRuns? FontRuns.canonical(self,String value)
 {
     if (self.count>FONT_RUN_LIMIT) return INVALID_TEXT~;

@@ -71,11 +71,17 @@ fn Description*? description(Registry* registry, el::Element source) @private
     registry_ok(registry)!;
     if (!el::valid_element(source)) return el::INVALID_ELEMENT~;
     if (source.text.len > 4096) return el::CAPACITY~;
-    if (source.shaped) text::valid(source.text,source.font_size)!;
+    source.hard_text=false;
+    if (source.shaped)
+    {
+        if (source.editable) { text::valid(source.text,source.font_size)!; }
+        else { text::valid_paragraph(source.text,source.font_size)!; }
+        source.hard_text=!source.editable && text::has_hard_lines(source.text);
+    }
     text::FontRuns runs;
-    if (source.run_styles.len) runs=text::font_runs(source.text,source.run_styles)!;
+    if (source.run_styles.len) runs=source.hard_text ? text::paragraph_runs(source.text,source.run_styles)! : text::font_runs(source.text,source.run_styles)!;
     text::TextRuns styled;
-    if (source.rich) styled=text::text_runs(source.text,source.styled_runs)!;
+    if (source.rich) styled=source.hard_text ? text::paragraph_styles(source.text,source.styled_runs)! : text::text_runs(source.text,source.styled_runs)!;
     Description* result=mem::new(Description);
     result.value=source; result.value.image_source={}; result.value.tracker={};
     result.runs=runs; result.value.run_styles=result.runs.entries[:runs.count];

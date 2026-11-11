@@ -1268,3 +1268,13 @@ blob `bbaa8f9cd73fb9d87c15dea5ad9646fdde363a6d` (1996 lines).
 Zed Industries Apache-2.0 attribution remains. C3 copied alignment, row-aware
 background/decoration geometry, private effect-plus-cluster masks and transactional
 rich cache are original. See [T115 evidence](validation-t115.md).
+
+## T116 LF paragraphs
+
+Selected LF splitting and TextRun/font-run consumption follow already pinned
+GPUI text_system.rs `shape_text`, blob
+`0b75b980e6e440682a78db3e8b8ef94d71189026` (1400 lines).
+Zed Industries Apache-2.0 attribution remains. Bounded C3 source spans/global row
+plans, staged flattened masks, fractional phase handling and Frame integration
+are original. CR/tab/other controls, truncation and the full retained facade are
+not established by this increment. See [T116 evidence](validation-t116.md).
