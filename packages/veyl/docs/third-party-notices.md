@@ -240,3 +240,9 @@ behavior adapt the existing pinned GPUI text_system.rs, copyright Zed Industries
 Apache-2.0. Explicit stack ownership, mutable transactional configuration, bounded
 cache replacement, checked fault propagation and lifetime guards are original C3
 choices. No additional runtime dependency or redistributed font is introduced.
+
+T124 exact virtual-family mapping and the Windows icon-title system-font query
+adapt the already pinned GPUI text_system.rs and gpui_windows/direct_write.rs,
+copyright Zed Industries, Apache-2.0. Strict decoding, stable copied snapshot and
+explicit logical C3 selector/cache identities are original integration policies.
+No external font or additional runtime dependency is incorporated.

@@ -51,9 +51,7 @@ fn bool FontCollection.contains(&self,String family)
 {
     if (!self.collection || !family.len || family.len>127) return false;
     ushort[128] wide;
-    int length=to_utf16(65001,8,family.ptr,(int)family.len,&wide[0],127);
-    if (length<=0) return false;
-    wide[length]=0;
+    if (!family_to_utf16(family,wide[..])) return false;
     uint index; int exists;
     return ((FindFamily)self.collection.table[slots::IDWRITEFONTCOLLECTION_FINDFAMILYNAME])(self.collection,&wide[0],&index,&exists)>=0 && exists;
 }

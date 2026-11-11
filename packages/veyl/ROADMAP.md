@@ -790,3 +790,9 @@ cache distinctions, with confirmed native absence and transactional explicit
 stack pins. Existing face IDs survive stack replacement; clear preserves the
 configuration while expiring IDs. Family aliases and wider line/provider services
 remain. TEXT-08 is unearned: 52% overall / 58% Windows.
+
+T124 adds exact current/legacy family aliases and a copied read-only Windows UI
+font snapshot, shared by membership/selection/metrics/ranges/fallbacks. Original
+coverage masks and native geometry agree with concrete names. Live font settings,
+retained line/provider services and broad qualification remain; TEXT-08 stays
+unearned at 52% overall / 58% Windows.

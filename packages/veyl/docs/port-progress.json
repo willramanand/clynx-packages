@@ -963,6 +963,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T123 adds ordered full-selector primary-font resolution, direct/missing/fallback cache distinctions, confirmed native absence and explicit transactional stack source/policy pins. Cache/failure/stale/clear/configuration/Frame evidence executes. Aliases and wider retained line/provider services keep TEXT-08 unearned; unchanged 52/100 overall and 52/90 Windows (58% rounded)."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 52,
+      "note": "T124 adds exact current/legacy family aliases, shared native membership/selection/metric/range/fallback expansion and a read-only copied Windows UI font snapshot. Original native masks/geometry/Frame/fallback, malformed/Unicode/bounds and pure mapping checks execute. Live generations, retained line/provider services and qualification remain; TEXT-08 unearned, unchanged 52/100 overall and 52/90 Windows (58% rounded)."
     }
   ]
 }

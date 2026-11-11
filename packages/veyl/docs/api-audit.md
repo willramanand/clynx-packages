@@ -316,3 +316,15 @@ replacement, bounded eviction and cleanup are exercised. Family aliases and
 wider line/provider/Window services remain; 57 grouped contracts remain partial,
 coverage stays unset and estimates remain 52% overall / 58% Windows. See
 [API](text-system.md) and [evidence](validation-t123.md).
+
+## T124 family aliases and system UI snapshot
+
+TEXTSYSTEM01 now includes exact current/legacy alias mapping and shared native
+family expansion across membership, primary metrics, whole/range layouts and
+fallback mappings. Windows UI-font discovery is a read-only copied snapshot;
+strict fallback and logical cache identity differences are documented. Native
+original-font mask/geometry/Frame/fallback and pure mapping checks execute.
+Retained line/provider/generation/Window breadth and broad qualification remain.
+The 57 grouped contracts remain partial, audited coverage is unset and estimates
+remain 52% overall / 58% Windows. See [API](text-system.md) and
+[evidence](validation-t124.md).

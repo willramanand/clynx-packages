@@ -1,6 +1,6 @@
 module platform::windows::dwrite;
 extern fn uint fact(uint index) @cname("text_c_fact");
-const DWRITE_ABI_FACTS=106;
+const DWRITE_ABI_FACTS=112;
 fn bool verify()
 {
     uint[DWRITE_ABI_FACTS] expected = {Guid::size, Metrics::size, Overhang::size, GlyphRun::size, Matrix::size, Rect::size,
@@ -29,7 +29,8 @@ fn bool verify()
         $reflect(NativeColorRun.y).offset,$reflect(NativeColorRun.color).offset,$reflect(NativeColorRun.palette).offset,
         NativeColorRun1::size,$reflect(NativeColorRun1.format).offset,$reflect(NativeColorRun1.measuring).offset,
         1,2,4,65535,bitcast(COLOR_ABSENT,uint),factory4_guid.a,color_enumerator1_guid.a,
-        NativeUnicodeRange::size,$reflect(NativeUnicodeRange.last).offset,format1_guid.a,122,bitcast(RANGE_BUFFER_SMALL,uint),layout2_guid.a,ushort::size};
+        NativeUnicodeRange::size,$reflect(NativeUnicodeRange.last).offset,format1_guid.a,122,bitcast(RANGE_BUFFER_SMALL,uint),layout2_guid.a,ushort::size,
+        NativeLogFont::size,NativeLogFont::alignment,$reflect(NativeLogFont.family).offset,ushort::size*32,ICON_TITLE_FONT,STRICT_UTF16};
     foreach (index, value : expected) if (fact((uint)index) != value) return false;
     Callback callback = {.table = &callback_table, .refs = 1, .active = true};
     void* result;

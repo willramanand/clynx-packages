@@ -73,9 +73,7 @@ fn bool Layout.open_font(&self,ushort[] value,uint size,text::Font font)
     if (catch selected) return false;
     self.selected=selected;
     ushort[128] family;
-    int family_length=to_utf16(65001,8,&selected.storage[0],(int)selected.length,&family[0],127);
-    if (family_length <= 0) return false;
-    family[family_length]=0;
+    if (!family_to_utf16((String)selected.storage[:selected.length],family[..])) return false;
     int status = create_factory(0, &factory_guid, &self.factory);
     if (!acquired(status, self.factory)) return false;
     if (text::sourced(selected))

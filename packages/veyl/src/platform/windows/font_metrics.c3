@@ -26,9 +26,7 @@ fn bool family_face(Object* collection,text::Font selected,Object** output)
     *output=null;
     if (!collection) return false;
     ushort[128] wide;
-    int length=to_utf16(65001,8,&selected.storage[0],(int)selected.length,&wide[0],127);
-    if (length<=0) return false;
-    wide[length]=0;
+    if (!family_to_utf16((String)selected.storage[:selected.length],wide[..])) return false;
     uint index; int exists;
     if (((FindFamily)collection.table[slots::IDWRITEFONTCOLLECTION_FINDFAMILYNAME])(collection,&wide[0],&index,&exists)<0 || !exists) return false;
     Object* family; Object* font; Object* base;

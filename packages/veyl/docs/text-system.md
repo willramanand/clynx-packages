@@ -66,7 +66,7 @@ admission and 1..128 integer shaping sizes. Full fractional layout/TextStyle,
 control characters and wrapped editing are separate work.
 
 This increment supplies the retained metric/isolated-query slice. Full retained
-line caches/wrapper services, primary-family aliases, global font
+line caches/wrapper services, global font
 providers, missing-glyph reporting, Window/TextStyle facades and broad language/
 DPI/performance/other-platform qualification remain. TEXT-08 remains unearned
 until the wider font/text cache scope closes. No audited API percentage is inferred.
@@ -85,8 +85,8 @@ not imposed on a fallback candidate. This is separate from per-character
 
 The initial ten selectors match pinned GPUI order: `.ZedMono`, `.ZedSans`,
 Helvetica, Segoe UI, Ubuntu, Adwaita Sans, Cantarell, Noto Sans, DejaVu Sans,
-Arial. Family alias expansion follows in a later increment; currently these are
-literal names. No default font is installed or bundled by this service.
+Arial. Native family alias expansion uses the mapping below. No default font
+is installed or bundled by this service.
 
 `set_primary_fallbacks(Font[])` replaces this list with up to 16 complete copied
 selectors. An empty list requests strict resolution with `FONT_NOT_FOUND` for
@@ -113,3 +113,40 @@ stack. Mutable stack configuration and bounded replacement are documented C3
 policies: pinned GPUI constructs its default stack privately and uses a growing
 map. Exhausted resolution returns a fault here rather than source Rust panic.
 See [T123 evidence](validation-t123.md).
+
+## Family aliases and Windows UI font
+
+`font_name_with_fallbacks(name, system)` matches the pinned pure mapping:
+
+| Logical family | Concrete family |
+|---|---|
+| `.SystemUIFont` | supplied `system` string |
+| `.ZedSans`, `Zed Plex Sans` | IBM Plex Sans |
+| `.ZedMono`, `Zed Plex Mono` | Lilex |
+| Any other spelling | unchanged |
+
+This helper returns borrowed strings. The caller must keep supplied storage
+alive; the helper adds no owner, validates no availability, and installs no font.
+Mapping is case sensitive. Passing an empty system string returns that empty
+string for `.SystemUIFont`, matching the source helper.
+
+The Windows backend expands aliases consistently for installed/bundled family
+lookup, file membership, primary metrics, whole/range layouts and per-character
+fallback mappings. Public Font values retain their logical family and weak
+source/policy identities. Alias and concrete spellings can occupy distinct
+FontId/atlas cache entries; alias expansion does not promise ID deduplication.
+Existing strict family admission and checked source ownership still apply.
+
+For `.SystemUIFont`, the backend reads `SPI_GETICONTITLELOGFONT` with flags zero,
+matching the pinned Windows source. It copies the family into a stable private
+process snapshot on first alias use. No window, font installation, setting change
+or input injection is involved. Failed, empty, malformed UTF16 or invalid family
+values use Segoe UI. A full 32-unit native field is bounded without an extra read.
+Valid Unicode is converted strictly to copied UTF8.
+
+Strict malformed-value rejection and the explicit Segoe UI fallback are C3
+policies; pinned Rust uses lossy UTF16 conversion. The snapshot does not refresh
+when OS preferences change, and TextSystem.clear does not refresh it. Live font/
+preference generations and broader provider services remain separate work.
+The common mapping is portable; macOS/Linux native adapters remain unimplemented.
+See [T124 evidence](validation-t124.md).

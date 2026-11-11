@@ -966,3 +966,10 @@ classifies confirmed absence separately from an operational failure. Stack
 replacement stages pins before publication and clears resolution mappings;
 face IDs remain valid. Service clear expires face IDs but retains configuration.
 Close releases both. These mutable bounded configuration rules are C3 policy.
+
+Logical font aliases remain portable copied selector strings. A single private
+Windows family conversion expands them before collection membership, primary
+face selection, whole/range layout and fallback mapping. The UI family is a
+copied first-use process snapshot from the read-only icon-title LOGFONT query;
+no native pointer or setting mutation escapes. Live preference updates are not
+claimed. Alias and concrete selectors may retain separate cache identities.

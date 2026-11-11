@@ -6,6 +6,79 @@ alias el=module ui::elements;
 dw::Object* original_face;
 uint index_calls,glyph_calls;
 bool fail_index,fail_glyph;
+uint alias_queries,alias_mode;
+String alias_family="GPUI-C3-MetricFont";
+fn int ui_font_query(uint action,uint size,void* output,uint flags)
+{
+    checks::check(action==dw::ICON_TITLE_FONT && size==dw::NativeLogFont::size && !flags && output,"System font query is the exact read-only LOGFONT request");
+    alias_queries++;
+    if (alias_mode==1) return 0;
+    dw::NativeLogFont* info=output; *info={};
+    if (alias_mode==2) return 1;
+    if (alias_mode==3) { info.family[0]=0xd800; return 1; }
+    if (alias_mode==4) { info.family[0]='\n'; return 1; }
+    if (alias_mode==5) { foreach (&unit : info.family) *unit='A'; return 1; }
+    int count=dw::to_utf16(65001,8,alias_family.ptr,(int)alias_family.len,&info.family[0],31);
+    checks::check(count>0,"Alias probe family fits native LOGFONT"); return 1;
+}
+fn void same_pixels(text::Atlas* atlas,text::Run a,text::Run b)
+{
+    checks::check(a.width==b.width && a.height==b.height && a.offset_x==b.offset_x && a.offset_y==b.offset_y && a.pixel_width==b.pixel_width && a.pixel_height==b.pixel_height,"Alias and concrete selectors have identical native raster geometry");
+    for (uint y=0;y<a.pixel_height;y++) for (uint x=0;x<a.pixel_width;x++)
+    { checks::check(atlas.pixels[(a.y+y)*text::WIDTH+a.x+x]==atlas.pixels[(b.y+y)*text::WIDTH+b.x+x],"Every native alias coverage byte matches the independently selected concrete family"); }
+}
+fn void aliases() @noinline
+{
+    uint baseline=dw::live_objects;
+    dw::UiFamilySnapshot saved=dw::ui_family_snapshot;
+    dw::SystemFontQuery saved_query=dw::system_font_query;
+    defer { dw::ui_family_snapshot=saved; dw::system_font_query=saved_query; }
+    text::Font actual_system=dw::read_system_ui_font();
+    text::TextSystem actual; actual.init()!!;
+    text::FontId alias_id=actual.font_id(text::font(".SystemUIFont")!!)!!;
+    text::FontId direct_id=actual.font_id(actual_system)!!;
+    checks::check(actual.font_metrics(alias_id)!!.units_per_em==actual.font_metrics(direct_id)!!.units_per_em && actual.advance(alias_id,20,(input::Scalar)'A')!!.width==actual.advance(direct_id,20,(input::Scalar)'A')!!.width,"Actual Windows UI family query selects the same face metrics as its concrete installed name");
+    actual.close()!!;
+    dw::system_font_query=&ui_font_query;
+    for (uint mode=1;mode<=4;mode++)
+    {
+        alias_mode=mode; alias_queries=0; dw::ui_family_snapshot={};
+        checks::check(dw::system_ui_family()=="Segoe UI" && dw::system_ui_family()=="Segoe UI" && alias_queries==1,"Failed, empty, malformed UTF16 or control UI family falls back to a copied stable Segoe UI snapshot");
+    }
+    alias_mode=5; dw::ui_family_snapshot={};
+    checks::check(dw::system_ui_family()=="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","Full 32-unit native family is bounded and does not require a terminator beyond the field");
+    alias_mode=0; alias_family="Ω Font"; dw::ui_family_snapshot={};
+    checks::check(dw::system_ui_family()=="Ω Font","Valid native Unicode family converts to copied UTF8 without replacement");
+    alias_family="GPUI-C3-MetricFont"; alias_queries=0; dw::ui_family_snapshot={};
+    text::FontRegistry registry; registry.init()!!;
+    text::FontFile file=text::font_bytes(&registry,font_fixture::METRICS[..])!!;
+    text::Font aliased=file.select(".SystemUIFont")!!;
+    text::Font concrete=file.select("GPUI-C3-MetricFont")!!;
+    text::TextSystem system; system.init()!!;
+    text::FontId id=system.resolve_font(aliased)!!;
+    text::Font logical=system.get_font_for_id(id)!!;
+    checks::check((String)logical.storage[:logical.length]==".SystemUIFont" && system.em_advance(id,20)!!==20 && system.em_width(id,20)!!==18,"Private alias expansion preserves logical selector identity and original primary glyph metrics");
+    checks::check(system.layout_width(id,20,(input::Scalar)'m')!!==20,"Alias native layout width agrees with the retained concrete primary face");
+    text::Atlas* atlas=mem::new(text::Atlas); defer mem::free(atlas); atlas.reset()!!;
+    same_pixels(atlas,atlas.prepare("m0m",20,aliased)!!,atlas.prepare("m0m",20,concrete)!!);
+    text::FontRun[2] mixed={{1,concrete},{1,aliased}};
+    same_pixels(atlas,atlas.prepare_runs("m0",20,mixed[..])!!,atlas.prepare("m0",20,concrete)!!);
+    checks::check(atlas.caret_runs("m0",20,1,mixed[..])!!.x==20,"Per-range alias application agrees with native caret geometry");
+    frame(aliased);
+    checks::check(alias_queries==1,"File membership, native face, whole/range layout, metrics and Frame share one copied UI family snapshot");
+    system.close()!!; file.release()!!; registry.close()!!;
+    alias_family="GPUI-C3-OnlyB"; alias_queries=0; dw::ui_family_snapshot={};
+    text::FontRegistry fallbacks; fallbacks.init()!!;
+    text::FontFile primary=text::font_bytes(&fallbacks,font_fixture::ONLY_A[..])!!;
+    text::FontFile target=text::font_bytes(&fallbacks,font_fixture::ONLY_B[..])!!;
+    text::Font[1] targets={target.select(".SystemUIFont")!!};
+    text::FontFallbacks policy=text::font_fallback_sources(&fallbacks,targets[..])!!;
+    text::Font selected=primary.select("GPUI-C3-OnlyA")!!.with_fallbacks(policy)!!;
+    checks::check(atlas.measure("AB",20,selected)!!.width==30 && alias_queries==1,"Per-character fallback coverage and mapping use the same concrete alias family");
+    policy.release()!!; target.release()!!; primary.release()!!; fallbacks.close()!!;
+    checks::check(dw::live_objects==baseline,"Alias selection and failure probes leave no tracked native owners");
+    io::printn("Native font aliases V159 passed: actual read-only Windows query, strict snapshot fallback, Unicode/bounds, original masks/ranges/Frame, fallback mapping and cleanup");
+}
 fn int failed_family_lookup(dw::Object* ignored,ushort* name,uint* index,int* exists)
 { *index=0; *exists=0; return -2147467259; }
 fn int indices(dw::Object* ignored,uint* scalars,uint count,ushort* output)
@@ -107,6 +180,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    aliases();
     resolution();
     uint baseline=dw::live_objects;
     text::FontRegistry registry; registry.init()!!;

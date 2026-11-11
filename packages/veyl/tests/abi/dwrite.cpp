@@ -66,7 +66,9 @@ extern "C" uint32_t text_c_fact(uint32_t index) {
         __uuidof(IDWriteTextFormat1).Data1, ERROR_INSUFFICIENT_BUFFER,
         static_cast<uint32_t>(HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)),
         __uuidof(IDWriteTextLayout2).Data1,
-        sizeof(static_cast<IDWriteFontFace*>(nullptr)->GetGlyphCount())
+        sizeof(static_cast<IDWriteFontFace*>(nullptr)->GetGlyphCount()),
+        sizeof(LOGFONTW), alignof(LOGFONTW), offsetof(LOGFONTW, lfFaceName),
+        sizeof(static_cast<LOGFONTW*>(nullptr)->lfFaceName), SPI_GETICONTITLELOGFONT, WC_ERR_INVALID_CHARS
     };
     return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

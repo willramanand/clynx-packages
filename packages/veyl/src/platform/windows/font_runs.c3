@@ -14,8 +14,7 @@ fn bool RangeFont.open(&self,Object* factory,text::Font font,ushort[] family,boo
     if (missing) *missing=false;
     if (self.collection || self.typography || self.pin.registry || family.len<128) return false;
     text::Font? selected=text::canonical_font(font); if (catch selected) return false;
-    int length=to_utf16(65001,8,&selected.storage[0],(int)selected.length,family.ptr,127);
-    if (length<=0) return false; family[length]=0;
+    if (!family_to_utf16((String)selected.storage[:selected.length],family)) return false;
     if (text::sourced(selected))
     {
         text::FontFile? pin=selected.source.upgrade(); if (catch pin) return false; self.pin=pin;

@@ -1364,3 +1364,13 @@ retain their own properties; resolved fallback entries are not direct candidates
 Bounded FIFO replacement, mutable copied configuration, explicit file/policy
 pins, checked fresh weak requests and faults instead of source panic are original
 C3 choices. Family aliases remain separate. See [API](text-system.md).
+
+## T124 exact family aliases
+
+`font_name_with_fallbacks` adapts the already pinned GPUI text_system.rs helper,
+and the read-only icon-title LOGFONT query follows the pinned Windows
+`get_system_ui_font_name`. Zed Industries Apache-2.0 attribution remains.
+Consistent native expansion, logical C3 cache identities, copied process snapshot
+and strict malformed-value fallback are documented C3 policies. Independent
+Windows SDK facts check the private LOGFONT layout/action/conversion flag.
+No new font or runtime dependency is incorporated. See [API](text-system.md).

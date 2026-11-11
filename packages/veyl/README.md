@@ -252,3 +252,13 @@ Primary-font resolution now supports an ordered copied stack, explicit source/
 policy pins and distinct direct/missing/resolved caches. See
 [TextSystem](docs/text-system.md). Family aliases and wider retained line/provider
 services remain; GPUI core planning progress remains 52% overall / 58% Windows.
+
+Exact GPUI family aliases and the read-only Windows UI-font snapshot now share
+one native conversion path across selection, metrics, font ranges and fallback
+mappings. Logical selectors keep their C3 ownership identities. See
+[aliases](docs/text-system.md#family-aliases-and-windows-ui-font).
+
+For repeat headless runtime checks, `./tools/check-runtime.ps1` (also
+`-Unchecked`) runs the complete manifest test entry with separate build outputs.
+Tooling/compiler-rejection checks remain in `./tools/check.ps1 -Headless`;
+interactive platform and GPU smoke checks remain separate.

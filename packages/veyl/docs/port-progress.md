@@ -52,3 +52,7 @@ T123 adds checked primary resolution, ordered full selectors and explicit pinned
 stack configuration ([API](text-system.md), [evidence](validation-t123.md)). Family
 aliases and wider line/provider services remain; TEXT-08 stays unearned and the
 fixed estimate remains 52% overall / 58% Windows.
+
+T124 adds exact family aliases and the read-only Windows UI-font snapshot
+([API](text-system.md), [evidence](validation-t124.md)). Retained line/provider/
+generation services remain; TEXT-08 stays unearned at 52% overall / 58% Windows.

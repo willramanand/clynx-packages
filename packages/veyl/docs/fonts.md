@@ -130,3 +130,9 @@ native absence triggers resolution fallback. See
 [primary resolution](text-system.md#primary-font-resolution) and
 [T123 evidence](validation-t123.md). Family aliases and wider line/provider
 services remain; TEXT-08 is still unearned.
+
+The [family alias mapping](text-system.md#family-aliases-and-windows-ui-font)
+now covers `.SystemUIFont`, current Zed names and legacy Plex names. Windows
+membership/selection/metrics/ranges/fallbacks share expansion; public selectors
+keep logical names and checked weak identities. No alias installs or bundles a
+font. UI preferences are a copied first-use snapshot; live updates remain open.
