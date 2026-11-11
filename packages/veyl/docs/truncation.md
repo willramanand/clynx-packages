@@ -61,7 +61,44 @@ UTF8/controls, malformed metrics/plans/spans, thread violations and expired font
 sources return explicit faults in optimized builds too. Native layouts and font
 pins are scoped and released on failure. There is no retained native owner.
 
-This increment is a single-line foundation. Wrapped limits, LF paragraph
-truncation, responsive Element options and full inherited TextStyle integration
-remain open. Broad language/bidi, DPI, accessibility, performance and other-platform
-qualification remain separate. See [T117 evidence](validation-t117.md).
+## Wrapped and LF truncation output (T118)
+
+`Atlas.truncate_wrapped`, `truncate_wrapped_runs` and `truncate_wrapped_styled`
+take `value`, `size`, `width` and `max_lines`, then the font selector or spans,
+direction, affix and line options. A line budget of 1..64 is explicit. LF source
+text and font/style spans crossing LF are supported. Affixes remain single-line.
+The copied result's `paragraph` flag makes `value()` admit strict LF paragraphs.
+Existing single-line methods keep rejecting LF.
+
+`truncation_wrapped_plan(value, advances, width, max_lines, affix_width, from,
+space_width)` exposes the corresponding pure plan. Advances include exactly one
+zero entry for each LF; `space_width` is the isolated ASCII-space advance used
+for source continuation indentation. END walks the pinned ICU word boundaries
+and counts explicit newlines. On the final allowed line it remembers positions
+whose text plus affix is **less than or equal** to the width, and cuts on strict
+overflow. Source continuation indentation uses at most 256 leading space bytes.
+Empty-line boundaries are consumed so they cannot block later word opportunities.
+
+For START the source uses a flat width×line-budget; MIDDLE uses one flat width.
+A one-line budget also uses the flat algorithm. These wrapped methods preserve
+that behavior, including the absence of the ordinary API's honest shaped-fit
+shortcut. For example a ligature that fits through `truncate` can be reduced
+through a one-line `truncate_wrapped` request. No stronger fit policy is implied.
+
+A newline on the final line adds an affix only when real, non-whitespace content
+follows. Whitespace-only trailing physical lines return unchanged. Consequently
+truncation output is separate from painting's visible line clamp. Likewise,
+mixed-font advances or an overwide affix can overflow after reshaping. This API
+does not promise that preparing the result without a clamp fits the requested
+row count.
+
+Use `.apply_paragraph`, `.apply_paragraph_fonts` or `.apply_paragraph_styles` to
+apply a plan to LF source text independently. They copy and canonicalize spans
+using the same affix inheritance rules. Per-scalar native layouts remain scoped;
+temporary width scratch is explicitly freed. Successful and failed measurement
+leave prior atlas data unchanged.
+
+Responsive Element options, visible painting clamps and full inherited TextStyle
+integration remain open. Broad language/bidi, DPI, accessibility, performance and
+other-platform qualification remain separate. See [T117](validation-t117.md) and
+[T118 evidence](validation-t118.md).

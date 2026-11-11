@@ -913,3 +913,10 @@ with one wrapper font. No atlas storage changes during truncation. Result bytes
 and canonical font/style values feed ordinary preparation; weak font selectors
 still require live sources. Multiline/Element integration follows. See
 [truncation](truncation.md).
+
+Wrapped truncation reuses that copied representation with explicit LF admission,
+ICU opportunities and a source last-line budget. Shared scoped scalar collection
+skips LF native layouts, supplies the original indentation advance and releases
+temporary width storage. It preserves the source flat START/MIDDLE fallbacks and
+does not insert the ordinary shaped-fit bypass. Output generation does not itself
+clamp visible painting or publish any atlas state.

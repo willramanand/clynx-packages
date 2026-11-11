@@ -1,6 +1,7 @@
 """Pinned ICU configuration, exact redistribution notices and suite registration."""
 import hashlib
 import json
+import re
 from pathlib import Path
 import tomllib
 import unittest
@@ -89,7 +90,7 @@ class TextDependency(unittest.TestCase):
     def test_v150_truncation_checks(self):
         for filename in ['tests/unit/runner.c3', 'tests/support/main.c3', 'tests/renderer/typography.c3']:
             source = (ROOT/filename).read_text()
-            self.assertEqual(source.count('truncation_checks::run();')-source.count('native_truncation_checks::run();'), 1)
+            self.assertEqual(len(re.findall(r'\btruncation_checks::run\(\);', source)), 1)
             self.assertIn('import truncation_checks;', source)
             if filename != 'tests/support/main.c3':
                 self.assertEqual(source.count('native_truncation_checks::run();'), 1)
@@ -99,6 +100,19 @@ class TextDependency(unittest.TestCase):
         focused = (ROOT/'tools/check-typography.ps1').read_text()
         self.assertIn('tests/unit/truncation.c3', focused)
         self.assertIn('tests/platform/windows/truncation.c3', focused)
+
+    def test_v151_wrapped_truncation_checks(self):
+        for filename in ['tests/unit/runner.c3', 'tests/support/main.c3', 'tests/renderer/typography.c3']:
+            source = (ROOT/filename).read_text()
+            self.assertEqual(len(re.findall(r'\bwrapped_truncation_checks::run\(\);', source)), 1)
+            self.assertIn('import wrapped_truncation_checks;', source)
+            if filename != 'tests/support/main.c3':
+                self.assertEqual(source.count('native_wrap_truncate_checks::run();'), 1)
+        focused = (ROOT/'tools/check-typography.ps1').read_text()
+        self.assertIn('tests/unit/wrapped_truncation.c3', focused)
+        self.assertIn('tests/platform/windows/wrapped_truncation.c3', focused)
+        for source in (ROOT/'src/text/truncation').glob('*.c3'):
+            source.read_bytes().decode('utf-8')
 
     def test_v148_paragraph_checks(self):
         for filename in ['tests/unit/runner.c3', 'tests/support/main.c3', 'tests/renderer/typography.c3']:

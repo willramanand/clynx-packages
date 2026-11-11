@@ -5,7 +5,7 @@ module text;
 import text::unicode, std::math;
 enum TruncateFrom : uint { START, END, MIDDLE }
 struct TruncationPlan { uint prefix_end,suffix_start; TruncateFrom from; bool truncated; }
-struct TruncatedText { char[MAX_TEXT] bytes; uint length; TruncationPlan plan; }
+struct TruncatedText { char[MAX_TEXT] bytes; uint length; TruncationPlan plan; bool paragraph; }
 struct TruncatedRuns { TruncatedText text; FontRuns fonts; }
 struct TruncatedStyled { TruncatedText text; TextRuns styles; }
 fn bool valid_truncate_from(TruncateFrom from) @private
@@ -35,12 +35,13 @@ fn uint truncation_trim(String value,uint end) @private
 }
 fn String? TruncatedText.value(&self)
 {
-    if (self.length>MAX_TEXT || !unicode::single_line((String)self.bytes[:self.length])) return INVALID_TEXT~;
+    if (self.length>MAX_TEXT || !(self.paragraph ? paragraph_utf8((String)self.bytes[:self.length]) : unicode::single_line((String)self.bytes[:self.length]))) return INVALID_TEXT~;
     return (String)self.bytes[:self.length];
 }
-fn TruncatedText? TruncationPlan.apply(self,String value,String affix="…")
+fn TruncatedText? truncation_apply(TruncationPlan self,String value,String affix,bool paragraph) @private
 {
-    valid(value,1)!; valid(affix,1)!;
+    if (paragraph) { valid_paragraph(value,1)!; } else { valid(value,1)!; }
+    valid(affix,1)!;
     if (!valid_truncate_from(self.from) || self.prefix_end>self.suffix_start ||
         !truncation_boundary(value,self.prefix_end) || !truncation_boundary(value,self.suffix_start)) return INVALID_TEXT~;
     if (!self.truncated)
@@ -48,7 +49,7 @@ fn TruncatedText? TruncationPlan.apply(self,String value,String affix="…")
     else if (self.prefix_end==self.suffix_start || (self.from==TruncateFrom.START && self.prefix_end) || (self.from==TruncateFrom.END && self.suffix_start!=value.len)) return INVALID_TEXT~;
     sz length=self.truncated ? self.prefix_end+affix.len+value.len-self.suffix_start : value.len;
     if (length>MAX_TEXT) return TEXT_FULL~;
-    TruncatedText result={.length=(uint)length,.plan=self}; uint cursor=0;
+    TruncatedText result={.length=(uint)length,.plan=self,.paragraph=paragraph}; uint cursor=0;
     foreach (byte : value[:self.prefix_end]) result.bytes[cursor++]=byte;
     if (self.truncated)
     {
@@ -57,23 +58,31 @@ fn TruncatedText? TruncationPlan.apply(self,String value,String affix="…")
     }
     return result;
 }
-// Advances are one isolated-character width per Unicode scalar, in source order.
-// This is the pinned conservative algorithm, not a promise of final shaped fit.
-fn TruncationPlan? truncation_plan(String value,float[] advances,float width,float affix_width,TruncateFrom from=TruncateFrom.END)
+fn TruncatedText? TruncationPlan.apply(self,String value,String affix="\u2026") => truncation_apply(self,value,affix,false);
+fn TruncatedText? TruncationPlan.apply_paragraph(self,String value,String affix="\u2026") => truncation_apply(self,value,affix,true);
+fn uint? truncation_offsets(String value,float[] advances,uint[] offsets,float* total,bool paragraph) @private
 {
-    valid(value,1)!;
-    if (!valid_truncate_from(from) || !math::is_finite(width) || width<0 || width>1000000 || !math::is_finite(affix_width) || affix_width<0 || affix_width>1000000 || advances.len>MAX_TEXT) return INVALID_TEXT~;
-    uint[MAX_TEXT+1] offsets; uint cursor=0; uint count=0; float total=0;
+    if (paragraph) { valid_paragraph(value,1)!; } else { valid(value,1)!; }
+    if (advances.len>MAX_TEXT || offsets.len<advances.len+1) return INVALID_TEXT~;
+    uint cursor=0; uint count=0; *total=0;
     while (cursor<value.len)
     {
         if (count>=advances.len) return INVALID_TEXT~;
         float advance=advances[count];
-        if (!math::is_finite(advance) || advance<0 || advance>1000000) return INVALID_TEXT~;
-        total+=advance; if (!math::is_finite(total) || total>1000000) return INVALID_TEXT~;
+        if (!math::is_finite(advance) || advance<0 || advance>1000000 || (value[cursor]=='\n' && advance!=0)) return INVALID_TEXT~;
+        *total+=advance; if (!math::is_finite(*total) || *total>1000000) return INVALID_TEXT~;
         offsets[count++]=cursor; (void)truncation_scalar(value,&cursor);
     }
     if (count!=advances.len) return INVALID_TEXT~;
-    offsets[count]=(uint)value.len;
+    offsets[count]=(uint)value.len; return count;
+}
+// Advances are one isolated-character width per Unicode scalar, in source order.
+// This is the pinned conservative algorithm, not a promise of final shaped fit.
+fn TruncationPlan? truncation_flat_plan(String value,float[] advances,float width,float affix_width,TruncateFrom from,bool paragraph) @private
+{
+    if (!valid_truncate_from(from) || !math::is_finite(width) || width<0 || width>1000000 || !math::is_finite(affix_width) || affix_width<0 || affix_width>1000000 || advances.len>MAX_TEXT) return INVALID_TEXT~;
+    uint[MAX_TEXT+1] offsets; float total=0;
+    uint count=truncation_offsets(value,advances,offsets[..],&total,paragraph)!;
     TruncationPlan result={(uint)value.len,(uint)value.len,from,false};
     if (from==TruncateFrom.MIDDLE)
     {
@@ -105,3 +114,5 @@ fn TruncationPlan? truncation_plan(String value,float[] advances,float width,flo
     }
     return result;
 }
+fn TruncationPlan? truncation_plan(String value,float[] advances,float width,float affix_width,TruncateFrom from=TruncateFrom.END)
+    => truncation_flat_plan(value,advances,width,affix_width,from,false);

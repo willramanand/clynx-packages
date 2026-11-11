@@ -199,3 +199,8 @@ shaped fit guard adapt the pinned GPUI text_system/line_wrapper.rs and
 elements/text.rs, copyright Zed Industries, Apache-2.0. The retained GPUI license
 applies. Bounded copied C3 plans/output, checked span remapping and scoped native
 measurement are original; no new dependency is incorporated.
+
+T118 wrapped word/last-line/newline/indent truncation and directional fallbacks
+adapt that same pinned GPUI line_wrapper.rs, copyright Zed Industries,
+Apache-2.0. Copied LF output/span integration and scoped C3 measurement remain
+original. No new dependency is incorporated.

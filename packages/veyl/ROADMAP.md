@@ -755,3 +755,8 @@ font/style remapping with an honest native shaped-fit guard and scoped isolated
 measurements ([API](docs/truncation.md)). Native/pure failure and lifetime checks
 execute without atlas publication. Multiline/clamp/responsive integration keeps
 TEXT-05 unearned; the estimate remains 51% overall / 57% Windows.
+
+T118 adds copied wrapped/LF truncation output, ICU last-line word/newline/indent
+rules, directional fallbacks and canonical font/style remapping with actual
+native paragraph paint checks ([API](docs/truncation.md)). Visible painting clamps
+and responsive Element integration remain; TEXT-05 is still unearned.

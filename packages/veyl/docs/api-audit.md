@@ -252,3 +252,9 @@ API coverage stays unset.
 
 See [truncation API](truncation.md) and [T117 evidence](validation-t117.md).
 TEXT-05 remains unearned; these 54 grouped contracts are not an API denominator.
+
+T118 extends TRUNCATE01 with copied wrapped/LF output and ICU last-line/newline/
+indent rules plus the source direction fallbacks. Native mixed/rich output
+prepares through existing paragraph paint; earlier atlas data and native lifetime
+checks pass. Visible clamps/responsive options remain. See [T118](validation-t118.md).
+The grouped contract count remains 54; API coverage remains unset.

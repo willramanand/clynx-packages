@@ -1288,3 +1288,12 @@ text_system/line_wrapper.rs, blob `fea2c7921ceb70786c8929ef43cd9854b2cb4eb0`
 Apache-2.0 attribution remains. Copied C3 plans/results, checked scalar and
 span admission and native scoped measurement are original. Multiline/Element
 integration is pending. See [T117 evidence](validation-t117.md).
+
+## T118 wrapped truncation output
+
+Selected `truncate_wrapped_line` word/last-line/newline/indent behavior and its
+directional fallbacks follow the same pinned line_wrapper.rs blob
+`fea2c7921ceb70786c8929ef43cd9854b2cb4eb0`. Zed Industries Apache-2.0 attribution
+remains. Shared bounded C3 scalar validation, LF-aware copied outputs/spans and
+scoped native width collection are original. Visible clamp and responsive
+integration follow. See [T118 evidence](validation-t118.md).

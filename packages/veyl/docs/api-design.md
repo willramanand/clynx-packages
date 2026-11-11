@@ -3147,3 +3147,12 @@ run-boundary inheritance are explicit. `TruncationPlan.apply/apply_fonts/apply_s
 also support checked caller-provided scalar-width plans. Result views borrow
 their copied container and font selectors remain checked weak identities.
 See [API and limits](truncation.md) and [T117 evidence](validation-t117.md).
+
+## Wrapped truncation output (T118)
+
+`truncate_wrapped/_runs/_styled` and `truncation_wrapped_plan` extend the copied
+output path to strict LF paragraphs and source ICU/last-line/indent rules.
+`apply_paragraph/_fonts/_styles` preserves canonical source spans. The copied
+container admits LF through its explicit paragraph flag. Visible clamps and
+responsive Element options remain separate; trailing whitespace-only lines can
+return unchanged. See [API](truncation.md) and [T118 evidence](validation-t118.md).

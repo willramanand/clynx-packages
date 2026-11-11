@@ -12,6 +12,7 @@ fn void run()
     uint x=atlas.x; uint y=atlas.y; uint shelf=atlas.shelf_height; sz strings=atlas.string_count;
     // This synthetic provider opens AB but deliberately cannot open isolated A.
     checks::check(checks::@fault_is(atlas.truncate("AB",20,1,font,text::TruncateFrom.END,"A"),text::TEXT_FAILED),"Late isolated-character layout failure propagates");
+    checks::check(checks::@fault_is(atlas.truncate_wrapped("AB\nAB",20,1,2,font,text::TruncateFrom.END,"A"),text::TEXT_FAILED),"Wrapped LF measurement failure propagates without changing earlier wrapped pixels");
     checks::check(atlas.wrapped_count==1 && atlas.string_count==strings && atlas.x==x && atlas.y==y && atlas.shelf_height==shelf && !atlas.count && !atlas.styled_count && !atlas.paragraph_count,"Later truncation measurement failure leaves earlier cache/placement intact");
     foreach (i,byte : atlas.pixels) checks::check(byte==pixels[i],"Late truncation failure preserves every prior pixel");
     checks::check(atlas.prepare_wrapped("AB",20,12,font)!!.run.x==prior.run.x,"Earlier wrapped result remains reusable after failed truncation");

@@ -370,7 +370,8 @@
             "docs/validation-t114.md",
             "docs/validation-t115.md",
             "docs/validation-t116.md",
-            "docs/validation-t117.md"
+            "docs/validation-t117.md",
+            "docs/validation-t118.md"
           ]
         },
         {
@@ -931,6 +932,11 @@
       "date": "2026-11-11",
       "earned": 51,
       "note": "T117 adds single-line Start/End/Middle/custom-affix copied truncation plans/output and font/style remapping, native whole-run shaped-fit guard and scoped isolated-character measurement. Actual CPU and synthetic late-failure checks preserve prior atlas data; multiline/clamp/Element integration keeps TEXT-05 unearned. Denominator unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 51,
+      "note": "T118 adds wrapped/LF truncation copied output/spans with pinned ICU/last-line/newline/indent and directional fallback rules, shared scoped native scalar measurements and actual mapped paragraph paint. Visible clamps/responsive Element integration keep TEXT-05 unearned; denominator unchanged."
     }
   ]
 }

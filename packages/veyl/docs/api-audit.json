@@ -1222,12 +1222,13 @@
         "truncate_line",
         "update_runs_after_truncation",
         "update_runs_after_middle_truncation",
-        "TextLayout honest shaped-fit bypass"
+        "TextLayout honest shaped-fit bypass",
+        "truncate_wrapped_line"
       ],
       "status": "partial",
       "implementation": "src/text/truncation/atlas.c3",
-      "evidence": "tests/platform/windows/truncation.c3",
-      "gap": "T117 single-line Start/End/Middle/custom-affix copied UTF8 plans/output, source font/style boundary remapping, scoped full-run shaped-fit and isolated-scalar measurement execute in checked/unchecked native and pure fixtures. Multiline/line-clamp/Element integration, full inherited TextStyle/Window facade, grapheme-aware cuts and broad qualification remain."
+      "evidence": "tests/platform/windows/wrapped_truncation.c3",
+      "gap": "T117-T118 single-line and wrapped/LF Start/End/Middle/custom-affix copied output/span remapping, honest single-line shaped-fit guard and scoped scalar measurements execute. Wrapped ICU last-line/newline/indent rules and source direction fallbacks execute with native mapped paragraph paint and ownership/failure evidence. Visible clamp/responsive Element integration, full TextStyle/Window facade, grapheme-aware cuts and broad qualification remain."
     }
   ],
   "next_priority": [
