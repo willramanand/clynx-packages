@@ -553,6 +553,7 @@ T137|x|common scoped AppContext construction/read/update/global facade, one-shot
 T138|x|action-independent focus scopes/traps and checked element-bound views with nested traversal, LIFO tokens and committed-frame reconciliation|V173,I.focus_scopes,I.check
 T139|x|copied read-only display snapshots, tagged caller coordinate/awareness and preferred resource scale, typed IDs and atomic native/fake/ABI evidence|V174,I.displays,I.check
 T140|x|frozen verification waves and optional focused/runtime/portable/GPU check inputs, deterministic code hashes and separated outputs for concurrent implementation lanes|V175,I.verification_wave,I.check
+T144|x|review pinned TextSystem metric/helper methods against executed native/synthetic evidence, retain explicit signature/size/platform gaps in method parity map and deterministic inventory|V157,V171,I.api_inventory,I.text_system,I.check
 
 ## §B
 

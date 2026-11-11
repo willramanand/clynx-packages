@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "f3458789b030ace5fe5c3bc95d346aa4dcccf57cbae43c58dcd64a1267cb62e1",
+  "parity_map_digest": "97e8546bb6661f9c02fb91b8161efc56035600885261295251f5313b264dde2c",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -91990,7 +91990,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::advance",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed advance scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -92049,7 +92076,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::ascent",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed ascent scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -92069,7 +92123,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::baseline_offset",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed baseline_offset scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -92089,7 +92170,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::bounding_box",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed bounding_box scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -92109,7 +92217,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::cap_height",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed cap_height scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -92129,7 +92264,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::ch_advance",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed ch_advance scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -92149,7 +92311,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::ch_width",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed ch_width scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -92169,7 +92358,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::descent",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed descent scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -92209,7 +92425,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::em_advance",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed em_advance scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -92229,7 +92472,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::em_width",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed em_width scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -92328,7 +92598,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::layout_width",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Original scalar shaping distinguishes feature/fallback layout width from primary ideal advance and has independent cache/failure evidence. Current C3 font size is integral while the source accepts fractional Pixels; complete fractional shaping and other-platform qualification remain.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed layout_width scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -92549,7 +92846,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::typographic_bounds",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed typographic_bounds scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -92569,7 +92893,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::units_per_em",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed units_per_em scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -92589,7 +92940,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::x_height",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "Reviewed x_height scaling, checked native query and/or retained metric forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/metric-api-review.md",
+            "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
+          },
+          {
+            "path": "docs/validation-t122.md",
+            "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Actual authored metric-font and shaping regressions."
+          },
+          {
+            "path": "tests/support/text_system.c3",
+            "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -149319,10 +149697,10 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 9,
+    "reviewed_items": 23,
     "statuses": {
-      "partial": 9,
-      "unreviewed": 5168
+      "partial": 23,
+      "unreviewed": 5154
     },
     "skipped_records": 1579,
     "unresolved_records": 2156
