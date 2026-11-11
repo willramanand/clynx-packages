@@ -983,6 +983,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T127 adds explicit independently owned WrappedLine resources over original native shaping, checked no-wrap/width/clamp values, copied cluster plans and source intrinsic dimensions. Native/fake ligature, clamp overflow, empty/fractional/64-row and nested owner/source/clear capacity evidence executes. Wrapped frame cache and broader row/paint/services remain; TEXT-08 unearned, unchanged 52/100 overall and 52/90 Windows (58% rounded)."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 52,
+      "note": "T128 adds clamp-aware wrapped current/previous caches, dual checked usage indices and atomic original/wrapper/caller publication. Native/fake exact original reuse, clamp-order distinctions, range preflight, both-map/log capacity and late plan/owner/clone rollback execute. Force-width glyph and broader row/paint/services remain; TEXT-08 unearned, unchanged 52/100 overall and 52/90 Windows (58% rounded)."
     }
   ]
 }

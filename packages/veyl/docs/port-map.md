@@ -1402,3 +1402,12 @@ Industries, Apache-2.0. The existing pinned ICU/greedy cluster plan remains in u
 Explicit C3 wrapper/child leases, checked optional-width values, copied plans and
 independent font-clear lifetimes are original integration policy. Wrapped cache
 and row geometry/paint are not claimed. See [API](wrapped-lines.md).
+
+## T128 wrapped frame maps and staged admission
+
+Selected current/previous wrapped-map promotion, underlying-line reuse and dual
+usage rules adapt the pinned GPUI LineLayoutCache in line_layout.rs, Zed Industries,
+Apache-2.0. The C3 key additionally includes max_lines (the pinned source CacheKey
+omits it). Typed frame indices, bounds and all-or-nothing staged original/wrapper/
+caller ownership are explicit C3 policies. No force-width glyph mutation or row
+paint is claimed. See [API](line-cache.md).

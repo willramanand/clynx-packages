@@ -275,3 +275,8 @@ of cache retirement; wrapped cache and retained-line paint integration remain.
 [WrappedLine](docs/wrapped-lines.md) now independently owns original shaping and
 a checked copied row plan. Width/clamp changes preserve ligatures, and intrinsic
 width/size follow the selected source rules. Wrapped cache and painting follow.
+
+Wrapped entries now join [LineCache](docs/line-cache.md), with clamp-aware keys,
+dual usage indices and staged publication of both original and wrapped layouts.
+Independent returned owners survive cache retirement. Full row/paint and wider
+text services remain.

@@ -358,3 +358,12 @@ ligature, empty/fractional/64-row, source/epoch and nested capacity evidence
 executes. Wrapped cache and full row/paint/glyph/Window breadth remain; 57 grouped
 contracts stay partial, audited coverage is unset and estimates remain 52% overall
 / 58% Windows. See [API](wrapped-lines.md) and [evidence](validation-t127.md).
+
+## T128 wrapped frame reuse and atomic admission
+
+TEXTSYSTEM01 now includes clamp-aware wrapped maps, dual indices and staged base/
+wrapper/caller publication. Native/fake clamp-order, exact original reuse, range
+preflight, map/log bounds and late plan/owner/clone rollback execute. Force-width,
+full row/paint/glyph/provider/Window breadth and qualification remain; 57 grouped
+contracts stay partial and coverage is unset. Estimates remain 52% overall / 58%
+Windows. See [API](line-cache.md) and [evidence](validation-t128.md).

@@ -994,3 +994,10 @@ service lifetime without tying lines to font-ID epochs. Plans stage before child
 and wrapper publication; final release retires the child. Native shaping is not
 reopened for widths/clamps. Source intrinsic width can clip an overflowing row.
 Wrapped frame-cache integration and per-row paint/geometry remain separate.
+
+LineCache now carries independent unwrapped/wrapped maps and usage positions in
+each frame. PendingLine stages a current clone, previous promotion or new native
+original without mutating cache state. Wrapped admission completes its plan and
+both wrapper leases before committing either layer. Range operations preflight
+both kinds; frame/epoch cleanup releases wrapper pins before original pins.
+Clamp values are included in C3 wrapped keys to prevent cross-clamp row reuse.

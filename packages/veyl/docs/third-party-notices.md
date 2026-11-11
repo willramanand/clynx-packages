@@ -262,3 +262,8 @@ T127 selected WrappedLineLayout original-retention/width/size contracts adapt th
 already pinned GPUI line_layout.rs, copyright Zed Industries, Apache-2.0.
 Explicit checked wrapper/child leases and copied row plans are original C3 policy.
 No new dependency or redistributed font is incorporated.
+
+T128 selected wrapped frame-map and underlying-line reuse rules adapt the already
+pinned GPUI LineLayoutCache, copyright Zed Industries, Apache-2.0. Clamp-aware keys,
+explicit staged C3 ownership and checked dual frame ranges are original policies.
+No new runtime dependency or font is incorporated.

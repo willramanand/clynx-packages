@@ -1,6 +1,68 @@
 module text_system_probe_checks;
 import text @public, text::backend @public, fallback_checks, input, ownership, font_fixture, std::math, std::io;
 alias checks=module fallback_checks;
+fn void wrapped_cache() @noinline
+{
+    text::TextSystem system; system.init()!!;
+    text::FontId id=system.font_id(text::font("GPUI-C3-MetricsProbe")!!)!!;
+    text::LineCache cache; cache.init(&system)!!;
+    uint opened=text::backend::face_layout_opened;
+    text::LineLayoutIndex start=cache.layout_index()!!;
+    text::WrappedLine first=cache.layout_wrapped_line("m",20,id,text::line_wrap(10)!!)!!;
+    text::WrappedLine other=cache.layout_wrapped_line("m",20,id,text::line_wrap(10,1)!!)!!;
+    checks::check(text::wrapped_line_resource(first)!!!=text::wrapped_line_resource(other)!!,"Different clamps remain distinct wrapped cache keys even when this row plan is equal"); other.release()!!;
+    other=cache.layout_wrapped_line("m",20,id)!!; other.release()!!;
+    text::LineLayoutIndex end=cache.layout_index()!!;
+    text::FontIdRun[1] run={{1,id}};
+    other=cache.layout_wrapped_line_runs("m",20,run[..],text::line_wrap(10)!!)!!;
+    checks::check(text::wrapped_line_resource(other)!!==text::wrapped_line_resource(first)!! && end.position==1 && end.wrapped_position==3 && cache.layout_index()!!.wrapped_position==3 && text::backend::face_layout_opened==opened+1,"Wrapped exact/canonical hits clone one wrapper and widths share one original layout"); other.release()!!;
+    cache.finish_frame()!!;
+    text::LineLayoutIndex current_start=cache.layout_index()!!;
+    other=cache.layout_wrapped_line("m",20,id,text::line_wrap(10)!!)!!; other.release()!!;
+    checks::check(!cache.state.current.count && cache.state.current.wrapped_count==1,"Previous wrapped hit promotes only the wrapped map");
+    text::LineLayoutIndex bad=end; bad.wrapped_position++;
+    checks::check(checks::@fault_is(cache.reuse_layouts(start,bad),text::INVALID_TEXT) && !cache.state.current.count && cache.state.current.wrapped_count==1 && !cache.state.current.used && cache.state.current.wrapped_used==1,"Bad wrapped range rejects before any otherwise valid unwrapped promotion");
+    cache.reuse_layouts(start,end)!!;
+    checks::check(cache.state.current.count==1 && cache.state.current.wrapped_count==3 && cache.layout_index()!!.position==1 && cache.layout_index()!!.wrapped_position==4,"Valid dual range preflights and promotes both maps with independent usage logs");
+    cache.truncate_layouts(current_start)!!;
+    checks::check(!cache.layout_index()!!.position && !cache.layout_index()!!.wrapped_position && cache.state.current.count==1 && cache.state.current.wrapped_count==3,"Dual truncation changes both usage logs while preserving map pins");
+    cache.close()!!;
+    checks::check(first.size()!!.width==10 && checks::@fault_is(system.close(),ownership::OWNERS_REMAIN),"Independent wrapped result survives both cache frame closures"); first.release()!!;
+    cache={}; cache.init(&system)!!;
+    for (uint i=0;i<32;i++)
+    { other=cache.layout_wrapped_line("m",20,id,text::line_wrap((float)i)!!)!!; other.release()!!; }
+    uint attempts=text::backend::face_layout_opened;
+    checks::check(checks::@fault_is(cache.layout_wrapped_line("m",20,id,text::line_wrap(40)!!),text::TEXT_FULL) && text::backend::face_layout_opened==attempts,"Wrapped map limit rejects before changing the base cache");
+    cache.finish_frame()!!;
+    for (uint i=32;i<64;i++)
+    { other=cache.layout_wrapped_line("m",20,id,text::line_wrap((float)i)!!)!!; other.release()!!; }
+    checks::check(cache.state.current.wrapped_count==32 && cache.state.previous.wrapped_count==32 && cache.state.current.count==1 && text::backend::face_layout_opened==attempts,"Both wrapped maps reach 32 entries while retaining one native original"); cache.close()!!;
+    cache={}; cache.init(&system)!!;
+    start=cache.layout_index()!!; other=cache.layout_wrapped_line("m",20,id)!!; other.release()!!; end=cache.layout_index()!!;
+    cache.finish_frame()!!;
+    for (uint i=0;i<128;i++) cache.reuse_layouts(start,end)!!;
+    checks::check(cache.layout_index()!!.position==128 && cache.layout_index()!!.wrapped_position==128 && checks::@fault_is(cache.reuse_layouts(start,end),text::TEXT_FULL),"Dual usage logs reach inclusive capacity without partial range publication");
+    other=cache.layout_wrapped_line("m",20,id)!!; other.release()!!;
+    cache.close()!!;
+    cache={}; cache.init(&system)!!;
+    first=cache.layout_wrapped_line("m",20,id,text::line_wrap(10)!!)!!; cache.finish_frame()!!;
+    text::WrappedLine[254] clones; foreach (&entry : clones) *entry=first.clone()!!;
+    checks::check(checks::@fault_is(cache.layout_wrapped_line("m",20,id,text::line_wrap(10)!!),ownership::CAPACITY) && !cache.state.current.wrapped_count && !cache.state.current.count,"Wrapped previous-hit return clone failure preserves both maps");
+    checks::check(checks::@fault_is(cache.layout_wrapped_line("m",20,id,text::line_wrap(20)!!),ownership::CAPACITY) && !cache.state.current.count && !cache.state.current.wrapped_count && !cache.state.current.used && !cache.state.current.wrapped_used && cache.state.previous.lines[0].system,"Wrapper registry exhaustion does not publish a staged base promotion");
+    attempts=text::backend::face_layout_opened;
+    checks::check(checks::@fault_is(cache.layout_wrapped_line("0",20,id,text::line_wrap(20)!!),ownership::CAPACITY) && text::backend::face_layout_opened==attempts+1 && !cache.state.current.count && !cache.state.current.wrapped_count,"Wrapper failure rolls back a newly shaped base cache miss");
+    clones[0].release()!!;
+    checks::check(checks::@fault_is(cache.layout_wrapped_line("m",20,id,text::line_wrap(20)!!),ownership::CAPACITY) && !cache.state.current.count && !cache.state.current.wrapped_count && !cache.state.current.used && !cache.state.current.wrapped_used,"Wrapper owner succeeds but return-clone exhaustion rolls back both cache layers");
+    for (uint i=1;i<clones.len;i++) clones[i].release()!!;
+    cache.close()!!;
+    cache={}; cache.init(&system)!!;
+    other=cache.layout_wrapped_line("0",20,id)!!;
+    text::WeakWrappedLine cached_only=other.downgrade()!!; other.release()!!;
+    system.clear()!!;
+    checks::check(cache.layout_index()!!.wrapped_position==0 && !cache.state.current.wrapped_count && checks::@fault_is(cached_only.upgrade(),ownership::STALE_HANDLE) && first.size()!!.width==10,"Font-epoch invalidation retires wrapped cache pins while independent old wrappers survive");
+    first.release()!!; cache.close()!!; system.close()!!;
+    io::printn("Synthetic wrapped cache V163 passed: canonical clamp/width keys, dual maps/indices/logs, exact reuse, full bounds and atomic base/wrapper/return-clone rollback");
+}
 fn void wrapped_owners() @noinline
 {
     text::TextSystem system; system.init()!!;
@@ -262,6 +324,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    wrapped_cache();
     wrapped_owners();
     frame_cache();
     retained_lines();

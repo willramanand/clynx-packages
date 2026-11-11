@@ -25,25 +25,45 @@ fn bool line_matches(TextLine line,LineRequest* request) @private
     return data.size==request.size && (String)data.storage[:data.length]==request.value &&
         same_font(data.primary,request.primary) && same_runs(data.fonts,request.fonts) && same_options(data.options,request.options);
 }
+enum PendingLineKind : uint @private { CURRENT, PREVIOUS, NEW }
+struct PendingLine @private
+{
+    TextLine caller,staged; WeakTextLine use; PendingLineKind kind; uint previous;
+}
+fn void PendingLine.dispose(&self) { self.caller.dispose(); self.staged.dispose(); *self={}; }
+fn PendingLine? prepare_cached_line(LineCache* cache,LineRequest* request) @private @noinline
+{
+    PendingLine work; bool published=false;
+    defer { if (!published) work.dispose(); }
+    foreach (line : cache.state.current.lines[:cache.state.current.count])
+    {
+        if (!line_matches(line,request)) continue;
+        work.caller=line.clone()!; published=true; return work;
+    }
+    if (cache.state.current.count==LINE_CACHE_FRAME_LIMIT || cache.state.current.used==LINE_CACHE_USE_LIMIT) return TEXT_FULL~;
+    foreach (i,line : cache.state.previous.lines[:cache.state.previous.count])
+    {
+        if (!line_matches(line,request)) continue;
+        work.use=line.downgrade()!; work.caller=line.clone()!;
+        work.kind=PendingLineKind.PREVIOUS; work.previous=(uint)i; published=true; return work;
+    }
+    work.staged=retain_layout(cache.system,request.value,request.size,request.primary,request.fonts,request.options)!;
+    work.use=work.staged.downgrade()!; work.caller=work.staged.clone()!;
+    work.kind=PendingLineKind.NEW; published=true; return work;
+}
+fn void publish_cached_line(LineCache* cache,PendingLine* work) @private
+{
+    if (work.kind==PendingLineKind.CURRENT) return;
+    if (work.kind==PendingLineKind.PREVIOUS)
+    { cache.state.current.lines[cache.state.current.count++]=cache.state.previous.lines[work.previous].take(); }
+    else { cache.state.current.lines[cache.state.current.count++]=work.staged.take(); }
+    cache.state.current.uses[cache.state.current.used++]=work.use;
+    work.kind=PendingLineKind.CURRENT;
+}
 fn TextLine? cached_line(LineCache* cache,LineRequest* request) @private @noinline
 {
-    foreach (line : cache.state.current.lines[:cache.state.current.count])
-    { if (line_matches(line,request)) return line.clone(); }
-    if (cache.state.current.count==LINE_CACHE_FRAME_LIMIT || cache.state.current.used==LINE_CACHE_USE_LIMIT) return TEXT_FULL~;
-    foreach (&line : cache.state.previous.lines[:cache.state.previous.count])
-    {
-        if (!line_matches(*line,request)) continue;
-        WeakTextLine use=line.downgrade()!; TextLine result=line.clone()!;
-        cache.state.current.lines[cache.state.current.count++]=line.take();
-        cache.state.current.uses[cache.state.current.used++]=use;
-        return result;
-    }
-    TextLine staged=retain_layout(cache.system,request.value,request.size,request.primary,request.fonts,request.options)!;
-    defer staged.dispose();
-    WeakTextLine use=staged.downgrade()!; TextLine result=staged.clone()!;
-    cache.state.current.lines[cache.state.current.count++]=staged.take();
-    cache.state.current.uses[cache.state.current.used++]=use;
-    return result;
+    PendingLine work=prepare_cached_line(cache,request)!; defer work.dispose();
+    publish_cached_line(cache,&work); return work.caller.take();
 }
 fn TextLine? LineCache.layout_line(&self,String value,uint size,FontId id,LineOptions options={})
 {

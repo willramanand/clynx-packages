@@ -168,3 +168,7 @@ Wrapped caches, retained-line painting and wider Window/provider services remain
 row plans and source width/size helpers. Font clear preserves wrappers; service
 close preflights them before line/font state. Wrapped frame-cache integration
 and broader row/paint/Window services remain open.
+
+Wrapped frame-cache entries now share original shaping through clamp-aware keys,
+dual usage indices and staged [cross-layer publication](line-cache.md). Force-width
+glyph adjustment and wider row/paint/Window/provider services remain open.

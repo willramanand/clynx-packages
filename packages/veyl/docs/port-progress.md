@@ -68,3 +68,7 @@ keep TEXT-08 unearned: unchanged 52% overall / 58% Windows.
 T127 adds [independent wrapped lines](wrapped-lines.md), copied original plans
 and source dimensions ([evidence](validation-t127.md)). Wrapped cache and wider
 row/paint/services keep TEXT-08 unearned: 52% overall / 58% Windows.
+
+T128 adds [wrapped frame reuse and atomic admission](line-cache.md), with dual
+usage indices and clamp-aware keys ([evidence](validation-t128.md)). Force-width
+and wider row/paint/services keep TEXT-08 unearned: 52% overall / 58% Windows.

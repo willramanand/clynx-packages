@@ -814,3 +814,9 @@ original-cluster plans and source min-width/row-count dimensions. Native/fake
 ligature, empty/fractional/64-row, nested capacity and source/clear lifetimes
 execute. Wrapped frame caching, row geometry and paint/full-service breadth
 remain; TEXT-08 stays unearned at 52% overall / 58% Windows.
+
+T128 adds wrapped current/previous maps, clamp-aware keys, dual usage indices and
+all-or-nothing original/wrapper/caller publication. Native/fake reuse, different
+clamp plans, both-map bounds and late plan/owner/clone rollback execute. Force-width
+glyph adjustment and full row/paint/provider/Window breadth remain; TEXT-08 stays
+unearned at 52% overall / 58% Windows.

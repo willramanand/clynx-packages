@@ -6,14 +6,20 @@ import platform;
 const LINE_CACHE_FRAME_LIMIT=32;
 const LINE_CACHE_USE_LIMIT=128;
 excuse { LINE_CACHE_CLOSED, LINE_CACHE_MOVED, LINE_CACHE_INITIALIZED, STALE_LAYOUT_INDEX, LINE_CACHE_IDENTITY_EXHAUSTED }
-struct LineLayoutIndex { ulong cache,font_epoch,frame; uint position; }
+struct LineLayoutIndex { ulong cache,font_epoch,frame; uint position,wrapped_position; }
 struct LineFrame @private
 {
     TextLine[LINE_CACHE_FRAME_LIMIT] lines; uint count;
     WeakTextLine[LINE_CACHE_USE_LIMIT] uses; uint used;
+    WrappedLine[LINE_CACHE_FRAME_LIMIT] wrapped; uint wrapped_count;
+    WeakWrappedLine[LINE_CACHE_USE_LIMIT] wrapped_uses; uint wrapped_used;
 }
 fn void LineFrame.dispose(&self)
-{ for (uint i=self.count;i>0;i--) self.lines[i-1].dispose(); *self={}; }
+{
+    for (uint i=self.wrapped_count;i>0;i--) self.wrapped[i-1].dispose();
+    for (uint i=self.count;i>0;i--) self.lines[i-1].dispose();
+    *self={};
+}
 struct LineCacheState @private { LineFrame current,previous; }
 struct LineCache
 {
@@ -55,7 +61,7 @@ fn void? LineCache.close(&self)
 }
 fn void LineCache.dispose(&self) { if (self.anchor && !self.closed) self.close()!!; }
 fn LineLayoutIndex? LineCache.layout_index(&self)
-{ line_cache_ok(self)!; return {self.identity,self.font_epoch,self.frame,self.state.current.used}; }
+{ line_cache_ok(self)!; return {self.identity,self.font_epoch,self.frame,self.state.current.used,self.state.current.wrapped_used}; }
 fn void? LineCache.finish_frame(&self)
 {
     line_cache_ok(self)!;

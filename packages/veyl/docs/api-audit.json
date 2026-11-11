@@ -1270,7 +1270,7 @@
     {
       "id": "TEXTSYSTEM01",
       "source": "crates/gpui/src/text_system.rs",
-      "owner": "Selected retained FontId/primary metric, resolution and isolated query caches",
+      "owner": "Selected retained font/line services and explicit frame caches",
       "members": [
         "FontId",
         "get_font_for_id",
@@ -1289,12 +1289,15 @@
         "LineCache current/previous frames",
         "layout_index/reuse_layouts/truncate_layouts/finish_frame",
         "owned WrappedLine and checked wrap options",
-        "source wrapped width/size and independent original-line clone"
+        "source wrapped width/size and independent original-line clone",
+        "wrapped current/previous caches",
+        "dual layout indices",
+        "atomic base/wrapper publication"
       ],
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T122-T126 retained metric/resolution/alias/line/frame services plus T127 independently owned WrappedLine, original-cluster plans and source min-width/row-count dimensions. Native/fake ligature/clamp/empty/fractional/64-row, nested lease/resource capacity and clear/source-lifetime evidence executes. Wrapped frame cache, force-width glyphs, row geometry/paint, full glyph/provider/generation/reporting/Window and qualification remain; TEXT-08 unearned."
+      "gap": "T122-T127 font/resolution/alias/line/wrapper services plus T128 clamp-aware wrapped frame keys, dual usage indices and atomic base/wrapper/caller publication. Native/fake original reuse, clamp ordering, both-map bounds, late plan/registry/clone rollback and independent generation lifetimes execute. Force-width glyphs, full row/paint/glyph/provider/generation/reporting/Window services and qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [

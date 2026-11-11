@@ -33,6 +33,56 @@ fn void retained_depth(text::TextSystem* system,text::FontId id,uint depth) @noi
     text::TextLine line=system.layout_line("m0m",20,id)!!; defer line.release()!!;
     checks::check(line.measurements()!!.width>49 && line.wrap_plan(22)!!.count==3,"Retained native line and cached-cluster wrapper operate at normal depth-16 stack");
 }
+fn void wrapped_cache() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry registry; registry.init()!!;
+    text::FontFile file=text::font_bytes(&registry,font_fixture::METRICS[..])!!;
+    text::TextSystem system; system.init()!!;
+    text::FontId id=system.font_id(file.select("GPUI-C3-MetricFont")!!)!!;
+    text::LineCache cache; cache.init(&system)!!;
+    text::LineLayoutIndex start=cache.layout_index()!!;
+    text::WrappedLine narrow=cache.layout_wrapped_line("m0m",20,id,text::line_wrap(22)!!)!!;
+    text::WrappedLineData* original=text::wrapped_line_resource(narrow)!!;
+    text::TextLineData* shape=text::line_resource(original.original)!!;
+    text::WrappedLine one=cache.layout_wrapped_line("m0m",20,id,text::line_wrap(22,1)!!)!!;
+    text::WrappedLine two=cache.layout_wrapped_line("m0m",20,id,text::line_wrap(22,2)!!)!!;
+    text::WrappedLine none=cache.layout_wrapped_line("m0m",20,id)!!;
+    checks::check(narrow.plan()!!.count==3 && one.plan()!!.count==1 && two.plan()!!.count==2 && one.plan()!!.clamped && two.plan()!!.clamped && none.plan()!!.count==1,"Actual wrapped cache keys separate unclamped, one/two-line clamps and absent width");
+    checks::check(text::line_resource(text::wrapped_line_resource(one)!!.original)!!==shape && text::line_resource(text::wrapped_line_resource(two)!!.original)!!==shape && cache.state.current.count==1,"All native width/clamp keys share the same original retained layout");
+    one.release()!!; two.release()!!; none.release()!!;
+    text::LineLayoutIndex end=cache.layout_index()!!;
+    uint held=dw::live_objects;
+    one=cache.layout_wrapped_line("m0m",20,id,text::line_wrap(22)!!)!!;
+    checks::check(text::wrapped_line_resource(one)!!==original && dw::live_objects==held && cache.layout_index()!!.wrapped_position==4,"Current wrapped hit clones exact original resource without shaping or usage append"); one.release()!!;
+    cache.finish_frame()!!;
+    text::LineLayoutIndex current_start=cache.layout_index()!!;
+    one=cache.layout_wrapped_line("m0m",20,id,text::line_wrap(22)!!)!!; one.release()!!;
+    checks::check(!cache.state.current.count && cache.state.current.wrapped_count==1 && cache.layout_index()!!.position==0,"Actual wrapped previous hit does not implicitly promote its underlying cache entry");
+    text::LineLayoutIndex bad=end; bad.wrapped_position++;
+    checks::check(checks::@fault_is(cache.reuse_layouts(start,bad),text::INVALID_TEXT) && !cache.state.current.count,"Invalid wrapped range preflights before any native base-cache owner movement");
+    cache.reuse_layouts(start,end)!!;
+    checks::check(cache.state.current.count==1 && cache.state.current.wrapped_count==4 && cache.layout_index()!!.position==1 && cache.layout_index()!!.wrapped_position==5,"Dual native reuse range promotes both maps and records existing wrapped usage");
+    cache.truncate_layouts(current_start)!!;
+    checks::check(!cache.layout_index()!!.position && !cache.layout_index()!!.wrapped_position && cache.state.current.wrapped_count==4,"Actual dual truncation retains wrapper maps and clears both usage prefixes");
+    cache.close()!!;
+    cache={}; cache.init(&system)!!;
+    char[65] many; foreach (&byte : many) *byte='m';
+    text::TextLine base=cache.layout_line((String)many[..],20,id)!!;
+    text::TextLineData* long_shape=text::line_resource(base)!!; base.release()!!;
+    cache.finish_frame()!!; held=dw::live_objects;
+    checks::check(checks::@fault_is(cache.layout_wrapped_line((String)many[..],20,id,text::line_wrap(1)!!),text::TEXT_FULL) && !cache.state.current.count && !cache.state.current.wrapped_count && !cache.state.current.used && !cache.state.current.wrapped_used && cache.state.previous.lines[0].system && dw::live_objects==held,"Actual wrap-plan capacity failure rolls back a prepared previous native base promotion");
+    one=cache.layout_wrapped_line((String)many[..],20,id,text::line_wrap(1,64)!!)!!;
+    checks::check(one.plan()!!.count==64 && text::line_resource(text::wrapped_line_resource(one)!!.original)!!==long_shape,"Successful explicit clamp publishes both cache layers over the same previously prepared original"); one.release()!!; cache.close()!!;
+    cache={}; cache.init(&system)!!;
+    one=cache.layout_wrapped_line("0",20,id,text::line_wrap(8)!!)!!;
+    text::WeakWrappedLine cached_only=one.downgrade()!!; one.release()!!;
+    file.release()!!; system.clear()!!;
+    checks::check(cache.layout_index()!!.wrapped_position==0 && checks::@fault_is(cached_only.upgrade(),ownership::STALE_HANDLE) && narrow.plan()!!.count==3 && narrow.size()!!.height==60,"Dual font-epoch refresh retires cache-only wrappers while independent old wrapped source stays usable");
+    narrow.release()!!; cache.close()!!; system.close()!!; registry.close()!!;
+    checks::check(dw::live_objects==baseline,"Native dual line cache closes all wrapper/base/source owners");
+    io::printn("Native wrapped cache V163 passed: clamp-aware keys, exact shared originals, dual current/previous reuse/indices, staged plan-failure rollback and independent font-epoch ownership");
+}
 fn void wrapped_owners() @noinline
 {
     uint baseline=dw::live_objects;
@@ -357,6 +407,7 @@ fn void resolution() @noinline
 }
 fn void run() @noinline
 {
+    wrapped_cache();
     wrapped_owners();
     frame_cache();
     retained_lines();

@@ -76,3 +76,7 @@ independent of cache pins. Wrapped caches and retained-line painting remain open
 with copied original-cluster rows and checked width/clamp options. It keeps the
 same native original and source pins; wrapper clones use separate wrapper leases.
 Wrapped frame caching and per-row paint/geometry remain separate.
+
+Wrapped owners now participate in the [same explicit frame cache](line-cache.md)
+through dual usage indices and atomic base/wrapper publication. Returned line and
+wrapper owners remain independent of cache retirement.
