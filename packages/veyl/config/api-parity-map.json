@@ -638,6 +638,48 @@
           "detail": "Synthetic bounds, cache, stale/source and failure checks."
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::update_window",
+      "status": "partial",
+      "reason": "Checked common-origin window access executes using scoped C3 erased updates or typed root reads. C3 callback/borrow and fault conventions differ; current-window lookup/background/common borrow services and native platform qualification remain.",
+      "implementation": [
+        {
+          "path": "src/ui/window/app_context.c3",
+          "detail": "V177 origin validation followed by existing same-App window scope forwarding."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t142.md",
+          "detail": "Five origins, expression counts, scope/root/type/nesting, cleanup and retained dependency evidence."
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "Executed checked/optimized common-window regressions."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::read_window",
+      "status": "partial",
+      "reason": "Checked common-origin window access executes using scoped C3 erased updates or typed root reads. C3 callback/borrow and fault conventions differ; current-window lookup/background/common borrow services and native platform qualification remain.",
+      "implementation": [
+        {
+          "path": "src/ui/window/app_context.c3",
+          "detail": "V177 origin validation followed by existing same-App window scope forwarding."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t142.md",
+          "detail": "Five origins, expression counts, scope/root/type/nesting, cleanup and retained dependency evidence."
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "Executed checked/optimized common-window regressions."
+        }
+      ]
     }
   ]
 }

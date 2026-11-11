@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "97e8546bb6661f9c02fb91b8161efc56035600885261295251f5313b264dde2c",
+  "parity_map_digest": "8bb1746bcdd3ffb742c1dd9add08c2280fac42d50b27deebfda4a33620ee7e1a",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -38902,7 +38902,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gpui.rs::AppContext::method::read_window",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Checked common-origin window access executes using scoped C3 erased updates or typed root reads. C3 callback/borrow and fault conventions differ; current-window lookup/background/common borrow services and native platform qualification remain.",
+        "implementation": [
+          {
+            "path": "src/ui/window/app_context.c3",
+            "detail": "V177 origin validation followed by existing same-App window scope forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-t142.md",
+            "detail": "Five origins, expression counts, scope/root/type/nesting, cleanup and retained dependency evidence."
+          },
+          {
+            "path": "tests/unit/context_facade.c3",
+            "detail": "Executed checked/optimized common-window regressions."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39016,7 +39035,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gpui.rs::AppContext::method::update_window",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Checked common-origin window access executes using scoped C3 erased updates or typed root reads. C3 callback/borrow and fault conventions differ; current-window lookup/background/common borrow services and native platform qualification remain.",
+        "implementation": [
+          {
+            "path": "src/ui/window/app_context.c3",
+            "detail": "V177 origin validation followed by existing same-App window scope forwarding."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-t142.md",
+            "detail": "Five origins, expression counts, scope/root/type/nesting, cleanup and retained dependency evidence."
+          },
+          {
+            "path": "tests/unit/context_facade.c3",
+            "detail": "Executed checked/optimized common-window regressions."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -149697,10 +149735,10 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 23,
+    "reviewed_items": 25,
     "statuses": {
-      "partial": 23,
-      "unreviewed": 5154
+      "partial": 25,
+      "unreviewed": 5152
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

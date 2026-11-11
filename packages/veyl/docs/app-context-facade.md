@@ -25,6 +25,19 @@ Only three straightforward forwarding macros are generated from
 cancellation stay handwritten. `tools/generate-context-facade.py --check` verifies
 the generated section without writing.
 
-See [T137 evidence](validation-t137.md). Wider window/background/context APIs keep
+The UI-side extension also supplies `@update_window` with an erased
+`ui::windows::AnyWindowHandle` target and a checked `ui::windows::Context` body,
+and `@read_window` with a typed `ui::window::WindowHandle{Type}` target and a
+checked entity read context. Both accept the same checked origins. Each origin
+and target expression is evaluated once; origin validation precedes target scope
+entry and the body. A typed read checks the current root type. Cross-window
+nesting is allowed; same-window reentry follows the existing busy guard. Normal
+returns and faults close temporary scopes/pins through existing cleanup.
+
+This does not add `with_window(entity_id, ...)`: selecting the entity's most
+recently referenced window requires a separate retained association. It does not
+infer that association from the window dependency list.
+
+See [T137 evidence](validation-t137.md). Wider background/context APIs keep
 CORE-08 partial. These conventions provide runtime checks and explicit cleanup;
 they do not establish memory safety or compiler-enforced moves.

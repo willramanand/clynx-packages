@@ -1,11 +1,12 @@
 // V172: shared facade delegates to the existing checked C3 engines.
 module context_facade_checks;
 import gpui @public, gpui::app_context @public, gpui::entity @public, gpui::globals @public;
-import ui, ui::elements, ui::view, ui::views, ui::windows @public, ownership, std::io, libc;
+import ui, ui::elements, ui::view, ui::views, ui::windows @public, ui::window @public, ownership, std::io, libc;
 alias facade=module gpui::app_context;
 alias entity=module gpui::entity;
 alias globals=module gpui::globals;
 alias windows=module ui::windows;
+alias window=module ui::window;
 alias view=module ui::view;
 alias views=module ui::views;
 alias el=module ui::elements;
@@ -23,6 +24,7 @@ alias OwnedEntity=entity::Entity{Owned};
 alias OwnedConstruction=entity::Construction{Owned};
 excuse { EXPECTED_FAULT }
 uint evaluations, bodies, owned, drops;
+uint target_evaluations;
 fn void check(bool value,String message)
 {
     if (!value) { io::eprintfn("APP CONTEXT V172 CHECK FAILED: %s",message); libc::exit(1); }
@@ -34,6 +36,11 @@ macro bool @fault_is(#expression,fault expected)
 }
 fn gpui::App* counted(gpui::App* app) { evaluations++; return app; }
 fn Context counted_context(Context context) { evaluations++; return context; }
+fn GlobalContext counted_global(GlobalContext context) { evaluations++; return context; }
+fn Construction counted_construction(Construction context) { evaluations++; return context; }
+fn windows::Context counted_window(windows::Context context) { evaluations++; return context; }
+fn windows::AnyWindowHandle counted_target(windows::AnyWindowHandle target) { target_evaluations++; return target; }
+fn window::WindowHandle{Value} counted_typed_target(window::WindowHandle{Value} target) { target_evaluations++; return target; }
 fn Owned make_owned(uint number) { owned++; return {number,true}; }
 fn void Owned.dispose(&self)
 {
@@ -213,8 +220,191 @@ fn void window_origin()
     handle.remove()!!; registry.close()!!; root.release()!!; erased.close()!!; model.release()!!;
     store.close()!!; app.close()!!;
 }
+// V177: common origin validation delegates to authoritative window/root scopes.
+struct WindowFixture
+{
+    gpui::App app; Store store; views::Registry erased; windows::Registry registry;
+    Entity first,second; view::View{Value} first_view,second_view;
+    windows::AnyWindowHandle a,b; window::WindowHandle{Value} typed_a,typed_b;
+}
+fn void? render_window_value(Context context,el::ComposeContext builder)
+{
+    (void)context.read()!;
+    (void)globals::get{Setting}(builder.app()!)!;
+}
+fn void? render_window_setting(entity::Context{Setting} context,el::ComposeContext builder) { }
+fn void WindowFixture.init(&self)
+{
+    self.app.init()!!; self.store.init(&self.app)!!; self.erased.init(&self.app)!!; self.registry.init(&self.app)!!;
+    globals::set{Setting}(&self.app,{7})!!;
+    self.first=self.store.new({1})!!; self.second=self.store.new({2})!!;
+    self.first_view=view::clone_entity{Value}(&self.app,self.first,&render_window_value)!!;
+    self.second_view=view::clone_entity{Value}(&self.app,self.second,&render_window_value)!!;
+    views::AnyView prepared=view::erase_clone{Value}(&self.erased,self.first_view)!!;
+    self.a=self.registry.create(&prepared)!!;
+    prepared=view::erase_clone{Value}(&self.erased,self.second_view)!!;
+    self.b=self.registry.create(&prepared)!!;
+    self.typed_a=window::downcast{Value}(self.a)!!; self.typed_b=window::downcast{Value}(self.b)!!;
+}
+fn void WindowFixture.close(&self)
+{
+    self.registry.remove_all()!!; self.registry.close()!!;
+    self.first_view.release()!!; self.second_view.release()!!; self.erased.close()!!;
+    self.first.release()!!; self.second.release()!!; self.store.close()!!; self.app.close()!!;
+}
+fn uint entity_owners(Entity value)
+{ return value.pin.registry.slots[value.pin.registry.leases[value.pin.lease-1].slot].strong; }
+macro void @window_pair(#origin,WindowFixture* fixture)
+{
+    facade::@update_window{Value}(#origin,counted_target(fixture.b); windows::Context current)
+    { check(current.app()!!==&fixture.app && current.info()!!.id.equals(fixture.b.id),"Window target update preserves original app and exact target identity"); bodies++; }!!;
+    facade::@read_window{Value}(#origin,counted_typed_target(fixture.typed_b); Context model)
+    { check(model.read()!!.number==2,"Typed target facade reads its current checked root"); bodies++; }!!;
+}
+fn void window_targets_origins()
+{
+    WindowFixture* fixture=mem::new(WindowFixture); fixture.init();
+    uint owners=entity_owners(fixture.second);
+    evaluations=target_evaluations=bodies=0;
+    @window_pair(counted(&fixture.app),fixture);
+    check(evaluations==2 && target_evaluations==2 && bodies==2,"App origin and both target expressions evaluate once per facade operation");
+    Context saved_entity; GlobalContext saved_global; Construction saved_construction; windows::Context saved_window;
+    fixture.first.@read(&fixture.app; Context origin)
+    { saved_entity=origin; @window_pair(counted_context(origin),fixture); }!!;
+    globals::@read{Setting}(&fixture.app; GlobalContext origin)
+    { saved_global=origin; @window_pair(counted_global(origin),fixture); }!!;
+    Value source={3};
+    Entity constructed=facade::@new{Value}(&fixture.app,&fixture.store,&source; Construction origin)
+    { saved_construction=origin; @window_pair(counted_construction(origin),fixture); }!!;
+    constructed.release()!!;
+    facade::@update_window{Value}(&fixture.app,fixture.a; windows::Context origin)
+    {
+        saved_window=origin; @window_pair(counted_window(origin),fixture);
+        uint count=bodies;
+        check(@fault_is(facade::@update_window{Value}(origin,fixture.a; windows::Context nested) { bodies++; },windows::WINDOW_BUSY) &&
+            @fault_is(facade::@read_window{Value}(origin,fixture.typed_a; Context nested) { bodies++; },windows::WINDOW_BUSY) && bodies==count,
+            "Same-window nested update/read reject before callback while cross-window nesting succeeds");
+    }!!;
+    check(evaluations==10 && target_evaluations==10 && bodies==10 && !fixture.app.active_scopes && entity_owners(fixture.second)==owners,
+        "All five origin kinds preserve expression counts and release every temporary root/scope owner");
+    bodies=0; ulong serial=windows::access(fixture.b)!!.serial;
+    check(@fault_is(facade::@update_window{Value}(saved_entity,fixture.b; windows::Context target) { bodies++; },gpui::STALE_CONTEXT) &&
+        @fault_is(facade::@read_window{Value}(saved_global,fixture.typed_b; Context target) { bodies++; },gpui::STALE_GLOBAL) &&
+        @fault_is(facade::@update_window{Value}(saved_construction,fixture.b; windows::Context target) { bodies++; },gpui::STALE_CONTEXT) &&
+        @fault_is(facade::@read_window{Value}(saved_window,fixture.typed_b; Context target) { bodies++; },windows::STALE_WINDOW_SCOPE) &&
+        !bodies && windows::access(fixture.b)!!.serial==serial && entity_owners(fixture.second)==owners,
+        "Every expired scoped origin rejects before target scope admission/body or temporary owner changes");
+    fixture.close(); mem::free(fixture);
+}
+fn void? window_update_exit(gpui::App* app,windows::AnyWindowHandle target,windows::Context* saved,bool fail)
+{
+    facade::@update_window{Value}(app,target; windows::Context current)
+    { *saved=current; current.refresh()!; if (fail) return EXPECTED_FAULT~; return; }!;
+    bodies++;
+}
+fn void? window_read_exit(gpui::App* app,window::WindowHandle{Value} target,Context* saved,bool fail)
+{
+    facade::@read_window{Value}(app,target; Context current)
+    { *saved=current; (void)current.read()!; if (fail) return EXPECTED_FAULT~; return; }!;
+    bodies++;
+}
+fn void window_targets_cleanup()
+{
+    WindowFixture* fixture=mem::new(WindowFixture); fixture.init();
+    uint owners=entity_owners(fixture.second); windows::Context saved_window; Context saved_model; bodies=0;
+    window_update_exit(&fixture.app,fixture.b,&saved_window,false)!!;
+    check(@fault_is(saved_window.info(),windows::STALE_WINDOW_SCOPE) && !bodies,"Ordinary return from forwarded update expires its window guard");
+    check(@fault_is(window_update_exit(&fixture.app,fixture.b,&saved_window,true),EXPECTED_FAULT) &&
+        @fault_is(saved_window.info(),windows::STALE_WINDOW_SCOPE),"Fault return from forwarded update expires its window guard");
+    window_read_exit(&fixture.app,fixture.typed_b,&saved_model,false)!!;
+    check(@fault_is(saved_model.read(),gpui::STALE_CONTEXT) && !bodies,"Ordinary return from forwarded reader expires its root scope");
+    check(@fault_is(window_read_exit(&fixture.app,fixture.typed_b,&saved_model,true),EXPECTED_FAULT) &&
+        @fault_is(saved_model.read(),gpui::STALE_CONTEXT) && entity_owners(fixture.second)==owners && !fixture.app.active_scopes,
+        "Fault/normal reader exits release the typed root clone and scope pin exactly once");
+    facade::@read_window{Value}(&fixture.app,fixture.typed_b; Context model)
+    {
+        check(entity_owners(fixture.second)==owners+2 && model.read()!!.number==2,"Typed reader owns exactly its temporary root clone and scope pin");
+        check(@fault_is(model.set({0}),gpui::READ_ONLY),"Common window reader retains authoritative read-only model scope");
+    }!!;
+    gpui::ScopeToken[gpui::LIMIT] scopes;
+    for (uint i=0;i<gpui::LIMIT;i++) scopes[i]=gpui::begin_scope(&fixture.app,{},false)!!;
+    check(@fault_is(facade::@read_window{Value}(&fixture.app,fixture.typed_b; Context model) { bodies++; },gpui::CAPACITY) && !bodies &&
+        entity_owners(fixture.second)==owners,"Root scope capacity failure rolls back admitted window guard and typed clone");
+    for (uint i=0;i<gpui::LIMIT;i++) gpui::end_scope(scopes[i]);
+    @window_pair(&fixture.app,fixture);
+    check(bodies==2 && !fixture.app.active_scopes && entity_owners(fixture.second)==owners,"Window scopes remain retryable after normal/fault/capacity exits");
+    fixture.close(); mem::free(fixture);
+}
+fn void window_targets_identity()
+{
+    WindowFixture* fixture=mem::new(WindowFixture); fixture.init();
+    WindowFixture* foreign=mem::new(WindowFixture); foreign.init();
+    uint owners=entity_owners(fixture.second); bodies=0;
+    check(@fault_is(facade::@update_window{Value}(&foreign.app,fixture.b; windows::Context current) { bodies++; },gpui::WRONG_APP) &&
+        @fault_is(facade::@read_window{Value}(&foreign.app,fixture.typed_b; Context current) { bodies++; },gpui::WRONG_APP) && !bodies && entity_owners(fixture.second)==owners,
+        "Foreign App origins reject both window target operations before callbacks or root ownership changes");
+    gpui::App moved=fixture.app;
+    check(@fault_is(facade::@update_window{Value}(&moved,fixture.b; windows::Context current) { bodies++; },gpui::APP_MOVED) && !bodies,
+        "Copied address-stable App lacks common window facade authority");
+    windows::Registry moved_registry=fixture.registry; windows::AnyWindowHandle redirected=fixture.b; redirected.registry=&moved_registry;
+    check(@fault_is(facade::@update_window{Value}(&fixture.app,redirected; windows::Context current) { bodies++; },windows::REGISTRY_MOVED) && !bodies,
+        "Moved window registry rejects target admission");
+    uint thread=fixture.app.thread; fixture.app.thread++;
+    check(@fault_is(facade::@update_window{Value}(&fixture.app,fixture.b; windows::Context current) { bodies++; },gpui::WRONG_THREAD) &&
+        @fault_is(facade::@read_window{Value}(&fixture.app,fixture.typed_b; Context current) { bodies++; },gpui::WRONG_THREAD) && !bodies,
+        "Both common window target operations preserve optimized-build thread guards"); fixture.app.thread=thread;
+    views::AnyView replacement=view::erase_clone{Value}(&fixture.erased,fixture.second_view)!!;
+    fixture.a=fixture.a.replace_root(&replacement)!!;
+    facade::@read_window{Value}(&fixture.app,fixture.typed_a; Context current)
+    { check(current.read()!!.number==2,"Typed facade reads the current replacement root instead of an old entity"); }!!;
+    entity::Store{Setting} settings; settings.init(&fixture.app)!!; entity::Entity{Setting} other=settings.new({9})!!;
+    view::View{Setting} other_view=view::clone_entity{Setting}(&fixture.app,other,&render_window_setting)!!;
+    replacement=view::erase_clone{Setting}(&fixture.erased,other_view)!!;
+    fixture.a=fixture.a.replace_root(&replacement)!!;
+    owners=entity_owners(fixture.first);
+    check(@fault_is(facade::@read_window{Value}(&fixture.app,fixture.typed_a; Context current) { bodies++; },windows::TYPE_MISMATCH) && !bodies &&
+        entity_owners(fixture.first)==owners,"Changed root type rejects old typed target without retaining previous model");
+    facade::@update_window{Value}(&fixture.app,fixture.a; windows::Context current)
+    { check(current.info()!!.root_type==Setting,"Erased update remains valid after root type replacement"); }!!;
+    replacement=view::erase_clone{Value}(&fixture.erased,fixture.first_view)!!;
+    fixture.a=fixture.a.replace_root(&replacement)!!;
+    other_view.release()!!; other.release()!!; settings.close()!!;
+    windows::AnyWindowHandle stale=fixture.b; window::WindowHandle{Value} stale_typed=fixture.typed_b;
+    fixture.b.remove()!!;
+    check(@fault_is(facade::@update_window{Value}(&fixture.app,stale; windows::Context current) { bodies++; },windows::STALE_WINDOW) &&
+        @fault_is(facade::@read_window{Value}(&fixture.app,stale_typed; Context current) { bodies++; },windows::STALE_WINDOW) && !bodies,
+        "Removed target identity rejects both facade callbacks");
+    replacement=view::erase_clone{Value}(&fixture.erased,fixture.second_view)!!; fixture.b=fixture.registry.create(&replacement)!!;
+    check(fixture.b.id.slot==stale.id.slot && fixture.b.id.generation!=stale.id.generation &&
+        @fault_is(facade::@update_window{Value}(&fixture.app,stale; windows::Context current) { bodies++; },windows::STALE_WINDOW),
+        "Reused window slot cannot revive old target generation");
+    foreign.close(); mem::free(foreign); fixture.close();
+    check(@fault_is(facade::@read_window{Value}(&fixture.app,stale_typed; Context current) { bodies++; },gpui::APP_CLOSED) && !bodies,
+        "Closed App origin rejects before closed target registry lookup"); mem::free(fixture);
+}
+fn void window_targets_dependencies()
+{
+    WindowFixture* fixture=mem::new(WindowFixture); fixture.init();
+    check(fixture.a.render()!! && fixture.b.render()!! && !fixture.a.info()!!.dirty && !fixture.b.info()!!.dirty,
+        "Common window fixture commits two independent retained CPU windows");
+    check(fixture.a.info()!!.entity_dependencies==1 && fixture.a.info()!!.global_dependencies==1,"Existing render captures root/global dependencies");
+    fixture.app.capture={.active=true,.recording=true};
+    facade::@read_window{Value}(&fixture.app,fixture.typed_a; Context model)
+    { (void)model.read()!!; (void)globals::get{Setting}(&fixture.app)!!; }!!;
+    check(fixture.app.capture.reads.entity_count==1 && fixture.app.capture.reads.global_count==1 &&
+        fixture.app.capture.reads.entities[0].equals(fixture.first.id(&fixture.app)!!),"Forwarded typed root read preserves existing entity/global capture semantics"); fixture.app.capture={};
+    facade::@update_window{Value}(&fixture.app,fixture.a; windows::Context origin)
+    { facade::@update_entity{Value}(origin,fixture.first; Context model) { model.set({8})!!; }!!; }!!;
+    check(fixture.a.info()!!.dirty && !fixture.b.info()!!.dirty && fixture.a.render()!!,"Window-origin model update invalidates only its retained dependent window");
+    facade::@update_window{Value}(&fixture.app,fixture.b; windows::Context origin)
+    { facade::@update_global{Setting}(origin; GlobalContext settings) { settings.set({9})!!; }!!; }!!;
+    check(fixture.a.info()!!.dirty && fixture.b.info()!!.dirty && !fixture.app.active_scopes,"Window-origin global update retains both-window dependency invalidation");
+    fixture.close(); mem::free(fixture);
+}
 fn void run()
 {
     forwarding(); provenance(); construction(); scoped_failure_and_capacity(); window_origin();
+    window_targets_origins(); window_targets_cleanup(); window_targets_identity(); window_targets_dependencies();
     io::printn("AppContext V172 checks passed: checked shared origins, one-shot construction, explicit ownership, provenance, scope/fault/capacity cleanup");
+    io::printn("Common window target facade V177 passed: five origins, expression/provenance/type/nesting guards, dependency capture and explicit cleanup");
 }
