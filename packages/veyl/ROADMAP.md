@@ -9,7 +9,10 @@ VeryaOS/Lumen and the Vortex launcher/Ember & Ash are distinct design acceptance
 targets, with custom typography, vector assets, materials, states and motion.
 Helios is read-only reference; no launcher migration is authorized here.
 
-After the active path slice, prioritize typography/assets, gradients/shadows and
+T95 adds filled/stroked paths. T96 adds copied installed font family/face selectors
+and matching atlas/editor geometry ([evidence](docs/validation-t96.md)).
+[Progress](docs/port-progress.md) uses a fixed core checklist, with Kit excluded.
+Next prioritize bundled font providers and typography/assets, gradients/shadows and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
 for the versioned C API, bundle/style tables, typed reactive store, native
 expression VM, retained keyed patches and optional QuickJS. Build those as

@@ -8,6 +8,8 @@ Svelte-style compiled bundles, native reactive bindings and optional scripting.
 [Product direction](docs/product-direction.md) records the supplied framework
 design and the VeryaOS/Lumen and Vortex/Ember & Ash proof targets. GPUI core
 porting continues; GPUI Kit is outside current scope except justified reuse.
+[Progress estimates](docs/port-progress.md) use a fixed GPUI-core capability
+checklist with evidence; they do not claim audited API coverage or release readiness.
 
 ```powershell
 ./tools/bootstrap.ps1   # explicit development downloads, pinned SHA256

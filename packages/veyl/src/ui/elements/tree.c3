@@ -54,6 +54,7 @@ struct Element
     image::Owner image_source;
     ui::Color image_tint;
     uint font_size;
+    text::Font font_face;
     editing::Selection selection;
     editing::Range marked_range;
     ActionListener[ACTION_LISTENERS] action_listeners;
@@ -132,6 +133,7 @@ fn Element Element.shaped_label(self, String value, uint pixels, ui::Color color
 {
     self.text = value; self.font_size = pixels; self.foreground = color; self.shaped = true; self.editable = false; self.composing = false; return self;
 }
+fn Element Element.font(self,text::Font font) { self.font_face=font; return self; }
 fn Element Element.text_field(self, ui::Action action, String value, uint pixels, editing::Selection selection, ui::Color color)
 {
     self = self.shaped_label(value, pixels, color).on_click(action).clip();
@@ -161,7 +163,7 @@ struct Slot
 }
 struct Hit { ElementId id; ui::Rect bounds; ui::Action action; }
 struct FocusEntry { ElementId id; ui::Rect bounds; ui::Action action; bool editable; }
-struct TextField { ElementId id; ui::Rect clip; float x, y; sz offset, length; uint font_size, caret; }
+struct TextField { ElementId id; ui::Rect clip; float x, y; sz offset, length; uint font_size, caret; text::Font font; }
 struct KeyArm { ElementId id; ui::Action action; input::Key key; }
 struct ScrollRegion { ElementId id; ui::Rect bounds; uint parent; }
 struct ScrollInfo { float offset, limit, minimum; }
@@ -422,7 +424,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     State* state = validate_tree(tree)!;
     if (state.active) return FRAME_BUSY~;
     if (!finite_rect(viewport) || !valid_element(root)) return INVALID_ELEMENT~;
-    if (root.shaped) text::valid(root.text, root.font_size)!;
+    if (root.shaped) { text::valid(root.text, root.font_size)!; root.font_face=root.font_face.canonical()!; }
     if (root.text.len > state.text.len) return CAPACITY~;
     if (state.epoch == ulong::max) return GENERATION_EXHAUSTED~;
     state.staging.images.reset()!;
@@ -479,7 +481,7 @@ fn Node? Frame.add(self, Node parent, Element element)
         !path_equals(state.nodes[state.uniform_row].path,owner.path) &&
         !path_ancestor(state.nodes[state.uniform_row].path,owner.path)) return WRONG_PHASE~;
     if (!owner.style.is_container || !valid_element(element)) return INVALID_ELEMENT~;
-    if (element.shaped) text::valid(element.text, element.font_size)!;
+    if (element.shaped) { text::valid(element.text, element.font_size)!; element.font_face=element.font_face.canonical()!; }
     for (uint child = owner.first_child; child; child = state.nodes[child - 1].next_sibling)
     {
         if (state.nodes[child - 1].style.key == element.key) return DUPLICATE_KEY~;
@@ -524,7 +526,7 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
             ui::Rect clip = node.clip_bounds.intersection(content_bounds(node))!;
             state.candidate_fields[state.candidate_field_count++] = {node.id, clip,
                 text_origin_x(state, node), node.bounds.y + (node.bounds.height - node.text_run.height) / 2,
-                node.text_offset, node.text_length, node.style.font_size, node.style.selection.caret};
+                node.text_offset, node.text_length, node.style.font_size, node.style.selection.caret,node.style.font_face};
         }
     }
     ui::Rect child_clip = node.clip_bounds;

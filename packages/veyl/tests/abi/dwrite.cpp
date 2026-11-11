@@ -15,7 +15,10 @@ extern "C" uint32_t text_c_fact(uint32_t index) {
         DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, DWRITE_TEXTURE_CLEARTYPE_3x1,
         CP_UTF8, MB_ERR_INVALID_CHARS, __uuidof(IDWriteFactory).Data1,
         sizeof(DWRITE_HIT_TEST_METRICS), offsetof(DWRITE_HIT_TEST_METRICS, length),
-        offsetof(DWRITE_HIT_TEST_METRICS, left), offsetof(DWRITE_HIT_TEST_METRICS, bidiLevel)
+        offsetof(DWRITE_HIT_TEST_METRICS, left), offsetof(DWRITE_HIT_TEST_METRICS, bidiLevel),
+        DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_STYLE_OBLIQUE,
+        DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STRETCH_ULTRA_CONDENSED,
+        DWRITE_FONT_STRETCH_ULTRA_EXPANDED, sizeof(BOOL)
     };
     return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

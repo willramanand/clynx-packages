@@ -26,7 +26,7 @@ fn void? prepare_content(State* state) @private
         if (node.style.shaped)
         {
             String value=(String)state.text[node.text_offset:node.text_length];
-            node.text_run=node.style.editable ? state.staging.atlas.measure(value,node.style.font_size)! : state.staging.atlas.prepare(value,node.style.font_size)!;
+            node.text_run=node.style.editable ? state.staging.atlas.measure(value,node.style.font_size,node.style.font_face)! : state.staging.atlas.prepare(value,node.style.font_size,node.style.font_face)!;
             width=node.text_run.width; height=node.text_run.height;
         }
         if (node.style.has_image)

@@ -5,15 +5,25 @@
     "IDWriteFactory": {
       "guid": "b859ee5a-d838-4b5b-a2e8-1adc7d93db48",
       "slots": {
+        "GetSystemFontCollection": 3,
         "CreateTextFormat": 15,
         "CreateTextLayout": 18,
         "CreateGlyphRunAnalysis": 23
       }
     },
+    "IDWriteFontCollection": {
+      "guid": "a84cee02-3eea-4eee-a827-87c1a02a0fcc",
+      "slots": {
+        "FindFamilyName": 5
+      }
+    },
     "IDWriteTextFormat": {
       "guid": "9c906818-31d7-4fd3-a151-7c5e225db55a",
       "slots": {
-        "SetWordWrapping": 5
+        "SetWordWrapping": 5,
+        "GetFontWeight": 22,
+        "GetFontStyle": 23,
+        "GetFontStretch": 24
       }
     },
     "IDWriteTextLayout": {

@@ -1,6 +1,6 @@
 // Private DirectWrite ABI. Slots generated from pinned SDK inheritance.
 module platform::windows::dwrite @private;
-import platform::windows::dwrite::slots @public, std::math;
+import platform::windows::dwrite::slots @public, std::math, text @public;
 alias s = module platform::windows::dwrite::slots;
 struct Guid { uint a; ushort b, c; char[8] d; }
 struct Object { void** table; }
@@ -10,9 +10,12 @@ struct Rect { int left, top, right, bottom; }
 struct Matrix { float a, b, c, d, x, y; }
 struct GlyphRun { Object* face; float size; uint count; ushort* indices; float* advances; void* offsets; int sideways; uint bidi; }
 struct HitMetrics { uint position, length; float x, y, width, height; uint bidi; int is_text, trimmed; }
-struct Layout { Object* factory; Object* format; Object* layout; Metrics metrics; Overhang overhang; }
+struct Layout { Object* factory; Object* collection; Object* format; Object* layout; Metrics metrics; Overhang overhang; }
 alias Release = fn uint(Object*);
 alias CreateFormat = fn int(Object*, ushort*, Object*, uint, uint, uint, float, ushort*, Object**);
+alias GetCollection = fn int(Object*,Object**,int);
+alias FindFamily = fn int(Object*,ushort*,uint*,int*);
+alias GetFaceValue = fn uint(Object*);
 alias CreateLayout = fn int(Object*, ushort*, uint, Object*, float, float, Object**);
 alias SetWrapping = fn int(Object*, uint);
 alias SetDimension = fn int(Object*, float);
@@ -51,16 +54,28 @@ fn void release(Object** object)
 }
 fn void Layout.close(&self)
 {
-    release(&self.layout); release(&self.format); release(&self.factory);
+    release(&self.layout); release(&self.format); release(&self.collection); release(&self.factory);
 }
 fn bool Layout.open(&self, ushort[] value, uint size)
+    => self.open_font(value,size,text::font()!!);
+fn bool Layout.open_font(&self,ushort[] value,uint size,text::Font font)
 {
+    if (self.factory || self.format || self.layout || self.collection || !size || size > 128) return false;
+    text::Font? selected=text::canonical_font(font);
+    if (catch selected) return false;
+    ushort[128] family;
+    int family_length=to_utf16(65001,8,&selected.storage[0],(int)selected.length,&family[0],127);
+    if (family_length <= 0) return false;
+    family[family_length]=0;
     int status = create_factory(0, &factory_guid, &self.factory);
     if (!acquired(status, self.factory)) return false;
-    ushort[9] family = {'S','e','g','o','e',' ','U','I',0};
+    status=((GetCollection)self.factory.table[s::IDWRITEFACTORY_GETSYSTEMFONTCOLLECTION])(self.factory,&self.collection,0);
+    if (!acquired(status,self.collection)) return false;
+    uint family_index; int exists;
+    if (((FindFamily)self.collection.table[s::IDWRITEFONTCOLLECTION_FINDFAMILYNAME])(self.collection,&family[0],&family_index,&exists) < 0 || !exists) return false;
     ushort[6] locale = {'e','n','-','u','s',0};
     status = ((CreateFormat)self.factory.table[s::IDWRITEFACTORY_CREATETEXTFORMAT])(
-        self.factory, &family[0], null, 400, 0, 5, (float)size, &locale[0], &self.format);
+        self.factory, &family[0], self.collection, selected.weight, (uint)selected.slant, (uint)selected.stretch, (float)size, &locale[0], &self.format);
     if (!acquired(status, self.format)) return false;
     if (((SetWrapping)self.format.table[s::IDWRITETEXTFORMAT_SETWORDWRAPPING])(self.format, 1) < 0) return false;
     status = ((CreateLayout)self.factory.table[s::IDWRITEFACTORY_CREATETEXTLAYOUT])(
@@ -73,6 +88,9 @@ fn bool Layout.open(&self, ushort[] value, uint size)
         ((SetDimension)self.layout.table[s::IDWRITETEXTLAYOUT_SETMAXHEIGHT])(self.layout, self.metrics.height) < 0) return false;
     return ((GetOverhang)self.layout.table[s::IDWRITETEXTLAYOUT_GETOVERHANGMETRICS])(self.layout, &self.overhang) >= 0;
 }
+fn uint Layout.font_weight(&self) => ((GetFaceValue)self.format.table[s::IDWRITETEXTFORMAT_GETFONTWEIGHT])(self.format);
+fn uint Layout.font_slant(&self) => ((GetFaceValue)self.format.table[s::IDWRITETEXTFORMAT_GETFONTSTYLE])(self.format);
+fn uint Layout.font_stretch(&self) => ((GetFaceValue)self.format.table[s::IDWRITETEXTFORMAT_GETFONTSTRETCH])(self.format);
 alias Query = fn int(Callback*, Guid*, void**);
 alias Ref = fn uint(Callback*);
 alias Snapping = fn int(Callback*, void*, int*);

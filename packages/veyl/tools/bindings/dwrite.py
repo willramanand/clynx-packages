@@ -9,8 +9,9 @@ ROOT = Path(__file__).resolve().parents[2]
 HEADER = Path(r'C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0\um\dwrite.h')
 HASH = 'e991bb9037949bb1c03bdf34eee04a8dd8c0578d2504d41913a711ce77c697de'
 SELECTED = {
-    'IDWriteFactory': ['CreateTextFormat', 'CreateTextLayout', 'CreateGlyphRunAnalysis'],
-    'IDWriteTextFormat': ['SetWordWrapping'],
+    'IDWriteFactory': ['GetSystemFontCollection', 'CreateTextFormat', 'CreateTextLayout', 'CreateGlyphRunAnalysis'],
+    'IDWriteFontCollection': ['FindFamilyName'],
+    'IDWriteTextFormat': ['SetWordWrapping', 'GetFontWeight', 'GetFontStyle', 'GetFontStretch'],
     'IDWriteTextLayout': ['SetMaxWidth', 'SetMaxHeight', 'Draw', 'GetMetrics', 'GetOverhangMetrics', 'HitTestPoint', 'HitTestTextPosition', 'HitTestTextRange'],
     'IDWriteGlyphRunAnalysis': ['GetAlphaTextureBounds', 'CreateAlphaTexture'],
 }

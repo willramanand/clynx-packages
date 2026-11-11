@@ -14,7 +14,7 @@ fn void? update_text_scroll(State* state, NodeData* node) @private
     if (state.window_active && !node.style.disabled && node.id.equals(state.focused))
     {
         String value = (String)state.text[node.text_offset:node.text_length];
-        text::Caret caret = state.staging.atlas.caret(value, node.style.font_size, node.style.selection.caret)!;
+        text::Caret caret = state.staging.atlas.caret(value, node.style.font_size, node.style.selection.caret,node.style.font_face)!;
         if (caret.x < slot.text_scroll) slot.text_scroll = caret.x;
         if (caret.x > slot.text_scroll + area.width - 1) slot.text_scroll = caret.x - area.width + 1;
         if (slot.text_scroll < 0) slot.text_scroll = 0;
@@ -53,7 +53,7 @@ fn void? paint_text(State* state, NodeData* node) @private
         {
             uint start = node.style.selection.anchor < node.style.selection.caret ? node.style.selection.anchor : node.style.selection.caret;
             uint end = node.style.selection.anchor > node.style.selection.caret ? node.style.selection.anchor : node.style.selection.caret;
-            text::Regions regions = state.staging.atlas.selection_regions(value, node.style.font_size, start, end)!;
+            text::Regions regions = state.staging.atlas.selection_regions(value, node.style.font_size, start, end,node.style.font_face)!;
             foreach (region : regions.storage[:regions.count]) state.staging.quad({x + region.x, y + region.y, region.width, region.height}, ui::rgb(0x355a88))!;
         }
         if (node.text_length)
@@ -65,7 +65,7 @@ fn void? paint_text(State* state, NodeData* node) @private
             {
                 float remaining = end - (float)start;
                 uint requested = remaining > text::WIDTH ? text::WIDTH : (uint)math::ceil(remaining);
-                text::Run tile = state.staging.atlas.prepare_region(value, node.style.font_size, start, requested)!;
+                text::Run tile = state.staging.atlas.prepare_region(value, node.style.font_size, start, requested,node.style.font_face)!;
                 state.staging.@clip({x + (float)start, area.y, (float)tile.span, area.height})
                 {
                     state.staging.shaped_run(tile, x, y, node.style.foreground)!;
@@ -76,7 +76,7 @@ fn void? paint_text(State* state, NodeData* node) @private
         if (active && node.style.composing && node.style.marked_range.start != node.style.marked_range.end)
         {
             text::Regions marked = state.staging.atlas.selection_regions(value, node.style.font_size,
-                node.style.marked_range.start, node.style.marked_range.end)!;
+                node.style.marked_range.start, node.style.marked_range.end,node.style.font_face)!;
             foreach (region : marked.storage[:marked.count])
             {
                 if (region.height > 0) state.staging.quad({x + region.x, y + region.y + region.height - 1, region.width, 1}, node.style.foreground)!;
@@ -84,7 +84,7 @@ fn void? paint_text(State* state, NodeData* node) @private
         }
         if (active)
         {
-            text::Caret caret = state.staging.atlas.caret(value, node.style.font_size, node.style.selection.caret)!;
+            text::Caret caret = state.staging.atlas.caret(value, node.style.font_size, node.style.selection.caret,node.style.font_face)!;
             ui::Rect area = content_bounds(node);
             float point = x + caret.x;
             float stroke = point - 0.5f;
@@ -115,7 +115,7 @@ fn text::TextHit? Tree.text_hit(&self, ElementId id, float x, float y)
     {
         if (!field.id.equals(id)) continue;
         String value = (String)state.committed_text[field.offset:field.length];
-        text::TextHit hit = state.scene.atlas.hit_text(value, field.font_size, x - field.x, y - field.y)!;
+        text::TextHit hit = state.scene.atlas.hit_text(value, field.font_size, x - field.x, y - field.y,field.font)!;
         hit.inside = hit.inside && field.clip.contains(x, y);
         return hit;
     }
@@ -151,7 +151,7 @@ fn ui::Rect? Tree.text_caret(&self, ElementId id)
     {
         if (!field.id.equals(id)) continue;
         String value = (String)state.committed_text[field.offset:field.length];
-        text::Caret caret = state.scene.atlas.caret(value, field.font_size, field.caret)!;
+        text::Caret caret = state.scene.atlas.caret(value, field.font_size, field.caret,field.font)!;
         float x = field.x + caret.x - 0.5f;
         if (field.clip.width >= 1)
         {

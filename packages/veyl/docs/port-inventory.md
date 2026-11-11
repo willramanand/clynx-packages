@@ -12,7 +12,8 @@ T84 adds the first [API audit slice](api-audit.md) and its
 [contract ledger](api-audit.json): root reexports plus selected context,
 Element/View and layout contracts. It identifies missing behavior and records an
 isolated exact Taffy 0.15.0 dependency proof. Transitive public APIs still need
-further enumeration; no audited full-port percentage is available. T85 adds
+further enumeration; no audited full-port percentage is available. The separate
+[planning estimate](port-progress.md) uses a fixed weighted capability checklist. T85 adds
 shared typed measurement values and dynamic C3 measured-leaf callback evidence
 through that bridge. Full production style/text/frame integration remains open.
 T86 promotes the kernel into the Windows build behind a checked C3 engine with
@@ -63,7 +64,7 @@ has not run. The validation reports contain the actual evidence.
 | Entity/context/weak ownership | Partial: checked explicit leases, value/resource scopes, owned state lifecycle, reservation/cancel/insert with checked construction identity scopes, weak self references and copied final-release watches checked headlessly; broader construction/app/async contexts remain |
 | Notifications/subscriptions/events | Partial: coalesced weak observations, distinct copied/adopted typed events, checked payload views, explicit discard and registration-order weak delivery through shared FIFO effects checked headlessly; window-bound callbacks, broader subscriptions and executor/deferred activation parity remain |
 | App globals and services | Partial: typed per-app storage, checked read/update, coalesced weak observers, explicit service adopt/clone/take/erase and reverse teardown checked headlessly; concrete native services, richer contexts and upstream deferred subscription activation parity remain |
-| Dependency invalidation | Partial: demand dirty flag; entity-to-window dependency tracking and retained subtree invalidation remain |
+| Dependency invalidation | Partial: committed entity/global-to-window reads drive demand invalidation (T93); per-view retained subtree caches remain |
 | Views and custom elements | Partial: built-in descriptions and typed custom leaf request/measure/prepaint/paint with owned phase states; eager consumed components and typed entity-backed views now compose subtrees; dynamic AnyView now has checked ownership/weak/downcast evidence; custom child graphs and prepared AnyElement now compose mixed subtrees; shared window dependencies have CPU evidence; manual element phase/root APIs, live multi-window qualification and per-view caches remain |
 | Element identity and phases | Partial: keyed paths and atomic built-in/custom-leaf frames, checked callback scope expiry and fault cleanup; broader dynamic element/window facade remains |
 | Flex layout | Partial: row/column bases, bounds, grow/shrink, wrap, bounded intrinsic propagation, per-item cross alignment, align/justify and reversed main-axis/line placement, physical/flex-relative cross alignment and explicit no-wrap, wrapped-line edge/center/stretch/spacing distribution and signed two-axis scroll ranges; RTL and wider flex sizing remain |
@@ -72,7 +73,7 @@ has not run. The validation reports contain the actual evidence.
 | Focus | Partial: keyed controls/fields, Tab and activation; focus scopes/traps, programmatic broader focus and accessibility integration remain |
 | Pointer/gestures | Partial: primary clicks/drag selection; hover callbacks, secondary/middle buttons, gestures, drag/drop and cursors remain |
 | Keys/actions | Partial: named keys, contextual commands/capture-bubble, native/tree deadline chords, ordered copied literal replay and native key preview/decision protocol; printable replay/admission has focused headless evidence, live integration review pending; named predicate/tree integration has focused headless checks; layered runtime unconditional-depth/source/disabled precedence + unhandled replay checked headlessly; inspection/structural coverage and current shortcut labels checked headlessly; logical parsing/named conversion and Windows OEM/numpad mapping checked headlessly; keyboard snapshots, logical registration/tree/evidence routes, normalized inspection and layout retirement T49 checked headlessly with read-only host capture; live layout changes/IME profiles/friendly names remain; standalone modifier snapshots/recognition and needed-timeout policy T50 checked headlessly; checked owner pause/resume + final-release timestamp handling checked headlessly; raw listener/observer callbacks and broader layout behavior remain |
-| Text shaping/fonts | Partial: DirectWrite single lines/fallback/grayscale; wrapping, rich runs, font selection/features and other OS backends remain |
+| Text shaping/fonts | Partial: DirectWrite single lines/fallback/grayscale, copied installed primary family/weight/slant/stretch selectors with face-aware atlas and editable geometry (T96); bundled font providers, wrapping, rich runs/features and other OS backends remain |
 | Editing/selection/history | Partial: bounded single-line grapheme model/geometry; words, visual bidi, multiline and broader history remain |
 | IME | Unqualified: IMM composition/candidate adapter; actual language/IME review, TSF and richer clauses/reconversion remain |
 | Clipboard | Unqualified: strict Unicode adapter with fake-service/OS checks; actual cross-application text interoperability remains |

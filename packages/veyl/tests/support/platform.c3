@@ -13,8 +13,9 @@ fn uint thread_id()
 fn ulong ticks() => 0;
 
 module text::backend;
-import text::geometry;
+import text::geometry, text;
 fn bool Layout.open(&self, String value, uint size) => false;
+fn bool Layout.open_font(&self, String value, uint size, text::Font font) => false;
 fn void Layout.close(&self) { self.state = null; }
 fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, float y) => false;
 fn bool Layout.caret(&self, String value, uint offset, geometry::Caret* output) => false;

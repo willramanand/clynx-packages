@@ -121,5 +121,5 @@ fn void run()
     check(@fault_is(atlas.selection_regions("abc", 20, 2, 1), text::INVALID_TEXT), "Reversed text geometry range rejects");
     check(atlas.caret("", 20, 0)!!.height > 0, "Empty editable line retains caret height");
     check(n::live_objects == 0, "Caret/hit/selection queries release all tracked COM references");
-    io::printn("Text checks passed: 22 SDK facts, COM cleanup, DirectWrite raster/cache/caret/hit/selection, UTF8 positions, atlas crop/rollback");
+    io::printn("Text checks passed: 30 SDK facts, COM cleanup, DirectWrite raster/cache/caret/hit/selection, UTF8 positions, atlas crop/rollback");
 }

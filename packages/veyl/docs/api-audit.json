@@ -844,7 +844,7 @@
   ],
   "next_priority": [
     "Window/AppContext services, DPI integration and remaining manual element APIs; live multi-window qualification pending",
-    "Product-driven typography/assets, gradients/shadows and ordered backdrop materials; SVG/path antialiasing",
+    "Bundled font providers and richer typography/assets after T96 installed face selection; gradients/shadows, ordered backdrop materials and SVG/path antialiasing",
     "Multi-window/native services/accessibility",
     "Window DPI integration and retained layout/style/context breadth"
   ],

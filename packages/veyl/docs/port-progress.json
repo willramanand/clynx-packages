@@ -1,0 +1,809 @@
+{
+  "schema_version": 1,
+  "baseline_version": 1,
+  "as_of": "2026-11-10",
+  "reference_commit": "f0d896f2c18a543335eb155f729d36b624695591",
+  "scope": "GPUI core across Windows/macOS/Linux; excludes Kit and beyond-GPUI bundle/VM/QuickJS/blur product layers",
+  "method": "100 equally scored, scope-grouped capability milestones: earned only for the stated implemented and executed scope. This is a planning estimate, not audited exported-symbol coverage or engineering-hours completion. Full completion still requires scope closure and all qualification gates.",
+  "revision_policy": "Do not silently change denominator or weights; version/rescore any material scope correction and retain previous baseline.",
+  "domains": [
+    {
+      "id": "CORE",
+      "name": "Entities, state and effects",
+      "milestones": [
+        {
+          "id": "CORE-01",
+          "criterion": "Checked typed entity read/update and generational identities",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t7.md"
+          ]
+        },
+        {
+          "id": "CORE-02",
+          "criterion": "Explicit owned entity clone/take/replace/weak lifecycle",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t53.md"
+          ]
+        },
+        {
+          "id": "CORE-03",
+          "criterion": "Reservations and checked construction",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t54.md"
+          ]
+        },
+        {
+          "id": "CORE-04",
+          "criterion": "Weak coalesced observations and final release watches",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t50.md"
+          ]
+        },
+        {
+          "id": "CORE-05",
+          "criterion": "App globals and owned services",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t51.md"
+          ]
+        },
+        {
+          "id": "CORE-06",
+          "criterion": "Typed copied/owned event delivery and cancellation",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t52.md"
+          ]
+        },
+        {
+          "id": "CORE-07",
+          "criterion": "Ordered effects with callback faults and deferred lifetime cleanup",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t52.md",
+            "docs/validation-t55.md"
+          ]
+        },
+        {
+          "id": "CORE-08",
+          "criterion": "Full common AppContext construction/update/read facade",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "CORE-09",
+          "criterion": "Complete window-bound observations/subscription activation semantics",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "CORE-10",
+          "criterion": "Remaining public application context/lifecycle APIs",
+          "earned": false,
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "ELEMENT",
+      "name": "Elements, views and invalidation",
+      "milestones": [
+        {
+          "id": "ELEMENT-01",
+          "criterion": "Keyed element phases and atomic scene/input identity publication",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t8.md"
+          ]
+        },
+        {
+          "id": "ELEMENT-02",
+          "criterion": "Owned custom request/measure/prepaint/paint states and subtrees",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t92.md"
+          ]
+        },
+        {
+          "id": "ELEMENT-03",
+          "criterion": "Consumed components and typed entity-backed views",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t90.md"
+          ]
+        },
+        {
+          "id": "ELEMENT-04",
+          "criterion": "AnyView/AnyWeakView heterogeneous ownership and downcasts",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t91.md"
+          ]
+        },
+        {
+          "id": "ELEMENT-05",
+          "criterion": "Prepared AnyElement ownership and checked payload scopes",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t92.md"
+          ]
+        },
+        {
+          "id": "ELEMENT-06",
+          "criterion": "Committed per-window entity/global dependencies",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t93.md"
+          ]
+        },
+        {
+          "id": "ELEMENT-07",
+          "criterion": "Manual AnyElement root/layout/offset/phase facade",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "ELEMENT-08",
+          "criterion": "Retained per-view render/layout cache and invalidation ranges",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "ELEMENT-09",
+          "criterion": "Anchored/deferred element and complete canvas facade",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "ELEMENT-10",
+          "criterion": "Remaining public element/view identity and lifecycle facade",
+          "earned": false,
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "LAYOUT",
+      "name": "Layout and style",
+      "milestones": [
+        {
+          "id": "LAYOUT-01",
+          "criterion": "Default native flex layout with grow/shrink/wrap and constraints",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t88.md"
+          ]
+        },
+        {
+          "id": "LAYOUT-02",
+          "criterion": "Logical sizing, signed margins, insets and absolute positioning",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t87.md"
+          ]
+        },
+        {
+          "id": "LAYOUT-03",
+          "criterion": "Rich grid style/placement and native standalone engine",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t87.md"
+          ]
+        },
+        {
+          "id": "LAYOUT-04",
+          "criterion": "Dynamic intrinsic text/image/custom measurement",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t89.md"
+          ]
+        },
+        {
+          "id": "LAYOUT-05",
+          "criterion": "Copied rich style and absolute-edge device-pixel conversion",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t87.md"
+          ]
+        },
+        {
+          "id": "LAYOUT-06",
+          "criterion": "Frame/list geometry and staged rollback integration",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t88.md"
+          ]
+        },
+        {
+          "id": "LAYOUT-07",
+          "criterion": "Full frame styling/refinement/inheritance API",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "LAYOUT-08",
+          "criterion": "Complete grid/container and complex containing-block facade",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "LAYOUT-09",
+          "criterion": "RTL/writing-direction and remaining layout geometry APIs",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "LAYOUT-10",
+          "criterion": "Incremental native layout cache/dirtying and full facade parity",
+          "earned": false,
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "INPUT",
+      "name": "Input, focus, editing and IME",
+      "milestones": [
+        {
+          "id": "INPUT-01",
+          "criterion": "Typed normalized named keys and key/text decision protocol",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t42.md"
+          ]
+        },
+        {
+          "id": "INPUT-02",
+          "criterion": "Scoped actions, predicates, layered keymaps and chords",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t46.md"
+          ]
+        },
+        {
+          "id": "INPUT-03",
+          "criterion": "Logical keyboard maps and standalone modifiers/deadlines",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t50.md"
+          ]
+        },
+        {
+          "id": "INPUT-04",
+          "criterion": "Keyed pointer/keyboard activation and basic focus traversal",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t10.md"
+          ]
+        },
+        {
+          "id": "INPUT-05",
+          "criterion": "Grapheme editing, selections and bounded history",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t19.md"
+          ]
+        },
+        {
+          "id": "INPUT-06",
+          "criterion": "Owned IME transport, provisional editing and candidate adapter",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t23.md"
+          ]
+        },
+        {
+          "id": "INPUT-07",
+          "criterion": "Secondary/middle pointer, cursors, gestures and drag/drop",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "INPUT-08",
+          "criterion": "Focus scopes/traps and complete focus handle facade",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "INPUT-09",
+          "criterion": "Word/visual-bidi/multiline editor behavior",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "INPUT-10",
+          "criterion": "Live IME/clipboard interoperability and remaining input APIs",
+          "earned": false,
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "TEXT",
+      "name": "Text and typography",
+      "milestones": [
+        {
+          "id": "TEXT-01",
+          "criterion": "DirectWrite single-line shaping/fallback/grayscale raster and geometry",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t12.md"
+          ]
+        },
+        {
+          "id": "TEXT-02",
+          "criterion": "Copied font-family/weight/slant/stretch selection across paint and geometry",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t96.md"
+          ]
+        },
+        {
+          "id": "TEXT-03",
+          "criterion": "Bundled font registration/providers and enumeration",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "TEXT-04",
+          "criterion": "Rich styled spans and shaping features",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "TEXT-05",
+          "criterion": "Native line wrapping/truncation and paragraph layout",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "TEXT-06",
+          "criterion": "Line-height, spacing and typographic decoration controls",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "TEXT-07",
+          "criterion": "Color glyph/emoji and expanded text raster options",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "TEXT-08",
+          "criterion": "Full font metrics/text cache and font fallback facade",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "TEXT-09",
+          "criterion": "Complete text system surface and reusable services",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "TEXT-10",
+          "criterion": "Text fidelity/complex-script/DPI qualification beyond current focused cases",
+          "earned": false,
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "RENDER",
+      "name": "Rendering, assets and effects",
+      "milestones": [
+        {
+          "id": "RENDER-01",
+          "criterion": "Instanced ordered scene, linear color and sRGB output",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t24.md"
+          ]
+        },
+        {
+          "id": "RENDER-02",
+          "criterion": "Rounded fills/inward borders and rectangular clipping",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t32.md"
+          ]
+        },
+        {
+          "id": "RENDER-03",
+          "criterion": "Owned images, RGBA/QOI and Windows PNG/JPEG decode",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t36.md"
+          ]
+        },
+        {
+          "id": "RENDER-04",
+          "criterion": "Lyon path fill/stroke/curves/transforms and clipped triangle painting",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t95.md"
+          ]
+        },
+        {
+          "id": "RENDER-05",
+          "criterion": "Path antialiasing, dashes/arcs and complete path facade",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "RENDER-06",
+          "criterion": "SVG/icon asset rendering and providers",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "RENDER-07",
+          "criterion": "Gradient/underline/polychrome and richer primitive surface",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "RENDER-08",
+          "criterion": "Shadows, asymmetric corners/borders and richer masks",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "RENDER-09",
+          "criterion": "Opacity/blend/transform layers and platform surfaces",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "RENDER-10",
+          "criterion": "Remaining asset caches/animation/paging and renderer APIs",
+          "earned": false,
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "ASYNC",
+      "name": "Tasks and execution",
+      "milestones": [
+        {
+          "id": "ASYNC-01",
+          "criterion": "Typed foreground tasks with checked polling/results",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t57.md"
+          ]
+        },
+        {
+          "id": "ASYNC-02",
+          "criterion": "Deferred callbacks and foreground timers",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t55.md",
+            "docs/validation-t56.md"
+          ]
+        },
+        {
+          "id": "ASYNC-03",
+          "criterion": "Real background CPU workers and explicit ownership",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t58.md"
+          ]
+        },
+        {
+          "id": "ASYNC-04",
+          "criterion": "Resumable background futures and wakes",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t59.md"
+          ]
+        },
+        {
+          "id": "ASYNC-05",
+          "criterion": "Independent background deadlines and weighted priorities",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t60.md",
+            "docs/validation-t61.md"
+          ]
+        },
+        {
+          "id": "ASYNC-06",
+          "criterion": "Dedicated workers with managed session-local resources",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t62.md",
+            "docs/validation-t63.md"
+          ]
+        },
+        {
+          "id": "ASYNC-07",
+          "criterion": "Delayed task rendezvous and checked cross-thread handoff",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t64.md"
+          ]
+        },
+        {
+          "id": "ASYNC-08",
+          "criterion": "Animation/frame callbacks and scheduling facade",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "ASYNC-09",
+          "criterion": "Animation values, transitions and motion preference policy",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "ASYNC-10",
+          "criterion": "Remaining scheduler/task/context APIs and realtime/device policy",
+          "earned": false,
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "LIST",
+      "name": "Scrolling and virtualization",
+      "milestones": [
+        {
+          "id": "LIST-01",
+          "criterion": "Two-axis nested scrolling and checked scroll handles/queries",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t69.md",
+            "docs/validation-t70.md",
+            "docs/validation-t71.md"
+          ]
+        },
+        {
+          "id": "LIST-02",
+          "criterion": "Uniform list virtualization/sizing/measurement/decorations",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t72.md",
+            "docs/validation-t73.md",
+            "docs/validation-t74.md",
+            "docs/validation-t75.md",
+            "docs/validation-t76.md",
+            "docs/validation-t77.md",
+            "docs/validation-t78.md"
+          ]
+        },
+        {
+          "id": "LIST-03",
+          "criterion": "Variable-height indices and lazy discovery/measurement",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t79.md",
+            "docs/validation-t80.md",
+            "docs/validation-t81.md"
+          ]
+        },
+        {
+          "id": "LIST-04",
+          "criterion": "Transactional readiness/pending anchors and settlement",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t82.md",
+            "docs/validation-t83.md"
+          ]
+        },
+        {
+          "id": "LIST-05",
+          "criterion": "Follow-tail/proportional/bottom/offscreen focus and remaining list facade",
+          "earned": false,
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "WINDOW",
+      "name": "Windows native lifecycle/services",
+      "milestones": [
+        {
+          "id": "WINDOW-01",
+          "criterion": "Retained typed multi-window root ownership and contexts",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t93.md"
+          ]
+        },
+        {
+          "id": "WINDOW-02",
+          "criterion": "Native Host ownership/routed events and close/present protocol",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t94.md"
+          ]
+        },
+        {
+          "id": "WINDOW-03",
+          "criterion": "Native options/chrome/fullscreen/displays/DPI",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "WINDOW-04",
+          "criterion": "Menus/prompts/dialogs/file-URL services and app lifecycle",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "WINDOW-05",
+          "criterion": "Live multi-window/render/input and remaining Windows platform qualification",
+          "earned": false,
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "MAC",
+      "name": "macOS native adapter",
+      "milestones": [
+        {
+          "id": "MAC-01",
+          "criterion": "Cocoa runtime/windows and surface integration",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "MAC-02",
+          "criterion": "Native input/IME/clipboard and lifecycle",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "MAC-03",
+          "criterion": "Native text/fonts and raster backend",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "MAC-04",
+          "criterion": "Desktop services/displays/accessibility integration",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "MAC-05",
+          "criterion": "Executed macOS functional/performance/release qualification",
+          "earned": false,
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "LINUX",
+      "name": "Linux native adapter",
+      "milestones": [
+        {
+          "id": "LINUX-01",
+          "criterion": "Wayland/X11 runtime/windows and surface integration",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "LINUX-02",
+          "criterion": "Native input/IME/clipboard and lifecycle",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "LINUX-03",
+          "criterion": "HarfBuzz/FreeType fonts and raster backend",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "LINUX-04",
+          "criterion": "Desktop services/displays/accessibility integration",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "LINUX-05",
+          "criterion": "Executed Linux functional/performance/release qualification",
+          "earned": false,
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "A11Y",
+      "name": "Accessibility",
+      "milestones": [
+        {
+          "id": "A11Y-01",
+          "criterion": "Portable stable roles/properties/semantic tree",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "A11Y-02",
+          "criterion": "Native actions/focus/selection/value delivery",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "A11Y-03",
+          "criterion": "Windows native accessibility provider",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "A11Y-04",
+          "criterion": "Cross-platform accessibility adapter integration",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "A11Y-05",
+          "criterion": "Executed assistive-technology behavior qualification",
+          "earned": false,
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "TOOLS",
+      "name": "Inspection, closure and release",
+      "milestones": [
+        {
+          "id": "TOOLS-01",
+          "criterion": "Focused checked/unchecked ownership/ABI/compile-fail infrastructure",
+          "earned": true,
+          "evidence": [
+            "docs/validation-t95.md"
+          ]
+        },
+        {
+          "id": "TOOLS-02",
+          "criterion": "Pinned sources, dependency provenance and architecture checks",
+          "earned": true,
+          "evidence": [
+            "docs/api-audit.md"
+          ]
+        },
+        {
+          "id": "TOOLS-03",
+          "criterion": "Reusable UI test context/inspector/profiling support",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "TOOLS-04",
+          "criterion": "Release packaging and measured startup/idle/memory/frame qualification",
+          "earned": false,
+          "evidence": []
+        },
+        {
+          "id": "TOOLS-05",
+          "criterion": "Full pinned transitive public API/scope closure audit",
+          "earned": false,
+          "evidence": []
+        }
+      ]
+    }
+  ],
+  "qualification": "Live multi-window/DPI/IME/clipboard, accessibility, performance/release and non-Windows execution remain unqualified; focused evidence does not imply broad qualification.",
+  "history": [
+    {
+      "date": "2026-11-10",
+      "earned": 45,
+      "note": "Initial GPUI-core planning baseline after T95; Kit and beyond-GPUI product layers excluded."
+    },
+    {
+      "date": "2026-11-10",
+      "earned": 46,
+      "note": "T96 installed primary family/face selection and matching editor geometry checked portably and with actual DirectWrite CPU execution."
+    }
+  ]
+}

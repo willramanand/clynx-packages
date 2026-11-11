@@ -14,6 +14,7 @@ optional QuickJS, precise VeryaOS/Lumen and Vortex/Ember & Ash proofs.
 - 2026-11-10 user direction ! GPUI core continues; GPUI Kit outside current objective except concrete capability reuse justified by framework/POC requirements. Existing Kit slice retained, no catalog expansion by default.
 - Supplied native-ui-framework-design.md ! ultimate product target; VeryaOS design ZIP + Helios Vortex launcher ! distinct visual/behavior references, not new tool permissions or authorization to migrate Helios. Reference provenance/deviations/priorities: docs/product-direction.md + docs/reference/sources.json.
 - User authorizes fast experimental iteration; broad qualification deferred.
+- Continue autonomously without repeated proceed/approval requests within authorized work; stop only for essential missing input/authority. Progress reports ! GPUI-core percentage excluding Kit, clearly labelled fixed-baseline planning estimate + qualification limits; docs/port-progress.json and tools/report-progress.py, no invented audited API percentage.
 - C3 compiler v0.8.5_1 + wgpu-native v29.0.1.1 pinned locally; no global installs.
 - GPU implementation reused as native binary, not rewritten. No browser.
 - First executed platform Windows x64; macOS/Linux adapters pending.
@@ -94,6 +95,8 @@ optional QuickJS, precise VeryaOS/Lumen and Vortex/Ember & Ash proofs.
 - I.desktop_windows: gpui::desktop::Host owns shared window Registry + private per-window renderer driver; open transfers root only after complete admission, next returns one routed copied batch/close identity fairly, explicit key decisions preserve per-window translation gates; draw rebuilds dirty windows and retries pending presentation, remove/close releases renderer/tree/root once; target-selected driver contains native/wgpu state, portable/headless tests inject private fake operations.
 
 - I.paths: checked C3 command Builder + fill/stroke options and affine transform, private pinned Lyon path/tessellation bridge, owned immutable Path meshes with explicit clone/take/release/weak; Scene.path + custom paint context integrate ordered clipped triangle instances through existing renderer. Initial fill rules, caps/joins/curves/transform breadth; dash/SVG arc, antialiasing and full canvas facade remain.
+
+- I.fonts: copied C3 Font family/weight/slant/stretch selector, canonical default + exact atlas identity, optional Font argument on shaping/measurement/caret/hit/selection APIs and Element.font; selected DirectWrite primary family lookup rejects unavailable families before formatting, native format selection matches metrics/raster/edit geometry; bundled/custom collections and richer typography remain.
 
 ## §V
 
@@ -253,6 +256,8 @@ V126: desktop windows ! private driver target per shared identity, Host/App/thre
 
 V127: paths ! finite typed commands/options/transform and bounded command/mesh admission; native ABI private, exact upstream package/checksum lock, no unwind escapes C3 boundary, scoped native mesh freed on every copy/admission failure; immutable C3-owned geometry with checked thread/registry/token lifetime and explicit clones, failed build keeps Builder; path transforms precede tessellation as upstream, fill rules/holes and stroke caps/joins use pinned Lyon; normalized finite nondegenerate triangle output, client-pixel bounds, renderer triangle mode validates coordinates and top-left ownership avoids translucent shared-edge double paint; Scene path clipped/cull/preflight and publication atomic, custom paint fault retains prior scene; headless geometry/CPU shader-reference evidence, shader compiled but live GPU/edge antialiasing and broad qualification remain open.
 
+V128: font selection ! owned bounded UTF8 family bytes + validated weight/slant/stretch, default canonicalization and trailing-byte independence; bad selectors reject before atlas/Frame publication; cache key includes canonical family/face attributes as well as text/size/region, copied strings can deduplicate across fonts; native primary-family lookup explicit, no silent missing-primary substitution, scoped font collection/format/layout cleanup balanced; selected face flows consistently through label intrinsic measurement/raster and editor caret/selection/hit geometry, copied frame descriptions/text fields keep selector lifetime; portable value tests + actual DirectWrite face/cache/fault/geometry execution, no custom font files or font installation implied; partial typography only.
+
 ## §T
 
 id|status|task|cites
@@ -386,6 +391,8 @@ T93|x|T5 retained shared windows: App-bound registry/typed nonowning identities,
 T94|x|T5 native multi-window transport: checked desktop Host, per-window renderer ownership, fair routed batch polling and explicit key/text decisions, shared tree resize/draw/presentation and close cleanup; fix native foreign-window key translation bypass with headless full-adapter fake queue regression; compile real Windows path without live window/GPU qualification|V1,V2,V3,V5,V6,V7,V9,V10,V11,V16,V17,V18,V24,V25,V32,V33,V65,V125,V126,I.desktop_windows,I.windows,I.input,I.gpu,I.check
 
 T95|x|T5 path drawing: pinned private Lyon fill/stroke tessellation, checked C3 builder/owned meshes, triangle scene/shader instances with clipped custom paint integration, deterministic geometry/coverage/ownership/admission rollback checks; compile native renderer, live GPU unrun|V1,V2,V3,V5,V6,V7,V9,V10,V11,V16,V18,V19,V32,V33,V121,V127,I.paths,I.ui,I.gpu,I.custom_elements,I.check
+
+T96|x|T5 copied font family/face selection: canonical Font values, selected DirectWrite collection/format, full atlas identity and text/editor geometry propagation, CPU face/cache/ownership/rollback checks; establish fixed GPUI-core planning progress baseline and reports excluding Kit|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V128,I.fonts,I.text,I.elements,I.check
 
 ## §B
 
@@ -651,3 +658,5 @@ B257|2026-11-10|WM_DESTROY cleared HWND mid-poll so next PeekMessage reverted to
 B258|2026-11-10|Host close freed heap registry behind copied window handles, making post-close rejection depend on freed storage|registry tombstone embedded in address-stable Host, only scratch/driver state freed; explicit address/closed-access regression, Host storage must still outlive handle access; V126
 B259|2026-11-10|path builder used comma-separated initialized fields and omitted C3 length range|separate initialized fields, explicit slice length and private free push helper; mechanical compile fixes, V127 unchanged
 B260|2026-11-10|C3 structs do not support default field initializers|explicit fill/stroke/identity factories, zero structs remain invalid options; mechanical compile fix, V127 unchanged
+B261|2026-11-10|Element font field collided with new font method in C3 member namespace|font_face value field plus font convenience method; mechanical compile fix, V128 unchanged
+B262|2026-11-10|Element admission called a private text normalization helper|public typed Font.canonical method with copied values, helper remains private; compile boundary fix, V128 unchanged

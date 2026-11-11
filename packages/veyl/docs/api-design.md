@@ -3031,3 +3031,11 @@ leases are preflighted before input changes offsets or cancels intent. Faults or
 aborted frames preserve the old pending metadata/cache/requests/scene. Runtime
 App/thread/lease/frame guards remain active in unchecked builds. See
 [T83 validation](validation-t83.md).
+
+## Font selectors
+
+`text::Font` owns bounded copied UTF8 family bytes plus weight/slant/stretch.
+`Element.font` captures the value before layout; Atlas shaping/geometry APIs accept
+the same optional selector. Windows resolves installed primary families explicitly;
+missing-family errors preserve committed state. Native collections/formats remain
+private and scoped. See [font API](fonts.md) and [T96 evidence](validation-t96.md).
