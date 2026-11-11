@@ -2,7 +2,7 @@
 // crates/gpui/src/element.rs, c9ec80acfa97f33def66f5361b22015871960aa3.
 module ui::elements;
 import ui, ui::layout;
-import ui::path;
+import ui::path, image;
 excuse { CUSTOM_INVALID, CUSTOM_FAILED, STALE_CUSTOM_SCOPE }
 enum CustomStep { REQUEST, MEASURE, PREPAINT, PAINT, DROP }
 struct CustomContext { Frame frame; ulong serial; uint index; CustomStep step; }
@@ -152,6 +152,15 @@ fn void? CustomContext.path(self,ui::path::Path path,ui::path::Point origin,ui::
     if (self.step != CustomStep.PAINT) return WRONG_PHASE~;
     origin.x+=node.bounds.x; origin.y+=node.bounds.y;
     self.frame.tree.state.staging.path(path,origin,color)!;
+}
+// Borrows a checked image owner for this call; admitted atlas pixels are copied.
+fn void? CustomContext.sprite(self,image::Owner owner,ui::Rect local,ui::Color tint={1,1,1,1})
+{
+    NodeData* node=custom_scope(self)!;
+    if (self.step != CustomStep.PAINT) return WRONG_PHASE~;
+    if (!finite_rect(local) || !finite_color(tint)) return CUSTOM_INVALID~;
+    local.x+=node.bounds.x; local.y+=node.bounds.y;
+    self.frame.tree.state.staging.sprite(owner,local,tint)!;
 }
 fn void drop_customs(State* state) @private
 {

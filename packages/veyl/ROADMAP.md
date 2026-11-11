@@ -23,8 +23,10 @@ shadows, asymmetric solid borders and rounded image masks
 ([evidence](docs/validation-t101.md)). T102 adds fitted straight/rounded dashed
 borders ([evidence](docs/validation-t102.md)). T103 adds actual offscreen GPU
 pixel comparisons through the production upload/draw path, including DirectWrite
-masks and Lyon holes ([evidence](docs/validation-t103.md)). Next prioritize
-richer typography/assets, full Style facade, arbitrary masks and
+masks and Lyon holes ([evidence](docs/validation-t103.md)). T104 adds explicitly
+owned parsed static SVG color/alpha assets and scoped custom sprites, with real
+CPU/GPU evidence ([SVG API](docs/svg-assets.md)). Next prioritize named vector
+providers/caches, richer typography/assets, full Style facade, arbitrary masks and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
 for the versioned C API, bundle/style tables, typed reactive store, native
 expression VM, retained keyed patches and optional QuickJS. Build those as
@@ -707,7 +709,7 @@ API audit remains open.
 | Keyboard/shortcuts/actions | 117 typed named keys (four native modifier state bits; hardware Fn unclaimed), contextual maps/action routes, nontext chords and native key preview/decision protocol checked; printable replay/admission headless checks pass, live review pending; named context conditions integrated with headless checks; layered runtime source/disabled precedence checked headlessly; inspection/current shortcut labels checked headlessly; logical parsing/named conversion checked headlessly; logical layout integration and standalone recognition/needed-timeout policy checked headlessly; owner-scoped pause/final-release resume checked headlessly; live layout/modifier review and broader input APIs remain |
 | IME | Owned Windows transport, provisional field/controller and candidate/focus adapter checked; real IME/language/TSF review remains |
 | Advanced layout | Checked Taffy is default for frame text/image/list layout at 1x; rich Style/grid/device conversion has standalone CPU evidence; custom element/Style refinement facade, window DPI and broader qualification remain |
-| Rich drawing | Quads/text, rounded fills/borders, RGBA/QOI/Windows decode and pinned Lyon solid fill/stroke/curve/transform paths implemented; clipped triangle scene and headless pipeline checks pass; path antialiasing, SVG/providers/paging, gradients/shadows/ordered blur/richer masks remain |
+| Rich drawing | Quads/text, per-corner shapes, solid/dashed asymmetric borders, gradients/shadows, RGBA/QOI/Windows decode, pinned Lyon paths and parsed static SVG color/alpha icons execute; offscreen GPU pixel fixtures pass; path edge antialiasing, named SVG providers/caches/paging, fuller primitive/Style surfaces, ordered blur and arbitrary masks remain |
 | Windows and multi-window lifecycle | Retained typed roots/dependencies and desktop Host ownership/routing have headless CPU/fake-transport evidence; two-window example compiled, live multi-window/GPU and broader Window facade/DPI remain |
 | Async/resources/invalidation | Typed value/resource entities/reservations, globals/services, events, deferred/timed callbacks, foreground tasks/results/dependencies, background CPU jobs/future polling, independent timers, weighted priorities, dedicated workers with managed session-local resources, delayed task rendezvous and weak cross-thread wakes with checked app-thread delivery implemented; realtime/device policy, broader task/scheduler/context APIs and dependency invalidation remain |
 | Kit controls/themes | Historical label Button/theme slice retained; general Kit expansion excluded unless a specific framework/POC requirement justifies reuse |

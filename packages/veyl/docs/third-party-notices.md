@@ -124,3 +124,10 @@ T102 BorderStyle and selected fitted side/arc dash rules adapt pinned GPUI scene
 and Windows shader sources, copyright Zed Industries, Apache-2.0. Exact identities
 are in the port map; the retained GPUI license applies. C3 value/range boundaries
 and defined zero-side/corner guards remain original.
+
+T104 uses private resvg/usvg 0.46.0 and tiny-skia 0.11.4 kernels from the pinned
+GPUI lock. The adapted ExactSize sizing pattern retains Zed's Apache-2.0
+attribution. All 37 selected registry packages, exact versions/checksums and
+redistributed license notices are listed in
+[SVG dependency notices](../third_party/svg-dependencies.md) and native/svg/pin.json.
+The C3 ownership/private ABI/custom sprite integration is original.

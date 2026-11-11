@@ -442,7 +442,9 @@
           "id": "RENDER-06",
           "criterion": "SVG/icon asset rendering and providers",
           "earned": false,
-          "evidence": []
+          "evidence": [
+            "docs/validation-t104.md"
+          ]
         },
         {
           "id": "RENDER-07",
@@ -842,6 +844,11 @@
       "date": "2026-11-11",
       "earned": 48,
       "note": "T103 actual offscreen GPU pixel comparisons in checked/unchecked builds strengthen existing rendering evidence; fixed baseline unchanged, no additional full checklist point."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 48,
+      "note": "T104 parsed static SVG color/alpha assets and custom sprites execute on CPU and in GPU pixel fixtures. Named asset providers/caches and full SVG breadth remain; RENDER-06 stays partial, no full checklist point."
     }
   ]
 }

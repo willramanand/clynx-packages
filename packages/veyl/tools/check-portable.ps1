@@ -6,6 +6,8 @@ $compiler = "$root/.local/toolchain/c3/c3c.exe"
 $layout = Build-LayoutNative $root
 . "$PSScriptRoot/build/path.ps1"
 $pathKernel = Build-PathNative $root
+. "$PSScriptRoot/build/svg.ps1"
+$svgKernel = Build-SvgNative $root
 $config = Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json
 $sources = @()
 foreach ($directory in $config.portableCheckDirectories) { $sources += Get-ChildItem "$root/$directory" -Filter *.c3 -Recurse | Sort-Object FullName | ForEach-Object FullName }
@@ -14,9 +16,9 @@ $sources += Get-ChildItem "$root/tests/unit" -Filter *.c3 | Where-Object Name -n
 $safety = if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
 $output = "$root/build/portable-checks"
 New-Item -ItemType Directory -Path $output -Force | Out-Null
-$link = $layout.Link + $pathKernel.Link
+$link = $layout.Link + $pathKernel.Link + $svgKernel.Link
 & $compiler compile @sources -O1 $safety --wincrt=dynamic -o "$output/core-ui-checks" @link
 if ($LASTEXITCODE) { throw 'Portable core/UI compilation failed.' }
-foreach ($file in ($layout.RuntimeFiles + $pathKernel.RuntimeFiles)) { Copy-Item -LiteralPath $file -Destination $output }
+foreach ($file in ($layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles)) { Copy-Item -LiteralPath $file -Destination $output }
 & "$output/core-ui-checks.exe"
 if ($LASTEXITCODE) { throw 'Portable core/UI checks failed.' }

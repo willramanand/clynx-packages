@@ -3,6 +3,8 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
     $layout = Build-LayoutNative $Root
     . "$Root/tools/build/path.ps1"
     $pathKernel = Build-PathNative $Root
+    . "$Root/tools/build/svg.ps1"
+    $svgKernel = Build-SvgNative $Root
     $cl = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio' -Filter cl.exe -Recurse |
         Where-Object { $_.FullName -match '\\bin\\Hostx64\\x64\\cl.exe$' } |
         Sort-Object FullName -Descending | Select-Object -First 1
@@ -72,5 +74,5 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         & "$Output/window-input-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native input check failed.' }
     }
-    return @{ Link = $objects + @('-z', "$Root/.local/wgpu/lib/wgpu_native.dll.lib", '-l', 'user32', '-l', 'dwrite', '-l', 'gdi32', '-l', 'imm32', '-l', 'ole32', '-l', 'windowscodecs', '-l', 'uuid') + $layout.Link + $pathKernel.Link; Verification = $verification; CompilerOptions = @('--wincrt=dynamic'); RuntimeFiles = @("$Root/.local/wgpu/lib/wgpu_native.dll") + $layout.RuntimeFiles + $pathKernel.RuntimeFiles }
+    return @{ Link = $objects + @('-z', "$Root/.local/wgpu/lib/wgpu_native.dll.lib", '-l', 'user32', '-l', 'dwrite', '-l', 'gdi32', '-l', 'imm32', '-l', 'ole32', '-l', 'windowscodecs', '-l', 'uuid') + $layout.Link + $pathKernel.Link + $svgKernel.Link; Verification = $verification; CompilerOptions = @('--wincrt=dynamic'); RuntimeFiles = @("$Root/.local/wgpu/lib/wgpu_native.dll") + $layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles }
 }

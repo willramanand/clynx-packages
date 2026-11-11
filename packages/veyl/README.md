@@ -11,11 +11,17 @@ porting continues; GPUI Kit is outside current scope except justified reuse.
 [Progress estimates](docs/port-progress.md) use a fixed GPUI-core capability
 checklist with evidence; they do not claim audited API coverage or release readiness.
 
+Static [SVG assets](docs/svg-assets.md) now parse once into checked owned documents
+and rasterize color or tinted alpha icons through the existing image renderer.
+CPU ownership/geometry and explicit offscreen GPU fixture checks execute; named
+asset providers/caches and full SVG/DPI/platform qualification remain open.
+
 ```powershell
 ./tools/bootstrap.ps1   # explicit development downloads, pinned SHA256
 ./tools/bootstrap-unicode.ps1 # pinned text data for regeneration/checking
 ./tools/bootstrap-layout.ps1 # locked Taffy dependency; installed Rust MSVC toolchain
 ./tools/bootstrap-path.ps1 # locked Lyon path dependency, same local Rust cache
+./tools/bootstrap-svg.ps1 # locked resvg/usvg static SVG dependency, same local Rust cache
 ./tools/run.ps1         # build and open the interactive counter
 ./tools/run.ps1 -Smoke  # render three actual GPU frames, then close
 ./tools/run.ps1 -Multi  # open the two-window example (live review pending)

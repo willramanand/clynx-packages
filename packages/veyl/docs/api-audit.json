@@ -95,6 +95,16 @@
       "path": "crates/gpui/src/scene.rs",
       "git_blob": "a4116aa52519db1035b8b58cdc7fc2a08e6cc38d",
       "line_count": 949
+    },
+    {
+      "path": "crates/gpui/src/svg_renderer.rs",
+      "git_blob": "49f77a170dc5c142e0be836ced8f75323795e929",
+      "line_count": 525
+    },
+    {
+      "path": "crates/gpui/src/elements/svg.rs",
+      "git_blob": "e87f0da63ca04d814bd8d01d7dbb39eb8491ff86",
+      "line_count": 295
     }
   ],
   "root_reexports": [
@@ -1023,6 +1033,21 @@
       "implementation": "src/ui/border_dash.c3",
       "evidence": "tests/unit/border_dash.c3",
       "gap": "T102 copied style, straight fitted endpoint dashes and rounded cumulative side/arc phase with unequal widths execute. Explicit zero-side/corner guards and shared float range preflight are documented. Full Style/layout/combined-quad facade and GPU readback/live/performance qualification remain. T103 adds actual offscreen GPU fixture comparisons on one Windows Vulkan adapter; broad readback/live/DPI/performance qualification is still open."
+    },
+    {
+      "id": "SVG01",
+      "source": "crates/gpui/src/svg_renderer.rs",
+      "owner": "ParsedSvg and ExactSize/color/alpha raster",
+      "members": [
+        "parse_svg",
+        "render_parsed",
+        "ExactSize",
+        "render_alpha_mask"
+      ],
+      "status": "partial",
+      "implementation": "src/assets/svg/document.c3",
+      "evidence": "tests/unit/svg.c3",
+      "gap": "T104 explicit C3 parsed document ownership and static resvg color/alpha raster into existing image resources, Element/custom sprite and actual GPU fixtures execute. Named AssetSource/provider/cache, SVG text/filters/embedded raster, full Element transform facade, width-based/supersampled sizing and live/DPI/performance/platform qualification remain."
     }
   ],
   "next_priority": [

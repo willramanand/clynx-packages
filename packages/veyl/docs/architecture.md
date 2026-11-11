@@ -769,3 +769,15 @@ created. Bounded RGBA8 sRGB textures copy to padded map-read buffers, then publi
 tightly packed caller bytes only after successful completion. Explicit opt-in
 GPU tools stay separate from ordinary no-GPU headless checks. See
 [T103 evidence](validation-t103.md) for precision bounds and qualification limits.
+
+## SVG kernel and assets
+
+`src/assets/svg` owns typed parsed document leases; `src/render/svg` contains the
+private C3 backend and raw versioned ABI; `native/svg` owns pinned resvg/usvg trees
+and scoped CPU pixmaps. Parsed geometry does not borrow caller XML. Raster output
+converts explicitly into immutable straight-alpha RGBA image resources, which use
+the existing shared atlas/renderer. COLOR and white-ALPHA modes keep design colors
+and tinted icons explicit. A custom sprite call borrows an image only through its
+checked PAINT scope; staged pixel copies survive source retirement. Platform font
+discovery/external image resolution are disabled in this static vector layer.
+See [SVG assets](svg-assets.md) for bounds and remaining provider/cache work.

@@ -1,5 +1,5 @@
 module renderer_pixel_check;
-import gpu @public, ui, ui::path, render::color, image, text, std::io, std::math;
+import gpu @public, ui, ui::path, render::color, image, svg, text, std::io, std::math;
 alias paths=module ui::path;
 const W=96;
 const H=80; // 384-byte rows require 512-byte GPU copy pitch.
@@ -204,6 +204,34 @@ fn void? run()
             pixel("RGBA image",bytes,x,y,expected);
         }
     }
+    // Actual SVG color/alpha rasters use the same image atlas and tint contract.
+    svg::Registry vectors; vectors.init()!; defer vectors.close()!!;
+    svg::Document vector=svg::parse(&vectors,"<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'><rect x='2' y='2' width='16' height='6' fill='#804020' opacity='.5'/></svg>")!;
+    foreach (svg::Mode mode : {svg::Mode.COLOR,svg::Mode.ALPHA})
+    {
+        scene.reset(); scene.images.reset()!;
+        image::Owner raster=vector.rasterize(&images,{32,16},mode)!;
+        char[2048] cpu; (void)raster.copy_rgba(cpu[..])!;
+        ui::Rect target={9,17,32,16}; ui::Rect clipped={13,20,20,10};
+        if (mode == svg::Mode.ALPHA) { scene.@clip(clipped) { scene.sprite(raster,target,ink)!; }!; }
+        else { scene.sprite(raster,target,ink)!; }
+        raster.release()!;
+        capture(&device,scene,bytes,false,true,{0,0,0,0})!;
+        for (uint y=0;y<H;y++)
+        {
+            for (uint x=0;x<W;x++)
+            {
+                color::Linear source;
+                if (target.contains(x+0.5f,y+0.5f) && (mode == svg::Mode.COLOR || clipped.contains(x+0.5f,y+0.5f)))
+                {
+                    uint at=((y-17)*32+x-9)*4;
+                    source={color::decode_channel(cpu[at]/255.0f)*ink.r,color::decode_channel(cpu[at+1]/255.0f)*ink.g,color::decode_channel(cpu[at+2]/255.0f)*ink.b,cpu[at+3]/255.0f*ink.a};
+                }
+                pixel("resvg color/alpha icon",bytes,x,y,over(source,{0,0,0,0}),2,source);
+            }
+        }
+    }
+    vector.release()!;
     // Actual DirectWrite raster: compare the GPU mask at exact integer placement.
     scene.reset_text()!;
     text::Run glyphs=scene.atlas.prepare("Ag",24)!;

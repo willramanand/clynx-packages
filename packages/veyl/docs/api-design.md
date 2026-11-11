@@ -3067,3 +3067,9 @@ rings remain solid. See [dash API](dashed-borders.md) for phase and range rules.
 T103 adds a private opt-in GPU pixel diagnostic using the production renderer
 path. It does not add a public screenshot/native-handle API. See
 [pixel evidence](validation-t103.md) for readback format, precision and scope.
+
+`svg::Document` owns parsed static vector geometry through explicit checked leases.
+Rasterizing at an exact size returns an independent existing image owner; COLOR
+preserves colors, ALPHA supplies white coverage for tinting. Element.picture and
+the PAINT-scoped CustomContext.sprite share existing image admission and clipping.
+See [SVG assets](svg-assets.md) for lifetimes, supported subset and remaining facade.

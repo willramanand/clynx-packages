@@ -1,4 +1,6 @@
 module portable_main;
+import svg_checks;
+import svg_frame_checks;
 import layout_measurement_checks;
 import layout_engine_checks;
 import layout_style_checks;
@@ -73,7 +75,9 @@ fn int main()
     dynamic_element_checks::run();
     window_checks::run();
     desktop_checks::run();
-    path_checks::run(); gradient_checks::run(); shadow_checks::run(); corner_checks::run(); border_dash_checks::run();
+    path_checks::run();
+    svg_checks::run();
+    svg_frame_checks::run(); gradient_checks::run(); shadow_checks::run(); corner_checks::run(); border_dash_checks::run();
     font_checks::run();
     font_file_checks::run();
     font_metric_checks::run();

@@ -1142,3 +1142,21 @@ copy/map/adapter-info declarations from the existing pinned WebGPU headers.
 Callback/poll behavior was inspected in wgpu-native v29.0.1.1 `src/lib.rs`, SHA256
 `8a9f63f022059975fced8e463474b08b96f05eea4200f929acfaf61bf0d503c8`.
 See [T103 evidence](validation-t103.md); no extra native dependency is added.
+
+## T104 parsed static SVG assets
+
+At Zed `f0d896f2c18a543335eb155f729d36b624695591`:
+
+| Source | Git blob |
+|---|---|
+| [svg_renderer.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/svg_renderer.rs) | `49f77a170dc5c142e0be836ced8f75323795e929` |
+| [elements/svg.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/svg.rs) | `e87f0da63ca04d814bd8d01d7dbb39eb8491ff86` |
+| [Cargo.lock](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/Cargo.lock) | `9bd8b4cc56f6b6f255e23b5ffadfd220464e9e9b` |
+
+The original wrapper adapts ExactSize independent-axis scaling and selected
+color/alpha output behavior. Apache-2.0 GPUI attribution remains. Native
+resvg/usvg 0.46.0 and the selected support packages retain exact upstream lock
+versions/checksums and their own notices in native/svg/pin.json. C3 ownership,
+static subset admission, straight RGBA conversion and custom sprites are original.
+Named providers/caching and full Svg Element behavior remain partial; see
+[T104 evidence](validation-t104.md).

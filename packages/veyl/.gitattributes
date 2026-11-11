@@ -2,3 +2,5 @@
 docs/reference/** -text
 # Generated provenance is ordinary project text, not an imported byte snapshot.
 docs/reference/sources.json text eol=lf
+# Imported SVG dependency notices keep the exact bytes recorded in pin.json.
+third_party/svg/** -text whitespace=cr-at-eol,-blank-at-eof
