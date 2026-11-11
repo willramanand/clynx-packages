@@ -1303,5 +1303,25 @@
     "tests/unit/tracked_focus.c3": "edbd376c2e52ba596660d681cd0a80afb2dc65ce9c9e845b0fa549600658ee77",
     "tests/unit/windows.c3": "e104bad47aab4c582b0a472156728a9742a2243e6c6aa2f424af178e79b6c08f"
   },
-  "c3_review_head": "9b1fb9cfb0de25de59d25f22e68acf07a4aa4c1e"
+  "c3_review_head": "9b1fb9cfb0de25de59d25f22e68acf07a4aa4c1e",
+  "historical_baseline": true,
+  "execution_updates": [
+    {
+      "tasks": [
+        "T148",
+        "T150"
+      ],
+      "wave": "visual-glyph-borrow-20261111a",
+      "updated_global_records": [
+        "crates/gpui/src/gpui.rs::AppContext::method::as_mut",
+        "crates/gpui/src/gpui.rs::VisualContext::method::window_handle",
+        "crates/gpui/src/gpui.rs::VisualContext::method::update_window_entity",
+        "crates/gpui/src/gpui.rs::VisualContext::method::new_window_entity",
+        "crates/gpui/src/gpui.rs::VisualContext::method::replace_root_view",
+        "crates/gpui/src/gpui.rs::VisualContext::method::focus"
+      ],
+      "status": "adapted",
+      "note": "Original proposals remain historical; global map now records executed implementations and specific C3 adaptations."
+    }
+  ]
 }

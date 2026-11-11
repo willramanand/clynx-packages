@@ -26,7 +26,12 @@ fn bool EntityId.equals(self, EntityId other) =>
     self.store == other.store && self.value_type == other.value_type &&
     self.registry == other.registry && self.generation == other.generation && self.slot == other.slot;
 
-struct ScopeRecord { EntityId entity; ulong generation; bool active, writing; }
+struct ScopeRecord
+{
+    EntityId entity;
+    ulong generation;
+    bool active, writing, notifying_borrow, notification_reserved;
+}
 struct ScopeToken { App* app; ulong app_identity, generation; uint slot; }
 alias DeliverFn = fn void?(void* state, App* app);
 alias DropFn = fn void(void* state);
@@ -59,7 +64,7 @@ struct App
     bool closed, dirty, flushing;
     ScopeRecord[LIMIT] scopes;
     EntityId[LIMIT] pending;
-    uint pending_count;
+    uint pending_count, reserved_notifications;
     ObserverSlot[LIMIT] observers;
     ReleaseSlot[LIMIT] release_watches;
     Clock clock;
@@ -218,7 +223,7 @@ fn void? enqueue(App* app, EntityId id) @private
     {
         if (app.pending[index].equals(id)) { app.dirty = true; invalidate_dependencies(app,ChangeKind.ENTITY,id); return; }
     }
-    if (app.pending_count == LIMIT) return CAPACITY~;
+    if (app.reserved_notifications >= LIMIT - app.pending_count) return CAPACITY~;
     effect_room(app)!;
     uint index = app.pending_count++; app.pending[index] = id;
     append_effect(app, EffectKind.ENTITY, index);
@@ -254,6 +259,8 @@ fn ScopeToken? begin_scope(App* app, EntityId id, bool writing) @private
         slot.entity = id;
         slot.active = true;
         slot.writing = writing;
+        slot.notifying_borrow = false;
+        slot.notification_reserved = false;
         app.active_scopes++;
         return {app, app.identity, slot.generation, (uint)index + 1};
     }

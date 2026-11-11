@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "43a584acde0052c6bd2f7d54c7386a288ef4fde261374dd7a16df90f984aa2d8",
+  "parity_map_digest": "57b79c7ea7b05f6751f91dd4a640899cc570ea745af5a3274d9b73cdf430f2b9",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -38701,22 +38701,31 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gpui.rs::AppContext::method::as_mut",
-      "status": "missing",
+      "status": "adapted",
       "review": {
-        "reason": "Scoped @as_mut is a valid C3 adaptation; implicit destructor/escaping Rust borrow are not required. Source itself does not support every async origin. Remaining: No common operation guarantees one exit notification even for otherwise unmodified mutable borrow. @update_entity is not equivalent. Preflight revision/notification capacity before mutable access so cleanup cannot fail after body edits. Release exclusive state/pins before observer delivery. Specify resource access and effect timing; test unchanged state, ordinary return/fault, capacity, saved-scope expiry and reentrant observers.",
-        "implementation": [],
+        "reason": "T150 checked non-owning MutableBorrow reserves exit notification authority before mutable access and always increments revision/notifies once at exit, including unchanged/fault/ordinary return. Explicit App.flush, finite capacities and scoped value/resource operations are deliberate C3 adaptations; no escaping Rust borrow or implicit destructor.",
+        "implementation": [
+          {
+            "path": "src/core/entity_borrow.c3",
+            "detail": "Checked silent mutation view and unconditional exit cleanup."
+          },
+          {
+            "path": "src/core/notification_reservation.c3",
+            "detail": "Reserved pending/effect capacity protected against nested producers."
+          },
+          {
+            "path": "src/core/context_borrow.c3",
+            "detail": "Common checked-origin adapter."
+          }
+        ],
         "evidence": [
           {
-            "path": "docs/context-parity-review.md",
-            "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+            "path": "docs/validation-t150.md",
+            "detail": "Four focused and four integrated modes, notification ordering/capacity/resource/lifetime and compiler rejections."
           },
           {
-            "path": "tests/unit/context_facade.c3",
-            "detail": "existing fault cleanup is substrate evidence only"
-          },
-          {
-            "path": "tests/unit/entity_resources.c3",
-            "detail": "notification preflight substrate"
+            "path": "tests/unit/entity_borrow.c3",
+            "detail": "Executed exactly-once, nested producer and cleanup regressions."
           }
         ]
       }
@@ -39509,39 +39518,31 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gpui.rs::VisualContext::method::focus",
-      "status": "partial",
+      "status": "adapted",
       "review": {
-        "reason": "Typed extractor or scoped macro replaces Focusable; explicit cloned owner or checked weak upgrade must cross read scope, then release. Destination retained Tree focus is not OS focus. Remaining: No entity extraction convention and associated-window adapter. Direct FocusHandle.focus(Tree*) is substrate. Define extractor ownership to avoid releasing a copied owner alias. Preserve readonly guard cleanup, same-App/trap checks, associated A versus current B, unbound/remount and disabled/clipped behavior.",
+        "reason": "T148 implements the selected scoped operation using registration-checked associated origins, target-current routing where specified, staged ownership and weak-focus projection. C3 explicit candidates, scoped callbacks/faults and parent-storage conventions are intentional; native Window/A11y qualification is separate.",
         "implementation": [
           {
-            "path": "src/core/focus_values.c3",
-            "detail": "owned FocusHandle/WeakFocusHandle registry"
+            "path": "src/ui/window/visual_origin.c3",
+            "detail": "Registration-resolved origin and checked associated-scope authority."
           },
           {
-            "path": "src/ui/elements/owned_focus.c3",
-            "detail": "explicit Tree focus request/logical unbound identity"
+            "path": "src/ui/window/visual_context.c3",
+            "detail": "Five scoped visual operations and target-versus-associated selection."
           },
           {
-            "path": "src/ui/elements/focus_tracking.c3",
-            "detail": "binding/remount/trap gates"
+            "path": "src/ui/view/root_stage.c3",
+            "detail": "Pre-publication typed root ownership staging."
           }
         ],
         "evidence": [
           {
-            "path": "docs/context-parity-review.md",
-            "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+            "path": "docs/validation-t148.md",
+            "detail": "Focused and integrated checked/optimized five-op lifecycle, registration, source and ownership tests."
           },
           {
-            "path": "tests/unit/owned_focus.c3",
-            "detail": "lease/ownership/origin guards"
-          },
-          {
-            "path": "tests/unit/tracked_focus.c3",
-            "detail": "unbound/remount/multiTree/traps/rollback"
-          },
-          {
-            "path": "docs/validation-t143.md",
-            "detail": "recorded four focused/integrated modes; common visual forwarding remains"
+            "path": "tests/unit/visual_context.c3",
+            "detail": "Executed route, construction, replacement and focus regressions."
           }
         ]
       }
@@ -39564,43 +39565,31 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gpui.rs::VisualContext::method::new_window_entity",
-      "status": "partial",
+      "status": "adapted",
       "review": {
-        "reason": "Explicit candidate adoption replaces builder return ownership. Live scoped origin needs checked scope reuse, not recursive same-window entry. Remaining: No common visual builder combines association, construction identity, publication, returned owner and exit cleanup. Validate window before reservation/body/transfer; define live scope reuse and weak-origin checks without false busy rejection.",
+        "reason": "T148 implements the selected scoped operation using registration-checked associated origins, target-current routing where specified, staged ownership and weak-focus projection. C3 explicit candidates, scoped callbacks/faults and parent-storage conventions are intentional; native Window/A11y qualification is separate.",
         "implementation": [
           {
-            "path": "src/ui/window/context.c3",
-            "detail": "associated scope substrate"
+            "path": "src/ui/window/visual_origin.c3",
+            "detail": "Registration-resolved origin and checked associated-scope authority."
           },
           {
-            "path": "src/core/context_facade.c3",
-            "detail": "self-aware @new can compose inside scope"
+            "path": "src/ui/window/visual_context.c3",
+            "detail": "Five scoped visual operations and target-versus-associated selection."
           },
           {
-            "path": "src/core/entity.c3",
-            "detail": "construction/publication primitive"
+            "path": "src/ui/view/root_stage.c3",
+            "detail": "Pre-publication typed root ownership staging."
           }
         ],
         "evidence": [
           {
-            "path": "docs/context-parity-review.md",
-            "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+            "path": "docs/validation-t148.md",
+            "detail": "Focused and integrated checked/optimized five-op lifecycle, registration, source and ownership tests."
           },
           {
-            "path": "tests/unit/context_facade.c3",
-            "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
-          },
-          {
-            "path": "docs/validation-t137.md",
-            "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
-          },
-          {
-            "path": "tests/unit/context_facade.c3",
-            "detail": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
-          },
-          {
-            "path": "docs/validation-t142.md",
-            "detail": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
+            "path": "tests/unit/visual_context.c3",
+            "detail": "Executed route, construction, replacement and focus regressions."
           }
         ]
       }
@@ -39623,39 +39612,31 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gpui.rs::VisualContext::method::replace_root_view",
-      "status": "partial",
+      "status": "adapted",
       "review": {
-        "reason": "Typed render registration replaces Rust Render; explicit owner handoff replaces implicit clone/drop. Prebuilt replacement is useful partial behavior. Remaining: No window-aware builder replacement returning new Entity. Existing replacement rejects Access.UPDATE, so ordinary nested call cannot implement source. Need checked in-scope admission/install, validation before builder, prior root preserved on builder/admission failure and distinct installed/result owners.",
+        "reason": "T148 implements the selected scoped operation using registration-checked associated origins, target-current routing where specified, staged ownership and weak-focus projection. C3 explicit candidates, scoped callbacks/faults and parent-storage conventions are intentional; native Window/A11y qualification is separate.",
         "implementation": [
           {
-            "path": "src/ui/window/registry.c3",
-            "detail": "prebuilt AnyView replacement validates before take and retires old root"
+            "path": "src/ui/window/visual_origin.c3",
+            "detail": "Registration-resolved origin and checked associated-scope authority."
           },
           {
-            "path": "src/ui/view/view.c3",
-            "detail": "typed view/entity ownership"
+            "path": "src/ui/window/visual_context.c3",
+            "detail": "Five scoped visual operations and target-versus-associated selection."
           },
           {
-            "path": "src/core/context_facade.c3",
-            "detail": "self-aware construction substrate"
+            "path": "src/ui/view/root_stage.c3",
+            "detail": "Pre-publication typed root ownership staging."
           }
         ],
         "evidence": [
           {
-            "path": "docs/context-parity-review.md",
-            "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+            "path": "docs/validation-t148.md",
+            "detail": "Focused and integrated checked/optimized five-op lifecycle, registration, source and ownership tests."
           },
           {
-            "path": "tests/unit/windows.c3",
-            "detail": "prebuilt replacement ownership/type"
-          },
-          {
-            "path": "tests/unit/context_facade.c3",
-            "detail": "typed root replacement access"
-          },
-          {
-            "path": "docs/validation-t142.md",
-            "detail": "recorded root access, not builder replacement evidence"
+            "path": "tests/unit/visual_context.c3",
+            "detail": "Executed route, construction, replacement and focus regressions."
           }
         ]
       }
@@ -39678,47 +39659,31 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gpui.rs::VisualContext::method::update_window_entity",
-      "status": "partial",
+      "status": "adapted",
       "review": {
-        "reason": "Composed checked scopes/output variables replace Rust callback and Result<R>. Target pin covers callback and cleanup. Remaining: No single adapter composes target route and arbitrary exclusive entity update; existing pieces do not yet earn integrated operation credit. Associated A with target-current B must choose B even when target is not B root. Absent/closed/busy current route runs no body and uses explicit missing policy.",
+        "reason": "T148 implements the selected scoped operation using registration-checked associated origins, target-current routing where specified, staged ownership and weak-focus projection. C3 explicit candidates, scoped callbacks/faults and parent-storage conventions are intentional; native Window/A11y qualification is separate.",
         "implementation": [
           {
-            "path": "src/ui/window/app_context.c3",
-            "detail": "target-current scope substrate"
+            "path": "src/ui/window/visual_origin.c3",
+            "detail": "Registration-resolved origin and checked associated-scope authority."
           },
           {
-            "path": "src/core/context_facade.c3",
-            "detail": "arbitrary entity update substrate"
+            "path": "src/ui/window/visual_context.c3",
+            "detail": "Five scoped visual operations and target-versus-associated selection."
           },
           {
-            "path": "src/ui/window/typed.c3",
-            "detail": "typed WindowHandle update is root-only, not this operation"
+            "path": "src/ui/view/root_stage.c3",
+            "detail": "Pre-publication typed root ownership staging."
           }
         ],
         "evidence": [
           {
-            "path": "docs/context-parity-review.md",
-            "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+            "path": "docs/validation-t148.md",
+            "detail": "Focused and integrated checked/optimized five-op lifecycle, registration, source and ownership tests."
           },
           {
-            "path": "tests/unit/current_window.c3",
-            "detail": "source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests"
-          },
-          {
-            "path": "docs/current-window.md",
-            "detail": "explicit synchronous seed adaptation; final execution is recorded separately in validation-t146.md"
-          },
-          {
-            "path": "tests/unit/context_facade.c3",
-            "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
-          },
-          {
-            "path": "docs/validation-t137.md",
-            "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
-          },
-          {
-            "path": "docs/validation-t146.md",
-            "detail": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all64 tooling and all58 compiler rejections; not rerun by this review"
+            "path": "tests/unit/visual_context.c3",
+            "detail": "Executed route, construction, replacement and focus regressions."
           }
         ]
       }
@@ -39741,35 +39706,31 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gpui.rs::VisualContext::method::window_handle",
-      "status": "partial",
+      "status": "adapted",
       "review": {
-        "reason": "Associated identity exists; method-name difference alone is no absence. Checked accessor may strengthen stale-scope policy. Durable origin should remain checked weak identity. Remaining: No common validated visual origin/accessor. Copying public Context.handle does not validate original scope, although later handle use checks window. Define scoped versus durable origin, App identity, expiration and unavailable policy.",
+        "reason": "T148 implements the selected scoped operation using registration-checked associated origins, target-current routing where specified, staged ownership and weak-focus projection. C3 explicit candidates, scoped callbacks/faults and parent-storage conventions are intentional; native Window/A11y qualification is separate.",
         "implementation": [
           {
-            "path": "src/ui/window/registry.c3",
-            "detail": "Context already contains associated handle"
+            "path": "src/ui/window/visual_origin.c3",
+            "detail": "Registration-resolved origin and checked associated-scope authority."
           },
           {
-            "path": "src/ui/window/typed.c3",
-            "detail": "typed erase copies identity"
+            "path": "src/ui/window/visual_context.c3",
+            "detail": "Five scoped visual operations and target-versus-associated selection."
           },
           {
-            "path": "src/ui/window/context.c3",
-            "detail": "checked active Context validation"
+            "path": "src/ui/view/root_stage.c3",
+            "detail": "Pre-publication typed root ownership staging."
           }
         ],
         "evidence": [
           {
-            "path": "docs/context-parity-review.md",
-            "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+            "path": "docs/validation-t148.md",
+            "detail": "Focused and integrated checked/optimized five-op lifecycle, registration, source and ownership tests."
           },
           {
-            "path": "tests/unit/context_facade.c3",
-            "detail": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
-          },
-          {
-            "path": "docs/validation-t142.md",
-            "detail": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
+            "path": "tests/unit/visual_context.c3",
+            "detail": "Executed route, construction, replacement and focus regressions."
           }
         ]
       }
@@ -150135,9 +150096,8 @@
     "review_eligible_candidates": 4166,
     "reviewed_items": 34,
     "statuses": {
-      "adapted": 7,
-      "missing": 1,
-      "partial": 26,
+      "adapted": 13,
+      "partial": 21,
       "unreviewed": 5143
     },
     "skipped_records": 1579,

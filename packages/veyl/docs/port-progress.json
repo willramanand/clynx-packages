@@ -75,7 +75,9 @@
           "evidence": [
             "docs/validation-t137.md",
             "docs/validation-t142.md",
-            "docs/validation-t146.md"
+            "docs/validation-t146.md",
+            "docs/validation-t148.md",
+            "docs/validation-t150.md"
           ]
         },
         {
@@ -405,7 +407,8 @@
           "evidence": [
             "docs/validation-t135.md",
             "docs/validation-t141.md",
-            "docs/validation-t145.md"
+            "docs/validation-t145.md",
+            "docs/validation-t149.md"
           ]
         },
         {
@@ -1046,6 +1049,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T145/T146 add independent physical outline/COLR-v0 A8 raster query/fill and direct checked entity/current-window associations. All four 553-input Windows/portable checked and optimized suites, 64 tooling tests, all 58 compiler-rejection fixtures and 139 DirectWrite SDK facts pass. Typed atlas/force-width/Window text, full common/visual contexts and qualification remain. Fixed 52/100 overall and 52/90 Windows (58% rounded); API coverage unset and denominator unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 52,
+      "note": "T148-T150 add five checked visual operations, immutable glyph snapshots/atomic atlas+Scene paint, and reserved notifying mutable borrows. All four 572-input Windows/portable modes, both 108-frame GPU modes (3,317,760 channels/0 mismatches/maximum 1/255 each), 64 tooling and all 61 compiler rejections pass. Six operation-specific records become scoped adapted; global API coverage remains unset. Constructors/background/creation effects, forced text/Window services and qualification remain; fixed 52/100 overall and 52/90 Windows (58% rounded), denominator unchanged."
     }
   ]
 }

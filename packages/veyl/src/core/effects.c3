@@ -18,7 +18,8 @@ struct EventToken { App* app; ulong app_identity, generation; }
 
 fn void? effect_room(App* app, uint extra = 1) @private
 {
-    if (app.effect_count > EFFECT_LIMIT || extra > EFFECT_LIMIT - app.effect_count) return CAPACITY~;
+    if (app.effect_count > EFFECT_LIMIT || app.reserved_notifications > EFFECT_LIMIT - app.effect_count ||
+        extra > EFFECT_LIMIT - app.effect_count - app.reserved_notifications) return CAPACITY~;
 }
 fn void append_effect(App* app, EffectKind kind, uint index) @private
 {
@@ -27,6 +28,19 @@ fn void append_effect(App* app, EffectKind kind, uint index) @private
 fn void? validate_effects(App* app) @private
 {
     if (app.pending_count > LIMIT || app.pending_globals_count > LIMIT || app.pending_events_count > LIMIT || app.pending_deferred_count > LIMIT || app.pending_tasks_count > LIMIT || app.effect_count > EFFECT_LIMIT) return CAPACITY~;
+    if (app.reserved_notifications > LIMIT - app.pending_count ||
+        app.reserved_notifications > EFFECT_LIMIT - app.effect_count) return INVALID_EFFECT~;
+    uint reserved = 0;
+    foreach (scope : app.scopes)
+    {
+        if (scope.notification_reserved)
+        {
+            if (!scope.active || !scope.writing || !scope.notifying_borrow) return INVALID_EFFECT~;
+            reserved++;
+        }
+        if (scope.notifying_borrow && (!scope.active || !scope.writing)) return INVALID_EFFECT~;
+    }
+    if (reserved != app.reserved_notifications) return INVALID_EFFECT~;
     if (app.effect_count != app.pending_count + app.pending_globals_count + app.pending_events_count + app.pending_deferred_count + app.pending_tasks_count) return INVALID_EFFECT~;
     bool[LIMIT] entities, globals, events, deferred, tasks;
     foreach (effect : app.effects[:app.effect_count])

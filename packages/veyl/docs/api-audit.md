@@ -393,3 +393,7 @@ Independent physical outline/COLR-v0 A8 output and direct entity/window associat
 ## T147 operation-specific context review
 
 All 11 root AppContext and five VisualContext methods now have [source-backed semantic records](context-parity-review.md). Seven scoped operations are adapted, eight remain partial and one distinct notifying-borrow behavior is missing. These are operation labels within a limited review, not a global coverage denominator. Intentional C3 ownership/flush conventions are separated from missing behavior. Seven dependency-based packages guide follow-up work; the method ledger has 34 reviewed records and coverage remains unset. Fixed estimates stay 52% overall / 58% Windows.
+
+## T148–T150 executed context and sprite operations
+
+Five visual operations and notifying mutable borrow now have integrated checked/optimized evidence and scoped-adapted method records. The 34 reviewed records comprise 13 adapted and 21 partial operations; these are not global API coverage. Snapshot/atlas/Scene glyph output passes independent checked/optimized GPU comparisons after all source owners close. Common constructors/background/creation effects, forced text and platform qualification remain; fixed estimates stay 52% overall / 58% Windows.

@@ -1434,3 +1434,7 @@ The singleton color-translation probe follows pinned gpui_windows direct_write.r
 ## T145/T146 physical raster and route references
 
 Physical singleton rendering recommendations/analysis and flat COLR selection follow pinned GPUI Windows direct_write.rs and core RenderGlyphParams. The copied A8/linear-color model deliberately differs from source BGRA/system gamma. Current-window lookup follows pinned app.rs; synchronous C3 READY insertion seeding is an explicit adaptation. Zed Industries Apache-2.0 attribution remains. C3 packed-output ownership, bounded admission and private generational routing are original policies; SDK facts verify the private native ABI.
+
+## T148–T150 visual scopes, sprites and mutable borrow
+
+Visual selection/construct/root/focus rules follow pinned gpui.rs/async_context.rs; GpuiBorrow notify-on-drop follows pinned app.rs. Zed Industries Apache-2.0 attribution remains. Expiring C3 views, staged root owners, reserved exit notification authority and explicit flush are adaptation policies. Immutable raster resources/typed sprite epochs and atomic upload/paint reuse the C3 A8/linear-color renderer. Positive four-by-one placement quantization follows pinned window.rs; negative floor split is explicitly C3 policy, not a source parity claim.

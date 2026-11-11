@@ -1,5 +1,7 @@
 # Root context semantic review
 
+**Historical baseline at T147.** T148/T150 subsequently implemented the five visual operations and notifying mutable borrow. See [visual evidence](validation-t148.md), [borrow evidence](validation-t150.md) and the current global method ledger; the original proposals below retain the starting gap analysis.
+
 Reviewed 2026-11-11 against Zed GPUI `f0d896f2c18a543335eb155f729d36b624695591`. All **11 AppContext methods and 5 VisualContext methods** in gpui.rs are covered. Associated Result is metadata, not a method. BorrowAppContext, Reservation.entity_id, concrete App/Window breadth and derive expansion are excluded.
 
 The [JSON review](context-parity-review.json) records every exact inventory ID, signature/declaration, pinned source identity, C3 implementation/evidence and specific remaining behavior. Five pinned source cache files were SHA256-checked against the manifest. T147 merges these operation-specific proposals into the global method map after validation. Fixed progress scores are unchanged.
