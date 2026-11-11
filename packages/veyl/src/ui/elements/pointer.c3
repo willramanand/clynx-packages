@@ -19,8 +19,8 @@ fn ui::Action? Tree.pointer(&self, Pointer pointer)
     if (pointer.pressed && !pointer.cancelled)
     {
         state.key_arm = {};
-        FocusEntry focus = focus_entry(state.focus_entries[:state.focus_count], hit.id);
-        self.focus(focus.id)!;
+        FocusEntry focus = focus_entry(state.focus_entries[:state.focus_count],hit.id);
+        if (focus_allowed(state,focus.id)) self.focus(focus.id)!;
         state.pointer = pointer;
         state.armed = hit.id; state.armed_action = hit.action;
     }

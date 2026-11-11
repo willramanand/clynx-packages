@@ -77,7 +77,7 @@ struct Element
     ui::Action action;
     String text;
     bool is_container, is_row, reverses, wraps, wrap_reverses, has_background, has_hover, has_pressed, clips, scrolls, scrolls_x;
-    bool accepts_focus, disabled, has_focus_color;
+    bool accepts_focus, disabled, has_focus_color, has_focus_scope;
     bool shaped, editable, composing, has_image, has_self_alignment, has_shrink_weight;
 }
 fn Element box(Key key, float height) => { .key = key, .height_size = px(height) };
@@ -283,6 +283,11 @@ struct State @private
     uint tracked_count;
     FocusEntry[LIMIT] focus_entries, candidate_focus;
     uint focus_count, candidate_focus_count;
+    ElementId[LIMIT] focus_scopes,candidate_focus_scopes;
+    uint focus_scope_count,candidate_focus_scope_count;
+    FocusTrapEntry[DEPTH] focus_traps;
+    uint focus_trap_count;
+    ulong focus_trap_serial;
     TextField[LIMIT] fields, candidate_fields;
     uint field_count, candidate_field_count;
     ElementId focused;
@@ -367,7 +372,7 @@ fn bool valid_element(Element e) @private =>
     (!e.composing || e.editable) && (!e.run_styles.len || (e.shaped && !e.editable)) &&
     (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) &&
     (!(e.scrolls || e.scrolls_x) || e.is_container) &&
-    (!e.has_tracker || e.scrolls || e.scrolls_x) &&
+    (!e.has_tracker || e.scrolls || e.scrolls_x) && (!e.has_focus_scope || e.is_container) &&
     ui::valid_shadows(e.shadow_styles) && (!e.has_gradient || e.gradient_fill.valid()) && finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color) && finite_color(e.border_color);
 
 fn State*? validate_tree(Tree* tree) @private
@@ -588,10 +593,11 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
     node.clip_bounds = node.style.clips ? inherited.intersection(node.bounds)! : inherited;
     update_text_scroll(state, node)!;
     ui::Rect hit = node.bounds.intersection(node.clip_bounds)!;
-    if (node.style.action && !node.style.disabled && hit.width && hit.height)
+    if (!node.style.disabled && hit.width && hit.height)
     {
-        state.candidate_hits[state.candidate_hit_count++] = {node.id, hit, node.style.action};
+        if (node.style.action || node.style.accepts_focus) state.candidate_hits[state.candidate_hit_count++] = {node.id, hit, node.style.action};
         if (node.style.accepts_focus) state.candidate_focus[state.candidate_focus_count++] = {node.id, hit, node.style.action, node.style.editable};
+        if (node.style.has_focus_scope) state.candidate_focus_scopes[state.candidate_focus_scope_count++]=node.id;
         if (node.style.editable)
         {
             ui::Rect clip = node.clip_bounds.intersection(content_bounds(node))!;
@@ -651,6 +657,7 @@ fn void? Frame.prepaint(self)
     state.candidate_hit_count = 0;
     state.candidate_scroll_count = 0;
     state.candidate_focus_count = 0;
+    state.candidate_focus_scope_count = 0;
     state.candidate_field_count = 0;
     state.candidate_action_count = 0;
     foreach (node : state.nodes[:state.node_count])
@@ -771,13 +778,14 @@ fn void? Frame.commit(self)
     state.hits = state.candidate_hits; state.hit_count = state.candidate_hit_count;
     state.scroll_regions = state.candidate_scroll_regions; state.scroll_count = state.candidate_scroll_count;
     state.focus_entries = state.candidate_focus; state.focus_count = state.candidate_focus_count;
+    state.focus_scopes=state.candidate_focus_scopes; state.focus_scope_count=state.candidate_focus_scope_count;
     state.fields = state.candidate_fields; state.field_count = state.candidate_field_count;
     state.actions = state.candidate_actions; state.action_count = state.candidate_action_count;
     state.named_contexts = state.candidate_named_contexts;
     state.action_root = state.nodes[0].id; state.committed_epoch = self.epoch;
     state.committed_text = state.text;
+    commit_focus_scopes(state);
     FocusEntry focused = focus_entry(state.focus_entries[:state.focus_count], state.focused);
-    if (!focused.action) { state.focused = {}; state.key_arm = {}; }
     if (state.key_arm.action && (focused.editable || state.key_arm.action != focused.action || !state.key_arm.id.equals(state.focused))) state.key_arm = {};
     ui::Scene* prior = state.scene; state.scene = state.staging; state.staging = prior;
     state.active = false;

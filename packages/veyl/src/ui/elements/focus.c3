@@ -21,8 +21,9 @@ fn void? Tree.focus(&self, ElementId id)
     if (id.slot)
     {
         (void)resolve(self, id)!;
-        if (!focus_entry(state.focus_entries[:state.focus_count], id).action) return NOT_FOCUSABLE~;
+        if (!focus_entry(state.focus_entries[:state.focus_count], id).id.slot) return NOT_FOCUSABLE~;
     }
+    if (!focus_allowed(state,id)) return FOCUS_TRAPPED~;
     if (!state.focused.equals(id))
     {
         retire_chords(state); cancel_held(state); state.focused = id; self.app.invalidate()!;
@@ -60,18 +61,10 @@ fn ui::Action? Tree.key(&self, input::Key key, bool down, bool repeat = false, i
     }
     if (key == input::Key.TAB)
     {
-        if (!down || repeat || !state.focus_count) return (ui::Action)0;
-        retire_chords(state); cancel_held(state);
+        if (!down || repeat || (!state.focus_count && !state.focus_trap_count)) return (ui::Action)0;
         self.app.invalidate()!;
         bool reverse = (bool)((uint)modifiers & (uint)input::SHIFT);
-        uint target = reverse ? state.focus_count - 1 : 0;
-        foreach (index, entry : state.focus_entries[:state.focus_count])
-        {
-            if (!entry.id.equals(state.focused)) continue;
-            target = reverse ? ((uint)index + state.focus_count - 1) % state.focus_count : ((uint)index + 1) % state.focus_count;
-            break;
-        }
-        self.focus(state.focus_entries[target].id)!;
+        tab_scope_focus(state,reverse);
         return (ui::Action)0;
     }
     if (!input::enter_key(key) && key != input::Key.SPACE) return (ui::Action)0;
@@ -98,7 +91,7 @@ fn void? paint_focus(State* state, NodeData* node) @private
 {
     if (!state.window_active || !node.id.equals(state.focused)) return;
     FocusEntry entry = focus_entry(state.candidate_focus[:state.candidate_focus_count], state.focused);
-    if (!entry.action) return;
+    if (!entry.id.slot) return;
     ui::Rect r = entry.bounds;
     float thickness = r.width < 4 || r.height < 4 ? 1 : 2;
     if (thickness > r.width) thickness = r.width;
