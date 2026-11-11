@@ -97,6 +97,8 @@
     "tests/support/color_probe.c3",
     "tests/support/truncation_probe.c3",
     "tests/support/paragraph_probe.c3",
-    "tests/support/font_fallbacks.c3"
+    "tests/support/font_fallbacks.c3",
+    "tests/support/font_face.c3",
+    "tests/support/text_system.c3"
   ]
 }

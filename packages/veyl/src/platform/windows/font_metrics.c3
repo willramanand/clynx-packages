@@ -46,6 +46,11 @@ fn bool Layout.read_font_metrics(&self,text::FontMetrics* output)
 {
     Object* face; defer release(&face);
     if (!self.face(&face)) return false;
+    return face_metrics(face,output);
+}
+fn bool face_metrics(Object* face,text::FontMetrics* output)
+{
+    if (!face || !output) return false;
     NativeFontMetrics metrics;
     ((ReadFontMetrics)face.table[slots::IDWRITEFONTFACE1_GETMETRICS])(face,&metrics);
     if (!metrics.units || metrics.right<metrics.left || metrics.top<metrics.bottom) return false;
@@ -67,12 +72,18 @@ fn bool Layout.read_character_metrics(&self,uint scalar,uint pixels,text::GlyphM
     if (((ReadGlyphMetrics)face.table[slots::IDWRITEFONTFACE_GETDESIGNGLYPHMETRICS])(face,&glyph,1,&metrics,0)<0) return false;
     double factor=(double)pixels/(double)font.units;
     // Use wide arithmetic for the checked native-to-value boundary.
-    *output={.glyph_index=glyph,.advance_x=(float)((double)metrics.advance_width*factor),.advance_y=0,
+    *output=glyph_value(metrics,glyph,factor);
+    return true;
+}
+
+fn text::GlyphMeasurements glyph_value(NativeGlyphMetrics metrics,uint glyph,double factor)
+{
+    return {.glyph_index=glyph,.advance_x=(float)((double)metrics.advance_width*factor),.advance_y=0,
         .bounds={(float)((double)metrics.left*factor),
                  (float)(((double)metrics.vertical_origin+(double)metrics.bottom-(double)metrics.advance_height)*factor),
                  (float)(((double)metrics.advance_width-(double)metrics.left-(double)metrics.right)*factor),
                  (float)(((double)metrics.advance_height-(double)metrics.top-(double)metrics.bottom)*factor)},.missing=glyph == 0};
-    return true;
+
 }
 
 module text::backend;

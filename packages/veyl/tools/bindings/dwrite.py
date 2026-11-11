@@ -19,7 +19,7 @@ SELECTED = {
     'IDWriteFontCollection': ['FindFamilyName', 'GetFontFamilyCount', 'GetFontFamily'],
     'IDWriteFontFamily': ['GetFamilyNames', 'GetFirstMatchingFont'],
     'IDWriteFont': ['CreateFontFace'],
-    'IDWriteFontFace': ['GetGlyphIndices', 'GetDesignGlyphMetrics'],
+    'IDWriteFontFace': ['GetGlyphIndices', 'GetDesignGlyphMetrics', 'GetGlyphCount'],
     'IDWriteFontFace1': ['GetMetrics', 'GetUnicodeRanges'],
     'IDWriteLocalizedStrings': ['GetCount', 'FindLocaleName', 'GetStringLength', 'GetString'],
     'IDWriteFactory2': ['GetSystemFontFallback', 'CreateFontFallbackBuilder'],

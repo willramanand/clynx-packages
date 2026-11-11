@@ -8,6 +8,19 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class FontFixtures(unittest.TestCase):
+    def test_metric_fixture_explicit_em_ch_geometry(self):
+        data = (ROOT/'tests/data/fonts/original-metrics.ttf').read_bytes()
+        tables = {}
+        for i in range(struct.unpack_from('>H', data, 4)[0]):
+            tag, _, offset, length = struct.unpack_from('>4sIII', data, 12+i*16)
+            tables[tag] = data[offset:offset+length]
+        self.assertEqual(struct.unpack_from('>H', tables[b'maxp'], 4)[0], 6)
+        self.assertEqual(struct.unpack_from('>4h', tables[b'head'], 36), (50, 0, 950, 700))
+        self.assertEqual(struct.unpack_from('>H', tables[b'OS/2'])[0], 2)
+        self.assertEqual(struct.unpack_from('>hh', tables[b'OS/2'], 86), (500, 700))
+        self.assertEqual(struct.unpack_from('>4H', tables[b'hmtx'], 16), (500, 50, 1000, 50))
+        self.assertEqual(struct.unpack_from('>6h', tables[b'cmap'], 12+40), (-31, -44, -63, -63, -104, 1))
+
     def test_sparse_fallback_fixture_coverage(self):
         for name, expected, advance in [
             ('original-only-a.ttf', (2, 0), 600),

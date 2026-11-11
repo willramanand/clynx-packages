@@ -65,11 +65,14 @@ def ligature_substitutions():
     return pack('IHHH', 0x10000, 10, 10+len(scripts), 10+len(scripts)+len(features))+scripts+features+lookups
 
 
-def font(width, *, features=False, ligatures=False, bearings=False, colors=False, coverage="AB"):
+def font(width, *, features=False, ligatures=False, bearings=False, colors=False, coverage="AB", metrics=False):
     family = 'GPUI-C3-ColorFont' if colors else 'GPUI-C3-BearingFont' if bearings else 'GPUI-C3-LigatureFont' if ligatures else 'GPUI-C3-FeatureFont' if features else 'GPUI-C3-TestFont'
     if coverage != 'AB':
         assert coverage in ('A', 'B') and not (features or ligatures or bearings or colors)
         family = 'GPUI-C3-Only'+coverage
+    if metrics:
+        assert coverage == 'AB' and not (features or ligatures or bearings or colors)
+        family = 'GPUI-C3-MetricFont'
     glyphs = [rectangle(600), b'', rectangle(width), rectangle(width)]
     advances = [(600, 50), (300, 0), (width, 50), (width, 50)]
     if bearings:
@@ -78,6 +81,9 @@ def font(width, *, features=False, ligatures=False, bearings=False, colors=False
     if features or ligatures:
         glyphs.append(rectangle(900))
         advances.append((900, 50))
+    if metrics:
+        glyphs += [rectangle(500), rectangle(1000)]
+        advances += [(500, 50), (1000, 50)]
     if colors:
         assert ligatures and not features and not bearings
         for bounds, advance in [((0, 0, 350, 700), 600), ((250, 0, 600, 500), 600),
@@ -104,6 +110,10 @@ def font(width, *, features=False, ligatures=False, bearings=False, colors=False
     struct.pack_into('>I', os2, 42, 1)
     os2[58:62] = b'GPC3'
     struct.pack_into('>HHHhhhHH', os2, 62, 64, 32, 66, 800, -200, 0, 800, 200)
+    if metrics:
+        os2.extend(b'\0'*18)
+        struct.pack_into('>H', os2, 0, 2)
+        struct.pack_into('>hhHHH', os2, 86, 500, 700, 0, 32, 1)
     names = {1: family, 2: 'Regular', 3: f'GPUI-C3-Test-{width}',
              4: family+' Regular', 5: 'Version 1.0', 6: 'GPUIC3TestFont',
              16: family, 17: 'Regular'}
@@ -119,6 +129,9 @@ def font(width, *, features=False, ligatures=False, bearings=False, colors=False
     if colors:
         names[3] = 'GPUI-C3-Colors-600'
         names[6] = 'GPUIC3ColorFont'
+    if metrics:
+        names[3] = 'GPUI-C3-Metrics-600'
+        names[6] = 'GPUIC3MetricFont'
     if coverage != 'AB':
         names[3] = family+'-'+str(width)
         names[6] = family.replace('-', '')+str(width)
@@ -131,6 +144,14 @@ def font(width, *, features=False, ligatures=False, bearings=False, colors=False
     cmap4 = (pack('7H', 4, 48, 0, 8, 8, 2, 0)+pack('4H', 32, 65, 66, 65535)+
              pack('H', 0)+pack('4H', 32, 65, 66, 65535)+
              pack('4h', -31, -63 if 'A' in coverage else -65, -63 if 'B' in coverage else -66, 1)+pack('4H', 0, 0, 0, 0))
+    if metrics:
+        pairs = [(32, 1), (48, 4), (65, 2), (66, 3), (109, 5), (65535, 0)]
+        n = len(pairs); power = 1 << (n.bit_length()-1)
+        codes = [code for code, _ in pairs]
+        deltas = [(glyph-code) % 65536 for code, glyph in pairs]
+        cmap4 = (pack('7H', 4, 16+8*n, 0, n*2, power*2, power.bit_length()-1, n*2-power*2)+
+                 pack(str(n)+'H', *codes)+pack('H', 0)+pack(str(n)+'H', *codes)+
+                 pack(str(n)+'H', *deltas)+pack(str(n)+'H', *([0]*n)))
     tables = {'head': head, 'hhea': bytes(hhea),
               'maxp': pack('IH13H', 0x10000, len(glyphs), 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0),
               'OS/2': bytes(os2), 'name': name,
@@ -166,6 +187,7 @@ def outputs():
     result[ROOT/'tests/data/fonts/original-ligature.ttf'] = font(600, ligatures=True)
     result[ROOT/'tests/data/fonts/original-bearing.ttf'] = font(600, bearings=True)
     result[ROOT/'tests/data/fonts/original-color.ttf'] = font(600, ligatures=True, colors=True)
+    result[ROOT/'tests/data/fonts/original-metrics.ttf'] = font(600, metrics=True)
     result[ROOT/'tests/data/fonts/original-only-a.ttf'] = font(600, coverage='A')
     result[ROOT/'tests/data/fonts/original-only-b.ttf'] = font(900, coverage='B')
     result[ROOT/'tests/data/fonts/original-only-b-narrow.ttf'] = font(600, coverage='B')

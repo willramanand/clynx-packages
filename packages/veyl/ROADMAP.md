@@ -779,3 +779,8 @@ bundled policies, checked weak selectors and native layout/target-file pins.
 The shared Windows loader/text factory context resolves in-memory fallback.
 Complete metrics/cache services, primary-resolution stacks/aliases and broad
 qualification keep TEXT-08 unearned: 52% overall / 58% Windows.
+
+T122 adds [retained primary metrics](docs/text-system.md), typed font/glyph IDs,
+explicit face/source lifetimes and bounded copied query caches. Wider retained
+line/provider/resolution services remain; TEXT-08 stays unearned at 52% overall /
+58% Windows.

@@ -52,7 +52,8 @@
       "guid": "5f49804d-7024-4d43-bfa9-d25984f53849",
       "slots": {
         "GetGlyphIndices": 11,
-        "GetDesignGlyphMetrics": 10
+        "GetDesignGlyphMetrics": 10,
+        "GetGlyphCount": 9
       }
     },
     "IDWriteFontFace1": {

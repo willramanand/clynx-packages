@@ -5,6 +5,7 @@ struct Overhang { float left, top, right, bottom; }
 struct Layout { void* state; Metrics metrics; Overhang overhang; float ascent,descent; }
 struct FontData { void* state; }
 struct FallbackData { void* state; }
+struct FaceData { void* state; }
 struct ColorLayerInfo { geometry::Rect bounds; color::Linear color; uint ordinal; bool palette; }
 enum ColorResult : uint { OK, FAILED, FULL }
 // Selected backend implements Layout.open_font(String,uint,text::Font), close and

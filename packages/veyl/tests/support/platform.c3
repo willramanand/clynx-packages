@@ -13,7 +13,7 @@ fn uint thread_id()
 fn ulong ticks() => 0;
 
 module text::backend;
-import text::geometry, text, font_fixture, render::color, std::math;
+import text::geometry, text @public, font_fixture, render::color, std::math;
 // Synthetic rich adapter for deterministic multi-layer failure/publication tests.
 // Only the deliberately nonexistent probe family is accepted; no native evidence.
 uint rich_calls;
@@ -21,7 +21,7 @@ uint rich_fail_layer=uint::max;
 uint rich_region_count=1;
 bool rich_reverse_regions;
 uint wrap_calls,wrap_fail_call;
-struct RichProbe { text::TextRuns styles; }
+struct RichProbe { text::TextRuns styles; uint metric_scalar; }
 uint fallback_opened,fallback_closed;
 bool fallback_fail;
 fn bool FallbackData.open(&self,text::Font[] families)
@@ -34,6 +34,13 @@ fn void FallbackData.close(&self)
 fn bool Layout.open(&self, String value, uint size) => false;
 fn bool Layout.open_font(&self, String value, uint size, text::Font font)
 {
+    if (!self.state && size==20 && (String)font.storage[:font.length]=="GPUI-C3-MetricsProbe")
+    {
+        if (face_fail_layout || value.len!=1 || (value!="A" && value!="B" && value!="m" && value!="0")) return false;
+        RichProbe* probe=mem::new(RichProbe); probe.metric_scalar=1; self.state=probe;
+        float width=value=="m" ? 20 : value=="0" ? 10 : value=="B" && text::sourced_fallbacks(font) ? 18 : 12;
+        self.metrics={width,20,16}; face_layout_opened++; return true;
+    }
     if (self.state || size!=20 || (value!="AB" && value!="ABAB") || (String)font.storage[:font.length]!="GPUI-C3-WrapProbe") return false;
     self.state=mem::new(RichProbe); self.metrics={(float)value.len*12,20,16}; self.overhang={}; return true;
 }
@@ -76,12 +83,19 @@ fn bool Layout.raster_color(&self,char[] bitmap,uint width,uint height,float x,f
 fn bool Layout.configure(&self,String value,text::LineOptions options)
 {
     if (!self.state || !options.valid()) return false;
+    RichProbe* probe=self.state;
+    if (probe.metric_scalar && face_fail_configure) return false;
     self.ascent=self.metrics.baseline; self.descent=self.metrics.height-self.metrics.baseline;
-    self.metrics.trailing_width+=2*options.tracking;
+    self.metrics.trailing_width+=(probe.metric_scalar ? 1.0f : 2.0f)*options.tracking;
     if (options.height) { self.metrics.baseline+=(options.height-self.metrics.height)/2; self.metrics.height=options.height; }
     return true;
 }
-fn void Layout.close(&self) { mem::free(self.state); self.state = null; }
+fn void Layout.close(&self)
+{
+    RichProbe* probe=self.state;
+    if (probe && probe.metric_scalar) face_layout_closed++;
+    mem::free(self.state); self.state=null;
+}
 fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, float y) => false;
 fn bool Layout.caret(&self, String value, uint offset, geometry::Caret* output) => false;
 fn bool Layout.hit(&self, String value, float x, float y, geometry::Hit* output) => false;

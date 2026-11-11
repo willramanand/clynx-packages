@@ -227,3 +227,10 @@ policy/file leases, bundled-source mappings, weak selectors and transactional
 publication are original. The Windows ABI uses the existing pinned SDK. Three
 new sparse-coverage fonts are generated from original project outlines; no
 external font software or new runtime dependency is redistributed.
+
+T122 selected TextSystem metric caching, FontId/glyph query and em/ch/helper
+contracts adapt the existing pinned GPUI text_system.rs and Windows metric
+conversion, copyright Zed Industries, Apache-2.0. Explicit C3 service/epoch IDs,
+file/policy pins and bounded copied caches are original. The metric fixture's
+outlines, explicit OS/2-v2 values and generator are original project work; no
+additional native runtime dependency or external font is incorporated.

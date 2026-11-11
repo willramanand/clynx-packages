@@ -35,8 +35,9 @@ resource ownership. The broader asynchronous asset facade remains.
 ./tools/check-portable.ps1 # core/UI with CPU Taffy and stdlib threads; no project window/graphics backend
 ./tools/check-path-shader.ps1 # explicit headless GPU pipeline check; no window/presentation
 ./tools/check-typography.ps1 # actual fonts/rich paint/line options/underlines; no window/GPU device
+./tools/check-text-system.ps1 # retained typed font/glyph metrics/cache and source lifetimes; no window/GPU
 ./tools/check-font-fallbacks.ps1 # ordered native named/bundled fallback, checked lifetimes; no window/GPU
-./tools/check-color-text.ps1 # actual native COLR/cache/Frame/failure and 105 SDK facts; no window/GPU
+./tools/check-color-text.ps1 # actual native COLR/cache/Frame/failure and 106 SDK facts; no window/GPU
 ./tools/check-color-pixels.ps1 # explicit offscreen ordered color-layer comparisons; no presentation
 ./tools/check-renderer-pixels.ps1 # explicit offscreen GPU drawing/readback against CPU expectations
 ./tools/check-renderer-pixels.ps1 -Unchecked # same pixels and runtime guards in optimized unchecked build

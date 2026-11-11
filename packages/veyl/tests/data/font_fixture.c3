@@ -9,3 +9,4 @@ const char[*] COLOR=$embed("fonts/original-color.ttf");
 const char[*] ONLY_A=$embed("fonts/original-only-a.ttf");
 const char[*] ONLY_B=$embed("fonts/original-only-b.ttf");
 const char[*] ONLY_B_NARROW=$embed("fonts/original-only-b-narrow.ttf");
+const char[*] METRICS=$embed("fonts/original-metrics.ttf");

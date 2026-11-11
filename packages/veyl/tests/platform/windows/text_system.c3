@@ -1,0 +1,101 @@
+module native_text_system_checks;
+import text @public, text::backend @public, platform::windows::dwrite @public, platform::windows::dwrite::slots @public, font_fixture, fallback_checks, input, ownership, ui, ui::elements @public, gpui, std::math, std::io;
+alias dw=module platform::windows::dwrite;
+alias checks=module fallback_checks;
+alias el=module ui::elements;
+dw::Object* original_face;
+uint index_calls,glyph_calls;
+bool fail_index,fail_glyph;
+fn int indices(dw::Object* ignored,uint* scalars,uint count,ushort* output)
+{
+    index_calls++;
+    if (fail_index) return -2147467259;
+    return ((dw::GlyphIndex)original_face.table[slots::IDWRITEFONTFACE_GETGLYPHINDICES])(original_face,scalars,count,output);
+}
+fn int glyph_metrics(dw::Object* ignored,ushort* glyphs,uint count,dw::NativeGlyphMetrics* output,int sideways)
+{
+    glyph_calls++;
+    if (fail_glyph) return -2147467259;
+    return ((dw::ReadGlyphMetrics)original_face.table[slots::IDWRITEFONTFACE_GETDESIGNGLYPHMETRICS])(original_face,glyphs,count,output,sideways);
+}
+fn void native_cache(text::TextSystem* system,text::FontId id) @noinline
+{
+    dw::NativeFace* stored=system.state.fonts[id.index].face.state;
+    original_face=stored.face; defer original_face=null;
+    void*[slots::IDWRITEFONTFACE_GETGLYPHINDICES+1] table;
+    table[slots::IDWRITEFONTFACE_GETGLYPHINDICES]=(void*)&indices;
+    table[slots::IDWRITEFONTFACE_GETDESIGNGLYPHMETRICS]=(void*)&glyph_metrics;
+    dw::Object shim={&table[0]}; stored.face=&shim; defer stored.face=original_face;
+    index_calls=0; glyph_calls=0; fail_index=false; fail_glyph=false;
+    text::GlyphId a=system.glyph_for_char(id,(input::Scalar)'A')!!;
+    checks::check(system.glyph_for_char(id,(input::Scalar)'A')!!.equals(a) && index_calls==1,"Actual native scalar mapping runs once and cache reuses its copied index");
+    checks::check(system.glyph_metrics(a,20)!!.advance_x==12 && system.glyph_metrics(a,10)!!.advance_x==6 && glyph_calls==1,"Actual native design metrics run once and support multiple scales");
+    uint count=system.state.fonts[id.index].scalar_count; fail_index=true;
+    checks::check(checks::@fault_is(system.glyph_for_char(id,(input::Scalar)'Z'),text::TEXT_FAILED) && system.state.fonts[id.index].scalar_count==count,"Actual native scalar failure publishes no mapping cache entry");
+    fail_index=false;
+    text::GlyphId b=system.glyph_for_char(id,(input::Scalar)'B')!!; fail_glyph=true;
+    count=system.state.fonts[id.index].glyph_cache_count;
+    checks::check(checks::@fault_is(system.glyph_metrics(b,20),text::TEXT_FAILED) && system.state.fonts[id.index].glyph_cache_count==count,"Actual native design metric failure publishes no failed glyph entry");
+    fail_glyph=false;
+}
+fn void frame(text::Font font) @noinline
+{
+    gpui::App app; app.init()!!; defer app.close()!!;
+    el::Tree tree; tree.init(&app)!!; defer tree.close()!!;
+    tree.@frame({0,0,22,80},el::box((el::Key)1,0).column(0,0);el::Frame build)
+    {
+        el::Node node=build.add(build.root()!!,el::box((el::Key)2,0).height(el::content()).shaped_label("m0m",20,ui::rgb(0xffffff)).font(font).text_wrap().line_height(20))!!;
+        build.layout()!!;
+        checks::check(build.bounds(node)!!.height==60,"Copied service selector renders original em/ch advances through normal responsive Frames");
+        build.prepaint()!!; build.paint()!!; build.commit()!!;
+    }!!;
+    checks::check(tree.quads()!!.len>0,"Service-backed borrowed selector reaches committed ordinary text paint");
+}
+fn void run() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry registry; registry.init()!!;
+    text::FontFile file=text::font_bytes(&registry,font_fixture::METRICS[..])!!;
+    text::Font font=file.select("GPUI-C3-MetricFont")!!;
+    text::TextSystem system; system.init()!!;
+    uint before=dw::live_objects;
+    text::FontId id=system.font_id(font)!!;
+    checks::check(dw::live_objects==before+1 && system.font_id(font)!!.equals(id) && dw::live_objects==before+1,"Retained service owns one scoped native face; exact font hits allocate none");
+    text::FontMetrics metrics=system.font_metrics(id)!!;
+    checks::check(metrics.units_per_em==1000 && metrics.bounding_box.x==50 && metrics.bounding_box.width==900 && system.ascent(id,20)!!==16 && system.descent(id,20)!!==-4 && system.line_gap(id,20)!!==0,"Actual original font metrics cache preserves design box and signed scaling");
+    checks::check(system.cap_height(id,20)!!==14 && system.x_height(id,20)!!==10 && system.underline_position(id,20)!!==-2 && system.underline_thickness(id,20)!!==1,"Retained native cap/x/underline fields match original explicit OS/2 v2 font data");
+    checks::check(system.em_width(id,20)!!==18 && system.em_advance(id,20)!!==20 && system.ch_width(id,20)!!==8 && system.ch_advance(id,20)!!==10,"Actual m/zero contours distinguish em/ch bounds from ideal advances");
+    checks::check(math::abs(system.em_width(id,15.5f)!!-13.95f)<0.00001f && system.em_advance(id,15.5f)!!==15.5f,"Actual design glyph cache preserves fractional helper sizes");
+    text::Atlas* atlas=mem::new(text::Atlas); defer mem::free(atlas); atlas.reset()!!;
+    text::GlyphMeasurements legacy=atlas.character_metrics((input::Scalar)'m',20,font)!!;
+    text::GlyphId m=system.glyph_for_char(id,(input::Scalar)'m')!!;
+    text::GlyphMeasurements retained=system.glyph_metrics(m,20)!!;
+    checks::check(retained.glyph_index==5 && retained.advance_x==legacy.advance_x && retained.bounds.x==legacy.bounds.x && retained.bounds.y==legacy.bounds.y && retained.bounds.width==legacy.bounds.width && retained.bounds.height==legacy.bounds.height,"Retained typed glyph output matches existing independent scoped native primary query");
+    native_cache(&system,id);
+    checks::check(checks::@fault_is(system.glyph_for_char(id,(input::Scalar)0x1f600),text::MISSING_GLYPH) && system.character_metrics(id,(input::Scalar)0x1f600,20)!!.missing,"Actual missing primary glyph is explicit, with optional .notdef diagnostics");
+    text::GlyphId invalid={id,6};
+    checks::check(checks::@fault_is(system.glyph_metrics(invalid,20),text::INVALID_GLYPH_ID),"Real six-glyph face rejects a forged out-of-range glyph before native call");
+    uint count=system.state.count; before=dw::live_objects;
+    checks::check(checks::@fault_is(system.font_id(text::font("GPUI-C3-ABSENT-SERVICE-FAMILY-91")!!),text::TEXT_FAILED) && system.state.count==count && dw::live_objects==before,"Missing native primary admission closes scoped factory/collection without publishing a FontId");
+    text::FontFile features=text::font_bytes(&registry,font_fixture::FEATURES[..])!!;
+    text::Font selected=features.select("GPUI-C3-FeatureFont")!!;
+    text::FontId enabled=system.font_id(selected)!!;
+    text::FontId disabled=system.font_id(selected.with_features(text::disable_ligatures())!!)!!;
+    checks::check(!enabled.equals(disabled) && system.advance(enabled,20,(input::Scalar)'A')!!.width==12 && system.layout_width(enabled,20,(input::Scalar)'A')!!==18 && system.layout_width(disabled,20,(input::Scalar)'A')!!==12,"Primary ideal metrics remain separate from actual OpenType-shaped width and feature-specific identity");
+    text::FontFile primary=text::font_bytes(&registry,font_fixture::ONLY_A[..])!!;
+    text::FontFile target=text::font_bytes(&registry,font_fixture::ONLY_B[..])!!;
+    text::Font[1] families={target.select("GPUI-C3-OnlyB")!!};
+    text::FontFallbacks policy=text::font_fallback_sources(&registry,families[..])!!;
+    text::Font fallback=primary.select("GPUI-C3-OnlyA")!!.with_fallbacks(policy)!!;
+    text::FontId fallback_id=system.font_id(fallback)!!;
+    policy.release()!!; target.release()!!; primary.release()!!; features.release()!!; file.release()!!;
+    checks::check(system.character_metrics(fallback_id,(input::Scalar)'B',20)!!.missing && system.layout_width(fallback_id,20,(input::Scalar)'B')!!==18,"Retained policy/primary pins outlive every caller file/policy owner and preserve shaped fallback");
+    text::Font borrowed=system.get_font_for_id(id)!!;
+    frame(borrowed);
+    checks::check(checks::@fault_is(registry.close(),ownership::OWNERS_REMAIN),"Registry closure observes explicit service pins");
+    system.clear()!!;
+    checks::check(checks::@fault_is(system.glyph_metrics(m,20),text::STALE_FONT_ID) && checks::@fault_is(borrowed.canonical(),ownership::STALE_HANDLE) && dw::live_objects==baseline,"Clear expires IDs, closes faces before pins and retires all now-unowned source resources");
+    system.close()!!; registry.close()!!;
+    checks::check(dw::live_objects==baseline && !atlas.count && !atlas.string_count && atlas.x==1,"Retained metrics/shaping queries never publish atlas pixels or leak tracked native owners");
+    io::printn("Native text service V157 passed: retained face/cache counts and failures, original m/zero fractional metrics, typed glyphs, features/fallback shaping, borrowed Frame selectors and explicit clear/owner cleanup");
+}

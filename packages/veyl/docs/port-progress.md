@@ -43,3 +43,7 @@ T121 adds explicit ordered named/bundled fallback policies and checked native
 source/layout lifetimes ([API](font-fallbacks.md), [evidence](validation-t121.md)).
 Full metrics/cache services, primary-resolution stacks/aliases and broad
 qualification keep TEXT-08 unearned; the estimate remains 52% / 58%.
+
+T122 adds [retained metric queries](text-system.md) and checked font/glyph IDs
+([evidence](validation-t122.md)). Wider retained line/provider/resolution services
+keep TEXT-08 unearned; the fixed estimate remains 52% overall / 58% Windows.

@@ -950,3 +950,12 @@ system tail. Per-file loader registrations use the same shared DirectWrite
 factory context as fallback/text layout; individual registrations and collections
 still close with their explicit resource lifetime. This fixes native in-memory
 fallback without installing fonts. See [fallback ownership](font-fallbacks.md).
+
+The retained TextSystem keeps private primary-face resources and explicit file/
+policy pins behind checked FontId/GlyphId service epochs. Its heap state stores
+copied design metrics and bounded scalar/glyph/isolated-width query caches;
+replacement does not retire a face or invalidate an issued glyph index. Clear
+retires the epoch and closes faces before their pins. Native primary queries
+share the existing metric conversion helpers; shaping remains a separate scoped
+layout query. `get_font_for_id` bridges copied selectors to existing Atlas/Frame
+APIs. See [retained metric queries](text-system.md).

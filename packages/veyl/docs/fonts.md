@@ -116,3 +116,8 @@ rich runs and other-platform text remain incomplete.
 or bundled families, checked borrowed Font selectors and scoped policy/file pins.
 Primary metrics stay separate from shaped fallback resolution. Full text services,
 metric/cache facades and broad qualification remain.
+
+[Retained metric queries](text-system.md) now provide checked FontId/GlyphId
+epochs, explicit face/file/policy ownership, copied cached design metrics and
+fractional/em/ch/baseline helpers. Actual shaped width remains separate from
+primary glyph advance; full retained line/provider/resolution services remain.

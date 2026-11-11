@@ -948,9 +948,9 @@
         "underline_y_offset"
       ],
       "status": "partial",
-      "implementation": "src/text/metrics.c3",
-      "evidence": "tests/platform/windows/font_metrics.c3",
-      "gap": "T98 copied design values, checked at_size scaling and signed baseline/underline formulas execute with real DirectWrite. Retained TextSystem/FontId cache and other OS backends remain."
+      "implementation": "src/text/system/metrics.c3",
+      "evidence": "tests/platform/windows/text_system.c3",
+      "gap": "T98 copied design/scaling and T122 retained FontId/private-face/file/policy lifetime, immutable cached metrics and complete selected fractional/baseline/underline helpers execute. Full retained line/provider/resolution/Window services and other OS/broad qualification remain."
     },
     {
       "id": "TEXT03",
@@ -966,9 +966,9 @@
         "layout_width"
       ],
       "status": "partial",
-      "implementation": "src/text/metrics.c3",
-      "evidence": "tests/platform/windows/font_metrics.c3",
-      "gap": "T98 primary character_metrics returns ideal advance, baseline bounds and explicit missing-glyph diagnostics; shaped Atlas.measure is separate. Convenience em/ch wrappers, stable glyph facade and broader fallback/shaping services remain."
+      "implementation": "src/text/system/metrics.c3",
+      "evidence": "tests/platform/windows/text_system.c3",
+      "gap": "T122 typed primary GlyphId queries, copied bounded scalar/design/isolated-width caches, em/ch bounds versus advances and native feature/fallback shaping distinctions execute. Missing-glyph diagnostics remain primary; fractional metrics use design values while isolated native layout sizes retain existing uint bounds. Full line/provider/resolution/Window services and broad qualification remain."
     },
     {
       "id": "TEXT04",
@@ -1266,6 +1266,24 @@
       "implementation": "src/text/font_fallbacks.c3",
       "evidence": "tests/platform/windows/font_fallbacks.c3",
       "gap": "T121 copied ordered named/bundled families, explicit checked policy/file leases, weak Font cache identity, native coverage mappings/system tail and compatible shared loader/text factory context execute. Static/rich/editor/color/paragraph/source/cache/failure/depth evidence is native CPU; existing pipeline GPU regressions run separately. Bounded 8-family identity-based C3 resources differ from source Arc/Vec value equality. Full primary-resolution stacks/aliases, retained metrics/cache services and broad language/DPI/platform qualification remain; TEXT-08 unearned."
+    },
+    {
+      "id": "TEXTSYSTEM01",
+      "source": "crates/gpui/src/text_system.rs",
+      "owner": "Selected retained FontId/primary metric and isolated query caches",
+      "members": [
+        "FontId",
+        "get_font_for_id",
+        "cached FontMetrics",
+        "glyph_for_char",
+        "typographic_bounds",
+        "advance",
+        "layout_width"
+      ],
+      "status": "partial",
+      "implementation": "src/text/system/lifetime.c3",
+      "evidence": "tests/platform/windows/text_system.c3",
+      "gap": "T122 main-thread service/epoch/font/glyph guards, retained private face and explicit file/policy pins, bounded copied caches and immutable metric/em/ch helpers execute with native/fake failure/clear/selector/Frame evidence. No Arc/implicit retention or raw native API. Full retained line/wrapper/provider/primary-resolution services, reporting and Window/TextStyle/broad qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [

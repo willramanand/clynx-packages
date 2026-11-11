@@ -1342,3 +1342,15 @@ preserving explicit per-file registration lifetimes. Unavailable named targets
 keep the system tail, while primary-family resolution stays strict. Full primary
 resolution/aliases, metrics/cache services and broad qualification remain.
 See [API](font-fallbacks.md) and [T121 evidence](validation-t121.md).
+
+## T122 retained metric/query service
+
+FontId, cached FontMetrics, primary glyph bounds/advances, em/ch helpers and the
+separate actual `layout_width` distinction follow the already pinned GPUI
+text_system.rs. Native design-unit conversion follows the pinned Windows
+direct_write.rs. Zed Industries Apache-2.0 attribution remains. Checked C3
+service/epoch IDs, explicit primary/policy pins, bounded copied query caches and
+clear/close lifetime guards are original. No Arc/RwLock or implicit retention is
+claimed. The new m/zero/OS/2-v2 font is generated from original project outlines.
+Retained line/provider/resolution services and broad qualification remain.
+See [API](text-system.md) and [T122 evidence](validation-t122.md).

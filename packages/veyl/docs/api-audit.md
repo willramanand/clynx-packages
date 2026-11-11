@@ -6,7 +6,7 @@ Reference: [GPUI at `f0d896f2c18a543335eb155f729d36b624695591`](https://github.c
 
 The root file has 41 top-level `pub use` statements, several exporting whole modules or other crates. This is a lexical statement count, not a symbol/feature count. The ledger records their conditions, including profiler, test-support, seeds, queue and non-wasm exports. Public modules, public extern crates and macro-generated APIs also contribute to the real facade. Wildcard targets outside the selected Element/View/Window/layout contracts are explicitly not fully enumerated. Existing entity/input/list work is not silently counted as whole-module coverage.
 
-`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 56 rows group related contracts and cannot be used as an API denominator.
+`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 57 rows group related contracts and cannot be used as an API denominator.
 
 ## Selected contracts
 
@@ -295,3 +295,14 @@ Full metrics/cache services, primary-resolution stacks, aliases and broad
 qualification remain. See [API](font-fallbacks.md) and [T121](validation-t121.md).
 These 56 grouped contracts remain partial, API coverage unset, and TEXT-08
 unearned; estimates remain 52% overall / 58% Windows.
+
+## T122 retained metrics and typed glyph queries
+
+TEXTSYSTEM01 and TEXT02/TEXT03 now include explicit retained face/file/policy
+lifetime, checked service/font/glyph epochs, bounded immutable query caches and
+complete selected fractional/em/ch/baseline helpers. Native feature/fallback
+shaping stays distinct from primary glyph metrics. Original font tables and
+native/fake cache/failure/clear/selector/Frame checks execute. Full line/provider/
+primary-resolution/Window services and broad qualification remain. See
+[API](text-system.md) and [T122](validation-t122.md). The 57 grouped contracts
+remain partial; API coverage stays unset and TEXT-08 remains unearned.
