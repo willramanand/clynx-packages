@@ -1,2 +1,4 @@
 # User-supplied reference snapshots retain exact bytes and recorded hashes.
 docs/reference/** -text
+# Generated provenance is ordinary project text, not an imported byte snapshot.
+docs/reference/sources.json text eol=lf
