@@ -204,3 +204,9 @@ T118 wrapped word/last-line/newline/indent truncation and directional fallbacks
 adapt that same pinned GPUI line_wrapper.rs, copyright Zed Industries,
 Apache-2.0. Copied LF output/span integration and scoped C3 measurement remain
 original. No new dependency is incorporated.
+
+T119 selected responsive known/available-width, overflow and honest-fit decisions
+adapt the same pinned GPUI elements/text.rs and line_wrapper.rs, copyright Zed
+Industries, Apache-2.0. The copied C3 overflow descriptor, global hard-plus-soft
+row policy, staging and content clipping are original; no new dependency or native
+ABI subset is incorporated.

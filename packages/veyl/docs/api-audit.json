@@ -1184,7 +1184,7 @@
       "status": "partial",
       "implementation": "src/text/wrap_plan.c3",
       "evidence": "tests/platform/windows/text_wrap_plan.c3",
-      "gap": "T112-T116 pinned ICU/copied clusters, aligned mono/font-run/rich rows and LF paragraph staging execute with original native masks, global source/style metadata, fractional phase and atomic publication. Truncation, wrapped editing, remaining controls, full retained TextStyle facade and broad Unicode/bidi/platform/performance qualification remain."
+      "gap": "T112-T119 pinned ICU/copied clusters, aligned mono/font-run/rich rows, strict LF paragraphs and integrated static truncation/overflow/global row limits execute with original native masks and atomic publication. Source mapping and explicit C3 differences are documented. Wrapped editing, other controls, inherited TextStyle/Window facades and broad Unicode/bidi/platform/performance qualification remain."
     },
     {
       "id": "WRAPLABEL01",
@@ -1196,8 +1196,8 @@
       ],
       "status": "partial",
       "implementation": "src/ui/elements/taffy_layout.c3",
-      "evidence": "tests/platform/windows/wrapped_label.c3",
-      "gap": "T114-T116 opt-in soft wrapping plus automatic LF paragraphs use known/definite width probes without raster publication and final aligned mono/font-run/rich preparation; resize/rollback/Frame GPU and maximum-depth normal-stack checks pass. Truncation, remaining controls, wrapped editing/full inherited TextStyle defaults and broad qualification remain."
+      "evidence": "tests/platform/windows/text_overflow.c3",
+      "gap": "T114-T119 responsive mono/font-run/rich static labels use known/available-width pixel-free probes, final original-shape masks/alignment, LF paragraphs and copied overflow/clamp controls. Original source survives resize and erased capture; native failed Frame pixels/identity, depth-16 normal-stack and focused offscreen GPU checks execute. Full inherited TextStyle/Window defaults, wrapped editing and broad qualification remain."
     },
     {
       "id": "PARAGRAPH01",
@@ -1210,8 +1210,8 @@
       ],
       "status": "partial",
       "implementation": "src/text/paragraph/atlas.c3",
-      "evidence": "tests/platform/windows/paragraph.c3",
-      "gap": "T116 strict LF paragraphs preserve empty/trailing lines, source byte spans, clipped fonts/styles, optional soft wrap/alignment and exact global fractional native phase in bounded atomic flattened masks. Static/erased/measurement-only Frames and normal-stack depth-16 regression execute. CR/tab/other controls, truncation, wrapped editing/full TextStyle defaults and broad qualification remain."
+      "evidence": "tests/platform/windows/text_overflow.c3",
+      "gap": "T116/T119 strict LF paragraph source spans, global fractional native phase and atomic mono/font-run/rich masks execute. Original C3 global hard-plus-soft max_lines counts visible rows, stores a bounded source prefix/total and omits hidden groups/paint; cache/lifetime/resize/erased/normal-stack/CPU/GPU evidence executes. Other controls, wrapped editing/full inherited TextStyle and broad qualification remain."
     },
     {
       "id": "TRUNCATE01",
@@ -1223,12 +1223,14 @@
         "update_runs_after_truncation",
         "update_runs_after_middle_truncation",
         "TextLayout honest shaped-fit bypass",
-        "truncate_wrapped_line"
+        "truncate_wrapped_line",
+        "TextOverflow",
+        "TextLayout known/available overflow decisions"
       ],
       "status": "partial",
       "implementation": "src/text/truncation/atlas.c3",
-      "evidence": "tests/platform/windows/wrapped_truncation.c3",
-      "gap": "T117-T118 single-line and wrapped/LF Start/End/Middle/custom-affix copied output/span remapping, honest single-line shaped-fit guard and scoped scalar measurements execute. Wrapped ICU last-line/newline/indent rules and source direction fallbacks execute with native mapped paragraph paint and ownership/failure evidence. Visible clamp/responsive Element integration, full TextStyle/Window facade, grapheme-aware cuts and broad qualification remain."
+      "evidence": "tests/platform/windows/text_overflow.c3",
+      "gap": "T117-T119 selected Start/End/Middle/custom-affix single-line and LF/wrapped output, style remapping, honest ordinary physical-line fit guard and source wrapped fallbacks execute. Copied responsive descriptors, actual-width probes/final raster, global row policy, content clipping and native/GPU evidence execute. Full inherited TextStyle/Window facade, grapheme-aware cuts, wrapped editing, other controls and broad qualification remain."
     }
   ],
   "next_priority": [

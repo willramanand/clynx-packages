@@ -5,6 +5,8 @@ import wrapped_label_checks;
 import rich_wrap_checks;
 import wrapped_truncation_checks;
 import native_wrap_truncate_checks;
+import text_overflow_checks;
+import native_overflow_checks;
 import truncation_checks;
 import native_truncation_checks;
 import paragraph_checks;
@@ -16,7 +18,7 @@ import native_wrap_plan_checks;
 import native_feature_checks, font_feature_checks, font_run_checks, native_run_checks, styled_text_checks, native_styled_checks, line_option_checks, native_line_checks, underline_checks, std::io;
 fn int main()
 {
-    font_feature_checks::run(); native_feature_checks::run(); font_run_checks::run(); native_run_checks::run(); styled_text_checks::run(); native_styled_checks::run(); text_wrap_plan_checks::run(); wrapped_text_checks::run(); wrapped_label_checks::run(); rich_wrap_checks::run(); wrapped_truncation_checks::run(); native_wrap_truncate_checks::run(); truncation_checks::run(); native_truncation_checks::run(); paragraph_checks::run(); native_paragraph_checks::run(); native_rich_wrap_checks::run(); native_wrapped_label_checks::run(); native_wrapped_text_checks::run(); native_wrap_plan_checks::run(); line_option_checks::run(); native_line_checks::run(); underline_checks::run();
+    font_feature_checks::run(); native_feature_checks::run(); font_run_checks::run(); native_run_checks::run(); styled_text_checks::run(); native_styled_checks::run(); text_wrap_plan_checks::run(); wrapped_text_checks::run(); wrapped_label_checks::run(); rich_wrap_checks::run(); wrapped_truncation_checks::run(); native_wrap_truncate_checks::run(); text_overflow_checks::run(); native_overflow_checks::run(); truncation_checks::run(); native_truncation_checks::run(); paragraph_checks::run(); native_paragraph_checks::run(); native_rich_wrap_checks::run(); native_wrapped_label_checks::run(); native_wrapped_text_checks::run(); native_wrap_plan_checks::run(); line_option_checks::run(); native_line_checks::run(); underline_checks::run();
     io::printn("Focused actual DirectWrite typography CPU checks passed; no window, surface or GPU device requested");
     return 0;
 }

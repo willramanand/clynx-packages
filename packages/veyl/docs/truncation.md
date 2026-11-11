@@ -98,7 +98,12 @@ using the same affix inheritance rules. Per-scalar native layouts remain scoped;
 temporary width scratch is explicitly freed. Successful and failed measurement
 leave prior atlas data unchanged.
 
-Responsive Element options, visible painting clamps and full inherited TextStyle
-integration remain open. Broad language/bidi, DPI, accessibility, performance and
+Responsive Element controls and visible clamps are described below. Full
+inherited TextStyle integration remains open. Broad language/bidi, DPI, accessibility, performance and
 other-platform qualification remain separate. See [T117](validation-t117.md) and
 [T118 evidence](validation-t118.md).
+
+T119 connects these values to responsive static labels with copied overflow
+options and explicit visible row limits. It also exposes non-wrapped LF
+`truncate_paragraph/_runs/_styled`, whose honest fit guard checks each physical
+line before the flat source decision. See [responsive overflow](responsive-overflow.md).

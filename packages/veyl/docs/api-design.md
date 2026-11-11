@@ -3156,3 +3156,13 @@ output path to strict LF paragraphs and source ICU/last-line/indent rules.
 container admits LF through its explicit paragraph flag. Visible clamps and
 responsive Element options remain separate; trailing whitespace-only lines can
 return unchanged. See [API](truncation.md) and [T118 evidence](validation-t118.md).
+
+## Responsive overflow and global row limits (T119)
+
+`text::text_overflow` creates copied bounded affix/direction values for
+`Element.text_overflow`; `line_clamp` adds an explicit 0..64 row policy. Native
+truncation starts from original captured source at each known/available probe and
+final content width; probes do not rasterize. Paragraph preparation applies the
+mapped styles and an original global hard-plus-soft row limit. Erased capture,
+content clipping, cache keys and failure rollback use the existing staged Frame
+boundary. See [API and source differences](responsive-overflow.md).

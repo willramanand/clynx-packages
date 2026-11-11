@@ -26,7 +26,9 @@ fn void? prepare_content(State* state) @private
         if (node.style.shaped)
         {
             String value=(String)state.text[node.text_offset:node.text_length];
-            if (node.style.hard_text)
+            if (limited_text(node.style))
+            { node.text_run=limited_text_request(state,node,1000000,false,false,false)!; }
+            else if (node.style.hard_text)
             {
                 if (node.style.rich)
                 {
@@ -69,6 +71,14 @@ fn frame_ly::Size? frame_measure(LayoutPass* pass, frame_ly::LayoutId id, frame_
     if (id.index >= pass.source.len || !pass.source[id.index]) return INVALID_ELEMENT~;
     NodeData* node=&pass.state.nodes[pass.source[id.index]-1];
     if (node.custom.payload) return measure_custom(pass.state,pass.source[id.index]-1,input);
+    if (limited_text(node.style))
+    {
+        bool known=input.known.width.known;
+        bool constrained=known || input.available.width.kind==frame_ly::SpaceKind.DEFINITE;
+        float width=known ? input.known.width.pixels : constrained ? math::max(0.0f,input.available.width.pixels) : node.content_width;
+        text::Run result=limited_text_request(pass.state,node,width,false,constrained,known)!;
+        return {result.width,result.height};
+    }
     if (node.style.wrap_text || node.style.hard_text)
     {
         float width=node.content_width;
@@ -219,7 +229,11 @@ fn void? solve_frame_subtree(State* state, uint index, bool natural=false) @priv
 // The non-inlining boundary is intentional; normal stack limits remain in use.
 fn void? finish_text_content(State* state,NodeData* node,ui::Rect area) @noinline @private
 {
-    if (node.style.hard_text)
+    if (limited_text(node.style))
+    {
+        node.text_run=limited_text_request(state,node,area.width,!state.measurement,true,true)!;
+    }
+    else if (node.style.hard_text)
     {
         String value=(String)state.text[node.text_offset:node.text_length];
         text::TextAlignment alignment=wrapped_alignment(node.style.text_alignment);
@@ -280,7 +294,7 @@ fn void? finish_frame_subtree(State* state, uint index) @private
     NodeData* node=&state.nodes[index];
     ui::Rect area=content_bounds(node);
     if (!finite_rect(area)) return INVALID_ELEMENT~;
-    if (node.style.hard_text || node.style.wrap_text) finish_text_content(state,node,area)!;
+    if (node.style.hard_text || node.style.wrap_text || limited_text(node.style)) finish_text_content(state,node,area)!;
     if (node.uniform) { layout_uniform(state,index,area)!; return; }
     if (node.variable) { layout_variable(state,index,area)!; return; }
     double left=area.x; double right=(double)area.x+area.width;

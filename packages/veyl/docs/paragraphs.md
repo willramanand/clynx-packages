@@ -74,3 +74,10 @@ wrapped editing/caret movement, truncation and full retained TextStyle/Window
 facades remain open. Broad language/bidi, DPI, accessibility, other-platform,
 overlapping-ink fidelity and performance/release qualification remain separate.
 See [executed checks](validation-t116.md).
+
+T119 adds a final `max_lines=0` parameter to each prepare/measure API and explicit
+`ParagraphPlan.clamped` metadata. A positive limit bounds all visible hard/soft
+rows, preserves the original physical total and retains overflow in the final
+soft row. Hidden physical lines emit no pixels/paint. This global row policy is
+original C3 behavior; see [source differences and API](responsive-overflow.md).
+The unlimited bounded-row contract and existing cache/ownership checks remain.

@@ -760,3 +760,13 @@ T118 adds copied wrapped/LF truncation output, ICU last-line word/newline/indent
 rules, directional fallbacks and canonical font/style remapping with actual
 native paragraph paint checks ([API](docs/truncation.md)). Visible painting clamps
 and responsive Element integration remain; TEXT-05 is still unearned.
+
+T119 integrates copied static overflow/directional affixes and explicit global
+hard-plus-soft row limits into actual-width measured/final mono/font-run/rich
+paragraph paint. Resize/erased/zero/empty/failure/hidden-source/normal-stack and
+16-frame offscreen comparisons execute in checked/unchecked builds
+([API](docs/responsive-overflow.md), [evidence](docs/validation-t119.md)). The stated
+bounded static TEXT-05 milestone is earned: 52% overall / 58% Windows. Full
+TextStyle/Window services, wrapped editing/controls, color glyphs/fallback and
+broad text/platform qualification remain; no audited API percentage is inferred.
+T120 continues with selected native COLR color glyph support.

@@ -4,7 +4,7 @@ struct ParagraphCache @private
 {
     StyledParagraph result; Font font; FontRuns fonts; TextRuns styles;
     LineOptions options; TextAlignment alignment;
-    sz offset,length; uint size; float width; bool wrap,rich;
+    sz offset,length; uint size; float width; bool wrap,rich; uint max_lines;
 }
 fn sz paragraph_string(Atlas* atlas,String value) @private
 {
@@ -15,21 +15,21 @@ fn sz paragraph_string(Atlas* atlas,String value) @private
     foreach (entry : atlas.paragraph_cache[:atlas.paragraph_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
     return -1;
 }
-fn StyledParagraph? paragraph_request(Atlas* atlas,String value,uint size,float width,Font font,FontRuns fonts,TextRuns styles,LineOptions options,bool wrap,TextAlignment alignment,bool rich,bool paint) @private
+fn StyledParagraph? paragraph_request(Atlas* atlas,String value,uint size,float width,Font font,FontRuns fonts,TextRuns styles,LineOptions options,bool wrap,TextAlignment alignment,bool rich,bool paint,uint max_lines) @private
 {
     valid_paragraph(value,size)!; options=options.canonical()!; font=canonical_font(font)!;
     (void)row_alignment_offset(0,width,alignment)!;
     if (fonts.count) fonts=fonts.canonical_paragraph(value)!;
     if (rich) styles=styles.canonical_paragraph(value)!;
     if (atlas.thread!=platform::thread_id()) return WRONG_THREAD~;
-    PhysicalLines physical=physical_lines(value)!;
+    PhysicalLines physical=physical_lines(value,max_lines)!;
     sz string_offset=-1;
     if (paint && value.len)
     {
         string_offset=paragraph_string(atlas,value);
         foreach (entry : atlas.paragraph_cache[:atlas.paragraph_count])
         {
-            if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value && entry.size==size && entry.width==width && entry.wrap==wrap && entry.rich==rich && entry.alignment==alignment && same_font(entry.font,font) && same_runs(entry.fonts,fonts) && same_text_runs(entry.styles,styles) && same_options(entry.options,options)) return entry.result;
+            if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value && entry.size==size && entry.width==width && entry.wrap==wrap && entry.rich==rich && entry.alignment==alignment && entry.max_lines==max_lines && same_font(entry.font,font) && same_runs(entry.fonts,fonts) && same_text_runs(entry.styles,styles) && same_options(entry.options,options)) return entry.result;
         }
         if (atlas.paragraph_count==atlas.paragraph_cache.len || (string_offset<0 && value.len>atlas.strings.len-atlas.string_count)) return TEXT_FULL~;
     }
@@ -37,7 +37,7 @@ fn StyledParagraph? paragraph_request(Atlas* atlas,String value,uint size,float 
     if (paint) { work.scratch=mem::new(Atlas); }
     if (rich) { work.groups=glyph_groups(styles); }
     else { work.groups.count=1; work.groups.entries[0].color={1,1,1,1}; }
-    StyledParagraph result; result.plan.physical_count=physical.count;
+    StyledParagraph result; result.plan.physical_count=physical.total; result.plan.clamped=physical.clamped;
     foreach (i,source : physical.lines[:physical.count])
     {
         ParagraphPiece* piece=&work.pieces[work.count++]; piece.source=source; piece.y=result.plan.height;
@@ -56,13 +56,13 @@ fn StyledParagraph? paragraph_request(Atlas* atlas,String value,uint size,float 
         else if (rich)
         {
             float phase=paint ? piece.y-math::floor(piece.y) : 0;
-            WrappedStyledLine styled=wrapped_styled(target,line,size,width,local_styles,options,0,alignment,paint,wrap,phase)!;
+            WrappedStyledLine styled=wrapped_styled(target,line,size,width,local_styles,options,max_lines ? max_lines-result.plan.count : 0,alignment,paint,wrap,phase)!;
             piece.line=styled.line; piece.plan=styled.plan;
         }
         else
         {
             float phase=paint ? piece.y-math::floor(piece.y) : 0;
-            WrappedRun mono=wrapped(target,line,size,width,0,selected,local_fonts,options,paint,alignment,wrap,phase)!;
+            WrappedRun mono=wrapped(target,line,size,width,max_lines ? max_lines-result.plan.count : 0,selected,local_fonts,options,paint,alignment,wrap,phase)!;
             piece.line={.width=mono.run.width,.height=mono.run.height}; piece.plan=mono.plan;
             if (paint && mono.run.pixel_width) { piece.line.count=1; piece.line.layers[0]={mono.run,{1,1,1,1}}; }
         }
@@ -78,7 +78,10 @@ fn StyledParagraph? paragraph_request(Atlas* atlas,String value,uint size,float 
         result.plan.height=piece.y+piece.line.height;
         result.plan.width=math::max(result.plan.width,piece.line.width);
         if (!math::is_finite(result.plan.height) || result.plan.height>1000000) return TEXT_FULL~;
+        result.plan.clamped=result.plan.clamped || piece.plan.clamped;
         if (paint) paragraph_stage_piece(work,piece,local_groups,rich)!;
+        if (max_lines && result.plan.count==max_lines)
+        { result.plan.clamped=result.plan.clamped || i+1<physical.count; break; }
     }
     result.line={.width=result.plan.width,.height=result.plan.height};
     if (!paint) return result;
@@ -106,7 +109,7 @@ fn StyledParagraph? paragraph_request(Atlas* atlas,String value,uint size,float 
             foreach (i,byte : value) atlas.strings[atlas.string_count+i]=byte;
             atlas.string_count+=value.len;
         }
-        atlas.paragraph_cache[atlas.paragraph_count++]={result,font,fonts,styles,options,alignment,string_offset,value.len,size,width,wrap,rich};
+        atlas.paragraph_cache[atlas.paragraph_count++]={result,font,fonts,styles,options,alignment,string_offset,value.len,size,width,wrap,rich,max_lines};
     }
     atlas.x=x; atlas.y=y; atlas.shelf_height=shelf; return result;
 }
@@ -116,15 +119,15 @@ fn ParagraphRun paragraph_mono(StyledParagraph value) @private
     if (value.line.count) run=value.line.layers[0].run;
     return {run,value.plan};
 }
-fn ParagraphRun? Atlas.prepare_paragraph(&self,String value,uint size,float width,Font font={},LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START)
-    => paragraph_mono(paragraph_request(self,value,size,width,font,{},{},options,wrap,alignment,false,true)!);
-fn ParagraphRun? Atlas.measure_paragraph(&self,String value,uint size,float width,Font font={},LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START)
-    => paragraph_mono(paragraph_request(self,value,size,width,font,{},{},options,wrap,alignment,false,false)!);
-fn ParagraphRun? Atlas.prepare_paragraph_runs(&self,String value,uint size,float width,FontRun[] fonts,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START)
-    => paragraph_mono(paragraph_request(self,value,size,width,{},paragraph_runs(value,fonts)!,{},options,wrap,alignment,false,true)!);
-fn ParagraphRun? Atlas.measure_paragraph_runs(&self,String value,uint size,float width,FontRun[] fonts,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START)
-    => paragraph_mono(paragraph_request(self,value,size,width,{},paragraph_runs(value,fonts)!,{},options,wrap,alignment,false,false)!);
-fn StyledParagraph? Atlas.prepare_paragraph_styled(&self,String value,uint size,float width,TextRun[] styles,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START)
-    => paragraph_request(self,value,size,width,{},{},paragraph_styles(value,styles)!,options,wrap,alignment,true,true);
-fn StyledParagraph? Atlas.measure_paragraph_styled(&self,String value,uint size,float width,TextRun[] styles,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START)
-    => paragraph_request(self,value,size,width,{},{},paragraph_styles(value,styles)!,options,wrap,alignment,true,false);
+fn ParagraphRun? Atlas.prepare_paragraph(&self,String value,uint size,float width,Font font={},LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
+    => paragraph_mono(paragraph_request(self,value,size,width,font,{},{},options,wrap,alignment,false,true,max_lines)!);
+fn ParagraphRun? Atlas.measure_paragraph(&self,String value,uint size,float width,Font font={},LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
+    => paragraph_mono(paragraph_request(self,value,size,width,font,{},{},options,wrap,alignment,false,false,max_lines)!);
+fn ParagraphRun? Atlas.prepare_paragraph_runs(&self,String value,uint size,float width,FontRun[] fonts,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
+    => paragraph_mono(paragraph_request(self,value,size,width,{},paragraph_runs(value,fonts)!,{},options,wrap,alignment,false,true,max_lines)!);
+fn ParagraphRun? Atlas.measure_paragraph_runs(&self,String value,uint size,float width,FontRun[] fonts,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
+    => paragraph_mono(paragraph_request(self,value,size,width,{},paragraph_runs(value,fonts)!,{},options,wrap,alignment,false,false,max_lines)!);
+fn StyledParagraph? Atlas.prepare_paragraph_styled(&self,String value,uint size,float width,TextRun[] styles,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
+    => paragraph_request(self,value,size,width,{},{},paragraph_styles(value,styles)!,options,wrap,alignment,true,true,max_lines);
+fn StyledParagraph? Atlas.measure_paragraph_styled(&self,String value,uint size,float width,TextRun[] styles,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
+    => paragraph_request(self,value,size,width,{},{},paragraph_styles(value,styles)!,options,wrap,alignment,true,false,max_lines);

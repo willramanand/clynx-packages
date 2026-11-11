@@ -2,27 +2,47 @@ module text;
 import text::backend @public, platform, std::math;
 fn float? truncation_advance(Atlas* atlas,String scalar,uint size,Font font,LineOptions options) @private
 { return atlas.measure(scalar,size,font,options)!.width; }
-fn TruncationPlan? truncate_native(Atlas* atlas,String value,uint size,float width,Font font,FontRuns fonts,TextRuns styles,TruncateFrom from,String affix,LineOptions options) @private
+fn float? truncation_layout_width(String value,uint size,Font font,FontRuns fonts,TextRuns styles,LineOptions options) @private
 {
-    valid(value,size)!; valid(affix,size)!; options=options.canonical()!; font=canonical_font(font)!;
-    if (fonts.count) fonts=fonts.canonical(value)!;
-    if (styles.count) styles=styles.canonical(value)!;
-    // Validate caller values even when the shaped-fit fast path would return.
-    (void)truncation_plan("",{},width,0,from)!;
-    if (atlas.thread!=platform::thread_id()) return WRONG_THREAD~;
-    backend::Layout layout; defer layout.close();
-    bool opened;
+    backend::Layout layout; defer layout.close(); bool opened;
     if (styles.count) { opened=layout.open_styled(value,size,styles); }
     else if (fonts.count) { opened=layout.open_runs(value,size,fonts); }
     else { opened=layout.open_font(value,size,font); }
     if (!opened || !layout.configure(value,options)) return TEXT_FAILED~;
-    if (!math::is_finite(layout.metrics.trailing_width) || layout.metrics.trailing_width<0 || layout.metrics.trailing_width>1000000) return TEXT_FAILED~;
-    if (layout.metrics.trailing_width<=width) return {(uint)value.len,(uint)value.len,from,false};
+    float width=layout.metrics.trailing_width;
+    if (!math::is_finite(width) || width<0 || width>1000000) return TEXT_FAILED~;
+    return width;
+}
+fn bool? truncation_fits(String value,uint size,float width,Font font,FontRuns fonts,TextRuns styles,LineOptions options,bool paragraph) @private
+{
+    if (!paragraph) return truncation_layout_width(value,size,font,fonts,styles,options)!<=width;
+    uint start=0; bool fits=true;
+    for (uint cursor=0;cursor<=value.len;cursor++)
+    {
+        if (cursor<value.len && value[cursor]!='\n') continue;
+        FontRuns local_fonts; TextRuns local_styles;
+        if (fonts.count) local_fonts=paragraph_slice_runs(value,fonts,start,cursor-start)!;
+        if (styles.count) local_styles=paragraph_slice_styles(value,styles,start,cursor-start)!;
+        Font selected=paragraph_font_at(font,fonts,styles,start);
+        float line_width=truncation_layout_width(value[start:cursor-start],size,selected,local_fonts,local_styles,options)!;
+        fits=fits && line_width<=width; start=cursor+1;
+    }
+    return fits;
+}
+fn TruncationPlan? truncate_native(Atlas* atlas,String value,uint size,float width,Font font,FontRuns fonts,TextRuns styles,TruncateFrom from,String affix,LineOptions options,bool paragraph=false) @private
+{
+    if (paragraph) { valid_paragraph(value,size)!; } else { valid(value,size)!; }
+    valid(affix,size)!; options=options.canonical()!; font=canonical_font(font)!;
+    if (fonts.count) fonts=paragraph ? fonts.canonical_paragraph(value)! : fonts.canonical(value)!;
+    if (styles.count) styles=paragraph ? styles.canonical_paragraph(value)! : styles.canonical(value)!;
+    (void)truncation_plan("",{},width,0,from)!;
+    if (atlas.thread!=platform::thread_id()) return WRONG_THREAD~;
+    if (truncation_fits(value,size,width,font,fonts,styles,options,paragraph)!) return {(uint)value.len,(uint)value.len,from,false};
     // Upstream LineWrapper uses one base font, including for rich runs.
     Font wrapper=styles.count ? styles.entries[0].font : fonts.count ? fonts.entries[0].font : font;
     TruncationWidths* widths=mem::new(TruncationWidths); defer mem::free(widths);
     collect_truncation(atlas,value,size,wrapper,affix,options,widths)!;
-    return truncation_plan(value,widths.advances[:widths.count],width,widths.affix,from);
+    return truncation_flat_plan(value,widths.advances[:widths.count],width,widths.affix,from,paragraph);
 }
 struct TruncationWidths @private { float[MAX_TEXT] advances; uint count; float affix,space; }
 fn void? collect_truncation(Atlas* atlas,String value,uint size,Font font,String affix,LineOptions options,TruncationWidths* output) @private
@@ -86,4 +106,16 @@ fn TruncatedStyled? Atlas.truncate_wrapped_styled(&self,String value,uint size,f
 {
     TextRuns styles=paragraph_styles(value,entries)!;
     return truncate_wrapped_native(self,value,size,width,max_lines,{},{},styles,from,affix,options)!.apply_paragraph_styles(value,styles,affix);
+}
+fn TruncatedText? Atlas.truncate_paragraph(&self,String value,uint size,float width,Font font={},TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
+    => truncate_native(self,value,size,width,font,{},{},from,affix,options,true)!.apply_paragraph(value,affix);
+fn TruncatedRuns? Atlas.truncate_paragraph_runs(&self,String value,uint size,float width,FontRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
+{
+    FontRuns fonts=paragraph_runs(value,entries)!;
+    return truncate_native(self,value,size,width,{},fonts,{},from,affix,options,true)!.apply_paragraph_fonts(value,fonts,affix);
+}
+fn TruncatedStyled? Atlas.truncate_paragraph_styled(&self,String value,uint size,float width,TextRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
+{
+    TextRuns styles=paragraph_styles(value,entries)!;
+    return truncate_native(self,value,size,width,{},{},styles,from,affix,options,true)!.apply_paragraph_styles(value,styles,affix);
 }

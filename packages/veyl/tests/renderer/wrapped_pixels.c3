@@ -49,7 +49,7 @@ fn float reference_wave(float ox,float oy,float width,float x,float y)
     float distance=((y-oy)/3-0.5f-math::sin(phase)*amplitude)*3/math::sqrt(1+derivative*derivative);
     return math::clamp(0.5f-(math::abs(distance)-0.5f),0.0f,1.0f);
 }
-fn void? run()
+fn void? baseline_pixels() @noinline
 {
     gpu::Offscreen device; device.open(W,H)!; defer device.close()!!;
     ui::Scene* scene=mem::new(ui::Scene); defer mem::free(scene);
@@ -208,7 +208,92 @@ fn void? run()
         if (!((ui::Rect){12,10,24,70}).contains(px,py)) expected={};
         compare_value(bytes,x,y,expected,{1,1,1,0});
     }
-    io::printfn("Actual wrapped GPU: %d frames, %d channel comparisons, %d mismatches, max ideal error %d/255; independent unwrapped masks, moved bearing, clip and responsive Frame resize; no window",frames,comparisons,mismatches,maximum_error);
+
+}
+fn void? overflow_pixels() @noinline
+{
+    gpu::Offscreen device; device.open(W,H)!; defer device.close()!!;
+    text::Atlas* reference=mem::new(text::Atlas); defer mem::free(reference);
+    char[] bytes=mem::new_array(char,W*H*4); defer mem::free(bytes);
+    gpui::App app; app.init()!; defer app.close()!!;
+    text::FontRegistry fonts; fonts.init()!; defer fonts.close()!!;
+    text::FontFile ligatures=text::font_bytes(&fonts,font_fixture::LIGATURE[..])!; defer ligatures.release()!!;
+    text::FontFile narrow_font=text::font_bytes(&fonts,font_fixture::NARROW[..])!; defer narrow_font.release()!!;
+    text::FontFile wide_font=text::font_bytes(&fonts,font_fixture::WIDE[..])!; defer wide_font.release()!!;
+    text::Font font=ligatures.select("GPUI-C3-LigatureFont")!;
+    text::Font a=narrow_font.select("GPUI-C3-TestFont")!; text::Font b=wide_font.select("GPUI-C3-TestFont")!;
+    color::Linear ink={0.13f,0.57f,0.91f,0.65f};
+    color::Linear red={0.7f,0.1f,0.2f,0.7f}; color::Linear green={0.1f,0.8f,0.3f,0.65f}; color::Linear blue={0.04f,0.2f,0.8f,0.65f};
+    color::Linear bg_a={0.03f,0.04f,0.06f,0.35f}; color::Linear bg_b={0.06f,0.04f,0.03f,0.4f};
+    el::Tree tree; tree.init(&app)!; defer tree.close()!!;
+    text::TextOverflow overflow=text::text_overflow(text::TruncateFrom.END,"A")!;
+    foreach (bool narrow : {true,false})
+    {
+        float width=narrow ? 31 : 60;
+        tree.@frame({12,10,width,60},el::box((el::Key)1,0).column(0,0);el::Frame frame)
+        {
+            (void)frame.add(frame.root()!,el::box((el::Key)2,0).height(el::content()).shaped_label("ABABAB",20,ink).font(font).line_height(20).text_overflow(overflow))!; frame.finish()!;
+        }!;
+        reference.reset()!; text::Run expected=reference.prepare(narrow ? "AA" : "ABABAB",20,font)!;
+        device.capture(tree.quads()!,bytes,tree.state.scene.atlas.data(),{},(color::Linear){0,0,0,0})!; frames++;
+        for (uint y=0;y<H;y++) for (uint x=0;x<W;x++)
+        {
+            float alpha=mask(reference,expected,(int)x-12,(int)y-10);
+            if (!((ui::Rect){12,10,width,20}).contains(x+0.5f,y+0.5f)) alpha=0;
+            compare(bytes,x,y,alpha,ink);
+        }
+    }
+    tree.@frame({12,10,19,60},el::box((el::Key)1,0).column(0,0);el::Frame frame)
+    {
+        (void)frame.add(frame.root()!,el::box((el::Key)2,0).height(el::content()).shaped_label("AB\n\nAB",20,ink).font(font).line_height(20).text_wrap().line_clamp(2))!; frame.finish()!;
+    }!;
+    reference.reset()!; text::Run visible=reference.prepare("AB",20,font)!;
+    device.capture(tree.quads()!,bytes,tree.state.scene.atlas.data(),{},(color::Linear){0,0,0,0})!; frames++;
+    for (uint y=0;y<H;y++) for (uint x=0;x<W;x++)
+    {
+        float alpha=mask(reference,visible,(int)x-12,(int)y-10);
+        if (!((ui::Rect){12,10,19,40}).contains(x+0.5f,y+0.5f)) alpha=0;
+        compare(bytes,x,y,alpha,ink);
+    }
+    tree.@frame({12,10,36,60},el::box((el::Key)1,0).column(0,0);el::Frame frame)
+    {
+        (void)frame.add(frame.root()!,el::box((el::Key)2,0).height(el::content()).shaped_label("A\nABAB\nB",20,ink).font(font).line_height(20).text_wrap().line_clamp(2).text_overflow(overflow))!; frame.finish()!;
+    }!;
+    reference.reset()!; text::Run top=reference.prepare("A",20,font)!; text::Run bottom=reference.prepare("ABA",20,font)!;
+    device.capture(tree.quads()!,bytes,tree.state.scene.atlas.data(),{},(color::Linear){0,0,0,0})!; frames++;
+    for (uint y=0;y<H;y++) for (uint x=0;x<W;x++)
+    {
+        float alpha=mask(reference,top,(int)x-12,(int)y-10);
+        float second=mask(reference,bottom,(int)x-12,(int)y-30); alpha=second+alpha*(1-second);
+        if (!((ui::Rect){12,10,36,40}).contains(x+0.5f,y+0.5f)) alpha=0;
+        compare(bytes,x,y,alpha,ink);
+    }
+    text::TextRun[2] overflow_styles={{.length=2,.font=a,.color=red,.has_background=true,.background=bg_a,.underline=text::decoration()!.tint(blue)!},
+                                     {.length=4,.font=b,.color=green,.has_background=true,.background=bg_b,.strikethrough=text::decoration()!}};
+    tree.@frame({12,10,40,60},el::box((el::Key)1,0).column(0,0);el::Frame frame)
+    {
+        (void)frame.add(frame.root()!,el::box((el::Key)2,0).height(el::content()).styled_label("ABABAB",20,overflow_styles[..]).line_height(20).text_align(el::TextAlign.END).text_overflow(overflow))!; frame.finish()!;
+    }!;
+    reference.reset()!; text::Run prefix=reference.prepare("AB",20,a)!; text::Run affix=reference.prepare("A",20,b)!;
+    device.capture(tree.quads()!,bytes,tree.state.scene.atlas.data(),{},(color::Linear){0,0,0,0})!; frames++;
+    for (uint y=0;y<H;y++) for (uint x=0;x<W;x++)
+    {
+        float px=x+0.5f; float py=y+0.5f; color::Linear expected={};
+        if (((ui::Rect){10,10,24,20}).contains(px,py)) expected=over(bg_a,expected);
+        if (((ui::Rect){34,10,18,20}).contains(px,py)) expected=over(bg_b,expected);
+        expected=over(red,expected,mask(reference,prefix,(int)x-10,(int)y-10));
+        expected=over(green,expected,mask(reference,affix,(int)x-34,(int)y-10));
+        if (((ui::Rect){10,28,24,1}).contains(px,py)) expected=over(blue,expected);
+        if (((ui::Rect){34,22,18,1}).contains(px,py)) expected=over(green,expected);
+        if (!((ui::Rect){12,10,40,20}).contains(px,py)) expected={};
+        compare_value(bytes,x,y,expected,{1,1,1,0});
+    }
+ }
+fn void? run()
+{
+    baseline_pixels()!;
+    overflow_pixels()!;
+    io::printfn("Actual wrapped GPU: %d frames, %d channel comparisons, %d mismatches, max ideal error %d/255; independent masks, moved bearing, clip, responsive overflow/clamp and Frame resize; no window",frames,comparisons,mismatches,maximum_error);
 }
 fn int main()
 {

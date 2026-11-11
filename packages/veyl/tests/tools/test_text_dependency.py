@@ -114,6 +114,20 @@ class TextDependency(unittest.TestCase):
         for source in (ROOT/'src/text/truncation').glob('*.c3'):
             source.read_bytes().decode('utf-8')
 
+    def test_v152_responsive_overflow_checks(self):
+        for filename in ['tests/unit/runner.c3', 'tests/support/main.c3', 'tests/renderer/typography.c3']:
+            source = (ROOT/filename).read_text()
+            self.assertEqual(len(re.findall(r'\btext_overflow_checks::run\(\);', source)), 1)
+            if filename != 'tests/support/main.c3':
+                self.assertEqual(source.count('native_overflow_checks::run();'), 1)
+        focused = (ROOT/'tools/check-typography.ps1').read_text()
+        self.assertIn('tests/unit/text_overflow.c3', focused)
+        self.assertIn('tests/platform/windows/text_overflow.c3', focused)
+        fixture = (ROOT/'tests/renderer/wrapped_pixels.c3').read_text()
+        self.assertIn('.line_clamp(2)', fixture)
+        self.assertIn('.text_overflow(overflow)', fixture)
+        self.assertIn('overflow_styles', fixture)
+
     def test_v148_paragraph_checks(self):
         for filename in ['tests/unit/runner.c3', 'tests/support/main.c3', 'tests/renderer/typography.c3']:
             source = (ROOT/filename).read_text()

@@ -920,3 +920,13 @@ skips LF native layouts, supplies the original indentation advance and releases
 temporary width storage. It preserves the source flat START/MIDDLE fallbacks and
 does not insert the ordinary shaped-fit bypass. Output generation does not itself
 clamp visible painting or publish any atlas state.
+
+The responsive bridge now captures copied overflow values/row limits, measures
+from original source without probe pixels, then repeats native decisions at final
+content width. Limited static paint uses paragraph masks/styles and a content
+clip. The paragraph engine can store a visible physical prefix while retaining
+the original total count, omit hidden groups/paint, and stop global hard/soft rows
+transactionally. This global row count is original C3 policy; retained last-row
+soft overflow follows the selected source wrap plan. Scoped heap work and
+nonrecursive preparation preserve normal-stack execution. See
+[responsive overflow](responsive-overflow.md).

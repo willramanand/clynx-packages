@@ -1297,3 +1297,15 @@ directional fallbacks follow the same pinned line_wrapper.rs blob
 remains. Shared bounded C3 scalar validation, LF-aware copied outputs/spans and
 scoped native width collection are original. Visible clamp and responsive
 integration follow. See [T118 evidence](validation-t118.md).
+
+## T119 responsive overflow and row limits
+
+Selected TextLayout known/available-width, overflow direction and honest-fit
+orchestration follow pinned elements/text.rs blob
+`4e095fbc23289252da8375dd2944cc001be58e53` and the existing LineWrapper source.
+Zed Industries Apache-2.0 attribution remains. Copied C3 descriptor capture,
+transactional final masks, explicit content clipping and the global hard-plus-soft
+row bound are original. Unlike the pinned shape_text soft-break accounting,
+every visible physical row counts toward the C3 limit. Native and GPU evidence
+does not establish full inherited TextStyle/Window or broad language/platform
+qualification. See [T119 evidence](validation-t119.md).

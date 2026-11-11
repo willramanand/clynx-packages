@@ -60,6 +60,8 @@ struct Element
     uint font_size;
     text::Font font_face;
     text::LineOptions text_options;
+    text::TextOverflow overflow;
+    uint max_text_lines;
     text::FontRun[] run_styles; // borrowed until Frame/owned-description admission
     text::TextRun[] styled_runs;
     bool rich,wrap_text,hard_text; // hard_text is recomputed from copied source at admission
@@ -144,7 +146,7 @@ fn Element Element.enabled(self, bool value = true) { self.disabled = !value; re
 fn Element Element.focus_ring(self, ui::Color color) { self.focus_color = color; self.has_focus_color = true; return self; }
 fn Element Element.label(self, String text, float scale, ui::Color color)
 {
-    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; self.wrap_text=false; self.hard_text=false; return self;
+    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; self.wrap_text=false; self.hard_text=false; self.overflow={}; self.max_text_lines=0; return self;
 }
 fn Element Element.shaped_label(self, String value, uint pixels, ui::Color color)
 {
@@ -153,6 +155,8 @@ fn Element Element.shaped_label(self, String value, uint pixels, ui::Color color
 fn Element Element.line_height(self,float height) { self.text_options.height=height; return self; }
 fn Element Element.letter_spacing(self,float tracking) { self.text_options.tracking=tracking; return self; }
 fn Element Element.text_wrap(self,bool enabled=true) { self.wrap_text=enabled; return self; }
+fn Element Element.text_overflow(self,text::TextOverflow options) { self.overflow=options; return self; }
+fn Element Element.line_clamp(self,uint lines) { self.max_text_lines=lines; return self; }
 fn Element Element.font(self,text::Font font) { self.font_face=font; self.run_styles={}; self.styled_runs={}; self.rich=false; return self; }
 fn Element Element.font_runs(self,text::FontRun[] runs) { self.run_styles=runs; self.styled_runs={}; self.rich=false; return self; }
 fn Element Element.styled_label(self,String value,uint size,text::TextRun[] runs)
@@ -355,6 +359,8 @@ fn bool valid_element(Element e) @private =>
     (!e.editable || (e.shaped && e.action && e.accepts_focus && selection_valid(e))) &&
     e.text_options.valid() && (e.shaped || (!e.text_options.height && !e.text_options.tracking)) &&
     (!e.wrap_text || (e.shaped && !e.editable)) &&
+    e.overflow.valid() && e.max_text_lines<=text::WRAP_ROW_LIMIT &&
+    (!(e.overflow.enabled || e.max_text_lines) || (e.shaped && !e.editable)) &&
     (!e.composing || e.editable) && (!e.run_styles.len || (e.shaped && !e.editable)) &&
     (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) &&
     (!(e.scrolls || e.scrolls_x) || e.is_container) &&
@@ -468,6 +474,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
         else { text::valid_paragraph(root.text,root.font_size)!; }
         root.hard_text=!root.editable && text::has_hard_lines(root.text);
         root.font_face=root.font_face.canonical()!; root.text_options=root.text_options.canonical()!;
+        root.overflow=root.overflow.canonical()!;
     }
     text::FontRuns runs;
     if (root.run_styles.len) runs=root.hard_text ? text::paragraph_runs(root.text,root.run_styles)! : text::font_runs(root.text,root.run_styles)!;
@@ -536,6 +543,7 @@ fn Node? Frame.add(self, Node parent, Element element)
         else { text::valid_paragraph(element.text,element.font_size)!; }
         element.hard_text=!element.editable && text::has_hard_lines(element.text);
         element.font_face=element.font_face.canonical()!; element.text_options=element.text_options.canonical()!;
+        element.overflow=element.overflow.canonical()!;
     }
     text::FontRuns runs;
     if (element.run_styles.len) runs=element.hard_text ? text::paragraph_runs(element.text,element.run_styles)! : text::font_runs(element.text,element.run_styles)!;

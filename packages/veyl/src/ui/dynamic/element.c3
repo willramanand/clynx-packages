@@ -77,6 +77,7 @@ fn Description*? description(Registry* registry, el::Element source) @private
         if (source.editable) { text::valid(source.text,source.font_size)!; }
         else { text::valid_paragraph(source.text,source.font_size)!; }
         source.hard_text=!source.editable && text::has_hard_lines(source.text);
+        source.overflow=source.overflow.canonical()!;
     }
     text::FontRuns runs;
     if (source.run_styles.len) runs=source.hard_text ? text::paragraph_runs(source.text,source.run_styles)! : text::font_runs(source.text,source.run_styles)!;

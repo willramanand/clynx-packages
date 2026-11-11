@@ -258,3 +258,18 @@ indent rules plus the source direction fallbacks. Native mixed/rich output
 prepares through existing paragraph paint; earlier atlas data and native lifetime
 checks pass. Visible clamps/responsive options remain. See [T118](validation-t118.md).
 The grouped contract count remains 54; API coverage remains unset.
+
+## T119 responsive overflow and line limits
+
+TRUNCATE01/WRAPLABEL01/PARAGRAPH01 now include copied static overflow/clamp
+controls, original-source known/available probes without raster, actual-width
+final styled preparation and explicit global hard-plus-soft row policy. Native
+resize/erased/blank-tail/zero/empty/failure/hidden-source/normal-stack and focused
+GPU comparisons execute. Full inherited TextStyle/Window, editing/control breadth
+and broad qualification remain. See [API](responsive-overflow.md) and
+[T119 evidence](validation-t119.md). The 54 groups remain a partial audit;
+coverage percentage stays unset.
+
+The stated bounded static category now earns TEXT-05 in the fixed planning ledger:
+52/100 overall and 52/90 Windows (58% rounded). This does not turn these partial
+contracts into full API coverage or satisfy broad qualification.

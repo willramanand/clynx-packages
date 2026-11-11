@@ -3,13 +3,13 @@
 module text;
 import text::unicode;
 struct PhysicalLine { uint start,length; }
-struct PhysicalLines { PhysicalLine[WRAP_ROW_LIMIT] lines; uint count; }
+struct PhysicalLines { PhysicalLine[WRAP_ROW_LIMIT] lines; uint count,total; bool clamped; }
 struct ParagraphRow
 {
     uint start,length,physical,first,last;
     float y,height,origin,width,offset;
 }
-struct ParagraphPlan { ParagraphRow[WRAP_ROW_LIMIT] rows; uint count,physical_count; float width,height; }
+struct ParagraphPlan { ParagraphRow[WRAP_ROW_LIMIT] rows; uint count,physical_count; float width,height; bool clamped; }
 struct ParagraphRun { Run run; ParagraphPlan plan; }
 struct StyledParagraph { StyledLine line; ParagraphPlan plan; }
 fn bool has_hard_lines(String value)
@@ -28,16 +28,26 @@ fn bool paragraph_utf8(String value)
 }
 fn void? valid_paragraph(String value,uint size)
 { if (!size || size>128 || value.len>MAX_TEXT || !paragraph_utf8(value)) return INVALID_TEXT~; }
-fn PhysicalLines? physical_lines(String value)
+fn PhysicalLines? physical_lines(String value,uint limit=0)
 {
-    if (value.len>MAX_TEXT || !paragraph_utf8(value)) return INVALID_TEXT~;
+    if (value.len>MAX_TEXT || !paragraph_utf8(value) || limit>WRAP_ROW_LIMIT) return INVALID_TEXT~;
     PhysicalLines result; uint start=0;
     foreach (i,byte : value)
     {
         if (byte!='\n') continue;
-        if (result.count==WRAP_ROW_LIMIT) return TEXT_FULL~;
-        result.lines[result.count++]={start,(uint)i-start}; start=(uint)i+1;
+        if (limit && result.count==limit) { result.clamped=true; }
+        else
+        {
+            if (result.count==WRAP_ROW_LIMIT) return TEXT_FULL~;
+            result.lines[result.count++]={start,(uint)i-start};
+        }
+        result.total++; start=(uint)i+1;
     }
-    if (result.count==WRAP_ROW_LIMIT) return TEXT_FULL~;
-    result.lines[result.count++]={start,(uint)value.len-start}; return result;
+    if (limit && result.count==limit) { result.clamped=true; }
+    else
+    {
+        if (result.count==WRAP_ROW_LIMIT) return TEXT_FULL~;
+        result.lines[result.count++]={start,(uint)value.len-start};
+    }
+    result.total++; return result;
 }
