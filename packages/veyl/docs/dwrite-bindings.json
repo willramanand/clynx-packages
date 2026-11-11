@@ -84,6 +84,12 @@
         "GetStretch": 38
       }
     },
+    "IDWriteFontFace4": {
+      "guid": "27F2A904-4EB8-441D-9678-0563F53E3E2F",
+      "slots": {
+        "GetGlyphImageFormats": 49
+      }
+    },
     "IDWriteLocalizedStrings": {
       "guid": "08256209-099a-4b34-b86d-c22b110e7771",
       "slots": {

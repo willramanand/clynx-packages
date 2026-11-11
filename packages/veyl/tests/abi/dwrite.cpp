@@ -1,4 +1,5 @@
-// Independent Windows SDK facts only; all DirectWrite calls live in C3.
+// Independent Windows SDK facts and fake virtual-dispatch probes only.
+// No native DirectWrite objects or OS text queries are used here.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dwrite.h>
@@ -7,6 +8,20 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+static uint32_t STDMETHODCALLTYPE image_slot49(IDWriteFontFace4*) { return 49; }
+static uint32_t STDMETHODCALLTYPE image_slot50(IDWriteFontFace4*) { return 50; }
+static uint32_t image_format_slot(bool per_glyph) {
+    // Deliberately fake COM storage: the SDK/compiler choose the virtual slot,
+    // while these Win64 marker callees ignore additional per-glyph arguments.
+    void* methods[51] = {};
+    methods[49] = reinterpret_cast<void*>(&image_slot49);
+    methods[50] = reinterpret_cast<void*>(&image_slot50);
+    struct FakeFace { void** table; } object = {methods};
+    auto face = reinterpret_cast<IDWriteFontFace4*>(&object);
+    if (!per_glyph) return static_cast<uint32_t>(face->GetGlyphImageFormats());
+    DWRITE_GLYPH_IMAGE_FORMATS ignored = DWRITE_GLYPH_IMAGE_FORMATS_NONE;
+    return static_cast<uint32_t>(face->GetGlyphImageFormats(0, 14, 14, &ignored));
+}
 extern "C" uint32_t text_c_fact(uint32_t index) {
     DWRITE_CLUSTER_METRICS wrap = {}, rtl = {};
     wrap.canWrapLineAfter = 1;
@@ -69,7 +84,14 @@ extern "C" uint32_t text_c_fact(uint32_t index) {
         sizeof(static_cast<IDWriteFontFace*>(nullptr)->GetGlyphCount()),
         sizeof(LOGFONTW), alignof(LOGFONTW), offsetof(LOGFONTW, lfFaceName),
         sizeof(static_cast<LOGFONTW*>(nullptr)->lfFaceName), SPI_GETICONTITLELOGFONT, WC_ERR_INVALID_CHARS,
-        __uuidof(IDWriteFontCollection1).Data1, __uuidof(IDWriteFontFace3).Data1
+        __uuidof(IDWriteFontCollection1).Data1, __uuidof(IDWriteFontFace3).Data1,
+        __uuidof(IDWriteFontFace4).Data1, DWRITE_GLYPH_IMAGE_FORMATS_NONE,
+        DWRITE_GLYPH_IMAGE_FORMATS_TRUETYPE, DWRITE_GLYPH_IMAGE_FORMATS_CFF,
+        DWRITE_GLYPH_IMAGE_FORMATS_COLR, DWRITE_GLYPH_IMAGE_FORMATS_SVG,
+        DWRITE_GLYPH_IMAGE_FORMATS_PNG, DWRITE_GLYPH_IMAGE_FORMATS_JPEG,
+        DWRITE_GLYPH_IMAGE_FORMATS_TIFF, DWRITE_GLYPH_IMAGE_FORMATS_PREMULTIPLIED_B8G8R8A8,
+        DWRITE_GLYPH_IMAGE_FORMATS_COLR_PAINT_TREE,
+        image_format_slot(true), image_format_slot(false)
     };
     return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

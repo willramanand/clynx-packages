@@ -24,6 +24,7 @@ SELECTED = {
     'IDWriteFontFace1': ['GetMetrics', 'GetUnicodeRanges'],
     'IDWriteFontFace2': ['IsColorFont'],
     'IDWriteFontFace3': ['GetFamilyNames', 'GetWeight', 'GetStyle', 'GetStretch'],
+    'IDWriteFontFace4': ['GetGlyphImageFormats'],
     'IDWriteLocalizedStrings': ['GetCount', 'FindLocaleName', 'GetStringLength', 'GetString'],
     'IDWriteFactory2': ['GetSystemFontFallback', 'CreateFontFallbackBuilder'],
     'IDWriteFontFallbackBuilder': ['AddMapping', 'AddMappings', 'CreateFontFallback'],
@@ -73,14 +74,23 @@ def main():
              '// Microsoft SDK declarations; see docs/third-party-notices.md.',
              'module platform::windows::dwrite::slots @private;']
     chosen = {}
-    def slot(ordered, method):
-        # COM overloads append a new slot; select the most-derived declaration.
+    def slot(name, ordered, method):
+        if name == 'IDWriteFontFace4' and method == 'GetGlyphImageFormats':
+            # MSVC reverses the two same-interface virtual overloads. The
+            # last SDK declaration is the per-glyph HRESULT method, but its
+            # ABI slot precedes the font-wide mask method. Independent fake
+            # SDK virtual dispatch in tests/abi/dwrite.cpp verifies both slots.
+            declared = api[name]['methods']
+            if declared[:2] != [method, method] or declared.count(method) != 2:
+                raise RuntimeError('Face4 image-format overload declarations changed')
+            return len(methods(api[name]['base']))
+        # Inherited overloads append slots; select the most-derived declaration.
         return len(ordered) - 1 - ordered[::-1].index(method)
     for name, selected in SELECTED.items():
         ordered = methods(name)
-        chosen[name] = {'guid': api[name]['guid'], 'slots': {method: slot(ordered, method) for method in selected}}
+        chosen[name] = {'guid': api[name]['guid'], 'slots': {method: slot(name, ordered, method) for method in selected}}
         for method in selected:
-            lines.append(f'const {name.upper()}_{method.upper()} = {slot(ordered, method)};')
+            lines.append(f'const {name.upper()}_{method.upper()} = {slot(name, ordered, method)};')
     outputs = {
         ROOT/'src/platform/windows/generated/dwrite_slots.c3': '\n'.join(lines) + '\n',
         ROOT/'docs/dwrite-bindings.json': json.dumps({'sdk': '10.0.26100.0', 'header_sha256': HASH, 'extra_headers': EXTRA_HEADERS, 'interfaces': chosen}, indent=2) + '\n',

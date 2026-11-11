@@ -18,7 +18,7 @@ $cl=Get-ChildItem 'C:/Program Files/Microsoft Visual Studio' -Filter cl.exe -Rec
 & $cl.FullName /nologo /c /std:c++17 /W4 /WX /O2 /MD "/Fo$output/dwrite.obj" (Resolve-VerificationInput $root $waveState 'tests/abi/dwrite.cpp')
 if ($LASTEXITCODE) { throw 'Independent retained text ABI compilation failed.' }
 $sources=if ($waveState) { @(Get-VerificationSources $root $waveState 'runtime' -Relative) } else { @(Get-ProjectSources $root $config $backend) }
-$focused=@(foreach ($path in @('tests/data/font_fixture.c3','tests/platform/windows/dwrite_abi.c3','tests/unit/font_fallbacks.c3','tests/unit/text_system.c3','tests/platform/windows/text_system.c3','tests/platform/windows/shaped_glyphs.c3','tests/renderer/text_system.c3')) { Resolve-VerificationInput $root $waveState $path -Relative })
+$focused=@(foreach ($path in @('tests/data/font_fixture.c3','tests/platform/windows/dwrite_abi.c3','tests/unit/font_fallbacks.c3','tests/unit/text_system.c3','tests/platform/windows/text_system.c3','tests/platform/windows/shaped_glyphs.c3','tests/unit/glyph_images.c3','tests/platform/windows/glyph_images.c3','tests/renderer/text_system.c3')) { Resolve-VerificationInput $root $waveState $path -Relative })
 $safety=if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
 # BEGIN SCOPED VERIFICATION COMPILE
 $compileLocationPushed=$false
