@@ -5,6 +5,7 @@ import glyph_image_checks, glyph_image_probe_checks;
 import owned_focus_checks, tracked_focus_checks;
 import glyph_raster_checks, glyph_raster_probe_checks;
 import current_window_checks;
+import visual_context_checks;
 import text_system_checks, text_system_probe_checks;
 import fallback_checks, fallback_probe_checks;
 import text_wrap_plan_checks;
@@ -101,6 +102,7 @@ fn int main()
     ownership_checks::run(); entity_checks::run(); element_checks::run();
     context_facade_checks::run(); focus_scope_checks::run();
     current_window_checks::run();
+    visual_context_checks::run();
     owned_focus_checks::run(); tracked_focus_checks::run();
     glyph_image_checks::run(); glyph_image_probe_checks::run();
     glyph_raster_checks::run(); glyph_raster_probe_checks::run();
