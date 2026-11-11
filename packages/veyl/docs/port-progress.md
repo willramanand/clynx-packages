@@ -101,3 +101,5 @@ T134 adds [wrapped original-native geometry](wrapped-geometry.md), explicit care
 affinity, aligned visual-row hits and bounded copied selections
 ([evidence](validation-t134.md)). Full glyph/runs/force-width/styled-color/reporting/
 Window services keep TEXT-08 unearned: 52% overall / 58% Windows.
+
+T135–T140 add [physical shaped glyphs](shaped-glyphs.md), [common app context](app-context-facade.md), [focus scopes/traps](focus-scopes.md), [read-only displays](displays.md), [pinned method inventory](api-inventory.md) and [frozen verification waves](verification-waves.md). Full frozen native/portable checks pass in both modes; 64 tooling tests pass. These are partial additions to larger milestones: fixed **52% overall / 58% Windows**, Kit excluded, API coverage unset.

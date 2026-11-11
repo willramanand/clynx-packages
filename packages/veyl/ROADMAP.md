@@ -856,3 +856,5 @@ affinity, stored visual-row/alignment transforms and bounded copied range clippi
 Native/fake authored/ligature/mixed/Unicode/RTL/failure/bounds/clear/depth/source
 checks execute. Full physical glyph/runs/force-width/styled-color/reporting/Window
 services and qualification remain; TEXT-08 stays unearned at 52% overall / 58% Windows.
+
+T135–T140 add retained physical glyph/font access, common scoped AppContext, focus scopes/traps, read-only display snapshots, pinned method inventory and frozen verification waves. See docs/implementation-workflow.md for the six acceleration changes and docs/validation-t135.md through validation-t140.md for scoped evidence. Per-glyph image queries/raster, forced positioning, full focus handles, common window targets, Window text/style services and platform breadth remain.

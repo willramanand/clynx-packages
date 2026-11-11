@@ -401,9 +401,9 @@
         "insert_entity"
       ],
       "status": "partial",
-      "implementation": "src/core/entity.c3",
-      "evidence": "tests/unit/reservations.c3",
-      "gap": "Explicit typed Store construction/reservation exists; common AppContext facade and arbitrary window-aware construction remain."
+      "implementation": "src/core/context_facade.c3",
+      "evidence": "docs/validation-t137.md",
+      "gap": "T137 common scoped construction/reservation/insertion over checked origins executes, including private reservation cleanup on all exits. Common window targets/background services and arbitrary window-aware construction remain."
     },
     {
       "id": "CTX02",
@@ -417,7 +417,7 @@
       "status": "partial",
       "implementation": "src/core/entity.c3",
       "evidence": "tests/unit/entity_resources.c3",
-      "gap": "Checked read/update scopes and explicit owned resource operations; no escaping Rust-style mutable borrow."
+      "gap": "Checked read/update scopes and explicit owned resource operations; no escaping Rust-style mutable borrow. T137 common read/update forwarding checks origin and target before body, preserving existing explicit ownership/dependency semantics."
     },
     {
       "id": "CTX03",
@@ -455,7 +455,7 @@
       "status": "partial",
       "implementation": "src/core/global_values.c3",
       "evidence": "tests/unit/globals.c3",
-      "gap": "Typed app global read/update scopes exist; full shared context facade remains."
+      "gap": "T137 common scoped global read/update forwarding over checked origins executes. Broader common/window/background services and Rust borrow compatibility remain."
     },
     {
       "id": "CTX06",
@@ -1307,12 +1307,14 @@
         "Atlas.prepare_line / prepare_line_region original native paint",
         "Atlas.prepare_wrapped_line original plan/cluster paint",
         "WrappedLine caret/hit_text/selection_regions original geometry",
-        "explicit boundary affinity and visual row/alignment projection"
+        "explicit boundary affinity and visual row/alignment projection",
+        "TextLine shaped_counts/copy_shaped_runs/copy_shaped_glyphs",
+        "weak line-scoped actual physical font metadata/family/glyph metrics"
       ],
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T122-T134 retained metrics/resolution/alias/line/frame/provider/loading/name/monochrome-paint services plus wrapped original-native caret/hit/selection projection with explicit affinity and stored visual rows. Native/fake authored/ligature/mixed/Unicode/RTL, native failure, bounded regions, alignment/clamp/empty/depth/clear/source evidence executes. Full physical glyph/runs/force-width/styled-color/missing-glyph reporting/Window services and qualification remain; TEXT-08 unearned."
+      "gap": "T122-T135 retained metrics/resolution/alias/line/cache/provider/loading/name/monochrome-paint/row geometry plus copied original physical glyph/runs/weak font views execute in Windows and synthetic backends. Force-width, per-glyph color image queries/raster, styled/color retained paint, missing-grapheme reporting, Window text services and broad qualification remain; TEXT-08 unearned."
     }
   ],
   "next_priority": [

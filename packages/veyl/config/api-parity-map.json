@@ -1,0 +1,237 @@
+{
+  "schema": 1,
+  "repository": "zed-industries/zed",
+  "commit": "f0d896f2c18a543335eb155f729d36b624695591",
+  "scope": "Reviewed seed of selected context and text contracts; every other lexical item remains unreviewed. Partial records preserve API, ownership, platform and qualification gaps.",
+  "mappings": [
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::new",
+      "status": "partial",
+      "reason": "Selected typed common-context operation executes over App/entity/global/construction/window origins. Explicit scoped C3 ownership differs from Rust closure/borrow semantics; common window targets/background services and full platform qualification remain.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "Typed Store construction, entity ownership and checked construction scopes."
+        },
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "T137 common checked-origin forwarding for this selected operation."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/reservations.c3",
+          "detail": "Construction/reservation ownership and cancellation regressions."
+        },
+        {
+          "path": "docs/api-audit.md",
+          "detail": "CTX01 records selected construction behavior and remaining common-context scope."
+        },
+        {
+          "path": "docs/validation-t137.md",
+          "detail": "Common-origin lifetime, ownership, cleanup and dependency evidence."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::reserve_entity",
+      "status": "partial",
+      "reason": "Selected typed common-context operation executes over App/entity/global/construction/window origins. Explicit scoped C3 ownership differs from Rust closure/borrow semantics; common window targets/background services and full platform qualification remain.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "Store.reserve and checked Reservation identity/lifetime."
+        },
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "T137 common checked-origin forwarding for this selected operation."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/reservations.c3",
+          "detail": "Reservation capacity, stale identity and cancellation behavior."
+        },
+        {
+          "path": "docs/api-audit.md",
+          "detail": "CTX01/CTX08 selected reservation contracts."
+        },
+        {
+          "path": "docs/validation-t137.md",
+          "detail": "Common-origin lifetime, ownership, cleanup and dependency evidence."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::insert_entity",
+      "status": "partial",
+      "reason": "Selected typed common-context operation executes over App/entity/global/construction/window origins. Explicit scoped C3 ownership differs from Rust closure/borrow semantics; common window targets/background services and full platform qualification remain.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "Reservation insertion and construction identity validation."
+        },
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "T137 common checked-origin forwarding for this selected operation."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/reservations.c3",
+          "detail": "Insertion, consumed reservation, stale/foreign identity and cleanup checks."
+        },
+        {
+          "path": "docs/api-audit.md",
+          "detail": "CTX01 selected insertion contract."
+        },
+        {
+          "path": "docs/validation-t137.md",
+          "detail": "Common-origin lifetime, ownership, cleanup and dependency evidence."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::update_entity",
+      "status": "partial",
+      "reason": "Selected typed common-context operation executes over App/entity/global/construction/window origins. Explicit scoped C3 ownership differs from Rust closure/borrow semantics; common window targets/background services and full platform qualification remain.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "Checked entity update scopes and explicit owned resource operations."
+        },
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "T137 common checked-origin forwarding for this selected operation."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/ownership.c3",
+          "detail": "Scoped entity ownership/access regressions."
+        },
+        {
+          "path": "docs/api-audit.md",
+          "detail": "CTX02 selected update/read scope and borrowing limitations."
+        },
+        {
+          "path": "docs/validation-t137.md",
+          "detail": "Common-origin lifetime, ownership, cleanup and dependency evidence."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::read_entity",
+      "status": "partial",
+      "reason": "Selected typed common-context operation executes over App/entity/global/construction/window origins. Explicit scoped C3 ownership differs from Rust closure/borrow semantics; common window targets/background services and full platform qualification remain.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "Scoped typed entity reads and checked ownership identities."
+        },
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "T137 common checked-origin forwarding for this selected operation."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/ownership.c3",
+          "detail": "Entity read/lifetime checks."
+        },
+        {
+          "path": "docs/api-audit.md",
+          "detail": "CTX02 selected read/update behavior."
+        },
+        {
+          "path": "docs/validation-t137.md",
+          "detail": "Common-origin lifetime, ownership, cleanup and dependency evidence."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::all_font_names",
+      "status": "partial",
+      "reason": "Sorted unique copied family snapshots combine installed/provider names with explicit bounded ownership. The C3 return/lifetime contract differs from Vec<String>; other platform and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/font_names.c3",
+          "detail": "TextSystem.all_font_names stages and publishes immutable sorted unique family snapshots."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t132.md",
+          "detail": "Selected actual Windows and synthetic name enumeration, sorting, capacity, failure and lifetime evidence."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Portable font_names copied snapshot and provider/source lifetime regressions."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::add_fonts",
+      "status": "partial",
+      "reason": "Transactional copied font registration invalidates service font/cache epochs while old retained lines pin their sources. Main-thread C3 registry/explicit ownership differs from Rust shared synchronization; other OS and broad qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/font_loading.c3",
+          "detail": "TextSystem.add_fonts validates, copies and stages registered font sources before publication."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t131.md",
+          "detail": "Selected font loading, registration/provider invalidation, ownership and rollback evidence."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Portable font_loading failure/epoch/source lifetime checks."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::get_font_for_id",
+      "status": "partial",
+      "reason": "Checked epoch-scoped C3 FontId returns a copied admitted canonical font selector. Explicit faults/lifetime rules differ from upstream Option and shared ownership; full platform and fallback facade qualification remains open.",
+      "implementation": [
+        {
+          "path": "src/text/system/lifetime.c3",
+          "detail": "TextSystem.get_font_for_id checks parent/epoch and copies the retained selector."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Retained primary face/query cache and copied selector identity evidence."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Portable retained service stale/foreign/thread and copied metric/selector checks."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::resolve_font",
+      "status": "partial",
+      "reason": "Ordered checked full-selector primary fallback resolution and bounded positive/negative caching exist. C3 returns explicit missing/infrastructure faults instead of upstream panic behavior; full multi-platform and real-world fallback qualification remains deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/resolution.c3",
+          "detail": "TextSystem.resolve_font candidate priority, negative/direct/fallback caches and retained fallback source pins."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t123.md",
+          "detail": "Selected native and portable resolution priority, failure propagation, stale-hit and source ownership evidence."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Portable resolution cache, capacity, failure and configured-source regressions."
+        }
+      ]
+    }
+  ]
+}

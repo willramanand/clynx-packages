@@ -72,7 +72,9 @@
           "id": "CORE-08",
           "criterion": "Full common AppContext construction/update/read facade",
           "earned": false,
-          "evidence": []
+          "evidence": [
+            "docs/validation-t137.md"
+          ]
         },
         {
           "id": "CORE-09",
@@ -306,7 +308,9 @@
           "id": "INPUT-08",
           "criterion": "Focus scopes/traps and complete focus handle facade",
           "earned": false,
-          "evidence": []
+          "evidence": [
+            "docs/validation-t138.md"
+          ]
         },
         {
           "id": "INPUT-09",
@@ -395,7 +399,9 @@
           "id": "TEXT-08",
           "criterion": "Full font metrics/text cache and font fallback facade",
           "earned": false,
-          "evidence": []
+          "evidence": [
+            "docs/validation-t135.md"
+          ]
         },
         {
           "id": "TEXT-09",
@@ -661,7 +667,9 @@
           "id": "WINDOW-03",
           "criterion": "Native options/chrome/fullscreen/displays/DPI",
           "earned": false,
-          "evidence": []
+          "evidence": [
+            "docs/validation-t139.md"
+          ]
         },
         {
           "id": "WINDOW-04",
@@ -1018,6 +1026,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T134 adds wrapped original-native caret/hit/selection projection with explicit logical affinity, stored visual rows/alignment, outside nearest hits and bounded copied range intersection. Native/fake authored/ligature/mixed/Unicode/RTL/failure/bounds/clear/depth/source evidence executes. Full physical glyph/runs/force-width/styled-color/reporting/Window services remain; TEXT-08 unearned, fixed 52/100 overall and 52/90 Windows (58% rounded)."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 52,
+      "note": "T135-T140 add original physical shaped-glyph/font views, common scoped AppContext, committed focus scopes/traps, read-only copied display snapshots, a 96-source pinned lexical API inventory with missing-only provisioning, and immutable verification waves. Complete frozen Windows/portable checked+optimized checks and 64 tooling tests pass; offscreen color/wrapped comparisons pass. Nine reviewed mappings remain partial; API coverage unset. Full text/window/focus/context breadth and qualification remain; fixed 52/100 overall and 52/90 Windows (58% rounded), denominator unchanged."
     }
   ]
 }

@@ -377,3 +377,7 @@ checks execute. Mutable global provider, force-width/full glyph/paint/Window and
 qualification breadth remain. The 57 grouped contracts remain partial; audited
 coverage is unset, estimates 52% overall / 58% Windows. See [API](font-sets.md)
 and [evidence](validation-t129.md).
+
+## T135–T140 checked additions and method ledger
+
+Selected original shaped glyphs/physical-font views, common AppContext forwarding, committed focus traps and copied display metadata now have integrated checked/optimized native/portable evidence. See validation-t135/137/138/139. The [method ledger](api-inventory.md) inventories all 96 pinned source files, with explicit skipped/unresolved records and nine reviewed partial mappings. Its lexical counts are not an API denominator. The older 57 grouped contracts remain partial; fixed estimates stay 52% overall / 58% Windows and audited API coverage stays unset. [Verification waves](verification-waves.md) freeze project inputs while subsequent lanes proceed.

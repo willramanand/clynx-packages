@@ -1422,3 +1422,7 @@ original integration policies. The pinned SDK independently provides method slot
 for collection GetFontSet and builder AddFontSet, plus the collection interface ID.
 The original bold TTF fixture encodes its own 700 weight/style and 900-unit advances;
 no external font is redistributed. Global provider/generation work remains.
+
+## T135–T140 behavior references
+
+Original shaped-run/glyph/font metadata follows the pinned GPUI text_system.rs and platform text contracts, copyright Zed Industries, Apache-2.0. Common app-context operations follow pinned gpui.rs; focus containment/trap behavior follows pinned window.rs and element contracts. Explicit bounded C3 leases, checked non-owning element focus views, trap tokens and atomic copied display snapshots are adaptation policies. Windows display facts and physical font slots use the pinned SDK. The lexical inventory preserves all upstream source/hash identities and attribution; no upstream font/source is relicensed. Verification-wave tooling is original project workflow infrastructure. See the feature API and validation documents.
