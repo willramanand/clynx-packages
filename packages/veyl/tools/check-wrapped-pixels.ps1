@@ -1,17 +1,27 @@
 # Explicit offscreen wrapped-text GPU readback; no window or presentation.
-param([switch]$Unchecked)
+param([switch]$Unchecked, [string]$Wave)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$config = Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json
-$backend = $config.targets.'windows-x64'
+. "$PSScriptRoot/lib/verification-wave.ps1"
+$waveState = Get-VerificationWave $root $Wave
+$config = if ($waveState) { $waveState.Config } else { Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json }
+$backend = Get-VerificationBackend $root $waveState $config.targets.'windows-x64'
 . "$PSScriptRoot/lib/project.ps1"
 . "$PSScriptRoot/build/windows.ps1"
-$output = "$root/build/wrapped-pixels"
+$mode = if ($Unchecked) { 'unchecked' } else { 'checked' }
+$output = Get-VerificationOutput $root $waveState 'wrapped-pixels' $mode 'build/wrapped-pixels'
 New-Item -ItemType Directory -Path $output -Force | Out-Null
-$native = Build-WindowsNative $root $output $backend $false $false
-$sources = @(Get-ProjectSources $root $config $backend)
+$native = if ($waveState) { Build-WindowsNative $root $output $backend $false $false $waveState.InputRoot } else { Build-WindowsNative $root $output $backend $false $false }
+$sources = if ($waveState) { @(Get-VerificationSources $root $waveState 'runtime' -Relative) } else { @(Get-ProjectSources $root $config $backend) }
+$focused = @(foreach ($path in @('tests/data/font_fixture.c3','tests/renderer/wrapped_pixels.c3')) { Resolve-VerificationInput $root $waveState $path -Relative })
 $safety = if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
-& "$root/$($backend.compiler)" compile @sources "$root/tests/data/font_fixture.c3" "$root/tests/renderer/wrapped_pixels.c3" -O1 $safety @($native.CompilerOptions) -o "$output/wrapped-pixels" @($native.Link)
+# BEGIN SCOPED VERIFICATION COMPILE
+$compileLocationPushed=$false
+try {
+    if ($waveState) { Push-Location -LiteralPath $waveState.InputRoot; $compileLocationPushed=$true }
+    & "$root/$($backend.compiler)" compile @sources @focused -O1 $safety @($native.CompilerOptions) -o "$output/wrapped-pixels" @($native.Link)
+} finally { if ($compileLocationPushed) { Pop-Location } }
+# END SCOPED VERIFICATION COMPILE
 if ($LASTEXITCODE) { throw 'Wrapped pixel check compilation failed.' }
 foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }
 & "$output/wrapped-pixels.exe"

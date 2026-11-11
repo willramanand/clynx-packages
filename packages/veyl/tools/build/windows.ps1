@@ -1,4 +1,4 @@
-function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$CheckWindow) {
+function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$CheckWindow, $ProjectSourceRoot=$Root) {
     . "$Root/tools/build/layout.ps1"
     $layout = Build-LayoutNative $Root
     . "$Root/tools/build/path.ps1"
@@ -26,38 +26,38 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
     }
     $verification = @()
     if ($Checks) {
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/multi-window-check.obj" "/Fe$Output/multi-window-check.exe" "$Root/tests/platform/windows/multi_window_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/multi-window-check.obj" "/Fe$Output/multi-window-check.exe" "$ProjectSourceRoot/tests/platform/windows/multi_window_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib | Out-Host
         if ($LASTEXITCODE) { throw 'Native multi-window packet compilation failed.' }
         & "$Output/multi-window-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native multi-window packet check failed.' }
         # Compile the live-window regression without running it in headless mode.
-        & $cl.FullName /nologo /c /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-input-check.obj" "$Root/tests/platform/windows/window_input.c" | Out-Host
+        & $cl.FullName /nologo /c /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-input-check.obj" "$ProjectSourceRoot/tests/platform/windows/window_input.c" | Out-Host
         if ($LASTEXITCODE) { throw 'Native input regression compilation failed.' }
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/text-packet-check.obj" "/Fe$Output/text-packet-check.exe" "$Root/tests/platform/windows/text_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/text-packet-check.obj" "/Fe$Output/text-packet-check.exe" "$ProjectSourceRoot/tests/platform/windows/text_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
         if ($LASTEXITCODE) { throw 'Native text decoder check compilation failed.' }
         & "$Output/text-packet-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native text decoder check failed.' }
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/ime-packet-check.obj" "/Fe$Output/ime-packet-check.exe" "$Root/tests/platform/windows/ime_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/ime-packet-check.obj" "/Fe$Output/ime-packet-check.exe" "$ProjectSourceRoot/tests/platform/windows/ime_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
         if ($LASTEXITCODE) { throw 'Native IME packet check compilation failed.' }
         & "$Output/ime-packet-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native IME packet check failed.' }
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/wait-packet-check.obj" "/Fe$Output/wait-packet-check.exe" "$Root/tests/platform/windows/wait_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/wait-packet-check.obj" "/Fe$Output/wait-packet-check.exe" "$ProjectSourceRoot/tests/platform/windows/wait_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
         if ($LASTEXITCODE) { throw 'Native wait contract compilation failed.' }
         & "$Output/wait-packet-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native wait contract check failed.' }
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/key-text-check.obj" "/Fe$Output/key-text-check.exe" "$Root/tests/platform/windows/key_text_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/key-text-check.obj" "/Fe$Output/key-text-check.exe" "$ProjectSourceRoot/tests/platform/windows/key_text_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
         if ($LASTEXITCODE) { throw 'Native key preview check compilation failed.' }
         & "$Output/key-text-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native key preview check failed.' }
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/keyboard-map-check.obj" "/Fe$Output/keyboard-map-check.exe" "$Root/tests/platform/windows/keyboard_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/keyboard-map-check.obj" "/Fe$Output/keyboard-map-check.exe" "$ProjectSourceRoot/tests/platform/windows/keyboard_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
         if ($LASTEXITCODE) { throw 'Native keyboard snapshot check compilation failed.' }
         & "$Output/keyboard-map-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native keyboard snapshot check failed.' }
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/modifier-packet-check.obj" "/Fe$Output/modifier-packet-check.exe" "$Root/tests/platform/windows/modifier_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/modifier-packet-check.obj" "/Fe$Output/modifier-packet-check.exe" "$ProjectSourceRoot/tests/platform/windows/modifier_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
         if ($LASTEXITCODE) { throw 'Native modifier packet check compilation failed.' }
         & "$Output/modifier-packet-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native modifier packet check failed.' }
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/wheel-packet-check.obj" "/Fe$Output/wheel-packet-check.exe" "$Root/tests/platform/windows/wheel_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/wheel-packet-check.obj" "/Fe$Output/wheel-packet-check.exe" "$ProjectSourceRoot/tests/platform/windows/wheel_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
         if ($LASTEXITCODE) { throw 'Native wheel packet compilation failed.' }
         & "$Output/wheel-packet-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native wheel packet check failed.' }
@@ -71,7 +71,7 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         }
     }
     if ($CheckWindow) {
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-input-check.obj" "/Fe$Output/window-input-check.exe" "$Root/tests/platform/windows/window_input.c" "$Output/window.obj" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-input-check.obj" "/Fe$Output/window-input-check.exe" "$ProjectSourceRoot/tests/platform/windows/window_input.c" "$Output/window.obj" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib | Out-Host
         if ($LASTEXITCODE) { throw 'Native input check compilation failed.' }
         & "$Output/window-input-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native input check failed.' }
