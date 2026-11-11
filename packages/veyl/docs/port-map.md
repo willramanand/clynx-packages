@@ -1309,3 +1309,20 @@ row bound are original. Unlike the pinned shape_text soft-break accounting,
 every visible physical row counts toward the C3 limit. Native and GPU evidence
 does not establish full inherited TextStyle/Window or broad language/platform
 qualification. See [T119 evidence](validation-t119.md).
+
+## T120 selected native color text
+
+COLR run enumeration and scoped analysis follow pinned GPUI
+crates/gpui_windows/src/direct_write.rs, blob
+`82ff963c1d7136af3d387f05169f9f3fcbcc0455` (2076 lines), particularly
+`color_layers`, `rasterize_glyph` and its color-bitmap path. Window emoji
+opacity/placement is reviewed in the already pinned window.rs. Zed Industries
+Apache-2.0 attribution remains. Private SDK declarations add Factory4 and
+ColorGlyphRunEnumerator1, checked against 99 independent DirectWrite facts.
+
+The explicit C3 opt-in and ordered grayscale planes, checked color cache,
+current-foreground fallback, linear compositing, original COLR/CPAL fixtures and
+transactional responsive/rich paragraph integration are original. Upstream
+encoded CPU bitmap alpha/gamma correction is not reproduced. Bitmap/COLRv1,
+expanded raster policy and broad qualification remain; TEXT-07 is unearned.
+See [API](color-glyphs.md) and [T120 evidence](validation-t120.md).

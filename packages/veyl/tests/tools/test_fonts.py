@@ -8,6 +8,23 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class FontFixtures(unittest.TestCase):
+    def test_color_fixture_palette_and_ordered_layers(self):
+        data = (ROOT/'tests/data/fonts/original-color.ttf').read_bytes()
+        tables = {}
+        for i in range(struct.unpack_from('>H', data, 4)[0]):
+            tag, _, offset, length = struct.unpack_from('>4sIII', data, 12+i*16)
+            tables[tag] = data[offset:offset+length]
+        self.assertEqual(struct.unpack_from('>H', tables[b'maxp'], 4)[0], 11)
+        self.assertEqual(struct.unpack_from('>4h', tables[b'head'], 36), (0, 0, 900, 700))
+        version, bases, base_offset, layer_offset, count = struct.unpack_from('>HHIIH', tables[b'COLR'])
+        self.assertEqual((version, bases, count), (0, 2, 6))
+        self.assertEqual(struct.unpack_from('>6H', tables[b'COLR'], base_offset), (2, 0, 3, 4, 3, 3))
+        self.assertEqual(struct.unpack_from('>12H', tables[b'COLR'], layer_offset), (5, 0, 6, 1, 7, 65535, 8, 0, 9, 1, 10, 65535))
+        version, entries, palettes, records, offset = struct.unpack_from('>4HI', tables[b'CPAL'])
+        self.assertEqual((version, entries, palettes, records, offset), (0, 2, 2, 4, 16))
+        self.assertEqual(struct.unpack_from('>2H', tables[b'CPAL'], 12), (0, 2))
+        self.assertEqual(tables[b'CPAL'][offset+3::4], bytes([255, 128, 192, 255]))
+
     def test_original_reproducible_fonts(self):
         spec = importlib.util.spec_from_file_location('original_fonts', ROOT/'tools/fixtures/fonts.py')
         module = importlib.util.module_from_spec(spec)

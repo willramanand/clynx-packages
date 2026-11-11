@@ -76,6 +76,24 @@
         "CreateFontCollectionFromFontSet": 37
       }
     },
+    "IDWriteFactory4": {
+      "guid": "4B0B5BD3-0797-4549-8AC5-FE915CC53856",
+      "slots": {
+        "TranslateColorGlyphRun": 40
+      }
+    },
+    "IDWriteColorGlyphRunEnumerator": {
+      "guid": "d31fbe17-f157-41a2-8d24-cb779e0560e8",
+      "slots": {
+        "MoveNext": 3
+      }
+    },
+    "IDWriteColorGlyphRunEnumerator1": {
+      "guid": "7C5F86DA-C7A1-4F05-B8E1-55A179FE5A35",
+      "slots": {
+        "GetCurrentRun": 5
+      }
+    },
     "IDWriteFactory5": {
       "guid": "958DB99A-BE2A-4F09-AF7D-65189803D1D3",
       "slots": {

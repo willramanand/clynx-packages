@@ -13,7 +13,7 @@ fn uint thread_id()
 fn ulong ticks() => 0;
 
 module text::backend;
-import text::geometry, text, font_fixture;
+import text::geometry, text, font_fixture, render::color, std::math;
 // Synthetic rich adapter for deterministic multi-layer failure/publication tests.
 // Only the deliberately nonexistent probe family is accepted; no native evidence.
 uint rich_calls;
@@ -32,7 +32,8 @@ fn bool Layout.open_runs(&self,String value,uint size,text::FontRuns runs) => fa
 fn bool Layout.open_styled(&self,String value,uint size,text::TextRuns runs)
 {
     if (self.state || value != "AB" || size != 20 || !runs.count) return false;
-    foreach (entry : runs.entries[:runs.count]) if ((String)entry.font.storage[:entry.font.length] != "GPUI-C3-RichProbe") return false;
+    foreach (entry : runs.entries[:runs.count])
+    { String family=(String)entry.font.storage[:entry.font.length]; if (family!="GPUI-C3-RichProbe" && family!="GPUI-C3-ColorProbe") return false; }
     RichProbe* probe=mem::new(RichProbe); probe.styles=runs;
     self.state=probe; self.metrics={24,20,16}; self.overhang={}; return true;
 }
@@ -41,6 +42,27 @@ fn bool Layout.raster_layer(&self,char[] pixels,uint width,uint height,float x,f
     if (!self.state) return false; rich_calls++;
     foreach (&byte : pixels) *byte=layer ? 200 : 120;
     return layer != rich_fail_layer;
+}
+// Explicit synthetic color provider; these masks are never native evidence.
+uint color_fail_layer=uint::max;
+uint color_raster_calls;
+fn ColorResult Layout.color_layers(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,color::Linear[] colors,uint palette,ColorLayerInfo[] output,uint* count)
+{
+    if (!self.state || value!="AB" || !colors.len || first>last || last>2) return ColorResult.FAILED;
+    RichProbe* probe=self.state; text::Font font=probe.styles.entries[0].font;
+    if ((String)font.storage[:font.length]!="GPUI-C3-ColorProbe") return ColorResult.FAILED;
+    uint needed=last-first;
+    if (output.len<needed) return ColorResult.FULL;
+    for (uint i=first;i<last;i++) output[i-first]={{math::floor(x+12*(float)i),math::floor(y),12,20},i==0 ? (color::Linear){1,0,0,1} : colors[colors.len-1],i,i==0};
+    *count=needed; return ColorResult.OK;
+}
+fn bool Layout.raster_color(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,color::Linear[] colors,uint palette,uint ordinal)
+{
+    if (!self.state || value!="AB" || ordinal<first || ordinal>=last || ordinal>=2 || bitmap.len!=(sz)(width*height)) return false;
+    color_raster_calls++;
+    for (uint row=0;row<height;row++) for (uint col=0;col<width;col++)
+    { if ((float)col>=x+12*(float)ordinal && (float)col<x+12*(float)ordinal+12 && (float)row>=y && (float)row<y+20) bitmap[row*width+col]=(char)(ordinal ? 180 : 140); }
+    return ordinal!=color_fail_layer;
 }
 fn bool Layout.configure(&self,String value,text::LineOptions options)
 {

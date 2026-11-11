@@ -1231,6 +1231,21 @@
       "implementation": "src/text/truncation/atlas.c3",
       "evidence": "tests/platform/windows/text_overflow.c3",
       "gap": "T117-T119 selected Start/End/Middle/custom-affix single-line and LF/wrapped output, style remapping, honest ordinary physical-line fit guard and source wrapped fallbacks execute. Copied responsive descriptors, actual-width probes/final raster, global row policy, content clipping and native/GPU evidence execute. Full inherited TextStyle/Window facade, grapheme-aware cuts, wrapped editing, other controls and broad qualification remain."
+    },
+    {
+      "id": "COLORTEXT01",
+      "source": "crates/gpui_windows/src/direct_write.rs",
+      "owner": "Selected Windows COLR layers and color glyph rasterization",
+      "members": [
+        "color_layers",
+        "rasterize_glyph",
+        "rasterize_color",
+        "Window.paint_emoji opacity/placement review"
+      ],
+      "status": "partial",
+      "implementation": "src/text/color/atlas.c3",
+      "evidence": "tests/platform/windows/color_text.c3",
+      "gap": "T120 explicit static COLR v0 opt-in, palette/current-foreground/mixed outlines, checked ordered mask-plane cache, responsive/rich LF/wrap/clamp/overflow, original fixtures and native/offscreen checks. C3 linear per-layer composition deliberately differs from pinned encoded CPU bitmap alpha/gamma correction. Bitmap/SVG/COLRv1, full raster options/Window/inheritance, editable color text, DPI and broad qualification remain; TEXT-07 stays unearned."
     }
   ],
   "next_priority": [

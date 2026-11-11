@@ -61,10 +61,10 @@ struct Element
     text::Font font_face;
     text::LineOptions text_options;
     text::TextOverflow overflow;
-    uint max_text_lines;
+    uint max_text_lines,color_palette;
     text::FontRun[] run_styles; // borrowed until Frame/owned-description admission
     text::TextRun[] styled_runs;
-    bool rich,wrap_text,hard_text; // hard_text is recomputed from copied source at admission
+    bool rich,wrap_text,hard_text,colored_text; // hard_text is recomputed from copied source at admission
     editing::Selection selection;
     editing::Range marked_range;
     ActionListener[ACTION_LISTENERS] action_listeners;
@@ -146,7 +146,7 @@ fn Element Element.enabled(self, bool value = true) { self.disabled = !value; re
 fn Element Element.focus_ring(self, ui::Color color) { self.focus_color = color; self.has_focus_color = true; return self; }
 fn Element Element.label(self, String text, float scale, ui::Color color)
 {
-    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; self.wrap_text=false; self.hard_text=false; self.overflow={}; self.max_text_lines=0; return self;
+    self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; self.wrap_text=false; self.hard_text=false; self.overflow={}; self.max_text_lines=0; self.colored_text=false; self.color_palette=0; return self;
 }
 fn Element Element.shaped_label(self, String value, uint pixels, ui::Color color)
 {
@@ -157,6 +157,7 @@ fn Element Element.letter_spacing(self,float tracking) { self.text_options.track
 fn Element Element.text_wrap(self,bool enabled=true) { self.wrap_text=enabled; return self; }
 fn Element Element.text_overflow(self,text::TextOverflow options) { self.overflow=options; return self; }
 fn Element Element.line_clamp(self,uint lines) { self.max_text_lines=lines; return self; }
+fn Element Element.color_glyphs(self,bool enabled=true,uint palette=0) { self.colored_text=enabled; self.color_palette=enabled ? palette : 0; return self; }
 fn Element Element.font(self,text::Font font) { self.font_face=font; self.run_styles={}; self.styled_runs={}; self.rich=false; return self; }
 fn Element Element.font_runs(self,text::FontRun[] runs) { self.run_styles=runs; self.styled_runs={}; self.rich=false; return self; }
 fn Element Element.styled_label(self,String value,uint size,text::TextRun[] runs)
@@ -213,6 +214,7 @@ struct NodeData
     text::FontRuns font_runs;
     text::TextRuns styled_runs;
     text::StyledLine styled_line;
+    text::ColorRun color_run;
     image::Run image_run;
     ElementId id;
     uint first_child, last_child, next_sibling, context_index;
@@ -360,6 +362,7 @@ fn bool valid_element(Element e) @private =>
     e.text_options.valid() && (e.shaped || (!e.text_options.height && !e.text_options.tracking)) &&
     (!e.wrap_text || (e.shaped && !e.editable)) &&
     e.overflow.valid() && e.max_text_lines<=text::WRAP_ROW_LIMIT &&
+    e.color_palette<=65535 && (!e.colored_text || (e.shaped && !e.editable)) &&
     (!(e.overflow.enabled || e.max_text_lines) || (e.shaped && !e.editable)) &&
     (!e.composing || e.editable) && (!e.run_styles.len || (e.shaped && !e.editable)) &&
     (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) &&

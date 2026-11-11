@@ -53,7 +53,7 @@ fn int row_glyphs(Callback* callback,float x,float y,uint measuring,GlyphRun* ru
         part.offsets=run.offsets ? (void*)((GlyphOffset*)run.offsets+first) : null;
         double origin=(double)x+((run.bidi&1) ? -advance : advance);
         if (!math::is_finite(origin) || math::abs(origin)>1000000) return -2147024809;
-        int status=analyse_glyphs(callback,(float)origin,y,measuring,&part); if (status<0) return status;
+        int status=draw_part(callback,(float)origin,y,measuring,&part); if (status<0) return status;
         while (first<end) advance+=(double)run.advances[first++];
     }
     return 0;
@@ -64,7 +64,7 @@ fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,flo
     Callback callback={.table=&callback_table,.factory=self.factory,.bitmap=bitmap.ptr,.width=width,.height=height,.refs=1,.active=true,.included=included.ptr,.included_length=(uint)included.len,.effect=effect,.filtering=filtering};
     int status=((Draw)self.layout.table[slots::IDWRITETEXTLAYOUT_DRAW])(self.layout,null,&callback,x,y);
     callback.active=false;
-    return status>=0 && callback.refs==1;
+    return status>=0 && !callback.draw_error && callback.refs==1;
 }
 fn bool Layout.row_bounds(&self,float x,float y,char[] included,Rect* output)
 {
@@ -72,7 +72,7 @@ fn bool Layout.row_bounds(&self,float x,float y,char[] included,Rect* output)
     Callback callback={.table=&callback_table,.factory=self.factory,.refs=1,.active=true,.included=included.ptr,.included_length=(uint)included.len,.measuring=true};
     int status=((Draw)self.layout.table[slots::IDWRITETEXTLAYOUT_DRAW])(self.layout,null,&callback,x,y);
     callback.active=false;
-    if (status<0 || callback.refs!=1) return false;
+    if (status<0 || callback.draw_error<0 || callback.refs!=1) return false;
     *output=callback.ink; return true;
 }
 

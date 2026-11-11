@@ -930,3 +930,14 @@ transactionally. This global row count is original C3 policy; retained last-row
 soft overflow follows the selected source wrap plan. Scoped heap work and
 nonrecursive preparation preserve normal-stack execution. See
 [responsive overflow](responsive-overflow.md).
+
+Selected native COLR text expands original filtered glyph runs into ordered
+coverage planes. Private scoped DirectWrite enumerators supply palette/current
+foreground metadata; all planes, paint and row geometry stage before publication.
+Small checked ColorRun handles identify address-anchored atlas entries; explicit
+snapshots copy values, reset expires epochs, and no native owner survives a call.
+The existing grayscale GPU texture composites linear layer colors. Pixel-free
+measurement shares the color row planner directly; separate nonrecursive request
+helpers avoid retaining unrelated large results on the native measurement stack.
+Native Draw completion also checks a callback error latch independently of its
+outer HRESULT. See [color text](color-glyphs.md).

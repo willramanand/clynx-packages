@@ -7,14 +7,9 @@ struct OverflowWork @private
     text::TruncatedText output; text::FontRuns fonts; text::TextRuns styles;
 }
 fn bool limited_text(Element value) @private => value.overflow.enabled || value.max_text_lines;
-fn text::Run? limited_text_request(State* state,NodeData* node,float width,bool paint,bool constrained,bool known) @noinline @private
+fn bool responsive_text(Element value) @private => limited_text(value) || value.colored_text;
+fn void? select_overflow(State* state,NodeData* node,OverflowWork* work,String value,float width,bool wrap,bool constrained,bool known,uint limit) @noinline @private
 {
-    OverflowWork* work=mem::new(OverflowWork); defer mem::free(work);
-    work.fonts=node.font_runs; work.styles=node.styled_runs;
-    String value=(String)state.text[node.text_offset:node.text_length];
-    bool wrap=node.style.wrap_text && constrained;
-    uint limit=node.style.max_text_lines;
-    text::Font base=node.styled_runs.count ? node.styled_runs.entries[0].font : node.font_runs.count ? node.font_runs.entries[0].font : node.style.font_face;
     if (node.style.overflow.enabled && constrained)
     {
         String affix=(String)node.style.overflow.bytes[:node.style.overflow.length];
@@ -39,8 +34,32 @@ fn text::Run? limited_text_request(State* state,NodeData* node,float width,bool 
             work.output=(wrap && limit) ? state.staging.atlas.truncate_wrapped(value,node.style.font_size,width,limit,node.style.font_face,from,affix,node.style.text_options)! :
                 state.staging.atlas.truncate_paragraph(value,node.style.font_size,budget,node.style.font_face,from,affix,node.style.text_options)!;
         }
-        value=work.output.value()!;
+
     }
+}
+fn text::Run? request_colored(State* state,NodeData* node,OverflowWork* work,String value,float width,bool paint,bool wrap,uint limit,text::Font base) @noinline @private
+{
+        if (!node.style.rich)
+        {
+            work.styles={};
+            if (work.fonts.count)
+            {
+                foreach (i,entry : work.fonts.entries[:work.fonts.count]) work.styles.entries[work.styles.count++]={.length=entry.length,.font=entry.font,.color=node.style.foreground};
+            }
+            else if (value.len)
+            { work.styles.count=1; work.styles.entries[0]={.length=(uint)value.len,.font=node.style.font_face,.color=node.style.foreground}; }
+        }
+        text::TextAlignment alignment=paint ? wrapped_alignment(node.style.text_alignment) : text::TextAlignment.START;
+        if (paint)
+        {
+            node.color_run=state.staging.atlas.prepare_colored(value,node.style.font_size,width,work.styles.entries[:work.styles.count],node.style.text_options,wrap,alignment,limit,node.style.color_palette,base)!;
+            return {.width=node.color_run.width,.height=node.color_run.height};
+        }
+        text::ParagraphPlan measured=state.staging.atlas.measure_colored(value,node.style.font_size,width,work.styles.entries[:work.styles.count],node.style.text_options,wrap,alignment,limit,node.style.color_palette,base)!;
+        return {.width=measured.width,.height=measured.height};
+}
+fn text::Run? request_gray(State* state,NodeData* node,OverflowWork* work,String value,float width,bool paint,bool wrap,uint limit,text::Font base) @noinline @private
+{
     if (!value.len)
     {
         text::Run empty=state.staging.atlas.measure("",node.style.font_size,base,node.style.text_options)!;
@@ -68,4 +87,16 @@ fn text::Run? limited_text_request(State* state,NodeData* node,float width,bool 
             state.staging.atlas.measure_paragraph(value,node.style.font_size,width,node.style.font_face,node.style.text_options,wrap,alignment,limit)!;
     }
     return paragraph.run;
+}
+fn text::Run? limited_text_request(State* state,NodeData* node,float width,bool paint,bool constrained,bool known) @noinline @private
+{
+    OverflowWork* work=mem::new(OverflowWork); defer mem::free(work);
+    work.fonts=node.font_runs; work.styles=node.styled_runs;
+    String value=(String)state.text[node.text_offset:node.text_length];
+    bool wrap=node.style.wrap_text && constrained;
+    uint limit=node.style.max_text_lines;
+    text::Font base=node.styled_runs.count ? node.styled_runs.entries[0].font : node.font_runs.count ? node.font_runs.entries[0].font : node.style.font_face;
+    select_overflow(state,node,work,value,width,wrap,constrained,known,limit)!;
+    if (node.style.overflow.enabled && constrained) value=work.output.value()!;
+    return node.style.colored_text ? request_colored(state,node,work,value,width,paint,wrap,limit,base) : request_gray(state,node,work,value,width,paint,wrap,limit,base);
 }

@@ -35,6 +35,8 @@ resource ownership. The broader asynchronous asset facade remains.
 ./tools/check-portable.ps1 # core/UI with CPU Taffy and stdlib threads; no project window/graphics backend
 ./tools/check-path-shader.ps1 # explicit headless GPU pipeline check; no window/presentation
 ./tools/check-typography.ps1 # actual fonts/rich paint/line options/underlines; no window/GPU device
+./tools/check-color-text.ps1 # actual native COLR/cache/Frame/failure and 99 SDK facts; no window/GPU
+./tools/check-color-pixels.ps1 # explicit offscreen ordered color-layer comparisons; no presentation
 ./tools/check-renderer-pixels.ps1 # explicit offscreen GPU drawing/readback against CPU expectations
 ./tools/check-renderer-pixels.ps1 -Unchecked # same pixels and runtime guards in optimized unchecked build
 ```
@@ -215,7 +217,10 @@ uses private Windows WIC interfaces. See [T32](docs/validation-t32.md),
 [T36 codecs](docs/validation-t36.md). SVG, providers, paging and richer masks/color
 management remain open.
 
-Windows text now uses DirectWrite shaping and a grayscale GPU atlas. See
+Windows text uses DirectWrite shaping and a grayscale GPU atlas. Selected
+[COLR color text](docs/color-glyphs.md) composes ordered palette/current-foreground
+coverage planes through that same atlas, with copied static/rich paragraph
+options and checked cache handles. Bitmap emoji and full raster policy remain. See
 [T12 validation](docs/validation-t12.md) for the initial verified scope.
 The latest live text/widget and color review is recorded in
 [T22](docs/validation-t22.md) and [T24 validation](docs/validation-t24.md).

@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <dwrite.h>
 #include <dwrite_1.h>
+#include <dwrite_3.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -50,7 +51,17 @@ extern "C" uint32_t text_c_fact(uint32_t index) {
         sizeof(DWRITE_GLYPH_OFFSET), offsetof(DWRITE_GLYPH_OFFSET, ascenderOffset),
         sizeof(DWRITE_GLYPH_RUN_DESCRIPTION), offsetof(DWRITE_GLYPH_RUN_DESCRIPTION, localeName),
         offsetof(DWRITE_GLYPH_RUN_DESCRIPTION, string), offsetof(DWRITE_GLYPH_RUN_DESCRIPTION, stringLength),
-        offsetof(DWRITE_GLYPH_RUN_DESCRIPTION, clusterMap), offsetof(DWRITE_GLYPH_RUN_DESCRIPTION, textPosition)
+        offsetof(DWRITE_GLYPH_RUN_DESCRIPTION, clusterMap), offsetof(DWRITE_GLYPH_RUN_DESCRIPTION, textPosition),
+        sizeof(D2D1_POINT_2F), offsetof(D2D1_POINT_2F, y),
+        sizeof(DWRITE_COLOR_F), offsetof(DWRITE_COLOR_F, a),
+        sizeof(DWRITE_COLOR_GLYPH_RUN), offsetof(DWRITE_COLOR_GLYPH_RUN, glyphRunDescription),
+        offsetof(DWRITE_COLOR_GLYPH_RUN, baselineOriginX), offsetof(DWRITE_COLOR_GLYPH_RUN, baselineOriginY),
+        offsetof(DWRITE_COLOR_GLYPH_RUN, runColor), offsetof(DWRITE_COLOR_GLYPH_RUN, paletteIndex),
+        sizeof(DWRITE_COLOR_GLYPH_RUN1), offsetof(DWRITE_COLOR_GLYPH_RUN1, glyphImageFormat),
+        offsetof(DWRITE_COLOR_GLYPH_RUN1, measuringMode),
+        DWRITE_GLYPH_IMAGE_FORMATS_TRUETYPE, DWRITE_GLYPH_IMAGE_FORMATS_CFF, DWRITE_GLYPH_IMAGE_FORMATS_COLR,
+        DWRITE_NO_PALETTE_INDEX, static_cast<uint32_t>(DWRITE_E_NOCOLOR),
+        __uuidof(IDWriteFactory4).Data1, __uuidof(IDWriteColorGlyphRunEnumerator1).Data1
     };
     return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

@@ -1,8 +1,11 @@
 module text::backend @private;
+import text::geometry, render::color;
 struct Metrics { float trailing_width, height,baseline; }
 struct Overhang { float left, top, right, bottom; }
 struct Layout { void* state; Metrics metrics; Overhang overhang; float ascent,descent; }
 struct FontData { void* state; }
+struct ColorLayerInfo { geometry::Rect bounds; color::Linear color; uint ordinal; bool palette; }
+enum ColorResult : uint { OK, FAILED, FULL }
 // Selected backend implements Layout.open_font(String,uint,text::Font), close and
 // raster(char[],uint,uint,float,float). Atlas owns only copied C3 values/pixels.
 // Layout.open_runs(String,uint,text::FontRuns) shapes the entire UTF8 line in

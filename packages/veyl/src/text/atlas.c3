@@ -17,6 +17,7 @@ struct Atlas
     WrappedCache[8] wrapped_cache;
     WrappedStyledCache[8] wrapped_styled_cache;
     ParagraphCache[8] paragraph_cache;
+    ColorStorage colors;
     sz paragraph_count;
     sz wrapped_styled_count;
     sz wrapped_count;
@@ -28,6 +29,7 @@ fn void? Atlas.reset(&self)
 {
     uint thread = platform::thread_id();
     if (self.thread && self.thread != thread) return WRONG_THREAD~;
+    color_reset(self)!;
     self.thread = thread;
     self.pixels = {};
     self.pixels[0] = 255; // solid quads sample this permanent opaque texel

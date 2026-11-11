@@ -34,11 +34,11 @@ fn void? paint_text(State* state, NodeData* node) @private
 {
     if (!node.text_length && !node.style.editable) return;
     String value = (String)state.text[node.text_offset:node.text_length];
-    float x = node.style.wrap_text || node.style.hard_text || limited_text(node.style) ? content_bounds(node).x : node.bounds.x + node.style.padding;
+    float x = node.style.wrap_text || node.style.hard_text || responsive_text(node.style) ? content_bounds(node).x : node.bounds.x + node.style.padding;
     float height = node.style.shaped ? node.text_run.height : 7 * node.style.scale;
     float width = node.style.shaped ? node.text_run.width : (float)node.text_length * 6 * node.style.scale;
     float y = node.bounds.y + (node.bounds.height - height) / 2;
-    if (!node.style.editable && !node.style.wrap_text && !node.style.hard_text && !limited_text(node.style))
+    if (!node.style.editable && !node.style.wrap_text && !node.style.hard_text && !responsive_text(node.style))
     {
         double space = (double)content_bounds(node).width - width;
         if (space > 0)
@@ -54,12 +54,14 @@ fn void? paint_text(State* state, NodeData* node) @private
         {
             state.staging.@clip(node.clip_bounds.intersection(content_bounds(node))!)
             {
-                if (node.style.rich) { state.staging.styled_run(node.styled_line,x,y)!; }
+                if (node.style.colored_text) { state.staging.color_run(node.color_run,x,y)!; }
+                else if (node.style.rich) { state.staging.styled_run(node.styled_line,x,y)!; }
                 else { state.staging.shaped_run(node.text_run,x,y,node.style.foreground)!; }
             }!;
             return;
         }
-        if (node.style.rich) { state.staging.styled_run(node.styled_line,x,y)!; }
+        if (node.style.colored_text) { state.staging.color_run(node.color_run,x,y)!; }
+        else if (node.style.rich) { state.staging.styled_run(node.styled_line,x,y)!; }
         else if (node.style.shaped) { state.staging.shaped_run(node.text_run, x, y, node.style.foreground)!; }
         else { state.staging.text(value, x, y, node.style.scale, node.style.foreground)!; }
         return;

@@ -769,4 +769,7 @@ paragraph paint. Resize/erased/zero/empty/failure/hidden-source/normal-stack and
 bounded static TEXT-05 milestone is earned: 52% overall / 58% Windows. Full
 TextStyle/Window services, wrapped editing/controls, color glyphs/fallback and
 broad text/platform qualification remain; no audited API percentage is inferred.
-T120 continues with selected native COLR color glyph support.
+T120 adds selected native COLR color layers, checked ordered mask caches and
+static mixed/rich responsive text ([API](docs/color-glyphs.md)). Expanded raster
+controls and bitmap/COLRv1 remain, keeping TEXT-07 unearned and the estimate at
+52% overall / 58% Windows. Font fallback/services and full raster policy follow.

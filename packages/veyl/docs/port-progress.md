@@ -34,3 +34,7 @@ Live multi-window/DPI/IME/clipboard, accessibility, performance/release and non-
 Details and evidence: [ledger](port-progress.json). Latest product scope:
 [product direction](product-direction.md). Baseline changes require an explicit
 version/rescore; completion must not be manufactured by dropping missing work.
+
+T120 adds selected native COLR color layers and static mixed/rich responsive text
+([API](color-glyphs.md), [evidence](validation-t120.md)). Expanded raster controls
+and bitmap/COLRv1 remain, so TEXT-07 is still unearned: 52% overall / 58% Windows.

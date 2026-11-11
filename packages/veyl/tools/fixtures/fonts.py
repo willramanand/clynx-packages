@@ -24,6 +24,23 @@ def rectangle(width, left=50):
             pack('hhhhhhhh', left, 0, width-50-left, 0, 0, 700, 0, -700)+b'\0\0')
 
 
+def color_rectangle(left, bottom, right, top):
+    return (pack('hhhhhHH', 1, left, bottom, right, top, 3, 0)+b'\x01'*4+
+            pack('8h', left, 0, right-left, 0, bottom, top-bottom, 0, bottom-top)+b'\0\0')
+
+
+def color_tables():
+    # Original COLR v0: A and AB ligature each use three ordered outline layers.
+    # Final layer asks for the current foreground via palette index 0xffff.
+    colr = (pack('HHIIH', 0, 2, 14, 26, 6)+pack('6H', 2, 0, 3, 4, 3, 3)+
+            pack('12H', 5, 0, 6, 1, 7, 0xffff, 8, 0, 9, 1, 10, 0xffff))
+    # CPAL v0 stores unpremultiplied sRGB BGRA; two palettes include alpha.
+    palettes = bytes([220, 40, 80, 255, 80, 210, 20, 128,
+                      30, 180, 200, 192, 190, 60, 160, 255])
+    cpal = pack('4HI2H', 0, 2, 2, 4, 16, 0, 2)+palettes
+    return colr, cpal
+
+
 def substitutions():
     # OpenType GSUB 1.0: DFLT/latn default languages expose calt and ss01.
     # Two SingleSubst format-2 lookups map A/B to the unencoded wide glyph.
@@ -48,8 +65,8 @@ def ligature_substitutions():
     return pack('IHHH', 0x10000, 10, 10+len(scripts), 10+len(scripts)+len(features))+scripts+features+lookups
 
 
-def font(width, *, features=False, ligatures=False, bearings=False):
-    family = 'GPUI-C3-BearingFont' if bearings else 'GPUI-C3-LigatureFont' if ligatures else 'GPUI-C3-FeatureFont' if features else 'GPUI-C3-TestFont'
+def font(width, *, features=False, ligatures=False, bearings=False, colors=False):
+    family = 'GPUI-C3-ColorFont' if colors else 'GPUI-C3-BearingFont' if bearings else 'GPUI-C3-LigatureFont' if ligatures else 'GPUI-C3-FeatureFont' if features else 'GPUI-C3-TestFont'
     glyphs = [rectangle(600), b'', rectangle(width), rectangle(width)]
     advances = [(600, 50), (300, 0), (width, 50), (width, 50)]
     if bearings:
@@ -58,6 +75,13 @@ def font(width, *, features=False, ligatures=False, bearings=False):
     if features or ligatures:
         glyphs.append(rectangle(900))
         advances.append((900, 50))
+    if colors:
+        assert ligatures and not features and not bearings
+        for bounds, advance in [((0, 0, 350, 700), 600), ((250, 0, 600, 500), 600),
+                                ((150, 200, 450, 600), 600), ((0, 0, 550, 700), 900),
+                                ((450, 0, 900, 500), 900), ((300, 200, 700, 600), 900)]:
+            glyphs.append(color_rectangle(*bounds))
+            advances.append((advance, bounds[0]))
     maximum = max(advance for advance, _ in advances)
     offsets, offset = [], 0
     for glyph in glyphs:
@@ -65,9 +89,10 @@ def font(width, *, features=False, ligatures=False, bearings=False):
         offset += len(glyph)
     offsets.append(offset//2)
     head = pack('IIIIHHQQhhhhHHhhh', 0x10000, 0x10000, 0, 0x5f0f3cf5,
-                3, 1000, 0, 0, -200 if bearings else 50, 0, maximum-50, 700, 0, 8, 2, 0, 0)
+                3, 1000, 0, 0, 0 if colors else -200 if bearings else 50,
+                0, maximum if colors else maximum-50, 700, 0, 8, 2, 0, 0)
     hhea = bytearray(36)
-    struct.pack_into('>IhhhHhhh', hhea, 0, 0x10000, 800, -200, 0, maximum, -200 if bearings else 0, 0, maximum-50)
+    struct.pack_into('>IhhhHhhh', hhea, 0, 0x10000, 800, -200, 0, maximum, -200 if bearings else 0, 0, maximum if colors else maximum-50)
     struct.pack_into('>hh', hhea, 18, 1, 0)
     struct.pack_into('>H', hhea, 34, len(glyphs))
     os2 = bytearray(78)
@@ -88,6 +113,9 @@ def font(width, *, features=False, ligatures=False, bearings=False):
     if bearings:
         names[3] = 'GPUI-C3-Bearings-600'
         names[6] = 'GPUIC3BearingFont'
+    if colors:
+        names[3] = 'GPUI-C3-Colors-600'
+        names[6] = 'GPUIC3ColorFont'
     records, strings = b'', b''
     for name_id, name in sorted(names.items()):
         encoded = name.encode('utf-16-be')
@@ -108,6 +136,8 @@ def font(width, *, features=False, ligatures=False, bearings=False):
         tables['GSUB'] = substitutions()
     if ligatures:
         tables['GSUB'] = ligature_substitutions()
+    if colors:
+        tables['COLR'], tables['CPAL'] = color_tables()
     count = len(tables)
     result = bytearray(pack('IHHHH', 0x10000, count, 128, 3, count*16-128))
     body, records = bytearray(), bytearray()
@@ -129,6 +159,7 @@ def outputs():
     result[ROOT/'tests/data/fonts/original-features.ttf'] = font(600, features=True)
     result[ROOT/'tests/data/fonts/original-ligature.ttf'] = font(600, ligatures=True)
     result[ROOT/'tests/data/fonts/original-bearing.ttf'] = font(600, bearings=True)
+    result[ROOT/'tests/data/fonts/original-color.ttf'] = font(600, ligatures=True, colors=True)
     return result
 
 
@@ -143,7 +174,7 @@ def main():
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-    print('Original font fixtures verified: two same-family fonts, calt/ss01, AB ligatures and negative bearings')
+    print('Original font fixtures verified: same-family, calt/ss01, ligatures, negative bearings and two-palette COLR')
 
 
 if __name__ == '__main__':

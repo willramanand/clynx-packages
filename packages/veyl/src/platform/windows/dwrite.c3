@@ -12,7 +12,7 @@ struct GlyphRun { Object* face; float size; uint count; ushort* indices; float* 
 struct HitMetrics { uint position, length; float x, y, width, height; uint bidi; int is_text, trimmed; }
 struct LineMetrics { uint length,trailing,newline; float height,baseline; int trimmed; }
 alias GetLineMetrics=fn int(Object*,LineMetrics*,uint,uint*);
-struct Layout { Object* factory; Object* collection; Object* format; Object* layout; Object* typography; Metrics metrics; Overhang overhang; text::FontFile font_pin; text::Font selected; RangeFont[text::FONT_RUN_LIMIT] range_fonts; Effect[text::FONT_RUN_LIMIT] effects; uint effect_count; float baseline; bool uniform; }
+struct Layout { Object* color_factory; Object* factory; Object* collection; Object* format; Object* layout; Object* typography; Metrics metrics; Overhang overhang; text::FontFile font_pin; text::Font selected; RangeFont[text::FONT_RUN_LIMIT] range_fonts; Effect[text::FONT_RUN_LIMIT] effects; uint effect_count; float baseline; bool uniform; }
 alias AddRef = fn uint(Object*);
 alias Release = fn uint(Object*);
 alias CreateFormat = fn int(Object*, ushort*, Object*, uint, uint, uint, float, ushort*, Object**);
@@ -61,7 +61,7 @@ fn void Layout.close(&self)
     foreach (&effect : self.effects[:self.effect_count]) effect.close();
     self.effect_count=0;
     foreach (&entry : self.range_fonts) entry.close();
-    release(&self.typography); release(&self.format); release(&self.collection); release(&self.factory);
+    release(&self.color_factory); release(&self.typography); release(&self.format); release(&self.collection); release(&self.factory);
     self.font_pin.dispose(); self.uniform=false;
 }
 fn bool Layout.open(&self, ushort[] value, uint size)
@@ -129,7 +129,7 @@ alias Glyphs = fn int(Callback*, void*, float, float, uint, GlyphRun*, void*, Ob
 alias Decoration = fn int(Callback*, void*, float, float, void*, Object*);
 alias Inline = fn int(Callback*, void*, float, float, Object*, int, int, Object*);
 struct CallbackTable { Query query; Ref add, release; Snapping snapping; Transform transform; Pixels pixels; Glyphs glyphs; Decoration underline, strike; Inline inline_object; }
-struct Callback { CallbackTable* table; Object* factory; char* bitmap; uint width, height, refs, runs; bool active; Object* effect; bool filtering; char* included; uint included_length; bool measuring,has_ink; Rect ink; }
+struct Callback { CallbackTable* table; Object* factory; char* bitmap; uint width, height, refs, runs; bool active; Object* effect; bool filtering; char* included; uint included_length; bool measuring,has_ink; Rect ink; Object* color_factory; ColorContext* colors; int draw_error; }
 fn uint retain(Callback* self) { self.refs++; return self.refs; }
 fn uint retire(Callback* self) { if (self.refs) self.refs--; return self.refs; }
 fn int query(Callback* self, Guid* iid, void** result)
@@ -143,14 +143,18 @@ fn int query(Callback* self, Guid* iid, void** result)
 fn int snapping(Callback* self, void* context, int* disabled) { *disabled = 0; return 0; }
 fn int transform(Callback* self, void* context, Matrix* matrix) { *matrix = {1,0,0,1,0,0}; return 0; }
 fn int pixels(Callback* self, void* context, float* value) { *value = 1; return 0; }
-fn int decoration(Callback* self, void* context, float x, float y, void* data, Object* effect) => -2147467263;
-fn int inline_object(Callback* self, void* context, float x, float y, Object* object, int sideways, int rtl, Object* effect) => -2147467263;
+fn int draw_fault(Callback* self,int status)
+{ if (status<0 && !self.draw_error) self.draw_error=status; return status; }
+fn int decoration(Callback* self, void* context, float x, float y, void* data, Object* effect) => draw_fault(self,-2147467263);
+fn int inline_object(Callback* self, void* context, float x, float y, Object* object, int sideways, int rtl, Object* effect) => draw_fault(self,-2147467263);
 fn int glyphs(Callback* self, void* context, float x, float y, uint measuring, GlyphRun* run, void* description, Object* effect)
 {
-    if (!self.active || !run || !math::is_finite(x) || !math::is_finite(y)) return -2147024809;
+    if (self.draw_error<0) return self.draw_error;
+    if (!self.active || !run || !math::is_finite(x) || !math::is_finite(y)) return draw_fault(self,-2147024809);
     if (self.filtering && effect != self.effect) return 0;
-    if (self.included) return row_glyphs(self,x,y,measuring,run,(GlyphDescription*)description);
-    return analyse_glyphs(self,x,y,measuring,run);
+    if (self.colors && !color_foreground(self.colors,effect)) return draw_fault(self,-2147024809);
+    int status=self.included ? row_glyphs(self,x,y,measuring,run,(GlyphDescription*)description) : draw_part(self,x,y,measuring,run);
+    return draw_fault(self,status);
 }
 fn int analyse_glyphs(Callback* self,float x,float y,uint measuring,GlyphRun* run)
 {
@@ -210,7 +214,7 @@ fn bool Layout.raster_effect(&self,char[] bitmap,uint width,uint height,float x,
     callback.effect=effect; callback.filtering=filtering;
     int status = ((Draw)self.layout.table[s::IDWRITETEXTLAYOUT_DRAW])(self.layout, null, &callback, x, y);
     callback.active = false;
-    return status >= 0 && callback.refs == 1;
+    return status >= 0 && !callback.draw_error && callback.refs == 1;
 }
 fn bool Layout.point(&self, float x, float y, int* trailing, int* inside, HitMetrics* hit) =>
     ((HitPoint)self.layout.table[s::IDWRITETEXTLAYOUT_HITTESTPOINT])(self.layout, x, y, trailing, inside, hit) >= 0;

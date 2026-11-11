@@ -8,6 +8,7 @@ struct ParagraphCache @private
 }
 fn sz paragraph_string(Atlas* atlas,String value) @private
 {
+    foreach (&entry : atlas.colors.entries[:atlas.colors.count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
     foreach (entry : atlas.cache[:atlas.count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
     foreach (entry : atlas.styled_cache[:atlas.styled_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
     foreach (entry : atlas.wrapped_cache[:atlas.wrapped_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;

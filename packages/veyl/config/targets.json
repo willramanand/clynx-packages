@@ -94,6 +94,7 @@
     "tests/support/styled_probe.c3",
     "tests/support/wrapped_probe.c3",
     "tests/support/rich_wrap_probe.c3",
+    "tests/support/color_probe.c3",
     "tests/support/truncation_probe.c3",
     "tests/support/paragraph_probe.c3"
   ]

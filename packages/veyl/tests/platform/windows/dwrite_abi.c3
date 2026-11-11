@@ -2,7 +2,7 @@ module platform::windows::dwrite;
 extern fn uint fact(uint index) @cname("text_c_fact");
 fn bool verify()
 {
-    uint[79] expected = {Guid::size, Metrics::size, Overhang::size, GlyphRun::size, Matrix::size, Rect::size,
+    uint[99] expected = {Guid::size, Metrics::size, Overhang::size, GlyphRun::size, Matrix::size, Rect::size,
         $reflect(Metrics.trailing_width).offset, $reflect(Metrics.height).offset, $reflect(Metrics.lines).offset,
         $reflect(GlyphRun.indices).offset, $reflect(GlyphRun.advances).offset, $reflect(GlyphRun.bidi).offset,
         1, 5, 1, 65001, 8, factory_guid.a, HitMetrics::size,
@@ -22,7 +22,12 @@ fn bool verify()
         NativeCluster::size,$reflect(NativeCluster.length).offset,$reflect(NativeCluster.flags).offset,1,16,
         GlyphOffset::size,$reflect(GlyphOffset.ascender).offset,GlyphDescription::size,
         $reflect(GlyphDescription.locale).offset,$reflect(GlyphDescription.string).offset,$reflect(GlyphDescription.length).offset,
-        $reflect(GlyphDescription.clusters).offset,$reflect(GlyphDescription.position).offset};
+        $reflect(GlyphDescription.clusters).offset,$reflect(GlyphDescription.position).offset,
+        NativePoint::size,$reflect(NativePoint.y).offset,NativeColor::size,$reflect(NativeColor.a).offset,
+        NativeColorRun::size,$reflect(NativeColorRun.description).offset,$reflect(NativeColorRun.x).offset,
+        $reflect(NativeColorRun.y).offset,$reflect(NativeColorRun.color).offset,$reflect(NativeColorRun.palette).offset,
+        NativeColorRun1::size,$reflect(NativeColorRun1.format).offset,$reflect(NativeColorRun1.measuring).offset,
+        1,2,4,65535,bitcast(COLOR_ABSENT,uint),factory4_guid.a,color_enumerator1_guid.a};
     foreach (index, value : expected) if (fact((uint)index) != value) return false;
     Callback callback = {.table = &callback_table, .refs = 1, .active = true};
     void* result;

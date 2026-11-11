@@ -6,7 +6,7 @@ Reference: [GPUI at `f0d896f2c18a543335eb155f729d36b624695591`](https://github.c
 
 The root file has 41 top-level `pub use` statements, several exporting whole modules or other crates. This is a lexical statement count, not a symbol/feature count. The ledger records their conditions, including profiler, test-support, seeds, queue and non-wasm exports. Public modules, public extern crates and macro-generated APIs also contribute to the real facade. Wildcard targets outside the selected Element/View/Window/layout contracts are explicitly not fully enumerated. Existing entity/input/list work is not silently counted as whole-module coverage.
 
-`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 54 rows group related contracts and cannot be used as an API denominator.
+`Partial` below means an existing C3 behavior maps to part of the contract; it does not promise Rust syntax or signature compatibility. `Experiment only` means an isolated proof has run while the production path is unchanged. `Missing` means no matching public implementation. `Not audited` makes no completeness claim. The 55 rows group related contracts and cannot be used as an API denominator.
 
 ## Selected contracts
 
@@ -273,3 +273,14 @@ coverage percentage stays unset.
 The stated bounded static category now earns TEXT-05 in the fixed planning ledger:
 52/100 overall and 52/90 Windows (58% rounded). This does not turn these partial
 contracts into full API coverage or satisfy broad qualification.
+
+## T120 selected native COLR
+
+COLORTEXT01 adds the selected Windows COLR translation contract, original
+component/palette fixtures, checked ordered grayscale planes and static mixed/
+rich responsive text. Native cleanup/failure/normal-stack and explicit offscreen
+comparisons accompany the C3 linear-compositing policy. The upstream encoded
+bitmap alpha/gamma path and full raster controls remain distinct gaps. See
+[color text](color-glyphs.md) and [T120 evidence](validation-t120.md). The 55
+grouped contracts remain a partial ledger, with coverage percentage unset.
+TEXT-07 remains unearned; estimates remain 52% overall / 58% Windows.
