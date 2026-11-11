@@ -25,6 +25,7 @@ $appSources = @("$root/src/core/rendezvous.c3", "$root/src/core/task_rendezvous.
 $sourceConfig = Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json
 $uiSources = Get-ProjectSources $root $sourceConfig $sourceConfig.targets.$Target
 $fixtures = @(
+    @{ File = 'offscreen_private.c3'; Sources = $uiSources; Diagnostic = "The struct 'gpu::Offscreen' is '@private'" },
     @{ File = 'font_file_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'path_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'dynamic_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },

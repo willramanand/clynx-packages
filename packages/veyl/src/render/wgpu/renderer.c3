@@ -340,6 +340,67 @@ fn bool? poll_signal(RendererOwner owner, Input* input, bool wait, uint timeout_
     state.input = input.size; return alive;
 }
 
+// Shared production path for surface drawing and explicit offscreen diagnostics.
+// Caller validates scene and nonzero dimensions before any native upload.
+fn void upload_scene(State* state,uint width,uint height,Quad[] quads,char[] pixels,char[] image_pixels) @private
+{
+    w::WGPUTexelCopyTextureInfo destination = w::init_texel_copy_texture_info();
+    destination.texture = state.atlas;
+    w::WGPUTexelCopyBufferLayout copy_layout = w::init_texel_copy_buffer_layout();
+    copy_layout.bytesPerRow = pixels.len ? text::WIDTH : 1;
+    copy_layout.rowsPerImage = pixels.len ? text::HEIGHT : 1;
+    w::WGPUExtent3D copy_size = {pixels.len ? text::WIDTH : 1, pixels.len ? text::HEIGHT : 1, 1};
+    char white = 255;
+    w::wgpuQueueWriteTexture(state.queue, &destination, pixels.len ? pixels.ptr : &white,
+        pixels.len ? (usz)pixels.len : 1, &copy_layout, &copy_size);
+    destination.texture = state.image_atlas;
+    copy_layout.bytesPerRow = image_pixels.len ? image::WIDTH * image::CHANNELS : image::CHANNELS;
+    copy_layout.rowsPerImage = image_pixels.len ? image::HEIGHT : 1;
+    copy_size = {image_pixels.len ? image::WIDTH : 1, image_pixels.len ? image::HEIGHT : 1, 1};
+    char[4] white_rgba = {255, 255, 255, 255};
+    w::wgpuQueueWriteTexture(state.queue, &destination, image_pixels.len ? image_pixels.ptr : &white_rgba[0],
+        image_pixels.len ? (usz)image_pixels.len : 4, &copy_layout, &copy_size);
+    foreach (index, quad : quads)
+    {
+        state.staging[index] = quad;
+        state.staging[index].x = quad.x * 2.0f / (float)width - 1.0f;
+        state.staging[index].y = 1.0f - quad.y * 2.0f / (float)height;
+        state.staging[index].width = quad.width * 2.0f / (float)width;
+        state.staging[index].height = -quad.height * 2.0f / (float)height;
+    }
+    if (quads.len) w::wgpuQueueWriteBuffer(state.queue, state.buffer, 0, &state.staging[0], (usz)quads.len * Quad::size);
+}
+fn void? encode_pass(State* state,Frame* frame,Quad[] quads,render::color::Linear background) @private
+{
+    frame.view = w::wgpuTextureCreateView(frame.texture, null);
+    if (!frame.view) return RENDER_FAILED~;
+    frame.encoder = w::wgpuDeviceCreateCommandEncoder(state.device, null);
+    if (!frame.encoder) return RENDER_FAILED~;
+    w::WGPURenderPassColorAttachment color = w::init_render_pass_color_attachment();
+    color.view = frame.view;
+    color.loadOp = w::LOAD_OP_CLEAR;
+    color.storeOp = w::STORE_OP_STORE;
+    color.clearValue = {background.r, background.g, background.b, background.a};
+    w::WGPURenderPassDescriptor pass = w::init_render_pass_descriptor();
+    pass.colorAttachmentCount = 1;
+    pass.colorAttachments = &color;
+    frame.pass = w::wgpuCommandEncoderBeginRenderPass(frame.encoder, &pass);
+    if (!frame.pass) return RENDER_FAILED~;
+    frame.pass_open = true;
+    w::wgpuRenderPassEncoderSetPipeline(frame.pass, state.pipeline);
+    w::wgpuRenderPassEncoderSetBindGroup(frame.pass, 0, state.atlas_group, 0, null);
+    w::wgpuRenderPassEncoderSetVertexBuffer(frame.pass, 0, state.buffer, 0, (ulong)(quads.len ? quads.len : 1) * Quad::size);
+    if (quads.len) w::wgpuRenderPassEncoderDraw(frame.pass, 6, (uint)quads.len, 0, 0);
+    w::wgpuRenderPassEncoderEnd(frame.pass);
+    frame.pass_open = false;
+}
+fn void? submit_frame(State* state,Frame* frame) @private
+{
+    frame.commands = w::wgpuCommandEncoderFinish(frame.encoder, null);
+    if (!frame.commands) return RENDER_FAILED~;
+    w::wgpuQueueSubmit(state.queue, 1, &frame.commands);
+}
+
 fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] image_pixels = {}) @nodiscard
 {
     State* state = state_for(owner)!;
@@ -374,56 +435,9 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] imag
         return RENDER_FAILED~;
     }
     state.retries = 0;
-    w::WGPUTexelCopyTextureInfo destination = w::init_texel_copy_texture_info();
-    destination.texture = state.atlas;
-    w::WGPUTexelCopyBufferLayout copy_layout = w::init_texel_copy_buffer_layout();
-    copy_layout.bytesPerRow = pixels.len ? text::WIDTH : 1;
-    copy_layout.rowsPerImage = pixels.len ? text::HEIGHT : 1;
-    w::WGPUExtent3D copy_size = {pixels.len ? text::WIDTH : 1, pixels.len ? text::HEIGHT : 1, 1};
-    char white = 255;
-    w::wgpuQueueWriteTexture(state.queue, &destination, pixels.len ? pixels.ptr : &white,
-        pixels.len ? (usz)pixels.len : 1, &copy_layout, &copy_size);
-    destination.texture = state.image_atlas;
-    copy_layout.bytesPerRow = image_pixels.len ? image::WIDTH * image::CHANNELS : image::CHANNELS;
-    copy_layout.rowsPerImage = image_pixels.len ? image::HEIGHT : 1;
-    copy_size = {image_pixels.len ? image::WIDTH : 1, image_pixels.len ? image::HEIGHT : 1, 1};
-    char[4] white_rgba = {255, 255, 255, 255};
-    w::wgpuQueueWriteTexture(state.queue, &destination, image_pixels.len ? image_pixels.ptr : &white_rgba[0],
-        image_pixels.len ? (usz)image_pixels.len : 4, &copy_layout, &copy_size);
-    foreach (index, quad : quads)
-    {
-        state.staging[index] = quad;
-        state.staging[index].x = quad.x * 2.0f / (float)width - 1.0f;
-        state.staging[index].y = 1.0f - quad.y * 2.0f / (float)height;
-        state.staging[index].width = quad.width * 2.0f / (float)width;
-        state.staging[index].height = -quad.height * 2.0f / (float)height;
-    }
-    if (quads.len) w::wgpuQueueWriteBuffer(state.queue, state.buffer, 0, &state.staging[0], (usz)quads.len * Quad::size);
-    frame.view = w::wgpuTextureCreateView(frame.texture, null);
-    if (!frame.view) return RENDER_FAILED~;
-    frame.encoder = w::wgpuDeviceCreateCommandEncoder(state.device, null);
-    if (!frame.encoder) return RENDER_FAILED~;
-    w::WGPURenderPassColorAttachment color = w::init_render_pass_color_attachment();
-    color.view = frame.view;
-    color.loadOp = w::LOAD_OP_CLEAR;
-    color.storeOp = w::STORE_OP_STORE;
-    render::color::Linear background = render::color::srgb(0x0b101a);
-    color.clearValue = {background.r, background.g, background.b, background.a};
-    w::WGPURenderPassDescriptor pass = w::init_render_pass_descriptor();
-    pass.colorAttachmentCount = 1;
-    pass.colorAttachments = &color;
-    frame.pass = w::wgpuCommandEncoderBeginRenderPass(frame.encoder, &pass);
-    if (!frame.pass) return RENDER_FAILED~;
-    frame.pass_open = true;
-    w::wgpuRenderPassEncoderSetPipeline(frame.pass, state.pipeline);
-    w::wgpuRenderPassEncoderSetBindGroup(frame.pass, 0, state.atlas_group, 0, null);
-    w::wgpuRenderPassEncoderSetVertexBuffer(frame.pass, 0, state.buffer, 0, (ulong)(quads.len ? quads.len : 1) * Quad::size);
-    if (quads.len) w::wgpuRenderPassEncoderDraw(frame.pass, 6, (uint)quads.len, 0, 0);
-    w::wgpuRenderPassEncoderEnd(frame.pass);
-    frame.pass_open = false;
-    frame.commands = w::wgpuCommandEncoderFinish(frame.encoder, null);
-    if (!frame.commands) return RENDER_FAILED~;
-    w::wgpuQueueSubmit(state.queue, 1, &frame.commands);
+    upload_scene(state,width,height,quads,pixels,image_pixels);
+    encode_pass(state,&frame,quads,render::color::srgb(0x0b101a))!;
+    submit_frame(state,&frame)!;
     if (w::wgpuSurfacePresent(state.surface) != w::STATUS_SUCCESS) return RENDER_FAILED~;
     w::wgpuInstanceProcessEvents(state.instance);
     if (state.errors.load()) return RENDER_FAILED~;

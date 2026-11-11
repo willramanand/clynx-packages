@@ -20,7 +20,7 @@ optional QuickJS, precise VeryaOS/Lumen and Vortex/Ember & Ash proofs.
 - First executed platform Windows x64; macOS/Linux adapters pending.
 - C3 owns GPU descriptors/device/pipeline/frame submission/cleanup through generated
   private raw ABI subset. Native C only Win32 window/input/completion signals + verification facts.
-- Raw ABI subset49functions/122types/40initializers ≠ complete wgpu API.
+- Raw ABI subset55functions/129types/43initializers ≠ complete wgpu API.
 - C3 no implicit destructor/copy hook; scoped cleanup ≠ compiler-enforced RAII.
 - First UI borrows GPUI architecture; no GPUI source/API/component parity claim.
 - First text bitmap ASCII; T12 DirectWrite shaped single lines + grayscale atlas; bounded editing + IMM adapter added; real IME/accessibility qualification deferred.
@@ -270,6 +270,8 @@ V133: copied per-corner radii and per-edge widths ! finite/nonnegative bounded v
 
 V134: copied BorderStyle solid/dashed ! enum validation before culling/admission, same value in Element/custom/Scene/CPU reference; dashed mode reuses border packet tag, pinned 2-width dash/1-width gap and fitting, unrounded independent edges vs rounded cumulative side/arc phase, corner velocity from nonzero slower neighbor; defined zero-side/corner/divisor guards and finite representable dash-space preflight, no NaN publication; original bounds preserve phase after clipping, invalid style/range/capacity/fault preserves frame; portable safe/unchecked anchors/rounded/unequal/zero/state/rollback plus headless GPU pipeline, no readback/live/performance/full Style claim.
 
+V135: explicit offscreen pixel diagnostic ! same production upload/instance transform/shader/blend/draw helpers; private native texture/copy/map ABI, bounded exact RGBA output with padded-row removal only after completed successful mapping; stable callback mailbox lives through native device/instance retirement, atomic completion only, main-thread/address/closed guards remain optimized; no native window/surface/presentation or desktop input; compare actual sRGB attachment pixels against bounded independent CPU expectations for fixture scope, retain ordinary Headless no-GPU policy; no broad platform/performance/IME/accessibility qualification inferred.
+
 ## §T
 
 id|status|task|cites
@@ -411,6 +413,7 @@ T99|x|T5 two-stop gradient primitive: copied sRGB/Oklab values, original-bound c
 T100|x|T5 outer/inset box shadows: copied values, pinned spread/offset/order and Gaussian mask, bounded frame-owned style capture, existing instance payload reuse, ancestor-aware Element and custom painting, CPU numeric/ownership/rollback tests and headless GPU validation|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V131,V132,I.elements,I.check
 T101|x|T5 per-corner rounded fills/gradients/images/shadows and solid per-edge borders: pinned corner clamp/quadrant/inner-ellipse rules, copied style values + Element/custom integration, checked eight-attribute packet, portable numeric/ownership/rollback and headless shader validation|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V131,V132,V133,I.elements,I.check
 T102|x|T5 dashed borders: copied style, pinned straight-side fitting and rounded perimeter side/arc phase with unequal/zero widths, finite range guards, Element/custom/Scene integration in existing packet, portable math/packing/state/failure checks and headless pipeline validation|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V133,V134,I.elements,I.check
+T103|x|T5 offscreen GPU pixel regression: shared production upload/draw path, generated copy/map ABI, bounded texture readback with stable callback lifetime; independent CPU expectations for color/blend/gradients/corners/borders/dashes/shadows/images/masks/path; explicit headless GPU tool, no surface/presentation|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V127,V131,V132,V133,V134,V135,I.gpu,I.check
 
 ## §B
 
@@ -688,3 +691,8 @@ B269|2026-11-11|corner/edge helpers used reserved any keyword as method name|ren
 B270|2026-11-11|one border call site retained renamed any helper|call nonzero; mechanical migration fix, V133 unchanged
 B271|2026-11-11|review found all-zero raw asymmetric border payload could retain rounded AA fringe while CPU/Scene culled it|explicit shader zero-edge early return and CPU zero-ring regression; V133 zero-edge rule, pixel readback still deferred
 B272|2026-11-11|negative dash-style fixture used a checked C3 integer-to-enum cast that trapped before API admission|forge local enum storage via existing trusted-test pattern; production runtime validation retained, V134 unchanged
+B273|2026-11-11|binding generator split return type on space-parenthesis, absent for Clang pointer returns|split at first argument parenthesis, focused pointer-return test and regenerated independent ABI facts; V135 private copy/map contract unchanged
+B274|2026-11-11|new pixel fixture omitted C3 initializer-list types, mixed-width index cast and mutable-array slices|explicit types/index/slices and remove ignored method privacy modifiers; mechanical compile corrections, private receiver and V135 unchanged
+B275|2026-11-11|glyph pixel fixture omitted multiline conditional braces|bracket reference atlas lookup; mechanical compile fix, V135 unchanged
+B276|2026-11-11|pixel reference assumed infinitely precise source-alpha blending into fixed-point sRGB attachment; real alpha-ramp isolates 8-bit factor quantization|V135 CPU expectations bound half-UNORM8 alpha-step plus encoded rounding, keep separate strict alpha coverage and ramp checks; no shader change or universal hardware precision claim
+B277|2026-11-11|fixture clear-alpha edit matched gradient capture instead of border capture|target named paint context explicitly, reference clear and attachment clear agree; V135 unchanged

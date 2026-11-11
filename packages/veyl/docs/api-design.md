@@ -3063,3 +3063,7 @@ painting. These remain paint styles; layout/hit behavior stays rectangular. See
 `BorderStyle.SOLID/DASHED` selects a copied border pattern independently of its
 width/radius. Scene/custom/CPU coverage share the optional style argument; focus
 rings remain solid. See [dash API](dashed-borders.md) for phase and range rules.
+
+T103 adds a private opt-in GPU pixel diagnostic using the production renderer
+path. It does not add a public screenshot/native-handle API. See
+[pixel evidence](validation-t103.md) for readback format, precision and scope.

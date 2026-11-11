@@ -759,3 +759,13 @@ Style is a checked scalar in existing border-mode payload; stride stays 128 byte
 Shared reciprocal/perimeter bounds reject nonrepresentable f32 work before paint
 publication. Rounded cumulative side/arc phase and straight endpoint fitting
 follow pinned GPUI with explicit zero-side/corner guards. See [dash API](dashed-borders.md).
+
+## Offscreen pixel diagnostic
+
+Surface and diagnostic rendering share upload, instance conversion, pass encoding
+and submission. Private Offscreen owns an address-stable device state and stable
+atomic map mailboxes through native retirement; no surface or native window is
+created. Bounded RGBA8 sRGB textures copy to padded map-read buffers, then publish
+tightly packed caller bytes only after successful completion. Explicit opt-in
+GPU tools stay separate from ordinary no-GPU headless checks. See
+[T103 evidence](validation-t103.md) for precision bounds and qualification limits.

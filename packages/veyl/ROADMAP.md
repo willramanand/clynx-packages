@@ -21,8 +21,10 @@ remain. T100 adds outer/inset shadows with copied frame lists and ancestor-aware
 clipping ([evidence](docs/validation-t100.md)). T101 adds per-corner fills/gradients/
 shadows, asymmetric solid borders and rounded image masks
 ([evidence](docs/validation-t101.md)). T102 adds fitted straight/rounded dashed
-borders ([evidence](docs/validation-t102.md)). Next prioritize headless GPU pixel
-evidence, richer typography/assets, full Style facade, arbitrary masks and
+borders ([evidence](docs/validation-t102.md)). T103 adds actual offscreen GPU
+pixel comparisons through the production upload/draw path, including DirectWrite
+masks and Lyon holes ([evidence](docs/validation-t103.md)). Next prioritize
+richer typography/assets, full Style facade, arbitrary masks and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
 for the versioned C API, bundle/style tables, typed reactive store, native
 expression VM, retained keyed patches and optional QuickJS. Build those as

@@ -23,6 +23,8 @@ checklist with evidence; they do not claim audited API coverage or release readi
 ./tools/check.ps1 -Headless # focused checks without opening windows
 ./tools/check-portable.ps1 # core/UI with CPU Taffy and stdlib threads; no project window/graphics backend
 ./tools/check-path-shader.ps1 # explicit headless GPU pipeline check; no window/presentation
+./tools/check-renderer-pixels.ps1 # explicit offscreen GPU drawing/readback against CPU expectations
+./tools/check-renderer-pixels.ps1 -Unchecked # same pixels and runtime guards in optimized unchecked build
 ```
 
 Requires Visual Studio C++ x64 build tools, pinned Windows SDK 10.0.26100.0 and

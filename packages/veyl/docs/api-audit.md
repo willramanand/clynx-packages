@@ -124,3 +124,15 @@ See [corner/mask API](corners.md) and [T101 evidence](validation-t101.md).
 | BORDER02 | `BorderStyle and dashed quad phase` | partial | [src/ui/border_dash.c3](../src/ui/border_dash.c3); T102 copied style, straight fitted endpoint dashes and rounded cumulative side/arc phase with unequal widths execute. Explicit zero-side/corner guards and shared float range preflight are documented. Full Style/layout/combined-quad facade and GPU readback/live/performance qualification remain. |
 
 See [dash API](dashed-borders.md) and [T102 evidence](validation-t102.md).
+
+## Focused GPU evidence (T103)
+
+T103 exercises the existing selected drawing contracts through actual offscreen
+GPU rendering and readback: solids/blending, corner masks, gradients, strokes,
+asymmetric solid/dashed borders, outer/inset shadows, RGBA images, DirectWrite
+glyph masks and Lyon hole/shared-edge geometry. Checked and unchecked builds
+pass 42 frames on one Windows Vulkan adapter. The fixed checklist stays 48/100
+overall and 48/90 Windows/shared; this adds evidence to existing capabilities.
+Historical readback gaps above now have this fixture evidence; broader platform,
+live/DPI, performance and contract breadth remain open. See
+[T103 evidence](validation-t103.md) for precision bounds and limitations.

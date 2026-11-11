@@ -419,7 +419,8 @@
           "criterion": "Owned images, RGBA/QOI and Windows PNG/JPEG decode",
           "earned": true,
           "evidence": [
-            "docs/validation-t36.md"
+            "docs/validation-t36.md",
+            "docs/validation-t103.md"
           ]
         },
         {
@@ -427,7 +428,8 @@
           "criterion": "Lyon path fill/stroke/curves/transforms and clipped triangle painting",
           "earned": true,
           "evidence": [
-            "docs/validation-t95.md"
+            "docs/validation-t95.md",
+            "docs/validation-t103.md"
           ]
         },
         {
@@ -447,7 +449,8 @@
           "criterion": "Gradient/underline/polychrome and richer primitive surface",
           "earned": false,
           "evidence": [
-            "docs/validation-t99.md"
+            "docs/validation-t99.md",
+            "docs/validation-t103.md"
           ]
         },
         {
@@ -457,7 +460,8 @@
           "evidence": [
             "docs/validation-t100.md",
             "docs/validation-t101.md",
-            "docs/validation-t102.md"
+            "docs/validation-t102.md",
+            "docs/validation-t103.md"
           ]
         },
         {
@@ -769,7 +773,8 @@
           "criterion": "Focused checked/unchecked ownership/ABI/compile-fail infrastructure",
           "earned": true,
           "evidence": [
-            "docs/validation-t95.md"
+            "docs/validation-t95.md",
+            "docs/validation-t103.md"
           ]
         },
         {
@@ -832,6 +837,11 @@
       "date": "2026-11-11",
       "earned": 48,
       "note": "T102 adds straight/rounded dashed border phase and guarded style propagation to the existing rendering capability; no additional full checklist point."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 48,
+      "note": "T103 actual offscreen GPU pixel comparisons in checked/unchecked builds strengthen existing rendering evidence; fixed baseline unchanged, no additional full checklist point."
     }
   ]
 }

@@ -5,6 +5,21 @@
 static const uint64_t facts[] = {
     (uint64_t)(sizeof(WGPUAdapter)),
     (uint64_t)(_Alignof(WGPUAdapter)),
+    (uint64_t)(sizeof(WGPUAdapterInfo)),
+    (uint64_t)(_Alignof(WGPUAdapterInfo)),
+    (uint64_t)(offsetof(WGPUAdapterInfo, nextInChain)),
+    (uint64_t)(offsetof(WGPUAdapterInfo, vendor)),
+    (uint64_t)(offsetof(WGPUAdapterInfo, architecture)),
+    (uint64_t)(offsetof(WGPUAdapterInfo, device)),
+    (uint64_t)(offsetof(WGPUAdapterInfo, description)),
+    (uint64_t)(offsetof(WGPUAdapterInfo, backendType)),
+    (uint64_t)(offsetof(WGPUAdapterInfo, adapterType)),
+    (uint64_t)(offsetof(WGPUAdapterInfo, vendorID)),
+    (uint64_t)(offsetof(WGPUAdapterInfo, deviceID)),
+    (uint64_t)(offsetof(WGPUAdapterInfo, subgroupMinSize)),
+    (uint64_t)(offsetof(WGPUAdapterInfo, subgroupMaxSize)),
+    (uint64_t)(sizeof(WGPUAdapterType)),
+    (uint64_t)(_Alignof(WGPUAdapterType)),
     (uint64_t)(sizeof(WGPUBackendType)),
     (uint64_t)(_Alignof(WGPUBackendType)),
     (uint64_t)(sizeof(WGPUBindGroup)),
@@ -75,6 +90,13 @@ static const uint64_t facts[] = {
     (uint64_t)(offsetof(WGPUBufferDescriptor, usage)),
     (uint64_t)(offsetof(WGPUBufferDescriptor, size)),
     (uint64_t)(offsetof(WGPUBufferDescriptor, mappedAtCreation)),
+    (uint64_t)(sizeof(WGPUBufferMapCallbackInfo)),
+    (uint64_t)(_Alignof(WGPUBufferMapCallbackInfo)),
+    (uint64_t)(offsetof(WGPUBufferMapCallbackInfo, nextInChain)),
+    (uint64_t)(offsetof(WGPUBufferMapCallbackInfo, mode)),
+    (uint64_t)(offsetof(WGPUBufferMapCallbackInfo, callback)),
+    (uint64_t)(offsetof(WGPUBufferMapCallbackInfo, userdata1)),
+    (uint64_t)(offsetof(WGPUBufferMapCallbackInfo, userdata2)),
     (uint64_t)(sizeof(WGPUBufferUsage)),
     (uint64_t)(_Alignof(WGPUBufferUsage)),
     (uint64_t)(sizeof(WGPUCallbackMode)),
@@ -234,6 +256,10 @@ static const uint64_t facts[] = {
     (uint64_t)(offsetof(WGPULimits, maxImmediateSize)),
     (uint64_t)(sizeof(WGPULoadOp)),
     (uint64_t)(_Alignof(WGPULoadOp)),
+    (uint64_t)(sizeof(WGPUMapAsyncStatus)),
+    (uint64_t)(_Alignof(WGPUMapAsyncStatus)),
+    (uint64_t)(sizeof(WGPUMapMode)),
+    (uint64_t)(_Alignof(WGPUMapMode)),
     (uint64_t)(sizeof(WGPUMultisampleState)),
     (uint64_t)(_Alignof(WGPUMultisampleState)),
     (uint64_t)(offsetof(WGPUMultisampleState, nextInChain)),
@@ -444,6 +470,10 @@ static const uint64_t facts[] = {
     (uint64_t)(offsetof(WGPUSurfaceTexture, nextInChain)),
     (uint64_t)(offsetof(WGPUSurfaceTexture, texture)),
     (uint64_t)(offsetof(WGPUSurfaceTexture, status)),
+    (uint64_t)(sizeof(WGPUTexelCopyBufferInfo)),
+    (uint64_t)(_Alignof(WGPUTexelCopyBufferInfo)),
+    (uint64_t)(offsetof(WGPUTexelCopyBufferInfo, layout)),
+    (uint64_t)(offsetof(WGPUTexelCopyBufferInfo, buffer)),
     (uint64_t)(sizeof(WGPUTexelCopyBufferLayout)),
     (uint64_t)(_Alignof(WGPUTexelCopyBufferLayout)),
     (uint64_t)(offsetof(WGPUTexelCopyBufferLayout, offset)),
@@ -533,6 +563,11 @@ static const uint64_t facts[] = {
     (uint64_t)(offsetof(WGPUVertexState, buffers)),
     (uint64_t)(sizeof(WGPUVertexStepMode)),
     (uint64_t)(_Alignof(WGPUVertexStepMode)),
+    (uint64_t)(WGPUAdapterType_DiscreteGPU),
+    (uint64_t)(WGPUAdapterType_IntegratedGPU),
+    (uint64_t)(WGPUAdapterType_CPU),
+    (uint64_t)(WGPUAdapterType_Unknown),
+    (uint64_t)(WGPUAdapterType_Force32),
     (uint64_t)(WGPUBackendType_Undefined),
     (uint64_t)(WGPUBackendType_Null),
     (uint64_t)(WGPUBackendType_WebGPU),
@@ -654,6 +689,11 @@ static const uint64_t facts[] = {
     (uint64_t)(WGPULoadOp_Load),
     (uint64_t)(WGPULoadOp_Clear),
     (uint64_t)(WGPULoadOp_Force32),
+    (uint64_t)(WGPUMapAsyncStatus_Success),
+    (uint64_t)(WGPUMapAsyncStatus_CallbackCancelled),
+    (uint64_t)(WGPUMapAsyncStatus_Error),
+    (uint64_t)(WGPUMapAsyncStatus_Aborted),
+    (uint64_t)(WGPUMapAsyncStatus_Force32),
     (uint64_t)(WGPUSurfaceGetCurrentTextureStatus_Occluded),
     (uint64_t)(WGPUNativeSurfaceGetCurrentTextureStatus_Force32),
     (uint64_t)(WGPUOptionalBool_False),
@@ -918,270 +958,294 @@ static const uint64_t facts[] = {
 uint64_t wgpu_c_abi(uint32_t index) { return index < sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT64_MAX; }
 uint64_t wgpu_c_default(uint32_t index) {
     switch (index) {
-    case 0: { WGPUBindGroupDescriptor value = WGPU_BIND_GROUP_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 1: { WGPUBindGroupDescriptor value = WGPU_BIND_GROUP_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
-    case 2: { WGPUBindGroupDescriptor value = WGPU_BIND_GROUP_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
-    case 3: { WGPUBindGroupDescriptor value = WGPU_BIND_GROUP_DESCRIPTOR_INIT; return (uint64_t)((value.layout != NULL)); }
-    case 4: { WGPUBindGroupDescriptor value = WGPU_BIND_GROUP_DESCRIPTOR_INIT; return (uint64_t)(value.entryCount); }
-    case 5: { WGPUBindGroupDescriptor value = WGPU_BIND_GROUP_DESCRIPTOR_INIT; return (uint64_t)((value.entries != NULL)); }
-    case 6: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 7: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)(value.binding); }
-    case 8: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)((value.buffer != NULL)); }
-    case 9: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)(value.offset); }
-    case 10: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)(value.size); }
-    case 11: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)((value.sampler != NULL)); }
-    case 12: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)((value.textureView != NULL)); }
-    case 13: { WGPUBindGroupLayoutDescriptor value = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 14: { WGPUBindGroupLayoutDescriptor value = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
-    case 15: { WGPUBindGroupLayoutDescriptor value = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
-    case 16: { WGPUBindGroupLayoutDescriptor value = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)(value.entryCount); }
-    case 17: { WGPUBindGroupLayoutDescriptor value = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)((value.entries != NULL)); }
-    case 18: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 19: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.binding); }
-    case 20: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.visibility); }
-    case 21: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.bindingArraySize); }
-    case 22: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)((value.buffer.nextInChain != NULL)); }
-    case 23: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.buffer.type); }
-    case 24: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.buffer.hasDynamicOffset); }
-    case 25: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.buffer.minBindingSize); }
-    case 26: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)((value.sampler.nextInChain != NULL)); }
-    case 27: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.sampler.type); }
-    case 28: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)((value.texture.nextInChain != NULL)); }
-    case 29: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.texture.sampleType); }
-    case 30: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.texture.viewDimension); }
-    case 31: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.texture.multisampled); }
-    case 32: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)((value.storageTexture.nextInChain != NULL)); }
-    case 33: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.storageTexture.access); }
-    case 34: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.storageTexture.format); }
-    case 35: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.storageTexture.viewDimension); }
-    case 36: { WGPUBlendComponent value = WGPU_BLEND_COMPONENT_INIT; return (uint64_t)(value.operation); }
-    case 37: { WGPUBlendComponent value = WGPU_BLEND_COMPONENT_INIT; return (uint64_t)(value.srcFactor); }
-    case 38: { WGPUBlendComponent value = WGPU_BLEND_COMPONENT_INIT; return (uint64_t)(value.dstFactor); }
-    case 39: { WGPUBlendState value = WGPU_BLEND_STATE_INIT; return (uint64_t)(value.color.operation); }
-    case 40: { WGPUBlendState value = WGPU_BLEND_STATE_INIT; return (uint64_t)(value.color.srcFactor); }
-    case 41: { WGPUBlendState value = WGPU_BLEND_STATE_INIT; return (uint64_t)(value.color.dstFactor); }
-    case 42: { WGPUBlendState value = WGPU_BLEND_STATE_INIT; return (uint64_t)(value.alpha.operation); }
-    case 43: { WGPUBlendState value = WGPU_BLEND_STATE_INIT; return (uint64_t)(value.alpha.srcFactor); }
-    case 44: { WGPUBlendState value = WGPU_BLEND_STATE_INIT; return (uint64_t)(value.alpha.dstFactor); }
-    case 45: { WGPUBufferDescriptor value = WGPU_BUFFER_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 46: { WGPUBufferDescriptor value = WGPU_BUFFER_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
-    case 47: { WGPUBufferDescriptor value = WGPU_BUFFER_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
-    case 48: { WGPUBufferDescriptor value = WGPU_BUFFER_DESCRIPTOR_INIT; return (uint64_t)(value.usage); }
-    case 49: { WGPUBufferDescriptor value = WGPU_BUFFER_DESCRIPTOR_INIT; return (uint64_t)(value.size); }
-    case 50: { WGPUBufferDescriptor value = WGPU_BUFFER_DESCRIPTOR_INIT; return (uint64_t)(value.mappedAtCreation); }
-    case 51: { WGPUColor value = WGPU_COLOR_INIT; return (uint64_t)(value.r); }
-    case 52: { WGPUColor value = WGPU_COLOR_INIT; return (uint64_t)(value.g); }
-    case 53: { WGPUColor value = WGPU_COLOR_INIT; return (uint64_t)(value.b); }
-    case 54: { WGPUColor value = WGPU_COLOR_INIT; return (uint64_t)(value.a); }
-    case 55: { WGPUColorTargetState value = WGPU_COLOR_TARGET_STATE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 56: { WGPUColorTargetState value = WGPU_COLOR_TARGET_STATE_INIT; return (uint64_t)(value.format); }
-    case 57: { WGPUColorTargetState value = WGPU_COLOR_TARGET_STATE_INIT; return (uint64_t)((value.blend != NULL)); }
-    case 58: { WGPUColorTargetState value = WGPU_COLOR_TARGET_STATE_INIT; return (uint64_t)(value.writeMask); }
-    case 59: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 60: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
-    case 61: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
-    case 62: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)(value.requiredFeatureCount); }
-    case 63: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.requiredFeatures != NULL)); }
-    case 64: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.requiredLimits != NULL)); }
-    case 65: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.defaultQueue.nextInChain != NULL)); }
-    case 66: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.defaultQueue.label.data != NULL)); }
-    case 67: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)(value.defaultQueue.label.length); }
-    case 68: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.deviceLostCallbackInfo.nextInChain != NULL)); }
-    case 69: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)(value.deviceLostCallbackInfo.mode); }
-    case 70: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.deviceLostCallbackInfo.callback != NULL)); }
-    case 71: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.deviceLostCallbackInfo.userdata1 != NULL)); }
-    case 72: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.deviceLostCallbackInfo.userdata2 != NULL)); }
-    case 73: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.uncapturedErrorCallbackInfo.nextInChain != NULL)); }
-    case 74: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.uncapturedErrorCallbackInfo.callback != NULL)); }
-    case 75: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.uncapturedErrorCallbackInfo.userdata1 != NULL)); }
-    case 76: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.uncapturedErrorCallbackInfo.userdata2 != NULL)); }
-    case 77: { WGPUDeviceLostCallbackInfo value = WGPU_DEVICE_LOST_CALLBACK_INFO_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 78: { WGPUDeviceLostCallbackInfo value = WGPU_DEVICE_LOST_CALLBACK_INFO_INIT; return (uint64_t)(value.mode); }
-    case 79: { WGPUDeviceLostCallbackInfo value = WGPU_DEVICE_LOST_CALLBACK_INFO_INIT; return (uint64_t)((value.callback != NULL)); }
-    case 80: { WGPUDeviceLostCallbackInfo value = WGPU_DEVICE_LOST_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata1 != NULL)); }
-    case 81: { WGPUDeviceLostCallbackInfo value = WGPU_DEVICE_LOST_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata2 != NULL)); }
-    case 82: { WGPUExtent3D value = WGPU_EXTENT_3D_INIT; return (uint64_t)(value.width); }
-    case 83: { WGPUExtent3D value = WGPU_EXTENT_3D_INIT; return (uint64_t)(value.height); }
-    case 84: { WGPUExtent3D value = WGPU_EXTENT_3D_INIT; return (uint64_t)(value.depthOrArrayLayers); }
-    case 85: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 86: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)((value.module != NULL)); }
-    case 87: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)((value.entryPoint.data != NULL)); }
-    case 88: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)(value.entryPoint.length); }
-    case 89: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)(value.constantCount); }
-    case 90: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)((value.constants != NULL)); }
-    case 91: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)(value.targetCount); }
-    case 92: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)((value.targets != NULL)); }
-    case 93: { WGPUMultisampleState value = WGPU_MULTISAMPLE_STATE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 94: { WGPUMultisampleState value = WGPU_MULTISAMPLE_STATE_INIT; return (uint64_t)(value.count); }
-    case 95: { WGPUMultisampleState value = WGPU_MULTISAMPLE_STATE_INIT; return (uint64_t)(value.mask); }
-    case 96: { WGPUMultisampleState value = WGPU_MULTISAMPLE_STATE_INIT; return (uint64_t)(value.alphaToCoverageEnabled); }
-    case 97: { WGPUOrigin3D value = WGPU_ORIGIN_3D_INIT; return (uint64_t)(value.x); }
-    case 98: { WGPUOrigin3D value = WGPU_ORIGIN_3D_INIT; return (uint64_t)(value.y); }
-    case 99: { WGPUOrigin3D value = WGPU_ORIGIN_3D_INIT; return (uint64_t)(value.z); }
-    case 100: { WGPUPipelineLayoutDescriptor value = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 101: { WGPUPipelineLayoutDescriptor value = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
-    case 102: { WGPUPipelineLayoutDescriptor value = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
-    case 103: { WGPUPipelineLayoutDescriptor value = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)(value.bindGroupLayoutCount); }
-    case 104: { WGPUPipelineLayoutDescriptor value = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)((value.bindGroupLayouts != NULL)); }
-    case 105: { WGPUPipelineLayoutDescriptor value = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)(value.immediateSize); }
-    case 106: { WGPUPrimitiveState value = WGPU_PRIMITIVE_STATE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 107: { WGPUPrimitiveState value = WGPU_PRIMITIVE_STATE_INIT; return (uint64_t)(value.topology); }
-    case 108: { WGPUPrimitiveState value = WGPU_PRIMITIVE_STATE_INIT; return (uint64_t)(value.stripIndexFormat); }
-    case 109: { WGPUPrimitiveState value = WGPU_PRIMITIVE_STATE_INIT; return (uint64_t)(value.frontFace); }
-    case 110: { WGPUPrimitiveState value = WGPU_PRIMITIVE_STATE_INIT; return (uint64_t)(value.cullMode); }
-    case 111: { WGPUPrimitiveState value = WGPU_PRIMITIVE_STATE_INIT; return (uint64_t)(value.unclippedDepth); }
-    case 112: { WGPUQueueDescriptor value = WGPU_QUEUE_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 113: { WGPUQueueDescriptor value = WGPU_QUEUE_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
-    case 114: { WGPUQueueDescriptor value = WGPU_QUEUE_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
-    case 115: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 116: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)((value.view != NULL)); }
-    case 117: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.depthSlice); }
-    case 118: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)((value.resolveTarget != NULL)); }
-    case 119: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.loadOp); }
-    case 120: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.storeOp); }
-    case 121: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.clearValue.r); }
-    case 122: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.clearValue.g); }
-    case 123: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.clearValue.b); }
-    case 124: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.clearValue.a); }
-    case 125: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 126: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
-    case 127: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
-    case 128: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)(value.colorAttachmentCount); }
-    case 129: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)((value.colorAttachments != NULL)); }
-    case 130: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)((value.depthStencilAttachment != NULL)); }
-    case 131: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)((value.occlusionQuerySet != NULL)); }
-    case 132: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)((value.timestampWrites != NULL)); }
-    case 133: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 134: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
-    case 135: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
-    case 136: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.layout != NULL)); }
-    case 137: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.vertex.nextInChain != NULL)); }
-    case 138: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.vertex.module != NULL)); }
-    case 139: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.vertex.entryPoint.data != NULL)); }
-    case 140: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.vertex.entryPoint.length); }
-    case 141: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.vertex.constantCount); }
-    case 142: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.vertex.constants != NULL)); }
-    case 143: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.vertex.bufferCount); }
-    case 144: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.vertex.buffers != NULL)); }
-    case 145: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.primitive.nextInChain != NULL)); }
-    case 146: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.primitive.topology); }
-    case 147: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.primitive.stripIndexFormat); }
-    case 148: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.primitive.frontFace); }
-    case 149: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.primitive.cullMode); }
-    case 150: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.primitive.unclippedDepth); }
-    case 151: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.depthStencil != NULL)); }
-    case 152: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.multisample.nextInChain != NULL)); }
-    case 153: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.multisample.count); }
-    case 154: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.multisample.mask); }
-    case 155: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.multisample.alphaToCoverageEnabled); }
-    case 156: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.fragment != NULL)); }
-    case 157: { WGPURequestAdapterCallbackInfo value = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 158: { WGPURequestAdapterCallbackInfo value = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT; return (uint64_t)(value.mode); }
-    case 159: { WGPURequestAdapterCallbackInfo value = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT; return (uint64_t)((value.callback != NULL)); }
-    case 160: { WGPURequestAdapterCallbackInfo value = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata1 != NULL)); }
-    case 161: { WGPURequestAdapterCallbackInfo value = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata2 != NULL)); }
-    case 162: { WGPURequestAdapterOptions value = WGPU_REQUEST_ADAPTER_OPTIONS_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 163: { WGPURequestAdapterOptions value = WGPU_REQUEST_ADAPTER_OPTIONS_INIT; return (uint64_t)(value.featureLevel); }
-    case 164: { WGPURequestAdapterOptions value = WGPU_REQUEST_ADAPTER_OPTIONS_INIT; return (uint64_t)(value.powerPreference); }
-    case 165: { WGPURequestAdapterOptions value = WGPU_REQUEST_ADAPTER_OPTIONS_INIT; return (uint64_t)(value.forceFallbackAdapter); }
-    case 166: { WGPURequestAdapterOptions value = WGPU_REQUEST_ADAPTER_OPTIONS_INIT; return (uint64_t)(value.backendType); }
-    case 167: { WGPURequestAdapterOptions value = WGPU_REQUEST_ADAPTER_OPTIONS_INIT; return (uint64_t)((value.compatibleSurface != NULL)); }
-    case 168: { WGPURequestDeviceCallbackInfo value = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 169: { WGPURequestDeviceCallbackInfo value = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT; return (uint64_t)(value.mode); }
-    case 170: { WGPURequestDeviceCallbackInfo value = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT; return (uint64_t)((value.callback != NULL)); }
-    case 171: { WGPURequestDeviceCallbackInfo value = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata1 != NULL)); }
-    case 172: { WGPURequestDeviceCallbackInfo value = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata2 != NULL)); }
-    case 173: { WGPUShaderModuleDescriptor value = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 174: { WGPUShaderModuleDescriptor value = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
-    case 175: { WGPUShaderModuleDescriptor value = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
-    case 176: { WGPUShaderSourceWGSL value = WGPU_SHADER_SOURCE_WGSL_INIT; return (uint64_t)((value.chain.next != NULL)); }
-    case 177: { WGPUShaderSourceWGSL value = WGPU_SHADER_SOURCE_WGSL_INIT; return (uint64_t)(value.chain.sType); }
-    case 178: { WGPUShaderSourceWGSL value = WGPU_SHADER_SOURCE_WGSL_INIT; return (uint64_t)((value.code.data != NULL)); }
-    case 179: { WGPUShaderSourceWGSL value = WGPU_SHADER_SOURCE_WGSL_INIT; return (uint64_t)(value.code.length); }
-    case 180: { WGPUStringView value = WGPU_STRING_VIEW_INIT; return (uint64_t)((value.data != NULL)); }
-    case 181: { WGPUStringView value = WGPU_STRING_VIEW_INIT; return (uint64_t)(value.length); }
-    case 182: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 183: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)(value.usages); }
-    case 184: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)(value.formatCount); }
-    case 185: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)((value.formats != NULL)); }
-    case 186: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)(value.presentModeCount); }
-    case 187: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)((value.presentModes != NULL)); }
-    case 188: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)(value.alphaModeCount); }
-    case 189: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)((value.alphaModes != NULL)); }
-    case 190: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 191: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)((value.device != NULL)); }
-    case 192: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.format); }
-    case 193: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.usage); }
-    case 194: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.width); }
-    case 195: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.height); }
-    case 196: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.viewFormatCount); }
-    case 197: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)((value.viewFormats != NULL)); }
-    case 198: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.alphaMode); }
-    case 199: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.presentMode); }
-    case 200: { WGPUSurfaceDescriptor value = WGPU_SURFACE_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 201: { WGPUSurfaceDescriptor value = WGPU_SURFACE_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
-    case 202: { WGPUSurfaceDescriptor value = WGPU_SURFACE_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
-    case 203: { WGPUSurfaceSourceWindowsHWND value = WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT; return (uint64_t)((value.chain.next != NULL)); }
-    case 204: { WGPUSurfaceSourceWindowsHWND value = WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT; return (uint64_t)(value.chain.sType); }
-    case 205: { WGPUSurfaceSourceWindowsHWND value = WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT; return (uint64_t)((value.hinstance != NULL)); }
-    case 206: { WGPUSurfaceSourceWindowsHWND value = WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT; return (uint64_t)((value.hwnd != NULL)); }
-    case 207: { WGPUSurfaceTexture value = WGPU_SURFACE_TEXTURE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 208: { WGPUSurfaceTexture value = WGPU_SURFACE_TEXTURE_INIT; return (uint64_t)((value.texture != NULL)); }
-    case 209: { WGPUSurfaceTexture value = WGPU_SURFACE_TEXTURE_INIT; return (uint64_t)(value.status); }
-    case 210: { WGPUTexelCopyBufferLayout value = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT; return (uint64_t)(value.offset); }
-    case 211: { WGPUTexelCopyBufferLayout value = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT; return (uint64_t)(value.bytesPerRow); }
-    case 212: { WGPUTexelCopyBufferLayout value = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT; return (uint64_t)(value.rowsPerImage); }
-    case 213: { WGPUTexelCopyTextureInfo value = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; return (uint64_t)((value.texture != NULL)); }
-    case 214: { WGPUTexelCopyTextureInfo value = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; return (uint64_t)(value.mipLevel); }
-    case 215: { WGPUTexelCopyTextureInfo value = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; return (uint64_t)(value.origin.x); }
-    case 216: { WGPUTexelCopyTextureInfo value = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; return (uint64_t)(value.origin.y); }
-    case 217: { WGPUTexelCopyTextureInfo value = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; return (uint64_t)(value.origin.z); }
-    case 218: { WGPUTexelCopyTextureInfo value = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; return (uint64_t)(value.aspect); }
-    case 219: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 220: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
-    case 221: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
-    case 222: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.usage); }
-    case 223: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.dimension); }
-    case 224: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.size.width); }
-    case 225: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.size.height); }
-    case 226: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.size.depthOrArrayLayers); }
-    case 227: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.format); }
-    case 228: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.mipLevelCount); }
-    case 229: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.sampleCount); }
-    case 230: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.viewFormatCount); }
-    case 231: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)((value.viewFormats != NULL)); }
-    case 232: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 233: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
-    case 234: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
-    case 235: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.format); }
-    case 236: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.dimension); }
-    case 237: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.baseMipLevel); }
-    case 238: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.mipLevelCount); }
-    case 239: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.baseArrayLayer); }
-    case 240: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.arrayLayerCount); }
-    case 241: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.aspect); }
-    case 242: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.usage); }
-    case 243: { WGPUUncapturedErrorCallbackInfo value = WGPU_UNCAPTURED_ERROR_CALLBACK_INFO_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 244: { WGPUUncapturedErrorCallbackInfo value = WGPU_UNCAPTURED_ERROR_CALLBACK_INFO_INIT; return (uint64_t)((value.callback != NULL)); }
-    case 245: { WGPUUncapturedErrorCallbackInfo value = WGPU_UNCAPTURED_ERROR_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata1 != NULL)); }
-    case 246: { WGPUUncapturedErrorCallbackInfo value = WGPU_UNCAPTURED_ERROR_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata2 != NULL)); }
-    case 247: { WGPUVertexAttribute value = WGPU_VERTEX_ATTRIBUTE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 248: { WGPUVertexAttribute value = WGPU_VERTEX_ATTRIBUTE_INIT; return (uint64_t)(value.format); }
-    case 249: { WGPUVertexAttribute value = WGPU_VERTEX_ATTRIBUTE_INIT; return (uint64_t)(value.offset); }
-    case 250: { WGPUVertexAttribute value = WGPU_VERTEX_ATTRIBUTE_INIT; return (uint64_t)(value.shaderLocation); }
-    case 251: { WGPUVertexBufferLayout value = WGPU_VERTEX_BUFFER_LAYOUT_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 252: { WGPUVertexBufferLayout value = WGPU_VERTEX_BUFFER_LAYOUT_INIT; return (uint64_t)(value.stepMode); }
-    case 253: { WGPUVertexBufferLayout value = WGPU_VERTEX_BUFFER_LAYOUT_INIT; return (uint64_t)(value.arrayStride); }
-    case 254: { WGPUVertexBufferLayout value = WGPU_VERTEX_BUFFER_LAYOUT_INIT; return (uint64_t)(value.attributeCount); }
-    case 255: { WGPUVertexBufferLayout value = WGPU_VERTEX_BUFFER_LAYOUT_INIT; return (uint64_t)((value.attributes != NULL)); }
-    case 256: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
-    case 257: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)((value.module != NULL)); }
-    case 258: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)((value.entryPoint.data != NULL)); }
-    case 259: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)(value.entryPoint.length); }
-    case 260: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)(value.constantCount); }
-    case 261: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)((value.constants != NULL)); }
-    case 262: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)(value.bufferCount); }
-    case 263: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)((value.buffers != NULL)); }
+    case 0: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 1: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)((value.vendor.data != NULL)); }
+    case 2: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)(value.vendor.length); }
+    case 3: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)((value.architecture.data != NULL)); }
+    case 4: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)(value.architecture.length); }
+    case 5: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)((value.device.data != NULL)); }
+    case 6: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)(value.device.length); }
+    case 7: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)((value.description.data != NULL)); }
+    case 8: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)(value.description.length); }
+    case 9: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)(value.backendType); }
+    case 10: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)(value.adapterType); }
+    case 11: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)(value.vendorID); }
+    case 12: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)(value.deviceID); }
+    case 13: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)(value.subgroupMinSize); }
+    case 14: { WGPUAdapterInfo value = WGPU_ADAPTER_INFO_INIT; return (uint64_t)(value.subgroupMaxSize); }
+    case 15: { WGPUBindGroupDescriptor value = WGPU_BIND_GROUP_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 16: { WGPUBindGroupDescriptor value = WGPU_BIND_GROUP_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
+    case 17: { WGPUBindGroupDescriptor value = WGPU_BIND_GROUP_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
+    case 18: { WGPUBindGroupDescriptor value = WGPU_BIND_GROUP_DESCRIPTOR_INIT; return (uint64_t)((value.layout != NULL)); }
+    case 19: { WGPUBindGroupDescriptor value = WGPU_BIND_GROUP_DESCRIPTOR_INIT; return (uint64_t)(value.entryCount); }
+    case 20: { WGPUBindGroupDescriptor value = WGPU_BIND_GROUP_DESCRIPTOR_INIT; return (uint64_t)((value.entries != NULL)); }
+    case 21: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 22: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)(value.binding); }
+    case 23: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)((value.buffer != NULL)); }
+    case 24: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)(value.offset); }
+    case 25: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)(value.size); }
+    case 26: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)((value.sampler != NULL)); }
+    case 27: { WGPUBindGroupEntry value = WGPU_BIND_GROUP_ENTRY_INIT; return (uint64_t)((value.textureView != NULL)); }
+    case 28: { WGPUBindGroupLayoutDescriptor value = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 29: { WGPUBindGroupLayoutDescriptor value = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
+    case 30: { WGPUBindGroupLayoutDescriptor value = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
+    case 31: { WGPUBindGroupLayoutDescriptor value = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)(value.entryCount); }
+    case 32: { WGPUBindGroupLayoutDescriptor value = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)((value.entries != NULL)); }
+    case 33: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 34: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.binding); }
+    case 35: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.visibility); }
+    case 36: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.bindingArraySize); }
+    case 37: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)((value.buffer.nextInChain != NULL)); }
+    case 38: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.buffer.type); }
+    case 39: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.buffer.hasDynamicOffset); }
+    case 40: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.buffer.minBindingSize); }
+    case 41: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)((value.sampler.nextInChain != NULL)); }
+    case 42: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.sampler.type); }
+    case 43: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)((value.texture.nextInChain != NULL)); }
+    case 44: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.texture.sampleType); }
+    case 45: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.texture.viewDimension); }
+    case 46: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.texture.multisampled); }
+    case 47: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)((value.storageTexture.nextInChain != NULL)); }
+    case 48: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.storageTexture.access); }
+    case 49: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.storageTexture.format); }
+    case 50: { WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; return (uint64_t)(value.storageTexture.viewDimension); }
+    case 51: { WGPUBlendComponent value = WGPU_BLEND_COMPONENT_INIT; return (uint64_t)(value.operation); }
+    case 52: { WGPUBlendComponent value = WGPU_BLEND_COMPONENT_INIT; return (uint64_t)(value.srcFactor); }
+    case 53: { WGPUBlendComponent value = WGPU_BLEND_COMPONENT_INIT; return (uint64_t)(value.dstFactor); }
+    case 54: { WGPUBlendState value = WGPU_BLEND_STATE_INIT; return (uint64_t)(value.color.operation); }
+    case 55: { WGPUBlendState value = WGPU_BLEND_STATE_INIT; return (uint64_t)(value.color.srcFactor); }
+    case 56: { WGPUBlendState value = WGPU_BLEND_STATE_INIT; return (uint64_t)(value.color.dstFactor); }
+    case 57: { WGPUBlendState value = WGPU_BLEND_STATE_INIT; return (uint64_t)(value.alpha.operation); }
+    case 58: { WGPUBlendState value = WGPU_BLEND_STATE_INIT; return (uint64_t)(value.alpha.srcFactor); }
+    case 59: { WGPUBlendState value = WGPU_BLEND_STATE_INIT; return (uint64_t)(value.alpha.dstFactor); }
+    case 60: { WGPUBufferDescriptor value = WGPU_BUFFER_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 61: { WGPUBufferDescriptor value = WGPU_BUFFER_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
+    case 62: { WGPUBufferDescriptor value = WGPU_BUFFER_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
+    case 63: { WGPUBufferDescriptor value = WGPU_BUFFER_DESCRIPTOR_INIT; return (uint64_t)(value.usage); }
+    case 64: { WGPUBufferDescriptor value = WGPU_BUFFER_DESCRIPTOR_INIT; return (uint64_t)(value.size); }
+    case 65: { WGPUBufferDescriptor value = WGPU_BUFFER_DESCRIPTOR_INIT; return (uint64_t)(value.mappedAtCreation); }
+    case 66: { WGPUBufferMapCallbackInfo value = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 67: { WGPUBufferMapCallbackInfo value = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT; return (uint64_t)(value.mode); }
+    case 68: { WGPUBufferMapCallbackInfo value = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT; return (uint64_t)((value.callback != NULL)); }
+    case 69: { WGPUBufferMapCallbackInfo value = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata1 != NULL)); }
+    case 70: { WGPUBufferMapCallbackInfo value = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata2 != NULL)); }
+    case 71: { WGPUColor value = WGPU_COLOR_INIT; return (uint64_t)(value.r); }
+    case 72: { WGPUColor value = WGPU_COLOR_INIT; return (uint64_t)(value.g); }
+    case 73: { WGPUColor value = WGPU_COLOR_INIT; return (uint64_t)(value.b); }
+    case 74: { WGPUColor value = WGPU_COLOR_INIT; return (uint64_t)(value.a); }
+    case 75: { WGPUColorTargetState value = WGPU_COLOR_TARGET_STATE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 76: { WGPUColorTargetState value = WGPU_COLOR_TARGET_STATE_INIT; return (uint64_t)(value.format); }
+    case 77: { WGPUColorTargetState value = WGPU_COLOR_TARGET_STATE_INIT; return (uint64_t)((value.blend != NULL)); }
+    case 78: { WGPUColorTargetState value = WGPU_COLOR_TARGET_STATE_INIT; return (uint64_t)(value.writeMask); }
+    case 79: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 80: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
+    case 81: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
+    case 82: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)(value.requiredFeatureCount); }
+    case 83: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.requiredFeatures != NULL)); }
+    case 84: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.requiredLimits != NULL)); }
+    case 85: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.defaultQueue.nextInChain != NULL)); }
+    case 86: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.defaultQueue.label.data != NULL)); }
+    case 87: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)(value.defaultQueue.label.length); }
+    case 88: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.deviceLostCallbackInfo.nextInChain != NULL)); }
+    case 89: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)(value.deviceLostCallbackInfo.mode); }
+    case 90: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.deviceLostCallbackInfo.callback != NULL)); }
+    case 91: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.deviceLostCallbackInfo.userdata1 != NULL)); }
+    case 92: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.deviceLostCallbackInfo.userdata2 != NULL)); }
+    case 93: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.uncapturedErrorCallbackInfo.nextInChain != NULL)); }
+    case 94: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.uncapturedErrorCallbackInfo.callback != NULL)); }
+    case 95: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.uncapturedErrorCallbackInfo.userdata1 != NULL)); }
+    case 96: { WGPUDeviceDescriptor value = WGPU_DEVICE_DESCRIPTOR_INIT; return (uint64_t)((value.uncapturedErrorCallbackInfo.userdata2 != NULL)); }
+    case 97: { WGPUDeviceLostCallbackInfo value = WGPU_DEVICE_LOST_CALLBACK_INFO_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 98: { WGPUDeviceLostCallbackInfo value = WGPU_DEVICE_LOST_CALLBACK_INFO_INIT; return (uint64_t)(value.mode); }
+    case 99: { WGPUDeviceLostCallbackInfo value = WGPU_DEVICE_LOST_CALLBACK_INFO_INIT; return (uint64_t)((value.callback != NULL)); }
+    case 100: { WGPUDeviceLostCallbackInfo value = WGPU_DEVICE_LOST_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata1 != NULL)); }
+    case 101: { WGPUDeviceLostCallbackInfo value = WGPU_DEVICE_LOST_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata2 != NULL)); }
+    case 102: { WGPUExtent3D value = WGPU_EXTENT_3D_INIT; return (uint64_t)(value.width); }
+    case 103: { WGPUExtent3D value = WGPU_EXTENT_3D_INIT; return (uint64_t)(value.height); }
+    case 104: { WGPUExtent3D value = WGPU_EXTENT_3D_INIT; return (uint64_t)(value.depthOrArrayLayers); }
+    case 105: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 106: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)((value.module != NULL)); }
+    case 107: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)((value.entryPoint.data != NULL)); }
+    case 108: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)(value.entryPoint.length); }
+    case 109: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)(value.constantCount); }
+    case 110: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)((value.constants != NULL)); }
+    case 111: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)(value.targetCount); }
+    case 112: { WGPUFragmentState value = WGPU_FRAGMENT_STATE_INIT; return (uint64_t)((value.targets != NULL)); }
+    case 113: { WGPUMultisampleState value = WGPU_MULTISAMPLE_STATE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 114: { WGPUMultisampleState value = WGPU_MULTISAMPLE_STATE_INIT; return (uint64_t)(value.count); }
+    case 115: { WGPUMultisampleState value = WGPU_MULTISAMPLE_STATE_INIT; return (uint64_t)(value.mask); }
+    case 116: { WGPUMultisampleState value = WGPU_MULTISAMPLE_STATE_INIT; return (uint64_t)(value.alphaToCoverageEnabled); }
+    case 117: { WGPUOrigin3D value = WGPU_ORIGIN_3D_INIT; return (uint64_t)(value.x); }
+    case 118: { WGPUOrigin3D value = WGPU_ORIGIN_3D_INIT; return (uint64_t)(value.y); }
+    case 119: { WGPUOrigin3D value = WGPU_ORIGIN_3D_INIT; return (uint64_t)(value.z); }
+    case 120: { WGPUPipelineLayoutDescriptor value = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 121: { WGPUPipelineLayoutDescriptor value = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
+    case 122: { WGPUPipelineLayoutDescriptor value = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
+    case 123: { WGPUPipelineLayoutDescriptor value = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)(value.bindGroupLayoutCount); }
+    case 124: { WGPUPipelineLayoutDescriptor value = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)((value.bindGroupLayouts != NULL)); }
+    case 125: { WGPUPipelineLayoutDescriptor value = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; return (uint64_t)(value.immediateSize); }
+    case 126: { WGPUPrimitiveState value = WGPU_PRIMITIVE_STATE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 127: { WGPUPrimitiveState value = WGPU_PRIMITIVE_STATE_INIT; return (uint64_t)(value.topology); }
+    case 128: { WGPUPrimitiveState value = WGPU_PRIMITIVE_STATE_INIT; return (uint64_t)(value.stripIndexFormat); }
+    case 129: { WGPUPrimitiveState value = WGPU_PRIMITIVE_STATE_INIT; return (uint64_t)(value.frontFace); }
+    case 130: { WGPUPrimitiveState value = WGPU_PRIMITIVE_STATE_INIT; return (uint64_t)(value.cullMode); }
+    case 131: { WGPUPrimitiveState value = WGPU_PRIMITIVE_STATE_INIT; return (uint64_t)(value.unclippedDepth); }
+    case 132: { WGPUQueueDescriptor value = WGPU_QUEUE_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 133: { WGPUQueueDescriptor value = WGPU_QUEUE_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
+    case 134: { WGPUQueueDescriptor value = WGPU_QUEUE_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
+    case 135: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 136: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)((value.view != NULL)); }
+    case 137: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.depthSlice); }
+    case 138: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)((value.resolveTarget != NULL)); }
+    case 139: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.loadOp); }
+    case 140: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.storeOp); }
+    case 141: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.clearValue.r); }
+    case 142: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.clearValue.g); }
+    case 143: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.clearValue.b); }
+    case 144: { WGPURenderPassColorAttachment value = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; return (uint64_t)(value.clearValue.a); }
+    case 145: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 146: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
+    case 147: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
+    case 148: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)(value.colorAttachmentCount); }
+    case 149: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)((value.colorAttachments != NULL)); }
+    case 150: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)((value.depthStencilAttachment != NULL)); }
+    case 151: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)((value.occlusionQuerySet != NULL)); }
+    case 152: { WGPURenderPassDescriptor value = WGPU_RENDER_PASS_DESCRIPTOR_INIT; return (uint64_t)((value.timestampWrites != NULL)); }
+    case 153: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 154: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
+    case 155: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
+    case 156: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.layout != NULL)); }
+    case 157: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.vertex.nextInChain != NULL)); }
+    case 158: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.vertex.module != NULL)); }
+    case 159: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.vertex.entryPoint.data != NULL)); }
+    case 160: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.vertex.entryPoint.length); }
+    case 161: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.vertex.constantCount); }
+    case 162: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.vertex.constants != NULL)); }
+    case 163: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.vertex.bufferCount); }
+    case 164: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.vertex.buffers != NULL)); }
+    case 165: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.primitive.nextInChain != NULL)); }
+    case 166: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.primitive.topology); }
+    case 167: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.primitive.stripIndexFormat); }
+    case 168: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.primitive.frontFace); }
+    case 169: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.primitive.cullMode); }
+    case 170: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.primitive.unclippedDepth); }
+    case 171: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.depthStencil != NULL)); }
+    case 172: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.multisample.nextInChain != NULL)); }
+    case 173: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.multisample.count); }
+    case 174: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.multisample.mask); }
+    case 175: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)(value.multisample.alphaToCoverageEnabled); }
+    case 176: { WGPURenderPipelineDescriptor value = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT; return (uint64_t)((value.fragment != NULL)); }
+    case 177: { WGPURequestAdapterCallbackInfo value = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 178: { WGPURequestAdapterCallbackInfo value = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT; return (uint64_t)(value.mode); }
+    case 179: { WGPURequestAdapterCallbackInfo value = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT; return (uint64_t)((value.callback != NULL)); }
+    case 180: { WGPURequestAdapterCallbackInfo value = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata1 != NULL)); }
+    case 181: { WGPURequestAdapterCallbackInfo value = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata2 != NULL)); }
+    case 182: { WGPURequestAdapterOptions value = WGPU_REQUEST_ADAPTER_OPTIONS_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 183: { WGPURequestAdapterOptions value = WGPU_REQUEST_ADAPTER_OPTIONS_INIT; return (uint64_t)(value.featureLevel); }
+    case 184: { WGPURequestAdapterOptions value = WGPU_REQUEST_ADAPTER_OPTIONS_INIT; return (uint64_t)(value.powerPreference); }
+    case 185: { WGPURequestAdapterOptions value = WGPU_REQUEST_ADAPTER_OPTIONS_INIT; return (uint64_t)(value.forceFallbackAdapter); }
+    case 186: { WGPURequestAdapterOptions value = WGPU_REQUEST_ADAPTER_OPTIONS_INIT; return (uint64_t)(value.backendType); }
+    case 187: { WGPURequestAdapterOptions value = WGPU_REQUEST_ADAPTER_OPTIONS_INIT; return (uint64_t)((value.compatibleSurface != NULL)); }
+    case 188: { WGPURequestDeviceCallbackInfo value = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 189: { WGPURequestDeviceCallbackInfo value = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT; return (uint64_t)(value.mode); }
+    case 190: { WGPURequestDeviceCallbackInfo value = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT; return (uint64_t)((value.callback != NULL)); }
+    case 191: { WGPURequestDeviceCallbackInfo value = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata1 != NULL)); }
+    case 192: { WGPURequestDeviceCallbackInfo value = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata2 != NULL)); }
+    case 193: { WGPUShaderModuleDescriptor value = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 194: { WGPUShaderModuleDescriptor value = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
+    case 195: { WGPUShaderModuleDescriptor value = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
+    case 196: { WGPUShaderSourceWGSL value = WGPU_SHADER_SOURCE_WGSL_INIT; return (uint64_t)((value.chain.next != NULL)); }
+    case 197: { WGPUShaderSourceWGSL value = WGPU_SHADER_SOURCE_WGSL_INIT; return (uint64_t)(value.chain.sType); }
+    case 198: { WGPUShaderSourceWGSL value = WGPU_SHADER_SOURCE_WGSL_INIT; return (uint64_t)((value.code.data != NULL)); }
+    case 199: { WGPUShaderSourceWGSL value = WGPU_SHADER_SOURCE_WGSL_INIT; return (uint64_t)(value.code.length); }
+    case 200: { WGPUStringView value = WGPU_STRING_VIEW_INIT; return (uint64_t)((value.data != NULL)); }
+    case 201: { WGPUStringView value = WGPU_STRING_VIEW_INIT; return (uint64_t)(value.length); }
+    case 202: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 203: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)(value.usages); }
+    case 204: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)(value.formatCount); }
+    case 205: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)((value.formats != NULL)); }
+    case 206: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)(value.presentModeCount); }
+    case 207: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)((value.presentModes != NULL)); }
+    case 208: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)(value.alphaModeCount); }
+    case 209: { WGPUSurfaceCapabilities value = WGPU_SURFACE_CAPABILITIES_INIT; return (uint64_t)((value.alphaModes != NULL)); }
+    case 210: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 211: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)((value.device != NULL)); }
+    case 212: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.format); }
+    case 213: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.usage); }
+    case 214: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.width); }
+    case 215: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.height); }
+    case 216: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.viewFormatCount); }
+    case 217: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)((value.viewFormats != NULL)); }
+    case 218: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.alphaMode); }
+    case 219: { WGPUSurfaceConfiguration value = WGPU_SURFACE_CONFIGURATION_INIT; return (uint64_t)(value.presentMode); }
+    case 220: { WGPUSurfaceDescriptor value = WGPU_SURFACE_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 221: { WGPUSurfaceDescriptor value = WGPU_SURFACE_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
+    case 222: { WGPUSurfaceDescriptor value = WGPU_SURFACE_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
+    case 223: { WGPUSurfaceSourceWindowsHWND value = WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT; return (uint64_t)((value.chain.next != NULL)); }
+    case 224: { WGPUSurfaceSourceWindowsHWND value = WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT; return (uint64_t)(value.chain.sType); }
+    case 225: { WGPUSurfaceSourceWindowsHWND value = WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT; return (uint64_t)((value.hinstance != NULL)); }
+    case 226: { WGPUSurfaceSourceWindowsHWND value = WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT; return (uint64_t)((value.hwnd != NULL)); }
+    case 227: { WGPUSurfaceTexture value = WGPU_SURFACE_TEXTURE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 228: { WGPUSurfaceTexture value = WGPU_SURFACE_TEXTURE_INIT; return (uint64_t)((value.texture != NULL)); }
+    case 229: { WGPUSurfaceTexture value = WGPU_SURFACE_TEXTURE_INIT; return (uint64_t)(value.status); }
+    case 230: { WGPUTexelCopyBufferInfo value = WGPU_TEXEL_COPY_BUFFER_INFO_INIT; return (uint64_t)(value.layout.offset); }
+    case 231: { WGPUTexelCopyBufferInfo value = WGPU_TEXEL_COPY_BUFFER_INFO_INIT; return (uint64_t)(value.layout.bytesPerRow); }
+    case 232: { WGPUTexelCopyBufferInfo value = WGPU_TEXEL_COPY_BUFFER_INFO_INIT; return (uint64_t)(value.layout.rowsPerImage); }
+    case 233: { WGPUTexelCopyBufferInfo value = WGPU_TEXEL_COPY_BUFFER_INFO_INIT; return (uint64_t)((value.buffer != NULL)); }
+    case 234: { WGPUTexelCopyBufferLayout value = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT; return (uint64_t)(value.offset); }
+    case 235: { WGPUTexelCopyBufferLayout value = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT; return (uint64_t)(value.bytesPerRow); }
+    case 236: { WGPUTexelCopyBufferLayout value = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT; return (uint64_t)(value.rowsPerImage); }
+    case 237: { WGPUTexelCopyTextureInfo value = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; return (uint64_t)((value.texture != NULL)); }
+    case 238: { WGPUTexelCopyTextureInfo value = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; return (uint64_t)(value.mipLevel); }
+    case 239: { WGPUTexelCopyTextureInfo value = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; return (uint64_t)(value.origin.x); }
+    case 240: { WGPUTexelCopyTextureInfo value = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; return (uint64_t)(value.origin.y); }
+    case 241: { WGPUTexelCopyTextureInfo value = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; return (uint64_t)(value.origin.z); }
+    case 242: { WGPUTexelCopyTextureInfo value = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; return (uint64_t)(value.aspect); }
+    case 243: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 244: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
+    case 245: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
+    case 246: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.usage); }
+    case 247: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.dimension); }
+    case 248: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.size.width); }
+    case 249: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.size.height); }
+    case 250: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.size.depthOrArrayLayers); }
+    case 251: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.format); }
+    case 252: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.mipLevelCount); }
+    case 253: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.sampleCount); }
+    case 254: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)(value.viewFormatCount); }
+    case 255: { WGPUTextureDescriptor value = WGPU_TEXTURE_DESCRIPTOR_INIT; return (uint64_t)((value.viewFormats != NULL)); }
+    case 256: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 257: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)((value.label.data != NULL)); }
+    case 258: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.label.length); }
+    case 259: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.format); }
+    case 260: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.dimension); }
+    case 261: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.baseMipLevel); }
+    case 262: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.mipLevelCount); }
+    case 263: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.baseArrayLayer); }
+    case 264: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.arrayLayerCount); }
+    case 265: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.aspect); }
+    case 266: { WGPUTextureViewDescriptor value = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT; return (uint64_t)(value.usage); }
+    case 267: { WGPUUncapturedErrorCallbackInfo value = WGPU_UNCAPTURED_ERROR_CALLBACK_INFO_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 268: { WGPUUncapturedErrorCallbackInfo value = WGPU_UNCAPTURED_ERROR_CALLBACK_INFO_INIT; return (uint64_t)((value.callback != NULL)); }
+    case 269: { WGPUUncapturedErrorCallbackInfo value = WGPU_UNCAPTURED_ERROR_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata1 != NULL)); }
+    case 270: { WGPUUncapturedErrorCallbackInfo value = WGPU_UNCAPTURED_ERROR_CALLBACK_INFO_INIT; return (uint64_t)((value.userdata2 != NULL)); }
+    case 271: { WGPUVertexAttribute value = WGPU_VERTEX_ATTRIBUTE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 272: { WGPUVertexAttribute value = WGPU_VERTEX_ATTRIBUTE_INIT; return (uint64_t)(value.format); }
+    case 273: { WGPUVertexAttribute value = WGPU_VERTEX_ATTRIBUTE_INIT; return (uint64_t)(value.offset); }
+    case 274: { WGPUVertexAttribute value = WGPU_VERTEX_ATTRIBUTE_INIT; return (uint64_t)(value.shaderLocation); }
+    case 275: { WGPUVertexBufferLayout value = WGPU_VERTEX_BUFFER_LAYOUT_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 276: { WGPUVertexBufferLayout value = WGPU_VERTEX_BUFFER_LAYOUT_INIT; return (uint64_t)(value.stepMode); }
+    case 277: { WGPUVertexBufferLayout value = WGPU_VERTEX_BUFFER_LAYOUT_INIT; return (uint64_t)(value.arrayStride); }
+    case 278: { WGPUVertexBufferLayout value = WGPU_VERTEX_BUFFER_LAYOUT_INIT; return (uint64_t)(value.attributeCount); }
+    case 279: { WGPUVertexBufferLayout value = WGPU_VERTEX_BUFFER_LAYOUT_INIT; return (uint64_t)((value.attributes != NULL)); }
+    case 280: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)((value.nextInChain != NULL)); }
+    case 281: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)((value.module != NULL)); }
+    case 282: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)((value.entryPoint.data != NULL)); }
+    case 283: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)(value.entryPoint.length); }
+    case 284: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)(value.constantCount); }
+    case 285: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)((value.constants != NULL)); }
+    case 286: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)(value.bufferCount); }
+    case 287: { WGPUVertexState value = WGPU_VERTEX_STATE_INIT; return (uint64_t)((value.buffers != NULL)); }
     default: return UINT64_MAX;
     }
 }

@@ -1133,3 +1133,12 @@ Apache-2.0 attribution retained. Shared C3 float-range admission, checked style
 values and explicit zero-side/corner guards avoid undefined arithmetic, including
 the pinned shader's noted single-side corner limitation. No new attributes or
 native dependencies; see [T102 evidence](validation-t102.md).
+
+## T103 offscreen evidence
+
+The existing adapted GPUI shader math and attribution remain unchanged. Original
+C3 readback diagnostics share the production renderer and use generated native
+copy/map/adapter-info declarations from the existing pinned WebGPU headers.
+Callback/poll behavior was inspected in wgpu-native v29.0.1.1 `src/lib.rs`, SHA256
+`8a9f63f022059975fced8e463474b08b96f05eea4200f929acfaf61bf0d503c8`.
+See [T103 evidence](validation-t103.md); no extra native dependency is added.

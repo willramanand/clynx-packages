@@ -21,14 +21,17 @@ FUNCTIONS = '''
 wgpuCreateInstance wgpuInstanceCreateSurface wgpuInstanceRequestAdapter
 wgpuInstanceProcessEvents wgpuInstanceRelease
 wgpuAdapterRequestDevice wgpuAdapterRelease wgpuDeviceGetQueue
+wgpuAdapterGetInfo wgpuAdapterInfoFreeMembers
 wgpuDeviceCreateShaderModule wgpuDeviceCreateRenderPipeline wgpuDeviceCreateBuffer
 wgpuDeviceCreateCommandEncoder wgpuDevicePoll wgpuDeviceRelease
 wgpuQueueWriteBuffer wgpuQueueSubmit wgpuQueueRelease
 wgpuSurfaceGetCapabilities wgpuSurfaceCapabilitiesFreeMembers wgpuSurfaceConfigure
 wgpuSurfaceUnconfigure wgpuSurfaceGetCurrentTexture wgpuSurfacePresent wgpuSurfaceRelease
 wgpuShaderModuleRelease wgpuRenderPipelineRelease wgpuBufferRelease
+wgpuBufferMapAsync wgpuBufferGetConstMappedRange wgpuBufferUnmap
 wgpuTextureCreateView wgpuTextureRelease wgpuTextureViewRelease
 wgpuCommandEncoderBeginRenderPass wgpuCommandEncoderFinish wgpuCommandEncoderRelease
+wgpuCommandEncoderCopyTextureToBuffer
 wgpuRenderPassEncoderSetPipeline wgpuRenderPassEncoderSetVertexBuffer
 wgpuRenderPassEncoderDraw wgpuRenderPassEncoderEnd wgpuRenderPassEncoderRelease
 wgpuCommandBufferRelease wgpuDeviceDestroy
@@ -49,6 +52,8 @@ WGPU_RENDER_PASS_DESCRIPTOR_INIT WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT
 WGPU_TEXTURE_DESCRIPTOR_INIT WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT
 WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT WGPU_BIND_GROUP_ENTRY_INIT WGPU_BIND_GROUP_DESCRIPTOR_INIT
 WGPU_TEXEL_COPY_TEXTURE_INFO_INIT WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT
+WGPU_TEXEL_COPY_BUFFER_INFO_INIT WGPU_BUFFER_MAP_CALLBACK_INFO_INIT
+WGPU_ADAPTER_INFO_INIT
 '''.split()
 PRIMITIVES = {
     'void': 'void', 'char': 'char', 'int': 'int', 'unsigned int': 'uint',
@@ -71,6 +76,11 @@ def snake(name):
 
 def ident(name):
     return name + '_' if name in RESERVED else name
+
+
+def function_return_type(signature):
+    # Clang spells pointer returns `void *(args)`, without a space before `(`.
+    return signature.split('(', 1)[0].strip()
 
 
 def split_top(text, delimiter=','):
@@ -260,7 +270,7 @@ def main():
         lines.append('fn ' + typ + ' init_' + snake(typ) + '() => { ' + ', '.join('.' + ident(n) + ' = ' + init_expr(v, dict(records[typ])[n]) for n, v in fields) + ' };')
     for name in FUNCTIONS:
         node = functions[name]
-        ret = ctype(node['type']['qualType'].split(' (', 1)[0])
+        ret = ctype(function_return_type(node['type']['qualType']))
         params = [ctype(p['type']['qualType']) + ' ' + ident(p.get('name', 'arg' + str(i))) for i, p in enumerate(n for n in node.get('inner', []) if n['kind'] == 'ParmVarDecl')]
         lines.append(f'extern fn {ret} {name}(' + ', '.join(params) + f') @cname("{name}");')
 

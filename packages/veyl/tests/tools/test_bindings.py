@@ -11,6 +11,10 @@ spec.loader.exec_module(generator)
 
 
 class BackendCapabilities(unittest.TestCase):
+    def test_v135_pointer_return_signature(self):
+        self.assertEqual(generator.function_return_type('const void *(WGPUBuffer, size_t, size_t)'), 'const void *')
+        self.assertEqual(generator.function_return_type('WGPUFuture (WGPUBuffer, WGPUMapMode)'), 'WGPUFuture')
+
     def test_v11_rejects_declared_but_unimplemented_wait(self):
         capabilities = json.loads((ROOT/'tools/bindings/wgpu-capabilities.json').read_text())
         with self.assertRaisesRegex(RuntimeError, 'Unimplemented backend exports selected: wgpuInstanceWaitAny'):

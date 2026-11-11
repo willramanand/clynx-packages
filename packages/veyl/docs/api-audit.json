@@ -959,7 +959,7 @@
       "status": "partial",
       "implementation": "src/ui/gradient.c3",
       "evidence": "tests/unit/gradients.c3",
-      "gap": "T99 copied two-stop sRGB/Oklab values and clipped rounded scene/Element/custom gradients execute with selected angle/aspect geometry; solid overrides and shader admission checked. Full Background/opacity/refinement/pattern APIs, gradient paths and live/readback/performance qualification remain."
+      "gap": "T99 copied two-stop sRGB/Oklab values and clipped rounded scene/Element/custom gradients execute with selected angle/aspect geometry; solid overrides and shader admission checked. Full Background/opacity/refinement/pattern APIs, gradient paths and live/readback/performance qualification remain. T103 adds actual offscreen GPU fixture comparisons on one Windows Vulkan adapter; broad readback/live/DPI/performance qualification is still open."
     },
     {
       "id": "SHADOW01",
@@ -976,7 +976,7 @@
       "status": "partial",
       "implementation": "src/ui/shadow.c3",
       "evidence": "tests/unit/shadows.c3",
-      "gap": "T100 copied box shadow values, bounded frame list capture, uniform-rounded outer/inset masks and offset/spread/order/ancestor clipping execute; normalized Gaussian avoids tiny-sigma density overflow. Full per-corner shadow/window facade, DPI, GPU readback/live/performance qualification remain."
+      "gap": "T100 copied box shadow values, bounded frame list capture, uniform-rounded outer/inset masks and offset/spread/order/ancestor clipping execute; normalized Gaussian avoids tiny-sigma density overflow. Full per-corner shadow/window facade, DPI, GPU readback/live/performance qualification remain. T103 adds actual offscreen GPU fixture comparisons on one Windows Vulkan adapter; broad readback/live/DPI/performance qualification is still open."
     },
     {
       "id": "CORNERS01",
@@ -992,7 +992,7 @@
       "status": "partial",
       "implementation": "src/ui/corners.c3",
       "evidence": "tests/unit/corners.c3",
-      "gap": "T101 copied pixel corners, pinned independent clamp and masks across solids/gradients/images/shadows/focus execute. Full generic geometry/unit facade, rounded subtree clipping and live/readback/DPI qualification remain."
+      "gap": "T101 copied pixel corners, pinned independent clamp and masks across solids/gradients/images/shadows/focus execute. Full generic geometry/unit facade, rounded subtree clipping and live/readback/DPI qualification remain. T103 adds actual offscreen GPU fixture comparisons on one Windows Vulkan adapter; broad readback/live/DPI/performance qualification is still open."
     },
     {
       "id": "BORDER01",
@@ -1006,7 +1006,7 @@
       "status": "partial",
       "implementation": "src/ui/corners.c3",
       "evidence": "tests/unit/corners.c3",
-      "gap": "T101 physical edge widths, zero-edge suppression and approximate inner ellipse map to copied Scene/Element/custom APIs and checked eight-attribute shader. T102 adds dashed style. Full combined quad/refinement/layout services and pixel/performance qualification remain."
+      "gap": "T101 physical edge widths, zero-edge suppression and approximate inner ellipse map to copied Scene/Element/custom APIs and checked eight-attribute shader. T102 adds dashed style. Full combined quad/refinement/layout services and pixel/performance qualification remain. T103 adds actual offscreen GPU fixture comparisons on one Windows Vulkan adapter; broad readback/live/DPI/performance qualification is still open."
     },
     {
       "id": "BORDER02",
@@ -1022,12 +1022,12 @@
       "status": "partial",
       "implementation": "src/ui/border_dash.c3",
       "evidence": "tests/unit/border_dash.c3",
-      "gap": "T102 copied style, straight fitted endpoint dashes and rounded cumulative side/arc phase with unequal widths execute. Explicit zero-side/corner guards and shared float range preflight are documented. Full Style/layout/combined-quad facade and GPU readback/live/performance qualification remain."
+      "gap": "T102 copied style, straight fitted endpoint dashes and rounded cumulative side/arc phase with unequal widths execute. Explicit zero-side/corner guards and shared float range preflight are documented. Full Style/layout/combined-quad facade and GPU readback/live/performance qualification remain. T103 adds actual offscreen GPU fixture comparisons on one Windows Vulkan adapter; broad readback/live/DPI/performance qualification is still open."
     }
   ],
   "next_priority": [
     "Window/AppContext services, DPI integration and remaining manual element APIs; live multi-window qualification pending",
-    "GPU offscreen pixel evidence, richer typography/assets, gradient paths/patterns and SVG/path antialiasing; full Style/layout and arbitrary mask/backdrop services remain",
+    "Broader GPU qualification, richer typography/assets, gradient paths/patterns and SVG/path antialiasing; full Style/layout and arbitrary mask/backdrop services remain",
     "Multi-window/native services/accessibility",
     "Window DPI integration and retained layout/style/context breadth"
   ],

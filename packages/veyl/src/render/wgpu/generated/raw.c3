@@ -7,6 +7,28 @@
 module wgpu::raw @private;
 
 typedef WGPUAdapter = void*;
+struct WGPUAdapterInfo
+{
+    WGPUChainedStruct* nextInChain;
+    WGPUStringView vendor;
+    WGPUStringView architecture;
+    WGPUStringView device;
+    WGPUStringView description;
+    WGPUBackendType backendType;
+    WGPUAdapterType adapterType;
+    uint vendorID;
+    uint deviceID;
+    uint subgroupMinSize;
+    uint subgroupMaxSize;
+}
+
+typedef WGPUAdapterType = uint;
+const WGPUAdapterType ADAPTER_TYPE_DISCRETE_GPU = (WGPUAdapterType)1;
+const WGPUAdapterType ADAPTER_TYPE_INTEGRATED_GPU = (WGPUAdapterType)2;
+const WGPUAdapterType ADAPTER_TYPE_CPU = (WGPUAdapterType)3;
+const WGPUAdapterType ADAPTER_TYPE_UNKNOWN = (WGPUAdapterType)4;
+const WGPUAdapterType ADAPTER_TYPE_FORCE32 = (WGPUAdapterType)2147483647;
+
 typedef WGPUBackendType = uint;
 const WGPUBackendType BACKEND_TYPE_UNDEFINED = (WGPUBackendType)0;
 const WGPUBackendType BACKEND_TYPE_NULL = (WGPUBackendType)1;
@@ -129,6 +151,16 @@ struct WGPUBufferDescriptor
     WGPUBufferUsage usage;
     ulong size;
     WGPUBool mappedAtCreation;
+}
+
+alias WGPUBufferMapCallback = fn void(WGPUMapAsyncStatus, WGPUStringView, void*, void*);
+struct WGPUBufferMapCallbackInfo
+{
+    WGPUChainedStruct* nextInChain;
+    WGPUCallbackMode mode;
+    WGPUBufferMapCallback callback;
+    void* userdata1;
+    void* userdata2;
 }
 
 alias WGPUBufferUsage = WGPUFlags;
@@ -393,6 +425,14 @@ const WGPULoadOp LOAD_OP_LOAD = (WGPULoadOp)1;
 const WGPULoadOp LOAD_OP_CLEAR = (WGPULoadOp)2;
 const WGPULoadOp LOAD_OP_FORCE32 = (WGPULoadOp)2147483647;
 
+typedef WGPUMapAsyncStatus = uint;
+const WGPUMapAsyncStatus MAP_ASYNC_STATUS_SUCCESS = (WGPUMapAsyncStatus)1;
+const WGPUMapAsyncStatus MAP_ASYNC_STATUS_CALLBACK_CANCELLED = (WGPUMapAsyncStatus)2;
+const WGPUMapAsyncStatus MAP_ASYNC_STATUS_ERROR = (WGPUMapAsyncStatus)3;
+const WGPUMapAsyncStatus MAP_ASYNC_STATUS_ABORTED = (WGPUMapAsyncStatus)4;
+const WGPUMapAsyncStatus MAP_ASYNC_STATUS_FORCE32 = (WGPUMapAsyncStatus)2147483647;
+
+alias WGPUMapMode = WGPUFlags;
 struct WGPUMultisampleState
 {
     WGPUChainedStruct* nextInChain;
@@ -728,6 +768,12 @@ struct WGPUSurfaceTexture
     WGPUSurfaceGetCurrentTextureStatus status;
 }
 
+struct WGPUTexelCopyBufferInfo
+{
+    WGPUTexelCopyBufferLayout layout;
+    WGPUBuffer buffer;
+}
+
 struct WGPUTexelCopyBufferLayout
 {
     ulong offset;
@@ -1025,6 +1071,9 @@ const WGPUColorWriteMask COLOR_WRITE_MASK_BLUE = (WGPUColorWriteMask)4;
 const WGPUColorWriteMask COLOR_WRITE_MASK_GREEN = (WGPUColorWriteMask)2;
 const WGPUColorWriteMask COLOR_WRITE_MASK_NONE = (WGPUColorWriteMask)0;
 const WGPUColorWriteMask COLOR_WRITE_MASK_RED = (WGPUColorWriteMask)1;
+const WGPUMapMode MAP_MODE_NONE = (WGPUMapMode)0;
+const WGPUMapMode MAP_MODE_READ = (WGPUMapMode)1;
+const WGPUMapMode MAP_MODE_WRITE = (WGPUMapMode)2;
 const WGPUShaderStage SHADER_STAGE_COMPUTE = (WGPUShaderStage)4;
 const WGPUShaderStage SHADER_STAGE_FRAGMENT = (WGPUShaderStage)2;
 const WGPUShaderStage SHADER_STAGE_NONE = (WGPUShaderStage)0;
@@ -1037,6 +1086,7 @@ const WGPUTextureUsage TEXTURE_USAGE_STORAGE_BINDING = (WGPUTextureUsage)8;
 const WGPUTextureUsage TEXTURE_USAGE_TEXTURE_BINDING = (WGPUTextureUsage)4;
 const WGPUTextureUsage TEXTURE_USAGE_TRANSIENT_ATTACHMENT = (WGPUTextureUsage)32;
 
+fn WGPUAdapterInfo init_adapter_info() => { .nextInChain = null, .vendor = init_string_view(), .architecture = init_string_view(), .device = init_string_view(), .description = init_string_view(), .backendType = BACKEND_TYPE_UNDEFINED, .adapterType = (WGPUAdapterType)0, .vendorID = 0, .deviceID = 0, .subgroupMinSize = 0, .subgroupMaxSize = 0 };
 fn WGPUBindGroupDescriptor init_bind_group_descriptor() => { .nextInChain = null, .label = init_string_view(), .layout = (WGPUBindGroupLayout)null, .entryCount = 0, .entries = null };
 fn WGPUBindGroupEntry init_bind_group_entry() => { .nextInChain = null, .binding = 0, .buffer = (WGPUBuffer)null, .offset = 0, .size = ulong::max, .sampler = (WGPUSampler)null, .textureView = (WGPUTextureView)null };
 fn WGPUBindGroupLayoutDescriptor init_bind_group_layout_descriptor() => { .nextInChain = null, .label = init_string_view(), .entryCount = 0, .entries = null };
@@ -1044,6 +1094,7 @@ fn WGPUBindGroupLayoutEntry init_bind_group_layout_entry() => { .nextInChain = n
 fn WGPUBlendComponent init_blend_component() => { .operation = BLEND_OPERATION_UNDEFINED, .srcFactor = BLEND_FACTOR_UNDEFINED, .dstFactor = BLEND_FACTOR_UNDEFINED };
 fn WGPUBlendState init_blend_state() => { .color = init_blend_component(), .alpha = init_blend_component() };
 fn WGPUBufferDescriptor init_buffer_descriptor() => { .nextInChain = null, .label = init_string_view(), .usage = BUFFER_USAGE_NONE, .size = 0, .mappedAtCreation = 0 };
+fn WGPUBufferMapCallbackInfo init_buffer_map_callback_info() => { .nextInChain = null, .mode = (WGPUCallbackMode)0, .callback = null, .userdata1 = null, .userdata2 = null };
 fn WGPUColor init_color() => { .r = 0.0, .g = 0.0, .b = 0.0, .a = 0.0 };
 fn WGPUColorTargetState init_color_target_state() => { .nextInChain = null, .format = TEXTURE_FORMAT_UNDEFINED, .blend = null, .writeMask = COLOR_WRITE_MASK_ALL };
 fn WGPUDeviceDescriptor init_device_descriptor() => { .nextInChain = null, .label = init_string_view(), .requiredFeatureCount = 0, .requiredFeatures = null, .requiredLimits = null, .defaultQueue = init_queue_descriptor(), .deviceLostCallbackInfo = init_device_lost_callback_info(), .uncapturedErrorCallbackInfo = init_uncaptured_error_callback_info() };
@@ -1069,6 +1120,7 @@ fn WGPUSurfaceConfiguration init_surface_configuration() => { .nextInChain = nul
 fn WGPUSurfaceDescriptor init_surface_descriptor() => { .nextInChain = null, .label = init_string_view() };
 fn WGPUSurfaceSourceWindowsHWND init_surface_source_windows_hwnd() => { .chain = (WGPUChainedStruct){ .next = null, .sType = S_TYPE_SURFACE_SOURCE_WINDOWS_HWND }, .hinstance = null, .hwnd = null };
 fn WGPUSurfaceTexture init_surface_texture() => { .nextInChain = null, .texture = (WGPUTexture)null, .status = (WGPUSurfaceGetCurrentTextureStatus)0 };
+fn WGPUTexelCopyBufferInfo init_texel_copy_buffer_info() => { .layout = init_texel_copy_buffer_layout(), .buffer = (WGPUBuffer)null };
 fn WGPUTexelCopyBufferLayout init_texel_copy_buffer_layout() => { .offset = 0, .bytesPerRow = uint::max, .rowsPerImage = uint::max };
 fn WGPUTexelCopyTextureInfo init_texel_copy_texture_info() => { .texture = (WGPUTexture)null, .mipLevel = 0, .origin = init_origin3_d(), .aspect = TEXTURE_ASPECT_UNDEFINED };
 fn WGPUTextureDescriptor init_texture_descriptor() => { .nextInChain = null, .label = init_string_view(), .usage = TEXTURE_USAGE_NONE, .dimension = TEXTURE_DIMENSION_UNDEFINED, .size = init_extent3_d(), .format = TEXTURE_FORMAT_UNDEFINED, .mipLevelCount = 1, .sampleCount = 1, .viewFormatCount = 0, .viewFormats = null };
@@ -1085,6 +1137,8 @@ extern fn void wgpuInstanceRelease(WGPUInstance instance) @cname("wgpuInstanceRe
 extern fn WGPUFuture wgpuAdapterRequestDevice(WGPUAdapter adapter, WGPUDeviceDescriptor* descriptor, WGPURequestDeviceCallbackInfo callbackInfo) @cname("wgpuAdapterRequestDevice");
 extern fn void wgpuAdapterRelease(WGPUAdapter adapter) @cname("wgpuAdapterRelease");
 extern fn WGPUQueue wgpuDeviceGetQueue(WGPUDevice device) @cname("wgpuDeviceGetQueue");
+extern fn WGPUStatus wgpuAdapterGetInfo(WGPUAdapter adapter, WGPUAdapterInfo* info) @cname("wgpuAdapterGetInfo");
+extern fn void wgpuAdapterInfoFreeMembers(WGPUAdapterInfo adapterInfo) @cname("wgpuAdapterInfoFreeMembers");
 extern fn WGPUShaderModule wgpuDeviceCreateShaderModule(WGPUDevice device, WGPUShaderModuleDescriptor* descriptor) @cname("wgpuDeviceCreateShaderModule");
 extern fn WGPURenderPipeline wgpuDeviceCreateRenderPipeline(WGPUDevice device, WGPURenderPipelineDescriptor* descriptor) @cname("wgpuDeviceCreateRenderPipeline");
 extern fn WGPUBuffer wgpuDeviceCreateBuffer(WGPUDevice device, WGPUBufferDescriptor* descriptor) @cname("wgpuDeviceCreateBuffer");
@@ -1104,12 +1158,16 @@ extern fn void wgpuSurfaceRelease(WGPUSurface surface) @cname("wgpuSurfaceReleas
 extern fn void wgpuShaderModuleRelease(WGPUShaderModule shaderModule) @cname("wgpuShaderModuleRelease");
 extern fn void wgpuRenderPipelineRelease(WGPURenderPipeline renderPipeline) @cname("wgpuRenderPipelineRelease");
 extern fn void wgpuBufferRelease(WGPUBuffer buffer) @cname("wgpuBufferRelease");
+extern fn WGPUFuture wgpuBufferMapAsync(WGPUBuffer buffer, WGPUMapMode mode, usz offset, usz size, WGPUBufferMapCallbackInfo callbackInfo) @cname("wgpuBufferMapAsync");
+extern fn void* wgpuBufferGetConstMappedRange(WGPUBuffer buffer, usz offset, usz size) @cname("wgpuBufferGetConstMappedRange");
+extern fn void wgpuBufferUnmap(WGPUBuffer buffer) @cname("wgpuBufferUnmap");
 extern fn WGPUTextureView wgpuTextureCreateView(WGPUTexture texture, WGPUTextureViewDescriptor* descriptor) @cname("wgpuTextureCreateView");
 extern fn void wgpuTextureRelease(WGPUTexture texture) @cname("wgpuTextureRelease");
 extern fn void wgpuTextureViewRelease(WGPUTextureView textureView) @cname("wgpuTextureViewRelease");
 extern fn WGPURenderPassEncoder wgpuCommandEncoderBeginRenderPass(WGPUCommandEncoder commandEncoder, WGPURenderPassDescriptor* descriptor) @cname("wgpuCommandEncoderBeginRenderPass");
 extern fn WGPUCommandBuffer wgpuCommandEncoderFinish(WGPUCommandEncoder commandEncoder, WGPUCommandBufferDescriptor* descriptor) @cname("wgpuCommandEncoderFinish");
 extern fn void wgpuCommandEncoderRelease(WGPUCommandEncoder commandEncoder) @cname("wgpuCommandEncoderRelease");
+extern fn void wgpuCommandEncoderCopyTextureToBuffer(WGPUCommandEncoder commandEncoder, WGPUTexelCopyTextureInfo* source, WGPUTexelCopyBufferInfo* destination, WGPUExtent3D* copySize) @cname("wgpuCommandEncoderCopyTextureToBuffer");
 extern fn void wgpuRenderPassEncoderSetPipeline(WGPURenderPassEncoder renderPassEncoder, WGPURenderPipeline pipeline) @cname("wgpuRenderPassEncoderSetPipeline");
 extern fn void wgpuRenderPassEncoderSetVertexBuffer(WGPURenderPassEncoder renderPassEncoder, uint slot, WGPUBuffer buffer, ulong offset, ulong size) @cname("wgpuRenderPassEncoderSetVertexBuffer");
 extern fn void wgpuRenderPassEncoderDraw(WGPURenderPassEncoder renderPassEncoder, uint vertexCount, uint instanceCount, uint firstVertex, uint firstInstance) @cname("wgpuRenderPassEncoderDraw");

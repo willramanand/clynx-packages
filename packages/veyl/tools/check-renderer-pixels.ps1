@@ -1,0 +1,20 @@
+# Explicit headless GPU rendering/readback; no window, surface or presentation.
+param([switch]$Unchecked)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$config = Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json
+$backend = $config.targets.'windows-x64'
+. "$PSScriptRoot/lib/project.ps1"
+. "$PSScriptRoot/build/windows.ps1"
+$output = "$root/build/renderer-pixels"
+New-Item -ItemType Directory -Path $output -Force | Out-Null
+$native = Build-WindowsNative $root $output $backend $false $false
+$sources = @(Get-ProjectSources $root $config $backend)
+$link = $native.Link
+$options = $native.CompilerOptions
+$safety = if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
+& "$root/$($backend.compiler)" compile @sources "$root/tests/renderer/pixels.c3" -O1 $safety @options -o "$output/renderer-pixels" @link
+if ($LASTEXITCODE) { throw 'Offscreen pixel check compilation failed.' }
+foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }
+& "$output/renderer-pixels.exe"
+if ($LASTEXITCODE) { throw 'Actual offscreen GPU pixel comparison failed.' }

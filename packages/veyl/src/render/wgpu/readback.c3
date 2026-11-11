@@ -1,0 +1,113 @@
+// Internal, opt-in GPU diagnostic. No window, surface or presentation.
+// Native mapping follows pinned wgpu-native v29.0.1.1 src/lib.rs callbacks.
+module gpu;
+import wgpu::raw @public, platform, render::color, std::atomic, std::io;
+alias w = module wgpu::raw;
+
+struct MapMailbox @private
+{
+    Atomic{uint} result; // 0 pending, 1 success, 2 failure; callback writes only this.
+    MapMailbox* next;
+}
+struct Offscreen @private
+{
+    Offscreen* anchor;
+    State* state;
+    MapMailbox* mailboxes;
+    uint thread, width, height, captures;
+    bool closed;
+}
+fn void mapped_pixels(w::WGPUMapAsyncStatus status,w::WGPUStringView message,void* data,void* unused) @private
+{
+    MapMailbox* mailbox=data;
+    (void)mailbox.result.add(status == w::MAP_ASYNC_STATUS_SUCCESS ? 1 : 2);
+}
+fn void? Offscreen.validate(&self)
+{
+    if (self.anchor != self || self.closed || !self.state) return INVALID_SCENE~;
+    if (self.thread != platform::thread_id()) return WRONG_THREAD~;
+}
+fn void? Offscreen.open(&self,uint width,uint height)
+{
+    if (self.anchor || !width || !height || width>512 || height>512) return INVALID_SCENE~;
+    self.anchor=self; self.thread=platform::thread_id(); self.width=width; self.height=height;
+    self.state=mem::new(State); self.state.thread=self.thread;
+    defer catch { destroy(self.state); self.state=null; self.closed=true; }
+    self.state.instance=w::wgpuCreateInstance(null);
+    if (!self.state.instance) return INITIALIZATION_FAILED~;
+    initialize_device(self.state)!;
+    w::WGPUAdapterInfo info=w::init_adapter_info();
+    if (w::wgpuAdapterGetInfo(self.state.adapter,&info) != w::STATUS_SUCCESS) return INITIALIZATION_FAILED~;
+    defer w::wgpuAdapterInfoFreeMembers(info);
+    if (info.device.length>4096 || info.description.length>4096) return INITIALIZATION_FAILED~;
+    String device=info.device.data ? (String)info.device.data[:(sz)info.device.length] : "";
+    String description=info.description.data ? (String)info.description.data[:(sz)info.description.length] : "";
+    io::printfn("Offscreen adapter %s / %s, backend enum %d",device,description,(uint)info.backendType);
+    self.state.config.format=w::TEXTURE_FORMAT_RGBA8_UNORM_SRGB;
+    create_pipeline(self.state)!;
+}
+fn void? Offscreen.close(&self)
+{
+    if (self.anchor != self) return INVALID_SCENE~;
+    if (self.thread != platform::thread_id()) return WRONG_THREAD~;
+    if (self.closed) return;
+    self.closed=true;
+    // Retire every possible foreign callback before freeing its stable userdata.
+    destroy(self.state); self.state=null;
+    while (self.mailboxes)
+    {
+        MapMailbox* next=self.mailboxes.next;
+        mem::free(self.mailboxes); self.mailboxes=next;
+    }
+}
+// sRGB attachment bytes: RGB contains encoded premultiplied linear color when
+// the clear alpha is zero. This is deliberately not a straight-alpha PNG API.
+fn void? Offscreen.capture(&self,Quad[] quads,char[] output,char[] pixels={},char[] image_pixels={},color::Linear clear={0,0,0,1})
+{
+    self.validate()!;
+    if (output.len != (sz)self.width*self.height*4 || !clear.bounded() || self.captures==64) return INVALID_SCENE~;
+    validate_scene(quads,pixels,image_pixels)!;
+    State* state=self.state;
+    if (state.errors.load()) return RENDER_FAILED~;
+    Frame frame;
+    defer close_frame(&frame);
+    w::WGPUTextureDescriptor target=w::init_texture_descriptor();
+    target.size={self.width,self.height,1}; target.dimension=w::TEXTURE_DIMENSION_2_D;
+    target.format=state.config.format;
+    target.usage=w::TEXTURE_USAGE_RENDER_ATTACHMENT | w::TEXTURE_USAGE_COPY_SRC;
+    frame.texture=w::wgpuDeviceCreateTexture(state.device,&target);
+    if (!frame.texture) return RENDER_FAILED~;
+    uint pitch=(self.width*4+255)/256*256;
+    usz bytes=(usz)pitch*self.height;
+    w::WGPUBufferDescriptor descriptor=w::init_buffer_descriptor();
+    descriptor.size=bytes; descriptor.usage=w::BUFFER_USAGE_MAP_READ | w::BUFFER_USAGE_COPY_DST;
+    w::WGPUBuffer buffer=w::wgpuDeviceCreateBuffer(state.device,&descriptor);
+    if (!buffer) return RENDER_FAILED~;
+    defer w::wgpuBufferRelease(buffer);
+    upload_scene(state,self.width,self.height,quads,pixels,image_pixels);
+    encode_pass(state,&frame,quads,clear)!;
+    w::WGPUTexelCopyTextureInfo source=w::init_texel_copy_texture_info(); source.texture=frame.texture;
+    w::WGPUTexelCopyBufferInfo destination=w::init_texel_copy_buffer_info(); destination.buffer=buffer;
+    destination.layout.bytesPerRow=pitch; destination.layout.rowsPerImage=self.height;
+    w::WGPUExtent3D extent={self.width,self.height,1};
+    w::wgpuCommandEncoderCopyTextureToBuffer(frame.encoder,&source,&destination,&extent);
+    submit_frame(state,&frame)!;
+    MapMailbox* mailbox=mem::new(MapMailbox);
+    mailbox.next=self.mailboxes; self.mailboxes=mailbox; self.captures++;
+    w::WGPUBufferMapCallbackInfo callback=w::init_buffer_map_callback_info();
+    callback.mode=w::CALLBACK_MODE_ALLOW_PROCESS_EVENTS;
+    callback.callback=&mapped_pixels; callback.userdata1=mailbox;
+    (void)w::wgpuBufferMapAsync(buffer,w::MAP_MODE_READ,0,bytes,callback);
+    // Pinned native implementation drives mapping callbacks with device_poll;
+    // its Future is NULL_FUTURE. InstanceWaitAny is an aborting stub, never used.
+    (void)w::wgpuDevicePoll(state.device,1,null);
+    w::wgpuInstanceProcessEvents(state.instance);
+    defer w::wgpuBufferUnmap(buffer);
+    if (mailbox.result.load() != 1 || state.errors.load()) return RENDER_FAILED~;
+    char* mapped=w::wgpuBufferGetConstMappedRange(buffer,0,bytes);
+    if (!mapped) return RENDER_FAILED~;
+    for (uint y=0;y<self.height;y++)
+    {
+        for (uint x=0;x<self.width*4;x++) output[y*self.width*4+x]=mapped[y*pitch+x];
+    }
+}
