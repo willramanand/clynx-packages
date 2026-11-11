@@ -3049,3 +3049,8 @@ before cache hits. See [font ownership](fonts.md#bundled-font-files).
 `ui::linear_gradient` creates copied two-stop sRGB/Oklab values. Scene.gradient,
 Element.gradient and CustomContext.gradient share clipped rounded rendering.
 Explicit solid hover/pressed states override the base gradient. See [gradients](gradients.md).
+
+`ui::box_shadow` creates copied outer/inset shadow values. Scene.shadow and
+CustomContext.shadow paint explicitly; Element.shadows borrows a slice until
+Frame admission copies it. Source/arena errors preserve committed output. See
+[shadow API](shadows.md) for bounds, ordering and lifetime requirements.

@@ -264,6 +264,8 @@ V130: font/design glyph metrics ! copied C3 values, finite validated units/bound
 
 V131: two-stop gradients ! copied bounded angle/stops/colors/space, explicit equal-stop hard edge and invalid-input rollback; packed scene identity/layout + shader share seven float4 attributes, old primitive modes reject incompatible gradient payload; original bounds/direction survive clipping, CPU reference follows pinned GPUI angle/aspect mapping and sRGB/Oklab interpolation with existing exact linear-output transfer; Element/custom share renderer, solid interaction states override gradient, failed frames preserve prior scene; portable checked/unchecked value/geometry/state checks + actual headless shader/pipeline validation, live pixels/dither/performance remain unqualified.
 
+V132: box shadows ! copied bounded color/offset/blur/spread/inset values and original-geometry preservation after clipping; outer spread/offset + 3-sigma tail before fill, inset complementary hole after fill and clipped to element; zero blur AA SDF, finite normalized Gaussian integration avoids tiny-sigma overflow; existing seven-attribute instance ABI reused with checked distinct modes; Element borrowed shadow slice captured into bounded frame arena before caller expiry, atomic capacity/admission, source order and ancestor/self-clip separation; custom scopes reuse same primitive, failures preserve committed scene; portable checked/unchecked geometry/coverage/capture/order/rollback plus actual headless shader/pipeline validation, no readback/live/performance qualification.
+
 ## §T
 
 id|status|task|cites
@@ -402,6 +404,7 @@ T96|x|T5 copied font family/face selection: canonical Font values, selected Dire
 T97|x|T5 immutable bundled font files: checked C3 registry/explicit owner and borrowed font source identity, private in-memory DirectWrite collections/family enumeration, original deterministic TTF fixtures, portable ownership and actual CPU shaping/cache/retirement rollback checks|V1,V3,V5,V6,V9,V16,V18,V19,V32,V33,V128,V129,I.fonts,I.ownership,I.check
 T98|x|T5 copied font metrics and primary glyph measurements: pinned GPUI metric/sign/baseline/underline semantics, private DirectWrite face metrics/glyph lookup, bounded scaling, original font geometry and source/ABI/cleanup checks; richer typography remains|V1,V5,V6,V9,V16,V18,V19,V32,V33,V128,V129,V130,I.fonts,I.text,I.check
 T99|x|T5 two-stop gradient primitive: copied sRGB/Oklab values, original-bound clipped rounded fills/strokes, seven-attribute shader/validation, Element/custom integration and CPU geometry/color/state regressions; headless GPU pipeline check|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V127,V131,I.elements,I.check
+T100|x|T5 outer/inset box shadows: copied values, pinned spread/offset/order and Gaussian mask, bounded frame-owned style capture, existing instance payload reuse, ancestor-aware Element and custom painting, CPU numeric/ownership/rollback tests and headless GPU validation|V1,V5,V6,V9,V11,V16,V18,V19,V32,V33,V131,V132,I.elements,I.check
 
 ## §B
 
@@ -674,3 +677,4 @@ B264|2026-11-10|font lease-capacity fixture assigned value to foreach reference 
 B265|2026-11-10|native font raster fixture omitted required multiline loop braces|bracket outer loop; mechanical fixture fix, V129 unchanged
 B266|2026-11-10|bundled-font editor fixture omitted root key in exact path lookup|include root and child keys; fixture identity correction, V129 unchanged
 B267|2026-11-10|old shape rejection fixture referenced renamed reserved instance field|paint_mode3 now tests unknown paint tag; mechanical migration, V131 unchanged
+B268|2026-11-10|shadow draw ternary used Rust-style typed initializer in C3|explicit typed local + conditional assignment; mechanical compile fix, V132 unchanged

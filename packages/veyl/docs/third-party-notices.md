@@ -110,3 +110,8 @@ T99 gradient values, angle/aspect mapping and selected Oklab transforms adapt
 GPUI `color.rs` and Windows `shaders.hlsl`, copyright Zed Industries, Apache-2.0.
 Source identities are in the port map; the existing retained GPUI license applies.
 The C3/renderer boundary and exact sRGB output conversion remain original.
+
+T100 BoxShadow fields, window placement/layering and Gaussian mask adapt pinned
+GPUI style/window/scene and Windows shader sources, copyright Zed Industries,
+Apache-2.0. Exact identities are in the port map; the retained GPUI license applies.
+C3 lifetime/admission and reused instance payload boundaries remain original.

@@ -63,6 +63,7 @@ struct Element
     ui::Color background, hover, pressed, foreground, focus_color, border_color;
     ui::LinearGradient gradient_fill;
     bool has_gradient;
+    ui::BoxShadow[] shadow_styles;
     ui::Action action;
     String text;
     bool is_container, is_row, reverses, wraps, wrap_reverses, has_background, has_hover, has_pressed, clips, scrolls, scrolls_x;
@@ -116,6 +117,8 @@ fn Element Element.bottom(self, Length offset)
 }
 fn Element Element.bg(self, ui::Color color) { self.background = color; self.has_background = true; self.has_gradient=false; return self; }
 fn Element Element.gradient(self, ui::LinearGradient gradient) { self.gradient_fill=gradient; self.has_gradient=true; self.has_background=true; return self; }
+// Borrowed until Frame admission; Frame captures every shadow value.
+fn Element Element.shadows(self,ui::BoxShadow[] styles) { self.shadow_styles=styles; return self; }
 fn Element Element.rounded(self, float radius) { self.corner_radius = radius; return self; }
 fn Element Element.border(self, float width, ui::Color color) { self.border_width = width; self.border_color = color; return self; }
 fn Element Element.picture(self, image::Owner source, ImageFit fit = ImageFit.CONTAIN, ui::Color tint = {1, 1, 1, 1})
@@ -179,7 +182,7 @@ struct NodeData
     CustomRecord custom;
     Element style; // text slice is cleared after copying into the frame text arena
     Path path;
-    ui::Rect bounds, layout_bounds, clip_bounds;
+    ui::Rect bounds, layout_bounds, clip_bounds, shadow_clip_bounds;
     ResolvedMargins margin;
     float scroll_max, scroll_min, scroll_max_x, scroll_min_x;
     float intrinsic_width, intrinsic_height;
@@ -242,6 +245,8 @@ struct State @private
     char[4096] text;
     char[4096] committed_text;
     sz text_count;
+    ui::BoxShadow[ui::SHADOW_CAPACITY] shadow_styles;
+    sz shadow_count;
     Slot[LIMIT] slots, candidate;
     ulong[LIMIT] issued; // generations consumed by aborted frames must never revive
     Hit[LIMIT] hits, candidate_hits;
@@ -331,7 +336,7 @@ fn bool valid_element(Element e) @private =>
     (!e.composing || e.editable) && valid_action_listeners(e) &&
     (!(e.scrolls || e.scrolls_x) || e.is_container) &&
     (!e.has_tracker || e.scrolls || e.scrolls_x) &&
-    (!e.has_gradient || e.gradient_fill.valid()) && finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color) && finite_color(e.border_color);
+    ui::valid_shadows(e.shadow_styles) && (!e.has_gradient || e.gradient_fill.valid()) && finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color) && finite_color(e.border_color);
 
 fn State*? validate_tree(Tree* tree) @private
 {
@@ -417,6 +422,10 @@ fn void copy_description(State* state, NodeData* node, Element element, image::R
     node.style.text = "";
     node.style.image_source = {}; node.image_run = image_run;
     node.style.tracker={};
+    sz shadow_offset=state.shadow_count;
+    foreach (index,shadow : element.shadow_styles) state.shadow_styles[shadow_offset+index]=shadow;
+    state.shadow_count+=element.shadow_styles.len;
+    node.style.shadow_styles=state.shadow_styles[shadow_offset:element.shadow_styles.len];
     node.text_offset = state.text_count;
     node.text_length = element.text.len;
     foreach (index, c : element.text) state.text[state.text_count + index] = c;
@@ -438,7 +447,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
     state.custom_failed=false;
     state.compose_failed=false; state.compose_depth=0; state.namespace_candidates={};
-    state.node_count = 1; state.text_count = 0; state.uniform_build = false; state.uniform_wrapper = false;
+    state.node_count = 1; state.text_count = 0; state.shadow_count=0; state.uniform_build = false; state.uniform_wrapper = false;
     state.candidate_started=false; state.reserved_candidates={};
     state.nodes[0] = {};
     state.nodes[0].tracker=tracker;
@@ -489,7 +498,7 @@ fn Node? Frame.add(self, Node parent, Element element)
     {
         if (state.nodes[child - 1].style.key == element.key) return DUPLICATE_KEY~;
     }
-    if (state.node_count == LIMIT || owner.path.depth == DEPTH || element.text.len > state.text.len - state.text_count) return CAPACITY~;
+    if (state.node_count == LIMIT || owner.path.depth == DEPTH || element.text.len > state.text.len - state.text_count || element.shadow_styles.len>state.shadow_styles.len-state.shadow_count) return CAPACITY~;
     ScrollHandle tracker;
     if (element.has_tracker)
     {
@@ -517,6 +526,7 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
     node.bounds = node.layout_bounds;
     node.bounds.x -= shift.x; node.bounds.y -= shift.y;
     if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
+    node.shadow_clip_bounds=inherited;
     node.clip_bounds = node.style.clips ? inherited.intersection(node.bounds)! : inherited;
     update_text_scroll(state, node)!;
     ui::Rect hit = node.bounds.intersection(node.clip_bounds)!;
@@ -606,6 +616,13 @@ fn Hit hit_at(Hit[] hits, float x, float y) @private
 fn void? paint_node(State* state, uint index, ElementId hovered) @private
 {
     NodeData* node = &state.nodes[index];
+    if (node.shadow_clip_bounds.width && node.shadow_clip_bounds.height)
+    {
+        state.staging.@clip(node.shadow_clip_bounds)
+        {
+            foreach (shadow : node.style.shadow_styles) if (!shadow.inset) state.staging.shadow(node.bounds,shadow,node.style.corner_radius)!;
+        }!;
+    }
     if (!node.clip_bounds.width || !node.clip_bounds.height) return;
     state.staging.@clip(node.clip_bounds)
     {
@@ -621,6 +638,7 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
             if (gradient) { state.staging.gradient(node.bounds,node.style.gradient_fill,node.style.corner_radius)!; }
             else { state.staging.rounded(node.bounds, color, node.style.corner_radius)!; }
         }
+        foreach (shadow : node.style.shadow_styles) if (shadow.inset) state.staging.shadow(node.bounds,shadow,node.style.corner_radius)!;
         paint_image(state, node)!;
         if (node.style.border_width) state.staging.rounded(node.bounds, node.style.border_color, node.style.corner_radius, node.style.border_width)!;
         paint_text(state, node)!;

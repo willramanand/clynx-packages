@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "baseline_version": 1,
-  "as_of": "2026-11-10",
+  "as_of": "2026-11-11",
   "reference_commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "scope": "GPUI core across Windows/macOS/Linux; excludes Kit and beyond-GPUI bundle/VM/QuickJS/blur product layers",
   "method": "100 equally scored, scope-grouped capability milestones: earned only for the stated implemented and executed scope. This is a planning estimate, not audited exported-symbol coverage or engineering-hours completion. Full completion still requires scope closure and all qualification gates.",
@@ -446,13 +446,17 @@
           "id": "RENDER-07",
           "criterion": "Gradient/underline/polychrome and richer primitive surface",
           "earned": false,
-          "evidence": []
+          "evidence": [
+            "docs/validation-t99.md"
+          ]
         },
         {
           "id": "RENDER-08",
           "criterion": "Shadows, asymmetric corners/borders and richer masks",
           "earned": false,
-          "evidence": []
+          "evidence": [
+            "docs/validation-t100.md"
+          ]
         },
         {
           "id": "RENDER-09",
@@ -811,6 +815,11 @@
       "date": "2026-11-10",
       "earned": 47,
       "note": "T97 immutable bundled fonts, family enumeration, checked source identity and explicit layout pins; portable provider ownership and actual DirectWrite CPU execution pass."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 47,
+      "note": "T99 gradients and T100 outer/inset shadows advance partial RENDER-07/08; broader primitive/mask milestones remain open, no full checklist points added."
     }
   ]
 }

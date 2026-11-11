@@ -68,7 +68,50 @@ fn gradient_color(in: Out) -> vec4f {
                      -0.0041960863 * cube.x - 0.7034186147 * cube.y + 1.7076147010 * cube.z);
     return vec4f(clamp(linear, vec3f(0), vec3f(1)), color.a);
 }
+// Selected GPUI Gaussian shadow integral. Evaluate its vertical Gaussian in
+// dimensionless units to avoid density overflow for very small positive sigma.
+fn rounded_mask(shape: vec4f, radius: f32, point: vec2f) -> f32 {
+    if (shape.z <= 0 || shape.w <= 0) { return 0; }
+    let half_size = shape.zw * 0.5;
+    let q = abs(point - shape.xy - half_size) - half_size + vec2f(radius);
+    let distance = length(max(q, vec2f(0))) + min(max(q.x, q.y), 0) - radius;
+    return clamp(0.5 - distance, 0.0, 1.0);
+}
+fn shadow_erf(value: vec2f) -> vec2f {
+    let a = abs(value);
+    let polynomial = vec2f(1) + (vec2f(0.278393) + (vec2f(0.230389) + 0.078108 * a * a) * a) * a;
+    let square = polynomial * polynomial;
+    return sign(value) * (vec2f(1) - vec2f(1) / (square * square));
+}
+fn shadow_mask(in: Out) -> f32 {
+    let sigma = in.style.y;
+    var alpha = 0.0;
+    if (in.shape.z > 0 && in.shape.w > 0) {
+        if (sigma == 0) { alpha = rounded_mask(in.shape, in.style.x, in.position.xy); }
+        else {
+            let half_size = in.shape.zw * 0.5;
+            let point = in.position.xy - in.shape.xy - half_size;
+            let low = max((point.y - half_size.y) / sigma, -3.0);
+            let high = min((point.y + half_size.y) / sigma, 3.0);
+            if (high > low) {
+                let step = (high - low) * 0.25;
+                for (var i = 0u; i < 4u; i++) {
+                    let u = low + (f32(i) + 0.5) * step;
+                    let y = point.y - u * sigma;
+                    let delta = min(half_size.y - in.style.x - abs(y), 0.0);
+                    let curved = half_size.x - in.style.x + sqrt(max(0.0, in.style.x * in.style.x - delta * delta));
+                    let integral = 0.5 * shadow_erf(((point.x + vec2f(-curved, curved)) * 0.70710678118) / sigma);
+                    alpha += (integral.y - integral.x) * exp(-0.5 * u * u) * 0.3989422804 * step;
+                }
+            }
+        }
+    }
+    alpha = clamp(alpha, 0.0, 1.0);
+    if (in.style.z == 4) { alpha = (1.0 - alpha) * rounded_mask(in.color1, in.gradient.x, in.position.xy); }
+    return alpha;
+}
 @fragment fn fs(in: Out) -> @location(0) vec4f {
+    if (in.style.z == 3 || in.style.z == 4) { return vec4f(in.color.rgb, in.color.a * shadow_mask(in)); }
     if (in.style.z == 2) {
         let a = in.shape.xy;
         let b = in.shape.zw;

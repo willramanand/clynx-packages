@@ -1,6 +1,6 @@
 # GPUI core progress estimate
 
-Baseline 1, 2026-11-10. Kit excluded.
+Baseline 1, 2026-11-11. Kit excluded.
 
 **Overall estimate: 47%** (47/100 capability milestones).
 **Windows-core estimate: 52%** (47/90 milestones).

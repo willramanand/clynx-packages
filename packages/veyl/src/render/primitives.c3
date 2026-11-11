@@ -17,12 +17,25 @@ $assert Quad::size == 112 && $reflect(Quad.r).offset == 16 && $reflect(Quad.u).o
     $reflect(Quad.shape_x).offset == 48 && $reflect(Quad.radius).offset == 64 && $reflect(Quad.color1_r).offset == 80 && $reflect(Quad.gradient_x).offset == 96 : "Quad must match seven shader float4 attributes";
 alias Input = input::Batch;
 const QUAD_CAPACITY = 8192;
+fn bool valid_shadow(Quad q) @private
+{
+    if (q.paint_mode || q.u || q.v || q.uw || q.vh || q.radius<0 || q.stroke<0 || q.stroke>256 || q.r<0 || q.r>1 || q.g<0 || q.g>1 || q.b<0 || q.b>1 || q.a<0 || q.a>1 || q.shape_width<0 || q.shape_height<0 || q.shape_width>1000000 || q.shape_height>1000000 || math::abs(q.shape_x)>1000000 || math::abs(q.shape_y)>1000000 || math::abs(q.shape_x+q.shape_width)>1000000 || math::abs(q.shape_y+q.shape_height)>1000000 || q.radius>math::min(q.shape_width,q.shape_height)/2) return false;
+    if (q.image_mode == 3)
+    {
+        if (!q.shape_width || !q.shape_height || q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.gradient_x || q.gradient_y || q.stop0 || q.stop1) return false;
+        float margin=3*q.stroke;
+        return q.x>=q.shape_x-margin && q.y>=q.shape_y-margin && q.x+q.width<=q.shape_x+q.shape_width+margin && q.y+q.height<=q.shape_y+q.shape_height+margin;
+    }
+    if (!math::is_finite(q.color1_r) || !math::is_finite(q.color1_g) || !math::is_finite(q.color1_b) || !math::is_finite(q.color1_a) || !math::is_finite(q.gradient_x) || q.gradient_x<0 || q.gradient_y || q.stop0 || q.stop1 || q.color1_b<=0 || q.color1_a<=0 || q.color1_b>1000000 || q.color1_a>1000000 || math::abs(q.color1_r)>1000000 || math::abs(q.color1_g)>1000000 || math::abs(q.color1_r+q.color1_b)>1000000 || math::abs(q.color1_g+q.color1_a)>1000000 || q.gradient_x>math::min(q.color1_b,q.color1_a)/2) return false;
+    return q.x>=q.color1_r && q.y>=q.color1_g && q.x+q.width<=q.color1_r+q.color1_b && q.y+q.height<=q.color1_g+q.color1_a;
+}
 
 fn bool valid_shape(Quad q) @private
 {
     if (!math::is_finite(q.shape_x) || !math::is_finite(q.shape_y) ||
         !math::is_finite(q.shape_width) || !math::is_finite(q.shape_height) ||
         !math::is_finite(q.radius) || !math::is_finite(q.stroke)) return false;
+    if (q.image_mode == 3 || q.image_mode == 4) return valid_shadow(q);
     if (q.paint_mode != 0 && q.paint_mode != 1 && q.paint_mode != 2) return false;
     if (!q.paint_mode)
     {

@@ -733,3 +733,12 @@ original shape, radius/stroke/modes, color1 and direction/stops. Gradient endpoi
 are prepared once as encoded sRGB or Oklab; the fragment returns linear RGB to the
 existing output target. Clipping preserves original bounds. This adds 32 bytes
 per instance; no performance improvement is claimed. See [gradient API](gradients.md).
+
+## Shadow values and frame capture
+
+Element descriptions borrow shadow slices until admission, which copies bounded
+values into the shared 1024-entry frame arena. Nodes retain frame-owned slices;
+committed output contains packed values. Outer shadows use inherited clipping
+before background, then inset shadows precede content. Existing seven-attribute
+packets carry source/element geometry using distinct checked modes, without
+additional native dependencies. See [shadow API](shadows.md).

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-10",
+  "as_of": "2026-11-11",
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "scope": "Root facade ledger and selected context/Element/View/Window/Taffy/text contracts plus pinned layout-style, device-pixel and grid-placement fields; transitive wildcard exports, full Style paint/refinement API and platform APIs not exhaustively enumerated.",
@@ -90,6 +90,11 @@
       "path": "crates/gpui_windows/src/shaders.hlsl",
       "git_blob": "2f9a00c4186c37269e1b16f63838816e42179ec1",
       "line_count": 1268
+    },
+    {
+      "path": "crates/gpui/src/scene.rs",
+      "git_blob": "a4116aa52519db1035b8b58cdc7fc2a08e6cc38d",
+      "line_count": 949
     }
   ],
   "root_reexports": [
@@ -955,11 +960,28 @@
       "implementation": "src/ui/gradient.c3",
       "evidence": "tests/unit/gradients.c3",
       "gap": "T99 copied two-stop sRGB/Oklab values and clipped rounded scene/Element/custom gradients execute with selected angle/aspect geometry; solid overrides and shader admission checked. Full Background/opacity/refinement/pattern APIs, gradient paths and live/readback/performance qualification remain."
+    },
+    {
+      "id": "SHADOW01",
+      "source": "crates/gpui/src/style.rs",
+      "owner": "BoxShadow/Window shadow painting",
+      "members": [
+        "new",
+        "blur_radius",
+        "spread_radius",
+        "inset",
+        "paint_drop_shadows",
+        "paint_inset_shadows"
+      ],
+      "status": "partial",
+      "implementation": "src/ui/shadow.c3",
+      "evidence": "tests/unit/shadows.c3",
+      "gap": "T100 copied box shadow values, bounded frame list capture, uniform-rounded outer/inset masks and offset/spread/order/ancestor clipping execute; normalized Gaussian avoids tiny-sigma density overflow. Full per-corner shadow/window facade, DPI, GPU readback/live/performance qualification remain."
     }
   ],
   "next_priority": [
     "Window/AppContext services, DPI integration and remaining manual element APIs; live multi-window qualification pending",
-    "Richer typography/assets, shadow/mask primitives and ordered backdrop materials; gradient path fills, patterns and SVG/path antialiasing after T99 gradient quads",
+    "Richer typography/assets, asymmetric corners/borders/masks and ordered backdrop materials; gradient paths/patterns and SVG/path antialiasing after T99 gradients and T100 shadows",
     "Multi-window/native services/accessibility",
     "Window DPI integration and retained layout/style/context breadth"
   ],

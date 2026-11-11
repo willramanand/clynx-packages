@@ -17,7 +17,9 @@ T97 adds bundled font files and family enumeration with checked source ownership
 helpers ([evidence](docs/validation-t98.md)); the text system remains partial.
 T99 adds two-stop sRGB/Oklab gradients for scenes/elements/custom paint
 ([evidence](docs/validation-t99.md)); gradient paths/patterns and richer primitives
-remain. Next prioritize richer typography/assets, shadows and
+remain. T100 adds outer/inset shadows with copied frame lists and ancestor-aware
+clipping ([evidence](docs/validation-t100.md)). Next prioritize richer typography/
+assets, asymmetric corners/borders/masks and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
 for the versioned C API, bundle/style tables, typed reactive store, native
 expression VM, retained keyed patches and optional QuickJS. Build those as

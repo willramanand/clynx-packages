@@ -8,7 +8,7 @@ import custom_children_checks;
 import dynamic_element_checks;
 import window_checks;
 import desktop_checks;
-import path_checks, gradient_checks;
+import path_checks, gradient_checks, shadow_checks;
 import font_checks, font_file_checks, font_metric_checks;
 import composition_checks_ui;
 import any_view_checks;
@@ -73,7 +73,7 @@ fn int main()
     dynamic_element_checks::run();
     window_checks::run();
     desktop_checks::run();
-    path_checks::run(); gradient_checks::run();
+    path_checks::run(); gradient_checks::run(); shadow_checks::run();
     font_checks::run();
     font_file_checks::run();
     font_metric_checks::run();

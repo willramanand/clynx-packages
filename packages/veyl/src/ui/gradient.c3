@@ -8,7 +8,7 @@ struct ColorStop { Color color; float percentage; }
 struct LinearGradient { float angle; ColorStop from,to; GradientSpace space; }
 fn ColorStop color_stop(Color color,float percentage) => {color,percentage};
 fn bool gradient_color_valid(Color c) @private
-    => math::is_finite(c.r) && math::is_finite(c.g) && math::is_finite(c.b) && math::is_finite(c.a) && c.r>=0 && c.r<=1 && c.g>=0 && c.g<=1 && c.b>=0 && c.b<=1 && c.a>=0 && c.a<=1;
+    => c.bounded();
 fn bool LinearGradient.valid(self)
     => math::is_finite(self.angle) && self.angle>=0 && self.angle<=360 && self.space>=GradientSpace.SRGB && self.space<=GradientSpace.OKLAB && gradient_color_valid(self.from.color) && gradient_color_valid(self.to.color) && math::is_finite(self.from.percentage) && math::is_finite(self.to.percentage) && self.from.percentage>=0 && self.to.percentage<=1 && self.from.percentage<=self.to.percentage;
 fn LinearGradient? linear_gradient(float angle,ColorStop from,ColorStop to,GradientSpace space=GradientSpace.SRGB)

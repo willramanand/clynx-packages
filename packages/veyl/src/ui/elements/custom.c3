@@ -106,6 +106,14 @@ fn void? CustomContext.gradient(self,ui::Rect local,ui::LinearGradient gradient,
     local.x+=node.bounds.x; local.y+=node.bounds.y;
     self.frame.tree.state.staging.gradient(local,gradient,radius,stroke)!;
 }
+fn void? CustomContext.shadow(self,ui::Rect local,ui::BoxShadow shadow,float radius=0)
+{
+    NodeData* node=custom_scope(self)!;
+    if (self.step != CustomStep.PAINT) return WRONG_PHASE~;
+    if (!finite_rect(local) || !shadow.valid()) return CUSTOM_INVALID~;
+    local.x+=node.bounds.x; local.y+=node.bounds.y;
+    self.frame.tree.state.staging.shadow(local,shadow,radius)!;
+}
 fn void? CustomContext.path(self,ui::path::Path path,ui::path::Point origin,ui::Color color)
 {
     NodeData* node=custom_scope(self)!;

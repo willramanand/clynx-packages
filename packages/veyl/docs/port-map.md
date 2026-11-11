@@ -1089,3 +1089,19 @@ Apache-2.0 attribution retained. Exact sRGB transfer/linear output replace the
 reference gamma approximation. Equal stops have an explicit hard edge; dither is
 deferred. C3 scene lifetime/admission and WGSL interface adaptation are original.
 See [T99 evidence](validation-t99.md); no full Background/CSS or live parity claim.
+
+## T100 box shadows
+
+Selected BoxShadow values, outer/inset offset/spread/order and Gaussian masks
+follow pinned Zed `f0d896f2c18a543335eb155f729d36b624695591`:
+
+| Source | Git blob | Lines |
+|---|---|---|
+| [style.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/style.rs) | `323c79e004fef41ffce959ac67eee2600ab50d39` | 1529 |
+| [window.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/window.rs) | `28752574dc8450390fb072f3abf3bbdfe1ebc7bb` | 10682 |
+| [scene.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs) | `a4116aa52519db1035b8b58cdc7fc2a08e6cc38d` | 949 |
+| [Windows shaders.hlsl](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui_windows/src/shaders.hlsl) | `2f9a00c4186c37269e1b16f63838816e42179ec1` | 1268 |
+
+Apache-2.0 attribution remains. C3 uses dimensionless Gaussian weighting, copied
+frame-owned shadow arrays and checked reused instance modes. Full per-corner/DPI
+facade and visual/performance qualification remain; see [T100](validation-t100.md).
