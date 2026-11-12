@@ -4,6 +4,7 @@
 #include <windowsx.h>
 #include <stdlib.h>
 #include <stddef.h>
+#include <wchar.h>
 #include "window.h"
 #include "input_text.h"
 #include "input_ime.h"
@@ -28,6 +29,15 @@ struct NativeWindow {
     KeyText key_preview;
     int key_dead, dead_key;
     InputModifiers modifiers;
+    WindowOptions options;
+    struct NativeWindow* next_owned;
+    HWND parent_window;
+    uint64_t parent_identity, close_sequence, pending_close;
+    int parent_was_enabled,parent_disabled,fullscreen,pending_show;
+    DWORD fullscreen_style,fullscreen_exstyle;
+    WINDOWPLACEMENT fullscreen_placement;
+    WindowState fullscreen_client;
+    UINT dpi;
 };
 _Static_assert(sizeof(InputEvent) == 2384, "C3 event ABI");
 _Static_assert(sizeof(Input) == 305192, "C3 Input ABI");
@@ -36,6 +46,7 @@ _Static_assert(sizeof(WindowHandles) == 16, "C3 handles ABI");
 static int on_thread(NativeWindow* app) {
     return app && app->thread == GetCurrentThreadId();
 }
+#include "window_control_impl.h"
 static volatile LONG64 window_identity;
 static volatile LONG identity_exhausted;
 static __declspec(thread) int thread_quit_requested;
@@ -128,6 +139,29 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (!app) return DefWindowProcW(window, msg, wp, lp);
     switch (msg) {
+    case WM_GETMINMAXINFO: {
+        if (!app->options.min_width || !lp) break;
+        RECT minimum={0,0,(LONG)app->options.min_width,(LONG)app->options.min_height};
+        DWORD style=(DWORD)GetWindowLongPtrW(window,GWL_STYLE),ex=(DWORD)GetWindowLongPtrW(window,GWL_EXSTYLE);
+        if (AdjustWindowRectExForDpi(&minimum,style,FALSE,ex,app->dpi ? app->dpi : window_dpi(window))) {
+            MINMAXINFO* info=(MINMAXINFO*)lp;
+            info->ptMinTrackSize.x=minimum.right-minimum.left; info->ptMinTrackSize.y=minimum.bottom-minimum.top;
+        }
+        return 0;
+    }
+    case WM_DPICHANGED: {
+        UINT dpi=LOWORD(wp); if (!dpi || !lp) break;
+        RECT bounds=*(RECT*)lp;
+        if (IsZoomed(window)) {
+            MONITORINFO monitor={0}; monitor.cbSize=sizeof(monitor);
+            if (GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&monitor)) bounds=monitor.rcWork;
+        }
+        app->dpi=dpi;
+        (void)SetWindowPos(window,NULL,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top,SWP_NOZORDER|SWP_NOACTIVATE);
+        app->input.dirty=1; return 0;
+    }
+    case WM_MOVE: case WM_DISPLAYCHANGE: case WM_SHOWWINDOW: case WM_ACTIVATE:
+        app->input.dirty=1; break;
     case WM_SIZE: {
         composition_cancel(app);
         app->text.high = 0;
@@ -253,14 +287,32 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         app->input.dirty = 1; return 0;
     }
     // The C3 owner retires the GPU surface before destroying its native window.
-    case WM_CLOSE: app->closed = 1; return 0;
-    case WM_DESTROY: app->closed = 1; app->window = NULL; return 0;
+    case WM_CLOSE:
+        if (app->options.flags & WINDOW_CLOSE_REQUESTS) {
+            if (!app->pending_close) {
+                if (app->close_sequence==UINT64_MAX) { app->input_error=1; return 0; }
+                app->pending_close=++app->close_sequence;
+            }
+            app->input.dirty=1;
+        } else app->closed=1;
+        return 0;
+    case WM_DESTROY:
+        app->closed=1; app->pending_close=0; retire_modal_parent(app); app->window=NULL; return 0;
     }
     return DefWindowProcW(window, msg, wp, lp);
 }
 
 NativeWindow* platform_window_open(const char* title, uint32_t width, uint32_t height) {
-    if (!title || !width || !height || width > 16384 || height > 16384) return NULL;
+    if (!title) return NULL;
+    size_t length=strnlen(title,256); if (length>=256) return NULL;
+    WindowOptions options={0}; memcpy(options.title,title,length); options.title_length=(uint32_t)length;
+    options.width=width; options.height=height; options.flags=WINDOW_RESIZABLE|WINDOW_MINIMIZABLE|WINDOW_SHOW|WINDOW_FOCUS|WINDOW_TITLEBAR;
+    return platform_window_open_options(&options);
+}
+NativeWindow* platform_window_open_options(const WindowOptions* options) {
+    if (!native_options_valid(options)) return NULL;
+    HMONITOR selected=select_monitor(options);
+    if (options->display_length && !selected) return NULL;
     NativeWindow* app = calloc(1, sizeof(*app));
     if (!app) return NULL;
     if (InterlockedCompareExchange(&identity_exhausted, 0, 0)) { free(app); return NULL; }
@@ -268,22 +320,51 @@ NativeWindow* platform_window_open(const char* title, uint32_t width, uint32_t h
     if (identity <= 0) { InterlockedExchange(&identity_exhausted, 1); free(app); return NULL; }
     app->identity = (uint64_t)identity;
     app->thread = GetCurrentThreadId();
+    app->options=*options; app->pending_show=SW_SHOWNORMAL;
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = window_proc;
     wc.hInstance = GetModuleHandleW(NULL);
     wc.lpszClassName = L"GpuiC3Window";
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) goto fail;
-    RECT bounds = {0, 0, (LONG)width, (LONG)height};
+    RECT bounds = {0, 0, (LONG)options->width, (LONG)options->height};
     wchar_t wide_title[256];
-    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, title, -1, wide_title, 256)) goto fail;
-    AdjustWindowRect(&bounds, WS_OVERLAPPEDWINDOW, FALSE);
-    app->window = CreateWindowExW(0, wc.lpszClassName, wide_title, WS_OVERLAPPEDWINDOW,
-        CW_USEDEFAULT, CW_USEDEFAULT, bounds.right - bounds.left,
-        bounds.bottom - bounds.top, NULL, NULL, wc.hInstance, app);
+    if (!native_title(options->title,options->title_length,wide_title,256)) goto fail;
+    DWORD style=option_style(options),exstyle=option_ex_style(options);
+    if (!AdjustWindowRectExForDpi(&bounds,style,FALSE,exstyle,96)) goto fail;
+    int x=CW_USEDEFAULT,y=CW_USEDEFAULT;
+    if (options->flags & WINDOW_POSITIONED) { x=options->x+bounds.left; y=options->y+bounds.top; }
+    else if (selected) {
+        MONITORINFO monitor={0}; monitor.cbSize=sizeof(monitor);
+        if (!GetMonitorInfoW(selected,&monitor)) goto fail;
+        x=monitor.rcWork.left; y=monitor.rcWork.top;
+    }
+    if (options->kind==WINDOW_DIALOG) {
+        NativeWindow* parent=registered_window(GetActiveWindow(),0);
+        if (parent) {
+            app->parent_window=parent->window; app->parent_identity=parent->identity;
+            app->parent_was_enabled=IsWindowEnabled(parent->window)!=0;
+            if (app->parent_was_enabled) { EnableWindow(parent->window,FALSE); app->parent_disabled=1; }
+        }
+    }
+    app->window=CreateWindowExW(exstyle,wc.lpszClassName,wide_title,style,x,y,bounds.right-bounds.left,
+        bounds.bottom-bounds.top,app->parent_window,NULL,wc.hInstance,app);
     if (!app->window) goto fail;
+    app->dpi=window_dpi(app->window);
+    app->next_owned=owned_windows; owned_windows=app;
+    if (options->flags & WINDOW_POSITIONED) {
+        RECT final_bounds={0,0,(LONG)options->width,(LONG)options->height};
+        if (!AdjustWindowRectExForDpi(&final_bounds,style,FALSE,exstyle,app->dpi) ||
+            !SetWindowPos(app->window,NULL,options->x+final_bounds.left,options->y+final_bounds.top,
+                final_bounds.right-final_bounds.left,final_bounds.bottom-final_bounds.top,SWP_NOZORDER|SWP_NOACTIVATE)) goto fail;
+    } else if (platform_window_resize(app,options->width,options->height)<1) goto fail;
+    // Hidden creation is not required to produce a size message. Seed the raw
+    // client snapshot so the first poll cannot erase a valid hidden viewport.
+    RECT client;
+    if (!GetClientRect(app->window,&client)) goto fail;
+    app->input.width=(uint32_t)client.right; app->input.height=(uint32_t)client.bottom;
     app->input.dirty = 1;
-    ShowWindow(app->window, SW_SHOW);
+    if (options->flags & WINDOW_SHOW) ShowWindow(app->window,(options->flags & WINDOW_FOCUS) ? SW_SHOW : SW_SHOWNOACTIVATE);
     return app;
 fail:
     platform_window_close(app);
@@ -292,7 +373,14 @@ fail:
 
 void platform_window_close(NativeWindow* app) {
     if (!on_thread(app)) return;
+    // Retire parent authority before DestroyWindow can synchronously destroy
+    // owned dialogs and invoke their parent-restoration cleanup.
+    app->closed=1;
     if (app->window) DestroyWindow(app->window);
+    retire_modal_parent(app);
+    NativeWindow** cursor=&owned_windows;
+    while (*cursor && *cursor!=app) cursor=&(*cursor)->next_owned;
+    if (*cursor==app) *cursor=app->next_owned;
     free(app);
 }
 

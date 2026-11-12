@@ -1,0 +1,28 @@
+# Waypoint Windows prototype
+
+Build with `./tools/build-prototype.ps1`. Run `./tools/run-prototype.ps1 -Headless`
+for window-free layout, interaction, background-work and cleanup checks. Run
+`./tools/run-prototype.ps1` to open the native app.
+
+Overview, Library, Activity and Settings share one app-owned model. Search filters
+the sample library; preparing a sample computes checksums over embedded content
+on real background workers. Opening a sample changes the in-app preview/activity.
+These actions do not install or launch external applications.
+
+Use Tab/Shift+Tab and Enter/Space, Ctrl+F to search, Ctrl+1–4 to navigate, and F6 to
+switch between the Glacier and Copper palettes. Escape closes the native app.
+The app uses installed Windows fonts and generated original artwork, without Kit.
+The toolbar uses native minimize, maximize/restore and fullscreen controls.
+Reduced motion replaces the changing progress-bar width with a static track;
+background verification and its numeric progress continue.
+Settings can open a native folder picker and an information prompt. The chosen
+folder is a session-only preference; sample verification does not write into it.
+The export action selects a destination with the native save dialog; it writes
+no file. Selection, cancellation and errors appear in Settings.
+Dialogs are synchronous and modal. A valid active window on the calling thread
+is used when available, with a parentless fallback; no window owner is retained.
+Headless mode never opens dialogs or invokes shell operations.
+
+This is a runnable framework workbench, not full Windows parity. Network services,
+real package installation, persisted preferences, full accessibility and broader
+IME/DPI/platform qualification remain separate work.

@@ -1,6 +1,7 @@
 // Actual renderer ownership for desktop Host. Native/wgpu values stay private.
 module platform::desktop;
 import gpu @public, input, platform::wake @public;
+import platform::windowing;
 struct Target @private { gpu::RendererRegistry registry; gpu::RendererOwner renderer; }
 fn void*? open_target(void* user, String title, uint width, uint height) @private
 {
@@ -29,3 +30,19 @@ fn bool? text_target(void* user, void* value, input::TextInput settings) @privat
     Target* target=value; return gpu::text_input(target.renderer,settings);
 }
 fn Driver system_driver() => {.open=&open_target,.close=&close_target,.poll=&poll_target,.draw=&draw_target,.key=&key_target,.text=&text_target};
+fn void*? open_options_target(void* user,windowing::Options options) @private
+{
+    Target* target=mem::new(Target); defer catch mem::free(target);
+    target.renderer=gpu::open_with_options(&target.registry,options)!; return target;
+}
+fn windowing::State? query_target(void* user,void* value) @private
+{ Target* target=value; return gpu::window_state(target.renderer); }
+fn void? command_target(void* user,void* value,windowing::Command command) @private
+{ Target* target=value; gpu::window_command(target.renderer,command)!; }
+fn void? title_target(void* user,void* value,String title) @private
+{ Target* target=value; gpu::set_window_title(target.renderer,title)!; }
+fn void? resize_target(void* user,void* value,uint width,uint height) @private
+{ Target* target=value; gpu::resize_window(target.renderer,width,height)!; }
+fn void? close_decision_target(void* user,void* value,windowing::CloseRequest request,bool accept) @private
+{ Target* target=value; gpu::decide_window_close(target.renderer,request,accept)!; }
+fn WindowServices system_window_services() => {&open_options_target,&query_target,&command_target,&title_target,&resize_target,&close_decision_target};

@@ -34,6 +34,35 @@ extern fn int key_text_supported() @cname("platform_key_text_supported");
 extern fn ulong ticks() @cname("platform_ticks");
 extern fn uint thread_id() @cname("platform_thread_id");
 extern fn uint input_fact(uint index) @cname("platform_input_fact");
+struct WindowOptions
+{
+    char[256] title; uint title_length,kind,flags;
+    int x,y; uint width,height,min_width,min_height;
+    char[128] display; uint display_length;
+}
+struct WindowState
+{
+    int x,y; uint width,height;
+    int restore_x,restore_y; uint restore_width,restore_height;
+    uint dpi,flags; ulong identity,close_sequence;
+    char[128] display; uint display_length;
+    char[256] title; uint title_length;
+}
+extern fn NativeWindow* open_options(WindowOptions* options) @cname("platform_window_open_options");
+extern fn int window_state(NativeWindow* window,WindowState* output) @cname("platform_window_state");
+extern fn int window_command(NativeWindow* window,uint command) @cname("platform_window_command");
+extern fn int window_title(NativeWindow* window,char* title,uint length) @cname("platform_window_title");
+extern fn int window_resize(NativeWindow* window,uint width,uint height) @cname("platform_window_resize");
+extern fn int close_decision(NativeWindow* window,ulong identity,ulong sequence,int accept) @cname("platform_window_close_decision");
+extern fn uint window_control_fact(uint index) @cname("platform_window_control_fact");
+fn bool verify_window_control_abi()
+{
+    uint[12] expected={(uint)WindowOptions::size,(uint)WindowState::size,(uint)$reflect(WindowOptions.flags).offset,
+        (uint)$reflect(WindowOptions.x).offset,(uint)$reflect(WindowOptions.display).offset,(uint)$reflect(WindowState.dpi).offset,
+        (uint)$reflect(WindowState.identity).offset,(uint)$reflect(WindowState.display).offset,(uint)$reflect(WindowState.title).offset,64,2,6};
+    foreach (i,value : expected) if (window_control_fact((uint)i)!=value) return false;
+    return true;
+}
 const uint[] INPUT_FACTS = {
     (uint)Event::size, (uint)Input::size, (uint)$reflect(Event.x).offset, (uint)$reflect(Event.y).offset,
     (uint)$reflect(Event.delta).offset, (uint)$reflect(Event.key).offset, (uint)$reflect(Event.modifiers).offset,

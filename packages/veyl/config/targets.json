@@ -7,7 +7,8 @@
     "src/kit",
     "src/text",
     "src/render",
-    "src/runtime"
+    "src/runtime",
+    "src/platform/services"
   ],
   "commonFiles": [
     "src/platform/contracts.c3",
@@ -15,7 +16,8 @@
     "src/platform/clipboard.c3",
     "src/platform/wake.c3",
     "src/platform/desktop.c3",
-    "src/platform/displays.c3"
+    "src/platform/displays.c3",
+    "src/platform/windowing.c3"
   ],
   "testDirectories": [
     "tests/unit",
@@ -36,14 +38,16 @@
       "surface": "Win32 HWND",
       "nativeSources": [
         "src/platform/windows/native/window.c",
-        "src/platform/windows/native/signal.c"
+        "src/platform/windows/native/signal.c",
+        "src/platform/windows/services/native/services_prompt.c"
       ],
       "verificationSources": [
         "tests/abi/generated_wgpu.c",
         "tests/abi/dwrite.cpp",
         "tests/abi/wic.cpp",
         "tests/abi/clipboard.cpp",
-        "tests/abi/displays.cpp"
+        "tests/abi/displays.cpp",
+        "tests/platform/windows/desktop_services_sdk.c"
       ],
       "buildFunction": "Build-WindowsNative",
       "compiler": ".local/toolchain/c3/c3c.exe",
@@ -80,7 +84,8 @@
     "tests/data",
     "src/layout/taffy",
     "src/render/path",
-    "src/render/svg"
+    "src/render/svg",
+    "src/platform/services"
   ],
   "portableCheckFiles": [
     "src/platform/contracts.c3",
@@ -116,6 +121,9 @@
     "tests/support/prewarm_fonts.c3",
     "tests/support/glyph_queries.c3",
     "tests/support/missing_glyphs.c3",
-    "tests/support/styled_glyph_line.c3"
+    "tests/support/styled_glyph_line.c3",
+    "tests/support/desktop_services.c3",
+    "tests/support/window_controls.c3",
+    "src/platform/windowing.c3"
   ]
 }

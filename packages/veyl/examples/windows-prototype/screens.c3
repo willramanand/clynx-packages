@@ -1,0 +1,162 @@
+module waypoint;
+import ui, ui::elements, ui::text_input, text, text::editing, text::composition, platform::services, image, input, std::io, std::math;
+alias el=module ui::elements;
+alias edit=module text::editing;
+struct Palette { ui::Color canvas,panel,raised,text,muted,accent,line,hover; float radius; String heading; }
+fn Palette palette(Skin skin)
+{
+    if(skin==Skin.COPPER)return {ui::rgb(0x1f1815),ui::rgb(0x2b211c),ui::rgb(0x3a2a22),ui::rgb(0xf5e6d3),ui::rgb(0xbba38e),ui::rgb(0xe6a169),ui::rgb(0x604637),ui::rgb(0x59402e),5,"Georgia"};
+    return {ui::rgb(0x0c1523),ui::rgb(0x132235),ui::rgb(0x1c3048),ui::rgb(0xe4f1ff),ui::rgb(0x8ca9c6),ui::rgb(0x67dac6),ui::rgb(0x2e4863),ui::rgb(0x24435b),16,"Segoe UI"};
+}
+fn void? label(el::Frame frame,el::Node parent,el::Key key,String value,float size,ui::Color color,float height=0)
+{
+    el::Element element=el::box(key,height).shaped_label(value,size,color);
+    if(!height)element=element.height(el::content());
+    (void)frame.add(parent,element)!;
+}
+fn void? button(el::Frame frame,el::Node parent,el::Key key,ui::Action action,String title,Palette p,bool active=false,float width=0)
+{
+    el::Element element=el::box(key,42).inset(12).rounded(p.radius/2).border(1,active?p.accent:p.line)
+        .bg(active?p.raised:p.panel).hover_bg(p.hover).pressed_bg(p.line).focus_ring(p.accent).on_click(action).shaped_label(title,14.5f,active?p.accent:p.text);
+    if(width)element=element.width(el::px(width));
+    (void)frame.add(parent,element)!;
+}
+fn void? heading(el::Frame frame,el::Node parent,Model value,Palette p)
+{
+    (void)frame.add(parent,el::box((el::Key)40,46).font(text::font(p.heading,600)!).shaped_label(screen_name(value.screen),32,p.text))!;
+    String caption=value.screen==Screen.OVERVIEW?"A place for the things you want to make and explore.":value.screen==Screen.LIBRARY?"Browse local samples. Prepare a pack, then open its preview.":value.screen==Screen.ACTIVITY?"Your sample preparation and preview history.":"Your workspace, with an app-owned look and feel.";
+    label(frame,parent,(el::Key)41,caption,14,p.muted,28)!;
+}
+fn void? overview(el::Frame frame,el::Node parent,Model value,Palette p,image::Owner art,bool narrow)
+{
+    el::Element hero_style=el::box((el::Key)60,narrow?260:176).bg(p.raised).rounded(p.radius).inset(16);
+    hero_style=narrow?hero_style.column(16,8):hero_style.row(16,20);
+    el::Node hero=frame.add(parent,hero_style)!;
+    (void)frame.add(hero,el::box((el::Key)1,narrow?76:140).width(narrow?el::percent(1):el::px(220)).picture(art,el::ImageFit.CONTAIN).clip())!;
+    el::Node copy=frame.add(hero,el::box((el::Key)2,0).column(0,10).width(narrow?el::percent(1):el::px(0)).grow())!;
+    String title="Built for your next session.";
+    text::TextRun[2] rich={{.length=10,.font=text::font(p.heading)!, .color=p.text},
+        {.length=(uint)title.len-10,.font=text::font(p.heading,700)!, .color=p.accent}};
+    (void)frame.add(copy,el::box((el::Key)1,64).styled_label(title,25,rich[..]).text_wrap().line_height(31))!;
+    label(frame,copy,(el::Key)2,"Original sample content. Native rendering. Your own design.",14,p.muted,36)!;
+    button(frame,copy,(el::Key)3,NAV_LIBRARY,"Explore the library",p,true,190)!;
+    uint ready=0;foreach(available:value.ready)if(available)ready++;
+    char[96] summary;
+    label(frame,parent,(el::Key)61,(String)io::bprintf(&summary,"%d samples ready  /  %d previews opened",ready,value.opened)!,18,p.accent,34)!;
+    el::Node selected=frame.add(parent,el::box((el::Key)62,0).height(el::content()).column(16,10).bg(p.panel).border(1,p.line).rounded(p.radius))!;
+    label(frame,selected,(el::Key)1,value.preview?"NOW OPEN / SAMPLE PREVIEW":"PICK UP WHERE YOU LEFT OFF",11.5f,p.muted,20)!;
+    label(frame,selected,(el::Key)2,CATALOG[value.selected].title,23,p.text,34)!;
+    (void)frame.add(selected,el::box((el::Key)3,56).shaped_label(CATALOG[value.selected].description,15,p.muted).text_wrap().line_height(23))!;
+    button(frame,selected,(el::Key)4,PRIMARY,value.preview?"Close sample preview":value.ready[value.selected]?"Open sample preview":"Prepare sample pack",p,true,220)!;
+    if(value.preview)label(frame,selected,(el::Key)5,"Embedded sample scene / local preview session",12,p.accent,24)!;
+    if(value.running)
+    {
+        label(frame,parent,(el::Key)63,"A sample pack is being checked on background workers.",14,p.accent,28)!;
+        (void)frame.add(parent,el::box((el::Key)64,8).width(el::percent(value.reduced_motion?1:(float)value.progress/100)).bg(value.reduced_motion?p.line:p.accent).rounded(4))!;
+    }
+}
+fn void? library(el::Frame frame,el::Node parent,Model value,Palette p,image::Owner art,bool narrow,ui::text_input::Controller* controller)
+{
+    text::composition::Preview preview;
+    String query=value.search.value()!; edit::Selection selection=value.search.selection()!;
+    if(controller.composition.active){preview=controller.composition.preview(&value.search)!;query=preview.value()!;selection=preview.selected;}
+    el::Element field=el::box((el::Key)50,46).inset(12).bg(p.canvas).border(1,p.line).rounded(p.radius/2).focus_ring(p.accent)
+        .text_field(SEARCH,query,16,selection,p.text);
+    if(controller.composition.active)field=field.marked_text(preview.marked);
+    (void)frame.add(parent,field)!;
+    label(frame,parent,(el::Key)51,query.len?"Search results / Ctrl+A to replace, Escape to leave":"Search samples above / Ctrl+F to focus",12.5f,p.muted,20)!;
+    el::Node content=frame.add(parent,narrow?el::box((el::Key)70,0).height(el::content()).column(0,14):el::box((el::Key)70,0).height(el::content()).row(0,18))!;
+    el::Node list=frame.add(content,el::box((el::Key)1,narrow?250:390).width(narrow?el::percent(1):el::px(0)).grow().column(0,8).scroll_y())!;
+    uint found=0;
+    foreach(i,item:CATALOG)
+    {
+        if(!matches(item.title,query) && !matches(item.category,query))continue;
+        found++;
+        el::Node row=frame.add(list,el::box((el::Key)(100+i),value.dense?46:70).column(12,2).bg(value.selected==i?p.raised:p.panel)
+            .border(1,value.selected==i?p.accent:p.line).rounded(p.radius/2).hover_bg(p.hover).focus_ring(p.accent).on_click((ui::Action)(ITEM_ACTION+i)))!;
+        label(frame,row,(el::Key)1,item.title,16,p.text,value.dense?22:25)!;
+        if(!value.dense)label(frame,row,(el::Key)2,value.ready[i]?"READY / sample pack verified":item.category,11.5f,value.ready[i]?p.accent:p.muted,18)!;
+    }
+    if(!found)label(frame,list,(el::Key)10,"No samples match. Try another search.",15,p.muted,60)!;
+    el::Node detail=frame.add(content,el::box((el::Key)2,narrow?370:390).width(narrow?el::percent(1):el::px(272)).column(16,10).bg(p.raised).rounded(p.radius))!;
+    (void)frame.add(detail,el::box((el::Key)1,94).picture(art).clip())!;
+    label(frame,detail,(el::Key)2,CATALOG[value.selected].title,21,p.text,32)!;
+    (void)frame.add(detail,el::box((el::Key)3,65).shaped_label(CATALOG[value.selected].description,14,p.muted).text_wrap().line_height(21))!;
+    if(value.running && value.job_item==value.selected)
+    {
+        char[64] progress;label(frame,detail,(el::Key)4,(String)io::bprintf(&progress,"Verifying sample pack / %d%%",value.progress)!,13,p.accent,22)!;
+        (void)frame.add(detail,el::box((el::Key)5,7).width(el::percent(value.reduced_motion?1:(float)value.progress/100)).bg(value.reduced_motion?p.line:p.accent).rounded(3))!;
+        button(frame,detail,(el::Key)6,CANCEL_JOB,"Cancel preparation",p)!;
+    }
+    else
+    {
+        button(frame,detail,(el::Key)6,PRIMARY,value.ready[value.selected]?"Open sample preview":"Prepare sample pack",p,true)!;
+        if(value.ready[value.selected])button(frame,detail,(el::Key)7,REMOVE_SAMPLE,"Remove sample",p)!;
+    }
+}
+fn void? activity_screen(el::Frame frame,el::Node parent,Model value,Palette p)
+{
+    button(frame,parent,(el::Key)80,CLEAR_ACTIVITY,"Clear activity",p,false,160)!;
+    el::Node list=frame.add(parent,el::box((el::Key)81,360).column(0,8).scroll_y())!;
+    if(!value.activity_count)label(frame,list,(el::Key)1,"Nothing here yet. Prepare or open a sample from the library.",16,p.muted,70)!;
+    for(uint n=value.activity_count;n>0;n--)
+    {
+        Activity item=value.activity[n-1];
+        el::Node row=frame.add(list,el::box((el::Key)(10+n),66).column(12,3).bg(p.panel).rounded(p.radius/2).border(1,p.line))!;
+        label(frame,row,(el::Key)1,CATALOG[item.item].title,16,p.text,24)!;
+        char[100] line;String text=item.kind==ActivityKind.READY?(String)io::bprintf(&line,"Sample pack verified / checksum %d",item.checksum)!:activity_name(item.kind);
+        label(frame,row,(el::Key)2,text,12.5f,item.kind==ActivityKind.READY?p.accent:p.muted,20)!;
+    }
+}
+fn void? settings(el::Frame frame,el::Node parent,Model value,Palette p)
+{
+    el::Node panel=frame.add(parent,el::box((el::Key)90,0).height(el::content()).column(20,14).bg(p.panel).rounded(p.radius).border(1,p.line))!;
+    label(frame,panel,(el::Key)1,"APPEARANCE",11.5f,p.muted,22)!;
+    button(frame,panel,(el::Key)2,CHANGE_SKIN,value.skin==Skin.GLACIER?"Glacier / switch to Copper":"Copper / switch to Glacier",p,true)!;
+    label(frame,panel,(el::Key)3,"Two app-owned palettes and typography choices over the same engine.",14,p.muted,36)!;
+    button(frame,panel,(el::Key)4,CHANGE_DENSITY,value.dense?"Library density: compact":"Library density: comfortable",p)!;
+    button(frame,panel,(el::Key)5,CHANGE_MOTION,value.reduced_motion?"Reduced motion: on":"Reduced motion: off",p)!;
+    button(frame,panel,(el::Key)7,CHOOSE_FOLDER,"Choose sample folder…",p)!;
+    String folder=(String)value.folder_display[:value.folder_display_length];
+    label(frame,panel,(el::Key)8,folder.len?(folder.len<=160?folder:"A sample folder is selected"):"No sample folder selected / session preference only",12,p.muted,32)!;
+    button(frame,panel,(el::Key)9,SHOW_ABOUT,"About this sample workspace",p)!;
+    button(frame,panel,(el::Key)10,CHOOSE_EXPORT,"Choose export destination…",p)!;
+    String service_note=(String)value.service_note[:value.service_note_length];
+    label(frame,panel,(el::Key)11,service_note.len?service_note:"Desktop dialogs report selection, cancellation and errors here.",12,p.accent,38)!;
+    (void)frame.add(panel,el::box((el::Key)6,78).shaped_label("This local workbench prepares embedded sample data. No account, network download, external installation or game process is used.",14,p.muted).text_wrap().line_height(22))!;
+    label(frame,parent,(el::Key)91,"KEYBOARD / Tab · Enter · Ctrl+F · Ctrl+1–4 · F6",13,p.accent,32)!;
+}
+fn void? render(Session* session)
+{
+    Model value=session.model.read(&session.app)!;Palette p=palette(value.skin);
+    bool narrow=session.size.width<760;
+    el::Element root=el::box((el::Key)1,0).bg(p.canvas);
+    root=narrow?root.column(0,0):root.row(0,0);
+    session.tree.@frame({0,0,(float)session.size.width,(float)session.size.height},root;el::Frame frame)
+    {
+        el::Node base=frame.root()!;
+        el::Element nav=narrow?el::box((el::Key)2,58).width(el::percent(1)).row(10,6):el::box((el::Key)2,0).height(el::percent(1)).width(el::px(194)).column(18,10);
+        el::Node sidebar=frame.add(base,nav.bg(p.panel))!;
+        if(!narrow){label(frame,sidebar,(el::Key)1,"WAYPOINT",19,p.accent,48)!;label(frame,sidebar,(el::Key)2,value.skin==Skin.GLACIER?"GLACIER EDITION":"COPPER EDITION",10.5f,p.muted,30)!;}
+        for(uint i=0;i<4;i++)button(frame,sidebar,(el::Key)(10+i),(ui::Action)(i+1),screen_name(bitcast(i,Screen)),p,(uint)value.screen==i,narrow?math::max(1.0f,((float)session.size.width-50)/4):0)!;
+        if(!narrow)label(frame,sidebar,(el::Key)30,"Local samples / native C3",11,p.muted,70)!;
+        el::Element main_style=el::box((el::Key)3,0).column(narrow?16:26,12).scroll_y();
+        main_style=narrow?main_style.width(el::percent(1)).height(el::px(0)).grow():main_style.width(el::px(0)).grow().height(el::percent(1));
+        el::Node main=frame.add(base,main_style)!;
+        el::Node toolbar=frame.add(main,el::box((el::Key)30,42).row(0,6).align(el::Align.CENTER))!;
+        (void)frame.add(toolbar,el::box((el::Key)1,30).width(el::px(0)).grow().shaped_label("Waypoint",14,p.muted))!;
+        button(frame,toolbar,(el::Key)2,WINDOW_MIN,"Min",p,false,55)!;
+        button(frame,toolbar,(el::Key)3,WINDOW_MAX,session.maximized?"Restore":"Max",p,false,session.maximized?75:55)!;
+        button(frame,toolbar,(el::Key)4,WINDOW_FULL,session.fullscreen?"Exit full":"Full",p,false,session.fullscreen?75:55)!;
+        button(frame,toolbar,(el::Key)5,WINDOW_CLOSE,"Close",p,false,65)!;
+        heading(frame,main,value,p)!;
+        switch(value.screen)
+        {
+            case Screen.OVERVIEW:overview(frame,main,value,p,session.art,narrow)!;
+            case Screen.LIBRARY:library(frame,main,value,p,session.art,narrow,session.controller)!;
+            case Screen.ACTIVITY:activity_screen(frame,main,value,p)!;
+            case Screen.SETTINGS:settings(frame,main,value,p)!;
+        }
+        frame.finish()!;
+    }!;
+}

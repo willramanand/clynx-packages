@@ -33,6 +33,7 @@ $fixtures = @(
     @{ File = 'glyph_snapshot_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'styled_text_line_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'missing_receiver_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
+    @{ File = 'desktop_services_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'entity_borrow_set.c3'; Sources = $appSources; Diagnostic = 'Disposable mutable borrow state requires explicit adopt or typed resource operations' },
     @{ File = 'entity_borrow_read.c3'; Sources = $appSources; Diagnostic = 'Disposable mutable borrow state requires explicit clone_owned or typed resource operations' },
     @{ File = 'focus_handle_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },

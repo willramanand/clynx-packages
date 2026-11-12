@@ -59,3 +59,4 @@ int platform_window_text_input(NativeWindow* window, const TextInput* settings);
 uint64_t platform_ticks(void);
 uint32_t platform_thread_id(void);
 uint32_t platform_input_fact(uint32_t index);
+#include "window_controls.h"

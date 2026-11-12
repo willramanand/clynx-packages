@@ -1,0 +1,90 @@
+// Copied Windows creation/state/controls adapt pinned GPUI PlatformWindow.
+// Zed Industries, Apache-2.0. Checked C3 ownership and bounded values original.
+module platform::windowing;
+import text::unicode, std::math;
+excuse { INVALID_OPTIONS, INVALID_STATE, UNAVAILABLE, STALE_CLOSE_REQUEST, WINDOW_CLOSED }
+enum Kind : uint { NORMAL, DIALOG, POPUP }
+enum Command : uint { ACTIVATE, MINIMIZE, MAXIMIZE, RESTORE, TOGGLE_FULLSCREEN, SHOW, HIDE }
+// Bounds describe the client rectangle in the caller's Win32 coordinate space,
+// including OS DPI virtualization when applicable. UI/input/Tree keep these raw
+// pixel values; DPI metadata does not imply logical or device normalization.
+struct Bounds { int x,y; uint width,height; }
+struct CloseRequest { ulong window,sequence; }
+struct Options
+{
+    char[256] title_storage; uint title_length;
+    Bounds bounds; uint min_width,min_height; Kind kind;
+    bool positioned,resizable,minimizable,show,focus,titlebar,close_requests;
+    char[128] display_storage; uint display_length;
+}
+struct State
+{
+    Bounds bounds,restore_bounds;
+    uint dpi; float scale;
+    bool visible,active,minimized,maximized,fullscreen;
+    CloseRequest close_request;
+    char[128] display_storage; uint display_length;
+    char[256] title_storage; uint title_length;
+}
+fn bool valid_name(String name,uint limit) @private
+{
+    if (name.len>limit || !unicode::valid_utf8(name)) return false;
+    foreach (byte : name) if (!byte || byte<32 || byte==127) return false;
+    return true;
+}
+fn bool Bounds.valid(self,bool allow_empty=false)
+{
+    return (allow_empty || (self.width && self.height)) && self.width<=16384 && self.height<=16384 &&
+        math::abs((long)self.x)<=1000000 && math::abs((long)self.y)<=1000000 &&
+        math::abs((long)self.x+self.width)<=1016384 && math::abs((long)self.y+self.height)<=1016384;
+}
+fn Options? Options.canonical(self)
+{
+    if (self.title_length>=self.title_storage.len || self.display_length>=self.display_storage.len || (uint)self.kind>2 ||
+        !self.bounds.valid() || self.min_width>16384 || self.min_height>16384 || (!self.min_width != !self.min_height) ||
+        !valid_name((String)self.title_storage[:self.title_length],255) || !valid_name((String)self.display_storage[:self.display_length],127)) return INVALID_OPTIONS~;
+    return self;
+}
+fn Options? options(String title="GPUI C3",uint width=960,uint height=640)
+{
+    if (!valid_name(title,255)) return INVALID_OPTIONS~;
+    Options result={.bounds={0,0,width,height},.resizable=true,.minimizable=true,.show=true,.focus=true,.titlebar=true};
+    foreach (i,byte : title) result.title_storage[i]=byte; result.title_length=(uint)title.len;
+    return result.canonical();
+}
+fn Options? Options.with_title(self,String title)
+{
+    if (!valid_name(title,255)) return INVALID_OPTIONS~;
+    self.title_storage={}; self.title_length=(uint)title.len;
+    foreach (i,byte : title) self.title_storage[i]=byte;
+    return self.canonical();
+}
+fn Options? Options.on_display(self,String display)
+{
+    if (!valid_name(display,127)) return INVALID_OPTIONS~;
+    self.display_storage={}; self.display_length=(uint)display.len;
+    foreach (i,byte : display) self.display_storage[i]=byte;
+    return self.canonical();
+}
+fn bool State.valid(&self)
+{
+    return self.bounds.valid(true) && self.restore_bounds.valid(true) && self.dpi>=1 && self.dpi<=9600 &&
+        math::is_finite(self.scale) && self.scale==(float)self.dpi/96.0f && self.display_length<128 && self.title_length<256 &&
+        valid_name((String)self.display_storage[:self.display_length],127) && valid_name((String)self.title_storage[:self.title_length],255) &&
+        ((!self.close_request.window && !self.close_request.sequence) || (self.close_request.window && self.close_request.sequence));
+}
+fn String? State.title(&self)
+{ if (!self.valid()) return INVALID_STATE~; return (String)self.title_storage[:self.title_length]; }
+fn String? State.display_name(&self)
+{ if (!self.valid()) return INVALID_STATE~; return (String)self.display_storage[:self.display_length]; }
+fn bool CloseRequest.present(self) => self.window && self.sequence;
+
+module platform::desktop;
+import platform::windowing;
+alias OpenOptionsFn=fn void*?(void* user,windowing::Options options);
+alias WindowQueryFn=fn windowing::State?(void* user,void* target);
+alias WindowCommandFn=fn void?(void* user,void* target,windowing::Command command);
+alias WindowTitleFn=fn void?(void* user,void* target,String title);
+alias WindowResizeFn=fn void?(void* user,void* target,uint width,uint height);
+alias WindowCloseFn=fn void?(void* user,void* target,windowing::CloseRequest request,bool accept);
+struct WindowServices { OpenOptionsFn open; WindowQueryFn query; WindowCommandFn command; WindowTitleFn title; WindowResizeFn resize; WindowCloseFn close; }

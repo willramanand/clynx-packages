@@ -11,6 +11,11 @@ porting continues; GPUI Kit is outside current scope except justified reuse.
 [Progress estimates](docs/port-progress.md) use a fixed GPUI-core capability
 checklist with evidence; they do not claim audited API coverage or release readiness.
 
+The core-only [Windows workbench](examples/windows-prototype/README.md) exercises
+four screens, two palettes, editing, background work and native desktop controls.
+Build with `./tools/build-prototype.ps1`; use `./tools/run-prototype.ps1` to open it.
+[Prototype validation](docs/validation-t164-t166.md) records the verified scope.
+
 Static [SVG assets](docs/svg-assets.md) now parse once into checked owned documents
 and rasterize color or tinted alpha icons through the existing image renderer.
 CPU ownership/geometry and explicit offscreen GPU fixture checks execute;

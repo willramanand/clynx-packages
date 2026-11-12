@@ -9,7 +9,7 @@ struct RoutedBatch { windows::AnyWindowHandle window; input::Batch input; }
 // Keep registry tombstones in the address-stable Host through close; copied
 // window handles may still perform checked failure while Host storage lives.
 struct Host { Host* anchor; State* state; windows::Registry windows; bool closed; }
-struct State @private { windows::Registry* windows; backend::Driver driver; input::Batch scratch; uint cursor; bool busy; }
+struct State @private { windows::Registry* windows; backend::Driver driver; backend::WindowServices services; input::Batch scratch; uint cursor; bool busy; }
 fn State*? host_state(Host* host) @private
 {
     if (!host || !host.anchor || host.closed) return HOST_CLOSED~;
@@ -18,14 +18,14 @@ fn State*? host_state(Host* host) @private
     if (host.state.busy) return HOST_BUSY~;
     return host.state;
 }
-fn void? Host.init(&self, gpui::App* app) => init_driver(self,app,backend::system_driver());
-fn void? init_driver(Host* host, gpui::App* app, backend::Driver driver) @private
+fn void? Host.init(&self, gpui::App* app) => init_driver(self,app,backend::system_driver(),backend::system_window_services());
+fn void? init_driver(Host* host, gpui::App* app, backend::Driver driver,backend::WindowServices services={}) @private
 {
     gpui::validate_app(app)!;
     if (host.anchor) return gpui::ALREADY_INITIALIZED~;
     if (!driver.open || !driver.close || !driver.poll || !driver.draw || !driver.key || !driver.text) return backend::UNAVAILABLE~;
     State* state=mem::new(State); defer catch mem::free(state);
-    host.windows.init(app)!; state.windows=&host.windows; state.driver=driver;
+    host.windows.init(app)!; state.windows=&host.windows; state.driver=driver; state.services=services;
     host.anchor=host; host.state=state;
 }
 fn windows::Record*? target(State* state, windows::AnyWindowHandle handle) @private

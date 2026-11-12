@@ -4,6 +4,7 @@ alias win = module platform::window;
 import wgpu::raw @public, platform::window @public, gpu::surface @public, platform;
 import ownership::lease @public;
 import platform::wake @public;
+import platform::windowing;
 import std::atomic, std::io, std::math, libc, input, text, render::color, image;
 
 const char[*] SHADER = $embed("shaders/quad.wgsl");
@@ -102,6 +103,7 @@ fn void Renderer.dispose(&self) { destroy(self.state); self.state = null; }
 fn State*? state_for(RendererOwner owner) @private
 {
     Renderer renderer = lease::inspect{Renderer}(owner)!;
+    if (!renderer.state) return INITIALIZATION_FAILED~;
     if (platform::thread_id() != renderer.state.thread) return WRONG_THREAD~;
     return renderer.state;
 }
@@ -278,9 +280,12 @@ fn void? initialize_device(State* state) @private
 
 }
 
-fn void? initialize(State* state, String title, uint width, uint height) @private
+fn void? initialize(State* state, windowing::Options options) @private
 {
-    state.window = win::open(title, width, height)!;
+    state.window = win::open_options(options)!;
+    windowing::State window=win::query(state.window)!;
+    uint width=window.bounds.width; uint height=window.bounds.height;
+    state.input={width,height};
     state.instance = w::wgpuCreateInstance(null);
     if (!state.instance) return INITIALIZATION_FAILED~;
     state.surface = surface::create(state.instance, state.window)!;
@@ -310,14 +315,21 @@ fn void? initialize(State* state, String title, uint width, uint height) @privat
 fn RendererOwner? open(RendererRegistry* registry, uint width = 960, uint height = 640) @nodiscard
     => open_named(registry,"GPUI C3 | direct C3 wgpu | ESC to close",width,height);
 fn RendererOwner? open_named(RendererRegistry* registry, String title, uint width = 960, uint height = 640) @nodiscard
+    => open_with_options(registry,windowing::options(title,width,height)!);
+fn RendererOwner? open_with_options(RendererRegistry* registry,windowing::Options options) @nodiscard
 {
-    if (!width || !height || width > 16384 || height > 16384) return INITIALIZATION_FAILED~;
+    options=options.canonical()!;
     State* state = mem::new(State);
     state.thread = platform::thread_id();
     defer catch destroy(state);
-    initialize(state, title, width, height)!;
+    initialize(state,options)!;
     return registry.new({state});
 }
+fn windowing::State? window_state(RendererOwner owner) => win::query(state_for(owner)!.window);
+fn void? window_command(RendererOwner owner,windowing::Command command) => win::command(state_for(owner)!.window,command);
+fn void? set_window_title(RendererOwner owner,String title) => win::set_title(state_for(owner)!.window,title);
+fn void? resize_window(RendererOwner owner,uint width,uint height) => win::resize(state_for(owner)!.window,width,height);
+fn void? decide_window_close(RendererOwner owner,windowing::CloseRequest request,bool accept) => win::decide_close(state_for(owner)!.window,request,accept);
 
 fn bool? poll(RendererOwner owner, Input* input, bool wait = true, uint timeout_ms = uint::max) @nodiscard
 {

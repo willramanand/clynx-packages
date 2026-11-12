@@ -26,6 +26,10 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
     }
     $verification = @()
     if ($Checks) {
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-controls-check.obj" "/Fe$Output/window-controls-check.exe" "$ProjectSourceRoot/tests/platform/windows/window_controls_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib | Out-Host
+        if ($LASTEXITCODE) { throw 'Native window-control check compilation failed.' }
+        & "$Output/window-controls-check.exe" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native window-control fake API checks failed.' }
         & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/multi-window-check.obj" "/Fe$Output/multi-window-check.exe" "$ProjectSourceRoot/tests/platform/windows/multi_window_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib | Out-Host
         if ($LASTEXITCODE) { throw 'Native multi-window packet compilation failed.' }
         & "$Output/multi-window-check.exe" | Out-Host
@@ -76,5 +80,5 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         & "$Output/window-input-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native input check failed.' }
     }
-    return @{ Link = $objects + @('-z', "$Root/.local/wgpu/lib/wgpu_native.dll.lib", '-l', 'user32', '-l', 'dwrite', '-l', 'gdi32', '-l', 'imm32', '-l', 'ole32', '-l', 'windowscodecs', '-l', 'uuid', '-l', 'shcore') + $layout.Link + $pathKernel.Link + $svgKernel.Link + $textKernel.Link; Verification = $verification; CompilerOptions = @('--wincrt=dynamic'); RuntimeFiles = @("$Root/.local/wgpu/lib/wgpu_native.dll") + $layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles + $textKernel.RuntimeFiles }
+    return @{ Link = $objects + @('-z', "$Root/.local/wgpu/lib/wgpu_native.dll.lib", '-l', 'user32', '-l', 'dwrite', '-l', 'gdi32', '-l', 'imm32', '-l', 'ole32', '-l', 'windowscodecs', '-l', 'uuid', '-l', 'shcore', '-l', 'shell32', '-l', 'comctl32') + $layout.Link + $pathKernel.Link + $svgKernel.Link + $textKernel.Link; Verification = $verification; CompilerOptions = @('--wincrt=dynamic'); RuntimeFiles = @("$Root/.local/wgpu/lib/wgpu_native.dll") + $layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles + $textKernel.RuntimeFiles }
 }
