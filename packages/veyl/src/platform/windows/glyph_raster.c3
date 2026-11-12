@@ -73,14 +73,15 @@ fn RasterResult raster_interface(Object* source,Guid* guid,Object** output) @pri
     if (acquired(status,*output)) return RasterResult.OK;
     return status==IMAGE_NO_INTERFACE && !*output ? RasterResult.UNAVAILABLE : RasterResult.FAILED;
 }
-fn RasterResult GlyphRasterPlan.collect_colr(&self,Object* factory,GlyphRun* run,float x,float y,uint palette)
+fn RasterResult GlyphRasterPlan.collect_colr(&self,Object* factory,GlyphRun* run,float x,float y,uint palette,bool emoji=false)
 {
     Object* enumerator; defer release(&enumerator);
-    int status=glyph_raster_api.translate(factory,{x,y},run,null,7,0,null,palette,&enumerator);
+    int status=glyph_raster_api.translate(factory,{x,y},run,null,emoji ? 4 : 7,0,null,palette,&enumerator);
     bool opened=acquired(status,enumerator);
     if (status==COLOR_ABSENT)
     {
         if (enumerator) return RasterResult.FAILED;
+        if (emoji) return RasterResult.UNSUPPORTED;
         self.data.info.kind=text::GlyphRasterKind.OUTLINE;
         return self.append(run,x,y,{1,1,1,1},true);
     }
@@ -94,7 +95,10 @@ fn RasterResult GlyphRasterPlan.collect_colr(&self,Object* factory,GlyphRun* run
         if (++pieces>text::GLYPH_RASTER_LAYER_LIMIT) return RasterResult.FULL;
         NativeColorRun1* layer;
         if (glyph_raster_api.current(enumerator,&layer)<0 || !layer) return RasterResult.FAILED;
-        bool colr=(layer.format&~3u)==4;
+        // The pinned renderer only collects COLR; other image planes do not
+        // become substitute outlines. Raw extraction retains its old behavior.
+        bool colr=(layer.format&~(emoji ? 1u : 3u))==4;
+        if (emoji && !colr) continue;
         if (!colr && layer.format!=1 && layer.format!=2) return RasterResult.UNSUPPORTED;
         if (layer.measuring!=0) return RasterResult.FAILED;
         bool foreground=!colr || layer.base.palette==65535;
@@ -110,17 +114,41 @@ fn RasterResult GlyphRasterPlan.collect_colr(&self,Object* factory,GlyphRun* run
         if (result!=RasterResult.OK) return result;
         has_colr=has_colr || colr;
     }
+    if (emoji && !has_colr) return RasterResult.UNSUPPORTED;
     if (!pieces) return RasterResult.FAILED;
     self.data.info.kind=has_colr ? text::GlyphRasterKind.COLR : text::GlyphRasterKind.OUTLINE;
     if (!has_colr && self.count>1) return RasterResult.FAILED;
+    return RasterResult.OK;
+}
+fn RasterResult GlyphRasterPlan.read_pixels(&self)
+{
+    if (!self.data.info.mask_bytes) return RasterResult.OK;
+    self.data.masks=mem::new_array(char,self.data.info.mask_bytes);
+    foreach (i,layer : self.data.layers[:self.count])
+    {
+        Rect rect={layer.bounds.x,layer.bounds.y,(int)((long)layer.bounds.x+layer.bounds.width),(int)((long)layer.bounds.y+layer.bounds.height)};
+        if (self.texture)
+        {
+            uint count=layer.length/4;
+            char[] rgb=mem::new_array(char,(sz)count*3); defer mem::free(rgb);
+            if (glyph_raster_api.alpha(self.analyses[i],1,&rect,rgb.ptr,count*3)<0) return RasterResult.FAILED;
+            for (uint pixel=0;pixel<count;pixel++)
+            {
+                uint at=layer.offset+pixel*4;
+                self.data.masks[at]=rgb[pixel*3]; self.data.masks[at+1]=rgb[pixel*3+1];
+                self.data.masks[at+2]=rgb[pixel*3+2]; self.data.masks[at+3]=0;
+            }
+        }
+        else if (glyph_raster_api.alpha(self.analyses[i],0,&rect,self.data.masks.ptr+layer.offset,layer.length)<0) return RasterResult.FAILED;
+    }
     return RasterResult.OK;
 }
 fn RasterResult Layout.raster_glyph(&self,uint font,uint glyph,text::GlyphRasterOptions options,bool pixels,text::backend::GlyphRasterData* output)
 {
     if (!self.shaped || !self.factory || !output || font>=self.shaped.counts.fonts ||
         glyph>=self.shaped.faces[font].info.glyph_count || !options.valid() || output.masks.len) return RasterResult.FAILED;
-    if (!glyph_raster_api.query || !glyph_raster_api.recommend || !glyph_raster_api.analyse || !glyph_raster_api.translate ||
-        !glyph_raster_api.next || !glyph_raster_api.current || !glyph_raster_api.bounds || !glyph_raster_api.alpha) return RasterResult.UNAVAILABLE;
+    if (!glyph_raster_api.query || !glyph_raster_api.recommend || !glyph_raster_api.analyse ||
+        !glyph_raster_api.bounds || !glyph_raster_api.alpha) return RasterResult.UNAVAILABLE;
     Object* factory; Object* colors; defer { release(&colors); release(&factory); }
     RasterResult result=raster_interface(self.factory,&raster_factory3_guid,&factory);
     if (result!=RasterResult.OK) return result;
@@ -136,40 +164,30 @@ fn RasterResult Layout.raster_glyph(&self,uint font,uint glyph,text::GlyphRaster
     ushort index=(ushort)glyph; float advance=0; GlyphOffset offset;
     GlyphRun run={.face=face,.size=em,.count=1,.indices=&index,.advances=&advance,.offsets=&offset};
     float x=(float)options.phase.x/4;
-    if (options.mode==text::GlyphRasterMode.PREFER_COLR)
+    bool emoji=options.mode==text::GlyphRasterMode.EMOJI;
+    if (options.mode==text::GlyphRasterMode.PREFER_COLR || emoji)
     {
-        result=raster_interface(self.factory,&factory4_guid,&colors);
-        if (result!=RasterResult.OK) return result;
-        result=plan.collect_colr(colors,&run,x,0,options.palette);
+        result=!glyph_raster_api.translate || !glyph_raster_api.next || !glyph_raster_api.current ?
+            RasterResult.UNAVAILABLE : raster_interface(self.factory,&factory4_guid,&colors);
+        if (result==RasterResult.OK) result=plan.collect_colr(colors,&run,x,0,options.palette,emoji);
     }
     else
     {
         plan.data.info.kind=plan.texture ? text::GlyphRasterKind.SUBPIXEL : text::GlyphRasterKind.OUTLINE;
         result=plan.append(&run,x,0,{1,1,1,1},true);
     }
+    if (result==RasterResult.OK && pixels) result=plan.read_pixels();
+    if (emoji && result!=RasterResult.OK && result!=RasterResult.FULL)
+    {
+        // Retire partial color analyses/masks/interfaces before the one original
+        // glyph retry. Capacity failures and invalid public inputs never retry.
+        plan.close(); release(&colors);
+        plan.data.info.kind=text::GlyphRasterKind.OUTLINE;
+        result=plan.append(&run,x,0,{1,1,1,1},true);
+        if (result==RasterResult.OK && pixels) result=plan.read_pixels();
+    }
     if (result!=RasterResult.OK) return result;
     if (!plan.count) { plan.data.info={}; }
-    if (pixels && plan.data.info.mask_bytes)
-    {
-        plan.data.masks=mem::new_array(char,plan.data.info.mask_bytes);
-        foreach (i,layer : plan.data.layers[:plan.count])
-        {
-            Rect rect={layer.bounds.x,layer.bounds.y,(int)((long)layer.bounds.x+layer.bounds.width),(int)((long)layer.bounds.y+layer.bounds.height)};
-            if (plan.texture)
-            {
-                uint count=layer.length/4;
-                char[] rgb=mem::new_array(char,(sz)count*3); defer mem::free(rgb);
-                if (glyph_raster_api.alpha(plan.analyses[i],1,&rect,rgb.ptr,count*3)<0) return RasterResult.FAILED;
-                for (uint pixel=0;pixel<count;pixel++)
-                {
-                    uint at=layer.offset+pixel*4;
-                    plan.data.masks[at]=rgb[pixel*3]; plan.data.masks[at+1]=rgb[pixel*3+1];
-                    plan.data.masks[at+2]=rgb[pixel*3+2]; plan.data.masks[at+3]=0;
-                }
-            }
-            else if (glyph_raster_api.alpha(plan.analyses[i],0,&rect,plan.data.masks.ptr+layer.offset,layer.length)<0) return RasterResult.FAILED;
-        }
-    }
     *output=plan.data; plan.data={}; return RasterResult.OK;
 }
 

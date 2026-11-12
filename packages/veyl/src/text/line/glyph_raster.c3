@@ -9,7 +9,8 @@ const GLYPH_RASTER_WIDTH=2048;
 const GLYPH_RASTER_HEIGHT=1024;
 const GLYPH_RASTER_BYTES=8*1024*1024;
 struct GlyphRasterPhase { uint x,y; }
-enum GlyphRasterMode : uint { OUTLINE, PREFER_COLR, SUBPIXEL }
+// EMOJI is the renderer recovery policy; raw PREFER_COLR reports color faults.
+enum GlyphRasterMode : uint { OUTLINE, PREFER_COLR, SUBPIXEL, EMOJI }
 struct GlyphRasterOptions { float font_size,scale; GlyphRasterPhase phase; uint palette; GlyphRasterMode mode; }
 struct GlyphRasterBounds { int x,y; uint width,height; }
 enum GlyphRasterKind : uint { EMPTY, OUTLINE, COLR, SUBPIXEL }
@@ -23,7 +24,8 @@ fn GlyphRasterOptions glyph_raster_options(float actual_em_size,float scale=1)
 fn bool GlyphRasterOptions.valid(self)
 {
     if (!math::is_finite(self.font_size) || !math::is_finite(self.scale) || self.font_size<=0 || self.scale<=0 ||
-        self.phase.x>=4 || self.phase.y || self.palette>65535 || (uint)self.mode>2) return false;
+        self.phase.x>=4 || self.phase.y || self.palette>65535 || (uint)self.mode>3 ||
+        (self.mode==GlyphRasterMode.EMOJI && self.phase.x)) return false;
     double em=(double)self.font_size*(double)self.scale;
     return math::is_finite(em) && em>0 && em<=1000000 && (float)em>0;
 }

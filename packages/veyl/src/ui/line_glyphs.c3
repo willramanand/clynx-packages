@@ -22,7 +22,7 @@ fn GlyphLineInfo? Scene.prepare_line_glyphs(&self,text::TextLine line,GlyphInsta
     text::glyph_atlas_ok(&self.atlas)!;
     // Validate even an empty line; conversion also rejects overflowing scale.
     (void)glyph_placement(x,y,scale)!;
-    if ((uint)mode>2 || palette>65535) return text::INVALID_TEXT~;
+    if ((uint)mode>3 || palette>65535) return text::INVALID_TEXT~;
     text::ShapedCounts counts=line.shaped_counts()!;
     if (output.len<counts.glyphs) return text::TEXT_FULL~;
     GlyphLineWork* work=mem::new(GlyphLineWork); defer { work.rasters.close(); work.atlas.close(); mem::free(work); }
@@ -36,10 +36,10 @@ fn GlyphLineInfo? Scene.prepare_line_glyphs(&self,text::TextLine line,GlyphInsta
             if (work.covered[i]) return text::TEXT_FAILED~;
             work.covered[i]=true;
             text::ShapedGlyph glyph=work.glyphs[i];
-            GlyphPaintPolicy paint=(prefer_emoji || mode==text::GlyphRasterMode.SUBPIXEL) && glyph.is_emoji ? GlyphPaintPolicy.EMOJI : GlyphPaintPolicy.FOREGROUND;
+            GlyphPaintPolicy paint=mode==text::GlyphRasterMode.EMOJI || ((prefer_emoji || mode==text::GlyphRasterMode.SUBPIXEL) && glyph.is_emoji) ? GlyphPaintPolicy.EMOJI : GlyphPaintPolicy.FOREGROUND;
             GlyphPlacement placement=glyph_placement(x+glyph.position.x,y+metrics.baseline+glyph.position.y,scale,paint)!;
             text::GlyphRasterOptions options=text::glyph_raster_options(run.font_size,scale);
-            options.phase=placement.phase; options.mode=paint==GlyphPaintPolicy.EMOJI ? text::GlyphRasterMode.PREFER_COLR : mode; options.palette=palette;
+            options.phase=placement.phase; options.mode=paint==GlyphPaintPolicy.EMOJI ? text::GlyphRasterMode.EMOJI : mode; options.palette=palette;
             work.placements[i]=placement;
             work.paints[i]=paint;
             work.resources[i]=text::stage_line_raster(data,&work.rasters,{run.font.index,glyph.id.value,options})!;

@@ -12,7 +12,8 @@ struct RoutedBatch { windows::AnyWindowHandle window; input::Batch input; }
 // window handles may still perform checked failure while Host storage lives.
 struct Host { Host* anchor; State* state; windows::Registry windows; bool closed; }
 struct State @private { windows::Registry* windows; backend::Driver driver; backend::WindowServices services; input::Batch scratch; uint cursor; bool busy,pending_poll,pending_dpi_valid,preferences_dirty; DpiSnapshot pending_dpi; windows::AnyWindowHandle pending_window;
-    text::SubpixelSettings text_settings;bool text_settings_sampled,text_settings_available; }
+    text::SubpixelSettings text_settings;bool text_settings_sampled,text_settings_available;
+    gpui::ActiveWindowProviderToken active_provider; }
 fn State*? host_state(Host* host) @private
 {
     if (!host || !host.anchor || host.closed) return HOST_CLOSED~;
@@ -27,8 +28,13 @@ fn void? init_driver(Host* host, gpui::App* app, backend::Driver driver,backend:
     gpui::validate_app(app)!;
     if (host.anchor) return gpui::ALREADY_INITIALIZED~;
     if (!driver.open || !driver.close || !driver.poll || !driver.draw || !driver.key || !driver.text) return backend::UNAVAILABLE~;
+    gpui::active_provider_room(app)!;
+    // Registry and provider each own an explicit resource admission.
+    if(app.live_resources>uint::max-2)return gpui::CAPACITY~;
     State* state=mem::new(State); defer catch mem::free(state);
     host.windows.init(app)!; state.windows=&host.windows; state.driver=driver; state.services=services;
+    defer catch host.windows.close()!!;
+    state.active_provider=gpui::attach_active_provider(app,state,&query_active_window)!;
     host.anchor=host; host.state=state;
 }
 fn windows::Record*? target(State* state, windows::AnyWindowHandle handle) @private
@@ -39,8 +45,14 @@ fn windows::Record*? target(State* state, windows::AnyWindowHandle handle) @priv
 }
 fn void? Host.close(&self)
 {
-    State* state=host_state(self)!; state.busy=true; defer catch state.busy=false;
+    State* state=host_state(self)!;
+    // Validate the Host anchor before reading State; a copied Host may retain
+    // the State pointer after its original has closed. Reject provider detach
+    // before any record/native target retires.
+    gpui::active_provider_detach_preflight(state.active_provider)!;
+    state.busy=true; defer catch state.busy=false;
     state.windows.remove_all()!;state.pending_poll=false;state.pending_dpi_valid=false;state.pending_window={}; state.windows.close()!;
+    gpui::detach_active_provider(state.active_provider);
     mem::free(state); self.state=null; self.closed=true;
 }
 fn windows::AnyWindowHandle? Host.open(&self, ui::views::AnyView* root, String title="GPUI C3", uint width=960, uint height=640)

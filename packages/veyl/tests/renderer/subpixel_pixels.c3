@@ -1,4 +1,6 @@
 // Independent synthetic unequal-channel oracle; no native glyph/atlas dependency.
+// Correction equation/table adapted from GPUI (Zed Industries, Apache-2.0)
+// and Microsoft Terminal (Copyright Microsoft Corporation, MIT).
 module subpixel_pixel_check;
 import gpu @public, wgpu::raw @public, image, text, render::color, std::math, std::io, libc;
 wgpu::raw::WGPUBackendType selected_backend;
@@ -21,7 +23,8 @@ fn void pixel(char[] bytes,color::Linear expected)
 fn color::Linear oracle(color::Linear background,color::Linear ink,char[3] source,text::SubpixelSettings settings)
 {
     // Independent scalar expansion of pinned HLSL; no production shader helpers.
-    float luminance=0.30f*ink.r+0.59f*ink.g+0.11f*ink.b;
+    float[3] encoded={encode(ink.r),encode(ink.g),encode(ink.b)};
+    float luminance=0.30f*encoded[0]+0.59f*encoded[1]+0.11f*encoded[2];
     float k=settings.contrast*math::clamp(3-4*luminance,0.0f,1.0f);
     float[3] foreground={ink.r,ink.g,ink.b};float[3] dest={background.r,background.g,background.b};
     foreach (i,c:foreground)
@@ -29,7 +32,7 @@ fn color::Linear oracle(color::Linear background,color::Linear ink,char[3] sourc
         uint j=settings.bgr ? 2-(uint)i : (uint)i;
         float a=source[j]/255.0f;
         a=a*(1+k)/(1+a*k);
-        float g=((settings.gamma_ratios[0]*c+settings.gamma_ratios[1])*a+settings.gamma_ratios[2]*c+settings.gamma_ratios[3]);
+        float g=((settings.gamma_ratios[0]*encoded[i]+settings.gamma_ratios[1])*a+settings.gamma_ratios[2]*encoded[i]+settings.gamma_ratios[3]);
         float coverage=ink.a*(a+a*(1-a)*g);
         dest[i]=c*coverage+dest[i]*(1-coverage);
     }
@@ -57,9 +60,20 @@ fn void? run()
     quads[0]=quad(ink,settings);device.capture(quads[..],bytes[..],{},atlas,background)!;
     pixel(bytes[..],oracle(background,ink,coverage,settings));
     check(bytes[3]==110,"Subpixel RGB-only writes preserve target alpha");
-    settings=text::subpixel_settings(1.8f,1.7f,true);
+    // Literal pinned gamma1.8 coefficients; independent from production settings.
+    settings={.gamma_ratios={0.1469f*(65536.0f/65025),-0.8911f*(256.0f/255),1.4644f*(65536.0f/65025),-0.3234f*(256.0f/255)},.contrast=1.7f,.bgr=true};
     quads[0]=quad(ink,settings);device.capture(quads[..],bytes[..],{},atlas,background)!;
     pixel(bytes[..],oracle(background,ink,coverage,settings));
+    // V293 literal encoded-domain anchors. Former all-linear helper gives
+    // midtone G188 and saturated B196; brightness-only encoding gives B196.
+    // Existing two-code GPU tolerance remains unchanged.
+    check(math::abs((int)bytes[1]-185)<=2,"V293 midtone nonidentity gamma/contrast encoded anchor");
+    io::printfn("V293 midtone encoded correction RGBA=%d,%d,%d,%d ideal=108,185,201,110",bytes[0],bytes[1],bytes[2],bytes[3]);
+    color::Linear saturated={0.82f,0.025f,0.12f,0.67f};
+    quads[0]=quad(saturated,settings);device.capture(quads[..],bytes[..],{},atlas,background)!;
+    pixel(bytes[..],oracle(background,saturated,coverage,settings));
+    check(math::abs((int)bytes[0]-200)<=2 && math::abs((int)bytes[1]-132)<=2 && math::abs((int)bytes[2]-192)<=2 && bytes[3]==110,"V293 saturated encoded gamma anchor and preserved alpha");
+    io::printfn("V293 saturated encoded correction RGBA=%d,%d,%d,%d ideal=200,132,192,110",bytes[0],bytes[1],bytes[2],bytes[3]);
     // Every switch shares the same pixel so regrouping modes changes the result.
     color::Linear middle={0.8f,0.1f,0.25f,0.36f};
     gpu::Quad[3] ordered={quad(ink,settings),{.width=1,.height=1,.r=middle.r,.g=middle.g,.b=middle.b,.a=middle.a},quad({0.9f,0.2f,0.5f,0.75f},text::subpixel_settings(1,0))};

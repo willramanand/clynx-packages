@@ -42,7 +42,11 @@ struct DualSource {
     @location(0) @blend_src(0) foreground: vec4f,
     @location(0) @blend_src(1) coverage: vec4f,
 };
-fn corrected_alpha(sample: vec3f, ink: vec3f, contrast: f32, ratios: vec4f) -> vec3f {
+// Pinned HLSL color is encoded RGB. Encode only correction inputs;
+// foreground output and attachment composition retain C3 linear RGB.
+fn corrected_alpha(sample: vec3f, linear_ink: vec3f, contrast: f32, ratios: vec4f) -> vec3f {
+    let ink = select(1.055 * pow(linear_ink, vec3f(1.0 / 2.4)) - vec3f(0.055),
+                     linear_ink * 12.92, linear_ink <= vec3f(0.0031308));
     let brightness = dot(ink, vec3f(0.30, 0.59, 0.11));
     let enhanced = contrast * clamp(4.0 * (0.75 - brightness), 0.0, 1.0);
     let alpha = sample * (enhanced + 1.0) / (sample * enhanced + vec3f(1));

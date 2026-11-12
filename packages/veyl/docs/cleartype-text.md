@@ -62,5 +62,5 @@ window/DPI/compositor, IME/accessibility, performance and other OS qualification
 remain separate. See [executed validation](validation-cleartype-text.md) and
 [machine-readable results](cleartype-text-results.json). Renderer-selected
 [emoji paint](emoji-text.md) and [retained grayscale correction](grayscale-text.md)
-now have separate validation. RGB helper input domain, native color-error recovery
-and COLR bitmap/group opacity remain follow-up work at this milestone.
+now have separate validation. [RGB helper input and native color-error recovery](active-actions-and-emoji.md)
+are validated too. COLR bitmap/group opacity remains follow-up work at this milestone.

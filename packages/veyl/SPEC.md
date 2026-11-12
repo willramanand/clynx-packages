@@ -576,6 +576,11 @@ V290: App action scope ! callbacks use checked App-scoped propagation independen
 
 V291: persistent Window actions ! one explicitly owned typed consumer bridges committed Element capture/bubble entries to actual application callbacks; generation/cancel/close/source lifetime checked, registered dispatch suppresses duplicate legacy lexical delivery. Deferred Window request captures checked Window and weak logical focus identity, resolves binding against current committed tree at shared App FIFO delivery, missing binding falls back root. Focus/active-window changes cannot redirect queued target. Ordered Element propagation then App-global bubble; no resolver/raw/editor/keyticket/interceptor/report fabrication. Availability reads committed routes without invoking callbacks; faults/removal drop captures/scopes once, no silent success without delivery consumer.
 
+V292: App action target ! select native-active checked Window at request time via private Host providers, never ambient update scope or Tree active flag; selected Window update/delivery admission failure stays observable with no global redirect. No native-active Window dispatches App-only globals. App availability is active committed Window path OR globals, including failed Window query/update. Provider/query/Host teardown/reentry guards preserve live pointers and explicit App ownership; queued Window/focus remains captured through later activation changes.
+
+V293: RGB correction color domain ! source contrast brightness and per-channel gamma inputs use encoded ink reconstructed from bounded C3 linear RGB; output color/composition stays C3 linear and target alpha preserved. BGR/raw RGB0/feature fallback/order unchanged; independent synthetic and SDK glyph oracles distinguish encoded helper input from former linear helper input. No encoded swapchain output equivalence claim.
+
+V294: renderer emoji recovery ! automatic emoji color extraction failures/no-COLR/unsupported formats retry original monochrome phase0 once with full partial-analysis/mask cleanup; black paint ignores foreground. Native glyph/capacity/value validation remains checked; explicit raw PREFER_COLR API preserves failure semantics. Both metadata and pixel failures handled before publication, successful COLR unaffected, failed mono leaves old snapshots/cache/Scene untouched. Typed C3 policy/cache keys distinguish renderer fallback from explicit raw request; no swallowed capacity exhaustion.
 
 
 ## §T
@@ -888,6 +893,9 @@ T246|x|copy distinct native grayscale contrast and apply source scalar correctio
 T247|x|generalize App action callbacks to independent checked scopes and source no-Window global delivery|V290,V288,V175,I.app_actions,I.check
 T248|x|add persistent typed Window action delivery plus deferred focus-captured requests and availability|V291,V290,V288,V175,I.actions,I.app_actions,I.window_actions,I.check
 T249|x|reduce verification path traversal overhead while preserving fresh ancestor/link/hash checks|V175,V215,V271,I.check
+T250|x|route App actions and availability through native-active Host providers and checked Window requests|V292,V291,V290,V175,I.app_actions,I.check
+T251|x|use encoded ink inputs for source RGB contrast and gamma while retaining linear output composition|V293,V280,V289,V175,I.subpixel_text,I.check
+T252|x|recover renderer-selected emoji color extraction errors transactionally through original monochrome raster|V294,V287,V281,V175,I.subpixel_text,I.check
 
 ## §B
 
@@ -1495,6 +1503,10 @@ B599|2026-11-12|new App-scope/Window-delivery fixtures used unbraced ifs, initia
 B600|2026-11-12|new no-default-control compile fixture module name exceeded31characters and rejected before intended method boundary|shorten module name and require actual missing-method diagnostic; V290 unchanged
 B601|2026-11-12|new junction-boundary tooling fixture lacked managed-process permission to create its temporary NTFS junction and failed at setup|run bounded fixture with local permissions; actual junction rejection passes, no code-path bypass or weakened assertion, V175 unchanged
 B602|2026-11-12|native focused runner put optimization suffix in frozen safety name although wave output contract only accepts checked/unchecked|put O0/O1 suffix in suite name, preserve live paths and valid safety names; actual frozen GPU entry exercises fix, V175,V271
+B603|2026-11-12|source color-domain audit found older RGB gamma helper consumed C3 linear ink although pinned helper consumes encoded RGB|encode correction inputs while preserving linear output blend; independent source-domain oracle, V293
 B604|2026-11-12|new frozen grayscale focused invocation included helper tests but omitted the renderer module imported by its entry|include tests/renderer/grayscale_pixels.c3 explicitly before rerunning; source unchanged, V175,V271
 B605|2026-11-12|new App-only action frame checked generation room before matching handlers, faulting unmatched actions at serial exhaustion|check reentry before match and generation only for actual dispatch; unmatched path stays neutral, V290
 B606|2026-11-12|new global helper rejected normal deferred-effect invocation merely because App FIFO was flushing|allow synchronous global delivery from effects while keeping callback frame and recursive-flush guards, V290
+B607|2026-11-12|active-provider draft placed Host close preflight before checked header access, risking copied-host State access after original close; test draft also had visibility/pointer/alias errors|validate address-stable Host header before State and run copied-after-close/reentry probes; V292
+B608|2026-11-12|new emoji recovery oracle used local aliases, inspected unmaterialized lazy shape and assumed reset Atlas starts0|module-scope SDK aliases, materialize shaped_counts and respect shelf origin1; fixture corrections, V294 unchanged
+B609|2026-11-12|encoded RGB oracle positional settings initializers omitted newly appended grayscale contrast|use named fields to preserve explicit RGB-only zero gray policy; mechanical fixture correction, V293 unchanged

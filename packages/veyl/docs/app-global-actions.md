@@ -36,8 +36,9 @@ resets consumption before each callback. Close, recursive flush, reentry and
 stale controls remain checked without a Window or key report.
 
 Persistent Window consumers and deferred requests are described in
-[Window actions](window-actions.md). Native-active `App.dispatch_action`
-selection remains a separate integration step at this milestone. The
+[Window actions](window-actions.md). Native-active `App.dispatch_action` and
+availability now have [separate integration evidence](active-actions-and-emoji.md).
+Typed per-dispatch action payloads remain separate work. The
 Window context is a platform-independent C3 facade; current native execution is
 Windows only. Source: Zed GPUI app.rs/window.rs at
 `f0d896f2c18a543335eb155f729d36b624695591`, Apache-2.0.

@@ -2847,7 +2847,7 @@
     {
       "id": "crates/gpui/src/app.rs::App::method::on_action",
       "status": "partial",
-      "reason": "T245/T247 V288/V290 provide checked App-owned global captures with keyboard Window bubble default consumption and App-only newest-first delivery default propagation. App-scoped controls, optional Window accessor, effect/FIFO dispatch, cancellation and owned cleanup execute. Explicit subscriptions/Action IDs/bounded C3 owners adapt Rust closures. Native-active App dispatch facade and arbitrary typed action payload/catalog integration remain separate at this milestone.",
+      "reason": "T245/T247/T250 V288/V290/V292 provide checked App-owned captures with Window bubble default consumption and App-only newest-first default propagation, optional Window access, native-active App dispatch and effect/FIFO support. Explicit subscriptions/Action IDs/bounded owners adapt Rust closures. Actual per-dispatch typed payload transport and dynamic action catalog integration remain separate.",
       "implementation": [
         {
           "path": "src/core/app_action.c3",
@@ -2962,6 +2962,69 @@
         {
           "path": "docs/validation-grayscale-actions.md",
           "detail": "Complete frozen native/portable runtime and focused model/Host/deferred lifecycle regressions; full API coverage remains unset."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::active_window",
+      "status": "partial",
+      "reason": "T250/V292 implements checked native-active Host provider selection, request-time Window targeting and App-only fallback only when no Window is active. Selected update/admission failure never redirects globally; availability is active committed path OR globals despite Window failure. Ambient scopes and Tree flags are not native activation. C3 Action IDs/checked handles/explicit providers adapt source ownership; arbitrary typed action payload/catalog integration and other native backends remain separate.",
+      "implementation": [
+        {
+          "path": "src/core/active_window.c3",
+          "detail": "Private provider lifetime/identity guard and public App action/availability facade."
+        },
+        {
+          "path": "src/ui/window/desktop_actions.c3",
+          "detail": "Private owning-thread native State.active projection with Host/record busy preservation."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/active-actions-and-emoji.md",
+          "detail": "Frozen native/portable suites plus fake-service native-vs-ambient, queued target, failure, provider lifetime and actual typed model mutation regressions; broad visible activation not claimed."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::dispatch_action",
+      "status": "partial",
+      "reason": "T250/V292 implements checked native-active Host provider selection, request-time Window targeting and App-only fallback only when no Window is active. Selected update/admission failure never redirects globally; availability is active committed path OR globals despite Window failure. Ambient scopes and Tree flags are not native activation. C3 Action IDs/checked handles/explicit providers adapt source ownership; arbitrary typed action payload/catalog integration and other native backends remain separate.",
+      "implementation": [
+        {
+          "path": "src/core/active_window.c3",
+          "detail": "Private provider lifetime/identity guard and public App action/availability facade."
+        },
+        {
+          "path": "src/ui/window/desktop_actions.c3",
+          "detail": "Private owning-thread native State.active projection with Host/record busy preservation."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/active-actions-and-emoji.md",
+          "detail": "Frozen native/portable suites plus fake-service native-vs-ambient, queued target, failure, provider lifetime and actual typed model mutation regressions; broad visible activation not claimed."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::is_action_available",
+      "status": "partial",
+      "reason": "T250/V292 implements checked native-active Host provider selection, request-time Window targeting and App-only fallback only when no Window is active. Selected update/admission failure never redirects globally; availability is active committed path OR globals despite Window failure. Ambient scopes and Tree flags are not native activation. C3 Action IDs/checked handles/explicit providers adapt source ownership; arbitrary typed action payload/catalog integration and other native backends remain separate.",
+      "implementation": [
+        {
+          "path": "src/core/active_window.c3",
+          "detail": "Private provider lifetime/identity guard and public App action/availability facade."
+        },
+        {
+          "path": "src/ui/window/desktop_actions.c3",
+          "detail": "Private owning-thread native State.active projection with Host/record busy preservation."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/active-actions-and-emoji.md",
+          "detail": "Frozen native/portable suites plus fake-service native-vs-ambient, queued target, failure, provider lifetime and actual typed model mutation regressions; broad visible activation not claimed."
         }
       ]
     }

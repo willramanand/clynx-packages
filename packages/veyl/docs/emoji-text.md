@@ -21,8 +21,9 @@ clipping, opacity, signed origins/scales and failures. An authored monochrome
 font marked as emoji exercises actual DirectWrite NOCOLOR fallback. Complete
 frozen native/portable runtime and independent GPU checks pass; see
 [validation](validation-emoji-actions.md). Native color-raster
-error recovery, grayscale correction, COLR bitmap/group-opacity equivalence and
-broad font/platform qualification remain open.
+[error recovery](active-actions-and-emoji.md) and [grayscale correction](grayscale-text.md)
+now have separate validation. COLR bitmap/group opacity and broad font/platform
+qualification remain open at this milestone.
 
 Source: Zed GPUI window.rs::paint_emoji and direct_write.rs::rasterize_glyph at
 `f0d896f2c18a543335eb155f729d36b624695591`, Apache-2.0.

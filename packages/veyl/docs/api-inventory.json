@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "f4e02e45b52d960eb4b764b708da3e0691ab83fd9f45f7ad5adebd17b6db1779",
+  "parity_map_digest": "913df9d9e0c941fd8c4c9314610f6832203c8db4233681435bd3d3508f453e98",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -2902,7 +2902,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::active_window",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T250/V292 implements checked native-active Host provider selection, request-time Window targeting and App-only fallback only when no Window is active. Selected update/admission failure never redirects globally; availability is active committed path OR globals despite Window failure. Ambient scopes and Tree flags are not native activation. C3 Action IDs/checked handles/explicit providers adapt source ownership; arbitrary typed action payload/catalog integration and other native backends remain separate.",
+        "implementation": [
+          {
+            "path": "src/core/active_window.c3",
+            "detail": "Private provider lifetime/identity guard and public App action/availability facade."
+          },
+          {
+            "path": "src/ui/window/desktop_actions.c3",
+            "detail": "Private owning-thread native State.active projection with Host/record busy preservation."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/active-actions-and-emoji.md",
+            "detail": "Frozen native/portable suites plus fake-service native-vs-ambient, queued target, failure, provider lifetime and actual typed model mutation regressions; broad visible activation not claimed."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3408,7 +3427,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::dispatch_action",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T250/V292 implements checked native-active Host provider selection, request-time Window targeting and App-only fallback only when no Window is active. Selected update/admission failure never redirects globally; availability is active committed path OR globals despite Window failure. Ambient scopes and Tree flags are not native activation. C3 Action IDs/checked handles/explicit providers adapt source ownership; arbitrary typed action payload/catalog integration and other native backends remain separate.",
+        "implementation": [
+          {
+            "path": "src/core/active_window.c3",
+            "detail": "Private provider lifetime/identity guard and public App action/availability facade."
+          },
+          {
+            "path": "src/ui/window/desktop_actions.c3",
+            "detail": "Private owning-thread native State.active projection with Host/record busy preservation."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/active-actions-and-emoji.md",
+            "detail": "Frozen native/portable suites plus fake-service native-vs-ambient, queued target, failure, provider lifetime and actual typed model mutation regressions; broad visible activation not claimed."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4001,7 +4039,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::is_action_available",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T250/V292 implements checked native-active Host provider selection, request-time Window targeting and App-only fallback only when no Window is active. Selected update/admission failure never redirects globally; availability is active committed path OR globals despite Window failure. Ambient scopes and Tree flags are not native activation. C3 Action IDs/checked handles/explicit providers adapt source ownership; arbitrary typed action payload/catalog integration and other native backends remain separate.",
+        "implementation": [
+          {
+            "path": "src/core/active_window.c3",
+            "detail": "Private provider lifetime/identity guard and public App action/availability facade."
+          },
+          {
+            "path": "src/ui/window/desktop_actions.c3",
+            "detail": "Private owning-thread native State.active projection with Host/record busy preservation."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/active-actions-and-emoji.md",
+            "detail": "Frozen native/portable suites plus fake-service native-vs-ambient, queued target, failure, provider lifetime and actual typed model mutation regressions; broad visible activation not claimed."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4510,7 +4567,7 @@
       "id": "crates/gpui/src/app.rs::App::method::on_action",
       "status": "partial",
       "review": {
-        "reason": "T245/T247 V288/V290 provide checked App-owned global captures with keyboard Window bubble default consumption and App-only newest-first delivery default propagation. App-scoped controls, optional Window accessor, effect/FIFO dispatch, cancellation and owned cleanup execute. Explicit subscriptions/Action IDs/bounded C3 owners adapt Rust closures. Native-active App dispatch facade and arbitrary typed action payload/catalog integration remain separate at this milestone.",
+        "reason": "T245/T247/T250 V288/V290/V292 provide checked App-owned captures with Window bubble default consumption and App-only newest-first default propagation, optional Window access, native-active App dispatch and effect/FIFO support. Explicit subscriptions/Action IDs/bounded owners adapt Rust closures. Actual per-dispatch typed payload transport and dynamic action catalog integration remain separate.",
         "implementation": [
           {
             "path": "src/core/app_action.c3",
@@ -151891,11 +151948,11 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 89,
+    "reviewed_items": 92,
     "statuses": {
       "adapted": 78,
-      "partial": 11,
-      "unreviewed": 5088
+      "partial": 14,
+      "unreviewed": 5085
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

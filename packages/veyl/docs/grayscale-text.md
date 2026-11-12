@@ -20,8 +20,9 @@ identity. Unavailable settings use identity coverage.
 
 Legacy `Scene.shaped_run`/`color_run` remain raw. COLR planes receive source scalar
 correction with ordered C3 linear composition; source encoded bitmap flattening
-and group opacity remain open. The older RGB helper's encoded-input correction
-is a separate follow-up. No encoded Windows swapchain byte-parity claim is made.
+and group opacity remain open. The RGB helper now has separate
+[encoded-input validation](active-actions-and-emoji.md). No encoded Windows
+swapchain byte-parity claim is made.
 
 Independent SDK getter and raw coverage probes, seven double-precision scalar
 anchors and offscreen comparisons cover this scope. Source: pinned GPUI

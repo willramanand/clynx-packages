@@ -1017,3 +1017,12 @@ Native-activeAppselection, RGBhelperinput andemojierrorrecovery remain nextwork;
 COLRbitmap/groupopacity andbroaderqualification stayopen. Fixed61%overall/
 68%Windows;89reviewedmappings, semanticAPIcoverageunset, Kitexcluded. See
 docs/validation-grayscale-actions.md.
+
+T250–T252 add native-active App action routing/availability, correct RGB helper
+color-domain inputs and recover automatic emoji color extraction failures before
+one original monochrome retry. Full1187-input optimized native/portable andfour
+synthetic backend/safety cases pass; actual-glyph GPU80frames/1,638,400channels
+pass withzero mismatches. OldRGBhelper redG188versus185 caught the domain error;
+sourcecorrection fixed it without widening tolerance. COLRgroupopacity andtyped
+actionpayload/catalog follow; fixed61%overall/68%Windows,92source mappings and
+semanticcoverageunset. See docs/active-actions-and-emoji.md.

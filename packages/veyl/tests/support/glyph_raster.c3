@@ -18,7 +18,7 @@ fn GlyphRasterResult Layout.shaped_glyph_raster(&self,uint font,uint glyph,text:
         return raster_status;
     }
     bool subpixel=options.mode==text::GlyphRasterMode.SUBPIXEL;
-    uint count=raster_max_bytes ? 4 : raster_max_layers ? 64 : options.mode!=text::GlyphRasterMode.PREFER_COLR ? 1 : 3;
+    uint count=raster_max_bytes ? 4 : raster_max_layers ? 64 : (options.mode==text::GlyphRasterMode.PREFER_COLR || options.mode==text::GlyphRasterMode.EMOJI) ? 3 : 1;
     output.info.kind=subpixel ? text::GlyphRasterKind.SUBPIXEL : count==1 ? text::GlyphRasterKind.OUTLINE : text::GlyphRasterKind.COLR;
     output.info.layers=count;
     uint bytes=0;

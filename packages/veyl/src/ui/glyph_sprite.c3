@@ -31,7 +31,8 @@ fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement 
 {
     text::GlyphAtlasEntry* entry=text::glyph_sprite_resource(&self.atlas,sprite)!;
     if (!foreground.bounded() || !math::is_finite(opacity) || opacity<0 || opacity>1 || (uint)paint>1 ||
-        (paint==GlyphPaintPolicy.EMOJI && (placement.phase.x || entry.info.options.mode!=text::GlyphRasterMode.PREFER_COLR)) ||
+        (paint==GlyphPaintPolicy.EMOJI && (placement.phase.x ||
+            (entry.info.options.mode!=text::GlyphRasterMode.PREFER_COLR && entry.info.options.mode!=text::GlyphRasterMode.EMOJI))) ||
         !math::is_finite(placement.scale) || placement.scale<=0 || placement.phase.x>=4 || placement.phase.y ||
         placement.scale!=entry.info.options.scale || placement.phase.x!=entry.info.options.phase.x ||
         math::abs((long)placement.device_x)>1000000 || math::abs((long)placement.device_y)>1000000) return INVALID_RECT~;

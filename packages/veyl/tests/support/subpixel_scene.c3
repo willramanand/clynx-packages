@@ -35,7 +35,7 @@ fn void run() @noinline
     checks::check(scene.atlas.glyph_sprite_info(instances[0].sprite)!!.raster.kind==text::GlyphRasterKind.SUBPIXEL &&
         instances[0].paint==ui::GlyphPaintPolicy.FOREGROUND && instances[0].placement.phase.x==1 &&
         instances[1].paint==ui::GlyphPaintPolicy.EMOJI && !instances[1].placement.phase.x &&
-        scene.atlas.glyph_sprite_info(instances[1].sprite)!!.options.mode==text::GlyphRasterMode.PREFER_COLR,
+        scene.atlas.glyph_sprite_info(instances[1].sprite)!!.options.mode==text::GlyphRasterMode.EMOJI,
         "Per-glyph emoji classification selects COLR independently of shared monochrome physical font flags");
     (void)scene.prepare_line_glyphs(original,instances[..],10.375f,10,1,text::GlyphRasterMode.PREFER_COLR)!!;
     checks::check(instances[1].paint==ui::GlyphPaintPolicy.FOREGROUND && instances[1].placement.phase.x==1,
@@ -44,12 +44,12 @@ fn void run() @noinline
     ui::StyledGlyphLineInfo styled_info=scene.prepare_styled_line_glyphs_for_renderer(context,styled,decorated[..],operations[..],10.375f,10,30)!!;
     checks::check(styled_info.instances==2 && scene.atlas.glyph_sprite_info(decorated[0].instance.sprite)!!.raster.kind==text::GlyphRasterKind.SUBPIXEL &&
         decorated[0].instance.placement.phase.x==1 && !decorated[1].instance.placement.phase.x &&
-        decorated[1].instance.paint==ui::GlyphPaintPolicy.EMOJI && scene.atlas.glyph_sprite_info(decorated[1].instance.sprite)!!.options.mode==text::GlyphRasterMode.PREFER_COLR,
+        decorated[1].instance.paint==ui::GlyphPaintPolicy.EMOJI && scene.atlas.glyph_sprite_info(decorated[1].instance.sprite)!!.options.mode==text::GlyphRasterMode.EMOJI,
         "Styled preparation accepts RGB and COLR branches in one atomic batch");
     context.supported=false;
     (void)scene.prepare_styled_line_glyphs_for_renderer(context,styled,decorated[..],operations[..],10,10,30)!!;
     checks::check(scene.atlas.glyph_sprite_info(decorated[0].instance.sprite)!!.options.mode==text::GlyphRasterMode.OUTLINE &&
-        scene.atlas.glyph_sprite_info(decorated[1].instance.sprite)!!.options.mode==text::GlyphRasterMode.PREFER_COLR,
+        scene.atlas.glyph_sprite_info(decorated[1].instance.sprite)!!.options.mode==text::GlyphRasterMode.EMOJI,
         "Styled grayscale fallback rerasterizes text while retaining per-glyph emoji color preference");
     context.supported=true;
     styled_info=scene.prepare_styled_line_glyphs_for_renderer(context,styled,decorated[..],operations[..],10,10,30)!!;

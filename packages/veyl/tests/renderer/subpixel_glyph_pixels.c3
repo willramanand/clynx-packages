@@ -56,7 +56,9 @@ fn float encode(float value)
 fn color::Linear blend(color::Linear dest,color::Linear ink,char[] masks,text::SubpixelSettings settings)
 {
     float[3] fg={ink.r,ink.g,ink.b}; float[3] background={dest.r,dest.g,dest.b};
-    float k=settings.contrast*math::clamp(3-4*(0.30f*ink.r+0.59f*ink.g+0.11f*ink.b),0.0f,1.0f);
+    // Pinned HLSL correction consumes encoded ink; blending below stays linear.
+    float[3] encoded={encode(ink.r),encode(ink.g),encode(ink.b)};
+    float k=settings.contrast*math::clamp(3-4*(0.30f*encoded[0]+0.59f*encoded[1]+0.11f*encoded[2]),0.0f,1.0f);
     for (uint c=0;c<3;c++)
     {
         uint source=masks.len==1 ? 0 : settings.bgr ? 2-c : c;
@@ -64,7 +66,7 @@ fn color::Linear blend(color::Linear dest,color::Linear ink,char[] masks,text::S
         if (masks.len==3)
         {
             a=a*(1+k)/(1+a*k);
-            float correction=(settings.gamma_ratios[0]*fg[c]+settings.gamma_ratios[1])*a+settings.gamma_ratios[2]*fg[c]+settings.gamma_ratios[3];
+            float correction=(settings.gamma_ratios[0]*encoded[c]+settings.gamma_ratios[1])*a+settings.gamma_ratios[2]*encoded[c]+settings.gamma_ratios[3];
             a+=a*(1-a)*correction;
         }
         float coverage=ink.a*a; background[c]=fg[c]*coverage+background[c]*(1-coverage);
@@ -144,7 +146,7 @@ fn void? frame(gpu::Offscreen* device,uint sample,uint phase,float scale) @noinl
     check(dw::live_objects==baseline,"Snapshot, line, font and all native source owners close before Scene paint/upload");
     // Literal source gamma1.8 table entry with independent normalization;
     // Microsoft Terminal MIT / GPUI Apache-2.0 attribution above applies.
-    text::SubpixelSettings settings=sample==1 ? (text::SubpixelSettings){{0.1469f*(65536.0f/65025),-0.8911f*(256.0f/255),1.4644f*(65536.0f/65025),-0.3234f*(256.0f/255)},1.7f,true} : (text::SubpixelSettings){.contrast=0};
+    text::SubpixelSettings settings=sample==1 ? (text::SubpixelSettings){.gamma_ratios={0.1469f*(65536.0f/65025),-0.8911f*(256.0f/255),1.4644f*(65536.0f/65025),-0.3234f*(256.0f/255)},.contrast=1.7f,.bgr=true} : (text::SubpixelSettings){.contrast=0};
     color::Linear ink={0.16f,0.71f,0.33f,0.58f}; float opacity=sample%2 ? 0.55f : 1; ink.a*=opacity;
     bool clipped=sample%2!=0;
     if (clipped) { scene.@clip({20,12,42,37}) { scene.glyph_line(instances[..],{ink.r,ink.g,ink.b,0.58f},opacity,settings)!; }!; }
@@ -261,7 +263,7 @@ fn void? emoji_frame(gpu::Offscreen* device,bool styled,float scale) @noinline
     text::GlyphSpriteInfo sprite=scene.atlas.glyph_sprite_info(plain[0].sprite)!;
     check(plain[0].paint==ui::GlyphPaintPolicy.EMOJI && !plain[0].placement.phase.x &&
         plain[0].placement.device_x==at.device_x && plain[0].placement.device_y==at.device_y &&
-        sprite.options.mode==text::GlyphRasterMode.PREFER_COLR && sprite.raster.kind==text::GlyphRasterKind.OUTLINE,
+        sprite.options.mode==text::GlyphRasterMode.EMOJI && sprite.raster.kind==text::GlyphRasterKind.OUTLINE,
         "Actual NOCOLOR fallback uses copied emoji policy, whole device origin and phase-zero A8");
     decorated.release()!; line.release()!; service.close()!; system.close()!; file.release()!; fonts.close()!;
     check(dw::live_objects==baseline,"All emoji native/font/layout owners close before copied paint/upload");

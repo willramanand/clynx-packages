@@ -2,6 +2,7 @@
 // Apache-2.0. Bounded queued C3 notices and pre-reserved dying-state transport
 // are explicit adaptations; no implicit retain, Rust move or native owner.
 module gpui;
+import ui::windows;
 excuse { RELEASE_VALUE_EMPTY }
 const LIFECYCLE_LIMIT=64;
 enum ReleasePhase @private { EMPTY,HELD,LIVE,QUEUED }
@@ -28,6 +29,8 @@ struct WindowLifecycleState @private
     PendingInputSource*[LIFECYCLE_LIMIT] pending_sources;
     bool[LIFECYCLE_LIMIT] promised_notices;uint pending_reserved,pending_packets;
     KeyReportState* keys;
+    ActiveWindowProvider[LIFECYCLE_LIMIT] active_providers;ulong active_provider_serial;
+    bool active_window_query;
 }
 fn WindowLifecycleState* lifecycle_state(App* app) @private
 {if(!app.window_lifecycle)app.window_lifecycle=mem::new(WindowLifecycleState);return app.window_lifecycle;}

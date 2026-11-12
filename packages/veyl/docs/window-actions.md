@@ -32,5 +32,6 @@ deferred status; removed Window generations cancel delivery without redirecting
 to another Window or globals. Callback faults unwind scopes and owned captures.
 
 The normal explicit App flush loop remains in use. Native-active App-level
-selection is a separate integration step. Source: Zed GPUI window.rs at
+selection is documented in [App routing](active-actions-and-emoji.md).
+Source: Zed GPUI window.rs at
 `f0d896f2c18a543335eb155f729d36b624695591`, Apache-2.0.

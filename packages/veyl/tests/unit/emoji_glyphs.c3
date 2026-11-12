@@ -12,6 +12,11 @@ fn text::GlyphRasterSnapshot tile(text::GlyphRasterRegistry* registry,bool color
 }
 fn void run() @noinline
 {
+    text::GlyphRasterOptions recovered=text::glyph_raster_options(20); recovered.mode=text::GlyphRasterMode.EMOJI;
+    checks::check(recovered.valid(),"Typed renderer recovery policy admits phase0 independently of raw COLR extraction");
+    recovered.phase.x=1;
+    checks::check(!recovered.valid(),"Typed renderer recovery rejects nonzero phase");
+    recovered.phase.x=0;
     ui::GlyphPaintPolicy emoji=ui::GlyphPaintPolicy.EMOJI;
     ui::GlyphPlacement p=ui::glyph_placement(2.5f,-2.5f,1,emoji)!!;
     checks::check(p.device_x==2 && p.device_y==-2 && !p.phase.x && !p.phase.y,"Emoji whole-pixel positive/negative ties round toward zero with phase0");
@@ -25,6 +30,11 @@ fn void run() @noinline
     text::GlyphRasterRegistry registry; registry.init()!!;
     text::GlyphRasterSnapshot mono=tile(&registry); text::GlyphRasterSnapshot color=tile(&registry,true);
     text::GlyphSprite mono_sprite=scene.atlas.prepare_glyph(mono)!!; text::GlyphSprite color_sprite=scene.atlas.prepare_glyph(color)!!;
+    char[4] recovery_masks={0,64,128,255}; text::GlyphRasterLayer[1] recovery_layers={{{-1,-2,2,2},0,4,{1,1,1,1},true}};
+    text::GlyphRasterSnapshot recovery=text::glyph_raster_snapshot(&registry,recovered,{{-1,-2,2,2},1,4,text::GlyphRasterKind.OUTLINE},recovery_masks[..],recovery_layers[..])!!;
+    text::GlyphSprite recovery_sprite=scene.atlas.prepare_glyph(recovery)!!; recovery.release()!!;
+    checks::check(recovery_sprite.index!=mono_sprite.index && scene.atlas.glyph_sprite_info(recovery_sprite)!!.options.mode==text::GlyphRasterMode.EMOJI,
+        "Identical recovered and raw A8 bytes retain distinct typed policy/cache identities");
     ui::GlyphInstance[2] instances={{mono_sprite,{20,20,{},1},ui::GlyphPaintPolicy.FOREGROUND}, {mono_sprite,{24,20,{},1},emoji}};
     ui::GlyphInstance[1] palette={{color_sprite,{30,20,{},1},emoji}};
     mono.release()!!; color.release()!!; registry.close()!!;
@@ -40,6 +50,10 @@ fn void run() @noinline
     scene.reset(); scene.glyph_sprite(mono_sprite,{20,20,{},1},foreground,0.5f)!!;
     checks::check(scene.count==1 && scene.quads[0].r==1 && scene.quads[0].a==0.1f,"Explicit raw PREFER_COLR sprite keeps its existing foreground behavior");
     text::SubpixelSettings correction=text::subpixel_settings(1.8f,0.25f,false,0.625f);
+    ui::GlyphInstance[1] recovery_instance={{recovery_sprite,{30,20,{},1},emoji}};
+    scene.reset(); scene.glyph_line(recovery_instance[..],foreground,0.5f,correction)!!;
+    checks::check(scene.count==1 && !scene.quads[0].image_mode && !scene.quads[0].r && !scene.quads[0].g && !scene.quads[0].b && scene.quads[0].a==0.5f,
+        "Typed recovered outline paints foreground-independent black with raw coverage and element opacity");
     scene.reset(); scene.glyph_line(instances[..],foreground,0.5f,correction)!!;
     checks::check(scene.quads[0].image_mode==8 && scene.quads[0].gradient_x==0.625f && !scene.quads[1].image_mode,"Ordinary grayscale corrects but emoji OUTLINE remains raw black coverage");
     scene.reset(); scene.glyph_line(palette[..],foreground,0.5f,correction)!!;
