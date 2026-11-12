@@ -49,8 +49,11 @@ fn void variable_explicit_scroll(ScrollData* data,ScrollRequest request) @privat
 fn bool variable_end_intent(NodeData* node,ScrollData* scroll) @private
 {
     ScrollRequest request=list_request(node,scroll);
+    if(request==ScrollRequest.LIST_REVEAL && node.variable_behavior.mode==ListFollowMode.TAIL && node.variable_behavior.following)return true;
     if(request!=ScrollRequest.NONE && !(request==ScrollRequest.ANCHOR && scroll.anchor_axis==ScrollAxis.HORIZONTAL))return request==ScrollRequest.BOTTOM || (request==ScrollRequest.LIST_POSITION && scroll.index>=node.variable_capture.data.count);
     if(node.variable_behavior.mode==ListFollowMode.TAIL && node.variable_behavior.following)return true;
+    if(scroll.list_reveal_anchor_known && scroll.variable_data && scroll.variable_data.identity==node.variable_capture.data.identity &&
+        scroll.variable_data.reset_revision==node.variable_capture.data.reset_revision)return false;
     if(node.variable_options.alignment!=ListAlignment.BOTTOM)return false;
     ui::list::Data* data=node.variable_capture.data;
     return node.variable_behavior.bottom_anchor || !scroll.variable_data || scroll.variable_data.identity!=data.identity || scroll.variable_data.reset_revision!=data.reset_revision;

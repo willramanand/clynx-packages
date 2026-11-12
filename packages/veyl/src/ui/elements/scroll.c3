@@ -71,7 +71,7 @@ fn ScrollResult2D? Tree.scroll_by(&self, float x, float y, ScrollDelta delta)
         target=region.parent;
     }
     if(callbacks.count && !listener_tree_busy(self))callback_guard=enter_listener_tree(self)!;
-    if(consumed_x || consumed_y || callbacks.count)self.app.invalidate()!;
+    if(consumed_x || consumed_y || callbacks.count || callbacks.touched_count)self.app.invalidate()!;
     if (consumed_x || consumed_y)
     {
         if (consumed_y) cancel_variable_pending(self,changed[..],offsets_y[..])!;

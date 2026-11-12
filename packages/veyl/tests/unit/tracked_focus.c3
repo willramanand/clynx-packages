@@ -62,13 +62,13 @@ fn void multi_tree_and_tabs()
     check(a.is_focused(&tree)!! && a.is_focused(&other)!!,"One same-App owned identity can bind and focus independently in multiple Trees");
     (void)tree.key(input::Key.TAB,true)!!;
     check(tree.focused()!!.equals(id(&tree,4)),"Default false tab-stop skips owned targets while legacy traversal stays enabled");
-    a.set_tab_stop(true)!!; b.set_tab_stop(true)!!; b.set_tab_index(-3)!!;
+    a.set_tab_stop(true)!!; b.set_tab_stop(true)!!; b.set_tab_index(-3)!!; frame(&tree,a,b)!!;
     tree.focus({})!!; (void)tree.key(input::Key.TAB,true)!!;
     check(b.is_focused(&tree)!!,"Signed negative tab index sorts before zero-index legacy/owned targets");
     (void)tree.key(input::Key.TAB,true)!!; check(a.is_focused(&tree)!!,"Equal zero tab indices retain committed source order");
     (void)tree.key(input::Key.TAB,true)!!; check(tree.focused()!!.equals(id(&tree,4)),"Legacy zero-index target keeps its stable tie order");
     (void)tree.key(input::Key.TAB,true,false,input::SHIFT)!!; check(a.is_focused(&tree)!!,"Reverse Tab follows the same signed stable ordering");
-    a.set_tab_stop(false)!!; a.focus(&tree)!!;
+    a.set_tab_stop(false)!!; frame(&tree,a,b)!!; a.focus(&tree)!!;
     check(a.is_focused(&tree)!!,"Programmatic focus remains independent of tab-stop eligibility");
     (void)tree.key(input::Key.TAB,true)!!; check(tree.focused()!!.equals(id(&tree,4)),"Non-stop focused target remains a positional anchor for the next tab stop");
     (void)tree.pointer({1,1,true,false,true,false})!!;

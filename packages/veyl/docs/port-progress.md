@@ -2,8 +2,8 @@
 
 Baseline 1, 2026-11-12. Kit excluded.
 
-**Overall estimate: 58%** (58/100 capability milestones).
-**Windows-core estimate: 64%** (58/90 milestones).
+**Overall estimate: 59%** (59/100 capability milestones).
+**Windows-core estimate: 66%** (59/90 milestones).
 
 These are planning estimates from a fixed scope-grouped checklist, not audited
 exported-symbol coverage, engineering-hours completion or release readiness.
@@ -22,7 +22,7 @@ separately and does not inflate this GPUI-port percentage.
 | Text and typography | 7 / 10 |
 | Rendering, assets and effects | 6 / 10 |
 | Tasks and execution | 7 / 10 |
-| Scrolling and virtualization | 4 / 5 |
+| Scrolling and virtualization | 5 / 5 |
 | Windows native lifecycle/services | 2 / 5 |
 | macOS native adapter | 0 / 5 |
 | Linux native adapter | 0 / 5 |
@@ -186,3 +186,5 @@ see [focused evidence](validation-hidden-provider.md).
 T196/T197/T199 are integrated: committed focus observations, explicit system preferences and typography authoring. Four964-input O1 runtime modes,93 compiler rejections and67 tooling tests pass. Fixed58%overall/64%Windows; see [evidence](validation-focus-preferences-typography.md).
 
 T201/T202 rich clipboard and interactive/accessibility cache reuse are integrated. T200 list callbacks/query/drag/readiness execute; exact source reveal policy still open. Four1000-input runtime modes pass;101 rejection/67 tooling checks on preceding A inputs. Fixed58%overall/64%Windows; [evidence](validation-list-clipboard-cache.md).
+
+T200/T203 final1005-input four O1 integration modes pass. Original LIST-05 earned after exact source reveal/painted-tail closure: fixed59%overall/66%Windows. Full focus identity closure remainsT206; [evidence](validation-focus-tab-list.md).

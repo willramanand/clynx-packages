@@ -42,6 +42,7 @@ struct Element
 {
     ui::accessibility::SemanticRef semantic_description;
     listeners::Set event_listeners; // borrowed until checked frame/description admission
+    TabGroup tab_grouping;
     Key key;
     float paint_opacity; bool has_opacity;
     ui::layout::GridOptions grid_options;
@@ -309,6 +310,7 @@ struct State @private
     gpui::WeakFocusHandle logical_focus;
     gpui::FocusSnapshot committed_focus_snapshot,staged_focus_snapshot;
     bool focus_disabled;
+    TabOrder* tab_order;
     ElementId[LIMIT] focus_scopes,candidate_focus_scopes;
     uint focus_scope_count,candidate_focus_scope_count;
     FocusTrapEntry[DEPTH] focus_traps;
@@ -424,6 +426,7 @@ fn void? Tree.init(&self, gpui::App* app)
     self.state = state;
     state.owner=self;
     state.device_scale=1;
+    state.tab_order=mem::new(TabOrder);
     self.state.window_active = true;
     self.state.binding_generation = 1;
     self.state.chords.resolver.timeout_ms = 1000;
@@ -441,6 +444,7 @@ fn void? Tree.close(&self)
     unbind_scrolls(self);
     drop_focus_bindings(state);
     state.layout_engine.release()!; state.layout_registry.close()!;
+    mem::free(state.tab_order);
     mem::free(state.scene); mem::free(state.staging); mem::free(state);
     self.state = null;
     gpui::detach_resource(self.app);
@@ -777,6 +781,7 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
     }
     if (!node.clip_bounds.width || !node.clip_bounds.height) { ui::fade_quads(state.staging,own_first,opacity); return; }
     paint_listeners(state,index);
+    register_tab_node(state,index);
     state.staging.@clip(node.clip_bounds)
     {
         if (node.style.has_background)
@@ -832,9 +837,11 @@ fn void? Frame.paint(self)
     foreach (node : state.nodes[:state.node_count]) if (node.uniform_deco_root && !node.uniform_deco_ready) return WRONG_PHASE~;
     state.staging.reset();
     prepare_listener_nodes(state);
+    begin_tab_order(state);
     Hit hovered = hit_at(state.candidate_hits[:state.candidate_hit_count], state.pointer.x, state.pointer.y);
     paint_node(state, 0, hovered.id)!;
     paint_deferred_nodes(state,hovered.id)!;
+    complete_tab_order(state);
     state.staging.scale_output(state.device_scale)!;
     stage_cache_snapshots(state)!;
     state.phase = Phase.PAINTED;
@@ -873,6 +880,7 @@ fn void? Frame.commit(self)
     state.hits = state.candidate_hits; state.hit_count = state.candidate_hit_count;
     state.scroll_regions = state.candidate_scroll_regions; state.scroll_count = state.candidate_scroll_count;
     state.focus_entries = state.candidate_focus; state.focus_count = state.candidate_focus_count;
+    commit_tab_order(state);
     state.focus_scopes=state.candidate_focus_scopes; state.focus_scope_count=state.candidate_focus_scope_count;
     state.fields = state.candidate_fields; state.field_count = state.candidate_field_count;
     state.actions = state.candidate_actions; state.action_count = state.candidate_action_count;

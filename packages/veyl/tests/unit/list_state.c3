@@ -25,6 +25,9 @@ fn void queries_and_scrollbar() @noinline
     f.handle.list_scroll_to({1,5})!!;f.draw(false,200)!!;
     f.handle.list_scroll_by(50)!!;check(f.handle.list_logical_scroll_top()!!.index==2 && f.handle.list_logical_scroll_top()!!.offset==5,"relative scroll resolves source position");
     f.draw(false,200)!!;check(f.handle.offset()!!.y==105,"relative request commits actual geometry");
+    f.handle.set_follow_mode(el::ListFollowMode.TAIL)!!;f.draw(false,200)!!;
+    f.handle.list_scroll_by(-50)!!;f.draw(false,200)!!;
+    check(f.handle.offset()!!.y==750 && !f.handle.is_following_tail()!!,"relative Tail scroll starts at painted logical top and pauses following");
     f.handle.set_follow_mode(el::ListFollowMode.TAIL)!!;f.draw(false,200)!!;f.handle.scrollbar_drag_started()!!;
     grown[0].height=1050;f.model.cache_measurements(9,grown[..])!!;f.draw(false,200)!!;
     f.handle.set_offset_from_scrollbar({0,-799.5})!!;f.handle.scrollbar_drag_ended()!!;f.draw(false,200)!!;
@@ -222,9 +225,54 @@ fn void wrong_viewport_admission() @noinline
     }!!;
     check(f.handle.info()!!.error==el::NOT_VARIABLE_LIST && !f.handle.info()!!.pending,"prebind source request resolves wrong viewport with typed error");
     ulong revision=el::scroll_data(f.handle)!!.revision;
-    check(@fault_is(f.handle.list_scroll_to({0,0}),el::NOT_VARIABLE_LIST) && @fault_is(f.handle.list_scroll_to_end(),el::NOT_VARIABLE_LIST),"bound wrong-type source requests reject");
+    check(@fault_is(f.handle.list_scroll_to({0,0}),el::NOT_VARIABLE_LIST) && @fault_is(f.handle.list_scroll_to_end(),el::NOT_VARIABLE_LIST) &&
+        @fault_is(f.handle.list_scroll_to_reveal_item(1),el::NOT_VARIABLE_LIST),"bound wrong-type source requests reject");
     check(el::scroll_data(f.handle)!!.revision==revision,"wrong-type admission preserves request state");
     f.handle.set_offset({0,20})!!;f.draw()!!;check(!f.handle.info()!!.error,"ordinary request and variable rebind recover after type fault");
     f.close();
 }
-fn void run(){queries_and_scrollbar();handlers_and_readiness();zero_viewport_and_source_queries();replacement_and_expiry();listener_interception_and_reset();numeric_admission_and_weak_model();cleanup_keeps_tree_guard();bottom_scrollbar_policy();wrong_viewport_admission();io::printn("ListState V233 authoring/query/drag/callback/readiness checks passed");}
+fn void? draw_padded(base::Fixture* f,float height=40,float padding=5,bool measured=true)
+{
+    f.tree.@frame({0,0,100,height},el::box((el::Key)1,0).column(0,0);el::Frame frame)
+    {
+        el::Node list=frame.variable_list(frame.root()!,el::box((el::Key)2,height).inset(padding),f.model,f.handle)!;frame.layout()!;
+        if(measured){frame.@measured_variable_rows(list;el::Frame target,uint index,el::Node row){f.row(target,row,index,true)!;}!;}
+        else {frame.@variable_rows(list;uint index,el::Node row){f.row(frame,row,index,false)!;}!;}
+        frame.prepaint()!;frame.paint()!;frame.commit()!;
+    }!;
+}
+fn void source_reveal_policy() @noinline
+{
+    base::Fixture* f=mem::new(base::Fixture);defer mem::free(f);f.init();
+    li::Size[1] tall={{100,100}};f.model.cache_measurements(2,tall[..])!!;f.heights[2]=100;draw_padded(f)!!;
+    f.handle.reveal_item(2)!!;draw_padded(f)!!;
+    check(f.handle.offset()!!.y==40,"existing generic measured NEAREST keeps oversized START policy");
+    f.handle.scroll_to_top()!!;draw_padded(f)!!;f.handle.list_scroll_to_reveal_item(2)!!;
+    li::Position top=f.handle.list_logical_scroll_top()!!;check(top.index==2&&top.offset==70,"source later tall item derives bottom with both padding sides");
+    draw_padded(f)!!;check(f.handle.offset()!!.y==110,"source tall reveal commits BOTTOM not generic START");
+    el::ListBounds authored=f.handle.bounds_for_list_item(2)!!;
+    check(authored.present&&authored.value.x==5&&authored.value.width==90&&authored.value.y == -70,"source bounds use retained anchor and horizontal padding without vertical padding");
+    f.handle.list_scroll_to_reveal_item(2)!!;draw_padded(f)!!;check(f.handle.offset()!!.y==40,"source current anchor item chooses START");
+    f.handle.list_scroll_to_reveal_item(0)!!;draw_padded(f)!!;check(f.handle.offset()!!.y==0,"source earlier item chooses START");
+    draw_padded(f,40,0)!!;draw_padded(f,0,0)!!;f.handle.list_scroll_to_reveal_item(1)!!;
+    top=f.handle.list_logical_scroll_top()!!;check(top.index==1&&top.offset==20,"zero viewport preserves source end-of-item anchor rather than next item");
+    draw_padded(f,0,0)!!;top=f.handle.list_logical_scroll_top()!!;
+    check(top.index==1&&top.offset==20&&f.handle.bounds_for_list_item(1)!!.present,"committed boundary anchor retains source item bounds");
+    (void)f.tree.scroll(5,0,0)!!;
+    f.handle.list_scroll_to_reveal_item(4)!!;f.model.reset_with_uniform_height(6,20)!!;
+    check(f.handle.list_logical_scroll_top()!!.index==0,"reset immediately expires source reveal anchor and pending intent");
+    f.handle.list_scroll_to_reveal_item(1)!!;f.fail=true;f.fail_row=2;ulong epoch=f.tree.state.committed_epoch;
+    check(@fault_is(draw_padded(f,40,0),base::ROW_FAILURE),"source reveal candidate render failure propagates");
+    check(f.tree.state.committed_epoch==epoch && f.handle.info()!!.pending && f.model.item(2)!!.size.height==20,"failed reveal frame preserves scene/cache and explicit pending request");
+    f.fail=false;draw_padded(f,40,0)!!;
+    f.handle.set_follow_mode(el::ListFollowMode.TAIL)!!;draw_padded(f,40,0)!!;
+    f.handle.list_scroll_to_reveal_item(0)!!;check(f.handle.is_following_tail()!!,"source reveal itself does not pause Tail mode");
+    draw_padded(f,40,0)!!;check(f.handle.offset()!!.y==f.handle.info()!!.maximum.y,"active Tail overrides reveal on layout like source");
+    f.close();
+    base::Fixture* before=mem::new(base::Fixture);defer mem::free(before);before.init();
+    before.handle.list_scroll_to_reveal_item(2)!!;draw_padded(before,40,0,false)!!;
+    top=before.handle.list_logical_scroll_top()!!;
+    check(before.handle.offset()!!.y==60&&top.index==2&&top.offset==20,"prebind source reveal resolves with absent prior viewport and keeps boundary anchor");
+    before.close();
+}
+fn void run(){queries_and_scrollbar();handlers_and_readiness();zero_viewport_and_source_queries();replacement_and_expiry();listener_interception_and_reset();numeric_admission_and_weak_model();cleanup_keeps_tree_guard();bottom_scrollbar_policy();wrong_viewport_admission();source_reveal_policy();io::printn("ListState V233 authoring/query/drag/callback/readiness checks passed");}

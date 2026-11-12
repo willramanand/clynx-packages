@@ -24,6 +24,40 @@ fn ScrollRequest list_request(NodeData* node,ScrollData* scroll) @private
         (scroll.list_request_identity!=node.variable_capture.data.identity || scroll.list_request_reset!=node.variable_capture.data.reset_revision))return ScrollRequest.NONE;
     return scroll.request;
 }
+fn ui::list::Position? source_reveal_position(ui::list::Data* model,ui::list::Position top,uint index,ui::Rect bounds,float padding) @private
+{
+    if(index<=top.index)return {math::min(index,model.count),0};
+    double bottom=variable_prefix(model,index>=model.count ? model.count:index+1)+(double)padding;
+    double goal=math::max(0.0,bottom-bounds.height+(double)padding);
+    if(!math::is_finite(goal)||goal>(double)math::FLOAT_MAX)return INVALID_ELEMENT~;
+    uint start=0;
+    while(start<model.count && variable_prefix(model,start+1)<goal)start++;
+    ui::list::Position result={start,goal-variable_prefix(model,start)};
+    return start>=top.index ? result:top;
+}
+fn ui::list::Position? resolve_list_reveal(NodeData* node,ScrollData* scroll) @private
+{
+    ui::list::Data* model=node.variable_capture.data;
+    if(scroll.list_reveal_resolved)return {math::min(scroll.index,model.count),(double)scroll.requested.y};
+    // No source model has ever been bound: source last_layout_bounds/padding
+    // are absent. Resolve against the captured cache, not invented viewport.
+    ui::list::Position top={node.variable_options.alignment==ListAlignment.BOTTOM ? model.count:0,0};
+    return source_reveal_position(model,top,scroll.index,{},0);
+}
+fn bool retained_list_anchor(ScrollData* scroll,ui::list::Data* fresh,ui::list::Position* output) @private
+{
+    ui::list::Data* old=scroll.variable_data;
+    if(!scroll.list_reveal_anchor_known || !old || old.identity!=fresh.identity || old.reset_revision!=fresh.reset_revision)return false;
+    ui::list::Position anchor=scroll.list_reveal_anchor;
+    if(anchor.index>=old.count){*output={fresh.count,anchor.offset};return true;}
+    uint mapped=variable_find(fresh,old.items[anchor.index].id.value);
+    if(mapped==fresh.count)
+    {
+        mapped=0;anchor.offset=0;
+        for(uint i=anchor.index;i;i--){uint found=variable_find(fresh,old.items[i-1].id.value);if(found<fresh.count){mapped=found+1;break;}}
+    }
+    *output={mapped,anchor.offset};return true;
+}
 fn ui::list::Position list_position(ListView* view) @private
 {
     ScrollData* scroll=view.scroll;ui::list::Data* fresh=view.model;ui::list::Data* old=scroll.variable_data;
@@ -32,8 +66,11 @@ fn ui::list::Position list_position(ListView* view) @private
     {return {scroll.list_alignment==ListAlignment.BOTTOM ? fresh.count:0,0};}
     if(scroll.request==ScrollRequest.TOP)return {0,0};
     if(scroll.request==ScrollRequest.BOTTOM)return {fresh.count,0};
+    if(scroll.request==ScrollRequest.LIST_REVEAL && scroll.list_reveal_resolved)return {math::min(scroll.index,fresh.count),(double)scroll.requested.y};
     if(scroll.request==ScrollRequest.LIST_POSITION)return {math::min(scroll.index,fresh.count),scroll.index>=fresh.count ? 0:(double)scroll.requested.y};
-    if(scroll.variable_pending.end || (scroll.variable_behavior.mode==ListFollowMode.TAIL && scroll.variable_behavior.following) ||
+    ui::list::Position preserved;
+    if(scroll.request==ScrollRequest.NONE && retained_list_anchor(scroll,fresh,&preserved))return preserved;
+    if(scroll.variable_pending.end ||
         (scroll.list_alignment==ListAlignment.BOTTOM && scroll.variable_behavior.bottom_anchor))return {fresh.count,0};
     if(!old || old.identity!=fresh.identity || old.reset_revision!=fresh.reset_revision)return {scroll.list_alignment==ListAlignment.BOTTOM ? fresh.count:0,0};
     double pixels=scroll.snapshot.offset.y;
@@ -76,6 +113,21 @@ fn void? ScrollHandle.list_scroll_to_end(self)
     ScrollData* data=scroll_data(self)!;if(data.bound_tree && !data.variable)return NOT_VARIABLE_LIST~;
     ListView view;if(data.variable_model.registry)view=list_view(self)!;defer view.dispose();
     self.scroll_to_bottom()!;data.list_source_request=true;data.list_request_identity=view.model ? view.model.identity:0;data.list_request_reset=view.model ? view.model.reset_revision:0;
+}
+fn void? ScrollHandle.list_scroll_to_reveal_item(self,uint index)
+{
+    ScrollData* data=scroll_data(self)!;request_room(data)!;
+    if(data.bound_tree && !data.variable)return NOT_VARIABLE_LIST~;
+    ListView view;if(data.variable_model.registry)view=list_view(self)!;defer view.dispose();
+    ui::list::Position position;
+    if(view.model)position=source_reveal_position(view.model,list_position(&view),index,data.list_bounds,data.list_padding)!;
+    bool following=data.variable_behavior.following;
+    queue_scroll(self,ScrollRequest.LIST_REVEAL,{0,(float)position.offset},view.model ? position.index:index)!;
+    data.variable_behavior.following=following;
+    data.variable_behavior.bottom_anchor=false;
+    data.variable_behavior.proportional=false;
+    data.list_source_request=true;data.list_reveal_resolved=view.model!=null;
+    data.list_request_identity=view.model ? view.model.identity:0;data.list_request_reset=view.model ? view.model.reset_revision:0;
 }
 fn void? ScrollHandle.list_scroll_by(self,double distance)
 {

@@ -3,7 +3,7 @@ import ui::list @public,ui::list::callbacks @public,ownership::lease @public,own
 alias lcb=module ui::list::callbacks;
 struct ListWheelEntry @private
 {ui::list::State model;lcb::ScrollHandler handler;ScrollData* scroll;lcb::ScrollEvent event;bool stop_tail;}
-struct ListWheelBatch @private {ListWheelEntry[LIMIT] entries;uint count;}
+struct ListWheelBatch @private {ListWheelEntry[LIMIT] entries;uint count;ScrollData*[LIMIT] touched;uint touched_count;}
 fn bool? list_callbacks_busy(Tree* tree) @private
 {
     if(tree.state.tracked_count>LIMIT)return INVALID_ELEMENT~;
@@ -36,6 +36,8 @@ fn void? list_wheel_plan(ListWheelBatch* batch,Tree* tree,ScrollRegion region,do
         if(resource.captured)return FRAME_BUSY~;
         // Source reset suppresses wheel callbacks until a new paint snapshot.
         if(resource.data.reset_revision!=scroll.variable_data.reset_revision){*permitted=false;model.release()!;return;}
+        if(batch.touched_count==LIMIT)return CAPACITY~;
+        batch.touched[batch.touched_count++]=scroll;
         if(!resource.scroll.value.registry){model.release()!;return;}
         lcb::Data* callback=lcb::handler_data(resource.scroll.value)!;
         if(callback.registry.running || callback.registry.cleanup)return lcb::HANDLER_BUSY~;
@@ -64,6 +66,11 @@ fn void list_wheel_busy(ListWheelBatch* batch,bool busy) @private
 }
 fn void? list_wheel_deliver(ListWheelBatch* batch) @private
 {
+    foreach(scroll:batch.touched[:batch.touched_count])
+    {
+        scroll.list_reveal_anchor_known=false;
+        if(scroll.list_source_request){scroll.request=ScrollRequest.NONE;scroll.list_source_request=false;}
+    }
     list_wheel_busy(batch,true);defer list_wheel_busy(batch,false);
     foreach(&entry:batch.entries[:batch.count])
     {

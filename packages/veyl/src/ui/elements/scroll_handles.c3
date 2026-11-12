@@ -13,7 +13,7 @@ struct ScrollSnapshot
     bool estimated;
     fault error;
 }
-enum ScrollRequest @private { NONE, OFFSET, TOP, BOTTOM, INDEX, KEY, ANCHOR, UNIFORM_ITEM, LIST_POSITION }
+enum ScrollRequest @private { NONE, OFFSET, TOP, BOTTOM, INDEX, KEY, ANCHOR, UNIFORM_ITEM, LIST_POSITION, LIST_REVEAL }
 struct ScrollChild @private { ElementId id; ui::Rect bounds; }
 struct ScrollData @private
 {
@@ -40,6 +40,8 @@ struct ScrollData @private
     double list_drag_height;ulong list_drag_reset,list_drag_identity;
     ListAlignment list_alignment;
     bool list_source_request;ulong list_request_identity,list_request_reset;
+    bool list_reveal_resolved,list_reveal_anchor_known;
+    ui::list::Position list_reveal_anchor;
     VariableListInfo variable_info;
     VariablePending variable_pending;
     VariableBehavior variable_behavior;
@@ -146,6 +148,7 @@ fn void? queue_scroll(ScrollHandle handle, ScrollRequest kind, ScrollDelta value
     variable_explicit_scroll(data,kind);
     data.revision++; data.request=kind; data.requested=value; data.index=index; data.target=target; data.alignment=alignment;
     data.list_source_request=false;
+    data.list_reveal_resolved=false;data.list_reveal_anchor_known=false;
     fault cleared; data.snapshot.error=cleared; handle.registry.app.invalidate()!;
 }
 fn void? ScrollHandle.set_offset(self, ScrollDelta value) { queue_scroll(self,ScrollRequest.OFFSET,value)!; }
@@ -330,6 +333,20 @@ fn void publish_scrolls(Tree* tree) @private
     {
         if (!node.tracker.registry) continue;
         ScrollData* data=scroll_data(node.tracker)!!; Slot slot=state.candidate[node.id.slot-1];
+        bool source_reveal=node.variable && list_request(node,data)==ScrollRequest.LIST_REVEAL;
+        ui::list::Position reveal_anchor;
+        bool retain_reveal=node.variable && retained_list_anchor(data,node.variable_capture.data,&reveal_anchor);
+        if(source_reveal){reveal_anchor=resolve_list_reveal(node,data)!!;retain_reveal=true;}
+        if(retain_reveal)
+        {
+            ui::list::Data* fresh=node.variable_capture.data;
+            double prefix=variable_prefix(fresh,reveal_anchor.index);
+            if(!source_reveal)reveal_anchor.offset=(double)slot.offset-prefix;
+            double pixels=prefix+reveal_anchor.offset;
+            retain_reveal=math::is_finite(pixels) && (float)pixels==slot.offset && reveal_anchor.offset>=0 &&
+                (reveal_anchor.index==fresh.count ? reveal_anchor.offset==0:reveal_anchor.offset<=fresh.items[reveal_anchor.index].size.height) &&
+                !(node.variable_behavior.mode==ListFollowMode.TAIL && node.variable_behavior.following) && node.variable_behavior.bottom_shift==0;
+        }
         data.bound_tree=tree; data.binding=node.id; data.staging_tree=null; data.staging_epoch=0;
         data.geometry_stale=false;
         data.variable=node.variable;
@@ -338,6 +355,12 @@ fn void publish_scrolls(Tree* tree) @private
             data.variable_model=node.variable_capture.owner.downgrade()!!;
             data.list_bounds=node.bounds;data.list_padding=node.layout_padding;data.list_alignment=node.variable_options.alignment;
             if(data.list_drag_identity!=node.variable_capture.data.identity || data.list_drag_reset!=node.variable_capture.data.reset_revision)data.list_dragging=false;
+            data.list_reveal_anchor_known=retain_reveal;
+            if(retain_reveal)
+            {
+                data.list_reveal_anchor=reveal_anchor;
+                data.list_request_identity=node.variable_capture.data.identity;data.list_request_reset=node.variable_capture.data.reset_revision;
+            }
         }
         else {data.variable_model={};data.list_dragging=false;}
         mem::free(data.variable_data); data.variable_data=node.variable_snapshot; node.variable_snapshot=null;

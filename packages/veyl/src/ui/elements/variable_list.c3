@@ -103,9 +103,11 @@ fn VariableAnchor variable_logical_seed(NodeData* node, ScrollData* scroll, floa
     }
     if (old.reset_revision != fresh.reset_revision) return {0,0};
     bool held=scroll.variable_pending.anchor && current == scroll.snapshot.offset.y;
-    uint anchor=held ? scroll.variable_pending.index : variable_at(old,current);
-    if (anchor == old.count) return {0,0};
-    double within=held ? scroll.variable_pending.offset : (double)current-variable_prefix(old,anchor);
+    ui::list::Position source_anchor;
+    bool authored=!held && retained_list_anchor(scroll,old,&source_anchor);
+    uint anchor=held ? scroll.variable_pending.index : authored ? source_anchor.index:variable_at(old,current);
+    if (anchor == old.count) return authored ? (VariableAnchor){fresh.count,source_anchor.offset}:(VariableAnchor){0,0};
+    double within=held ? scroll.variable_pending.offset : authored ? source_anchor.offset:(double)current-variable_prefix(old,anchor);
     double original_within=within;
     uint index=variable_find(fresh,old.items[anchor].id.value);
     if (index == fresh.count)
@@ -154,6 +156,11 @@ fn void? plan_variable(Frame frame, Node list) @private
         case ScrollRequest.BOTTOM: plan.offset.y=node.scroll_max;
         case ScrollRequest.LIST_POSITION:
             plan.offset.y=index>=model.count ? node.scroll_max:clamp_scroll(variable_prefix(model,index)+(double)scroll.requested.y,0,node.scroll_max);
+        case ScrollRequest.LIST_REVEAL:
+        {
+            ui::list::Position position=resolve_list_reveal(node,scroll)!;
+            plan.offset.y=clamp_scroll(variable_prefix(model,position.index)+position.offset,0,node.scroll_max);
+        }
         case ScrollRequest.UNIFORM_ITEM: node.tracker_error=NOT_UNIFORM_LIST;
         case ScrollRequest.INDEX:
         case ScrollRequest.ANCHOR: target_row=true;

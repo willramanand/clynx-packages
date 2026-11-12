@@ -888,3 +888,5 @@ T148–T150 add checked visual contexts, immutable glyph sprites and notifying m
 T196/T197/T199 add committed focus observations, explicit system appearance/motion preferences and text-style authoring. The964-input frozen integration passes all four O1 runtime modes,93 ownership rejections and67 tooling tests. See docs/validation-focus-preferences-typography.md; fixed progress remains58%overall/64%Windows, Kit excluded.
 
 T201/T202 add rich clipboard Items and current listener/semantic metadata on genuine cached hits. T200 callback/query/drag/readiness work is integrated while its exact source reveal policy remains open. Four1000-input B runtime modes pass;101 rejection and67 tooling checks pass on the preceding A inputs. See docs/validation-list-clipboard-cache.md. Fixed58%overall/64%Windows, Kit excluded.
+
+T200/T203 source list facade closure, immediate scoped focus actions and committed tab groups pass final1005-input four O1 modes. LIST-05 earned:59%overall/66%Windows, Kit excluded. T206 unbound focus identity, T204 cursors and T205 nested caches remain active. See docs/validation-focus-tab-list.md.

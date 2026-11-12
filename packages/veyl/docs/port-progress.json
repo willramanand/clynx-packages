@@ -663,8 +663,11 @@
         {
           "id": "LIST-05",
           "criterion": "Follow-tail/proportional/bottom/offscreen focus and remaining list facade",
-          "earned": false,
-          "evidence": []
+          "earned": true,
+          "evidence": [
+            "docs/validation-focus-tab-list.md",
+            "src/ui/list/README.md"
+          ]
         }
       ]
     },
@@ -1131,6 +1134,11 @@
       "date": "2026-11-12",
       "earned": 58,
       "note": "T196/T197/T199 focus/preferences/typography pass964input four O1 modes93CF67tools; Kit-free prototype100frames. T201/T202 rich clipboard and current cache metadata pass1000input B four O1 modes;101CF67tools pass preceding A, with only list admission/oracle changes afterward. T200 list callback/query/drag/readiness integrated; exact source oversized-row reveal remains open. No original full criterion awarded:58/100 overall,58/90Windows64%rounded; live/other-platform/IME/AT/performance/release qualification and API/hours denominator remain unearned."
+    },
+    {
+      "date": "2026-11-12",
+      "earned": 59,
+      "note": "T200 final exact source reveal and painted-tail query corrections plus T203 immediate focus actions/committed tab groups pass complete1005input four O1 runtime modes;101CF pass preceding1005A with only list implementation/test changes afterward;67tooling unchanged. Selected source List/ListState method-family mapping and final focused4mode legacy/new behavior close original LIST-05. Fixed59/100 overall,59/90Windows66%rounded. INPUT08 stays open for checked unbound-self containment correctionT206; Window/deferred/global/dynamic group and broad native/IME/AT/platform/performance qualification remain separate. Kit excluded; API/hours coverage unset."
     }
   ]
 }

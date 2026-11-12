@@ -9,6 +9,7 @@ fn void replay_cache_metadata(State* state,uint index) @private
     // Match paint_node's clipped subtree cutoff and exact child traversal.
     if(!node.clip_bounds.width || !node.clip_bounds.height)return;
     paint_listeners(state,index);
+    register_tab_node(state,index);
     for(uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)
     {if(!state.nodes[child-1].uniform_deco_group)replay_cache_metadata(state,child-1);}
     for(uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)

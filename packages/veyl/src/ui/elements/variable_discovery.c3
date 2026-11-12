@@ -24,6 +24,7 @@ fn VariableGoal? variable_goal(Frame frame, Node list) @private
     { result.anchor={data.count,0}; result.end=true; }
     if(variable_end_intent(node,scroll)){result.anchor={data.count,0};result.end=true;result.retained=false;}
     result.proportional=node.variable_behavior.proportional;result.fraction=node.variable_behavior.fraction;
+    if(list_request(node,scroll)==ScrollRequest.LIST_REVEAL && node.variable_behavior.mode==ListFollowMode.TAIL && node.variable_behavior.following)return result;
     uint index=scroll.index;
     switch (list_request(node,scroll))
     {
@@ -32,6 +33,12 @@ fn VariableGoal? variable_goal(Frame frame, Node list) @private
         case ScrollRequest.LIST_POSITION:
             result.anchor={math::min(index,data.count),index>=data.count ? 0:(double)scroll.requested.y};
             result.end=index>=data.count;result.retained=false;result.explicit_anchor=!result.end;return result;
+        case ScrollRequest.LIST_REVEAL:
+        {
+            ui::list::Position position=resolve_list_reveal(node,scroll)!;
+            result.anchor={position.index,position.offset};result.end=position.index>=data.count;
+            result.retained=false;result.explicit_anchor=true;return result;
+        }
         case ScrollRequest.OFFSET: result.pixel=true; result.end=false; result.retained=false; result.pixels=math::max(0.0,(double)scroll.requested.y); return result;
         case ScrollRequest.ANCHOR:
         {

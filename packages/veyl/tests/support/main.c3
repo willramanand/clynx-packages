@@ -36,6 +36,7 @@ import typography_checks;
 import clipboard_item_checks;
 import list_state_checks;
 import view_cache_metadata_checks;
+import focus_action_checks,tab_group_checks;
 import application_checks, application_probe_checks;
 import pointer_checks, pointer_probe_checks;
 import dpi_density_checks;
@@ -159,6 +160,7 @@ fn int main()
     desktop_dpi_checks::run();element_listeners_checks::run();window_modal_checks::run();opacity_checks::run();
     list_behavior_checks::run();element_semantics_checks::run();file_drop_checks::run();file_drop_host_checks::run();
     focus_observation_checks::run();preferences_checks::run();preferences_host_checks::run();
+    focus_action_checks::run();tab_group_checks::run();
     view_cache_metadata_checks::run();
     list_state_checks::run();
     clipboard_item_checks::run();
