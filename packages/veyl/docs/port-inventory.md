@@ -1,10 +1,10 @@
 # GPUI core port inventory
 
-Reference scope: GPUI at `f0d896f2c18a543335eb155f729d36b624695591`
-and GPUI Kit at `0a2a64339c1821e9914e4c19603c0e543f618f7d`.
-The machine-readable [source inventory](upstream-inventory.json) records Git
-blob identities, 46 GPUI root module declarations and 70 public Kit component
-modules. These are module counts, **not feature counts**. Conditional modules,
+Reference scope: GPUI at `f0d896f2c18a543335eb155f729d36b624695591`.
+The historical machine-readable [source inventory](upstream-inventory.json)
+records Git blob identities and46 GPUI root module declarations. Only GPUI core
+records are in the current objective. These are module counts, **not feature
+counts**. Conditional modules,
 private modules and facade reexports make an exported-symbol count different
 again. No module is claimed fully ported from its name or the checks below.
 
@@ -44,8 +44,7 @@ committed entity/global read invalidation. T94 connects native Host ownership an
 routing with fake-transport execution and a compiled two-window example. Live
 multi-window/GPU, manual element phase/root APIs and per-view caches remain.
 
-Kit module counts remain historical reference, not part of the current GPUI core
-completion denominator. See [product direction](product-direction.md).
+See [product direction](product-direction.md) for the current Windows-first scope.
 
 The earlier 12-area estimate describes work streams. A full port contains many
 more behaviors within them. This checklist makes those behaviors explicit;
@@ -92,38 +91,19 @@ has not run. The validation reports contain the actual evidence.
 | Test/inspection/profiling support | Partial: focused regression executables; reusable app UI test context, inspector and profiling remain |
 | Packaging/qualification | Missing: release packaging, broad accessibility/IME/performance/platform qualification |
 
-## Historical Kit coverage — outside current scope
-
-No Kit component module is currently complete. T38 starts a scoped Button/theme
-adaptation: copied light/dark/custom values, five label-button variants, four
-sizes, controlled selection/disabled styles and core keyed interaction. The demo's
-Add/Reset/Swap controls use it. Icons, loading, tooltips, richer variants, groups,
-dropdowns, accessibility and upstream API compatibility remain. The editor still
-demonstrates core primitives rather than a complete Kit Input port.
-The 70 public component module names are recorded individually in the JSON.
-This includes themes, common controls, menus/overlays, lists/tables/trees,
-forms/settings, rich text/editors, charts/plots, docking and speech. Additional
-public facade reexports include icons, calendar/date/time controls, virtual lists,
-title bars and window borders. Kit Base, assets, native menus and facade lifecycle
-remain historical reference. Only concrete framework/POC needs justify selected
-reuse; no complete Kit port is part of the current objective.
-
 ## Execution order
 
 Continue the core foundation: remaining layout/style; richer drawing/assets;
 keyboard/text correlation and remaining editor behavior; custom element/view
 contracts; resources/async/dependency invalidation; window/native services.
-Do not grow the Kit catalog by default. Reuse a specific behavior only when a
-framework or VeryaOS/Vortex proof requirement justifies it. Add core
-keyboard/focus/accessibility behavior as each capability arrives.
+Keep this work limited to the core engine. Add keyboard/focus/accessibility
+behavior as each capability arrives; complete Windows before other OS parity.
 Implement each platform through the existing private adapters and execute it on
 that OS before claiming support. Broader qualification remains explicitly
 deferred under AGENTS.md until useful behavior exists.
 
 Inventory sources were read through the GitHub connector at the pinned commits:
 [GPUI root](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gpui.rs),
-[GPUI elements](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/mod.rs),
-[Kit facade](https://github.com/longbridge/gpui-kit/blob/0a2a64339c1821e9914e4c19603c0e543f618f7d/crates/kit/src/lib.rs),
-[Kit components](https://github.com/longbridge/gpui-kit/blob/0a2a64339c1821e9914e4c19603c0e543f618f7d/crates/component/src/lib.rs).
+[GPUI elements](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/mod.rs).
 This is a planning inventory, not a line-by-line upstream API audit. No upstream
 implementation text is incorporated here.

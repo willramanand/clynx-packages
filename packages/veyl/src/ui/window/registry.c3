@@ -26,6 +26,7 @@ struct Record @private
     WindowPropertyStore* properties;
     KeyDispatchState* key_dispatch;
     input::typed_bindings::Keymap* typed_keymap;
+    input::typed_named_bindings::NamedKeymap* typed_named_source;ulong typed_named_identity;
     ActionConsumer* action_consumer;ActionConsumer* typed_action_consumer;ActionDispatchState* action_dispatch;ulong action_generation,action_serial;
 }
 struct Slot @private { Record* record; ulong generation, order; }

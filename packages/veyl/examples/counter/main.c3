@@ -1,11 +1,12 @@
 module demo;
 import gpui::desktop, gpu, ui, ui::elements, ui::text_input, text::editing, text::composition, platform::clipboard, gpui, gpui::entity, gpui::observation, std::io, input, input::bindings;
-import image, kit, kit::theme, platform, input::context, input::keyboard, gpui::globals, gpui::emission, gpui::event_values, gpui::event_subscription, gpui::future, gpui::tasks, gpui::background;
+import image, platform, input::context, input::keyboard, gpui::globals, gpui::emission, gpui::event_values, gpui::event_subscription, gpui::future, gpui::tasks, gpui::background;
 import ui::view, ui::views, ui::window, ui::windows;
 alias el = module ui::elements;
 alias edit = module text::editing;
 
 struct Counter { uint clicks, selected; bool reversed; gpui::EntityId identity; }
+struct CounterPalette { uint surface,primary,hover,pressed,border; }
 struct Metrics { uint notifications, last_clicks, events; }
 struct CounterChange { uint clicks; ui::Action action; }
 struct DemoAssets { image::Owner logo; }
@@ -115,10 +116,13 @@ fn void? row_button(el::Frame frame, el::Node parent, el::Key key, ui::Action ac
     (void)frame.add(parent, description)!;
 }
 fn void? button(el::Frame frame, el::Node parent, el::Key key, ui::Action action, String label,
-    kit::Size size, kit::ButtonVariant variant, bool flexible = false)
+    float height, bool primary, bool flexible = false)
 {
-    el::Element description = kit::button(key, label, action).sized(size).styled(variant).element(globals::get{theme::Theme}(frame.tree.app)!)!;
-    description = description.on_action(action);
+    CounterPalette palette=globals::get{CounterPalette}(frame.tree.app)!;
+    el::Element description=el::box(key,height).inset(12).rounded(8)
+        .border(1,ui::rgb(palette.border)).bg(ui::rgb(primary?palette.primary:palette.surface))
+        .hover_bg(ui::rgb(palette.hover)).pressed_bg(ui::rgb(palette.pressed))
+        .on_click(action).on_action(action).clip().shaped_label(label,18,ui::rgb(0xe9eef8));
     if (flexible) description = description.width(el::px(240).between(96, 10000)).grow().shrink().align_self(el::Align.CENTER);
     (void)frame.add(parent, description)!;
 }
@@ -167,10 +171,10 @@ fn void? render(el::Tree* tree, Counter state, Metrics metrics, EditorState edit
         (void)frame.add(root, el::box((el::Key)51, 0).height(el::content())
             .shaped_label("F5 swaps buttons while editing · Ctrl+A/C/X/V/Z/Y", 14, muted))!;
         el::Node controls = frame.add(root, el::box((el::Key)40, 0).height(el::content()).row(0, 12).wrap(10).align(el::Align.CENTER))!;
-        if (state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, kit::Size.MEDIUM, kit::ButtonVariant.DEFAULT, true)!;
-        button(frame, controls, INCREMENT_KEY, INCREMENT, (String)io::bprintf(&digits, "+ ADD %d", increments)!, kit::Size.LARGE, kit::ButtonVariant.PRIMARY, true)!;
-        if (!state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, kit::Size.MEDIUM, kit::ButtonVariant.DEFAULT, true)!;
-        button(frame, root, (el::Key)22, SWAP, "SWAP BUTTON ORDER", kit::Size.MEDIUM, kit::ButtonVariant.SECONDARY)!;
+        if (state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, 40, false, true)!;
+        button(frame, controls, INCREMENT_KEY, INCREMENT, (String)io::bprintf(&digits, "+ ADD %d", increments)!, 48, true, true)!;
+        if (!state.reversed) button(frame, controls, RESET_KEY, RESET, (String)io::bprintf(&digits, "RESET %d", resets)!, 40, false, true)!;
+        button(frame, root, (el::Key)22, SWAP, "SWAP BUTTON ORDER", 40, false)!;
         (void)frame.add(root, el::box((el::Key)5, 0).height(el::content()).shaped_label("Weak observer notifications", 14, muted))!;
         (void)frame.add(root, el::box((el::Key)6, 0).height(el::content()).shaped_label((String)io::bprintf(&digits, "%d changes · %d events · Last clicks %d", metrics.notifications, metrics.events, metrics.last_clicks)!, 16, white))!;
         (void)frame.add(root, el::box((el::Key)7, 0).height(el::content()).shaped_label("Wheel over the list or the surrounding panel", 14, muted))!;
@@ -346,7 +350,7 @@ fn void? run(bool smoke)
     gpui::App app;
     app.init()!;
     defer app.close()!!;
-    globals::set{theme::Theme}(&app, theme::dark())!;
+    globals::set{CounterPalette}(&app,{.surface=0x22364f,.primary=0x276984,.hover=0x357f99,.pressed=0x24576d,.border=0x536b88})!;
     AssetStore asset_store; asset_store.init(&app)!; defer asset_store.close()!!;
     AssetEntity assets = asset_store.adopt(&initial_assets)!; defer assets.release()!!;
     DemoAssets render_assets;

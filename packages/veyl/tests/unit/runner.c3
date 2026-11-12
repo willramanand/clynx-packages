@@ -3,6 +3,7 @@ import text_system_checks, native_text_system_checks, native_shaped_glyph_checks
 import emoji_group_checks, action_value_checks, action_registry_checks;
 import action_delivery_checks, typed_binding_checks, action_metadata_checks;
 import typed_key_consumer_checks, typed_named_binding_checks;
+import window_typed_named_key_checks;
 import context_facade_checks, focus_scope_checks;
 import display_checks, native_display_checks;
 import glyph_image_checks, native_glyph_image_checks;
@@ -115,7 +116,7 @@ import layout_style_native_checks;
 import wgpu::abi, ownership_checks, entity_checks, element_checks, scroll_checks;
 import input_checks, layout_checks, unicode_checks, grapheme_checks, editing_checks, edit_input_checks, clipboard_checks, backend_checks, libc;
 import composition_checks, composition_packet_checks, color_checks, key_checks, action_checks, binding_checks, shrink_checks, wrap_checks, responsive_checks;
-import shape_checks, position_checks, image_checks, qoi_checks, image_decode_checks, alignment_checks, kit_button_checks;
+import shape_checks, position_checks, image_checks, qoi_checks, image_decode_checks, alignment_checks;
 import chord_checks;
 import tree_chord_checks;
 import key_text_checks;
@@ -251,6 +252,7 @@ fn void run()
     action_value_checks::run(); action_registry_checks::run(); emoji_group_checks::run();
     action_delivery_checks::run(); typed_binding_checks::run(); action_metadata_checks::run();
     typed_key_consumer_checks::run(); typed_named_binding_checks::run();
+    window_typed_named_key_checks::run();
     binding_checks::run();
     chord_checks::run();
     tree_chord_checks::run();
@@ -318,7 +320,6 @@ fn void run()
     variable_discovery_checks::run();
     variable_readiness_checks::run();
     variable_pending_checks::run();
-    kit_button_checks::run();
     layout_measurement_checks::run();
     layout_engine_checks::run();
     layout_style_checks::run();

@@ -12,6 +12,11 @@ The [framework contract draft](docs/framework-contract-draft.md) now defines
 provisional ABI/store/bundle/VM/reload boundaries and a script-free first slice;
 it is a reviewable design, not an implemented runtime or frozen API.
 
+Current execution target:48hours to the same Windows gate (2026-11-14 23:22UTC),
+not a promise or permission to mark missing behavior complete. Use three cohesive
+implementation lanes and batch verification; keep documentation/API bookkeeping
+off the critical path.
+
 Latest verified milestones: T151–T154 close the common-context milestone with
 construction/background adapters, queued creation observers and associated-window
 fallback, and add forced glyph lines. T155–T159 add fractional retained/Atlas text,
@@ -80,7 +85,7 @@ Helios is read-only reference; no launcher migration is authorized here.
 
 T95 adds filled/stroked paths. T96 adds copied installed font family/face selectors
 and matching atlas/editor geometry ([evidence](docs/validation-t96.md)).
-[Progress](docs/port-progress.md) uses a fixed core checklist, with Kit excluded.
+[Progress](docs/port-progress.md) uses a fixed core checklist.
 T97 adds bundled font files and family enumeration with checked source ownership
 ([evidence](docs/validation-t97.md)). T98 adds font/glyph measurements and baseline
 helpers ([evidence](docs/validation-t98.md)); the text system remains partial.
@@ -110,14 +115,13 @@ full Style facade, arbitrary masks and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
 for the versioned C API, bundle/style tables, typed reactive store, native
 expression VM, retained keyed patches and optional QuickJS. Build those as
-separate layers after the necessary core capability, rather than making Kit or a
-browser the authoring/runtime foundation. Performance targets require measured
+separate layers over the core engine, without a browser runtime. Performance targets require measured
 startup/idle/memory/interaction/frame evidence, including all native dependencies.
 The existing Taffy integration and checked ownership remain until evidence
 justifies a different backend or simpler public facade. Accessibility/RTL and
 other-platform coverage remain in the full core backlog; broad qualification
-stays explicit. This direction supersedes older statements that Kit expansion is
-an unconditional part of the active full-port objective.
+stays explicit. The current Windows-first sequence supersedes older execution
+priorities.
 
 First make a small native app work. The initial vertical slice contains a retained
 counter entity, transient layout/paint descriptions, pointer interaction, visible
@@ -1060,3 +1064,12 @@ tests pass. Packet-order/timer/pause/identity regressions are covered; injected
 Host tickets are distinguished from OS input. Native named attachment continues
 separately. Fixed62%overall/69%Windows;104reviewedmappings, globalcoverageunset.
 See docs/validation-typed-keyboard.md.
+
+T261–T264 pass the1,225-input core runtime gate and separate counter build.
+Typed named maps now attach to Window/Host; hidden native UIA value/selection
+transport and an opt-in D3D12-first prototype policy have identified source proofs.
+Three normal process pairs reduce median idle-sampled private memory13.76%; ranges
+and fallback costs remain explicit. The GPU matrix passes303frames/8,665,344
+comparisons; production headless passes100frames on its recorded projection.
+No new whole criterion:62%overall/69%Windows. See docs/validation-windows-core.md
+and docs/windows-feature-closure.md for actual scope and next Windows packages.

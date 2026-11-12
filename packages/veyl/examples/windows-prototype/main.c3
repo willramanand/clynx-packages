@@ -6,7 +6,7 @@ fn void? run_native()
     gpu::RendererRegistry registry;
     platform::windowing::Options options=platform::windowing::options("Waypoint / Glacier | GPUI C3",1160,780)!;
     options.close_requests=true;options.min_width=440;options.min_height=520;options.show=false;
-    gpu::RendererOwner renderer=gpu::open_with_options(&registry,options)!;defer renderer.release()!!;session.renderer=renderer;
+    gpu::RendererOwner renderer=gpu::open_with_options(&registry,options,gpu::BackendPreference.WINDOWS_D3D12_FIRST)!;defer renderer.release()!!;session.renderer=renderer;
     platform::windowing::State initial=gpu::window_state(renderer)!;
     gpu::resize_window(renderer,(uint)(1160*initial.scale),(uint)(780*initial.scale))!;
     initial=gpu::window_state(renderer)!;

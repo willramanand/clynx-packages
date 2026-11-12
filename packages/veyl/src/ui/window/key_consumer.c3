@@ -3,7 +3,7 @@
 // Explicit checked C3 scopes and heap staging; no caller-authored handled report.
 module ui::windows;
 import gpui @public,input,input::bindings @public,input::keystroke,input::listeners,ui,ui::elements @public;
-import ui::text_input,text::editing,platform::clipboard,input::typed_bindings,input::typed_bindings_transport;
+import ui::text_input,text::editing,platform::clipboard,input::typed_bindings,input::typed_bindings_transport,input::typed_named_bindings,input::typed_named_bindings_transport;
 alias kb=module input::bindings;alias elements=module ui::elements;
 excuse {INVALID_KEY_CONSUMER,STALE_KEY_CONTROL,KEY_CONSUMER_BUSY}
 enum InputPreference : uint {CHARACTER_INPUT,KEY_BINDINGS}
@@ -16,7 +16,8 @@ struct KeyDispatchState @private
 {
     Context window;gpui::ScopeToken model;gpui::EntityId owner;Record* record;
     kb::Keymap map;kb::NamedKeymap named;bool conditional,expiry,composing;
-    input::typed_bindings::Keymap* typed_map;gpui::ActionOwner command_action;uint fallback_start,fallback_limit,command_group,accepted_groups;
+    input::typed_bindings::Keymap* typed_map;input::typed_named_bindings::NamedKeymap* typed_named;
+    ulong named_identity,named_revision;kb::ContextPath typed_contexts;gpui::ActionOwner command_action;uint fallback_start,fallback_limit,command_group,accepted_groups;
     input::Event original,raw,action_event;ulong now,step_serial;
     elements::ChordResult batch;uint item,fallback,retries;
     elements::KeyMatch match;elements::ActionRoute route;kb::Candidates candidates;uint candidate;
@@ -106,7 +107,7 @@ fn void? key_scopes(KeyDispatchState* work) @private
     work.captured_origin=state.focused.slot?state.focused:state.action_root;
     work.record.tree.key_scopes(work.captured_origin,&work.scopes)!;
 }
-fn KeyDispatchState*? begin_key_dispatch(Context window,gpui::EntityId owner,kb::Keymap* map,kb::NamedKeymap* named,input::Event event,ulong now,bool expiry,bool composing,input::typed_bindings::Keymap* typed_map=null) @private
+fn KeyDispatchState*? begin_key_dispatch(Context window,gpui::EntityId owner,kb::Keymap* map,kb::NamedKeymap* named,input::Event event,ulong now,bool expiry,bool composing,input::typed_bindings::Keymap* typed_map=null,input::typed_named_bindings::NamedKeymap* typed_named=null) @private
 {
     Record* record=context_data(window)!;
     if(typed_map){typed_map.validate()!;if(typed_map.routing.ordered)return kb::INVALID_MAP~;map=&typed_map.routing;}
@@ -114,19 +115,22 @@ fn KeyDispatchState*? begin_key_dispatch(Context window,gpui::EntityId owner,kb:
     if(gpui::app_action_running(window.handle.registry.app))return gpui::APP_ACTION_BUSY~;
     if(record.key_dispatch || record.tree.state.key_consumer)return KEY_CONSUMER_BUSY~;
     if(!expiry && (!event.valid() || !consumer_event(event.kind)))return input::INVALID_EVENT~;
-    if((map==null)==(named==null) || (map && !map.valid()) || (named && !named.valid()))return kb::INVALID_MAP~;
+    if(typed_named){if(map || named || typed_map)return kb::INVALID_MAP~;typed_named.validate()!;}
+    else if((map==null)==(named==null) || (map && !map.valid()) || (named && !named.valid()))return kb::INVALID_MAP~;
     (void)elements::chord_tree(&record.tree,now)!;
     KeyDispatchState* work=mem::new(KeyDispatchState);defer catch {if(work.typed_map){work.typed_map.release()!!;mem::free(work.typed_map);}mem::free(work);}
+    work.window=window;work.owner=owner;work.record=record;work.now=now;work.expiry=expiry;work.composing=composing;
+    key_scopes(work)!;
+    if(typed_named)attach_typed_named(work,typed_named)!;
     if(typed_map)
     {
         foreach(value:typed_map.values)if(value.kind==input::typed_bindings::ValueKind.TYPED && value.typed.app!=window.handle.registry.app)return gpui::WRONG_APP~;
         work.typed_map=mem::new(input::typed_bindings::Keymap);*work.typed_map=input::typed_bindings_transport::pin_map(typed_map)!;map=&work.typed_map.routing;
     }
-    work.window=window;work.owner=owner;work.record=record;work.now=now;work.expiry=expiry;work.composing=composing;
     work.original=event;work.conditional=named!=null;if(map)work.map=*map;if(named)work.named=*named;
-    work.stage=expiry?KeyStage.RESOLVE:KeyStage.INTERCEPT;key_scopes(work)!;
+    work.stage=expiry?KeyStage.RESOLVE:KeyStage.INTERCEPT;
     work.report_old.has_keyboard=record.tree.state.chords.resolver.captured.has_keyboard;work.report_old.keyboard=record.tree.state.chords.resolver.captured.keyboard;
-    work.report_current.has_keyboard=named?named.has_keyboard:map.has_keyboard;work.report_current.keyboard=named?named.keyboard:map.keyboard;
+    work.report_current.has_keyboard=named?named.has_keyboard:work.map.has_keyboard;work.report_current.keyboard=named?named.keyboard:work.map.keyboard;
     foreach(packet:record.tree.state.chords.packets[:record.tree.state.chords.count])if(packet.key.kind==input::Kind.KEY_DOWN)work.report_saved[work.report_saved_count++]=packet.key;
     if(!expiry && event.kind==input::Kind.KEY_DOWN)work.report_fresh=event;
     if(!expiry && (event.kind==input::Kind.MODIFIERS_CHANGED || event.kind==input::Kind.MODIFIERS_SYNC))
@@ -138,9 +142,10 @@ fn KeyDispatchState*? begin_key_dispatch(Context window,gpui::EntityId owner,kb:
     if(work.report_fresh.kind==input::Kind.KEY_DOWN && gpui::has_key_interceptors(window.handle.registry.app))
     {gpui::key_intercept_room(window.handle.registry.app)!;(void)kb::received_keystroke(&work.report_current,work.report_fresh)!;}
     gpui::begin_key_report_batch(window.handle.registry.app,&work.reports,bound,work,&preflight_key_reports)!;
-    if((typed_map!=null)!=(record.typed_keymap!=null) && record.tree.state.chords.resolver.buffered.count)(void)record.tree.cancel_chords()!;
-    if(!typed_map)retire_typed_keys(record);
-    if(typed_map){record.tree.state.chord_retire=&retire_typed_key_context;record.tree.state.chord_retire_context=record;}
+    if((work.typed_map!=null)!=(record.typed_keymap!=null) && record.tree.state.chords.resolver.buffered.count)(void)record.tree.cancel_chords()!;
+    if(work.typed_map && record.typed_keymap && (record.typed_named_source!=typed_named || (typed_named && record.typed_named_identity!=work.named_identity)) && record.tree.state.chords.resolver.buffered.count)(void)record.tree.cancel_chords()!;
+    if(!work.typed_map)retire_typed_keys(record);
+    if(work.typed_map){record.tree.state.chord_retire=&retire_typed_key_context;record.tree.state.chord_retire_context=record;}
     record.key_dispatch=work;record.tree.state.key_consumer=true;return work;
 }
 fn void close_key_dispatch(KeyDispatchState* work) @private
@@ -192,7 +197,13 @@ fn void? start_command(KeyDispatchState* work,elements::KeyMatch match) @private
     if(!match.keys.valid() || !match.evidence.valid(match.keys))return elements::STALE_ROUTE~;
     work.action_event=kb::evidence_event(&match.evidence,match.keys,match.keys.count-1);work.action_event.repeat=match.repeat;
     work.action_preference=key_preference(work,work.action_event);
-    if(work.conditional)
+    if(work.typed_named)
+    {
+        validate_typed_named(work)!;
+        work.route=elements::binding_route_impl(tree,&work.map,match,work.composing,&work.typed_contexts,false,match.origin)!;
+        work.candidates=work.map.candidates(match.keys,work.typed_contexts.storage[:work.typed_contexts.count],match.repeat,&match.evidence)!;
+    }
+    else if(work.conditional)
     {
         work.route=elements::binding_route_when_impl(tree,&work.named,match,work.composing,match.origin)!;
         elements::ConditionalDispatch* captured=elements::conditional_dispatch(tree,&work.named,match.origin)!;defer mem::free(captured);
@@ -295,22 +306,26 @@ fn bool? next_key_step(KeyDispatchState* work) @private
                     {if(intercept_key_step(work,{.kind=input::Kind.KEY_DOWN,.key=recognized})!)return true;continue;}
                 }
             case KeyStage.RESOLVE:
+                if(work.typed_named)validate_typed_named(work)!;
                 input::Event event=work.original;
                 if(event.key_text.mode==input::KeyTextMode.PREFER_CHARACTER && key_preference(work,event)==InputPreference.KEY_BINDINGS)event.key_text.mode=input::KeyTextMode.PREVIEW;
                 finalize_rematch_packets(work);bool rematched=false;work.accepted_groups=0;work.command_group=0;
                 if(work.typed_map && !work.composing && tree.state.window_active && (work.expiry || !elements::cancellation_event(event.kind)))
-                    {rematched=elements::rematch_chords(tree,&work.map,event,work.now,work.expiry,&work.batch)!;}
+                    {rematched=elements::rematch_chords(tree,&work.map,event,work.now,work.expiry,&work.batch,work.typed_named?&work.typed_contexts:null,work.typed_named?&work.scopes:null,work.typed_named?&work.named:null)!;}
                 kb::Keymap* lookup=&work.map;
                 if(work.typed_map && event.repeat && tree.state.chords.resolver.buffered.count && !tree.state.chords.resolver.captured.same(&work.map))lookup=&tree.state.chords.resolver.captured;
+                kb::NamedKeymap* named_lookup=work.typed_named && lookup!=&work.map?&tree.state.chords.named_map:&work.named;
                 if(rematched){}
                 else if(work.expiry)
                 {
-                    if(work.conditional){tree.expire_chords_when(&work.named,work.now,&work.batch,work.composing)!;}
+                    if(work.typed_named){elements::expire_chords_impl(tree,lookup,work.now,&work.batch,work.composing,&work.typed_contexts,&work.scopes,named_lookup)!;}
+                    else if(work.conditional){tree.expire_chords_when(&work.named,work.now,&work.batch,work.composing)!;}
                     else {tree.expire_chords(lookup,work.now,&work.batch,work.composing)!;}
                 }
                 else
                 {
-                    if(work.conditional){elements::key_chords_when_impl(tree,&work.named,event,work.now,&work.batch,work.composing,false,work.captured_origin)!;}
+                    if(work.typed_named){elements::key_chords_impl(tree,lookup,event,work.now,&work.batch,work.composing,&work.typed_contexts,&work.scopes,named_lookup,false,work.captured_origin)!;}
+                    else if(work.conditional){elements::key_chords_when_impl(tree,&work.named,event,work.now,&work.batch,work.composing,false,work.captured_origin)!;}
                     else {elements::key_chords_impl(tree,lookup,event,work.now,&work.batch,work.composing,null,null,null,false,work.captured_origin)!;}
                 }
                 if(!work.batch.retry && work.batch.pending)work.result.consumed=true;
@@ -358,7 +373,8 @@ fn bool? next_key_step(KeyDispatchState* work) @private
                 if(record.remove_requested){work.result.retired=true;work.stage=KeyStage.FINISHED;continue;}
                 if(accepted)continue;
                 if(++work.candidate<work.candidates.count)
-                {work.route=tree.action_route(work.candidates.storage[work.candidate].action,work.match.origin)!;continue;}
+                {if(work.typed_map){if(work.typed_named)validate_typed_named(work)!;elements::KeyMatch next=work.match;next.action=work.candidates.storage[work.candidate].action;next.context=work.candidates.storage[work.candidate].context;typed_command(work,next)!;}
+                 else {work.route=tree.action_route(work.candidates.storage[work.candidate].action,work.match.origin)!;}continue;}
                 if(work.action_binding){work.fallback=work.fallback_start;work.replay_origin=tree.state.focused.slot?tree.state.focused:tree.state.action_root;work.stage=KeyStage.FALLBACK;}
                 else {complete_raw_key_report(work)!;work.stage=work.action_resume;}
             case KeyStage.FALLBACK:

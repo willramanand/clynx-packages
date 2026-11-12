@@ -20,7 +20,7 @@ fn void? backend_case(String name,PixelBackend selected) @private
 fn int main()
 {
     if(catch error=backend_case("Auto",{})){io::eprintfn("Auto pixels failed: %s",error);return 1;}
-    if(catch error=backend_case("DX12Only",{wgpu::raw::BACKEND_TYPE_D3_D12,&dx12_pixel_instance})){io::eprintfn("DX12 pixels failed: %s",error);return 1;}
-    if(catch error=backend_case("VulkanOnly",{wgpu::raw::BACKEND_TYPE_VULKAN,&vulkan_pixel_instance})){io::eprintfn("Vulkan pixels failed: %s",error);return 1;}
+    if(catch error=backend_case("DX12Only",{.backend=wgpu::raw::BACKEND_TYPE_D3_D12,.factory=&dx12_pixel_instance})){io::eprintfn("DX12 pixels failed: %s",error);return 1;}
+    if(catch error=backend_case("VulkanOnly",{.backend=wgpu::raw::BACKEND_TYPE_VULKAN,.factory=&vulkan_pixel_instance})){io::eprintfn("Vulkan pixels failed: %s",error);return 1;}
     io::printn("Backend GPU pixel matrix passed; no window, surface or presentation");return 0;
 }

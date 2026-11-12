@@ -7,6 +7,13 @@ framework implementation.
 
 The current 69% Windows figure is a fixed capability-checklist estimate. It is
 not a framework-readiness percentage or an estimate of hours remaining.
+The current execution target is48hours, ending2026-11-14 23:22UTC. This target
+changes priority and batching, not the completion criteria or evidence required.
+Use the first24hours for required feature closure/integration, the next16 for
+candidate verification and fixes, and the final8 for regression fixes and the
+pivot decision. Actual Windows interaction checks need an available desktop.
+The [source-backed closure work](windows-feature-closure.md) now separates actual
+implementation gaps from existing engines and unexecuted Windows qualification.
 
 | Stage | Exit evidence |
 | --- | --- |

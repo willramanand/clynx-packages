@@ -4,7 +4,6 @@
     "src/assets",
     "src/input",
     "src/ui",
-    "src/kit",
     "src/text",
     "src/render",
     "src/runtime",
@@ -48,6 +47,7 @@
       "nativeSources": [
         "src/platform/windows/native/window.c",
         "src/platform/windows/native/signal.c",
+        "src/platform/windows/native/gpu_instance.c",
         "src/platform/windows/services/native/services_prompt.c",
         "src/platform/windows/native/preferences.c",
         "src/platform/windows/native/clipboard_images.c",
@@ -92,7 +92,6 @@
     "src/assets",
     "src/input",
     "src/ui",
-    "src/kit",
     "src/text",
     "tests/data",
     "src/layout/taffy",

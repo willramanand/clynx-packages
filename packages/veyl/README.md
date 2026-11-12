@@ -7,7 +7,7 @@ The target is a fast, lightweight cross-platform C3 framework with a C API,
 Svelte-style compiled bundles, native reactive bindings and optional scripting.
 [Product direction](docs/product-direction.md) records the supplied framework
 design and the VeryaOS/Lumen and Vortex/Ember & Ash proof targets. GPUI core
-porting continues; GPUI Kit is outside current scope except justified reuse.
+porting continues with the core engine as its sole scope.
 [Progress estimates](docs/port-progress.md) use a fixed GPUI-core capability
 checklist with evidence; they do not claim audited API coverage or release readiness.
 

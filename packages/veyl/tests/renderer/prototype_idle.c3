@@ -13,14 +13,20 @@ fn void? memory_stage(String name) @private
     io::printfn("MEMORY_STAGE {\"stage\":\"%s\",\"tick_ms\":%d,\"cpu_100ns\":%d,\"working_set_bytes\":%d,\"private_bytes\":%d}",name,values[0],values[1],values[2],values[3]);
     io::stdout().flush()!;
 }
-fn void? idle_probe(wgpu::raw::WGPUBackendType backend,gpu::InstanceFactory factory)
+fn void? fail_preferred_device(String name) @private
+{
+    memory_stage(name)!;
+    if(name=="device_created")return gpu::INITIALIZATION_FAILED~;
+}
+fn void? idle_probe(wgpu::raw::WGPUBackendType backend,gpu::InstanceFactory factory,bool preferred=false,bool fail_device=false)
 {
     memory_stage("before_session")!;
     io::printfn("MEMORY_COMPONENTS {\"session\":%d,\"app\":%d,\"tree_state\":%d,\"scene\":%d,\"text_atlas\":%d,\"image_atlas\":%d,\"renderer_state\":%d,\"input_batch\":%d}",Session::size,gpui::App::size,ui::elements::State::size,ui::Scene::size,text::Atlas::size,image::Atlas::size,gpu::State::size,input::Batch::size);
     Session* session=mem::new(Session);defer mem::free(session);session.init(false)!;defer session.dispose();
     memory_stage("session_initialized")!;
     gpu::RendererRegistry registry;windowing::Options options=windowing::options("GPUI hidden idle observation",1160,780)!;options.show=false;options.focus=false;
-    gpu::RendererOwner renderer=gpu::open_backend_with_options(&registry,options,backend,factory,&memory_stage)!;defer {if(renderer.registry)renderer.release()!!;registry.close()!!;}session.renderer=renderer;
+    gpu::RendererOwner renderer=preferred?gpu::open_preferred_with_options(&registry,options,gpu::BackendPreference.WINDOWS_D3D12_FIRST,&memory_stage,fail_device?&fail_preferred_device:null)!:gpu::open_backend_with_options(&registry,options,backend,factory,&memory_stage)!;
+    defer {if(renderer.registry)renderer.release()!!;registry.close()!!;}session.renderer=renderer;
     memory_stage("gpu_opened")!;
     wgpu::raw::WGPUAdapterInfo info=wgpu::raw::init_adapter_info();
     if(wgpu::raw::wgpuAdapterGetInfo(gpu::state_for(renderer)!.adapter,&info)!=wgpu::raw::STATUS_SUCCESS)return gpu::INITIALIZATION_FAILED~;
@@ -74,11 +80,14 @@ fn int main(String[] args)
 {
     wgpu::raw::WGPUBackendType backend=wgpu::raw::BACKEND_TYPE_UNDEFINED;
     gpu::InstanceFactory factory;
+    bool preferred,fail_device;
     if(args.len==2 && args[1]=="--dx12"){backend=wgpu::raw::BACKEND_TYPE_D3_D12;}
     else if(args.len==2 && args[1]=="--vulkan"){backend=wgpu::raw::BACKEND_TYPE_VULKAN;}
     else if(args.len==2 && args[1]=="--dx12-only"){backend=wgpu::raw::BACKEND_TYPE_D3_D12;factory=&dx12_instance;}
     else if(args.len==2 && args[1]=="--vulkan-only"){backend=wgpu::raw::BACKEND_TYPE_VULKAN;factory=&vulkan_instance;}
     else if(args.len==2 && args[1]=="--all-empty-flags"){factory=&all_instance;}
+    else if(args.len==2 && args[1]=="--d3d12-first"){preferred=true;}
+    else if(args.len==2 && args[1]=="--d3d12-fallback"){preferred=true;fail_device=true;}
     else if(args.len!=1){return 2;}
-    if(catch error=idle_probe(backend,factory)){io::eprintfn("Idle probe failed: %s",error);return 1;}return 0;
+    if(catch error=idle_probe(backend,factory,preferred,fail_device)){io::eprintfn("Idle probe failed: %s",error);return 1;}return 0;
 }

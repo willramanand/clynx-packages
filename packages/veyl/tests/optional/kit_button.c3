@@ -1,3 +1,4 @@
+// Historical optional check, outside core library and default validation.
 module kit_button_checks;
 import kit, kit::theme, ui, ui::elements, gpui, gpu, platform, text, input, std::io, libc;
 alias el = module ui::elements;

@@ -7,6 +7,10 @@ import platform::wake @public;
 import platform::windowing;
 import accessibility,gpui::desktop,platform::preferences @public;
 import std::atomic, std::io, std::math, libc, input, text, render::color, image;
+import gpu::backend @public;
+
+// Explicit Windows policy. AUTO keeps the native library's ordinary selection.
+enum BackendPreference : uint { AUTO, WINDOWS_D3D12_FIRST }
 
 const char[*] SUBPIXEL_SHADER = $embed("shaders/subpixel.wgsl");
 const char[*] SHADER = $embed("shaders/quad.wgsl");
@@ -360,8 +364,26 @@ fn RendererOwner? open(RendererRegistry* registry, uint width = 960, uint height
     => open_named(registry,"GPUI C3 | direct C3 wgpu | ESC to close",width,height);
 fn RendererOwner? open_named(RendererRegistry* registry, String title, uint width = 960, uint height = 640) @nodiscard
     => open_with_options(registry,windowing::options(title,width,height)!);
-fn RendererOwner? open_with_options(RendererRegistry* registry,windowing::Options options) @nodiscard
-    => open_backend_with_options(registry,options,w::BACKEND_TYPE_UNDEFINED);
+fn RendererOwner? open_with_options(RendererRegistry* registry,windowing::Options options,BackendPreference preference=BackendPreference.AUTO) @nodiscard
+    => open_preferred_with_options(registry,options,preference);
+fn RendererOwner? open_preferred_with_options(RendererRegistry* registry,windowing::Options options,BackendPreference preference,InitObserver observer=null,InitObserver preferred_observer=null) @private
+{
+    options=options.canonical()!;
+    if(preference==BackendPreference.AUTO)return open_backend_with_options(registry,options,w::BACKEND_TYPE_UNDEFINED,null,observer);
+    if(preference!=BackendPreference.WINDOWS_D3D12_FIRST)return INVALID_SCENE~;
+    RendererOwner? preferred=open_backend_with_options(registry,options,w::BACKEND_TYPE_D3_D12,&backend::preferred_instance,preferred_observer?preferred_observer:observer);
+    if(catch error=preferred)
+    {
+        // Retry only GPU construction failures. Invalid window options, native
+        // window failures, ownership admission and observer faults propagate.
+        if(error!=INITIALIZATION_FAILED && error!=surface::SURFACE_FAILED)return error~;
+        // The failed opener's defer-catch has retired its entire State/window.
+        // Auto gets a fresh ordinary instance, not the restricted failed one.
+        observe_init(observer,"preferred_attempt_released")!;
+        return open_backend_with_options(registry,options,w::BACKEND_TYPE_UNDEFINED,null,observer);
+    }
+    return preferred;
+}
 // Private diagnostic selection; public opening retains automatic selection.
 fn RendererOwner? open_backend_with_options(RendererRegistry* registry,windowing::Options options,w::WGPUBackendType backend,InstanceFactory factory=null,InitObserver observer=null) @private
 {

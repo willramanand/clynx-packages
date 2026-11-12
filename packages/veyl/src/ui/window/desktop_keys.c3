@@ -1,7 +1,7 @@
 // C3 Host integration over the source-adapted scoped Window key consumer.
 // Driver pointers and saved acknowledgements remain private.
 module gpui::desktop::keys <TargetType>;
-import input::typed_bindings,gpui,gpui::desktop @public,gpui::entity @public,ui::windows @public,ui::window::keys @public,input,input::bindings;
+import input::typed_named_bindings,input::typed_bindings,gpui,gpui::desktop @public,gpui::entity @public,ui::windows @public,ui::window::keys @public,input,input::bindings;
 alias host=module gpui::desktop;alias windows=module ui::windows;
 alias Target=entity::Entity{TargetType};alias ModelContext=entity::Context{TargetType};
 fn void end_scope(windows::Context context) @private
@@ -10,7 +10,7 @@ fn void end_scope(windows::Context context) @private
     windows::end_context(context);record.desktop_busy=false;
     if(record.remove_requested)context.handle.remove()!!;
 }
-macro windows::KeyDispatchResult? @consume(host::Host* desktop,windows::AnyWindowHandle handle,Target target,input::bindings::Keymap* map,input::bindings::NamedKeymap* named,input::Event event,ulong now,bool expiry,bool composing,input::typed_bindings::Keymap* typed_map=null;@body(windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window)) @private
+macro windows::KeyDispatchResult? @consume(host::Host* desktop,windows::AnyWindowHandle handle,Target target,input::bindings::Keymap* map,input::bindings::NamedKeymap* named,input::Event event,ulong now,bool expiry,bool composing,input::typed_bindings::Keymap* typed_map=null,input::typed_named_bindings::NamedKeymap* typed_named=null;@body(windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window)) @private
 {
     host::State* key_host=host::host_state(desktop)!;windows::Record* key_record=host::target(key_host,handle)!;
     if(key_record.desktop.decision_ready)return input::KEY_PENDING~;
@@ -27,7 +27,7 @@ macro windows::KeyDispatchResult? @consume(host::Host* desktop,windows::AnyWindo
     // A lexical callback's return/! can leave its containing function directly.
     // This defer still runs after consumer cleanup and before Window retirement.
     defer {if(key_started && !key_finalized && key_ticket.present())host::settle_failed_key(key_record,key_ticket);}
-    windows::KeyDispatchResult? key_attempt=ui::window::keys::@consume_scoped{TargetType}(key_window,key_owner,map,named,event,now,expiry,composing,&key_started,typed_map;windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window){@body(step,control,model,window);};
+    windows::KeyDispatchResult? key_attempt=ui::window::keys::@consume_scoped{TargetType}(key_window,key_owner,map,named,event,now,expiry,composing,&key_started,typed_map,typed_named;windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window){@body(step,control,model,window);};
     if(catch error=key_attempt){key_error=error;}else{key_result=key_attempt;}
     if(key_started && key_ticket.present())
     {
@@ -61,3 +61,11 @@ macro windows::KeyDispatchResult? @dispatch_typed(host::Host* desktop,host::Rout
 }
 macro windows::KeyDispatchResult? @expire_typed(host::Host* desktop,windows::AnyWindowHandle handle,Target target,input::typed_bindings::Keymap* map,ulong now,bool composing=false;@body(windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window))
 {return @consume(desktop,handle,target,null,null,(input::Event){},now,true,composing,map;windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window){@body(step,control,model,window);};}
+
+macro windows::KeyDispatchResult? @dispatch_typed_when(host::Host* desktop,host::RoutedBatch* batch,uint index,Target target,input::typed_named_bindings::NamedKeymap* map,ulong now,bool composing=false;@body(windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window))
+{
+    if(!batch || batch.input.count>input::CAPACITY || index>=batch.input.count)return input::INVALID_EVENT~;
+    return @consume(desktop,batch.window,target,null,null,batch.input.storage[index],now,false,composing,null,map;windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window){@body(step,control,model,window);};
+}
+macro windows::KeyDispatchResult? @expire_typed_when(host::Host* desktop,windows::AnyWindowHandle handle,Target target,input::typed_named_bindings::NamedKeymap* map,ulong now,bool composing=false;@body(windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window))
+{return @consume(desktop,handle,target,null,null,(input::Event){},now,true,composing,null,map;windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window){@body(step,control,model,window);};}

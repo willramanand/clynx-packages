@@ -3,9 +3,9 @@
 // :160-280 depth/source/registration precedence; binding.rs:20-28 boxed_clone.
 // Apache-2.0. Original bounded C3 adapter; context parsing/depth/coverage and
 // ordered physical resolution reuse the existing input modules.
-// Assignment retains nothing. Explicit clone/take/release; no Window attachment.
+// Assignment retains nothing. Explicit clone/take/release; private Window transport below.
 module input::typed_named_bindings;
-import gpui,gpui::action,input::bindings,input::typed_bindings,input::context,platform;
+import gpui,gpui::action,gpui::action_transport,input::bindings,input::typed_bindings,input::context,platform;
 alias b=module input::bindings;
 alias t=module input::typed_bindings;
 struct Slot @private {t::Value value;String name;bool used;}
@@ -166,6 +166,10 @@ fn void? append(ResolvedKeymap* stage,b::Binding value) @private
 // A nonmatching Unbind uses the reserved routing sentinel LIMIT+1, retaining
 // source prefix-control behavior without inventing an action owner.
 fn void? NamedKeymap.resolve(&self,b::ScopePath* scopes,ResolvedKeymap* output)
+{resolve_owned(self,scopes,output,false)!;}
+fn t::Value? pin_payload(t::Value value) @private
+{value.validate()!;if(value.kind==t::ValueKind.TYPED)value.typed=action_transport::pin(value.typed)!;return value;}
+fn void? resolve_owned(NamedKeymap* self,b::ScopePath* scopes,ResolvedKeymap* output,bool pin) @private
 {
     self.validate()!;
     if(!scopes || !scopes.valid() || !output || output.map.routing.count || output.revision)return b::INVALID_BINDING~;
@@ -192,7 +196,7 @@ fn void? NamedKeymap.resolve(&self,b::ScopePath* scopes,ResolvedKeymap* output)
     self.busy=true;defer self.busy=false;
     foreach(binding:stage.map.routing.entries[:stage.map.routing.count])
     {
-        if(binding.kind==b::RuleKind.ACTION)stage.map.values[(uint)binding.action-1]=self.slots[(uint)binding.action-1].value.clone()!;
+        if(binding.kind==b::RuleKind.ACTION)stage.map.values[(uint)binding.action-1]=pin ? pin_payload(self.slots[(uint)binding.action-1].value)! : self.slots[(uint)binding.action-1].value.clone()!;
     }
     stage.map.validate()!;*output=*stage;*stage={};
 }
@@ -208,3 +212,9 @@ fn void? ResolvedKeymap.take_into(&self,ResolvedKeymap* destination)
     self.map.validate()!;if(!destination || destination==self || destination.map.routing.count || destination.revision)return b::INVALID_MAP~;
     destination.map.validate()!;*destination=*self;*self={};
 }
+
+// Internal retained transport; intentionally absent from public reexports.
+module input::typed_named_bindings_transport;
+import input::typed_named_bindings @public,input::bindings;
+fn void? resolve_pin(typed_named_bindings::NamedKeymap* source,bindings::ScopePath* scopes,typed_named_bindings::ResolvedKeymap* output)
+{typed_named_bindings::resolve_owned(source,scopes,output,true)!;}

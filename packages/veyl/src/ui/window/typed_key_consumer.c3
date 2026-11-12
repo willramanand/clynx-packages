@@ -5,7 +5,7 @@ module ui::windows;
 import gpui,gpui::action_transport,input::typed_bindings,input::bindings,ui::elements @public;
 alias typed=module input::typed_bindings;
 fn void retire_typed_keys(Record* record) @private
-{if(record.typed_keymap){record.typed_keymap.release()!!;mem::free(record.typed_keymap);record.typed_keymap=null;}}
+{if(record.typed_keymap){record.typed_keymap.release()!!;mem::free(record.typed_keymap);record.typed_keymap=null;}record.typed_named_source=null;record.typed_named_identity=0;}
 fn void retire_typed_key_context(void* context) @private {retire_typed_keys((Record*)context);}
 fn void close_typed_keys(KeyDispatchState* work) @private
 {
@@ -15,7 +15,7 @@ fn void close_typed_keys(KeyDispatchState* work) @private
     // Before a non-due expiry the resolver still owns the old routing capture.
     // Preserve its corresponding payload pins until actual rematch/cancellation.
     if(record.tree.state.chords.resolver.buffered.count && record.tree.state.chords.resolver.captured.same(&work.map))
-    {retire_typed_keys(record);record.typed_keymap=work.typed_map;work.typed_map=null;}
+    {retire_typed_keys(record);record.typed_keymap=work.typed_map;record.typed_named_source=work.typed_named;record.typed_named_identity=work.named_identity;work.typed_map=null;}
     if(!record.tree.state.chords.resolver.buffered.count)retire_typed_keys(record);
     if(work.typed_map){work.typed_map.release()!!;mem::free(work.typed_map);work.typed_map=null;}
 }
@@ -23,6 +23,7 @@ fn void? typed_command(KeyDispatchState* work,elements::KeyMatch match) @private
 {
     uint slot=(uint)match.action;
     if(!slot || slot>input::bindings::LIMIT)return input::bindings::INVALID_MAP~;
+    if(work.command_action.app)work.command_action.release()!!;
     typed::Value value=work.typed_map.values[slot-1];value.validate()!;
     if(value.kind==typed::ValueKind.TYPED)
     {
@@ -31,7 +32,6 @@ fn void? typed_command(KeyDispatchState* work,elements::KeyMatch match) @private
         if(work.route.count && !work.record.typed_action_consumer)return MISSING_ACTION_CONSUMER~;
     }
     else {work.route=work.record.tree.action_route(value.legacy,match.origin)!;}
-    work.candidates={.count=1};work.candidates.storage[0]={.action=work.route.action,.context=match.context,.consumed=true};
 }
 
 fn void finalize_rematch_packets(KeyDispatchState* work) @private
@@ -117,15 +117,16 @@ fn uint retain_rematch_packets(ChordState* candidate,ChordState* prior,RematchGr
     }
     candidate.count=count;return stop;
 }
-fn bool? rematch_chords(Tree* tree,bindings::Keymap* map,input::Event event,ulong now,bool expiry,ChordResult* output) @private
+fn bool? rematch_chords(Tree* tree,bindings::Keymap* map,input::Event event,ulong now,bool expiry,ChordResult* output,bindings::ContextPath* contexts=null,bindings::ScopePath* scopes=null,bindings::NamedKeymap* source=null) @private
 {
     State* state=chord_tree(tree,now)!;
     ChordState* staged=mem::new(ChordState);defer mem::free(staged);*staged=state.chords;
     (void)refresh_paused_resolver(state,&staged.resolver,now)!;ChordState* prior=staged;
     if(!prior.resolver.buffered.count || prior.resolver.captured.same(map))return false;
     ElementId origin=state.focused.slot?state.focused:state.action_root;
-    bindings::ContextPath path=tree.key_contexts(origin)!;
+    bindings::ContextPath path=contexts?*contexts:tree.key_contexts(origin)!;
     // Existing focus/context retirement has priority over a map edit.
+    if(scopes && (!prior.named || !prior.named_scopes.same(scopes)))return false;
     if(!origin.equals(prior.origin) || prior.resolver.contexts.count!=path.count)return false;
     foreach(i,context:path.storage[:path.count])if(prior.resolver.contexts.storage[i]!=context)return false;
     ChordResult* result=mem::new(ChordResult);defer mem::free(result);
@@ -145,6 +146,7 @@ fn bool? rematch_chords(Tree* tree,bindings::Keymap* map,input::Event event,ulon
         bindings::Resolution delivery=candidate.resolver.step_event(map,saved,path.storage[:path.count],0)!;
         append_rematch_delivery(&groups,&delivery);
     }
+    if(source){candidate.named=true;candidate.named_map=*source;candidate.named_scopes=*scopes;}
     candidate.resolver.last_time=prior.resolver.last_time;candidate.resolver.clock_started=true;
     if(candidate.resolver.buffered.count)
     {
