@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "913df9d9e0c941fd8c4c9314610f6832203c8db4233681435bd3d3508f453e98",
+  "parity_map_digest": "feface731d74223accf7b7f98a097a93fe194a2279c332e2d4a89a36cd0fb827",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -2822,7 +2822,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::action_schema_by_name",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "T254 preserves unknown/known-without-schema/known-with-schema through a checked owned ActionSchema snapshot. Schema text is explicit object/boolean JSON metadata, not generated schemars output or runtime validation. Release is explicit; catalog/snapshot capacity and main-thread checks are documented adaptations.",
+        "implementation": [
+          {
+            "path": "src/core/action_registry.c3",
+            "detail": "Checked typed catalog, strict JSON build and owned metadata/schema snapshots."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/typed-actions.md",
+            "detail": "Foundation contract, bounded C3 adaptations and separate delivery/derive limitations."
+          },
+          {
+            "path": "tests/unit/action_registry.c3",
+            "detail": "Builder error/default/null, aliases, schema tri-state, metadata lifetime and rollback regressions."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -2961,7 +2980,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::all_action_names",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "T254 returns an explicitly owned checked metadata snapshot with alias names before canonical names, copied declaration metadata and concrete identities. Snapshot strings borrow catalog storage while its lease lives. Explicit startup declarations, 64 types/192 names and main-thread checked ownership replace inventory/static borrows. Registration alone does not establish listener availability or typed dispatch integration.",
+        "implementation": [
+          {
+            "path": "src/core/action_registry.c3",
+            "detail": "Checked typed catalog, strict JSON build and owned metadata/schema snapshots."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/typed-actions.md",
+            "detail": "Foundation contract, bounded C3 adaptations and separate delivery/derive limitations."
+          },
+          {
+            "path": "tests/unit/action_registry.c3",
+            "detail": "Builder error/default/null, aliases, schema tri-state, metadata lifetime and rollback regressions."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3145,7 +3183,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::build_action",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T254 preserves absent parameters as {}, explicit null, owned requested-name NotFound/BuildError and typed result ownership. Strict JSON DOM and explicit concrete builders/schema replace serde derive; numeric ranges use local signed-64/double parser limits. Bounded App-owned main-thread storage, explicit result disposal and runtime checks are C3 adaptations. Derive-macro/schema generation and keymap/dispatch payload integration remain separate.",
+        "implementation": [
+          {
+            "path": "src/core/action_registry.c3",
+            "detail": "Checked typed catalog, strict JSON build and owned metadata/schema snapshots."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/typed-actions.md",
+            "detail": "Foundation contract, bounded C3 adaptations and separate delivery/derive limitations."
+          },
+          {
+            "path": "tests/unit/action_registry.c3",
+            "detail": "Builder error/default/null, aliases, schema tri-state, metadata lifetime and rollback regressions."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -151948,11 +152005,11 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 92,
+    "reviewed_items": 95,
     "statuses": {
-      "adapted": 78,
-      "partial": 14,
-      "unreviewed": 5085
+      "adapted": 80,
+      "partial": 15,
+      "unreviewed": 5082
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

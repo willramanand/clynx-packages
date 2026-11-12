@@ -36,15 +36,22 @@ Current status and remaining packages:
    T246 adds [retained grayscale correction](grayscale-text.md). Legacy whole-line
    raw APIs remain available separately. T251/T252 add source RGB correction
    inputs and automatic native color-error recovery; see
-   [fidelity evidence](active-actions-and-emoji.md). COLR bitmap/group opacity
-   awaits the following combined gate. Pinned Windows
+   [fidelity evidence](active-actions-and-emoji.md). T253 composes corrected COLR
+   planes into one cached polychrome group before element opacity; focused
+   SDK/GPU validation and the final combined frozen native/portable gate pass.
+   The [TEXT-07 Windows closure review](text07-closure.md) identifies no additional
+   pinned-Windows functional blocker in this bounded slice. Pinned Windows
    direct_write.rs719–741 explicitly rasterizes COLR only;834–849 falls back to
    monochrome black RGBA. Embedded SVG/bitmap glyphs and COLR paint trees are
    extensions beyond that pinned Windows raster path, rather than Windows parity
    blockers. Image-format metadata alone does not implement them. T232 adds
    per-glyph `ShapedGlyph.is_emoji` classification
    on Windows, with optimized frozen native validation. Classification
-   does not provide these painting formats. Broad typography,
+   does not provide these painting formats. The source dilation field is ignored
+   by Windows DirectWrite and adds no Windows functional blocker. C3 retains
+   explicit raw Atlas/whole-line routes outside renderer-selected Window policy,
+   linear color composition and negative-X floor-split placement; see the closure
+   review for these adaptations. Broad typography,
    platform, IME, accessibility and performance qualification remain separate.
 
 Preserve delivered source distinctions: shape_line/layout_line ignore background
@@ -56,5 +63,5 @@ from raw retained styled `shape_text` painting and its soft-boundary clamp.
 Source basis: pinned text_system.rs, text_system/line.rs,
 text_system/line_wrapper.rs, PlatformTextSystem and the Windows direct_write.rs
 implementation. No replacement completion-hour estimate is supported. Fixed
-planning progress is 61% overall / 68% Windows, Kit excluded; API coverage
+planning progress is 62% overall / 69% Windows, Kit excluded; API coverage
 remains unset.

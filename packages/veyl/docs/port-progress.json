@@ -407,8 +407,12 @@
         {
           "id": "TEXT-07",
           "criterion": "Color glyph/emoji and expanded text raster options",
-          "earned": false,
-          "evidence": []
+          "earned": true,
+          "evidence": [
+            "docs/text07-closure.md",
+            "docs/validation-group-actions.md",
+            "docs/group-action-results.json"
+          ]
         },
         {
           "id": "TEXT-08",
@@ -1196,6 +1200,11 @@
       "date": "2026-11-12",
       "earned": 61,
       "note": "T250-T252 native-activeAppaction selection/availability, encoded RGBhelper input and explicitEMOJI transactional color-error recovery pass1187-input frozen fullnativechecked/portableunchecked O1.4syntheticVulkan/DX12safety runs pass; actualSDKglyph80frames1638400channels0mismatch/max1. Oldshader/neworacle redG188vs185 fixedwithouttolerancechange.92reviewedmappings, globalcoverageunset. NextCOLRgroupopacityfocused8frames163840channels0mismatch awaitscombinedgate; typedpayloadcatalog foundation progressing. No newwholecriterion yet:61overall/68Windows, Kitexcluded; broadqualification remainsopen."
+    },
+    {
+      "date": "2026-11-12",
+      "earned": 62,
+      "note": "T253/T254 grouped COLR opacity and typed action/catalog foundation pass1201-input frozen fullnativechecked/portableunchecked O1. BothgroupGPUmodes total16frames327680channels0mismatch/max1;3newstaticguards and73tooling pass. Original TEXT-07 color-glyph/expanded-raster criterion earned after pinnedWindows review;100/90denominators andcriterion unchanged, explicitlinearcolor/negative-X/rawAPI adaptations retained.95reviewedmappings, semanticAPIcoverageunset. Typedpayloaddelivery/keybindings continue separately; Kitexcluded andbroadnative/platform/IME/AT/idle/performance/releasequalification remainsunearned. Fixed62overall/69Windows."
     }
   ]
 }

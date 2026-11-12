@@ -2,8 +2,8 @@
 
 Baseline 1, 2026-11-12. Kit excluded.
 
-**Overall estimate: 61%** (61/100 capability milestones).
-**Windows-core estimate: 68%** (61/90 milestones).
+**Overall estimate: 62%** (62/100 capability milestones).
+**Windows-core estimate: 69%** (62/90 milestones).
 
 These are planning estimates from a fixed scope-grouped checklist, not audited
 exported-symbol coverage, engineering-hours completion or release readiness.
@@ -19,7 +19,7 @@ separately and does not inflate this GPUI-port percentage.
 | Elements, views and invalidation | 8 / 10 |
 | Layout and style | 6 / 10 |
 | Input, focus, editing and IME | 7 / 10 |
-| Text and typography | 7 / 10 |
+| Text and typography | 8 / 10 |
 | Rendering, assets and effects | 6 / 10 |
 | Tasks and execution | 7 / 10 |
 | Scrolling and virtualization | 5 / 5 |
@@ -34,6 +34,13 @@ Live multi-window/DPI/IME/clipboard, accessibility, performance/release and non-
 Details and evidence: [ledger](port-progress.json). Latest product scope:
 [product direction](product-direction.md). Baseline changes require an explicit
 version/rescore; completion must not be manufactured by dropping missing work.
+
+T253/T254 pass the1,201-input optimized frozen milestone,16GPUframes/327,680
+channels withzero mismatches,3newstaticguards and73tooling checks. The original
+TEXT-07 criterion is now earned after pinned-Windows source review, retaining
+explicit C3 adaptations: **62% overall / 69% Windows**, Kit excluded. Typed action
+values/catalog are foundation; delivery/keybindings and broad qualification remain.
+See [validation](validation-group-actions.md) and [closure](text07-closure.md).
 
 T233/T234 add retained wrapped paint-width overrides and correct fractional
 row-origin raster cancellation. The1,126-input optimized milestone and independent

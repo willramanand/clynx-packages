@@ -31,6 +31,9 @@ $uiSources = Get-ProjectSources $root $sourceConfig $sourceConfig.targets.$Targe
 $appSources = $uiSources
 $testingSources = $uiSources + @(Get-ChildItem "$root/src/testing" -Filter *.c3 -Recurse | Sort-Object FullName | ForEach-Object FullName)
 $fixtures = @(
+    @{ File = 'action_payload_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable action payload requires adopt or clone_owned' },
+    @{ File = 'action_payload_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable action payload requires clone_owned' },
+    @{ File = 'action_payload_without_clone.c3'; Sources = $uiSources; Diagnostic = 'Disposable action payload requires explicit clone' },
     @{ File = 'drag_payload_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'drag_scope_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable drag value requires clone_owned' },
     @{ File = 'pending_capture_plain.c3'; Sources = $uiSources; Diagnostic = 'Disposable pending capture requires adopt or clone' },

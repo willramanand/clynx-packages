@@ -2,7 +2,7 @@
   "schema": 1,
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
-  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete. Two selected pending-input Window/Context methods have behavior-reviewed copied/deferred C3 mappings. Selected Context.observe_keystrokes is now reviewed as a bounded deferred typed adaptation; App-only observation and registered interception now have explicit typed-capture adaptations; broader Window routing/API closure remains open. Selected InteractiveElement.on_modifiers_changed now has a typed bubbling C3 listener adaptation; this does not infer all Window listener APIs complete. Selected background enum and Windows portions of background getter/setter/creation are reviewed; remaining OS adapters and visible composition remain explicit gaps. Selected WindowBounds values/accessor and Windows startup/query portions are reviewed; automatic centering and remaining platforms are not inferred complete. App.on_missing_glyphs is reviewed as a bounded typed C3 adaptation with explicit App/TextSystem binding, payload ownership, main-thread delivery and generation-checked ephemeral views; the Windows sink remains a no-op and injected-report tests do not establish glyph detection.",
+  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete. Two selected pending-input Window/Context methods have behavior-reviewed copied/deferred C3 mappings. Selected Context.observe_keystrokes is now reviewed as a bounded deferred typed adaptation; App-only observation and registered interception now have explicit typed-capture adaptations; broader Window routing/API closure remains open. Selected InteractiveElement.on_modifiers_changed now has a typed bubbling C3 listener adaptation; this does not infer all Window listener APIs complete. Selected background enum and Windows portions of background getter/setter/creation are reviewed; remaining OS adapters and visible composition remain explicit gaps. Selected WindowBounds values/accessor and Windows startup/query portions are reviewed; automatic centering and remaining platforms are not inferred complete. App.on_missing_glyphs is reviewed as a bounded typed C3 adaptation with explicit App/TextSystem binding, payload ownership, main-thread delivery and generation-checked ephemeral views; the Windows sink remains a no-op and injected-report tests do not establish glyph detection. Three App action catalog methods now have selected bounded typed-value/metadata mappings; typed dispatch/keymap transport and derive/schema generation remain separate.",
   "mappings": [
     {
       "id": "crates/gpui/src/app.rs::App::method::on_missing_glyphs",
@@ -3025,6 +3025,69 @@
         {
           "path": "docs/active-actions-and-emoji.md",
           "detail": "Frozen native/portable suites plus fake-service native-vs-ambient, queued target, failure, provider lifetime and actual typed model mutation regressions; broad visible activation not claimed."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::build_action",
+      "status": "partial",
+      "reason": "T254 preserves absent parameters as {}, explicit null, owned requested-name NotFound/BuildError and typed result ownership. Strict JSON DOM and explicit concrete builders/schema replace serde derive; numeric ranges use local signed-64/double parser limits. Bounded App-owned main-thread storage, explicit result disposal and runtime checks are C3 adaptations. Derive-macro/schema generation and keymap/dispatch payload integration remain separate.",
+      "implementation": [
+        {
+          "path": "src/core/action_registry.c3",
+          "detail": "Checked typed catalog, strict JSON build and owned metadata/schema snapshots."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/typed-actions.md",
+          "detail": "Foundation contract, bounded C3 adaptations and separate delivery/derive limitations."
+        },
+        {
+          "path": "tests/unit/action_registry.c3",
+          "detail": "Builder error/default/null, aliases, schema tri-state, metadata lifetime and rollback regressions."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::all_action_names",
+      "status": "adapted",
+      "reason": "T254 returns an explicitly owned checked metadata snapshot with alias names before canonical names, copied declaration metadata and concrete identities. Snapshot strings borrow catalog storage while its lease lives. Explicit startup declarations, 64 types/192 names and main-thread checked ownership replace inventory/static borrows. Registration alone does not establish listener availability or typed dispatch integration.",
+      "implementation": [
+        {
+          "path": "src/core/action_registry.c3",
+          "detail": "Checked typed catalog, strict JSON build and owned metadata/schema snapshots."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/typed-actions.md",
+          "detail": "Foundation contract, bounded C3 adaptations and separate delivery/derive limitations."
+        },
+        {
+          "path": "tests/unit/action_registry.c3",
+          "detail": "Builder error/default/null, aliases, schema tri-state, metadata lifetime and rollback regressions."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::action_schema_by_name",
+      "status": "adapted",
+      "reason": "T254 preserves unknown/known-without-schema/known-with-schema through a checked owned ActionSchema snapshot. Schema text is explicit object/boolean JSON metadata, not generated schemars output or runtime validation. Release is explicit; catalog/snapshot capacity and main-thread checks are documented adaptations.",
+      "implementation": [
+        {
+          "path": "src/core/action_registry.c3",
+          "detail": "Checked typed catalog, strict JSON build and owned metadata/schema snapshots."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/typed-actions.md",
+          "detail": "Foundation contract, bounded C3 adaptations and separate delivery/derive limitations."
+        },
+        {
+          "path": "tests/unit/action_registry.c3",
+          "detail": "Builder error/default/null, aliases, schema tri-state, metadata lifetime and rollback regressions."
         }
       ]
     }

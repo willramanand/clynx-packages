@@ -64,8 +64,11 @@ fn void? Scene.glyph_line(&self,GlyphInstance[] instances,Color foreground,float
     if (self.count<0 || self.count>self.quads.len) return SCENE_FULL~;
     if (!foreground.bounded() || !math::is_finite(opacity) || opacity<0 || opacity>1) return INVALID_RECT~;
     gpu::Quad[] staged=mem::new_array(gpu::Quad,self.quads.len-self.count); defer mem::free(staged);
+    GlyphPaintBatch* batch=mem::new(GlyphPaintBatch); defer { batch.close(); mem::free(batch); }
+    batch.bytes=staged.len*gpu::Quad::size+GlyphPaintBatch::size;
     sz count=0;
-    foreach (instance : instances) stage_glyph_sprite(self,instance.sprite,instance.placement,foreground,opacity,staged,&count,settings,instance.paint)!;
+    foreach (instance : instances) stage_glyph_sprite(self,instance.sprite,instance.placement,foreground,opacity,staged,&count,settings,instance.paint,batch)!;
+    commit_glyph_paint(batch);
     foreach (i,quad : staged[:count]) { self.quads[self.count+i]=quad; self.device_quads[self.count+i]=true; }
     self.count+=count;
 }

@@ -51,6 +51,8 @@ fn void? Scene.styled_glyph_line(&self,StyledGlyphInstance[] instances,StyledGly
         stage_glyph_sprite(self,instance.instance.sprite,instance.instance.placement,instance.foreground,opacity,validation[..],&count,settings,instance.instance.paint)!;
     }
     gpu::Quad[] staged=mem::new_array(gpu::Quad,self.quads.len-self.count); defer mem::free(staged);
+    GlyphPaintBatch* batch=mem::new(GlyphPaintBatch); defer { batch.close(); mem::free(batch); }
+    batch.bytes=staged.len*gpu::Quad::size+GlyphPaintBatch::size;
     sz used=0;
     foreach (operation : operations)
     {
@@ -59,7 +61,7 @@ fn void? Scene.styled_glyph_line(&self,StyledGlyphInstance[] instances,StyledGly
             case GLYPH:
                 if (operation.glyph>=instances.len) return text::INVALID_TEXT~;
                 StyledGlyphInstance instance=instances[operation.glyph];
-                stage_glyph_sprite(self,instance.instance.sprite,instance.instance.placement,instance.foreground,opacity,staged,&used,settings,instance.instance.paint)!;
+                stage_glyph_sprite(self,instance.instance.sprite,instance.instance.placement,instance.foreground,opacity,staged,&used,settings,instance.instance.paint,batch)!;
             case BACKGROUND:
             case UNDERLINE:
             case STRIKETHROUGH:
@@ -67,6 +69,7 @@ fn void? Scene.styled_glyph_line(&self,StyledGlyphInstance[] instances,StyledGly
             default: return text::INVALID_TEXT~;
         }
     }
+    commit_glyph_paint(batch);
     foreach (i,quad : staged[:used]) { self.quads[self.count+i]=quad; self.device_quads[self.count+i]=true; }
     self.count+=used;
 }

@@ -1,5 +1,6 @@
 module checks;
 import text_system_checks, native_text_system_checks, native_shaped_glyph_checks;
+import emoji_group_checks, action_value_checks, action_registry_checks;
 import context_facade_checks, focus_scope_checks;
 import display_checks, native_display_checks;
 import glyph_image_checks, native_glyph_image_checks;
@@ -245,6 +246,7 @@ fn void run()
     color_checks::run();
     key_checks::run();
     action_checks::run();
+    action_value_checks::run(); action_registry_checks::run(); emoji_group_checks::run();
     binding_checks::run();
     chord_checks::run();
     tree_chord_checks::run();

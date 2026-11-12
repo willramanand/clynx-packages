@@ -1026,3 +1026,12 @@ pass withzero mismatches. OldRGBhelper redG188versus185 caught the domain error;
 sourcecorrection fixed it without widening tolerance. COLRgroupopacity andtyped
 actionpayload/catalog follow; fixed61%overall/68%Windows,92source mappings and
 semanticcoverageunset. See docs/active-actions-and-emoji.md.
+
+T253/T254 compose corrected COLR glyphs into one cached bitmap before opacity
+and add checked typed action values/catalog metadata. Full1201-input optimized
+Windows checked/portable unchecked suites,16GPUframes/327,680channels withzero
+mismatches,3newstaticguards and73tooling checks pass. Original TEXT-07 criterion
+earned after pinned-Windows review, retaining explicit C3 color/phase/rawAPI
+adaptations. Fixed62%overall/69%Windows;95reviewedAPI mappings, semanticcoverage
+unset. Typed delivery/keybindings and broader native/platform/IME/AT/idle/perf
+qualification remain separate. See docs/validation-group-actions.md.

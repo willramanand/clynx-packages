@@ -1,5 +1,5 @@
 module subpixel_scene_probe_checks;
-import text @public, ui, glyph_snapshot_checks, glyph_raster_probe_checks, text::backend @public, std::io;
+import text @public, ui, image, glyph_snapshot_checks, glyph_raster_probe_checks, text::backend @public, std::io;
 alias checks=module glyph_snapshot_checks;
 fn void run() @noinline
 {
@@ -55,9 +55,13 @@ fn void run() @noinline
     styled_info=scene.prepare_styled_line_glyphs_for_renderer(context,styled,decorated[..],operations[..],10,10,30)!!;
     styled.release()!!; original.release()!!; service.close()!!;
     scene.reset(); scene.styled_glyph_line(decorated[:styled_info.instances],operations[:styled_info.operations])!!;
-    checks::check(scene.count==4 && scene.quads[0].image_mode==7 && scene.quads[1].r==1 && scene.quads[2].g==1 &&
-        !scene.quads[3].r && !scene.quads[3].g && !scene.quads[3].b && scene.quads[3].a==1,
-        "Copied styled RGB/palette/current-color emoji packet paints with black current ink after all style owners release");
+    image::Run emoji=text::glyph_sprite_resource(&scene.atlas,decorated[1].instance.sprite)!!.emoji_tile;
+    sz first=((sz)emoji.y*image::WIDTH+emoji.x)*4;
+    sz overlap=((sz)(emoji.y+2)*image::WIDTH+emoji.x+2)*4;
+    checks::check(scene.count==2 && scene.quads[0].image_mode==7 && scene.quads[1].image_mode==1 && scene.quads[1].a==1 &&
+        scene.images.pixels[first]==255 && !scene.images.pixels[first+1] && !scene.images.pixels[first+2] && scene.images.pixels[first+3]==17 &&
+        scene.images.pixels[overlap]==126 && scene.images.pixels[overlap+1]==120 && !scene.images.pixels[overlap+2] && scene.images.pixels[overlap+3]==93,
+        "Copied styled RGB plus one COLR group preserves independently calculated linear red/green/current-black overlap after source closure");
     line.release()!!; system.close()!!;
     io::printn("Subpixel Scene policy grayscale reraster and distinct cache checks passed");
 }

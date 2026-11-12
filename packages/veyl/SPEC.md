@@ -118,6 +118,7 @@ optional QuickJS, precise VeryaOS/Lumen and Vortex/Ember & Ash proofs.
 - I.composition: copied portable Session.begin/update/preview/commit/cancel; bounded scalar-boundary preedit separate from grapheme-boundary committed Buffer; keyed widget + explicit History commit; scoped Windows IMM adapter, typed target/caret settings through renderer; actual IME/language review pending.
 - I.actions: value listener declarations in element descriptions; committed keyed ancestor capture/bubble routes; checked route iteration + explicit propagate/stop, bubble stops by default; no retained raw callback state.
 - I.app_actions: typed App-owned captures via app_action::on_action/adopt/clone; checked Subscription, scoped event/capture/AppActionControl and optional Window accessor. Window global bubble newest-first defaultsconsume perhandler; App-only dispatch_global_action defaultspropagate once and works from shared FIFO effects. Active-Window App facade separate.
+- I.typed_actions: immutable ActionOwner semantic clone/equals, explicit adopt/take/release/weak and scoped downcast; App-owned descriptor/catalog, strict JSON builders, owned name/schema metadata snapshots. Numeric dispatch compatibility retained; typed delivery/keybindings tracked separately.
 - I.window_actions: one Window-owned actions{Model,Payload} consumer with explicit adopt/clone/cancel and checked model/control scopes; committed Element capture/bubble delivery, keyboard bridge suppresses duplicate lexical visitor. Window/Context.dispatch_action returns checked Deferred with captured Window/logical focus and current-binding resolution; availability queries current/explicitfocus routes plusglobals. No fabricated keytickets/reports.
 - I.images: typed explicit image registry/owner/weak values; copied straight-alpha sRGB RGBA8 + strict QOI/selected Windows PNG/JPEG byte decode, frame-owned color atlas and clipped quads; no automatic file I/O/network service implied.
 - I.key_context: input::context copied KeyContext flags/values + parsed Predicate; NamedKeymap replacement + layered BindingSpec registration, source/control rules + caller-owned compact resolve output; ordered Keymap.candidates; Frame.named_context copied staging; Tree.key_chords_when/expire_chords_when/binding_route_when/next_binding_when use committed scope values + owned unhandled replay; legacy numeric contexts preserved.
@@ -582,6 +583,11 @@ V293: RGB correction color domain ! source contrast brightness and per-channel g
 
 V294: renderer emoji recovery ! automatic emoji color extraction failures/no-COLR/unsupported formats retry original monochrome phase0 once with full partial-analysis/mask cleanup; black paint ignores foreground. Native glyph/capacity/value validation remains checked; explicit raw PREFER_COLR API preserves failure semantics. Both metadata and pixel failures handled before publication, successful COLR unaffected, failed mono leaves old snapshots/cache/Scene untouched. Typed C3 policy/cache keys distinguish renderer fallback from explicit raw request; no swallowed capacity exhaustion.
 
+V295: emoji group opacity ! renderer-selected COLR planes compose once to a copied polychrome tile before element opacity; overlapping planes no longer receive opacity independently. Source scalar correction uses resolved palette/black current-color ink; composition remains documented C3 linear with encoded RGBA storage. Reuse shared image atlas without new default large buffer; derived cache checks raw sprite/settings/image epoch. Clip/copy/order/source lifetime preserved; bitmap staging/pixel/cache/Scene admission atomic on native-free paint failures. Raw PREFER_COLR/layer APIs and monochrome emoji fallback unchanged; no encoded-source bitmap byte-equivalence claim.
+
+V296: action payload foundation ! checked main-thread immutable typed Action owners, explicit adopt/take/release/weak upgrade and checked downcast; public semantic clone clones concrete payload, private lease pin does not substitute. Equality checks concrete type and payload semantics, never raw struct bytes. Registry names/builders/schema/docs/deprecated aliases retain owned metadata and rollback failures; injected strict JSON builders preserve required/default behavior, no silent JSONC/unmarshal equivalence claim. App facade and snapshots checked, live owners block premature close; no implicit retain/compiler moves/Arc claim. Existing numeric IDs remain explicit compatibility; dispatch/keymap payload integration separate until executed.
+
+
 
 ## §T
 
@@ -896,6 +902,8 @@ T249|x|reduce verification path traversal overhead while preserving fresh ancest
 T250|x|route App actions and availability through native-active Host providers and checked Window requests|V292,V291,V290,V175,I.app_actions,I.check
 T251|x|use encoded ink inputs for source RGB contrast and gamma while retaining linear output composition|V293,V280,V289,V175,I.subpixel_text,I.check
 T252|x|recover renderer-selected emoji color extraction errors transactionally through original monochrome raster|V294,V287,V281,V175,I.subpixel_text,I.check
+T253|x|compose renderer-selected COLR glyphs as cached polychrome groups with one element-opacity application; frozen1201input nativechecked/portableunchecked O1 and16SDKGPUframes327680channels0mismatch pass|V295,V294,V289,V281,V175,I.subpixel_text,I.check
+T254|x|add checked typed action payload owners and source-reviewed dynamic action catalog foundation; full frozennative/portable O1,3newstaticguards and73tooling pass; typeddispatch/keymap remain separate|V296,V290,V175,I.ownership,I.typed_actions,I.app_actions,I.check
 
 ## §B
 
@@ -1510,3 +1518,6 @@ B606|2026-11-12|new global helper rejected normal deferred-effect invocation mer
 B607|2026-11-12|active-provider draft placed Host close preflight before checked header access, risking copied-host State access after original close; test draft also had visibility/pointer/alias errors|validate address-stable Host header before State and run copied-after-close/reentry probes; V292
 B608|2026-11-12|new emoji recovery oracle used local aliases, inspected unmaterialized lazy shape and assumed reset Atlas starts0|module-scope SDK aliases, materialize shaped_counts and respect shelf origin1; fixture corrections, V294 unchanged
 B609|2026-11-12|encoded RGB oracle positional settings initializers omitted newly appended grayscale contrast|use named fields to preserve explicit RGB-only zero gray policy; mechanical fixture correction, V293 unchanged
+B610|2026-11-12|renderer-selected COLR planes applied element opacity independently, producing overlapalpha0.4375 instead of group0.375 for two0.5coverage planes at0.5opacity|compose copied color group before opacity with transactional derived cache, V295
+B611|2026-11-12|new action catalog teardown treated a no-schema empty string literal as owned storage|represent absent schema with null storage and test close path, V296
+B612|2026-11-12|explicit catalog close followed by App close freed catalog metadata twice|separate explicit closed-state from App-owned final teardown and cover both orders, V296

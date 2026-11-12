@@ -14,6 +14,8 @@ struct GlyphAtlasLayer @private { GlyphRasterLayer raster; uint x,y; }
 struct GlyphAtlasEntry @private
 {
     ulong source; image::Run image_tile; GlyphSpriteInfo info; uint first_layer,layer_count;
+    // Paint-time COLR bitmap: no source/native owner, opacity, or position.
+    image::Run emoji_tile; SubpixelSettings emoji_settings; bool emoji_cached;
 }
 struct GlyphAtlasStorage @private
 {

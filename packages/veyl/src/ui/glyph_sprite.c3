@@ -27,7 +27,7 @@ fn GlyphPlacement? glyph_placement(float logical_x,float logical_y,float scale=1
     double quarters=glyph_round(x*4); double integer=math::floor(quarters/4);
     return {(int)integer,(int)glyph_round(y),{(uint)(quarters-integer*4),0},scale};
 }
-fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity,gpu::Quad[] staged,sz* used,text::SubpixelSettings settings={.contrast=1},GlyphPaintPolicy paint=GlyphPaintPolicy.FOREGROUND) @private
+fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity,gpu::Quad[] staged,sz* used,text::SubpixelSettings settings={.contrast=1},GlyphPaintPolicy paint=GlyphPaintPolicy.FOREGROUND,GlyphPaintBatch* batch=null) @private
 {
     text::GlyphAtlasEntry* entry=text::glyph_sprite_resource(&self.atlas,sprite)!;
     if (!foreground.bounded() || !math::is_finite(opacity) || opacity<0 || opacity>1 || (uint)paint>1 ||
@@ -51,7 +51,36 @@ fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement 
     uint atlas_width=subpixel ? image::WIDTH : text::WIDTH;
     uint atlas_height=subpixel ? image::HEIGHT : text::HEIGHT;
     sz count=*used;
-    foreach (tile : text::glyph_sprite_layers(&self.atlas,sprite)!)
+    text::GlyphAtlasLayer[] layers=text::glyph_sprite_layers(&self.atlas,sprite)!;
+    if(paint==GlyphPaintPolicy.EMOJI && entry.info.raster.kind==text::GlyphRasterKind.COLR)
+    {
+        text::GlyphRasterBounds b=entry.info.raster.bounds;
+        if(!text::glyph_raster_bounds_valid(b)) return text::INVALID_TEXT~;
+        foreach(tile:layers)
+        {
+            text::GlyphRasterLayer layer=tile.raster;
+            if(!layer.color.bounded() || tile.x>text::WIDTH || tile.y>text::HEIGHT ||
+                layer.bounds.width>text::WIDTH-tile.x || layer.bounds.height>text::HEIGHT-tile.y ||
+                layer.bounds.x<b.x || layer.bounds.y<b.y ||
+                (long)layer.bounds.x+layer.bounds.width>(long)b.x+b.width ||
+                (long)layer.bounds.y+layer.bounds.height>(long)b.y+b.height) return text::INVALID_TEXT~;
+        }
+        long left=(long)placement.device_x+b.x; long top=(long)placement.device_y+b.y;
+        if(math::abs(left)>1000000 || math::abs(top)>1000000 || math::abs(left+b.width)>1000000 || math::abs(top+b.height)>1000000) return INVALID_RECT~;
+        Rect original={(float)left,(float)top,(float)b.width,(float)b.height};
+        Rect bounds=self.clipping ? original.intersection(scene_device_clip(self))! : original;
+        if(!bounds.width || !bounds.height) return;
+        if(count==staged.len) return SCENE_FULL~;
+        // A null transaction validates unused styled packets without creating
+        // image allocation authority. Only executed visible ops reserve tiles.
+        image::Run tile;
+        if(batch) tile=stage_emoji_bitmap(self,entry,layers,settings,batch)!;
+        staged[count++]={.x=bounds.x,.y=bounds.y,.width=bounds.width,.height=bounds.height,
+            .r=1,.g=1,.b=1,.a=opacity,.image_mode=1,
+            .u=(float)tile.x+bounds.x-original.x,.v=(float)tile.y+bounds.y-original.y,.uw=bounds.width,.vh=bounds.height};
+        *used=count; return;
+    }
+    foreach (tile : layers)
     {
         text::GlyphRasterLayer layer=tile.raster;
         if (!layer.color.bounded() || tile.x>atlas_width || tile.y>atlas_height ||

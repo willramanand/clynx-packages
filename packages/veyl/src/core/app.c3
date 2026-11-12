@@ -110,6 +110,7 @@ struct App
     DependencyReadObserver* dependency_reads;
     WindowLifecycleState* window_lifecycle;
     AppActionState* action_state;
+    ActionCatalog* action_catalog;
     InvalidationSink[LIMIT] window_sinks;
 }
 
@@ -157,6 +158,7 @@ fn void? close_preflight(App* self,uint allowed_owned_resources=0) @private
     if (self.global_mutating) return GLOBAL_BUSY~;
     if (self.dependency_reads) return BORROW_CONFLICT~;
     if (app_action_running(self)) return APP_ACTION_BUSY~;
+    action_catalog_preflight(self)!;
     frame_close_preflight(self)!;
     if (self.active_scopes || self.reserved_creations || self.flushing || self.live_entities || self.live_stores || self.live_resources>allowed_owned_resources || (self.current_windows && self.current_windows.depth) || (self.tasks && self.tasks.live_leases) ||
         (self.background && (self.background.live_dedicated_leases || has_sender_owners(self.background))))
@@ -189,6 +191,8 @@ fn void? App.close(&self)
     if (self.creations) { mem::free(self.creations); self.creations=null; }
     close_lifecycle(self);
     if(self.action_state){mem::free(self.action_state);self.action_state=null;}
+    close_action_catalog(self);
+    if(self.action_catalog){mem::free(self.action_catalog);self.action_catalog=null;}
     self.closed = true;
 }
 

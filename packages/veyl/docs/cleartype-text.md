@@ -63,4 +63,9 @@ remain separate. See [executed validation](validation-cleartype-text.md) and
 [machine-readable results](cleartype-text-results.json). Renderer-selected
 [emoji paint](emoji-text.md) and [retained grayscale correction](grayscale-text.md)
 now have separate validation. [RGB helper input and native color-error recovery](active-actions-and-emoji.md)
-are validated too. COLR bitmap/group opacity remains follow-up work at this milestone.
+are validated too. T253 now composes renderer-selected COLR layers as one cached
+polychrome group, with one element-opacity application. Its focused SDK/GPU probe
+passes eight frames/163,840 channels with zero mismatches; the combined frozen
+gate passes full optimized native/portable and both GPU modes. See the
+[TEXT-07 Windows closure review](text07-closure.md)
+for the pinned-source scope and explicit linear-color/negative-X adaptations.

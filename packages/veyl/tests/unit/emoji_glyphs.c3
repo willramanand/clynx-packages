@@ -1,6 +1,6 @@
 // Pinned paint_emoji placement/current-color contract, with copied A8 fixtures.
 module emoji_glyph_checks;
-import text @public, ui, glyph_snapshot_checks, std::io;
+import text @public, ui, image, glyph_snapshot_checks, std::io;
 alias checks=module glyph_snapshot_checks;
 fn text::GlyphRasterSnapshot tile(text::GlyphRasterRegistry* registry,bool color=false)
 {
@@ -44,9 +44,11 @@ fn void run() @noinline
         !scene.quads[1].r && !scene.quads[1].g && !scene.quads[1].b && scene.quads[1].a==0.5f,
         "Same source-independent A8 mask uses ordinary foreground alpha or opaque black emoji ink with element opacity");
     scene.reset(); scene.glyph_line(palette[..],foreground,0.5f)!!;
-    checks::check(scene.count==2 && !scene.quads[0].r && scene.quads[0].a==0.5f && scene.quads[1].r==0.2f &&
-        scene.quads[1].g==0.4f && scene.quads[1].b==0.6f && scene.quads[1].a==0.375f,
-        "Emoji successful palette colors and palette alpha remain while current-color layers ignore text foreground");
+    text::GlyphAtlasEntry* color_entry=text::glyph_sprite_resource(&scene.atlas,color_sprite)!!;
+    sz color_pixel=((sz)color_entry.emoji_tile.y*image::WIDTH+color_entry.emoji_tile.x)*4;
+    checks::check(scene.count==1 && scene.quads[0].image_mode==1 && scene.quads[0].a==0.5f &&
+        scene.images.pixels[color_pixel]==124 && scene.images.pixels[color_pixel+1]==170 && scene.images.pixels[color_pixel+2]==203 && scene.images.pixels[color_pixel+3]==191,
+        "Emoji composites copied COLR palette alpha and current black into one encoded RGBA bitmap before element opacity");
     scene.reset(); scene.glyph_sprite(mono_sprite,{20,20,{},1},foreground,0.5f)!!;
     checks::check(scene.count==1 && scene.quads[0].r==1 && scene.quads[0].a==0.1f,"Explicit raw PREFER_COLR sprite keeps its existing foreground behavior");
     text::SubpixelSettings correction=text::subpixel_settings(1.8f,0.25f,false,0.625f);
@@ -57,7 +59,9 @@ fn void run() @noinline
     scene.reset(); scene.glyph_line(instances[..],foreground,0.5f,correction)!!;
     checks::check(scene.quads[0].image_mode==8 && scene.quads[0].gradient_x==0.625f && !scene.quads[1].image_mode,"Ordinary grayscale corrects but emoji OUTLINE remains raw black coverage");
     scene.reset(); scene.glyph_line(palette[..],foreground,0.5f,correction)!!;
-    checks::check(scene.quads[0].image_mode==8 && scene.quads[1].image_mode==8 && scene.quads[0].a==0.5f && scene.quads[1].a==0.375f,"Both successful COLR current-color and palette planes preserve resolved ink alpha and grayscale settings");
+    checks::check(scene.count==1 && scene.quads[0].image_mode==1 && scene.quads[0].a==0.5f &&
+        color_entry.emoji_settings.grayscale_contrast==0.625f && color_entry.emoji_settings.gamma_ratios[3]==correction.gamma_ratios[3],
+        "Successful COLR corrects resolved current-black/palette planes before composing the cached bitmap and applying group opacity");
     scene.reset();
     text::GlyphAtlasLayer[] tiles=text::glyph_sprite_layers(&scene.atlas,mono_sprite)!!;
     scene.@clip({24,19,1,1}) { scene.glyph_line(instances[1:1],{0,1,0,0},0.5f)!!; }!!;
