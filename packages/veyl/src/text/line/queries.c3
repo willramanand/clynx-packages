@@ -13,6 +13,7 @@ fn uint? TextLine.copy_text(self,char[] output)
     return data.length;
 }
 fn Font? TextLine.primary_font(self) => line_resource(self)!.primary;
+fn float? TextLine.font_size(self) => line_resource(self)!.size;
 fn FontRuns? TextLine.fonts(self) => line_resource(self)!.fonts;
 // RAW original native cluster geometry, even for a forced line. Use
 // positioned_snapshot() for the C3 projected advance geometry.

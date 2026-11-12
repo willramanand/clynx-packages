@@ -2,6 +2,10 @@
 
 The atlas accepts checked retained owners directly:
 
+Retained and ordinary Atlas text now share exact floating-point font-size keys;
+see [fractional text](fractional-text.md). Raster dimensions and crop coordinates
+remain whole pixels.
+
 ```c3
 text::Run full=atlas.prepare_line(line)!;
 text::Run viewport=atlas.prepare_line_region(line,start,span)!;

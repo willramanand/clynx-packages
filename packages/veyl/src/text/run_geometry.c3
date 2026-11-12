@@ -1,6 +1,6 @@
 module text;
 import text::backend @public, text::geometry, std::math;
-fn Caret? Atlas.caret_runs(&self,String value,uint size,uint byte_offset,FontRun[] runs,LineOptions options={})
+fn Caret? Atlas.caret_runs(&self,String value,float size,uint byte_offset,FontRun[] runs,LineOptions options={})
 {
     geometry_admission(self,value,size)!; options=options.canonical()!; FontRuns selected=font_runs(value,runs)!;
     backend::Layout layout; defer layout.close();
@@ -11,7 +11,7 @@ fn Caret? Atlas.caret_runs(&self,String value,uint size,uint byte_offset,FontRun
     if (!math::is_finite(result.x) || !math::is_finite(result.y) || !math::is_finite(result.height) || result.height<=0) return TEXT_FAILED~;
     return result;
 }
-fn TextHit? Atlas.hit_runs(&self,String value,uint size,float x,float y,FontRun[] runs,LineOptions options={})
+fn TextHit? Atlas.hit_runs(&self,String value,float size,float x,float y,FontRun[] runs,LineOptions options={})
 {
     geometry_admission(self,value,size)!; options=options.canonical()!; FontRuns selected=font_runs(value,runs)!;
     if (!math::is_finite(x) || !math::is_finite(y)) return INVALID_TEXT~;
@@ -20,7 +20,7 @@ fn TextHit? Atlas.hit_runs(&self,String value,uint size,float x,float y,FontRun[
     if (!layout.configure(value,options)) return TEXT_FAILED~;
     TextHit result; if (!layout.hit(value,x,y,&result)) return TEXT_FAILED~; return result;
 }
-fn Regions? Atlas.selection_runs(&self,String value,uint size,uint start,uint end,FontRun[] runs,LineOptions options={})
+fn Regions? Atlas.selection_runs(&self,String value,float size,uint start,uint end,FontRun[] runs,LineOptions options={})
 {
     geometry_admission(self,value,size)!; options=options.canonical()!; FontRuns selected=font_runs(value,runs)!;
     if (start>end) return INVALID_TEXT~;

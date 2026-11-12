@@ -79,7 +79,7 @@ fn float? TextSystem.em_width(&self,FontId id,float pixels) => self.typographic_
 fn float? TextSystem.em_advance(&self,FontId id,float pixels) => self.advance(id,pixels,(input::Scalar)'m')!.width;
 fn float? TextSystem.ch_width(&self,FontId id,float pixels) => self.typographic_bounds(id,pixels,(input::Scalar)'0')!.width;
 fn float? TextSystem.ch_advance(&self,FontId id,float pixels) => self.advance(id,pixels,(input::Scalar)'0')!.width;
-fn float? TextSystem.layout_width(&self,FontId id,uint size,input::Scalar scalar,LineOptions options={})
+fn float? TextSystem.layout_width(&self,FontId id,float size,input::Scalar scalar,LineOptions options={})
 {
     FontEntry* entry=font_entry(self,id)!; options=options.canonical()!;
     if (!input::valid_scalar(scalar)) return INVALID_TEXT~;

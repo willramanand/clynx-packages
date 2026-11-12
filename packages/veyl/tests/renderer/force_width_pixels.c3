@@ -246,7 +246,7 @@ fn ui::GlyphPlacement independently_place(float x,float y,float scale)
     double column=math::floor(q/4);
     return {(int)column,(int)row,{(uint)(q-column*4),0},scale};
 }
-fn void? capture_case(gpu::Offscreen* device,uint sample,uint phase,float scale) @noinline
+fn void? capture_case(gpu::Offscreen* device,uint sample,uint phase,float scale,float font_size=20) @noinline
 {
     uint baseline=dw::live_objects;
     text::FontRegistry fonts; fonts.init()!;
@@ -268,9 +268,11 @@ fn void? capture_case(gpu::Offscreen* device,uint sample,uint phase,float scale)
         font=primary.select("GPUI-C3-OnlyA")!.with_fallbacks(fallback)!;
     }
     text::TextSystem system; system.init()!; float cell=sample==3 ? 6 : 8;
-    text::TextLine line=system.layout_line(value,20,system.font_id(font)!,{},text::line_force_width(cell)!)!;
+    text::TextLine line=system.layout_line(value,font_size,system.font_id(font)!,{},text::line_force_width(cell)!)!;
     Source* positions=mem::new(Source); defer mem::free(positions); original_positions(line,positions); independently_force(positions,cell);
     text::ShapedRun[16] runs; uint run_count=line.copy_shaped_runs(0,runs[..])!;
+    if (font_size!=20)
+    { foreach (run : runs[:run_count]) check(run.font_size==font_size,"Fractional original SDK em survives line creation without rounding"); }
     check(run_count==positions.runs && line.shaped_counts()!.glyphs==positions.count,"Independent original callback order matches retained physical runs and count");
     float x=((sample==5 ? 52.0f : 12.0f)+(float)phase*0.25f)/scale; float y=12/scale;
     float second_x=x+20/scale; float second_y=y+22/scale;
@@ -334,7 +336,12 @@ fn void? run()
     {
         gpu::Offscreen device; device.open(W,H)!; defer device.close()!!;
         if (scale==1) precision_probe(&device)!;
-        for (uint phase=0;phase<4;phase++) for (uint sample=0;sample<9;sample++) capture_case(&device,sample,phase,scale)!;
+        for (uint phase=0;phase<4;phase++)
+        {
+            for (uint sample=0;sample<9;sample++) capture_case(&device,sample,phase,scale)!;
+            capture_case(&device,0,phase,scale,15.5f)!;
+            capture_case(&device,1,phase,scale,15.5f)!;
+        }
     }
     io::printfn("Actual forced-line GPU: %d frames, %d channel comparisons, %d mismatches, max ideal error%d/255, max propagated interval span%d; independent raw SDK origins, strict forced transform, placement and per-layer masks/linear colors; mono/COLR/ligatures/fallback/bearing/combining/RTL,4phases/3scales, recolored/clipped after source closure; no window",frames,comparisons,mismatches,maximum_error,maximum_interval_span);
 }

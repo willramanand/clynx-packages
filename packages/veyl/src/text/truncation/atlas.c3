@@ -1,8 +1,8 @@
 module text;
 import text::backend @public, platform, std::math;
-fn float? truncation_advance(Atlas* atlas,String scalar,uint size,Font font,LineOptions options) @private
+fn float? truncation_advance(Atlas* atlas,String scalar,float size,Font font,LineOptions options) @private
 { return atlas.measure(scalar,size,font,options)!.width; }
-fn float? truncation_layout_width(String value,uint size,Font font,FontRuns fonts,TextRuns styles,LineOptions options) @private
+fn float? truncation_layout_width(String value,float size,Font font,FontRuns fonts,TextRuns styles,LineOptions options) @private
 {
     backend::Layout layout; defer layout.close(); bool opened;
     if (styles.count) { opened=layout.open_styled(value,size,styles); }
@@ -13,7 +13,7 @@ fn float? truncation_layout_width(String value,uint size,Font font,FontRuns font
     if (!math::is_finite(width) || width<0 || width>1000000) return TEXT_FAILED~;
     return width;
 }
-fn bool? truncation_fits(String value,uint size,float width,Font font,FontRuns fonts,TextRuns styles,LineOptions options,bool paragraph) @private
+fn bool? truncation_fits(String value,float size,float width,Font font,FontRuns fonts,TextRuns styles,LineOptions options,bool paragraph) @private
 {
     if (!paragraph) return truncation_layout_width(value,size,font,fonts,styles,options)!<=width;
     uint start=0; bool fits=true;
@@ -29,7 +29,7 @@ fn bool? truncation_fits(String value,uint size,float width,Font font,FontRuns f
     }
     return fits;
 }
-fn TruncationPlan? truncate_native(Atlas* atlas,String value,uint size,float width,Font font,FontRuns fonts,TextRuns styles,TruncateFrom from,String affix,LineOptions options,bool paragraph=false) @private
+fn TruncationPlan? truncate_native(Atlas* atlas,String value,float size,float width,Font font,FontRuns fonts,TextRuns styles,TruncateFrom from,String affix,LineOptions options,bool paragraph=false) @private
 {
     if (paragraph) { valid_paragraph(value,size)!; } else { valid(value,size)!; }
     valid(affix,size)!; options=options.canonical()!; font=canonical_font(font)!;
@@ -45,7 +45,7 @@ fn TruncationPlan? truncate_native(Atlas* atlas,String value,uint size,float wid
     return truncation_flat_plan(value,widths.advances[:widths.count],width,widths.affix,from,paragraph);
 }
 struct TruncationWidths @private { float[MAX_TEXT] advances; uint count; float affix,space; }
-fn void? collect_truncation(Atlas* atlas,String value,uint size,Font font,String affix,LineOptions options,TruncationWidths* output) @private
+fn void? collect_truncation(Atlas* atlas,String value,float size,Font font,String affix,LineOptions options,TruncationWidths* output) @private
 {
     uint[MAX_TEXT] scalars; float[MAX_TEXT] widths;
     uint cursor=0; uint cached=0;
@@ -70,19 +70,19 @@ fn void? collect_truncation(Atlas* atlas,String value,uint size,Font font,String
     }
 }
 
-fn TruncatedText? Atlas.truncate(&self,String value,uint size,float width,Font font={},TruncateFrom from=TruncateFrom.END,String affix="…",LineOptions options={})
+fn TruncatedText? Atlas.truncate(&self,String value,float size,float width,Font font={},TruncateFrom from=TruncateFrom.END,String affix="…",LineOptions options={})
     => truncate_native(self,value,size,width,font,{},{},from,affix,options)!.apply(value,affix);
-fn TruncatedRuns? Atlas.truncate_runs(&self,String value,uint size,float width,FontRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="…",LineOptions options={})
+fn TruncatedRuns? Atlas.truncate_runs(&self,String value,float size,float width,FontRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="…",LineOptions options={})
 {
     FontRuns fonts=font_runs(value,entries)!;
     return truncate_native(self,value,size,width,{},fonts,{},from,affix,options)!.apply_fonts(value,fonts,affix);
 }
-fn TruncatedStyled? Atlas.truncate_styled(&self,String value,uint size,float width,TextRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="…",LineOptions options={})
+fn TruncatedStyled? Atlas.truncate_styled(&self,String value,float size,float width,TextRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="…",LineOptions options={})
 {
     TextRuns styles=text_runs(value,entries)!;
     return truncate_native(self,value,size,width,{},{},styles,from,affix,options)!.apply_styles(value,styles,affix);
 }
-fn TruncationPlan? truncate_wrapped_native(Atlas* atlas,String value,uint size,float width,uint max_lines,Font font,FontRuns fonts,TextRuns styles,TruncateFrom from,String affix,LineOptions options) @private
+fn TruncationPlan? truncate_wrapped_native(Atlas* atlas,String value,float size,float width,uint max_lines,Font font,FontRuns fonts,TextRuns styles,TruncateFrom from,String affix,LineOptions options) @private
 {
     valid_paragraph(value,size)!; valid(affix,size)!; options=options.canonical()!; font=canonical_font(font)!;
     if (fonts.count) fonts=fonts.canonical_paragraph(value)!;
@@ -95,26 +95,26 @@ fn TruncationPlan? truncate_wrapped_native(Atlas* atlas,String value,uint size,f
     collect_truncation(atlas,value,size,wrapper,affix,options,widths)!;
     return truncation_wrapped_plan(value,widths.advances[:widths.count],width,max_lines,widths.affix,from,widths.space);
 }
-fn TruncatedText? Atlas.truncate_wrapped(&self,String value,uint size,float width,uint max_lines,Font font={},TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
+fn TruncatedText? Atlas.truncate_wrapped(&self,String value,float size,float width,uint max_lines,Font font={},TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
     => truncate_wrapped_native(self,value,size,width,max_lines,font,{},{},from,affix,options)!.apply_paragraph(value,affix);
-fn TruncatedRuns? Atlas.truncate_wrapped_runs(&self,String value,uint size,float width,uint max_lines,FontRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
+fn TruncatedRuns? Atlas.truncate_wrapped_runs(&self,String value,float size,float width,uint max_lines,FontRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
 {
     FontRuns fonts=paragraph_runs(value,entries)!;
     return truncate_wrapped_native(self,value,size,width,max_lines,{},fonts,{},from,affix,options)!.apply_paragraph_fonts(value,fonts,affix);
 }
-fn TruncatedStyled? Atlas.truncate_wrapped_styled(&self,String value,uint size,float width,uint max_lines,TextRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
+fn TruncatedStyled? Atlas.truncate_wrapped_styled(&self,String value,float size,float width,uint max_lines,TextRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
 {
     TextRuns styles=paragraph_styles(value,entries)!;
     return truncate_wrapped_native(self,value,size,width,max_lines,{},{},styles,from,affix,options)!.apply_paragraph_styles(value,styles,affix);
 }
-fn TruncatedText? Atlas.truncate_paragraph(&self,String value,uint size,float width,Font font={},TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
+fn TruncatedText? Atlas.truncate_paragraph(&self,String value,float size,float width,Font font={},TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
     => truncate_native(self,value,size,width,font,{},{},from,affix,options,true)!.apply_paragraph(value,affix);
-fn TruncatedRuns? Atlas.truncate_paragraph_runs(&self,String value,uint size,float width,FontRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
+fn TruncatedRuns? Atlas.truncate_paragraph_runs(&self,String value,float size,float width,FontRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
 {
     FontRuns fonts=paragraph_runs(value,entries)!;
     return truncate_native(self,value,size,width,{},fonts,{},from,affix,options,true)!.apply_paragraph_fonts(value,fonts,affix);
 }
-fn TruncatedStyled? Atlas.truncate_paragraph_styled(&self,String value,uint size,float width,TextRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
+fn TruncatedStyled? Atlas.truncate_paragraph_styled(&self,String value,float size,float width,TextRun[] entries,TruncateFrom from=TruncateFrom.END,String affix="\u2026",LineOptions options={})
 {
     TextRuns styles=paragraph_styles(value,entries)!;
     return truncate_native(self,value,size,width,{},{},styles,from,affix,options,true)!.apply_paragraph_styles(value,styles,affix);

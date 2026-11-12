@@ -5,9 +5,9 @@ struct WrappedRun { Run run; WrapPlan plan; }
 struct WrappedCache @private
 {
     WrappedRun result; Font font; FontRuns runs; LineOptions options;
-    sz offset,length; uint size,max_lines; float wrap_width,phase_y; TextAlignment alignment; bool soft_wrap;
+    sz offset,length; float size; uint max_lines; float wrap_width,phase_y; TextAlignment alignment; bool soft_wrap;
 }
-fn WrappedRun? wrapped(Atlas* atlas,String value,uint size,float width,uint max_lines,Font font,FontRuns runs,LineOptions options,bool paint,TextAlignment alignment,bool soft_wrap=true,float phase_y=0,backend::Layout* retained=null,ShapedLine* original=null,WrapPlan* original_plan=null) @private
+fn WrappedRun? wrapped(Atlas* atlas,String value,float size,float width,uint max_lines,Font font,FontRuns runs,LineOptions options,bool paint,TextAlignment alignment,bool soft_wrap=true,float phase_y=0,backend::Layout* retained=null,ShapedLine* original=null,WrapPlan* original_plan=null) @private
 {
     if ((retained!=null)!=(original!=null) || (retained!=null)!=(original_plan!=null)) return INVALID_TEXT~;
     valid(value,size)!; options=options.canonical()!; font=canonical_font(font)!;
@@ -68,13 +68,13 @@ fn WrappedRun? wrapped(Atlas* atlas,String value,uint size,float width,uint max_
     atlas.x=x+pixels_w; atlas.y=y; atlas.shelf_height=math::max(shelf,pixels_h);
     return result;
 }
-fn WrappedRun? Atlas.prepare_wrapped(&self,String value,uint size,float width,Font font={},LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
+fn WrappedRun? Atlas.prepare_wrapped(&self,String value,float size,float width,Font font={},LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
     => wrapped(self,value,size,width,max_lines,font,{},options,true,alignment);
-fn WrappedRun? Atlas.prepare_wrapped_runs(&self,String value,uint size,float width,FontRun[] runs,LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
+fn WrappedRun? Atlas.prepare_wrapped_runs(&self,String value,float size,float width,FontRun[] runs,LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
     => wrapped(self,value,size,width,max_lines,{},font_runs(value,runs)!,options,true,alignment);
-fn WrappedRun? Atlas.measure_wrapped(&self,String value,uint size,float width,Font font={},LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
+fn WrappedRun? Atlas.measure_wrapped(&self,String value,float size,float width,Font font={},LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
     => wrapped(self,value,size,width,max_lines,font,{},options,false,alignment);
-fn WrappedRun? Atlas.measure_wrapped_runs(&self,String value,uint size,float width,FontRun[] runs,LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
+fn WrappedRun? Atlas.measure_wrapped_runs(&self,String value,float size,float width,FontRun[] runs,LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
     => wrapped(self,value,size,width,max_lines,{},font_runs(value,runs)!,options,false,alignment);
 struct WrappedBitmapBounds @private { float left,top; uint width,height; }
 fn WrappedBitmapBounds? wrapped_bounds(backend::Layout* layout,String value,ShapedLine* line,WrapPlan* plan,float width,TextAlignment alignment,float phase_y=0) @private

@@ -3,7 +3,7 @@ import platform, std::math;
 struct ColorCache @private
 {
     ColorText text; ParagraphPlan plan; TextRuns styles; LineOptions options; Font empty_font;
-    sz offset,length; uint size,max_lines,palette;
+    sz offset,length; float size; uint max_lines,palette;
     float width; TextAlignment alignment; bool wrap;
 }
 struct ColorStorage @private

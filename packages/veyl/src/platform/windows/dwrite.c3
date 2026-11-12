@@ -65,11 +65,11 @@ fn void Layout.close(&self)
     release(&self.color_factory); release(&self.typography); release(&self.format); release(&self.collection); release(&self.factory);
     self.font_pin.dispose(); self.fallback_pin.dispose(); self.uniform=false;
 }
-fn bool Layout.open(&self, ushort[] value, uint size)
+fn bool Layout.open(&self, ushort[] value, float size)
     => self.open_font(value,size,text::font()!!);
-fn bool Layout.open_font(&self,ushort[] value,uint size,text::Font font)
+fn bool Layout.open_font(&self,ushort[] value,float size,text::Font font)
 {
-    if (self.factory || self.format || self.layout || self.collection || self.typography || !size || size > 128) return false;
+    if (self.factory || self.format || self.layout || self.collection || self.typography || !math::is_finite(size) || size<=0 || size > 128) return false;
     text::Font? selected=text::canonical_font(font);
     if (catch selected) return false;
     self.selected=selected;

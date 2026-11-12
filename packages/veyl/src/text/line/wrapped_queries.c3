@@ -5,7 +5,7 @@ fn LineWrapOptions? WrappedLine.options(self) => wrapped_line_resource(self)!.op
 fn float? WrappedLine.width(self) => wrapped_line_resource(self)!.width;
 fn TextLine? WrappedLine.unwrapped(self) => wrapped_line_resource(self)!.original.clone();
 fn uint? WrappedLine.copy_text(self,char[] output) => wrapped_line_resource(self)!.original.copy_text(output);
-fn uint? WrappedLine.font_size(self)
+fn float? WrappedLine.font_size(self)
 { return line_resource(wrapped_line_resource(self)!.original)!.size; }
 fn uint? WrappedLine.length(self)
 { return line_resource(wrapped_line_resource(self)!.original)!.length; }

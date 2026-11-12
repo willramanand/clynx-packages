@@ -19,7 +19,7 @@ fn void? color_paints(ColorWork* work,StyledLine paints,float y) @private
         work.result.rectangles[work.result.rectangle_count++]=rectangle;
     }
 }
-fn void? stage_color_line(Atlas* atlas,ColorWork* work,String line,uint size,float width,TextRuns styles,Font base,LineOptions options,bool wrap,TextAlignment alignment,uint max_lines,uint palette,PhysicalLine physical,uint ordinal,bool paint=true) @noinline @private
+fn void? stage_color_line(Atlas* atlas,ColorWork* work,String line,float size,float width,TextRuns styles,Font base,LineOptions options,bool wrap,TextAlignment alignment,uint max_lines,uint palette,PhysicalLine physical,uint ordinal,bool paint=true) @noinline @private
 {
     float y=work.plan.height;
     if (!line.len)
@@ -74,7 +74,7 @@ fn void? stage_color_line(Atlas* atlas,ColorWork* work,String line,uint size,flo
         }
     }
 }
-fn ColorRun? Atlas.prepare_colored(&self,String value,uint size,float width,TextRun[] runs,LineOptions options={},bool wrap=false,TextAlignment alignment=TextAlignment.START,uint max_lines=0,uint palette=0,Font empty_font={})
+fn ColorRun? Atlas.prepare_colored(&self,String value,float size,float width,TextRun[] runs,LineOptions options={},bool wrap=false,TextAlignment alignment=TextAlignment.START,uint max_lines=0,uint palette=0,Font empty_font={})
 {
     valid_paragraph(value,size)!; options=options.canonical()!; empty_font=canonical_font(empty_font)!;
     TextRuns styles=paragraph_styles(value,runs)!;
@@ -132,7 +132,7 @@ fn ColorRun? Atlas.prepare_colored(&self,String value,uint size,float width,Text
     self.x=x; self.y=y; self.shelf_height=shelf;
     return color_handle(self,index);
 }
-fn ParagraphPlan? Atlas.measure_colored(&self,String value,uint size,float width,TextRun[] runs,LineOptions options={},bool wrap=false,TextAlignment alignment=TextAlignment.START,uint max_lines=0,uint palette=0,Font empty_font={})
+fn ParagraphPlan? Atlas.measure_colored(&self,String value,float size,float width,TextRun[] runs,LineOptions options={},bool wrap=false,TextAlignment alignment=TextAlignment.START,uint max_lines=0,uint palette=0,Font empty_font={})
 {
     valid_paragraph(value,size)!; options=options.canonical()!; empty_font=canonical_font(empty_font)!;
     TextRuns styles=paragraph_styles(value,runs)!;

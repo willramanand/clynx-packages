@@ -74,7 +74,7 @@ fn ShapedLine? shape_snapshot(backend::Layout* layout,String value) @private
     if (catch result) return TEXT_FAILED~;
     return result;
 }
-fn ShapedLine? Atlas.shape(&self,String value,uint size,Font font={},LineOptions options={})
+fn ShapedLine? Atlas.shape(&self,String value,float size,Font font={},LineOptions options={})
 {
     valid(value,size)!; options=options.canonical()!; font=canonical_font(font)!;
     if (self.thread!=platform::thread_id()) return WRONG_THREAD~;
@@ -82,7 +82,7 @@ fn ShapedLine? Atlas.shape(&self,String value,uint size,Font font={},LineOptions
     if (!layout.open_font(value,size,font) || !layout.configure(value,options)) return TEXT_FAILED~;
     return shape_snapshot(&layout,value);
 }
-fn ShapedLine? Atlas.shape_runs(&self,String value,uint size,FontRun[] entries,LineOptions options={})
+fn ShapedLine? Atlas.shape_runs(&self,String value,float size,FontRun[] entries,LineOptions options={})
 {
     valid(value,size)!; options=options.canonical()!; FontRuns runs=font_runs(value,entries)!;
     if (self.thread!=platform::thread_id()) return WRONG_THREAD~;
@@ -90,7 +90,7 @@ fn ShapedLine? Atlas.shape_runs(&self,String value,uint size,FontRun[] entries,L
     if (!layout.open_runs(value,size,runs) || !layout.configure(value,options)) return TEXT_FAILED~;
     return shape_snapshot(&layout,value);
 }
-fn ShapedLine? Atlas.shape_styled(&self,String value,uint size,TextRun[] entries,LineOptions options={})
+fn ShapedLine? Atlas.shape_styled(&self,String value,float size,TextRun[] entries,LineOptions options={})
 {
     valid(value,size)!; options=options.canonical()!; TextRuns runs=text_runs(value,entries)!;
     if (self.thread!=platform::thread_id()) return WRONG_THREAD~;

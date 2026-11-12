@@ -1,7 +1,7 @@
 // Selected LF splitting and run consumption follow pinned GPUI shape_text.
 // Copyright Zed Industries, Apache-2.0. Bounded copied representation is original.
 module text;
-import text::unicode;
+import text::unicode, std::math;
 struct PhysicalLine { uint start,length; }
 struct PhysicalLines { PhysicalLine[WRAP_ROW_LIMIT] lines; uint count,total; bool clamped; }
 struct ParagraphRow
@@ -26,8 +26,8 @@ fn bool paragraph_utf8(String value)
     }
     return unicode::single_line(value[start:value.len-start]);
 }
-fn void? valid_paragraph(String value,uint size)
-{ if (!size || size>128 || value.len>MAX_TEXT || !paragraph_utf8(value)) return INVALID_TEXT~; }
+fn void? valid_paragraph(String value,float size)
+{ if (!math::is_finite(size) || size<=0 || size>128 || value.len>MAX_TEXT || !paragraph_utf8(value)) return INVALID_TEXT~; }
 fn PhysicalLines? physical_lines(String value,uint limit=0)
 {
     if (value.len>MAX_TEXT || !paragraph_utf8(value) || limit>WRAP_ROW_LIMIT) return INVALID_TEXT~;

@@ -5,7 +5,7 @@ struct WrappedStyledLine { StyledLine line; WrapPlan plan; }
 struct WrappedStyledCache @private
 {
     WrappedStyledLine result; TextRuns styles; LineOptions options;
-    sz offset,length; uint size,max_lines; float width,phase_y; TextAlignment alignment; bool soft_wrap;
+    sz offset,length; float size; uint max_lines; float width,phase_y; TextAlignment alignment; bool soft_wrap;
 }
 fn void? wrapped_paints(backend::Layout* layout,String value,ShapedLine* source,WrapPlan* plan,TextRuns styles,float width,TextAlignment alignment,StyledLine* output) @private
 {
@@ -36,7 +36,7 @@ fn void? wrapped_paints(backend::Layout* layout,String value,ShapedLine* source,
         }
     }
 }
-fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,uint size,float width,TextRuns styles,LineOptions options,uint max_lines,TextAlignment alignment,bool paint,bool soft_wrap=true,float phase_y=0) @private
+fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,float size,float width,TextRuns styles,LineOptions options,uint max_lines,TextAlignment alignment,bool paint,bool soft_wrap=true,float phase_y=0) @private
 {
     valid(value,size)!; options=options.canonical()!; styles=styles.canonical(value)!;
     (void)row_alignment_offset(0,width,alignment)!;
@@ -101,7 +101,7 @@ fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,uint size,float w
     atlas.wrapped_styled_cache[atlas.wrapped_styled_count++]={result,styles,options,string_offset,value.len,size,max_lines,width,phase_y,alignment,soft_wrap};
     atlas.x=x; atlas.y=y; atlas.shelf_height=shelf; return result;
 }
-fn WrappedStyledLine? Atlas.prepare_wrapped_styled(&self,String value,uint size,float width,TextRun[] styles,LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
+fn WrappedStyledLine? Atlas.prepare_wrapped_styled(&self,String value,float size,float width,TextRun[] styles,LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
     => wrapped_styled(self,value,size,width,text_runs(value,styles)!,options,max_lines,alignment,true);
-fn WrappedStyledLine? Atlas.measure_wrapped_styled(&self,String value,uint size,float width,TextRun[] styles,LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
+fn WrappedStyledLine? Atlas.measure_wrapped_styled(&self,String value,float size,float width,TextRun[] styles,LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
     => wrapped_styled(self,value,size,width,text_runs(value,styles)!,options,max_lines,alignment,false);

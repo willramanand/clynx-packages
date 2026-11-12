@@ -95,3 +95,7 @@ mutation of original shaped glyphs, and makes no measured-performance claim.
 [Retained atlas painting](retained-text-paint.md) now accepts independently returned
 line/wrapper owners directly. Cache reuse can feed full/crop/wrapped monochrome
 paint without reopening the native layout or recomputing its row plan.
+
+Retained layout methods accept [fractional font sizes](fractional-text.md), with
+exact float identity in both current and previous frame keys. Wrapped metadata
+returns the same float size; adjacent representable sizes remain separate keys.

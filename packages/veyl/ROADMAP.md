@@ -2,6 +2,15 @@
 
 ## Current product direction — 2026-11-10
 
+Latest verified milestones: T151–T154 close the common-context milestone with
+construction/background adapters, queued creation observers and associated-window
+fallback, and add forced glyph lines. T155 adds fractional retained/Atlas text
+shaping. Current priorities are retained styled WindowTextSystem services, pooled
+fragment wrapping, reporting, then the remaining core/platform breadth. See
+[remaining text work](docs/text-service-next.md) and the fixed
+[progress ledger](docs/port-progress.md): 53% overall / 59% Windows, excluding Kit.
+The implementation notes below retain their historical milestone sequence.
+
 Continue the full GPUI core port toward the native C3 framework in
 [product direction](docs/product-direction.md). GPUI Kit is outside current scope
 unless a concrete capability helps the framework or its first proof applications.

@@ -6,7 +6,7 @@ struct LineFontPin @private { SourcePin file; FontFallbacks policy; }
 struct TextLineData @private
 {
     backend::Layout layout;
-    char[MAX_TEXT] storage; uint length,size;
+    char[MAX_TEXT] storage; uint length; float size;
     Font primary; FontRuns fonts; LineOptions options;
     LineFontPin[FONT_RUN_LIMIT] pins; uint pin_count;
     ShapedLine snapshot; // Always original native cluster geometry.
@@ -63,7 +63,7 @@ fn void? pin_line_font(TextLineData* data,Font font) @private
     if (sourced(font)) pin.file=pin_font_source(font)!;
     if (sourced_fallbacks(font)) pin.policy=font.fallbacks.upgrade()!;
 }
-fn TextLine? retain_layout(TextSystem* system,String value,uint size,Font primary,FontRuns fonts,LineOptions options,LineForceWidth force={}) @private @noinline
+fn TextLine? retain_layout(TextSystem* system,String value,float size,Font primary,FontRuns fonts,LineOptions options,LineForceWidth force={}) @private @noinline
 {
     LineResource resource={mem::new(TextLineData)}; bool published=false;
     defer { if (!published) resource.dispose(); }
@@ -82,14 +82,14 @@ fn TextLine? retain_layout(TextSystem* system,String value,uint size,Font primar
     LineOwner token=system.state.lines.new(resource)!; published=true;
     return {system,token};
 }
-fn TextLine? TextSystem.layout_line(&self,String value,uint size,FontId id,LineOptions options={},LineForceWidth force={})
+fn TextLine? TextSystem.layout_line(&self,String value,float size,FontId id,LineOptions options={},LineForceWidth force={})
 {
     Font primary=self.get_font_for_id(id)!; valid(value,size)!; options=options.canonical()!;
     FontRuns fonts;
     if (value.len) { fonts.count=1; fonts.entries[0]={(uint)value.len,primary}; }
     return retain_layout(self,value,size,primary,fonts,options,force);
 }
-fn TextLine? TextSystem.layout_line_runs(&self,String value,uint size,FontIdRun[] entries,LineOptions options={},FontId empty_font={},LineForceWidth force={})
+fn TextLine? TextSystem.layout_line_runs(&self,String value,float size,FontIdRun[] entries,LineOptions options={},FontId empty_font={},LineForceWidth force={})
 {
     text_system_ok(self)!; valid(value,size)!; options=options.canonical()!;
     if (entries.len>FONT_RUN_LIMIT) return INVALID_TEXT~;

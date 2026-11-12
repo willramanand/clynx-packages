@@ -112,4 +112,10 @@ T148–T150 add [visual contexts](visual-context.md), [glyph sprites](glyph-spri
 
 T151–T154 add common background/insertion adapters, [queued creation observers](creation-observers.md), associated-window construction fallback and [forced glyph lines](forced-glyph-lines.md). All four 594-input native/portable modes, both 109-frame GPU comparisons, all 63 compiler rejections and 65 tooling tests pass. All 16 scoped root-context operations are adapted; CORE-08 now earns its existing point: **53% overall / 59% Windows**. Other milestones, full API closure and broad qualification remain.
 
-The earlier Windows 120–250-hour forecast was withdrawn: its scope and throughput basis were inconsistent. No replacement completion-hour range is supported yet. Planning percentages are milestone counts, not elapsed-work or remaining-hours estimates.
+The earlier Windows and full-port hour ranges were withdrawn because their scope and throughput basis were inconsistent. No replacement completion-hour range is supported yet. Planning percentages are milestone counts, not elapsed-work or remaining-hours estimates.
+
+T155 adds [fractional text](fractional-text.md) across retained layout, exact cache
+keys and Atlas painting. All four 597-input O1 runtime modes and both 133-frame
+GPU comparisons pass, with zero mismatches. `TextSystem.layout_width` becomes a
+scoped adapted operation. Wider text services remain; the fixed planning score
+stays **53% overall / 59% Windows**, Kit excluded and API coverage unset.

@@ -42,8 +42,8 @@ fn bool FallbackData.open(&self,text::Font[] families)
 }
 fn void FallbackData.close(&self)
 { if (self.state) { mem::free(self.state); self.state=null; fallback_closed++; } }
-fn bool Layout.open(&self, String value, uint size) => false;
-fn bool Layout.open_font(&self, String value, uint size, text::Font font)
+fn bool Layout.open(&self, String value, float size) => false;
+fn bool Layout.open_font(&self, String value, float size, text::Font font)
 {
     retained_open_calls++; if (face_fail_layout) return false;
     if (!self.state && size==20 && (String)font.storage[:font.length]=="GPUI-C3-ShapedProbe")
@@ -51,18 +51,18 @@ fn bool Layout.open_font(&self, String value, uint size, text::Font font)
         RichProbe* probe=mem::new(RichProbe); probe.font=font; probe.shape_probe=true; self.state=probe;
         self.metrics={(float)value.len*12,20,16}; return true;
     }
-    if (!self.state && size==20 && (String)font.storage[:font.length]=="GPUI-C3-MetricsProbe")
+    if (!self.state && math::is_finite(size) && size>0 && size<=128 && (String)font.storage[:font.length]=="GPUI-C3-MetricsProbe")
     {
         if (face_fail_layout || value.len!=1 || (value!="A" && value!="B" && value!="m" && value!="0")) return false;
         RichProbe* probe=mem::new(RichProbe); probe.metric_scalar=1; probe.font=font; self.state=probe;
         float width=value=="m" ? 20 : value=="0" ? 10 : value=="B" && text::sourced_fallbacks(font) ? 18 : 12;
-        self.metrics={width,20,16}; face_layout_opened++; return true;
+        self.metrics={width*(size/20),size,size*0.8f}; face_layout_opened++; return true;
     }
     if (self.state || size!=20 || (value!="AB" && value!="ABAB") || (String)font.storage[:font.length]!="GPUI-C3-WrapProbe") return false;
     RichProbe* probe=mem::new(RichProbe); probe.font=font; self.state=probe; self.metrics={(float)value.len*12,20,16}; self.overhang={}; return true;
 }
-fn bool Layout.open_runs(&self,String value,uint size,text::FontRuns runs) => false;
-fn bool Layout.open_styled(&self,String value,uint size,text::TextRuns runs)
+fn bool Layout.open_runs(&self,String value,float size,text::FontRuns runs) => false;
+fn bool Layout.open_styled(&self,String value,float size,text::TextRuns runs)
 {
     if (self.state || value != "AB" || size != 20 || !runs.count) return false;
     foreach (entry : runs.entries[:runs.count])

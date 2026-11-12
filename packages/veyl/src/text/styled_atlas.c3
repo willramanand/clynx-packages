@@ -42,7 +42,7 @@ fn void? append_wave_regions(StyledLine* line,geometry::Regions regions,float y,
     }
     if (active) add_paint(line,{first,y,last-first,style.underline.thickness*3},color,true,true)!;
 }
-fn StyledLine? Atlas.prepare_styled(&self,String value,uint size,TextRun[] runs,LineOptions options={})
+fn StyledLine? Atlas.prepare_styled(&self,String value,float size,TextRun[] runs,LineOptions options={})
 {
     valid(value,size)!; options=options.canonical()!; TextRuns selected=text_runs(value,runs)!;
     if (self.thread != platform::thread_id()) return WRONG_THREAD~;

@@ -4,7 +4,7 @@ struct ParagraphCache @private
 {
     StyledParagraph result; Font font; FontRuns fonts; TextRuns styles;
     LineOptions options; TextAlignment alignment;
-    sz offset,length; uint size; float width; bool wrap,rich; uint max_lines;
+    sz offset,length; float size; float width; bool wrap,rich; uint max_lines;
 }
 fn sz paragraph_string(Atlas* atlas,String value) @private
 {
@@ -16,7 +16,7 @@ fn sz paragraph_string(Atlas* atlas,String value) @private
     foreach (entry : atlas.paragraph_cache[:atlas.paragraph_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
     return -1;
 }
-fn StyledParagraph? paragraph_request(Atlas* atlas,String value,uint size,float width,Font font,FontRuns fonts,TextRuns styles,LineOptions options,bool wrap,TextAlignment alignment,bool rich,bool paint,uint max_lines) @private
+fn StyledParagraph? paragraph_request(Atlas* atlas,String value,float size,float width,Font font,FontRuns fonts,TextRuns styles,LineOptions options,bool wrap,TextAlignment alignment,bool rich,bool paint,uint max_lines) @private
 {
     valid_paragraph(value,size)!; options=options.canonical()!; font=canonical_font(font)!;
     (void)row_alignment_offset(0,width,alignment)!;
@@ -120,15 +120,15 @@ fn ParagraphRun paragraph_mono(StyledParagraph value) @private
     if (value.line.count) run=value.line.layers[0].run;
     return {run,value.plan};
 }
-fn ParagraphRun? Atlas.prepare_paragraph(&self,String value,uint size,float width,Font font={},LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
+fn ParagraphRun? Atlas.prepare_paragraph(&self,String value,float size,float width,Font font={},LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
     => paragraph_mono(paragraph_request(self,value,size,width,font,{},{},options,wrap,alignment,false,true,max_lines)!);
-fn ParagraphRun? Atlas.measure_paragraph(&self,String value,uint size,float width,Font font={},LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
+fn ParagraphRun? Atlas.measure_paragraph(&self,String value,float size,float width,Font font={},LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
     => paragraph_mono(paragraph_request(self,value,size,width,font,{},{},options,wrap,alignment,false,false,max_lines)!);
-fn ParagraphRun? Atlas.prepare_paragraph_runs(&self,String value,uint size,float width,FontRun[] fonts,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
+fn ParagraphRun? Atlas.prepare_paragraph_runs(&self,String value,float size,float width,FontRun[] fonts,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
     => paragraph_mono(paragraph_request(self,value,size,width,{},paragraph_runs(value,fonts)!,{},options,wrap,alignment,false,true,max_lines)!);
-fn ParagraphRun? Atlas.measure_paragraph_runs(&self,String value,uint size,float width,FontRun[] fonts,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
+fn ParagraphRun? Atlas.measure_paragraph_runs(&self,String value,float size,float width,FontRun[] fonts,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
     => paragraph_mono(paragraph_request(self,value,size,width,{},paragraph_runs(value,fonts)!,{},options,wrap,alignment,false,false,max_lines)!);
-fn StyledParagraph? Atlas.prepare_paragraph_styled(&self,String value,uint size,float width,TextRun[] styles,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
+fn StyledParagraph? Atlas.prepare_paragraph_styled(&self,String value,float size,float width,TextRun[] styles,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
     => paragraph_request(self,value,size,width,{},{},paragraph_styles(value,styles)!,options,wrap,alignment,true,true,max_lines);
-fn StyledParagraph? Atlas.measure_paragraph_styled(&self,String value,uint size,float width,TextRun[] styles,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
+fn StyledParagraph? Atlas.measure_paragraph_styled(&self,String value,float size,float width,TextRun[] styles,LineOptions options={},bool wrap=true,TextAlignment alignment=TextAlignment.START,uint max_lines=0)
     => paragraph_request(self,value,size,width,{},{},paragraph_styles(value,styles)!,options,wrap,alignment,true,false,max_lines);

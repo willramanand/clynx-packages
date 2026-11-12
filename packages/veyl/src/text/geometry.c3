@@ -3,12 +3,12 @@ import text::backend @public, text::geometry, platform, std::math;
 alias Caret = geometry::Caret;
 alias TextHit = geometry::Hit;
 alias Regions = geometry::Regions;
-fn void? geometry_admission(Atlas* atlas, String value, uint size) @private
+fn void? geometry_admission(Atlas* atlas, String value, float size) @private
 {
     valid(value, size)!;
     if (atlas.thread != platform::thread_id()) return WRONG_THREAD~;
 }
-fn Caret? Atlas.caret(&self, String value, uint size, uint byte_offset, Font font={},LineOptions options={})
+fn Caret? Atlas.caret(&self, String value, float size, uint byte_offset, Font font={},LineOptions options={})
 {
     geometry_admission(self, value, size)!; options=options.canonical()!;
     font=canonical_font(font)!;
@@ -21,7 +21,7 @@ fn Caret? Atlas.caret(&self, String value, uint size, uint byte_offset, Font fon
     if (!math::is_finite(caret.x) || !math::is_finite(caret.y) || !math::is_finite(caret.height) || caret.height <= 0) return TEXT_FAILED~;
     return caret;
 }
-fn TextHit? Atlas.hit_text(&self, String value, uint size, float x, float y, Font font={},LineOptions options={})
+fn TextHit? Atlas.hit_text(&self, String value, float size, float x, float y, Font font={},LineOptions options={})
 {
     geometry_admission(self, value, size)!; options=options.canonical()!;
     font=canonical_font(font)!;
@@ -34,7 +34,7 @@ fn TextHit? Atlas.hit_text(&self, String value, uint size, float x, float y, Fon
     if (!layout.hit(value, x, y, &hit)) return TEXT_FAILED~;
     return hit;
 }
-fn Regions? Atlas.selection_regions(&self, String value, uint size, uint start, uint end, Font font={},LineOptions options={})
+fn Regions? Atlas.selection_regions(&self, String value, float size, uint start, uint end, Font font={},LineOptions options={})
 {
     geometry_admission(self, value, size)!; options=options.canonical()!;
     font=canonical_font(font)!;

@@ -2,7 +2,7 @@ module text;
 import platform, text::backend @public, ownership::lease @public;
 struct ScalarGlyph @private { uint scalar,index; }
 struct DesignGlyph @private { uint index; GlyphMeasurements design; }
-struct IsolatedWidth @private { uint scalar,size; LineOptions options; float width; }
+struct IsolatedWidth @private { uint scalar; float size; LineOptions options; float width; }
 struct FontEntry @private
 {
     Font font; SourcePin file; FontFallbacks policy; backend::FaceData face;

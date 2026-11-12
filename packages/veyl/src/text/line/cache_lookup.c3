@@ -1,13 +1,13 @@
 module text;
-struct LineRequest @private { String value; uint size; Font primary; FontRuns fonts; LineOptions options; LineForceWidth force; }
-fn LineRequest? line_request(TextSystem* system,String value,uint size,FontId id,LineOptions options,LineForceWidth force={}) @private
+struct LineRequest @private { String value; float size; Font primary; FontRuns fonts; LineOptions options; LineForceWidth force; }
+fn LineRequest? line_request(TextSystem* system,String value,float size,FontId id,LineOptions options,LineForceWidth force={}) @private
 {
     Font font=system.get_font_for_id(id)!; valid(value,size)!; options=options.canonical()!;
     FontRuns fonts;
     if (value.len) { fonts.count=1; fonts.entries[0]={(uint)value.len,font}; }
     return {value,size,font,fonts,options,force.canonical()!};
 }
-fn LineRequest? line_runs_request(TextSystem* system,String value,uint size,FontIdRun[] entries,LineOptions options,FontId empty_font,LineForceWidth force={}) @private
+fn LineRequest? line_runs_request(TextSystem* system,String value,float size,FontIdRun[] entries,LineOptions options,FontId empty_font,LineForceWidth force={}) @private
 {
     valid(value,size)!; options=options.canonical()!;
     if (entries.len>FONT_RUN_LIMIT) return INVALID_TEXT~;
@@ -65,13 +65,13 @@ fn TextLine? cached_line(LineCache* cache,LineRequest* request) @private @noinli
     PendingLine work=prepare_cached_line(cache,request)!; defer work.dispose();
     publish_cached_line(cache,&work); return work.caller.take();
 }
-fn TextLine? LineCache.layout_line(&self,String value,uint size,FontId id,LineOptions options={},LineForceWidth force={})
+fn TextLine? LineCache.layout_line(&self,String value,float size,FontId id,LineOptions options={},LineForceWidth force={})
 {
     line_cache_ok(self)!;
     LineRequest request=line_request(self.system,value,size,id,options,force)!;
     return cached_line(self,&request);
 }
-fn TextLine? LineCache.layout_line_runs(&self,String value,uint size,FontIdRun[] entries,LineOptions options={},FontId empty_font={},LineForceWidth force={})
+fn TextLine? LineCache.layout_line_runs(&self,String value,float size,FontIdRun[] entries,LineOptions options={},FontId empty_font={},LineForceWidth force={})
 {
     line_cache_ok(self)!;
     LineRequest request=line_runs_request(self.system,value,size,entries,options,empty_font,force)!;

@@ -24,7 +24,7 @@ fn void Effect.close(&self)
     if (!self.active) return;
     self.active=false; (void)effect_release(self); live_effects--;
 }
-fn bool Layout.set_effects(&self,uint[] lengths,uint size)
+fn bool Layout.set_effects(&self,uint[] lengths,float size)
 {
     if (!self.layout || self.effect_count || lengths.len>text::FONT_RUN_LIMIT) return false;
     uint offset=0;

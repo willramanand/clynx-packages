@@ -7,8 +7,8 @@ fn void Layout.close(&self)
     dw::Layout* state = self.state;
     state.close(); mem::free(state); self.state = null;
 }
-fn bool Layout.open(&self, String value, uint size) => self.open_font(value,size,{});
-fn bool Layout.open_font(&self, String value, uint size, text::Font font)
+fn bool Layout.open(&self, String value, float size) => self.open_font(value,size,{});
+fn bool Layout.open_font(&self, String value, float size, text::Font font)
 {
     text::Font? selected=text::canonical_font(font);
     if (catch selected) return false;
@@ -28,7 +28,7 @@ fn bool Layout.raster(&self, char[] bitmap, uint width, uint height, float x, fl
     dw::Layout* state = self.state;
     return state && state.raster(bitmap, width, height, x, y);
 }
-fn bool Layout.open_runs(&self,String value,uint size,text::FontRuns runs)
+fn bool Layout.open_runs(&self,String value,float size,text::FontRuns runs)
 {
     text::FontRuns? selected=runs.canonical(value); if (catch selected) return false;
     if (self.state || value.len>2048) return false;
@@ -47,7 +47,7 @@ fn bool Layout.open_runs(&self,String value,uint size,text::FontRuns runs)
     self.overhang={state.overhang.left,state.overhang.top,state.overhang.right,state.overhang.bottom};
     return true;
 }
-fn bool Layout.open_styled(&self,String value,uint size,text::TextRuns runs)
+fn bool Layout.open_styled(&self,String value,float size,text::TextRuns runs)
 {
     text::TextRuns? selected=runs.canonical(value); if (catch selected) return false;
     if (!self.open_runs(value,size,text::font_runs_for_styles(selected))) return false;

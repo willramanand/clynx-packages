@@ -11,6 +11,7 @@ import glyph_snapshot_checks, glyph_atlas_checks, native_glyph_snapshot_checks;
 import context_background_checks, force_width_checks, native_force_width_checks;
 import creation_observation_checks;
 import window_app_context_checks;
+import fractional_text_checks, native_fractional_text_checks;
 import fallback_checks, native_fallback_checks;
 import text_wrap_plan_checks;
 import wrapped_text_checks;
@@ -119,6 +120,7 @@ fn void run()
     context_background_checks::run(); force_width_checks::run(); native_force_width_checks::run();
     creation_observation_checks::run();
     window_app_context_checks::run();
+    fractional_text_checks::run(); native_fractional_text_checks::run();
     owned_focus_checks::run(); tracked_focus_checks::run();
     display_checks::run(); native_display_checks::run();
     scroll_checks::run(); input_checks::run(); layout_checks::run(); frame_layout_checks::run(); custom_element_checks::run(); custom_children_checks::run(); dynamic_element_checks::run(); window_checks::run(); desktop_checks::run(); path_checks::run(); svg_checks::run(); svg_cache_checks::run(); asset_checks::run(); svg_frame_checks::run(); gradient_checks::run(); shadow_checks::run(); corner_checks::run(); border_dash_checks::run(); font_checks::run(); font_feature_checks::run(); font_run_checks::run(); styled_text_checks::run(); text_wrap_plan_checks::run(); wrapped_text_checks::run(); wrapped_label_checks::run(); rich_wrap_checks::run(); wrapped_truncation_checks::run(); native_wrap_truncate_checks::run(); color_text_checks::run(); native_color_checks::run(); text_overflow_checks::run(); native_overflow_checks::run(); truncation_checks::run(); native_truncation_checks::run(); paragraph_checks::run(); native_paragraph_checks::run(); native_rich_wrap_checks::run(); native_wrapped_label_checks::run(); native_wrapped_text_checks::run(); native_wrap_plan_checks::run(); line_option_checks::run(); underline_checks::run(); native_feature_checks::run(); native_run_checks::run(); native_styled_checks::run(); native_line_checks::run();

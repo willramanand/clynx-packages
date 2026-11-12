@@ -1,6 +1,6 @@
 module text;
 import text::backend @public, text::geometry, std::math;
-fn Run? Atlas.measure_styled(&self,String value,uint size,TextRun[] runs,LineOptions options={})
+fn Run? Atlas.measure_styled(&self,String value,float size,TextRun[] runs,LineOptions options={})
 {
     geometry_admission(self,value,size)!; options=options.canonical()!; TextRuns selected=text_runs(value,runs)!;
     backend::Layout layout; defer layout.close();
@@ -8,7 +8,7 @@ fn Run? Atlas.measure_styled(&self,String value,uint size,TextRun[] runs,LineOpt
     if (!layout.configure(value,options)) return TEXT_FAILED~;
     return {.width=layout.metrics.trailing_width,.height=layout.metrics.height};
 }
-fn Caret? Atlas.caret_styled(&self,String value,uint size,uint offset,TextRun[] runs,LineOptions options={})
+fn Caret? Atlas.caret_styled(&self,String value,float size,uint offset,TextRun[] runs,LineOptions options={})
 {
     geometry_admission(self,value,size)!; options=options.canonical()!; TextRuns selected=text_runs(value,runs)!;
     backend::Layout layout; defer layout.close();
@@ -18,7 +18,7 @@ fn Caret? Atlas.caret_styled(&self,String value,uint size,uint offset,TextRun[] 
     if (!math::is_finite(result.x) || !math::is_finite(result.y) || !math::is_finite(result.height) || result.height<=0) return TEXT_FAILED~;
     return result;
 }
-fn TextHit? Atlas.hit_styled(&self,String value,uint size,float x,float y,TextRun[] runs,LineOptions options={})
+fn TextHit? Atlas.hit_styled(&self,String value,float size,float x,float y,TextRun[] runs,LineOptions options={})
 {
     geometry_admission(self,value,size)!; options=options.canonical()!; TextRuns selected=text_runs(value,runs)!;
     if (!math::is_finite(x) || !math::is_finite(y)) return INVALID_TEXT~;
@@ -27,7 +27,7 @@ fn TextHit? Atlas.hit_styled(&self,String value,uint size,float x,float y,TextRu
     if (!layout.configure(value,options)) return TEXT_FAILED~;
     TextHit result; if (!layout.hit(value,x,y,&result)) return TEXT_FAILED~; return result;
 }
-fn Regions? Atlas.selection_styled(&self,String value,uint size,uint start,uint end,TextRun[] runs,LineOptions options={})
+fn Regions? Atlas.selection_styled(&self,String value,float size,uint start,uint end,TextRun[] runs,LineOptions options={})
 {
     geometry_admission(self,value,size)!; options=options.canonical()!; TextRuns selected=text_runs(value,runs)!;
     if (start>end) return INVALID_TEXT~;

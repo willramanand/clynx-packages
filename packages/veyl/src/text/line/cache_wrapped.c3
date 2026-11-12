@@ -28,13 +28,13 @@ fn WrappedLine? cached_wrapped_line(LineCache* cache,LineRequest* request,LineWr
     cache.state.current.wrapped_uses[cache.state.current.wrapped_used++]=use;
     return result;
 }
-fn WrappedLine? LineCache.layout_wrapped_line(&self,String value,uint size,FontId id,LineWrapOptions wrap={},LineOptions options={})
+fn WrappedLine? LineCache.layout_wrapped_line(&self,String value,float size,FontId id,LineWrapOptions wrap={},LineOptions options={})
 {
     line_cache_ok(self)!; wrap=wrap.canonical()!;
     LineRequest request=line_request(self.system,value,size,id,options)!;
     return cached_wrapped_line(self,&request,wrap);
 }
-fn WrappedLine? LineCache.layout_wrapped_line_runs(&self,String value,uint size,FontIdRun[] entries,LineWrapOptions wrap={},LineOptions options={},FontId empty_font={})
+fn WrappedLine? LineCache.layout_wrapped_line_runs(&self,String value,float size,FontIdRun[] entries,LineWrapOptions wrap={},LineOptions options={},FontId empty_font={})
 {
     line_cache_ok(self)!; wrap=wrap.canonical()!;
     LineRequest request=line_runs_request(self.system,value,size,entries,options,empty_font)!;

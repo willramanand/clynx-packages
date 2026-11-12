@@ -406,12 +406,20 @@
     },
     {
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::layout_width",
-      "status": "partial",
-      "reason": "Original scalar shaping distinguishes feature/fallback layout width from primary ideal advance and has independent cache/failure evidence. Current C3 font size is integral while the source accepts fractional Pixels; complete fractional shaping and other-platform qualification remain.",
+      "status": "adapted",
+      "reason": "Original scalar shaping preserves features/fallback and distinguishes whole-layout width from primary ideal advance. T155 carries the exact fractional font size through native DirectWrite and independent width-cache identity, including adjacent representable sizes, invalid-size rejection and retained source lifetimes. Finite positive sizes through128px, explicit checked main-thread ownership/faults and bounded caches are documented C3 adaptations. This scoped operation status does not claim all text services or other-platform qualification.",
       "implementation": [
         {
           "path": "src/text/system/metrics.c3",
           "detail": "Reviewed layout_width scaling, checked native query and/or retained metric forwarding."
+        },
+        {
+          "path": "src/platform/windows/text.c3",
+          "detail": "Float font size passed to private native layout"
+        },
+        {
+          "path": "src/text/system/lifetime.c3",
+          "detail": "Exact float size in isolated-width keys"
         }
       ],
       "evidence": [
@@ -430,6 +438,18 @@
         {
           "path": "tests/support/text_system.c3",
           "detail": "Synthetic bounds, cache, stale/source and failure checks."
+        },
+        {
+          "path": "docs/validation-t155.md",
+          "detail": "Authored fractional native and synthetic cache/geometry/lifetime cases; all four O1 runtime modes"
+        },
+        {
+          "path": "tests/platform/windows/fractional_text.c3",
+          "detail": "Actual authored15.5px widths, original em, carets, mixed features and retained painting"
+        },
+        {
+          "path": "tests/support/fractional_text.c3",
+          "detail": "Synthetic exact/adjacent keys, configure failure, previous-frame promotion and ownership"
         }
       ]
     },

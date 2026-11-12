@@ -7,7 +7,7 @@ const WIDTH = 2048;
 const HEIGHT = 1024;
 const MAX_TEXT = 2048;
 struct Run { float width, height; uint x, y, pixel_width, pixel_height; float offset_x, offset_y; uint span; }
-struct CachedRun { Run run; sz offset, length; uint font_size, start, span; bool region; Font font; FontRuns runs; LineOptions options; }
+struct CachedRun { Run run; sz offset, length; float font_size; uint start, span; bool region; Font font; FontRuns runs; LineOptions options; }
 struct Atlas
 {
     char[WIDTH * HEIGHT] pixels;
@@ -43,13 +43,13 @@ fn void? Atlas.reset(&self)
     self.paragraph_count=0;
     self.x = 1; self.y = 1; self.shelf_height = 0;
 }
-fn void? valid(String value, uint size)
+fn void? valid(String value, float size)
 {
-    if (!size || size > 128 || value.len > MAX_TEXT) return INVALID_TEXT~;
+    if (!math::is_finite(size) || size<=0 || size > 128 || value.len > MAX_TEXT) return INVALID_TEXT~;
     if (!value.len) return;
     if (!unicode::single_line(value)) return INVALID_TEXT~;
 }
-fn Run? prepare(Atlas* self, String value, uint size, uint start, uint requested_span, bool region, Font font,FontRuns runs={},LineOptions options={},n::Layout* retained=null) @private
+fn Run? prepare(Atlas* self, String value, float size, uint start, uint requested_span, bool region, Font font,FontRuns runs={},LineOptions options={},n::Layout* retained=null) @private
 {
     valid(value, size)!; options=options.canonical()!;
     font=canonical_font(font)!;
@@ -114,13 +114,13 @@ fn Run? prepare(Atlas* self, String value, uint size, uint start, uint requested
     self.x = x + width; self.y = y; self.shelf_height = height > shelf ? height : shelf;
     return run;
 }
-fn Run? Atlas.prepare(&self, String value, uint size, Font font={},LineOptions options={}) => prepare(self, value, size, 0, 0, false,font,{},options);
-fn Run? Atlas.prepare_region(&self, String value, uint size, uint start, uint span, Font font={},LineOptions options={}) => prepare(self, value, size, start, span, true,font,{},options);
-fn Run? Atlas.prepare_runs(&self,String value,uint size,FontRun[] runs,LineOptions options={})
+fn Run? Atlas.prepare(&self, String value, float size, Font font={},LineOptions options={}) => prepare(self, value, size, 0, 0, false,font,{},options);
+fn Run? Atlas.prepare_region(&self, String value, float size, uint start, uint span, Font font={},LineOptions options={}) => prepare(self, value, size, start, span, true,font,{},options);
+fn Run? Atlas.prepare_runs(&self,String value,float size,FontRun[] runs,LineOptions options={})
     => prepare(self,value,size,0,0,false,{},font_runs(value,runs)!,options);
-fn Run? Atlas.prepare_runs_region(&self,String value,uint size,uint start,uint span,FontRun[] runs,LineOptions options={})
+fn Run? Atlas.prepare_runs_region(&self,String value,float size,uint start,uint span,FontRun[] runs,LineOptions options={})
     => prepare(self,value,size,start,span,true,{},font_runs(value,runs)!,options);
-fn Run? Atlas.measure_runs(&self,String value,uint size,FontRun[] runs,LineOptions options={})
+fn Run? Atlas.measure_runs(&self,String value,float size,FontRun[] runs,LineOptions options={})
 {
     valid(value,size)!; options=options.canonical()!; FontRuns selected=font_runs(value,runs)!;
     if (self.thread != platform::thread_id()) return WRONG_THREAD~;
@@ -129,7 +129,7 @@ fn Run? Atlas.measure_runs(&self,String value,uint size,FontRun[] runs,LineOptio
     if (!layout.configure(value,options)) return TEXT_FAILED~;
     return {.width=layout.metrics.trailing_width,.height=layout.metrics.height};
 }
-fn Run? Atlas.measure(&self, String value, uint size, Font font={},LineOptions options={})
+fn Run? Atlas.measure(&self, String value, float size, Font font={},LineOptions options={})
 {
     valid(value, size)!; options=options.canonical()!;
     font=canonical_font(font)!;

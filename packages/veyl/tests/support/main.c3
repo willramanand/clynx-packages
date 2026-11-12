@@ -10,6 +10,7 @@ import glyph_snapshot_checks, glyph_atlas_checks, glyph_snapshot_probe_checks;
 import context_background_checks, force_width_checks, force_width_probe_checks;
 import creation_observation_checks;
 import window_app_context_checks;
+import fractional_text_checks, fractional_probe_checks;
 import text_system_checks, text_system_probe_checks;
 import fallback_checks, fallback_probe_checks;
 import text_wrap_plan_checks;
@@ -110,6 +111,7 @@ fn int main()
     context_background_checks::run(); force_width_checks::run(); force_width_probe_checks::run();
     creation_observation_checks::run();
     window_app_context_checks::run();
+    fractional_text_checks::run(); fractional_probe_checks::run();
     owned_focus_checks::run(); tracked_focus_checks::run();
     glyph_image_checks::run(); glyph_image_probe_checks::run();
     glyph_raster_checks::run(); glyph_raster_probe_checks::run();

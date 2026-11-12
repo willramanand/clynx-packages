@@ -46,7 +46,7 @@ fn bool apply_run(Object* layout,Object* collection,ushort* family,text::Font fo
     if (((SetFace)layout.table[slots::IDWRITETEXTLAYOUT_SETFONTSTYLE])(layout,(uint)font.slant,range)<0) return false;
     return ((SetFace)layout.table[slots::IDWRITETEXTLAYOUT_SETFONTSTRETCH])(layout,(uint)font.stretch,range)>=0;
 }
-fn bool Layout.open_runs(&self,ushort[] value,uint size,text::FontRuns runs,uint[] lengths)
+fn bool Layout.open_runs(&self,ushort[] value,float size,text::FontRuns runs,uint[] lengths)
 {
     if (runs.count>text::FONT_RUN_LIMIT || lengths.len != runs.count || (!runs.count && value.len)) return false;
     uint total=0;

@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "ad7c7a0358aa92bfdf82ce66b9c75450fcbc2b02b01cbba724cfd673b18d967e",
+  "parity_map_digest": "b2aa4bd8c77e0409bbd3ffb77215830d28f1f826a4c20571cd66782b35996fff",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -93059,13 +93059,21 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::layout_width",
-      "status": "partial",
+      "status": "adapted",
       "review": {
-        "reason": "Original scalar shaping distinguishes feature/fallback layout width from primary ideal advance and has independent cache/failure evidence. Current C3 font size is integral while the source accepts fractional Pixels; complete fractional shaping and other-platform qualification remain.",
+        "reason": "Original scalar shaping preserves features/fallback and distinguishes whole-layout width from primary ideal advance. T155 carries the exact fractional font size through native DirectWrite and independent width-cache identity, including adjacent representable sizes, invalid-size rejection and retained source lifetimes. Finite positive sizes through128px, explicit checked main-thread ownership/faults and bounded caches are documented C3 adaptations. This scoped operation status does not claim all text services or other-platform qualification.",
         "implementation": [
           {
             "path": "src/text/system/metrics.c3",
             "detail": "Reviewed layout_width scaling, checked native query and/or retained metric forwarding."
+          },
+          {
+            "path": "src/platform/windows/text.c3",
+            "detail": "Float font size passed to private native layout"
+          },
+          {
+            "path": "src/text/system/lifetime.c3",
+            "detail": "Exact float size in isolated-width keys"
           }
         ],
         "evidence": [
@@ -93084,6 +93092,18 @@
           {
             "path": "tests/support/text_system.c3",
             "detail": "Synthetic bounds, cache, stale/source and failure checks."
+          },
+          {
+            "path": "docs/validation-t155.md",
+            "detail": "Authored fractional native and synthetic cache/geometry/lifetime cases; all four O1 runtime modes"
+          },
+          {
+            "path": "tests/platform/windows/fractional_text.c3",
+            "detail": "Actual authored15.5px widths, original em, carets, mixed features and retained painting"
+          },
+          {
+            "path": "tests/support/fractional_text.c3",
+            "detail": "Synthetic exact/adjacent keys, configure failure, previous-frame promotion and ownership"
           }
         ]
       }
@@ -150160,8 +150180,8 @@
     "review_eligible_candidates": 4166,
     "reviewed_items": 34,
     "statuses": {
-      "adapted": 16,
-      "partial": 18,
+      "adapted": 17,
+      "partial": 17,
       "unreviewed": 5143
     },
     "skipped_records": 1579,

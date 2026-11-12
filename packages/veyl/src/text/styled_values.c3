@@ -17,7 +17,7 @@ struct StyledLine
     GlyphLayer[FONT_RUN_LIMIT] layers; PaintRect[RICH_RECT_LIMIT] rectangles;
     uint count,rectangle_count; float width,height;
 }
-struct StyledCache @private { StyledLine line; TextRuns styles; sz offset,length; uint size; LineOptions options; }
+struct StyledCache @private { StyledLine line; TextRuns styles; sz offset,length; float size; LineOptions options; }
 fn Decoration? decoration(float thickness=1,bool wavy=false)
 {
     if (!math::is_finite(thickness) || thickness<=0 || thickness>128) return INVALID_TEXT~;
