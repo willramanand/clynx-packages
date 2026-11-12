@@ -3,6 +3,7 @@ import input, std::math;
 struct NativeWindow { char opaque; }
 struct CompositionText { uint length, anchor, caret; char[2048] storage; }
 struct KeyText { uint mode, length; char[256] storage; }
+struct Scroll {uint unit;float x,y;uint touch_phase,source,enabled;}
 struct Event
 {
     uint kind;
@@ -14,6 +15,7 @@ struct Event
     uint button,pressed_button;
     ulong click_count;
     ulong file_window,file_session;uint file_first,file_count;
+    Scroll scroll;
 }
 struct Input
 {
@@ -165,7 +167,9 @@ const uint[] INPUT_FACTS = {
     (uint)input::Key.OEM_1, (uint)input::Key.OEM_PLUS, (uint)input::Key.OEM_COMMA, (uint)input::Key.OEM_MINUS, (uint)input::Key.OEM_PERIOD, (uint)input::Key.OEM_2, (uint)input::Key.OEM_3, (uint)input::Key.OEM_4, (uint)input::Key.OEM_5, (uint)input::Key.OEM_6, (uint)input::Key.OEM_7, (uint)input::Key.OEM_8, (uint)input::Key.OEM_102, (uint)input::Key.NUMPAD_0, (uint)input::Key.NUMPAD_1, (uint)input::Key.NUMPAD_2, (uint)input::Key.NUMPAD_3, (uint)input::Key.NUMPAD_4, (uint)input::Key.NUMPAD_5, (uint)input::Key.NUMPAD_6, (uint)input::Key.NUMPAD_7, (uint)input::Key.NUMPAD_8, (uint)input::Key.NUMPAD_9, (uint)input::Key.NUMPAD_MULTIPLY, (uint)input::Key.NUMPAD_ADD, (uint)input::Key.NUMPAD_SEPARATOR, (uint)input::Key.NUMPAD_SUBTRACT, (uint)input::Key.NUMPAD_DECIMAL, (uint)input::Key.NUMPAD_DIVIDE, (uint)input::Key.NUMPAD_ENTER, (uint)input::Key.MODIFIER_SHIFT, (uint)input::Key.MODIFIER_CONTROL, (uint)input::Key.MODIFIER_ALT, (uint)input::Key.MODIFIER_SUPER, (uint)input::Key.MODIFIER_FUNCTION, (uint)input::Key.CONTEXT_MENU, (uint)input::FUNCTION, (uint)input::Key.ABNT_C1, (uint)input::Kind.KEYBOARD_LAYOUT, (uint)input::Kind.MODIFIERS_CHANGED, (uint)input::Kind.MODIFIERS_SYNC, (uint)input::Kind.WHEEL_HORIZONTAL, (uint)$reflect(Event.button).offset, (uint)$reflect(Event.pressed_button).offset, (uint)$reflect(Event.click_count).offset, (uint)input::Kind.LEAVE, (uint)input::MouseButton.NONE, (uint)input::MouseButton.LEFT, (uint)input::MouseButton.RIGHT, (uint)input::MouseButton.MIDDLE, (uint)input::MouseButton.BACK, (uint)input::MouseButton.FORWARD,
     (uint)$reflect(Event.file_window).offset,(uint)$reflect(Event.file_session).offset,(uint)$reflect(Event.file_first).offset,(uint)$reflect(Event.file_count).offset,
     (uint)$reflect(Input.file_count).offset,(uint)$reflect(Input.file_spans).offset,(uint)$reflect(Input.file_bytes).offset,input::FILE_PATH_COUNT,input::FILE_BYTES,input::FILE_PATH_LIMIT,
-    (uint)input::Kind.FILE_ENTER,(uint)input::Kind.FILE_PENDING,(uint)input::Kind.FILE_SUBMIT,(uint)input::Kind.FILE_EXIT,(uint)input::Kind.PREFERENCES_CHANGED
+    (uint)input::Kind.FILE_ENTER,(uint)input::Kind.FILE_PENDING,(uint)input::Kind.FILE_SUBMIT,(uint)input::Kind.FILE_EXIT,(uint)input::Kind.PREFERENCES_CHANGED,
+    (uint)Scroll::size,(uint)$reflect(Event.scroll).offset,(uint)$reflect(Scroll.unit).offset,(uint)$reflect(Scroll.x).offset,(uint)$reflect(Scroll.y).offset,(uint)$reflect(Scroll.touch_phase).offset,(uint)$reflect(Scroll.source).offset,(uint)$reflect(Scroll.enabled).offset,
+    (uint)input::ScrollUnit.LINES,(uint)input::ScrollUnit.PIXELS,(uint)input::TouchPhase.STARTED,(uint)input::TouchPhase.MOVED,(uint)input::TouchPhase.ENDED,(uint)input::TouchPhase.CANCELLED,(uint)input::ScrollSource.POINTER,(uint)input::ScrollSource.TOUCH,2
 };
 fn bool verify_input_abi()
 {
@@ -174,6 +178,7 @@ fn bool verify_input_abi()
 }
 fn input::Event? decode(Event raw)
 {
+    if(raw.scroll.enabled>1||raw.scroll.unit>1||raw.scroll.touch_phase>3||raw.scroll.source>1)return input::INVALID_EVENT~;
     if (raw.kind < 1 || raw.kind > (uint)input::Kind.PREFERENCES_CHANGED || raw.key > (uint)input::LAST_KEY || raw.repeat > 1 || raw.button>5 || raw.pressed_button>5 ||
         raw.key_text.mode > (uint)input::KeyTextMode.PREFER_CHARACTER ||
         (raw.modifiers & ~(uint)input::ALL_MODIFIERS)) return input::INVALID_EVENT~;
@@ -183,7 +188,8 @@ fn input::Event? decode(Event raw)
         (input::Key)raw.key, (input::Modifiers)raw.modifiers, (bool)raw.repeat, {raw.width, raw.height}, modifier ? (input::Scalar)0 : (input::Scalar)raw.scalar,
         {raw.composition.length, raw.composition.anchor, raw.composition.caret, raw.composition.storage},
         {(input::KeyTextMode)raw.key_text.mode, raw.key_text.length, raw.key_text.storage}, raw.key_ticket, modifier && raw.scalar != 0,
-        (input::MouseButton)raw.button,(input::MouseButton)raw.pressed_button,raw.click_count,raw.file_window,raw.file_session,raw.file_first,raw.file_count};
+        (input::MouseButton)raw.button,(input::MouseButton)raw.pressed_button,raw.click_count,raw.file_window,raw.file_session,raw.file_first,raw.file_count,
+        {{(input::ScrollUnit)raw.scroll.unit,raw.scroll.x,raw.scroll.y},(input::TouchPhase)raw.scroll.touch_phase,(input::ScrollSource)raw.scroll.source,(bool)raw.scroll.enabled}};
     if (!result.valid()) return input::INVALID_EVENT~;
     return result;
 }

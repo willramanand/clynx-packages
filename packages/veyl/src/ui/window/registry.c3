@@ -23,6 +23,7 @@ struct Record @private
     ulong modal_serial; bool modal_active,modal_updates;
     input::Size desktop_size; bool dpi_known;
     desktop::Attachment desktop;preferences::FrameBinding frame_preferences;
+    WindowPropertyStore* properties;
 }
 struct Slot @private { Record* record; ulong generation, order; }
 struct Registry
@@ -155,7 +156,7 @@ fn void? AnyWindowHandle.remove(self)
     registry.slots[self.id.slot-1].record=null; registry.count--;
     desktop::Attachment attachment=record.desktop; record.desktop={};
     if (attachment.target) attachment.driver.close(attachment.driver.user,attachment.target);
-    record.tree.close()!!; record.root.release()!!; mem::free(record); registry.app.dirty=true;
+    record.tree.close()!!; record.root.release()!!; mem::free(record.properties);mem::free(record); registry.app.dirty=true;
 }
 fn void? Registry.remove_all(&self)
 {

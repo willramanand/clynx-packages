@@ -32,6 +32,7 @@ fn void finish_cache_frames(State* state,bool committed) @private
             data.busy=false;record.pin.release()!!;record.data=null;
         }
         if(record.description){ui::dynamic::drop_description(record.description);record.description=null;}
-        mem::free(record.replay);record.replay={};
+        if(!record.replay_borrowed)mem::free(record.replay);
+        record.replay={};record.replay_borrowed=false;record.replay_only=false;record.replay_count=0;
     }
 }

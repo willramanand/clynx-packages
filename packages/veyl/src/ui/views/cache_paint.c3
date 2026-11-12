@@ -3,16 +3,17 @@ import ui::views @public,ui::dynamic @public,gpui @public,gpu,ui;
 fn bool? begin_cache_paint(State* state,uint index) @private
 {
     CacheRecord* record=&state.nodes[index].cache;
-    if(!record.data)return false;
+    if(!record.data && !state.nodes[index].deferred.enabled && !record.replay_only)return false;
     record.first=(uint)state.staging.count;
-    if(!record.hit)return false;
-    if(record.replay.len>state.staging.quads.len-state.staging.count)return ui::SCENE_FULL~;
-    foreach(quad : record.replay){state.staging.quads[state.staging.count]=quad;state.staging.device_quads[state.staging.count++]=true;}
+    if(!record.hit && !record.replay_only)return false;
+    if(record.replay_count>record.replay.len)return INVALID_ELEMENT~;
+    if(record.replay_count>state.staging.quads.len-state.staging.count)return ui::SCENE_FULL~;
+    foreach(quad : record.replay[:record.replay_count]){state.staging.quads[state.staging.count]=quad;state.staging.device_quads[state.staging.count++]=true;}
     replay_cache_metadata(state,index);
     record.last=(uint)state.staging.count;return true;
 }
 fn void end_cache_paint(State* state,uint index) @private
-{if(state.nodes[index].cache.data)state.nodes[index].cache.last=(uint)state.staging.count;}
+{if(state.nodes[index].cache.data || state.nodes[index].deferred.enabled)state.nodes[index].cache.last=(uint)state.staging.count;}
 fn void? stage_cache_snapshots(State* state) @private
 {
     // Descendants must establish retention before an ancestor pins their epochs.
@@ -30,7 +31,7 @@ fn void? stage_cache_snapshots(State* state) @private
         candidate.key=record.key;candidate.reads=record.reads;
         ui::views::CacheSkip skip=snapshot_cache_nodes(state,(uint)root,candidate)!;
         if(skip==ui::views::CacheSkip.NONE)skip=capture_cache_children(state,root,candidate)!;
-        if(skip==ui::views::CacheSkip.NONE)skip=ui::views::capture_cache_packets(state.staging,record.first,record.last,&candidate.packets)!;
+        if(skip==ui::views::CacheSkip.NONE)skip=capture_cache_pieces(state,root,candidate)!;
         data.skip=skip;if(skip!=ui::views::CacheSkip.NONE)continue;
         record.pending=candidate;keep=true;
     }

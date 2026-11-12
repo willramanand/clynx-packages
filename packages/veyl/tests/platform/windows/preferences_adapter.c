@@ -13,7 +13,9 @@ int main(void){
  // The actual poll establishes this sequence before dispatching WM_KEYDOWN.
  app->dispatch_key=7;window_proc(window,WM_KEYDOWN,VK_F5,0);app->dispatch_key=0;require(app->input.count==2&&app->input.events[1].key_ticket.sequence,105);uint64_t ticket=app->input.events[1].key_ticket.sequence;
  window_proc(window,WM_SETTINGCHANGE,SPI_SETCLIENTAREAANIMATION,0);require(app->input.count==3&&app->input.events[2].kind==INPUT_PREFERENCES_CHANGED&&app->input.events[1].key_ticket.sequence==ticket,106);
- require(platform_input_fact(0)==2424&&platform_input_fact(1)==376112,107);
+ require(platform_input_fact(0)==sizeof(InputEvent)&&platform_input_fact(1)==sizeof(Input)&&
+  offsetof(InputEvent,scalar)==36&&offsetof(InputEvent,file_window)==2400&&offsetof(InputEvent,file_count)==2420&&offsetof(InputEvent,scroll)==2424,107);
+ uint32_t last=0;for(uint32_t i=0;i<256;i++){uint32_t value=platform_input_fact(i);if(value==UINT32_MAX)break;last=value;}require(last==2,109);
  platform_window_close(app);require(created==destroyed&&!owned_windows,108);
- puts("Preferences actual adapter passed: exact theme marker, adjacent-only coalescing, preserved key/ticket barrier and unchanged packet sizes; no windows/settings queries/writes");return 0;
+ puts("Preferences actual adapter passed: exact theme marker, adjacent-only coalescing, preserved key/ticket barrier and T210 appended scroll ABI2 with preserved prefix; no native UI/settings writes");return 0;
 }

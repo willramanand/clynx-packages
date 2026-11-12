@@ -136,7 +136,7 @@ fn void failures_and_owners()
  f.invalidate_paint=true;update(f,0);draw(f)!!;check(f.cached[0].info()!!.skip==views::CacheSkip.CHANGED_DURING_CAPTURE,"Late descendant invalidation cannot retain a stale ancestor capture");draw(f)!!;
  f.cycle=true;update(f,0);check(@fault_is(draw(f),views::CACHE_BUSY),"Recursive parent mount rejects before a retained cache cycle is created");f.cycle=false;draw(f)!!;
  f.clock=true;update(f,0);draw(f)!!;check(f.cached[0].info()!!.skip==views::CacheSkip.VOLATILE&&f.cached[1].info()!!.skip==views::CacheSkip.VOLATILE,"Grandchild clock volatility propagates to all cached ancestors");f.clock=false;
- f.defer_leaf=true;update(f,0);draw(f)!!;check(f.cached[0].info()!!.skip==views::CacheSkip.UNSUPPORTED,"Unsupported deferred descendant remains functional and prevents ancestor retention");f.defer_leaf=false;update(f,0);draw(f)!!;
+ f.defer_leaf=true;update(f,0);draw(f)!!;check(f.cached[0].info()!!.valid&&f.cached[0].info()!!.skip==views::CacheSkip.NONE,"Nested deferred descendant stages aggregate parent/child paint pieces");uint paints=f.paints;ulong hits=f.cached[0].info()!!.hits;draw(f)!!;check(f.paints==paints&&f.cached[0].info()!!.hits==hits+1,"Nested deferred hit replays actual pixels/current metadata without phase callbacks");f.defer_leaf=false;update(f,0);draw(f)!!;
  // Parent snapshots independently pin descendant cache resources across registries.
  f.cached[1].dispose();f.cached[2].dispose();check(@fault_is(f.registries[1].close(),ownership::OWNERS_REMAIN),"Parent snapshot pins prevent child registry closure after caller child owners release");
  draw(f)!!;check(f.cached[0].info()!!.valid,"Clean outer replay remains valid through explicit child pins after caller owner release");

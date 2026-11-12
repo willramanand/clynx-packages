@@ -27,7 +27,7 @@ fn void publish_window_notices(App* app,WindowNoticePlan plan) @private
 fn void take_window_notice_batch(App* app,WindowNotice* batch) @private
 {
     if(!app.window_lifecycle)return;
-    foreach(i,ready : app.window_lifecycle.ready_notices)if(ready)batch[i]=app.window_lifecycle.notices[i];
+    foreach(i,ready : app.window_lifecycle.ready_notices)if(ready){batch[i]=app.window_lifecycle.notices[i];app.window_lifecycle.notices[i]={};}
     app.window_lifecycle.ready_notices={};app.window_lifecycle.notice_count=0;
 }
 fn uint? deliver_window_notice(App* app,WindowNotice notice) @private
@@ -49,13 +49,13 @@ fn uint? deliver_window_notice(App* app,WindowNotice notice) @private
     if(first)return first~;return delivered;
 }
 fn void retire_window_lifecycle(App* app,WindowRoute route) @private
-{for(uint i=0;i<LIMIT;i++)if(app.observers[i].state && app.observers[i].kind==EffectKind.WINDOW_LIFECYCLE && same_window_route(app.observers[i].lifecycle_route,route))cancel_slot(app,i);}
+{for(uint i=0;i<LIMIT;i++)if(app.observers[i].state && app.observers[i].kind==EffectKind.WINDOW_LIFECYCLE && same_window_route(app.observers[i].lifecycle_route,route))cancel_slot(app,i);retire_window_property_packets(app,route);}
 fn void? App.discard_window_notices(&self)
 {
     validate_app(self)!;if(self.global_mutating)return GLOBAL_BUSY~;
     if(self.flushing)return REENTRANT_FLUSH~;if(self.active_scopes)return BORROW_CONFLICT~;
     validate_effects(self)!;
-    if(self.window_lifecycle){self.window_lifecycle.ready_notices={};self.window_lifecycle.notice_count=0;}
+    if(self.window_lifecycle){drop_window_notice_batch(self,&self.window_lifecycle.notices[0]);self.window_lifecycle.ready_notices={};self.window_lifecycle.notice_count=0;}
     uint remaining=0;foreach(effect : self.effects[:self.effect_count])if(effect.kind!=EffectKind.WINDOW_LIFECYCLE)self.effects[remaining++]=effect;
     self.effect_count=remaining;
 }
@@ -72,8 +72,16 @@ fn void? validate_lifecycle(App* app) @private
         else if(slot.phase==ReleasePhase.QUEUED){released++;if(!*slot.present)return INVALID_EFFECT~;}
         else {return INVALID_EFFECT~;}
     }
-    foreach(i,ready : state.ready_notices)if(ready){if(!state.notices[i].serial)return INVALID_EFFECT~;notices++;}
+    uint property_count=0;
+    foreach(i,ready : state.ready_notices)if(ready)
+    {
+        WindowNotice* notice=&state.notices[i];if(!notice.serial || (uint)notice.kind>5)return INVALID_EFFECT~;
+        if(property_notice(notice.kind)){if(!notice.property || !notice.property.value.valid())return INVALID_EFFECT~;property_count++;}
+        else if(notice.property)return INVALID_EFFECT~;
+        notices++;
+    }
+    if(property_count>state.property_packets || (!app.flushing && property_count!=state.property_packets))return INVALID_EFFECT~;
     if(state.reserved!=reserved || state.release_count!=released || state.notice_count!=notices)return INVALID_EFFECT~;
 }
 fn void close_lifecycle(App* app) @private
-{if(app.window_lifecycle){mem::free(app.window_lifecycle);app.window_lifecycle=null;}}
+{if(app.window_lifecycle){drop_window_notice_batch(app,&app.window_lifecycle.notices[0]);mem::free(app.window_lifecycle);app.window_lifecycle=null;}}

@@ -4,6 +4,7 @@
 // Original C3 staging, awareness tagging and resource-scale API selection.
 module platform::windows::displays @private;
 import platform::displays @public;
+import platform::windows::display_refresh @public;
 alias displays=module platform::displays;
 struct NativeRect { int left,top,right,bottom; }
 struct NativeMonitor { uint size; NativeRect bounds,work; uint flags; ushort[32] name; }
@@ -25,7 +26,7 @@ Api api={&enum_monitors,&get_monitor,&get_scale,&get_context,&get_awareness,&to_
 const uint PRIMARY=1;
 const UTF8=65001;
 const STRICT_UTF16=128;
-struct Capture { displays::Snapshot* snapshot; Api* api; fault error; }
+struct Capture { displays::Snapshot* snapshot; Api* api; fault error; display_refresh::ReadMode refresh; }
 fn bool to_rect(NativeRect native,displays::Rect* output) @private
 {
     long width=(long)native.right-(long)native.left;
@@ -49,6 +50,8 @@ fn void? append(Capture* context,void* monitor) @private
     int written=context.api.utf8(UTF8,STRICT_UTF16,&native.name[0],(int)length,&copied.name_storage[0],needed,null,null);
     if (written!=needed) return displays::PLATFORM_FAILED~;
     copied.name_length=(uint)written;
+    display_refresh::Interval interval=display_refresh::query(&native.name[0],context.refresh);
+    copied.refresh_interval_known=interval.known;copied.refresh_interval_ns=interval.nanoseconds;
     // On HRESULT failure the API may supply a fallback percentage. It is never
     // published as successful evidence for this monitor.
     if (context.api.scale(monitor,&copied.preferred_scale_percent)<0) return displays::PLATFORM_FAILED~;
@@ -62,7 +65,7 @@ fn int monitor_callback(void* monitor,void* dc,NativeRect* rectangle,iptr payloa
     if (catch err=append(context,monitor)) { context.error=err; return 0; }
     return 1;
 }
-fn void? query(displays::Snapshot* output,Api* source)
+fn void? query(displays::Snapshot* output,Api* source,display_refresh::ReadMode refresh=null)
 {
     if (!output) return displays::INVALID_SNAPSHOT~;
     if (!source || !source.enumerate || !source.info || !source.scale || !source.context || !source.awareness || !source.utf8) return displays::UNAVAILABLE~;
@@ -74,7 +77,7 @@ fn void? query(displays::Snapshot* output,Api* source)
     // direct native failure probes obey the same atomic publication rule.
     displays::Snapshot* staged=mem::new(displays::Snapshot); defer mem::free(staged);
     staged.awareness=(displays::DpiAwareness)awareness;
-    Capture context={.snapshot=staged,.api=source};
+    Capture context={.snapshot=staged,.api=source,.refresh=refresh};
     int status=source.enumerate(null,null,&monitor_callback,(iptr)&context);
     if (context.error) return context.error~;
     if (!status) return displays::PLATFORM_FAILED~;
@@ -83,6 +86,6 @@ fn void? query(displays::Snapshot* output,Api* source)
 }
 
 module platform::displays::adapter;
-import platform::displays, platform::windows::displays @public;
+import platform::displays, platform::windows::displays @public,platform::windows::display_refresh @public;
 alias win=module platform::windows::displays;
-fn void? capture(platform::displays::Snapshot* output) => win::query(output,&win::api);
+fn void? capture(platform::displays::Snapshot* output) => win::query(output,&win::api,&platform::windows::display_refresh::read_mode);

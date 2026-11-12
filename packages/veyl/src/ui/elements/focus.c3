@@ -136,9 +136,11 @@ fn ui::Action? dispatch_default(Tree* self, input::Event event) @private
             return self.pointer({event.x, event.y, false, true, false, false});
         case input::Kind.LEAVE: return self.pointer_leave();
         case input::Kind.WHEEL:
+            if(event.scroll.enabled){(void)self.dispatch_scroll(event.scroll_event()!)!;break;}
             (void)self.scroll(event.x, event.y, -event.delta * 48)!;
             state.pointer.x = event.x; state.pointer.y = event.y;
         case input::Kind.WHEEL_HORIZONTAL:
+            if(event.scroll.enabled){(void)self.dispatch_scroll(event.scroll_event()!)!;break;}
             (void)self.scroll_horizontal(event.x, event.y, event.delta * 48)!;
             state.pointer.x = event.x; state.pointer.y = event.y;
         case input::Kind.CANCEL: case input::Kind.KEYBOARD_LAYOUT:

@@ -1,6 +1,6 @@
 // Bounded opt-in cached entity views. Selected GPUI view.rs prepaint/paint
 // range/dependency reuse, Zed f0d896f2c18a543335eb155f729d36b624695591,
-// Apache-2.0. This is not general Window-arena or deferred-view cache parity.
+// Apache-2.0. This is not general Window-arena, deferred-root or virtual-list cache parity.
 module ui::views;
 import input::context @public,ui::elements @public,ui::dynamic @public,gpui @public,ui,gpu,ownership,ownership::lease @public,ui::style,text,image;
 alias el=module ui::elements;
@@ -43,6 +43,8 @@ struct CacheKey @private
     ui::Rect bounds,viewport; float scale; el::Path path;
     CacheAncestor[el::DEPTH] ancestors; uint count;
 }
+struct CacheRange @private {uint first,last;}
+struct CachePiece @private {uint node,start,count;}
 struct CachePatch @private { uint x,y,width,height,offset; bool image; }
 struct CachePackets @private
 {
@@ -54,7 +56,7 @@ struct CacheChild @private { CacheRegistry* registry; CacheOwner pin; ulong epoc
 struct CacheSnapshot @private
 {
     CacheKey key; CacheSavedNode[] nodes; el::Namespace[] namespaces;
-    CachePackets packets; gpui::Dependencies reads; CacheChild[] children;
+    CachePackets packets; CachePiece[] pieces; gpui::Dependencies reads; CacheChild[] children;
 }
 struct CacheData @private
 {

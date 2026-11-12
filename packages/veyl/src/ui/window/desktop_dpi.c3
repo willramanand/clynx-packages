@@ -18,6 +18,7 @@ fn DpiSnapshot? capture_dpi(State* state,windows::AnyWindowHandle handle,input::
         bool busy=record.desktop_busy;record.desktop_busy=true;defer record.desktop_busy=busy;
         controls::State native=state.services.query(state.driver.user,record.desktop.target)!;
         if(!native.valid())return controls::INVALID_STATE~;
+        (void)target(state,handle)!;remember_property_sample(state,handle,&native);
         snapshot={native.minimized ? (input::Size){} : (input::Size){native.bounds.width,native.bounds.height},native.scale,true};
     }
     if(!math::is_finite(snapshot.scale) || snapshot.scale<=0 || snapshot.scale>8 || snapshot.device.width>16384 || snapshot.device.height>16384)return INVALID_DPI~;

@@ -34,6 +34,10 @@ enum { INPUT_KEY_TEXT_LIMIT = 256, INPUT_KEY_TEXT_NONE = 0, INPUT_KEY_TEXT_PREVI
        INPUT_KEY_TEXT_PREFER_CHARACTER, INPUT_KEY_TEXT_REPLAY };
 typedef struct { uint32_t mode, length; char storage[INPUT_KEY_TEXT_LIMIT]; } KeyText;
 typedef struct { uint64_t window, sequence; } KeyTicket;
+typedef struct {uint32_t unit;float x,y;uint32_t touch_phase,source,enabled;} InputScroll;
+enum {INPUT_SCROLL_LINES,INPUT_SCROLL_PIXELS};
+enum {INPUT_TOUCH_STARTED,INPUT_TOUCH_MOVED,INPUT_TOUCH_ENDED,INPUT_TOUCH_CANCELLED};
+enum {INPUT_SCROLL_POINTER,INPUT_SCROLL_TOUCH};
 typedef struct {
     uint32_t kind;
     float x, y, delta;
@@ -44,6 +48,7 @@ typedef struct {
     uint32_t button,pressed_button;
     uint64_t click_count;
     uint64_t file_window,file_session; uint32_t file_first,file_count;
+    InputScroll scroll;
 } InputEvent;
 typedef struct {
     uint32_t width, height;

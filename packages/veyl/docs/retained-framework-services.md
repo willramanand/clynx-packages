@@ -16,7 +16,7 @@ Only successful frame commit replaces an existing cache candidate.
 
 Custom callbacks must be pure except drawing and owned phase state. External
 mutable data requires notification or `CacheOptions.volatile_view`. Unsupported
-deferred/list content, external wrapper scopes and opaque callback state fall back to an
+list content, external wrapper scopes and opaque callback state fall back to an
 ordinary render with a copied `CacheSkip` reason. Current bounds are64nodes,
 512quads and1MiB copied pixel patches per entry. This is not complete upstream
 Window arena/cache parity or a measured performance result.
@@ -80,3 +80,5 @@ foreground clocks, typed input routing and copied committed inspection. Its
 module is checks-only and is not linked into production membership. Background
 workers remain real; no native window, clipboard or GPU is implied. See
 [test context contract](../src/testing/README.md).
+
+T208 adds typed Window visibility/appearance/display/button-layout properties, with live-subscriber-only demand and readonly explicit queries. T209 replays cached deferred pieces in fresh overlay queues. T210 adds typed SPI-aware Windows wheel metadata and an explicit source-default event factory; legacy authored raw turns remain supported. See validation-properties-deferred-wheel.md for scoped evidence and remaining gaps.

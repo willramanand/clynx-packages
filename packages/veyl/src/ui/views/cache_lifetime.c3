@@ -26,7 +26,7 @@ fn void drop_cache_snapshot(CacheSnapshot* snapshot) @private
         mem::free(node.named_context);
     }
     foreach(&child:snapshot.children)if(child.pin.registry)child.pin.release()!!;
-    mem::free(snapshot.children);
+    mem::free(snapshot.children);mem::free(snapshot.pieces);
     snapshot.packets.dispose(); mem::free(snapshot.nodes); mem::free(snapshot.namespaces); mem::free(snapshot);
 }
 fn void CacheResource.dispose(&self)

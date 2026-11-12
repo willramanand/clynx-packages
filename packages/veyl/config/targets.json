@@ -49,7 +49,8 @@
         "src/platform/windows/native/signal.c",
         "src/platform/windows/services/native/services_prompt.c",
         "src/platform/windows/native/preferences.c",
-        "src/platform/windows/native/clipboard_images.c"
+        "src/platform/windows/native/clipboard_images.c",
+        "src/platform/windows/native/display_refresh.c"
       ],
       "verificationSources": [
         "tests/abi/generated_wgpu.c",

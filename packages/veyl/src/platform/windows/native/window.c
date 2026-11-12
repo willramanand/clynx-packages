@@ -43,6 +43,7 @@ struct NativeWindow {
     WindowState fullscreen_client;
     UINT dpi;
     InputPointer pointer;
+    InputWheelSettings wheel;
     int cursor_hovered,cursor_nonclient;
     uint32_t cursor_style; HCURSOR cursor_handle;
     WindowChromeLayout chrome_layout;WindowFrameStatus frame_appearance;
@@ -52,8 +53,8 @@ struct NativeWindow {
     const void* a11y_provider; A11yMessage a11y_message; A11yRelease a11y_release;
     uint64_t a11y_generation,a11y_serial;
 };
-_Static_assert(sizeof(InputEvent) == 2424, "C3 event ABI");
-_Static_assert(sizeof(Input) == 376112, "C3 Input ABI");
+_Static_assert(sizeof(InputEvent) == 2448, "C3 event ABI");
+_Static_assert(sizeof(Input) == 379184, "C3 Input ABI");
 _Static_assert(sizeof(WindowHandles) == 16, "C3 handles ABI");
 
 static int on_thread(NativeWindow* app) {
@@ -259,6 +260,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_SETTINGCHANGE:
         if (wp==29 || wp==30 || wp==32) input_pointer_settings(&app->pointer,wp);
+        if(wp)input_wheel_settings_update(&app->wheel,&SystemParametersInfoW,(UINT)wp);
         break;
     case WM_SETCURSOR: {
         UINT hit=LOWORD(lp);
@@ -269,7 +271,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL: {
         InputEvent event;
-        if (input_wheel_event(&ScreenToClient, window, msg, wp, lp, modifiers(), &event)) {
+        if (input_wheel_event_scaled(&app->wheel,&ScreenToClient, window, msg, wp, lp, modifiers(), &event)) {
             app->input.mouse_x = event.x; app->input.mouse_y = event.y;
             enqueue(app, event);
         }
@@ -426,6 +428,7 @@ NativeWindow* platform_window_open_options(const WindowOptions* options) {
     app->thread = GetCurrentThreadId();
     app->options=*options; app->pending_show=SW_SHOWNORMAL;
     input_pointer_settings(&app->pointer,0);
+    input_wheel_settings_update(&app->wheel,&SystemParametersInfoW,0);
     app->cursor_handle=window_stock_cursor(0);
     if (!app->cursor_handle) { free(app); return NULL; }
     WNDCLASSW wc = {0};
@@ -705,7 +708,9 @@ uint32_t platform_input_fact(uint32_t index) {
         INPUT_KEY_OEM_1, INPUT_KEY_OEM_PLUS, INPUT_KEY_OEM_COMMA, INPUT_KEY_OEM_MINUS, INPUT_KEY_OEM_PERIOD, INPUT_KEY_OEM_2, INPUT_KEY_OEM_3, INPUT_KEY_OEM_4, INPUT_KEY_OEM_5, INPUT_KEY_OEM_6, INPUT_KEY_OEM_7, INPUT_KEY_OEM_8, INPUT_KEY_OEM_102, INPUT_KEY_NUMPAD_0, INPUT_KEY_NUMPAD_1, INPUT_KEY_NUMPAD_2, INPUT_KEY_NUMPAD_3, INPUT_KEY_NUMPAD_4, INPUT_KEY_NUMPAD_5, INPUT_KEY_NUMPAD_6, INPUT_KEY_NUMPAD_7, INPUT_KEY_NUMPAD_8, INPUT_KEY_NUMPAD_9, INPUT_KEY_NUMPAD_MULTIPLY, INPUT_KEY_NUMPAD_ADD, INPUT_KEY_NUMPAD_SEPARATOR, INPUT_KEY_NUMPAD_SUBTRACT, INPUT_KEY_NUMPAD_DECIMAL, INPUT_KEY_NUMPAD_DIVIDE, INPUT_KEY_NUMPAD_ENTER, INPUT_KEY_MODIFIER_SHIFT, INPUT_KEY_MODIFIER_CONTROL, INPUT_KEY_MODIFIER_ALT, INPUT_KEY_MODIFIER_SUPER, INPUT_KEY_MODIFIER_FUNCTION, INPUT_KEY_CONTEXT_MENU, INPUT_FUNCTION, INPUT_KEY_ABNT_C1, INPUT_KEYBOARD_LAYOUT, INPUT_MODIFIERS_CHANGED, INPUT_MODIFIERS_SYNC, INPUT_WHEEL_HORIZONTAL, offsetof(InputEvent,button), offsetof(InputEvent,pressed_button), offsetof(InputEvent,click_count), INPUT_LEAVE, INPUT_BUTTON_NONE, INPUT_BUTTON_LEFT, INPUT_BUTTON_RIGHT, INPUT_BUTTON_MIDDLE, INPUT_BUTTON_BACK, INPUT_BUTTON_FORWARD,
         offsetof(InputEvent,file_window),offsetof(InputEvent,file_session),offsetof(InputEvent,file_first),offsetof(InputEvent,file_count),
         offsetof(Input,file_count),offsetof(Input,file_spans),offsetof(Input,file_bytes),32,65536,4096,
-        INPUT_FILE_ENTER,INPUT_FILE_PENDING,INPUT_FILE_SUBMIT,INPUT_FILE_EXIT,INPUT_PREFERENCES_CHANGED
+        INPUT_FILE_ENTER,INPUT_FILE_PENDING,INPUT_FILE_SUBMIT,INPUT_FILE_EXIT,INPUT_PREFERENCES_CHANGED,
+        sizeof(InputScroll),offsetof(InputEvent,scroll),offsetof(InputScroll,unit),offsetof(InputScroll,x),offsetof(InputScroll,y),offsetof(InputScroll,touch_phase),offsetof(InputScroll,source),offsetof(InputScroll,enabled),
+        INPUT_SCROLL_LINES,INPUT_SCROLL_PIXELS,INPUT_TOUCH_STARTED,INPUT_TOUCH_MOVED,INPUT_TOUCH_ENDED,INPUT_TOUCH_CANCELLED,INPUT_SCROLL_POINTER,INPUT_SCROLL_TOUCH,2
     };
     return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

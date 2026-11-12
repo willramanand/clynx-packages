@@ -5,14 +5,24 @@ import ui @public,gpu,text,image,std::math;
 fn void CachePackets.dispose(&self)
 { mem::free(self.quads); mem::free(self.patches); mem::free(self.bytes); mem::free(self.patch_for_quad); *self={}; }
 fn CacheSkip? capture_cache_packets(ui::Scene* scene,uint first,uint last,CachePackets* output) @private
+{CacheRange[1] range={{first,last}};return capture_cache_ranges(scene,range[..],output);}
+fn CacheSkip? capture_cache_ranges(ui::Scene* scene,CacheRange[] ranges,CachePackets* output) @private
 {
-    if (first>last || last>(uint)scene.count) return ui::INVALID_RECT~;
-    uint count=last-first;
-    if (count>CACHE_QUAD_LIMIT) return CacheSkip.QUAD_BUDGET;
+    if(!scene || !output || !ranges.len || ranges.len>CACHE_NODE_LIMIT || scene.count>scene.quads.len)return ui::INVALID_RECT~;
+    uint[CACHE_QUAD_LIMIT] source_indices;uint count;
+    foreach(ordinal,range:ranges)
+    {
+        if(range.first>range.last || range.last>(uint)scene.count)return ui::INVALID_RECT~;
+        uint length=range.last-range.first;
+        if(length)for(sz prior=0;prior<ordinal;prior++)
+        {CacheRange earlier=ranges[prior];if(earlier.first<earlier.last && range.first<earlier.last && earlier.first<range.last)return ui::INVALID_RECT~;}
+        if(length>CACHE_QUAD_LIMIT-count)return CacheSkip.QUAD_BUDGET;
+        for(uint index=range.first;index<range.last;index++)source_indices[count++]=index;
+    }
     CachePatch[CACHE_PATCH_LIMIT] patches; uint[CACHE_QUAD_LIMIT] mapping; uint patch_count=0; uint bytes=0;
     for (uint index=0;index<count;index++)
     {
-        gpu::Quad quad=scene.quads[first+index];
+        gpu::Quad quad=scene.quads[source_indices[index]];
         if (quad.image_mode!=0 && quad.image_mode!=1) continue;
         if (quad.image_mode==0 && quad.u==0 && quad.v==0 && ((!quad.uw && !quad.vh) || (quad.uw==1 && quad.vh==1))) continue;
         bool rgba=quad.image_mode==1;
@@ -36,7 +46,7 @@ fn CacheSkip? capture_cache_packets(ui::Scene* scene,uint first,uint last,CacheP
     candidate.patch_for_quad=mem::new_array(uint,count);
     candidate.patches=mem::new_array(CachePatch,patch_count);
     candidate.bytes=mem::new_array(char,bytes);
-    foreach (index,quad : scene.quads[first:count]) candidate.quads[index]=quad;
+    foreach (index,quad_index : source_indices[:count]) candidate.quads[index]=scene.quads[quad_index];
     foreach (index,value : mapping[:count]) candidate.patch_for_quad[index]=value;
     foreach (index,patch : patches[:patch_count])
     {

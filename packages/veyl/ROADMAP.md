@@ -892,3 +892,5 @@ T201/T202 add rich clipboard Items and current listener/semantic metadata on gen
 T200/T203 source list facade closure, immediate scoped focus actions and committed tab groups pass final1005-input four O1 modes. LIST-05 earned:59%overall/66%Windows, Kit excluded. T206 unbound focus identity, T204 cursors and T205 nested caches remain active. See docs/validation-focus-tab-list.md.
 
 T204–T207 retained cursors, nested/named/anchored cache replay and checked reflexive/weak focus identity pass1020C four O1 integration modes. Original INPUT-08 earned:60%overall/67%Windows, Kit excluded. T208 properties/T209 deferred cache/T210 wheel continue. See docs/validation-cursors-cache-focus.md.
+
+T208/T209/T210 Window property observers, disjoint deferred-cache replay and typed SPI-aware scrolling pass1038-input four O1 modes,101CF and67tools. Fixed60%overall/67%Windows; pending/global keys, cached list closure and internal drag continue. See docs/validation-properties-deferred-wheel.md.

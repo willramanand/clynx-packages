@@ -19,6 +19,7 @@ fn windows::AnyWindowHandle? Host.open_options(&self,ui::views::AnyView* root,co
     if (!native) return controls::UNAVAILABLE~;
     windows::Record* record=windows::access(handle)!!;
     record.desktop={.driver=state.driver,.target=native,.needs_present=true};
+    bind_property_source(state,handle);
     DpiSnapshot initial=capture_dpi(state,handle,{options.bounds.width,options.bounds.height})!;
     (void)prepare_dpi_layout(state,handle,initial,false)!;
     root.release()!; return handle;
@@ -36,6 +37,7 @@ fn controls::State? Host.window_state(&self,windows::AnyWindowHandle handle)
     state.busy=true; defer state.busy=false; record.desktop_busy=true; defer record.desktop_busy=false;
     controls::State result=state.services.query(state.driver.user,record.desktop.target)!;
     if (!result.valid()) return controls::INVALID_STATE~;
+    record=target(state,handle)!;remember_property_sample(state,handle,&result,false);
     return result;
 }
 fn void? Host.set_cursor(&self,windows::AnyWindowHandle handle,controls::CursorStyle style)
@@ -62,6 +64,7 @@ fn void? Host.window_command(&self,windows::AnyWindowHandle handle,controls::Com
     if (!state.services.command) return controls::UNAVAILABLE~;
     state.busy=true; defer state.busy=false; record.desktop_busy=true; defer record.desktop_busy=false;
     state.services.command(state.driver.user,record.desktop.target,command)!; record.desktop.needs_present=true;
+    (void)target(state,handle)!;publish_host_properties(state,handle,false)!;
 }
 fn void? Host.set_window_title(&self,windows::AnyWindowHandle handle,String title)
 {
@@ -84,6 +87,7 @@ fn void? Host.resize_window(&self,windows::AnyWindowHandle handle,uint width,uin
     if (!state.services.resize) return controls::UNAVAILABLE~;
     state.busy=true; defer state.busy=false; record.desktop_busy=true; defer record.desktop_busy=false;
     state.services.resize(state.driver.user,record.desktop.target,width,height)!;
+    (void)target(state,handle)!;publish_host_properties(state,handle,false)!;
 }
 fn void? Host.decide_window_close(&self,windows::AnyWindowHandle handle,controls::CloseRequest request,bool accept)
 {

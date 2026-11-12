@@ -208,7 +208,10 @@ fn void dependencies_and_interaction()
     repeated=600;app.invalidate()!!;draw(&tree,value)!!;
     check(value.info()!!.skip==views::CacheSkip.QUAD_BUDGET && tree.quads()!!.len>600,"Over-budget drawing stays functional and explicitly bypasses retention");
     repeated=0;deferred_child=true;app.invalidate()!!;draw(&tree,value)!!;
-    check(value.info()!!.skip==views::CacheSkip.UNSUPPORTED,"Deferred descendants retain real source phase order and explicitly bypass cache");
+    check(value.info()!!.valid && value.info()!!.skip==views::CacheSkip.NONE,"Deferred descendants retain real source phase order and aggregate independent cached paint pieces");
+    uint deferred_renders=counters.renders;uint deferred_paints=counters.paints;ulong deferred_hits=value.info()!!.hits;
+    draw(&tree,value)!!;
+    check(counters.renders==deferred_renders && counters.paints==deferred_paints && value.info()!!.hits==deferred_hits+1,"Deferred pixel/metadata reuse skips real render/paint callbacks while preserving committed hit output");
     deferred_child=false;queue_effect=true;app.invalidate()!!;draw(&tree,value)!!;
     check(value.info()!!.skip==views::CacheSkip.VOLATILE && app.pending_deferred_count==1,"Queued application effects cannot turn an impure render into a reusable snapshot");
     app.discard_deferred()!!;queue_effect=false;app.invalidate()!!;draw(&tree,value)!!;

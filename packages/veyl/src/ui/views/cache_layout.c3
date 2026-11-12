@@ -52,6 +52,7 @@ fn void? resolve_cache_roots(el::Frame frame) @private
         record.key=cache_key(state,root);record.unsupported=!cache_ancestors_supported(state,root);
         bool hit=!el::missed_cache_ancestor(state,root) && !data.dirty && !data.saturated && !data.options.volatile_view && !record.unsupported && data.snapshot && same_cache_key(&record.key,&data.snapshot.key) && same_cache_description(record.description,data.snapshot.nodes[0].description)!;
         if(hit)hit=cache_children_valid(data.snapshot)!;
+        if(hit && !valid_cache_pieces(data.snapshot))return el::INVALID_ELEMENT~;
         if(hit)
         {
             record.reads=data.snapshot.reads;

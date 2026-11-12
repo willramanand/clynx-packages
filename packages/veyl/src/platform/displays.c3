@@ -18,6 +18,8 @@ struct Info
     char[NAME_LIMIT] name_storage;
     uint name_length,preferred_scale_percent;
     bool primary;
+    bool refresh_interval_known;
+    ulong refresh_interval_ns;
 }
 struct Snapshot { ulong identity; DpiAwareness awareness; uint length; Info[LIMIT] entries; }
 Atomic{ulong} capture_sequence @private;
@@ -40,6 +42,9 @@ fn bool rect_valid(Rect rect) @private => rect.width>0 && rect.height>0 &&
     (long)rect.x+(long)rect.width<=int::max && (long)rect.y+(long)rect.height<=int::max;
 fn bool Info.valid(&self)
 {
+    // Pinned Windows integer current-mode rates >=2Hz become a rounded
+    // Duration, possibly zero at extreme source rates. Unknown is canonical0.
+    if(!self.refresh_interval_known && self.refresh_interval_ns)return false;
     if (!rect_valid(self.bounds) || !rect_valid(self.work_area) || !self.name_length || self.name_length>NAME_LIMIT || !scale_valid(self.preferred_scale_percent)) return false;
     if (self.work_area.x<self.bounds.x || self.work_area.y<self.bounds.y ||
         (long)self.work_area.x+(long)self.work_area.width>(long)self.bounds.x+(long)self.bounds.width ||

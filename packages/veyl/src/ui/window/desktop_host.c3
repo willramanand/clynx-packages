@@ -57,6 +57,7 @@ fn windows::AnyWindowHandle? Host.open(&self, ui::views::AnyView* root, String t
     if (!native) return backend::UNAVAILABLE~;
     windows::Record* record=windows::access(handle)!!;
     record.desktop={.driver=state.driver,.target=native,.needs_present=true};
+    bind_property_source(state,handle);
     DpiSnapshot initial=capture_dpi(state,handle,{width,height})!;
     (void)prepare_dpi_layout(state,handle,initial,false)!;
     root.release()!;
@@ -125,6 +126,7 @@ fn Step? consume_pending_poll(State* state,RoutedBatch* output) @private
     (void)prepare_dpi_layout(state,handle,geometry,true)!;
     if(record.remove_requested)return consume_pending_poll(state,output);
     publish_committed_accessibility(state,handle)!;
+    publish_host_properties(state,handle)!;
     input::KeyTicket pending;
     foreach(event : state.scratch.events()!)if(event.key_ticket.present())pending=event.key_ticket;
     record.desktop.pending=pending;
@@ -218,6 +220,7 @@ fn uint? Host.draw(&self)
         (void)prepare_dpi_layout(state,handle,geometry,true)!;
         if(record.remove_requested){handle.remove()!;continue;}
         publish_committed_accessibility(state,handle)!;
+        publish_host_properties(state,handle)!;
         if(!geometry.device.width || !geometry.device.height)continue;
         record.desktop_busy=true; defer record.desktop_busy=false;
         apply_tree_cursor(state,record)!;

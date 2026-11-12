@@ -365,6 +365,7 @@ fn uint? App.flush(&self)
     ReleaseSubject[LIFECYCLE_LIMIT] released;take_release_batch(self,&released[0]);
     defer drop_release_batch(self,&released[0]);
     WindowNotice[LIFECYCLE_LIMIT] window_notices;take_window_notice_batch(self,&window_notices[0]);
+    defer drop_window_notice_batch(self,&window_notices[0]);
     CreatedPacket[LIMIT] created;
     take_created_batch(self, &created[0]);
     defer finish_created_batch(self, &created[0]);

@@ -190,3 +190,5 @@ T201/T202 rich clipboard and interactive/accessibility cache reuse are integrate
 T200/T203 final1005-input four O1 integration modes pass. Original LIST-05 earned after exact source reveal/painted-tail closure: fixed59%overall/66%Windows. Full focus identity closure remainsT206; [evidence](validation-focus-tab-list.md).
 
 T204/T205/T206/T207 pass1020C four O1 combined modes;101CF/67tools on precedingB, cursor-only compatibility correction afterward. Original INPUT-08 earned: fixed60%overall/67%Windows. Source-general cache/Window/native qualification stays open; [evidence](validation-cursors-cache-focus.md).
+
+T208/T209/T210 pass1038-input four O1 integration modes,101ownership rejections and67tooling checks. Window properties/deferred cache/typed scrolling are implemented; original wider criteria remain open. Fixed60%overall/67%Windows; [evidence](validation-properties-deferred-wheel.md).

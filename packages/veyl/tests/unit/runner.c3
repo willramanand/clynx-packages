@@ -40,6 +40,8 @@ import view_cache_metadata_checks;
 import focus_action_checks,tab_group_checks;
 import view_cache_nested_checks;
 import view_cache_scope_checks,element_cursor_checks;
+import view_cache_deferred_checks,scroll_value_checks,window_property_checks;
+import native_scroll_input_checks,native_window_property_checks;
 import native_cursor_visibility_checks;
 import native_clipboard_item_checks;
 import native_typography_checks;
@@ -177,6 +179,7 @@ fn void run()
     desktop_dpi_checks::run();element_listeners_checks::run();window_modal_checks::run();opacity_checks::run();
     list_behavior_checks::run();element_semantics_checks::run();file_drop_checks::run();file_drop_host_checks::run();
     focus_observation_checks::run();preferences_checks::run();preferences_host_checks::run();
+    view_cache_deferred_checks::run();scroll_value_checks::run();window_property_checks::run();native_scroll_input_checks::run();native_window_property_checks::run();
     view_cache_scope_checks::run();element_cursor_checks::run();native_cursor_visibility_checks::run();
     view_cache_nested_checks::run();
     focus_action_checks::run();tab_group_checks::run();

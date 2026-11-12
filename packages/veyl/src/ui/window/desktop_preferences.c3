@@ -3,12 +3,18 @@ import gpui @public,gpui::globals,ui::windows @public,platform::preferences @pub
 alias desktop_preferences=module platform::preferences;alias prefs_windows=module ui::windows;
 fn void mark_preferences(State* state,input::Batch* batch) @private
 {foreach(event:batch.storage[:batch.count])if(event.kind==input::Kind.PREFERENCES_CHANGED)state.preferences_dirty=true;}
-fn bool preferences_watched(State* state) @private
+fn bool preferences_followed(State* state) @private
 {
     gpui::App* app=state.windows.app;
     if(app.frames&&app.frames.motion_policy==desktop_preferences::FollowPolicy.FOLLOW_SYSTEM)return true;
     if(globals::has{desktop_preferences::Snapshot}(app)!!)return true;
-    foreach(slot:state.windows.slots)if(slot.record&&slot.record.frame_preferences.policy==desktop_preferences::FollowPolicy.FOLLOW_SYSTEM)return true;
+    foreach(slot:state.windows.slots)if(slot.record && slot.record.frame_preferences.policy==desktop_preferences::FollowPolicy.FOLLOW_SYSTEM)return true;
+    return false;
+}
+fn bool preferences_watched(State* state) @private
+{
+    if(preferences_followed(state))return true;
+    foreach(i,slot:state.windows.slots)if(slot.record && (ui::windows::property_interest(handle_for(state,(uint)i))&2))return true;
     return false;
 }
 fn desktop_preferences::FramePreferenceStatus? frame_preference_status(State* state,prefs_windows::Record* record) @private
@@ -38,17 +44,26 @@ fn void? apply_window_preferences(State* state,prefs_windows::Record* record,des
 fn void? apply_preferences(State* state,desktop_preferences::Snapshot snapshot) @private
 {
     (void)state.windows.app.apply_system_preferences(snapshot)!;
-    foreach(slot:state.windows.slots)if(slot.record&&slot.record.desktop.target){
+    foreach(i,slot:state.windows.slots)if(slot.record&&slot.record.desktop.target){
         prefs_windows::Record* record=slot.record;
         if(record.access!=prefs_windows::Access.NONE||record.desktop_busy||state.windows.mutating)return prefs_windows::WINDOW_BUSY~;
         apply_window_preferences(state,record,snapshot)!;
+        publish_property_appearance(state,handle_for(state,(uint)i),snapshot)!;
     }
 }
 fn void? apply_pending_preferences(State* state) @private
 {
     if(!state.preferences_dirty)return;
     if(!preferences_watched(state)){state.preferences_dirty=false;return;}
-    apply_preferences(state,desktop_preferences::snapshot()!)!;state.preferences_dirty=false;
+    desktop_preferences::Snapshot snapshot=desktop_preferences::snapshot()!;
+    if(preferences_followed(state)){apply_preferences(state,snapshot)!;}
+    else
+    {
+        // A property subscription demands only readonly source classification;
+        // it does not create a persistent App-global/manual-frame consumer.
+        foreach(i,slot:state.windows.slots)if(slot.record && slot.record.desktop.target)publish_property_appearance(state,handle_for(state,(uint)i),snapshot)!;
+    }
+    state.preferences_dirty=false;
 }
 fn desktop_preferences::Snapshot? Host.refresh_system_preferences(&self)
 {

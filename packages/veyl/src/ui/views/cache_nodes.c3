@@ -9,8 +9,8 @@ struct CacheRecord @private
     cv::CacheSnapshot* pending;
     cv::CacheKey key; gpui::Dependencies reads;
     gpu::Quad[] replay;
-    ulong epoch; uint first,last;
-    bool resolved,hit,volatile_read,changed,unsupported;
+    ulong epoch; uint first,last,replay_count;
+    bool resolved,hit,volatile_read,changed,unsupported,replay_only,replay_borrowed;
 }
 fn ComposeContext? begin_existing_composition(Frame frame,Node root) @private
 {
@@ -57,6 +57,7 @@ fn void? restore_cache_nodes(Frame frame,uint root,cv::CacheSnapshot* snapshot) 
         node.text_offset=offset;node.image_run=image_run;node.id={};
         node.first_child=first;node.last_child=last;node.next_sibling=next;
         replay_cache_context(frame,{frame,index},saved.named_context)!;
+        restore_cache_piece(state,root,index,(uint)local,snapshot)!;
     }
     foreach(value : snapshot.namespaces)
     {
@@ -74,7 +75,7 @@ fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot*
     for(uint index=0;index<count;index++)
     {
         NodeData* node=&state.nodes[source[index]];
-        if(node.uniform || node.variable || node.variable_group || node.uniform_deco_group || (!index && node.anchored.enabled) || node.deferred.enabled || !node.cache.description)return cv::CacheSkip.UNSUPPORTED;
+        if(node.uniform || node.variable || node.variable_group || node.uniform_deco_group || (!index && (node.anchored.enabled || node.deferred.enabled)) || !node.cache.description)return cv::CacheSkip.UNSUPPORTED;
     }
     output.nodes=mem::new_array(cv::CacheSavedNode,count);
     for(uint index=0;index<count;index++)
@@ -85,6 +86,7 @@ fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot*
         output.nodes[index].named_context=capture_cache_context(state,node)!;
         output.nodes[index].value.context_index=0;
         output.nodes[index].value.custom={};output.nodes[index].value.cache={};
+        output.nodes[index].value.deferred={.options=node.deferred.options,.enabled=node.deferred.enabled};
         output.nodes[index].value.tracker={};output.nodes[index].value.focus_tracker={};
         output.nodes[index].value.style.shadow_styles={};
         if(index)

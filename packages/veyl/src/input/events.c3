@@ -57,6 +57,7 @@ struct Event
     MouseButton button, pressed_button;
     ulong click_count;
     ulong file_window,file_session; uint file_first,file_count;
+    ScrollInput scroll; // absent metadata preserves legacy raw-turn wheel callers
 }
 // Zero metadata preserves authored primary events from the original facade.
 fn bool Event.primary(self) => self.button==MouseButton.NONE || self.button==MouseButton.LEFT;
@@ -71,6 +72,7 @@ struct Batch
 }
 fn bool Event.valid(self)
 {
+    if(!self.scroll.valid() || (self.scroll.enabled && self.kind!=Kind.WHEEL && self.kind!=Kind.WHEEL_HORIZONTAL))return false;
     if(file_kind(self.kind)){if(!self.file_window||!self.file_session||self.file_count>FILE_PATH_COUNT||self.file_first>FILE_PATH_COUNT||self.file_count>FILE_PATH_COUNT-self.file_first)return false;if(self.kind==Kind.FILE_ENTER ? !self.file_count : (bool)(self.file_first||self.file_count))return false;}
     else if(self.file_window||self.file_session||self.file_first||self.file_count){return false;}
     if ((uint)self.button>5 || (uint)self.pressed_button>5) return false;

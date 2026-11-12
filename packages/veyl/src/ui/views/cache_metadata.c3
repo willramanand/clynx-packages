@@ -6,6 +6,7 @@ module ui::elements;
 fn void replay_cache_metadata(State* state,uint index) @private
 {
     NodeData* node=&state.nodes[index];
+    if(node.deferred.enabled && !node.deferred.painting)return;
     // Match paint_node's clipped subtree cutoff and exact child traversal.
     if(!node.clip_bounds.width || !node.clip_bounds.height)return;
     paint_listeners(state,index);

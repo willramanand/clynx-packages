@@ -15,16 +15,16 @@ struct ReleaseSubject @private
 struct ReleaseAdmission @private {App* app;ulong identity,generation;uint slot;bool fresh;}
 struct DyingScope @private
 {DyingScope* previous;ScopeToken scope;EntityId entity;typeid value_type;void* value;bool* present;}
-enum WindowNoticeKind : uint { BOUNDS,ACTIVATION }
+enum WindowNoticeKind : uint { BOUNDS,ACTIVATION,VISIBILITY,APPEARANCE,DISPLAY,BUTTON_LAYOUT }
 struct WindowNotice @private
-{WindowRoute route;WindowNoticeKind kind;float x,y,width,height,scale;bool active;ulong serial,observer_cutoff;}
+{WindowRoute route;WindowNoticeKind kind;float x,y,width,height,scale;bool active;ulong serial,observer_cutoff;WindowPropertyPacket* property;}
 alias WindowNoticeDeliver @private=fn void?(void* capture,App* app,WindowNotice notice);
 struct WindowNoticePlan @private {WindowNotice[2] notices;uint[2] indices;uint count;}
 struct WindowLifecycleState @private
 {
     ReleaseSubject[LIFECYCLE_LIMIT] subjects;WindowNotice[LIFECYCLE_LIMIT] notices;
     bool[LIFECYCLE_LIMIT] ready_notices;uint reserved,release_count,notice_count;ulong serial;
-    DyingScope* dying;
+    DyingScope* dying;uint property_packets;
 }
 fn WindowLifecycleState* lifecycle_state(App* app) @private
 {if(!app.window_lifecycle)app.window_lifecycle=mem::new(WindowLifecycleState);return app.window_lifecycle;}
