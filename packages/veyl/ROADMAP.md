@@ -938,3 +938,7 @@ T220 now has a bounded hidden idle/memory diagnostic: no rapid wakes/redraws in
 the first manifested7s run, with explicit CPU/working-set/private-byte samples.
 The visible3% report is not reproduced or resolved; allocation attribution and
 measured reductions remain active.
+
+T220 staged observations locate the main footprint increase at GPU adapter/device
+setup. Single-backend experiments are measured without changing automatic
+production selection; visible qualification and shipped reductions remain open.

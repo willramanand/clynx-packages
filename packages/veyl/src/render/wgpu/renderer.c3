@@ -255,10 +255,14 @@ fn void? create_pipeline(State* state) @private
     if (!state.buffer || state.errors.load()) return INITIALIZATION_FAILED~;
 }
 
-fn void? initialize_device(State* state) @private
+alias InitObserver @private=fn void?(String stage);
+alias InstanceFactory @private=fn w::WGPUInstance();
+fn void? observe_init(InitObserver observer,String name) @private{if(observer)observer(name)!;}
+fn void? initialize_device(State* state,w::WGPUBackendType backend=w::BACKEND_TYPE_UNDEFINED,InitObserver observer=null) @private
 {
     w::WGPURequestAdapterOptions options = w::init_request_adapter_options();
     options.compatibleSurface = state.surface;
+    options.backendType=backend;
     w::WGPURequestAdapterCallbackInfo adapter_cb = w::init_request_adapter_callback_info();
     adapter_cb.mode = w::CALLBACK_MODE_ALLOW_PROCESS_EVENTS;
     adapter_cb.callback = &adapter_ready;
@@ -267,6 +271,7 @@ fn void? initialize_device(State* state) @private
     // WaitAny is an aborting stub in this release and is deliberately not bound.
     (void)w::wgpuInstanceRequestAdapter(state.instance, &options, adapter_cb);
     if (!state.adapter_callback_seen || !state.adapter) return INITIALIZATION_FAILED~;
+    observe_init(observer,"adapter_selected")!;
 
     w::WGPUDeviceDescriptor device = w::init_device_descriptor();
     device.uncapturedErrorCallbackInfo.callback = &gpu_error;
@@ -281,20 +286,24 @@ fn void? initialize_device(State* state) @private
     if (!state.device_callback_seen || !state.device) return INITIALIZATION_FAILED~;
     state.queue = w::wgpuDeviceGetQueue(state.device);
     if (!state.queue) return INITIALIZATION_FAILED~;
+    observe_init(observer,"device_created")!;
 
 }
 
-fn void? initialize(State* state, windowing::Options options) @private
+fn void? initialize(State* state, windowing::Options options,w::WGPUBackendType backend=w::BACKEND_TYPE_UNDEFINED,InstanceFactory factory=null,InitObserver observer=null) @private
 {
     state.window = win::open_options(options)!;
+    observe_init(observer,"native_window_created")!;
     windowing::State window=win::query(state.window)!;
     uint width=window.bounds.width; uint height=window.bounds.height;
     state.input={width,height};
-    state.instance = w::wgpuCreateInstance(null);
+    state.instance = factory?factory():w::wgpuCreateInstance(null);
     if (!state.instance) return INITIALIZATION_FAILED~;
+    observe_init(observer,"instance_created")!;
     state.surface = surface::create(state.instance, state.window)!;
+    observe_init(observer,"surface_created")!;
 
-    initialize_device(state)!;
+    initialize_device(state,backend,observer)!;
 
     w::WGPUSurfaceCapabilities caps = w::init_surface_capabilities();
     defer w::wgpuSurfaceCapabilitiesFreeMembers(caps);
@@ -314,7 +323,9 @@ fn void? initialize(State* state, windowing::Options options) @private
     state.config.presentMode = w::PRESENT_MODE_FIFO;
     w::wgpuSurfaceConfigure(state.surface, &state.config);
     state.configured = true;
+    observe_init(observer,"surface_configured")!;
     create_pipeline(state)!;
+    observe_init(observer,"pipeline_created")!;
     io::printn("C3 wgpu-native ready: generated ABI, device, sRGB surface and instanced quad pipeline");
 }
 
@@ -323,12 +334,15 @@ fn RendererOwner? open(RendererRegistry* registry, uint width = 960, uint height
 fn RendererOwner? open_named(RendererRegistry* registry, String title, uint width = 960, uint height = 640) @nodiscard
     => open_with_options(registry,windowing::options(title,width,height)!);
 fn RendererOwner? open_with_options(RendererRegistry* registry,windowing::Options options) @nodiscard
+    => open_backend_with_options(registry,options,w::BACKEND_TYPE_UNDEFINED);
+// Private diagnostic selection; public opening retains automatic selection.
+fn RendererOwner? open_backend_with_options(RendererRegistry* registry,windowing::Options options,w::WGPUBackendType backend,InstanceFactory factory=null,InitObserver observer=null) @private
 {
     options=options.canonical()!;
     State* state = mem::new(State);
     state.thread = platform::thread_id();
     defer catch destroy(state);
-    initialize(state,options)!;
+    initialize(state,options,backend,factory,observer)!;
     return registry.new({state});
 }
 fn windowing::State? window_state(RendererOwner owner) => win::query(state_for(owner)!.window);

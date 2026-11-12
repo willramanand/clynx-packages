@@ -516,6 +516,8 @@ V262: scoped desktop key consumption ! actual Window consumer result acknowledge
 
 V263: idle diagnostics ! bounded hidden/nonactivating owned Window, real prototype composition and initial GPU present, explicit poll/redraw/zero-wait counters; sampled process CPU delta with interval/logical CPU normalization and distinct working-set/private byte counters. Record binary/source identity and prototype PMv2 manifest; reject input drift. Type sizes describe inline layout, not allocator totals; Scene contains Atlas, never double-count as independent ownership. No visible-compositor/user-reported baseline or improvement claim from hidden run; live idle/growth/reduction work stays T220.
 
+V264: staged memory observation ! checked current-process SDK snapshot before/after Session, GPU open, compose/present, settled idle and explicit renderer/Session release; exact numeric adapter backend/device identity and independent process samples. Optional private constructor observers split Window/instance/surface/adapter/device/configuration/pipeline; diagnostic backend/factory selection keeps automatic public default unchanged and opaque wgpu types private. Stage deltas indicate enclosing operations, not exclusive allocator/driver ownership or leak proof. Query failure rejects diagnostic; helper stays test-only/private. T220 remains active until actual footprint reduction and visible idle qualification.
+
 ## §T
 
 id|status|task|cites
@@ -789,7 +791,7 @@ T218|x|source-correct raw capture after stopped keystroke interception|V261,V252
 
 T219|x|connect scoped Window key consumer to Host native acknowledgement and retry lifecycle|V262,V261,V252,V253,I.desktop_keys,I.elements,I.input,I.check
 
-T220|~|investigate and reduce reported prototype idle CPU and memory with actual wake/work/allocation evidence|V175,V198,V206,V224,V263,I.check,I.run
+T220|~|investigate and reduce reported prototype idle CPU and memory with actual wake/work/allocation evidence|V175,V198,V206,V224,V263,V264,I.check,I.run
 
 ## §B
 
@@ -1353,3 +1355,5 @@ B555|2026-11-12|local idle diagnostic reused script-relative tool imports after 
 B556|2026-11-12|idle probe initialized multiple C3 counters in one declaration|split frame baseline from zero counters; diagnostic-only syntax correction
 B557|2026-11-12|idle sampler opened child stdout with sharing that excluded existing writer, failing before samples|read through FileStream ReadWrite sharing; bounded cleanup terminated own diagnostic child, remeasure verified unchanged binary
 B558|2026-11-12|PowerShell Measure-Object property lookup over ordered dictionary samples produced null memory peaks despite valid samples|aggregate explicit numeric dictionary values and reject missing/nonpositive counters before report; V263
+B559|2026-11-12|staged cleanup extended child lifetime beyond idle result, allowing teardown CPU into external idle samples|stop sampling when IDLE_RESULT appears, retain separate teardown stage snapshots; V263/V264
+B560|2026-11-12|diagnostic constructor factory alias initially lacked private visibility during draft comparison|mark raw instance factory/observer aliases private before promotion; public renderer entrypoints retain original C3-only signature and automatic policy, V264

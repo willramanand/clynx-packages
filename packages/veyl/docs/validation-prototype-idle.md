@@ -24,7 +24,7 @@ launch. Kernel/toolchain/OS hermeticity is not claimed.
 
 Binary SHA-256:
 `e57b870428e5725abad2cf0f171ca8ae262de45b9fd34adfb2a9a2daef07e512`.
-Current measuring script SHA-256:
+First measuring script SHA-256:
 `f83a003694c375540c3ae374073311357ad5a417fd5e82d3845bbe462ea760ed`.
 Recorded data: [prototype-idle-baseline.json](prototype-idle-baseline.json).
 Local complete samples/build manifest: `build/prototype-idle/idle-report.json`
@@ -43,3 +43,7 @@ The preceding T219 production sources already passed complete frozen native and
 portable suites. This actual native/GPU diagnostic does not establish visible
 idle performance, post-job signal reset behavior, repeated-use memory growth,
 GPU allocation attribution or a footprint reduction. Those remain T220 work.
+
+Subsequent [staged backend evidence](validation-prototype-memory-stages.md) uses
+a newer explicitly recorded binary and script; the first-run hashes above remain
+historical evidence, not hashes of the current measuring script.

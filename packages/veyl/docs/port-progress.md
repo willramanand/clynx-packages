@@ -211,3 +211,8 @@ reported idle CPU/memory without claiming a measured baseline or improvement.
 T220 adds actual bounded hidden idle/process-memory observations and inline
 component sizes. Visible idle reproduction and memory reductions remain open;
 no additional capability earned, planning stays61% overall /68% Windows.
+
+T220 adds15-stage current-process snapshots and five actual hidden backend
+comparisons. Full native checked/portable unchecked O1 and67 tooling tests pass.
+The default is unchanged and no footprint reduction is shipped; planning stays
+61% overall /68% Windows, with T220 still active.

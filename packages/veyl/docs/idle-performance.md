@@ -73,3 +73,13 @@ and current measurement script hashes. See [recorded data](prototype-idle-baseli
 and [validation scope](validation-prototype-idle.md). T220 remains active:
 visible idle reproduction, after-work wake checks, staged allocation attribution
 and measured memory reductions still remain.
+
+## Staged backend comparison
+
+The [staged results](validation-prototype-memory-stages.md) locate the dominant
+increase inside instance/adapter/device/surface setup. Session initialization
+adds about19.3MiB of private committed memory; composition is much smaller than
+GPU setup. Selecting DX12 on an unrestricted instance does not lower the measured
+footprint. A DX12-only instance experiment reduces peak private bytes by roughly
+12% in this hidden sample, with different working-set tradeoffs. The default
+remains automatic, and no shipped reduction or visible qualification is claimed.
