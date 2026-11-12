@@ -50,6 +50,7 @@ struct ObserverSlot
     EventDeliverFn event_deliver;
     ReleaseDeliver release_deliver;WindowNoticeDeliver window_deliver;
     KeyReportDeliver key_deliver;
+    KeyInterceptDeliver intercept_deliver;
     FocusDeliver focus_deliver;FocusChangeKind focus_kind;WeakFocusHandle focus_watch;
     WindowNoticeKind lifecycle_kind;WindowRoute lifecycle_route;
     CreationDeliver creation_deliver;

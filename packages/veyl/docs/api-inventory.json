@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "8fae4b9a0557d2a3f5e4e20db345c066c6eed24e29e8c30b941dbbde867a21e0",
+  "parity_map_digest": "772b38485bfe7df9df6d082b57a738e1633ffb1a6555fd7c732201fe92cde57d",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -3954,7 +3954,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::intercept_keystrokes",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "V254 App-owned registered callbacks run synchronously before local interception, bindings and raw/default/editor processing. All captured callbacks observe in registration order even after stop; final propagation gates the remaining pipeline and reports. Views/control are bound to a running subscriber and current event Window/step/frame, with explicit capture ownership, self-cancel/fault cleanup and modifier evidence. New registrations join next interception; recursive registered interception and serial/layout failure reject before mutation. These checked C3 adaptations do not claim broader captured-focus Window dispatch parity.",
+        "implementation": [
+          {
+            "path": "src/core/keystroke_interception.c3",
+            "detail": "Owned registration, ordered synchronous frames, scoped values/control and cleanup."
+          },
+          {
+            "path": "src/ui/window/key_consumer.c3",
+            "detail": "Actual pre-resolution invocation and final propagation gates."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-app-key-interception.md",
+            "detail": "Executed ordering/stop/restore, standalone modifier, scopes, capture, failure, reentry and retirement cases."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4378,23 +4397,27 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::observe_keystrokes",
-      "status": "partial",
+      "status": "adapted",
       "review": {
-        "reason": "App-global event-Window report transport is implemented and tested through the typed weak-target registration. The C3 entrypoint currently requires an explicit typed entity owner; a direct App-only capture facade equivalent to the standalone Rust callback is not supplied. Global interception remains separate unfinished API work; no source API parity is inferred from the transport alone.",
+        "reason": "V254 standalone App-only registration owns typed capture without an entity/store or registration Window. Real scoped completion supplies event-Window copied report views, publication cutoff and exact cleanup. Current running subscription/report tokens guard capture and data views, including self-cancellation. Explicit adopt/clone/cancel, bounded capacity and App.flush timing replace Rust closure/drop lifetimes; broader Window routing closure remains T211.",
         "implementation": [
           {
-            "path": "src/core/keystroke_reports.c3",
-            "detail": "App-owned post-resolution transport and independent subscriptions."
+            "path": "src/core/app_keystroke_observation.c3",
+            "detail": "Standalone App capture facade with no artificial entity owner."
           },
           {
-            "path": "src/core/keystroke_observation.c3",
-            "detail": "Available explicit typed-owner facade."
+            "path": "src/core/keystroke_values.c3",
+            "detail": "App-only checked payload/report views."
+          },
+          {
+            "path": "src/core/keystroke_reports.c3",
+            "detail": "Existing reserved post-resolution App transport."
           }
         ],
         "evidence": [
           {
-            "path": "docs/validation-keystroke-observation.md",
-            "detail": "Executed scoped/report transport scope and remaining facade limitation."
+            "path": "docs/validation-app-key-interception.md",
+            "detail": "Executed empty-App registration/close, event routing, scopes, ownership and callback failure tests."
           }
         ]
       }
@@ -151183,11 +151206,10 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 65,
+    "reviewed_items": 66,
     "statuses": {
-      "adapted": 64,
-      "partial": 1,
-      "unreviewed": 5112
+      "adapted": 66,
+      "unreviewed": 5111
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

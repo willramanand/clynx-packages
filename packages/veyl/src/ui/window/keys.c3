@@ -17,7 +17,7 @@ macro windows::KeyDispatchResult? @consume(windows::AnyWindowHandle handle,Targe
     {
         ModelContext key_model=entity::begin{TargetType}(key_owner,key_app,true)!;defer entity::finish{TargetType}(&key_model)!!;
         key_work.model=key_model.scope;defer key_work.model={};
-        @body(key_work.step,{key_window,key_model.scope,key_work.step_serial},key_model,key_window);
+        @body(key_work.step,{key_window,key_model.scope,key_work.step_serial,{}},key_model,key_window);
     }
     return key_work.result;
 }

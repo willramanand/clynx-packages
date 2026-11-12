@@ -5,6 +5,12 @@ and `clone` registration on an App and typed target. Registration takes no Windo
 The subscription is immediately active, owns its capture, and holds a weak target.
 Disposable captures require explicit adopt or clone; cancel subscriptions explicitly.
 
+`gpui::app_keystroke_observation<Payload>` supplies the standalone App facade:
+`observe`, `adopt` and `clone` require no entity/store owner. Its callback receives
+an expiring `app_keystroke_capture::View`, `keystroke_values::AppView`, App and
+event Window. Running-subscription/report tokens guard these views without an
+artificial model scope. Empty-App registration and App-close cleanup are tested.
+
 The callback receives an expiring capture view, `keystroke_values::View`, a typed
 model context and the **event Window** context. A target rooted in Window B can
 therefore receive a key processed in Window A. Window retirement drops that
@@ -42,5 +48,6 @@ layout and fresh keys use the supplied current map's layout.
 
 These are bounded copied/deferred C3 adaptations. This API does not automatically
 replace the Host's native acknowledgement loop or introduce an OS clock. Global
-interceptor registration and remaining interceptor-policy review are separate
-unfinished work; T211 and full GPUI API/implementation parity remain open.
+interception is available through the [registered interceptor API](key-interception.md).
+Broader routing-policy/API closure remains unfinished under T211; full GPUI
+API/implementation parity remains open.

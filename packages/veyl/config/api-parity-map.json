@@ -2,7 +2,7 @@
   "schema": 1,
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
-  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete. Two selected pending-input Window/Context methods have behavior-reviewed copied/deferred C3 mappings. Selected Context.observe_keystrokes is now reviewed as a bounded deferred typed adaptation; App.observe_keystrokes remains partial because the direct App-only capture facade is absent. Interception and global API closure remain unreviewed/open.",
+  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete. Two selected pending-input Window/Context methods have behavior-reviewed copied/deferred C3 mappings. Selected Context.observe_keystrokes is now reviewed as a bounded deferred typed adaptation; App-only observation and registered interception now have explicit typed-capture adaptations; broader Window routing/API closure remains open.",
   "mappings": [
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::as_mut",
@@ -2190,22 +2190,47 @@
     },
     {
       "id": "crates/gpui/src/app.rs::App::method::observe_keystrokes",
-      "status": "partial",
-      "reason": "App-global event-Window report transport is implemented and tested through the typed weak-target registration. The C3 entrypoint currently requires an explicit typed entity owner; a direct App-only capture facade equivalent to the standalone Rust callback is not supplied. Global interception remains separate unfinished API work; no source API parity is inferred from the transport alone.",
+      "status": "adapted",
+      "reason": "V254 standalone App-only registration owns typed capture without an entity/store or registration Window. Real scoped completion supplies event-Window copied report views, publication cutoff and exact cleanup. Current running subscription/report tokens guard capture and data views, including self-cancellation. Explicit adopt/clone/cancel, bounded capacity and App.flush timing replace Rust closure/drop lifetimes; broader Window routing closure remains T211.",
       "implementation": [
         {
-          "path": "src/core/keystroke_reports.c3",
-          "detail": "App-owned post-resolution transport and independent subscriptions."
+          "path": "src/core/app_keystroke_observation.c3",
+          "detail": "Standalone App capture facade with no artificial entity owner."
         },
         {
-          "path": "src/core/keystroke_observation.c3",
-          "detail": "Available explicit typed-owner facade."
+          "path": "src/core/keystroke_values.c3",
+          "detail": "App-only checked payload/report views."
+        },
+        {
+          "path": "src/core/keystroke_reports.c3",
+          "detail": "Existing reserved post-resolution App transport."
         }
       ],
       "evidence": [
         {
-          "path": "docs/validation-keystroke-observation.md",
-          "detail": "Executed scoped/report transport scope and remaining facade limitation."
+          "path": "docs/validation-app-key-interception.md",
+          "detail": "Executed empty-App registration/close, event routing, scopes, ownership and callback failure tests."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::intercept_keystrokes",
+      "status": "adapted",
+      "reason": "V254 App-owned registered callbacks run synchronously before local interception, bindings and raw/default/editor processing. All captured callbacks observe in registration order even after stop; final propagation gates the remaining pipeline and reports. Views/control are bound to a running subscriber and current event Window/step/frame, with explicit capture ownership, self-cancel/fault cleanup and modifier evidence. New registrations join next interception; recursive registered interception and serial/layout failure reject before mutation. These checked C3 adaptations do not claim broader captured-focus Window dispatch parity.",
+      "implementation": [
+        {
+          "path": "src/core/keystroke_interception.c3",
+          "detail": "Owned registration, ordered synchronous frames, scoped values/control and cleanup."
+        },
+        {
+          "path": "src/ui/window/key_consumer.c3",
+          "detail": "Actual pre-resolution invocation and final propagation gates."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-app-key-interception.md",
+          "detail": "Executed ordering/stop/restore, standalone modifier, scopes, capture, failure, reentry and retirement cases."
         }
       ]
     }

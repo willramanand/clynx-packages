@@ -14,6 +14,7 @@ struct KeyReportState @private
 {
     KeyReportSlot[KEY_REPORT_LIMIT] slots;KeyReportBatch*[LIMIT] batches;
     uint queued,reserved,live;ulong serial;KeyReportPacket** inflight;KeyReportPacket* current;
+    ulong intercept_serial;KeyInterceptFrame* intercept;
 }
 struct KeyReportToken @private {App* app;ulong identity,serial;}
 alias KeyReportDeliver @private=fn void?(void* capture,App* app,KeyReportToken token);

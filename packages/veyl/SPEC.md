@@ -493,6 +493,8 @@ V252: scoped key consumer ! pinned typed target and checked Window/model/step sc
 
 V253: App-global keystroke observation ! registration captures weak typed target/payload, no Window; completed scoped binding/raw stages publish actual key/preference/optional accepted Action with copied context path. Deferred event-Window routing, publication cutoff, expiring report/capture views and exactly-once cleanup. Reserve bounded report packets/effects/serial budget before observable processing or in-flight registration admission; preserve unused capacity against other producers. No subscribers incurs no report allocation; late subscriber admission preflights remaining batch before adoption. Raw/interceptor stops and incomplete stages emit none; completed earlier work survives later fault. Window retirement drops queued/marks in-flight reports before Registry header disposal without cancelling global subscriptions. Borrowed target rejects before expiry mutation; normal1MiB guards. Interceptor policy/API closure still T211.
 
+V254: App key callbacks ! standalone observation/interception owns explicit capture without dummy entity/store or registration Window. Post views require own running subscription and current report token; pre views/control require running interceptor and current Window/step/invocation. Self cancel retains running values then expires aliases. Registered interceptors run synchronously in captured registration order, including after stop; final propagation gates lexical/binding/raw/report paths. New registrations start next interception. Faults/reentry/retirement/serial exhaustion clean scopes and preserve native modifier evidence; recursive registered interception rejects before input mutation. Four disposable-capture compiler guards and normal1MiB checks; broader routing/API closure still T211.
+
 ## §T
 
 id|status|task|cites
@@ -754,7 +756,7 @@ T207|x|copied named-key contexts and ordinary anchored descendants on genuine ca
 T208|x|typed copied Window visibility/appearance/display/button-layout observation and query services|V241,V230,I.elements,I.window_controls,I.check
 T209|x|disjoint deferred cached paint ranges and fresh overlay queue/metadata replay|V242,V240,V238,I.elements,I.check
 T210|x|typed scroll delta/events and source-correct Windows wheel preferences/Shift routing|V243,V237,I.elements,I.window_controls,I.check
-T211|~|real scoped key-consumption completion with pending-input and App-global keystroke observation|V246,V241,V239,V252,V253,I.elements,I.check
+T211|~|real scoped key-consumption completion with pending-input and App-global keystroke observation|V246,V241,V239,V252,V253,V254,I.elements,I.check
 T212|x|scoped cached uniform-list materialization and unchanged-list geometry/input replay|V244,V242,V240,I.elements,I.check
 T213|x|owned typed internal drag callbacks/session and terminal retained AnyView preview|V245,V237,I.elements,I.check
 T214|x|scoped cached uniform-decoration preparation and snapshot-local group/owner replay|V247,V244,V242,I.elements,I.check

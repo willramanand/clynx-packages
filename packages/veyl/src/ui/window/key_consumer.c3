@@ -10,7 +10,7 @@ enum InputPreference : uint {CHARACTER_INPUT,KEY_BINDINGS}
 enum KeyPhase : uint {INTERCEPT,ACTION,RAW}
 struct KeyStep {KeyPhase phase;input::Event event;elements::ActionEntry action;bool binding,default_prevented;InputPreference preference;}
 struct KeyDispatchResult {bool consumed,pending,retired;uint commands,raw_steps;}
-struct KeyControl {Context window;gpui::ScopeToken model;ulong step;}
+struct KeyControl {Context window;gpui::ScopeToken model;ulong step;gpui::Subscription observer;}
 enum KeyStage @private {INTERCEPT,RESOLVE,ITEM,ACTION,FALLBACK,RAW,RAW_DONE,FINISHED}
 struct KeyDispatchState @private
 {
@@ -28,6 +28,7 @@ struct KeyDispatchState @private
     elements::ChordKey[input::CAPACITY] report_saved;uint report_saved_count;
     input::Event report_fresh;bool report_names_ready,raw_report_ready;
     InputPreference action_preference,raw_preference;
+    gpui::KeyInterceptFrame interception;bool native_evidence_committed;
 }
 fn void? preflight_key_reports(void* state) @private
 {
@@ -65,6 +66,12 @@ fn InputPreference key_preference(KeyDispatchState* work,input::Event event) @pr
 }
 fn KeyDispatchState*? key_control(KeyControl control) @private
 {
+    if(control.observer.app)
+    {
+        gpui::validate_intercept_control(control)!;Record* record=context_data(control.window)!;
+        if(!record.key_dispatch || !record.key_dispatch.yielding || record.key_dispatch.step_serial!=control.step)return STALE_KEY_CONTROL~;
+        return record.key_dispatch;
+    }
     gpui::ScopeRecord* scope=gpui::validate_scope(control.model,true)!;Record* record=context_data(control.window)!;
     KeyDispatchState* work=record.key_dispatch;
     if(!work || !work.yielding || work.model.app!=control.model.app || work.model.generation!=control.model.generation ||
@@ -115,6 +122,8 @@ fn KeyDispatchState*? begin_key_dispatch(Context window,gpui::EntityId owner,kb:
         if(recognized!=input::Key.NONE)work.report_fresh={.kind=input::Kind.KEY_DOWN,.key=recognized};
     }
     uint bound=work.report_saved_count+(work.report_fresh.kind==input::Kind.KEY_DOWN?1u:0u);
+    if(work.report_fresh.kind==input::Kind.KEY_DOWN && gpui::has_key_interceptors(window.handle.registry.app))
+    {gpui::key_intercept_room(window.handle.registry.app)!;(void)kb::received_keystroke(&work.report_current,work.report_fresh)!;}
     gpui::begin_key_report_batch(window.handle.registry.app,&work.reports,bound,work,&preflight_key_reports)!;
     record.key_dispatch=work;record.tree.state.key_consumer=true;return work;
 }
@@ -122,6 +131,7 @@ fn void close_key_dispatch(KeyDispatchState* work) @private
 {
     if(!work)return;Record* record=work.record;
     if(work.raw_open && !work.token_spent){if(catch ignored=record.tree.cancel_default(work.token)){};}
+    if(!work.expiry && !work.native_evidence_committed)(void)record.tree.state.modifiers.update(work.original)!!;
     gpui::end_key_report_batch(&work.reports);
     record.tree.state.key_consumer_access=false;record.tree.state.key_consumer=false;record.key_dispatch=null;
     record.dirty=true;work.window.handle.registry.app.dirty=true;mem::free(work);
@@ -130,6 +140,24 @@ fn bool yield_key_step(KeyDispatchState* work,KeyPhase phase,input::Event event,
 {
     work.step_serial++;work.yielding=true;
     work.step={phase,event,action,binding,work.prevented,key_preference(work,event)};return true;
+}
+fn bool? intercept_key_step(KeyDispatchState* work,input::Event event) @private
+{
+    (void)yield_key_step(work,KeyPhase.INTERCEPT,event);
+    if(gpui::has_key_interceptors(work.window.handle.registry.app))
+    {
+        gpui::KeyInterceptFrame* frame=&work.interception;frame.app=work.window.handle.registry.app;frame.window=work.window;
+        frame.control={work.window,{},work.step_serial,{}};
+        frame.value.info={kb::received_keystroke(&work.report_current,event)!,key_preference(work,event),(ui::Action)0};frame.value.contexts=work.scopes;
+        gpui::dispatch_key_interceptors(frame)!;
+    }
+    if(work.record.remove_requested){work.yielding=false;work.result.retired=true;work.result.consumed=!work.propagate;work.stage=KeyStage.FINISHED;return false;}
+    if(!work.propagate)
+    {
+        (void)work.record.tree.state.modifiers.update(work.original)!;work.native_evidence_committed=true;
+        work.yielding=false;work.result.consumed=true;work.stage=KeyStage.FINISHED;return false;
+    }
+    work.step.preference=key_preference(work,event);return true;
 }
 fn void start_raw(KeyDispatchState* work,input::Event event,bool current,KeyStage resume) @private
 {work.raw=event;work.raw_current=current;work.raw_resume=resume;work.raw_preference=key_preference(work,event);work.stage=KeyStage.RAW;}
@@ -206,6 +234,7 @@ fn bool? next_key_step(KeyDispatchState* work) @private
                     // Native modifier evidence precedes interception even when
                     // the binding/default path is suppressed by this callback.
                     (void)record.tree.state.modifiers.update(work.original)!;
+                    work.native_evidence_committed=true;
                     work.result.consumed=true;work.stage=KeyStage.FINISHED;
                 }
             case KeyPhase.ACTION:
@@ -225,12 +254,14 @@ fn bool? next_key_step(KeyDispatchState* work) @private
         {
             case KeyStage.INTERCEPT:
                 work.stage=KeyStage.RESOLVE;work.propagate=true;
-                if(work.original.kind==input::Kind.KEY_DOWN)return yield_key_step(work,KeyPhase.INTERCEPT,work.original);
+                if(work.original.kind==input::Kind.KEY_DOWN)
+                {if(intercept_key_step(work,work.original)!)return true;continue;}
                 if(work.original.kind==input::Kind.MODIFIERS_CHANGED || work.original.kind==input::Kind.MODIFIERS_SYNC)
                 {
                     input::ModifierState preview=record.tree.state.modifiers;
                     input::Key recognized=preview.update(work.original)!;
-                    if(recognized!=input::Key.NONE)return yield_key_step(work,KeyPhase.INTERCEPT,{.kind=input::Kind.KEY_DOWN,.key=recognized});
+                    if(recognized!=input::Key.NONE)
+                    {if(intercept_key_step(work,{.kind=input::Kind.KEY_DOWN,.key=recognized})!)return true;continue;}
                 }
             case KeyStage.RESOLVE:
                 input::Event event=work.original;
@@ -247,6 +278,7 @@ fn bool? next_key_step(KeyDispatchState* work) @private
                     else {tree.key_chords(&work.map,event,work.now,&work.batch,work.composing)!;}
                 }
                 if(!work.batch.retry && work.batch.pending)work.result.consumed=true;
+                work.native_evidence_committed=true;
                 work.item=0;work.stage=KeyStage.ITEM;
             case KeyStage.ITEM:
                 if(work.item<work.batch.count)
