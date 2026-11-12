@@ -1,9 +1,9 @@
 # GPUI core progress estimate
 
-Baseline 1, 2026-11-11. Kit excluded.
+Baseline 1, 2026-11-12. Kit excluded.
 
-**Overall estimate: 54%** (54/100 capability milestones).
-**Windows-core estimate: 60%** (54/90 milestones).
+**Overall estimate: 56%** (56/100 capability milestones).
+**Windows-core estimate: 62%** (56/90 milestones).
 
 These are planning estimates from a fixed scope-grouped checklist, not audited
 exported-symbol coverage, engineering-hours completion or release readiness.
@@ -16,7 +16,7 @@ separately and does not inflate this GPUI-port percentage.
 | Capability area | Earned / planned |
 |---|---|
 | Entities, state and effects | 8 / 10 |
-| Elements, views and invalidation | 6 / 10 |
+| Elements, views and invalidation | 7 / 10 |
 | Layout and style | 6 / 10 |
 | Input, focus, editing and IME | 6 / 10 |
 | Text and typography | 7 / 10 |
@@ -26,7 +26,7 @@ separately and does not inflate this GPUI-port percentage.
 | Windows native lifecycle/services | 2 / 5 |
 | macOS native adapter | 0 / 5 |
 | Linux native adapter | 0 / 5 |
-| Accessibility | 0 / 5 |
+| Accessibility | 1 / 5 |
 | Inspection, closure and release | 2 / 5 |
 
 Live multi-window/DPI/IME/clipboard, accessibility, performance/release and non-Windows execution remain unqualified; focused evidence does not imply broad qualification.
@@ -150,3 +150,9 @@ verification-entrypoint check. [Evidence](validation-t163.md) preserves remainin
 wrap/callback/qualification limits. The next delivery prioritizes broad core-only
 Windows app/platform/service integration. Fixed progress stays **54% overall /
 60% Windows**, Kit excluded; no global API percentage is inferred.
+
+T164-T177 close the unchanged anchored/deferred/canvas and portable semantic-tree
+criteria after optimized integration and ownership tests. Native UIA, automatic
+Tree semantics, broader cache/context/motion and platform qualification remain.
+See [scope and evidence](validation-t176-t177.md). Fixed56/100 overall and56/90
+Windows (62% rounded); API coverage remains unset.

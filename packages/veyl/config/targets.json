@@ -9,7 +9,8 @@
     "src/render",
     "src/runtime",
     "src/platform/services",
-    "src/platform/application"
+    "src/platform/application",
+    "src/accessibility"
   ],
   "commonFiles": [
     "src/platform/contracts.c3",
@@ -88,7 +89,8 @@
     "src/render/path",
     "src/render/svg",
     "src/platform/services",
-    "src/platform/application"
+    "src/platform/application",
+    "src/accessibility"
   ],
   "portableCheckFiles": [
     "src/platform/contracts.c3",

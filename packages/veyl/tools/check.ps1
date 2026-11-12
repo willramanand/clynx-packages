@@ -29,6 +29,10 @@ $appSources += @("$root/src/core/focus_values.c3", "$root/src/core/focus_ownersh
 $appSources += @("$root/src/core/frame_values.c3", "$root/src/core/frame_scheduler.c3", "$root/src/core/frame_callbacks.c3", "$root/src/core/frame_capture.c3")
 $uiSources = Get-ProjectSources $root $sourceConfig $sourceConfig.targets.$Target
 $fixtures = @(
+    @{ File = 'accessibility_store_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
+    @{ File = 'manual_element_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
+    @{ File = 'accessibility_capture_read.c3'; Sources = $uiSources; Diagnostic = 'Owned accessibility captures need explicit clone_owned or typed operations' },
+    @{ File = 'accessibility_capture_listen.c3'; Sources = $uiSources; Diagnostic = 'Disposable accessibility captures require explicit adopt' },
     @{ File = 'canvas_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable canvas values require explicit adopt' },
     @{ File = 'application_runtime_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'application_capture_read.c3'; Sources = $uiSources; Diagnostic = 'Owned callback captures need clone_owned or typed operations' },

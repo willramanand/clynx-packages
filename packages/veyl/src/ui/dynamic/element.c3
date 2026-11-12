@@ -1,7 +1,7 @@
 // Original C3 owned-element erasure; pinned Element/AnyElement reference:
 // element.rs blob c9ec80acfa97f33def66f5361b22015871960aa3.
 module ui::dynamic;
-import gpui @public, ownership, ownership::lease @public, text;
+import gpui @public, ownership, ownership::lease @public, text,ui;
 import ui::elements @public;
 alias el=module ui::elements;
 excuse { REGISTRY_CLOSED, TYPE_MISMATCH, ELEMENT_BUSY, ELEMENT_EMPTY, IMMUTABLE_ELEMENT, STALE_ELEMENT_SCOPE }
@@ -34,6 +34,7 @@ fn void drop_description(Description* description) @private
     if (description.value.image_source.registry) description.value.image_source.release()!!;
     if (description.value.tracker.registry) description.value.tracker.release()!!;
     description.value.focus_tracker.dispose();
+    mem::free(description.value.shadow_styles);
     mem::free(description);
 }
 fn void Resource.dispose(&self)
@@ -85,10 +86,15 @@ fn Description*? description(Registry* registry, el::Element source) @private
     text::TextRuns styled;
     if (source.rich) styled=source.hard_text ? text::paragraph_styles(source.text,source.styled_runs)! : text::text_runs(source.text,source.styled_runs)!;
     Description* result=mem::new(Description);
-    result.value=source; result.value.image_source={}; result.value.tracker={}; result.value.focus_tracker={};
+    result.value=source; result.value.image_source={}; result.value.tracker={}; result.value.focus_tracker={}; result.value.shadow_styles={};
     result.runs=runs; result.value.run_styles=result.runs.entries[:runs.count];
     result.styled=styled; result.value.styled_runs=result.styled.entries[:styled.count];
     defer catch drop_description(result);
+    if (source.shadow_styles.len)
+    {
+        result.value.shadow_styles=mem::new_array(ui::BoxShadow,source.shadow_styles.len);
+        foreach (i,shadow : source.shadow_styles) result.value.shadow_styles[i]=shadow;
+    }
     foreach (i,byte : source.text) result.text[i]=byte;
     result.value.text=(String)result.text[:source.text.len];
     if (source.has_image) result.value.image_source=source.image_source.clone()!;

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "baseline_version": 1,
-  "as_of": "2026-11-11",
+  "as_of": "2026-11-12",
   "reference_commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "scope": "GPUI core across Windows/macOS/Linux; excludes Kit and beyond-GPUI bundle/VM/QuickJS/blur product layers",
   "method": "100 equally scored, scope-grouped capability milestones: earned only for the stated implemented and executed scope. This is a planning estimate, not audited exported-symbol coverage or engineering-hours completion. Full completion still requires scope closure and all qualification gates.",
@@ -164,8 +164,11 @@
         {
           "id": "ELEMENT-09",
           "criterion": "Anchored/deferred element and complete canvas facade",
-          "earned": false,
-          "evidence": []
+          "earned": true,
+          "evidence": [
+            "docs/validation-t174-t175.md",
+            "docs/validation-t176-t177.md"
+          ]
         },
         {
           "id": "ELEMENT-10",
@@ -783,8 +786,10 @@
         {
           "id": "A11Y-01",
           "criterion": "Portable stable roles/properties/semantic tree",
-          "earned": false,
-          "evidence": []
+          "earned": true,
+          "evidence": [
+            "docs/validation-t176-t177.md"
+          ]
         },
         {
           "id": "A11Y-02",
@@ -1090,6 +1095,11 @@
       "date": "2026-11-11",
       "earned": 54,
       "note": "T163 adds retained styled/forced glyph operation packets with background/decor/flat-COLR integration and staged raster/Atlas/Scene publication. All four650-input O1 suites, both12-frame independent GPU modes and58 relevant tooling checks plus entrypoint tooling pass. Broader Windows prototype app/options/services now run in parallel; detailed API audits/polish deferred behind functional breadth. Fixed54/100 overall and54/90 Windows (60%), Kit excluded; global API coverage unset."
+    },
+    {
+      "date": "2026-11-12",
+      "earned": 56,
+      "note": "T164-T177 deliver core-only Windows workbench, PMv2/density-aware masks, native controls/services/lifecycle, copied styles, motion/springs, arc/dash paths, anchored/deferred/canvas, portable semantic snapshots and manual root phases. Four752-input native/portable O1 modes and77 compiler rejections pass; prior733-input path/overlay integration plus real GPU source masks/previews/path cases pass. Original ELEMENT-09 anchored/deferred/canvas and A11Y-01 portable semantic-tree criteria now earned; criteria/weights/denominators unchanged. Window draw queues/cache/global focus/native UIA/qualification and broader motion wrappers remain separate milestones. Fixed56/100 overall and56/90 Windows (62% rounded), Kit excluded, API coverage unset."
     }
   ]
 }

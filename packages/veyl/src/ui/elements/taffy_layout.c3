@@ -11,7 +11,7 @@ struct LayoutPass @private
     uint[LIMIT*3] source;
     frame_ly::LayoutId[LIMIT] ids;
     bool[LIMIT] included;
-    bool natural;
+    bool natural,manual_root;
     uint root;
     ui::Rect allocation;
 }
@@ -135,7 +135,7 @@ fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
         if (node.style.width_size.kind == Sizing.PERCENT && node.style.width_size.value == 0) style.width=frame_ly::pixels(0);
         if (index == pass.root) style.height=frame_ly::auto_size();
     }
-    else if (index == pass.root)
+    else if (index == pass.root && !pass.manual_root)
     {
         // The viewport and virtual-row allocation are supplied by their owner.
         style.width=frame_ly::pixels(pass.allocation.width); style.height=frame_ly::pixels(pass.allocation.height);

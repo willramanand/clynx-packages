@@ -9,12 +9,13 @@ retained styled single/multiline services, pooled fragment wrapping/truncation a
 prewarm dispatch. T160–T162 add stored-glyph queries, reporting transport and
 fractional Element/editor sizing, closing the font-metrics/cache/fallback facade
 milestone. T163 connects retained styled/forced glyph rendering with native color
-layers. The next delivery is a broad core-only Windows prototype: composed app
-screens, window options/controls/lifecycle and native desktop services run in
-parallel. Detailed remaining API audits and polish follow functional breadth;
-the complete GPUI core/parity objective remains unchanged. See
+layers. T164-T177 deliver a runnable core-only Windows prototype, PMv2 text density,
+native services/lifecycle, styles, motion/springs, paths, overlays and portable
+semantic/manual element services. Retained view caching, native accessibility
+and antialiased paths now proceed in parallel. Detailed remaining API audits and
+polish follow functional breadth; full GPUI core/parity remains the goal. See
 [remaining text work](docs/text-service-next.md) and the fixed
-[progress ledger](docs/port-progress.md): 54% overall / 60% Windows, excluding Kit.
+[progress ledger](docs/port-progress.md): 56% overall / 62% Windows, excluding Kit.
 The implementation notes below retain their historical milestone sequence.
 
 Continue the full GPUI core port toward the native C3 framework in
