@@ -898,3 +898,5 @@ T208/T209/T210 Window property observers, disjoint deferred-cache replay and typ
 T212/T214 complete uniform-list and decoration cached replay. Combined1042-input native checked/portable unchecked O1 entries and individual four-mode focused suites pass; T212 complete1040-input four modes pass. Fixed60%overall/67%Windows. Variable retention/external wrappers remain; implementation continues solo. See docs/validation-uniform-decoration-cache.md.
 
 T213 internal typed drag/session/terminal AnyView preview passes1055-input native checked/portable unchecked integration, focused native/portable O1 drag suites and103ownership rejections. External file routing separation has real red/green proof. Fixed60%overall/67%Windows; broader input/gesture/native qualification remains. See docs/validation-internal-drag.md.
+
+T211 editor prerequisite adds actual handled/default outcomes without changing legacy Change returns. Native/portable O1 editing/controller/listener suites pass; pending/global observers and real key-consumption adapter remain incomplete. Fixed60%overall/67%Windows. See docs/validation-editor-dispatch-outcome.md.

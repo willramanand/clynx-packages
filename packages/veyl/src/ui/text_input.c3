@@ -20,7 +20,7 @@ fn bool Controller.cancel_composition(&self)
     self.composition.cancel(); self.composing = false; return changed;
 }
 fn void Controller.cancel_pointer(&self) { self.drag = {}; }
-fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target, edit::Buffer* buffer, input::Event event, clipboard::Service clipboard = {},listeners::DefaultToken default_token={})
+fn edit::DispatchOutcome? Controller.dispatch_outcome(&self, el::Tree* tree, el::ElementId target, edit::Buffer* buffer, input::Event event, clipboard::Service clipboard = {},listeners::DefaultToken default_token={})
 {
     if (!event.valid()) return input::INVALID_EVENT~;
     if (!tree.focused()!.equals(target) || !tree.edit_action()!)
@@ -44,22 +44,22 @@ fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target
     {
         case input::Kind.COMPOSITION_START:
             (void)self.cancel_composition(); self.drag = {};
-            self.composition.begin(buffer)!; self.composing = true; return {};
+            self.composition.begin(buffer)!; self.composing = true; return {.handled=true};
         case input::Kind.COMPOSITION_UPDATE:
             if (!self.composing) return {};
             composition::Session updated = self.composition;
             if (!updated.active) updated.begin(buffer)!;
             updated.update(buffer, event.composition.value()!, event.composition.anchor, event.composition.caret)!;
             self.composition = updated;
-            return {};
+            return {.handled=true};
         case input::Kind.COMPOSITION_COMMIT:
             if (!self.composing) return {};
             composition::Session finalized = self.composition;
             if (!finalized.active) finalized.begin(buffer)!;
             edit::Change change = finalized.commit(buffer, &self.history, event.composition.value()!)!;
-            self.composition = finalized; return change;
+            self.composition = finalized; return {change,true};
         case input::Kind.COMPOSITION_END:
-            (void)self.cancel_composition(); return {};
+            (void)self.cancel_composition(); return {.handled=true};
         case input::Kind.PRESS:
             if (!event.primary()) return {};
             text::TextHit hit = tree.text_hit(target, event.x, event.y)!;
@@ -77,18 +77,18 @@ fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target
             uint offset = buffer.snap(position, hit.trailing)!;
             uint anchor = (event.modifiers & input::SHIFT) ? buffer.selection()!.anchor : offset;
             edit::Change change = buffer.select(anchor, offset)!;
-            self.drag = target; self.anchor = anchor; return change;
+            self.drag = target; self.anchor = anchor; return {change,true};
         case input::Kind.MOVE:
             if (!self.drag.equals(target) || !tree.pointer_down()!) return {};
             text::TextHit hit = tree.text_hit(target, event.x, event.y)!;
-            return buffer.select(self.anchor, buffer.snap(hit.offset, hit.trailing)!);
+            return {buffer.select(self.anchor, buffer.snap(hit.offset, hit.trailing)!)!,true};
         case input::Kind.RELEASE:
             if (!event.primary()) return {};
             if (!self.drag.equals(target)) return {};
             text::TextHit hit = tree.text_hit(target, event.x, event.y)!;
             uint offset = buffer.snap(hit.offset, hit.trailing)!;
             edit::Change change = buffer.select(self.anchor, offset)!;
-            self.drag = {}; return change;
+            self.drag = {}; return {change,true};
         case input::Kind.CANCEL:
         case input::Kind.FOCUS_OUT:
         case input::Kind.RESIZE:
@@ -102,9 +102,11 @@ fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target
             if (event.key_text.mode == input::KeyTextMode.PREFER_CHARACTER) return {};
             if (event.kind == input::Kind.KEY_DOWN && (event.modifiers & input::FUNCTION) &&
                 !(event.key_text.mode == input::KeyTextMode.REPLAY && event.key_text.length)) return {};
+            bool composition_consumed=false;
             if (self.composing)
             {
                 if (event.kind != input::Kind.KEY_DOWN || (event.key != input::Key.ESCAPE && event.key != input::Key.TAB)) return {};
+                composition_consumed=event.key==input::Key.ESCAPE;
                 if (self.cancel_composition()) tree.app.invalidate()!;
             }
             if (event.kind == input::Kind.KEY_DOWN && (event.modifiers & input::CONTROL) && !(event.modifiers & (input::ALT | input::SUPER | input::FUNCTION)) &&
@@ -112,10 +114,15 @@ fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target
             {
                 if (event.key == input::Key.C || event.key == input::Key.X || event.key == input::Key.V)
                 {
-                    return self.history.clipboard(buffer, event.key, clipboard);
+                    return {self.history.clipboard(buffer, event.key, clipboard)!,true};
                 }
             }
-            return self.history.dispatch(buffer, event, true);
+            edit::DispatchOutcome outcome=self.history.dispatch_outcome(buffer,event,true)!;
+            outcome.handled|=composition_consumed;return outcome;
         default: return {};
     }
 }
+
+// Existing clients keep change-only behavior; the key consumer uses the outcome.
+fn edit::Change? Controller.dispatch(&self,el::Tree* tree,el::ElementId target,edit::Buffer* buffer,input::Event event,clipboard::Service clipboard={},listeners::DefaultToken default_token={})
+{return self.dispatch_outcome(tree,target,buffer,event,clipboard,default_token)!.change;}

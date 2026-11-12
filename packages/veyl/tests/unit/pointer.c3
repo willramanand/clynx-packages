@@ -1,5 +1,5 @@
 module pointer_checks;
-import input, ui, ui::elements, ui::text_input, text, text::editing, gpui, platform::windowing, std::io, std::math, libc;
+import platform::clipboard,input, ui, ui::elements, ui::text_input, text, text::editing, gpui, platform::windowing, std::io, std::math, libc;
 alias el=module ui::elements;
 alias controls=module platform::windowing;
 alias edit=module text::editing;
@@ -64,6 +64,19 @@ fn void editor_checks(text::Font font)
     check(controller.drag.equals(field),"Nonprimary editor release cannot terminate a primary drag");
     primary.kind=input::Kind.RELEASE; (void)tree.dispatch(primary)!!; (void)controller.dispatch(&tree,field,&buffer,primary)!!;
     check(!controller.drag.slot,"Primary editor release completes its own selection drag");
+    (void)buffer.select(0,0)!!;controller.history.clear();
+    input::Event backspace={.kind=input::Kind.KEY_DOWN,.key=input::Key.BACKSPACE};
+    edit::DispatchOutcome boundary=controller.dispatch_outcome(&tree,field,&buffer,backspace)!!;
+    check(boundary.handled&&!boundary.change.changed()&&buffer.value()!!=="A","Controller reports actual handled no-op at text boundary");
+    check(!controller.dispatch_outcome(&tree,field,&buffer,{.kind=input::Kind.KEY_DOWN,.key=input::Key.F1})!!.handled,"Unsupported editor key is not falsely handled");
+    check(controller.dispatch_outcome(&tree,field,&buffer,{.kind=input::Kind.KEY_DOWN,.key=input::Key.C,.modifiers=input::CONTROL})!!.handled,"Empty copy is recognized without requiring clipboard transfer");
+    check(@fault_is(controller.dispatch_outcome(&tree,field,&buffer,{.kind=input::Kind.KEY_DOWN,.key=input::Key.V,.modifiers=input::CONTROL}),platform::clipboard::UNAVAILABLE),"Clipboard failure propagates before any successful handled outcome");
+    check(controller.dispatch_outcome(&tree,field,&buffer,{.kind=input::Kind.COMPOSITION_START})!!.handled,"Composition start is recognized");
+    edit::DispatchOutcome escape=controller.dispatch_outcome(&tree,field,&buffer,{.kind=input::Kind.KEY_DOWN,.key=input::Key.ESCAPE})!!;
+    check(escape.handled&&!escape.change.changed()&&!controller.composing,"Escape cancels composition and is handled despite no committed text edit");
+    (void)controller.dispatch_outcome(&tree,field,&buffer,{.kind=input::Kind.COMPOSITION_START})!!;
+    check(!controller.dispatch_outcome(&tree,field,&buffer,{.kind=input::Kind.KEY_DOWN,.key=input::Key.TAB})!!.handled&&!controller.composing,"Tab ends provisional input without swallowing traversal");
+
     tree.invalidate_layout()!!;
     check(@fault_is(tree.cursor_at(1,1),el::STALE_LAYOUT),"Cursor inference rejects stale committed geometry");
     tree.close()!!; app.close()!!;

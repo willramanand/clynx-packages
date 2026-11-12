@@ -50,5 +50,20 @@ fn void run()
     float infinity = (float)math::FLOAT_MAX; infinity *= 2;
     invalid = character(65); invalid.x = infinity;
     check(!invalid.valid(), "Nonfinite unused packet fields reject consistently");
+    history.clear();value=e::buffer()!!;
+    input::Key[7] boundaries={input::Key.LEFT,input::Key.RIGHT,input::Key.HOME,input::Key.END,input::Key.BACKSPACE,input::Key.DELETE,input::Key.A};
+    foreach(code:boundaries){
+        e::DispatchOutcome outcome=history.dispatch_outcome(&value,key(code,code==input::Key.A?input::CONTROL:(input::Modifiers)0),true)!!;
+        check(outcome.handled&&!outcome.change.changed(),"Recognized empty-buffer boundary/default is handled without fabricating an edit");
+    }
+    check(history.dispatch_outcome(&value,key(input::Key.Z,input::CONTROL),true)!!.handled&&!value.length,"Empty undo remains recognized");
+    check(!history.dispatch_outcome(&value,key(input::Key.F1),true)!!.handled,"Unknown key is not an editor default");
+    check(!history.dispatch_outcome(&value,key(input::Key.LEFT,input::ALT),true)!!.handled,"Excluded modifier combination is unhandled");
+    check(!history.dispatch_outcome(&value,key(input::Key.BACKSPACE),false)!!.handled,"Unfocused default is unhandled");
+    check(!history.dispatch_outcome(&value,character(10),true)!!.handled,"Rejected line control is not accepted input");
+    e::DispatchOutcome inserted=history.dispatch_outcome(&value,character('B'),true)!!;
+    check(inserted.handled&&inserted.change.text_changed&&value.value()!!=="B","Accepted text reports both handling and actual mutation");
+    e::Buffer preserved=value;uint count=history.count;
+    check(@fault_is(history.dispatch_outcome(&value,character(0xdfff),true),input::INVALID_EVENT)&&value.value()!!==preserved.value()!!&&history.count==count,"Invalid event produces a fault, never a handled report or mutation");
     io::printn("Editing input checks passed: scalar encoding, explicit focus gate, mapped selection/delete/undo, malformed packet rejection");
 }

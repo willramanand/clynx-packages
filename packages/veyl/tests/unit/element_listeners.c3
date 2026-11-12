@@ -146,7 +146,8 @@ fn void editor_tokens() @noinline
     input::Event backspace={.kind=input::Kind.KEY_DOWN,.key=input::Key.BACKSPACE};
     el::EventResult result=f.tree.dispatch_event(backspace)!!;
     check(@fault_is(controller.dispatch(&f.tree,target,buffer,backspace),ls::MISSING_DEFAULT_TOKEN),"A listener-enabled editor requires explicit per-dispatch authority rather than invoking callbacks twice");
-    check(!controller.dispatch(&f.tree,target,buffer,backspace,{},result.token)!!.changed() && buffer.value()!!=="A","Capture prevent_default stops the real editor mutation before History/selection changes");
+    edit::DispatchOutcome prevented=controller.dispatch_outcome(&f.tree,target,buffer,backspace,{},result.token)!!;
+    check(!prevented.handled&&!prevented.change.changed()&&buffer.value()!!=="A","Capture prevent_default blocks handling and real editor mutation before History/selection changes");
     check(@fault_is(controller.dispatch(&f.tree,target,buffer,backspace,{},result.token),ls::STALE_DEFAULT_TOKEN),"Explicit default authority is one-use even when prevented");
     (void)buffer.select(0,1)!!;
     input::Event typed={.kind=input::Kind.TEXT,.scalar=(input::Scalar)'B'};
