@@ -2843,6 +2843,52 @@
           "detail": "Authored synthetic, native-font and independent SDK-mask fragment reassembly checks."
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::on_action",
+      "status": "partial",
+      "reason": "T245/V288 implements matching App-owned keyboard bubble handlers after Element propagation, newest-first default consumption, explicit typed capture cancellation/clone and accepted command/report/Host completion. Callback currently carries a checked Window context; no-window App dispatch and general availability remain open. C3 Action IDs/owned subscriptions replace Rust dynamic action types/permanent Rc closures.",
+      "implementation": [
+        {
+          "path": "src/core/app_action.c3",
+          "detail": "Checked App capture registry, snapshots and scoped dispatch."
+        },
+        {
+          "path": "src/ui/window/key_consumer.c3",
+          "detail": "Actual binding-candidate global bubble integration."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-emoji-actions.md",
+          "detail": "Executed focused native/portable order, propagation, fault, ownership and Host completion checks; combined frozen scope tracked separately."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::paint_emoji",
+      "status": "partial",
+      "reason": "T244/V287 copies renderer-selected emoji policy with whole-device origin/phase zero, foreground-independent black A8 no-COLR fallback and retained palette planes/element opacity. Explicit raw glyph APIs keep their existing contract. Native color-error recovery, grayscale/COLR correction, bitmap group opacity and encoded upstream compositing equivalence remain open; C3 linear composition is explicit.",
+      "implementation": [
+        {
+          "path": "src/ui/glyph_sprite.c3",
+          "detail": "Copied typed paint policy, source whole-pixel placement and black fallback."
+        },
+        {
+          "path": "src/ui/line_glyphs.c3",
+          "detail": "Plain retained glyph preparation."
+        },
+        {
+          "path": "src/ui/styled_line_glyphs.c3",
+          "detail": "Styled retained glyph preparation and copied placement policy."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-emoji-actions.md",
+          "detail": "Authored copied masks, actual DirectWrite NOCOLOR plain/styled and independent offscreen SDK-mask validation; qualification limits explicit."
+        }
+      ]
     }
   ]
 }

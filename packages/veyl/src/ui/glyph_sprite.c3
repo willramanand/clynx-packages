@@ -10,20 +10,28 @@ module ui;
 import text @public, gpu, std::math;
 import image @public;
 struct GlyphPlacement { int device_x,device_y; text::GlyphRasterPhase phase; float scale; }
+// Renderer-selected paint_emoji is distinct from a raw COLR extraction request.
+// Copied with each instance; successful palettes keep their colors, while
+// current-color/no-COLR masks use opaque black independently of text styling.
+enum GlyphPaintPolicy : uint { FOREGROUND, EMOJI }
 fn double glyph_round(double value) @private
 { double rounded=math::ceil(math::abs(value)-0.5); return value<0 ? -rounded : rounded; }
-fn GlyphPlacement? glyph_placement(float logical_x,float logical_y,float scale=1)
+fn GlyphPlacement? glyph_placement(float logical_x,float logical_y,float scale=1,GlyphPaintPolicy paint=GlyphPaintPolicy.FOREGROUND)
 {
-    if (!math::is_finite(logical_x) || !math::is_finite(logical_y) || !math::is_finite(scale) || scale<=0) return INVALID_RECT~;
+    if (!math::is_finite(logical_x) || !math::is_finite(logical_y) || !math::is_finite(scale) || scale<=0 || (uint)paint>1) return INVALID_RECT~;
     double x=(double)logical_x*(double)scale; double y=(double)logical_y*(double)scale;
     if (!math::is_finite(x) || !math::is_finite(y) || math::abs(x)>1000000 || math::abs(y)>1000000) return INVALID_RECT~;
+    // Pinned window.rs::paint_emoji rounds the entire device origin using
+    // round_half_toward_zero and uses the default (zero) raster phase.
+    if (paint==GlyphPaintPolicy.EMOJI) return {(int)glyph_round(x),(int)glyph_round(y),{},scale};
     double quarters=glyph_round(x*4); double integer=math::floor(quarters/4);
     return {(int)integer,(int)glyph_round(y),{(uint)(quarters-integer*4),0},scale};
 }
-fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity,gpu::Quad[] staged,sz* used,text::SubpixelSettings settings={.contrast=1}) @private
+fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity,gpu::Quad[] staged,sz* used,text::SubpixelSettings settings={.contrast=1},GlyphPaintPolicy paint=GlyphPaintPolicy.FOREGROUND) @private
 {
     text::GlyphAtlasEntry* entry=text::glyph_sprite_resource(&self.atlas,sprite)!;
-    if (!foreground.bounded() || !math::is_finite(opacity) || opacity<0 || opacity>1 ||
+    if (!foreground.bounded() || !math::is_finite(opacity) || opacity<0 || opacity>1 || (uint)paint>1 ||
+        (paint==GlyphPaintPolicy.EMOJI && (placement.phase.x || entry.info.options.mode!=text::GlyphRasterMode.PREFER_COLR)) ||
         !math::is_finite(placement.scale) || placement.scale<=0 || placement.phase.x>=4 || placement.phase.y ||
         placement.scale!=entry.info.options.scale || placement.phase.x!=entry.info.options.phase.x ||
         math::abs((long)placement.device_x)>1000000 || math::abs((long)placement.device_y)>1000000) return INVALID_RECT~;
@@ -51,7 +59,8 @@ fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement 
         Rect bounds=self.clipping ? original.intersection(scene_device_clip(self))! : original;
         if (!bounds.width || !bounds.height) continue;
         if (count==staged.len) return SCENE_FULL~;
-        Color ink=layer.foreground ? foreground : layer.color; ink.a*=opacity;
+        Color current=paint==GlyphPaintPolicy.EMOJI ? (Color){0,0,0,1} : foreground;
+        Color ink=layer.foreground ? current : layer.color; ink.a*=opacity;
         gpu::Quad quad={.x=bounds.x,.y=bounds.y,.width=bounds.width,.height=bounds.height,
             .r=ink.r,.g=ink.g,.b=ink.b,.a=ink.a,
             .u=(float)tile.x+bounds.x-original.x,.v=(float)tile.y+bounds.y-original.y,.uw=bounds.width,.vh=bounds.height};

@@ -48,7 +48,7 @@ fn void? Scene.styled_glyph_line(&self,StyledGlyphInstance[] instances,StyledGly
     foreach (instance : instances)
     {
         sz count=0;
-        stage_glyph_sprite(self,instance.instance.sprite,instance.instance.placement,instance.foreground,opacity,validation[..],&count,settings)!;
+        stage_glyph_sprite(self,instance.instance.sprite,instance.instance.placement,instance.foreground,opacity,validation[..],&count,settings,instance.instance.paint)!;
     }
     gpu::Quad[] staged=mem::new_array(gpu::Quad,self.quads.len-self.count); defer mem::free(staged);
     sz used=0;
@@ -59,7 +59,7 @@ fn void? Scene.styled_glyph_line(&self,StyledGlyphInstance[] instances,StyledGly
             case GLYPH:
                 if (operation.glyph>=instances.len) return text::INVALID_TEXT~;
                 StyledGlyphInstance instance=instances[operation.glyph];
-                stage_glyph_sprite(self,instance.instance.sprite,instance.instance.placement,instance.foreground,opacity,staged,&used,settings)!;
+                stage_glyph_sprite(self,instance.instance.sprite,instance.instance.placement,instance.foreground,opacity,staged,&used,settings,instance.instance.paint)!;
             case BACKGROUND:
             case UNDERLINE:
             case STRIKETHROUGH:

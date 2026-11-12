@@ -64,7 +64,7 @@ fn void packets() @noinline
     text::GlyphRasterSnapshot snapshot=colored(&registry);
     text::GlyphSprite sprite=scene.atlas.prepare_glyph(snapshot)!!;
     snapshot.release()!!; registry.close()!!;
-    ui::StyledGlyphInstance[2] instances={{{sprite,{20,20,{3,0},1.25f}},{0.1f,0.2f,0.3f,0.4f}},{{sprite,{22,20,{3,0},1.25f}},{0.7f,0.6f,0.5f,0.8f}}};
+    ui::StyledGlyphInstance[2] instances={{{sprite,{20,20,{3,0},1.25f},ui::GlyphPaintPolicy.FOREGROUND},{0.1f,0.2f,0.3f,0.4f}},{{sprite,{22,20,{3,0},1.25f},ui::GlyphPaintPolicy.FOREGROUND},{0.7f,0.6f,0.5f,0.8f}}};
     ui::StyledGlyphOp[5] ops={background(),{.kind=ui::StyledGlyphOpKind.GLYPH,.glyph=0},stroke(),{.kind=ui::StyledGlyphOpKind.GLYPH,.glyph=1},stroke(false,true)};
     scene.styled_glyph_line(instances[..],ops[..],0.5f)!!;
     check(scene.count==9 && scene.quads[0].a==0.25f && scene.quads[1].r==1 && scene.quads[1].a==0.375f &&

@@ -122,7 +122,7 @@ fn void? frame(gpu::Offscreen* device,uint sample,uint phase,float scale) @noinl
     if (!sample)
     {
         text::GlyphRasterSnapshot snapshot=line.snapshot_shaped_glyph(&snapshots,runs[0].font,glyphs[0].id,options)!;
-        instances[0]={scene.atlas.prepare_glyph(snapshot,&scene.images)!,at}; snapshot.release()!;
+        instances[0]={scene.atlas.prepare_glyph(snapshot,&scene.images)!,at,ui::GlyphPaintPolicy.FOREGROUND}; snapshot.release()!;
     }
     else
     {
@@ -225,6 +225,59 @@ fn void? tree_frame(gpu::Offscreen* device,bool grayscale,float scale) @noinline
     device.capture(quads,bytes,a8,rgba,background)!;
     compare(bytes,expected,grayscale ? 5 : 4,at.phase.x,scale); frames++;
 }
+// A real monochrome font deliberately marked as emoji closes the no-COLR
+// renderer path against an independent phase-zero DirectWrite mask.
+fn void? emoji_frame(gpu::Offscreen* device,bool styled,float scale) @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry fonts; fonts.init()!;
+    text::FontFile file=text::font_bytes(&fonts,font_fixture::NARROW[..])!;
+    text::Font font=file.select("GPUI-C3-TestFont")!;
+    text::TextSystem system; system.init()!;
+    text::WindowTextSystem service; service.init(&system)!;
+    text::TextRun[1] styles={{.length=1,.font=font,.color={1,0.2f,0.4f,0.1f}}};
+    text::StyledTextLine decorated=service.shape_line("A",17.5f,styles[..])!;
+    text::TextLine line=decorated.layout()!;
+    text::ShapedRun[1] runs; text::ShapedGlyph[1] glyphs;
+    check(line.copy_shaped_runs(0,runs[..])! ==1 && line.copy_shaped_glyphs(0,glyphs[..])! ==1,"Emoji oracle shapes one authored glyph");
+    dw::Layout* native=text::line_resource(line)!.layout.state;
+    native.shaped.glyphs[0].is_emoji=true;
+    text::LineMeasurements metrics=line.measurements()!;
+    float x=18.75f/scale; float y=14/scale;
+    float logical_baseline=styled ? (24-metrics.ascent-metrics.descent)/2+metrics.ascent : metrics.baseline;
+    ui::GlyphPlacement at={(int)round_origin((double)(x+glyphs[0].position.x)*(double)scale),
+        (int)round_origin((double)(y+logical_baseline+glyphs[0].position.y)*(double)scale),{},scale};
+    text::GlyphRasterOptions options=text::glyph_raster_options(17.5f,scale);
+    Oracle* source=mem::new(Oracle); defer mem::free(source);
+    oracle(line,runs[0].font,(ushort)glyphs[0].id.value,options,source);
+    ui::Scene* scene=mem::new(ui::Scene); defer mem::free(scene); scene.reset_text()!;
+    ui::GlyphRenderContext context={false,true,ui::GlyphTextRenderingMode.GRAYSCALE,false,true};
+    ui::GlyphInstance[1] plain; ui::StyledGlyphInstance[1] instances; ui::StyledGlyphOp[1] operations;
+    if(styled){
+        ui::StyledGlyphLineInfo info=scene.prepare_styled_line_glyphs_for_renderer(context,decorated,instances[..],operations[..],x,y,24,scale)!;
+        check(info.instances==1 && info.operations==1,"Styled emoji publishes one copied glyph operation");
+        plain[0]=instances[0].instance;
+    }else{(void)scene.prepare_line_glyphs_for_renderer(context,line,plain[..],x,y,scale)!;}
+    text::GlyphSpriteInfo sprite=scene.atlas.glyph_sprite_info(plain[0].sprite)!;
+    check(plain[0].paint==ui::GlyphPaintPolicy.EMOJI && !plain[0].placement.phase.x &&
+        plain[0].placement.device_x==at.device_x && plain[0].placement.device_y==at.device_y &&
+        sprite.options.mode==text::GlyphRasterMode.PREFER_COLR && sprite.raster.kind==text::GlyphRasterKind.OUTLINE,
+        "Actual NOCOLOR fallback uses copied emoji policy, whole device origin and phase-zero A8");
+    decorated.release()!; line.release()!; service.close()!; system.close()!; file.release()!; fonts.close()!;
+    check(dw::live_objects==baseline,"All emoji native/font/layout owners close before copied paint/upload");
+    float opacity=0.55f;
+    if(styled){scene.styled_glyph_line(instances[..],operations[..],opacity)!;}
+    else{scene.glyph_line(plain[..],{1,0.2f,0.4f,0.1f},opacity)!;}
+    check(scene.count==1 && scene.quads[0].a==opacity && !scene.quads[0].r && !scene.quads[0].g && !scene.quads[0].b,
+        "Emoji black ink ignores colored text alpha and retains element opacity");
+    color::Linear background={0.14f,0.35f,0.62f,0.43f};
+    color::Linear[] expected=mem::new_array(color::Linear,W*H); defer mem::free(expected);
+    foreach(&pixel:expected)*pixel=background;
+    reference(source,expected,at,{0,0,0,opacity},{.contrast=0},false);
+    char[] bytes=mem::new_array(char,W*H*4); defer mem::free(bytes);
+    device.capture(scene.paint(),bytes,scene.atlas.data(),{},background)!;
+    compare(bytes,expected,styled ? 7 : 6,0,scale); frames++;
+}
 fn void? run()
 {
     gpu::Offscreen device; device.open(W,H)!; defer device.close()!!;
@@ -238,7 +291,8 @@ fn void? run()
         frame(&disabled,2,phase,scale)!; frame(&device,3,phase,scale)!;
     }
     foreach(scale:scales) { tree_frame(&device,false,scale)!; tree_frame(&device,true,scale)!; }
-    io::printfn("Actual Windows subpixel glyph GPU: %d frames, %d channel comparisons, %d mismatches, maximum ideal error%d/255, %d unequal RGB texels; independent SDK RGB/A8, snapshot/retained line,4phases/2scales, RGB/BGR gamma/contrast/opacity/clipping, copied source lifetime, disabled/transparent grayscale reraster; bound Tree styled labels with explicit SUBPIXEL/GRAYSCALE at2scales and all owners closed before copied upload; no window; hardwareRGB=%s",frames,comparisons,mismatches,maximum_error,unequal,supported ? "passed" : "unavailable/skipped");
+    foreach(scale:scales) { emoji_frame(&device,false,scale)!; emoji_frame(&device,true,scale)!; }
+    io::printfn("Actual Windows subpixel glyph GPU: %d frames, %d channel comparisons, %d mismatches, maximum ideal error%d/255, %d unequal RGB texels; independent SDK RGB/A8, snapshot/retained line,4phases/2scales, RGB/BGR gamma/contrast/opacity/clipping, copied source lifetime, disabled/transparent grayscale reraster; bound Tree styled labels and actual no-COLR emoji plain/styled phase0 black fallback at2scales, all owners closed before copied upload; no window; hardwareRGB=%s",frames,comparisons,mismatches,maximum_error,unequal,supported ? "passed" : "unavailable/skipped");
 }
 fn int main()
 { if (catch err=run()) { io::eprintfn("Subpixel glyph GPU check failed: %s",err); return 1; } return mismatches ? 1 : 0; }

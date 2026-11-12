@@ -269,3 +269,13 @@ actual glyph+Tree checks total72frames/1,474,560channels/zero mismatches. The
 prototype passes100headless frames in checked O0/O1 with normal1MiB stack.
 Emoji fallback/grayscale correction and broad qualification remain open; fixed
 61%overall/68%Windows, Kit excluded. See docs/validation-cleartype-text.md.
+
+T244/T245 preserve renderer-selected emoji whole-device origins, phase-zero
+coverage and foreground-independent black fallback, and connect App-global
+keyboard bubble handlers to actual key/Host completion. Full1166-input optimized
+native checked/portable unchecked and both actual-glyph GPU modes pass:
+80frames/1,638,400channels/zero mismatches. Three new capture ownership guards
+pass; App/observer sizes stay unchanged. Source mappings now86, explicitlypartial
+for these methods. No-window actions, grayscale/COLR correction and bitmap group
+opacity remain; fixed61%overall/68%Windows, Kit excluded. See
+docs/validation-emoji-actions.md and docs/app-global-actions.md.

@@ -56,9 +56,12 @@ fn StyledGlyphLineInfo? Scene.prepare_styled_line_glyphs(&self,text::StyledTextL
             for (uint i=run.first;i<run.first+run.count;i++)
             {
                 text::ShapedGlyph glyph=work.base.glyphs[i];
+                GlyphPaintPolicy paint=(prefer_emoji || mode==text::GlyphRasterMode.SUBPIXEL) && glyph.is_emoji ? GlyphPaintPolicy.EMOJI : GlyphPaintPolicy.FOREGROUND;
                 GlyphPlacement placement=work.base.placements[ordinal];
+                if (paint==GlyphPaintPolicy.EMOJI) placement=glyph_placement(work.aligned+glyph.position.x,work.y+work.baseline+glyph.position.y,scale,paint)!;
+                work.base.placements[ordinal]=placement; work.base.paints[ordinal]=paint;
                 text::GlyphRasterOptions options=text::glyph_raster_options(run.font_size,scale);
-                options.phase=placement.phase; options.mode=(prefer_emoji || mode==text::GlyphRasterMode.SUBPIXEL) && glyph.is_emoji ? text::GlyphRasterMode.PREFER_COLR : mode; options.palette=palette;
+                options.phase=placement.phase; options.mode=paint==GlyphPaintPolicy.EMOJI ? text::GlyphRasterMode.PREFER_COLR : mode; options.palette=palette;
                 work.base.resources[ordinal++]=text::stage_line_raster(original,&work.base.rasters,{run.font.index,glyph.id.value,options})!;
             }
         }
@@ -70,7 +73,7 @@ fn StyledGlyphLineInfo? Scene.prepare_styled_line_glyphs(&self,text::StyledTextL
         for (uint i=0;i<work.instance_count;i++)
         {
             uint index=work.base.atlas.indices[work.base.resources[i]];
-            work.instances[i].instance={{self.atlas.glyphs.identity,self.atlas.glyphs.epoch,index},work.base.placements[i]};
+            work.instances[i].instance={{self.atlas.glyphs.identity,self.atlas.glyphs.epoch,index},work.base.placements[i],work.base.paints[i]};
         }
     }
     foreach (i,value : work.instances[:work.instance_count]) instances[i]=value;

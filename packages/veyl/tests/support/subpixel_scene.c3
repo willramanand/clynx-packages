@@ -31,14 +31,20 @@ fn void run() @noinline
     text::TextLineData* data=text::line_resource(original)!!;
     backend::RichProbe* probe=data.layout.state; probe.shape_glyphs[1].is_emoji=true;
     context={true,true,ui::GlyphTextRenderingMode.SUBPIXEL,false,true};
-    (void)scene.prepare_line_glyphs_for_renderer(context,original,instances[..],10,10)!!;
+    (void)scene.prepare_line_glyphs_for_renderer(context,original,instances[..],10.375f,10)!!;
     checks::check(scene.atlas.glyph_sprite_info(instances[0].sprite)!!.raster.kind==text::GlyphRasterKind.SUBPIXEL &&
+        instances[0].paint==ui::GlyphPaintPolicy.FOREGROUND && instances[0].placement.phase.x==1 &&
+        instances[1].paint==ui::GlyphPaintPolicy.EMOJI && !instances[1].placement.phase.x &&
         scene.atlas.glyph_sprite_info(instances[1].sprite)!!.options.mode==text::GlyphRasterMode.PREFER_COLR,
         "Per-glyph emoji classification selects COLR independently of shared monochrome physical font flags");
+    (void)scene.prepare_line_glyphs(original,instances[..],10.375f,10,1,text::GlyphRasterMode.PREFER_COLR)!!;
+    checks::check(instances[1].paint==ui::GlyphPaintPolicy.FOREGROUND && instances[1].placement.phase.x==1,
+        "Explicit raw COLR request retains ordinary phase and foreground semantics even for classified emoji");
     ui::StyledGlyphInstance[8] decorated; ui::StyledGlyphOp[16] operations;
-    ui::StyledGlyphLineInfo styled_info=scene.prepare_styled_line_glyphs_for_renderer(context,styled,decorated[..],operations[..],10,10,30)!!;
+    ui::StyledGlyphLineInfo styled_info=scene.prepare_styled_line_glyphs_for_renderer(context,styled,decorated[..],operations[..],10.375f,10,30)!!;
     checks::check(styled_info.instances==2 && scene.atlas.glyph_sprite_info(decorated[0].instance.sprite)!!.raster.kind==text::GlyphRasterKind.SUBPIXEL &&
-        scene.atlas.glyph_sprite_info(decorated[1].instance.sprite)!!.options.mode==text::GlyphRasterMode.PREFER_COLR,
+        decorated[0].instance.placement.phase.x==1 && !decorated[1].instance.placement.phase.x &&
+        decorated[1].instance.paint==ui::GlyphPaintPolicy.EMOJI && scene.atlas.glyph_sprite_info(decorated[1].instance.sprite)!!.options.mode==text::GlyphRasterMode.PREFER_COLR,
         "Styled preparation accepts RGB and COLR branches in one atomic batch");
     context.supported=false;
     (void)scene.prepare_styled_line_glyphs_for_renderer(context,styled,decorated[..],operations[..],10,10,30)!!;
@@ -49,7 +55,9 @@ fn void run() @noinline
     styled_info=scene.prepare_styled_line_glyphs_for_renderer(context,styled,decorated[..],operations[..],10,10,30)!!;
     styled.release()!!; original.release()!!; service.close()!!;
     scene.reset(); scene.styled_glyph_line(decorated[:styled_info.instances],operations[:styled_info.operations])!!;
-    checks::check(scene.count==4 && scene.quads[0].image_mode==7,"Copied styled mixed RGB and COLR packet paints after all source style owners release");
+    checks::check(scene.count==4 && scene.quads[0].image_mode==7 && scene.quads[1].r==1 && scene.quads[2].g==1 &&
+        !scene.quads[3].r && !scene.quads[3].g && !scene.quads[3].b && scene.quads[3].a==1,
+        "Copied styled RGB/palette/current-color emoji packet paints with black current ink after all style owners release");
     line.release()!!; system.close()!!;
     io::printn("Subpixel Scene policy grayscale reraster and distinct cache checks passed");
 }

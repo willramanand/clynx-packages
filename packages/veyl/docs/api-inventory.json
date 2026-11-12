@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "451625f403cfceea4c71fc0e94c041c204b53f5d57356135c3be12e295b3721b",
+  "parity_map_digest": "dd950dc6bc2d66a3f4df4722314e48ccaf8136d36dd5a03acfb3d6447470240e",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -4508,7 +4508,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::on_action",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T245/V288 implements matching App-owned keyboard bubble handlers after Element propagation, newest-first default consumption, explicit typed capture cancellation/clone and accepted command/report/Host completion. Callback currently carries a checked Window context; no-window App dispatch and general availability remain open. C3 Action IDs/owned subscriptions replace Rust dynamic action types/permanent Rc closures.",
+        "implementation": [
+          {
+            "path": "src/core/app_action.c3",
+            "detail": "Checked App capture registry, snapshots and scoped dispatch."
+          },
+          {
+            "path": "src/ui/window/key_consumer.c3",
+            "detail": "Actual binding-candidate global bubble integration."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-emoji-actions.md",
+            "detail": "Executed focused native/portable order, propagation, fault, ownership and Host completion checks; combined frozen scope tracked separately."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -104803,7 +104822,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::paint_emoji",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T244/V287 copies renderer-selected emoji policy with whole-device origin/phase zero, foreground-independent black A8 no-COLR fallback and retained palette planes/element opacity. Explicit raw glyph APIs keep their existing contract. Native color-error recovery, grayscale/COLR correction, bitmap group opacity and encoded upstream compositing equivalence remain open; C3 linear composition is explicit.",
+        "implementation": [
+          {
+            "path": "src/ui/glyph_sprite.c3",
+            "detail": "Copied typed paint policy, source whole-pixel placement and black fallback."
+          },
+          {
+            "path": "src/ui/line_glyphs.c3",
+            "detail": "Plain retained glyph preparation."
+          },
+          {
+            "path": "src/ui/styled_line_glyphs.c3",
+            "detail": "Styled retained glyph preparation and copied placement policy."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-emoji-actions.md",
+            "detail": "Authored copied masks, actual DirectWrite NOCOLOR plain/styled and independent offscreen SDK-mask validation; qualification limits explicit."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -151780,11 +151822,11 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 84,
+    "reviewed_items": 86,
     "statuses": {
       "adapted": 78,
-      "partial": 6,
-      "unreviewed": 5093
+      "partial": 8,
+      "unreviewed": 5091
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

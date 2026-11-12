@@ -31,8 +31,10 @@ Current status and remaining packages:
 4. Wider raster formats and integration. T235–T243 add copied ClearType RGB0,
    optional dual-source GPU blending, source-default Window/Tree mode policy,
    checked grayscale fallback and real prototype integration. See
-   [subpixel text](cleartype-text.md). Source grayscale correction and emoji
-   no-COLR fallback behavior still require closure. Pinned Windows
+   [subpixel text](cleartype-text.md). T244 adds source whole-pixel emoji origins
+   and foreground-independent black no-COLR fallback; see [emoji paint](emoji-text.md).
+   Source grayscale correction, native color-error recovery and COLR bitmap/group
+   opacity behavior still require closure. Pinned Windows
    direct_write.rs719–741 explicitly rasterizes COLR only;834–849 falls back to
    monochrome black RGBA. Embedded SVG/bitmap glyphs and COLR paint trees are
    extensions beyond that pinned Windows raster path, rather than Windows parity

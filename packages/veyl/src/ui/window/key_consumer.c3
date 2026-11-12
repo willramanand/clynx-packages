@@ -68,7 +68,10 @@ fn KeyDispatchState*? key_control(KeyControl control) @private
 {
     if(control.observer.app)
     {
-        gpui::validate_intercept_control(control)!;Record* record=context_data(control.window)!;
+        gpui::ObserverSlot* slot=gpui::subscription_slot(control.observer)!;
+        if(slot.kind==gpui::EffectKind.APP_ACTION){gpui::validate_app_action_control(control)!;}
+        else {gpui::validate_intercept_control(control)!;}
+        Record* record=context_data(control.window)!;
         if(!record.key_dispatch || !record.key_dispatch.yielding || record.key_dispatch.step_serial!=control.step)return STALE_KEY_CONTROL~;
         return record.key_dispatch;
     }
@@ -104,6 +107,7 @@ fn KeyDispatchState*? begin_key_dispatch(Context window,gpui::EntityId owner,kb:
 {
     Record* record=context_data(window)!;
     if(window.handle.registry.app.global_mutating)return gpui::GLOBAL_BUSY~;
+    if(gpui::app_action_running(window.handle.registry.app))return gpui::APP_ACTION_BUSY~;
     if(record.key_dispatch || record.tree.state.key_consumer)return KEY_CONSUMER_BUSY~;
     if(!expiry && (!event.valid() || !consumer_event(event.kind)))return input::INVALID_EVENT~;
     if((map==null)==(named==null) || (map && !map.valid()) || (named && !named.valid()))return kb::INVALID_MAP~;
@@ -313,6 +317,15 @@ fn bool? next_key_step(KeyDispatchState* work) @private
                     work.propagate=action.entry.phase==elements::ActionPhase.CAPTURE;
                     return yield_key_step(work,KeyPhase.ACTION,work.action_event,action.entry,work.action_binding);
                 }
+                // After the complete Element bubble, visit matching App-owned
+                // handlers for this candidate before trying another binding.
+                gpui::AppActionFrame global={.app=work.window.handle.registry.app,.window=work.window,.action=work.route.action};
+                (void)yield_key_step(work,KeyPhase.ACTION,work.action_event,{.action=work.route.action,.phase=elements::ActionPhase.BUBBLE},work.action_binding);
+                global.control={work.window,{},work.step_serial,{}};
+                bool accepted=gpui::dispatch_app_actions(&global)!;work.yielding=false;
+                if(accepted){accepted_key_action(work);work.stage=work.action_resume;}
+                if(record.remove_requested){work.result.retired=true;work.stage=KeyStage.FINISHED;continue;}
+                if(accepted)continue;
                 if(++work.candidate<work.candidates.count)
                 {work.route=tree.action_route(work.candidates.storage[work.candidate].action,work.match.origin)!;continue;}
                 if(work.action_binding){work.fallback=0;work.replay_origin=tree.state.focused.slot?tree.state.focused:tree.state.action_root;work.stage=KeyStage.FALLBACK;}

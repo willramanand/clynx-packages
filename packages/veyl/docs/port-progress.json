@@ -1181,6 +1181,11 @@
       "date": "2026-11-12",
       "earned": 61,
       "note": "T235-T243 deliver copied Windows ClearType RGB0, optional true dual-source GPU blending, renderer-aware plain/styled/Tree/Host text and real prototype capacity integration. Frozen1155-input nativechecked O1 plus corrected1156-input portableunchecked O1 pass; only portable synthetic fixture differences, all native/GPU/CF scopes identical and staged index matches selected inputs after standard newline normalization.114 canonical rejections/72 tooling tests pass. Auto(actualVulkan)/DX12 synthetic checked+unchecked pass; actualSDKglyph+Tree checked+unchecked72frames1474560channels0mismatch. Actual prototype100frames O0/O1 checked passes separately hashed inputs, normal1MiBstack. Source emoji fallback/grayscale correction and broader platform/native/IME/AT/performance qualification remain; no new full criterion earned. Fixed61overall/68Windows, Kitexcluded, APIcoverageunset."
+    },
+    {
+      "date": "2026-11-12",
+      "earned": 61,
+      "note": "T244/T245 source renderer-selected emoji whole-device origins/phase0, foreground-independent black no-COLR fallback and App-global keyboard bubble callbacks pass1166-input frozen fullWindowschecked/portableunchecked O1. Both actualSDKglyphGPU modes total80frames1638400channels0mismatch/maxerror1; sourceownersclosebeforeupload.3new disposablecapture staticguards pass, canonical117; prior114rejections/72tooling scope remains4be43fe. App/ObserverSlot sizes unchanged, normal1MiBstack. Explicitpartial App.on_action/Window.paint_emoji source mappings raise reviewed mappings84to86;96sources5177lexicalitems, semanticcoverageunset. No newwholecriterion, fixed61overall/68Windows. No-windowdispatch/availability, grayscale/COLR correction/groupopacity and broadqualification remain open."
     }
   ]
 }
