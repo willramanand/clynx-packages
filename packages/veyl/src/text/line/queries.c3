@@ -1,5 +1,8 @@
 module text;
 import text::unicode, std::math;
+// Logical layout length may differ from copy_text()'s unchanged source bytes.
+fn uint? TextLine.length(self)
+{ TextLineData* data=line_resource(self)!; return data.adjusted_length ? data.reported_length : data.length; }
 fn LineMeasurements? TextLine.measurements(self)
 {
     TextLineData* data=line_resource(self)!;

@@ -12,6 +12,9 @@ struct TextLineData @private
     LineFontPin[FONT_RUN_LIMIT] pins; uint pin_count;
     ShapedLine snapshot; // Always original native cluster geometry.
     LineForceWidth force_option; ForceLineData* forced; LineRasterCache* rasters;
+    // Length-only views borrow native/forced geometry through an explicit root
+    // owner. Physical source bytes and glyph indices remain unchanged.
+    TextLine source; bool adjusted_length; uint reported_length;
 }
 struct LineResource @private { TextLineData* data; }
 fn void LineResource.dispose(&self)
@@ -19,10 +22,14 @@ fn void LineResource.dispose(&self)
     if (self.data)
     {
         close_line_rasters(self.data);
-        mem::free(self.data.forced);
-        self.data.layout.close();
-        for (uint i=self.data.pin_count;i>0;i--)
-        { self.data.pins[i-1].policy.dispose(); self.data.pins[i-1].file.dispose(); }
+        if (self.data.source.system) { self.data.source.dispose(); }
+        else
+        {
+            mem::free(self.data.forced);
+            self.data.layout.close();
+            for (uint i=self.data.pin_count;i>0;i--)
+            { self.data.pins[i-1].policy.dispose(); self.data.pins[i-1].file.dispose(); }
+        }
         mem::free(self.data);
     }
     *self={};
@@ -45,6 +52,25 @@ fn TextLineData*? line_resource(TextLine value) @private
 }
 fn TextLine? TextLine.clone(self)
 { (void)line_resource(self)!; return {self.system,self.token.clone()!}; }
+// Pinned ShapedLine::with_len changes layout metadata only; it does not slice
+// text, clamp source glyph indices or reshape. Each result is a checked owner.
+fn TextLine? TextLine.with_len(self,uint length)
+{
+    TextLineData* data=line_resource(self)!;
+    TextLine root=data.source.system ? data.source : self;
+    data=line_resource(root)!;
+    LineResource resource={mem::new(TextLineData)}; bool published=false;
+    defer { if (!published) resource.dispose(); }
+    TextLineData* view=resource.data;
+    view.source=root.clone()!;
+    view.layout=data.layout; view.forced=data.forced; view.force_option=data.force_option;
+    view.storage=data.storage; view.length=data.length; view.size=data.size;
+    view.primary=data.primary; view.fonts=data.fonts; view.options=data.options;
+    view.boundaries=data.boundaries; view.snapshot=data.snapshot;
+    view.adjusted_length=true; view.reported_length=length;
+    LineOwner token=self.system.state.lines.new(resource)!; published=true;
+    return {self.system,token};
+}
 fn TextLine TextLine.take(&self) { TextLine value=*self; *self={}; return value; }
 fn void? TextLine.release(&self)
 { (void)line_resource(*self)!; self.token.release()!; *self={}; }

@@ -522,6 +522,8 @@ V265: GPU backend pixel matrix ! private explicit offscreen backend/factory valu
 
 V266: native auxiliary queue ! bounded front-of-thread auxiliary dispatch before waiting, handling thread/helper-window messages without taking another registered GPUI window message or translating its key. Inspect globally then remove by inspected target/type; HWND-1 restricts thread-message removal. Preserve WM_QUIT, closed/error/overflow guards, pending-key gate and own-window packet order. Return after auxiliary work so caller can process effects; check close before any NULL window-filter pump. SDK fake ownership/race/budget/error checks plus real hidden owned-thread seed red/green; no user input or visible idle causation claim.
 
+V267: stored logical line length ! with_len creates an independently checked owner with overridden logical byte length only; keep physical UTF8 source, original/forced glyph positions, width, fonts and decoration spans. Share root raster cache and immutable mask identities across length views, including lazy first fill. No native reopen or shaping; explicit root pin protects borrowed native/forced geometry, flatten length-view chains, release exactly once and roll back publication/lease exhaustion. Source stored-glyph fallback uses logical length without clamping existing glyph indices. Physical caret/copy bounds remain original; cursor/split not implemented by this contract. Native authored-font and portable lifetime/capacity checks plus unchanged independent styled-paint oracle.
+
 ## §T
 
 id|status|task|cites
@@ -800,6 +802,8 @@ T220|~|investigate and reduce reported prototype idle CPU and memory with actual
 T221|x|qualify explicit offscreen GPU backend selection through four existing independent pixel suites|V265,V264,V175,I.gpu,I.check
 
 T222|x|prevent idle spin from undrained auxiliary thread/helper messages while preserving owned-window key gates|V266,V175,V224,I.input,I.check
+
+T223|x|port stored logical with_len views without reshaping, preserving explicit line/style owners and glyph queries|V267,V175,I.text,I.check
 
 ## §B
 
@@ -1370,3 +1374,6 @@ B562|2026-11-12|pixel runner appended absolute helper path to native builder con
 B563|2026-11-12|matrix draft used statement-level global C3 conditional and ignored method privacy annotation|use declaration @if for standalone mains and genuinely private nonmethod offscreen opener; V265
 B564|2026-11-12|QS_ALLINPUT/MWMO_INPUTAVAILABLE wait woke on a thread message that HWND-filtered pump never removed|bounded auxiliary-front dispatch with owned-window isolation; real hidden seed38k polls/313ms red, V266
 B565|2026-11-12|native idle runner used sdk output mode rejected by frozen-wave checked/unchecked schema; reconstructed old-source fixture omitted referenced accessibility header|use checked output lane while reporting SDK/O2 scope, copy and hash transitive header before baseline build; V175 unchanged
+B566|2026-11-12|length-view native fixture expected terminal midpoint fallback at an existing forced glyph origin, bypassing pinned stored-glyph search|assert actual glyph3 at24 and fallback1 just beyond24; production query correct, V267 unchanged
+B567|2026-11-12|length-only views allocated independent glyph raster caches and duplicated Atlas entries for identical source glyphs|stage and commit immutable masks at explicitly pinned root; existing integer-translation oracle red then green, V267
+B568|2026-11-12|native view-lifetime fixture assumed four8px glyph origins imply32px caret end, while existing projection preserves original final12px cluster advance|compare retained original caret before/after source release and font reset; physical geometry unchanged, V267

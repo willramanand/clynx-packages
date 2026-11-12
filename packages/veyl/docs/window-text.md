@@ -48,3 +48,20 @@ Source attribution is retained in each adapted module. The
 [operation review](text-service-parity-review.md) distinguishes selected behavior
 from remaining App reporting delivery, complete paint services and broader platform,
 performance, IME and accessibility qualification.
+
+`TextLine.length()` and `StyledTextLine.length()` report logical layout length.
+`with_len(uint)` returns an independent checked owner overriding that metadata
+only. Source text, glyph indices/positions, widths and decoration spans stay
+unchanged, even for zero or a length shorter than existing glyph indices. This
+follows pinned `ShapedLine::with_len` for rendering replacement/invisible text.
+It does not truncate, split or reshape. C3 caret/selection and `copy_text` still
+use physical source-byte bounds; stored glyph-query end fallback uses logical
+length. Logical lengths use the C3 facade's uint domain.
+
+Length views explicitly pin their root layout; chained views flatten to the
+root. Releasing the source owner or clearing fonts leaves independent views
+valid. Length-only views share root raster masks and immutable Atlas keys,
+including when a view fills the cache before the original owner. Every view
+needs explicit release and consumes bounded line registry capacity; native geometry and font pins release only with the final root owner.
+Styled views preserve full original styles/decorations and return the adjusted
+layout through `layout()`. Cursor/split remain separate work.

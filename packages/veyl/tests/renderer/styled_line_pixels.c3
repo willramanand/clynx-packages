@@ -432,9 +432,13 @@ fn void? capture_case(gpu::Offscreen* device,uint sample,uint variant) @noinline
     bool clipped=variant!=0; uint palette=variant;
     ui::Scene* scene=mem::new(ui::Scene); defer mem::free(scene); scene.reset_text()!;
     ui::StyledGlyphInstance[64] first,second; ui::StyledGlyphOp[64] first_ops,second_ops;
-    ui::StyledGlyphLineInfo first_info=scene.prepare_styled_line_glyphs(decorated,first[..],first_ops[..],x,y,height,scale,alignment,{reference_width,true},mode,palette,pass)!;
+    text::StyledTextLine adjusted=decorated.with_len(sample%2 ? uint::max : 0)!;
+    check(adjusted.length()! == (sample%2 ? uint::max : 0) && decorated.length()! == value.len,"Styled metadata override preserves independent source length");
+    // Exercise lazy first fill through either the original owner or its view.
+    ui::StyledGlyphLineInfo first_info=scene.prepare_styled_line_glyphs(variant ? adjusted : decorated,first[..],first_ops[..],x,y,height,scale,alignment,{reference_width,true},mode,palette,pass)!;
     uint uploads=scene.atlas.glyphs.count;
-    ui::StyledGlyphLineInfo second_info=scene.prepare_styled_line_glyphs(decorated,second[..],second_ops[..],second_x,second_y,height,scale,alignment,{reference_width,true},mode,palette,pass)!;
+    ui::StyledGlyphLineInfo second_info=scene.prepare_styled_line_glyphs(variant ? decorated : adjusted,second[..],second_ops[..],second_x,second_y,height,scale,alignment,{reference_width,true},mode,palette,pass)!;
+    adjusted.release()!;
     check(scene.atlas.glyphs.count==uploads,"Integer device translation reuses exact raster/Atlas keys");
     foreach (&instance : second[:second_info.instances]) instance.foreground={0.2f,0.5f,0.07f,0.65f};
     Interval[] expected=mem::new_array(Interval,W*H); defer mem::free(expected);

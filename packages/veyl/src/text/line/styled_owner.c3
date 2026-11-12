@@ -43,6 +43,17 @@ fn StyledTextLine? WeakStyledTextLine.upgrade(self)
     return {self.system,self.token.upgrade()!};
 }
 fn TextLine? StyledTextLine.layout(self) => styled_text_line_resource(self)!.original.clone();
+fn uint? StyledTextLine.length(self) => styled_text_line_resource(self)!.original.length();
+fn StyledTextLine? StyledTextLine.with_len(self,uint length)
+{
+    StyledTextLineData* data=styled_text_line_resource(self)!;
+    StyledTextLineResource resource={mem::new(StyledTextLineData)}; bool published=false;
+    defer { if (!published) resource.dispose(); }
+    resource.data.original=data.original.with_len(length)!;
+    resource.data.styles=data.styles; resource.data.decorations=data.decorations;
+    StyledTextLineOwner token=self.system.state.styled_lines.new(resource)!; published=true;
+    return {self.system,token};
+}
 fn LineMeasurements? StyledTextLine.measurements(self) => styled_text_line_resource(self)!.original.measurements();
 fn uint? StyledTextLine.decoration_count(self) => styled_text_line_resource(self)!.decorations.count;
 fn uint? StyledTextLine.copy_decorations(self,uint start,DecorationRun[] output)

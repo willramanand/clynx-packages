@@ -678,6 +678,42 @@ fn void resolution() @noinline
     checks::check(checks::@fault_is(system.resolve_font(request),text::TEXT_SYSTEM_CLOSED),"Closed service rejects resolved requests");
     io::printn("Synthetic primary resolution V158 passed: full-selector priority, cache kinds/eviction, strict error propagation, stale hit guards and transactional pinned stack");
 }
+fn void length_views() @noinline
+{
+    uint opened=text::backend::face_layout_opened; uint closed=text::backend::face_layout_closed;
+    text::TextSystem system; system.init()!!;
+    text::FontId id=system.font_id(text::font("GPUI-C3-MetricsProbe")!!)!!;
+    text::TextLine original=system.layout_line("m",20,id)!!;
+    uint native_opens=text::backend::retained_open_calls;
+    text::TextLine view=original.with_len(0)!!;
+    text::TextLine next=view.with_len(uint::max)!!;
+    char[1] bytes;
+    checks::check(original.length()!!==1 && view.length()!!==0 && next.length()!!==uint::max && next.copy_text(bytes[..])!!==1 && bytes[0]=='m',"Logical overrides preserve physical source bytes and independent original length");
+    checks::check(text::line_resource(next)!!.layout.state==text::line_resource(original)!!.layout.state && text::backend::retained_open_calls==native_opens && next.measurements()!!.width==original.measurements()!!.width,"Length views pin original geometry without reopening native layout");
+    checks::check(!text::line_resource(text::line_resource(next)!!.source)!!.source.system,"Chained length overrides retain the root directly, avoiding recursive view disposal");
+    text::WeakTextLine weak=view.downgrade()!!; text::WeakTextLine root_weak=original.downgrade()!!;
+    text::TextLine aliased=view; view.release()!!;
+    checks::check(checks::@fault_is(aliased.length(),ownership::STALE_HANDLE) && checks::@fault_is(weak.upgrade(),ownership::STALE_HANDLE),"Length-only views retain independent checked lease identity");
+    original.release()!!; system.clear()!!;
+    text::TextLine upgraded=root_weak.upgrade()!!; upgraded.release()!!;
+    checks::check(next.caret(1)!!.x==20 && next.copy_text(bytes[..])!!==1 && checks::@fault_is(system.close(),ownership::OWNERS_REMAIN),"Derived owner survives source release and font reset while native geometry uses physical bounds");
+    next.release()!!;
+    checks::check(checks::@fault_is(root_weak.upgrade(),ownership::STALE_HANDLE),"Final view releases the last original layout owner");
+    id=system.font_id(text::font("GPUI-C3-MetricsProbe")!!)!!;
+    original=system.layout_line("m",20,id)!!;
+    text::TextLine[63] views; foreach (i,&entry : views) *entry=original.with_len((uint)i)!!;
+    checks::check(checks::@fault_is(original.with_len(2),ownership::CAPACITY) && original.length()!!==1,"View object exhaustion rolls back staged root pin without disturbing original");
+    foreach (&entry : views) entry.release()!!;
+    text::TextLine[255] clones; foreach (&entry : clones) *entry=original.clone()!!;
+    checks::check(checks::@fault_is(original.with_len(2),ownership::CAPACITY),"View root-clone lease exhaustion leaves ownership unchanged");
+    clones[0].release()!!;
+    checks::check(checks::@fault_is(original.with_len(2),ownership::CAPACITY),"Publication exhaustion rolls back the one available staged root lease");
+    view=original.clone()!!; view.release()!!;
+    for (uint i=1;i<clones.len;i++) clones[i].release()!!;
+    original.release()!!; system.close()!!;
+    checks::check(text::backend::face_layout_opened-opened==text::backend::face_layout_closed-closed,"Root and every rejected or successful length view close native layout exactly once");
+    io::printn("Logical line length V267 checks passed: unchanged geometry, root flattening, explicit ownership and capacity rollback");
+}
 fn void run() @noinline
 {
     shaped_glyph_probe_checks::run();
@@ -691,6 +727,7 @@ fn void run() @noinline
     wrapped_owners();
     frame_cache();
     retained_lines();
+    length_views();
     resolution();
     uint opened=text::backend::face_opened; uint closed=text::backend::face_closed;
     text::TextSystem system; system.init()!!;

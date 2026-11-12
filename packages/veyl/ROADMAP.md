@@ -952,3 +952,9 @@ T222 fixes a reproduced native auxiliary-message idle spin while preserving
 owned-window key gates and bounded queue fairness. Hidden old/fixed native
 probes and complete regressions pass; visible-user causation and T220 memory
 reduction work remain open.
+
+T223 adds checked logical line-length views without reshaping or changing
+physical glyph/source/decorations. Root pins flatten view chains and share
+lazy raster masks/Atlas identity. Native checked/portable unchecked O1,67tools
+and12 independent styled GPU frames pass. Cursor/split, broad qualification
+and T220 visible-idle/memory work remain open; fixed61%overall/68%Windows.

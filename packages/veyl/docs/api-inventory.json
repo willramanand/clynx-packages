@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "7f2ac8898fd7b9f3d8f11b7c6e3f48496c049e22b7490d2bc33024703d98427a",
+  "parity_map_digest": "bbad65f43259f41f6e9b00ab1253ea9136a71f8f1aa4f49a84ae25edd79f3d6b",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -95515,7 +95515,38 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::len",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "T223/V267 explicit checked TextLine/StyledTextLine owners preserve stored glyph geometry and source bytes while overriding only logical uint length. Source consuming Arc syntax adapts to a new independently released root-pinned C3 owner; no implicit retain or destruction. Cursor/split remain separate.",
+        "implementation": [
+          {
+            "path": "src/text/line/owner.c3",
+            "detail": "Explicit root-pinned flattened length view and selective resource disposal."
+          },
+          {
+            "path": "src/text/line/queries.c3",
+            "detail": "Logical length separate from physical source bytes."
+          },
+          {
+            "path": "src/text/line/styled_owner.c3",
+            "detail": "Independently owned styles/decorations and adjusted layout."
+          },
+          {
+            "path": "src/text/line/glyph_queries.c3",
+            "detail": "Original stored glyphs with logical end fallback."
+          },
+          {
+            "path": "src/text/line/glyph_paint_cache.c3",
+            "detail": "Root-owned lazy raster staging/commit preserves masks and Atlas identity across metadata views."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-logical-line-length.md",
+            "detail": "Scoped native/portable lifetime, geometry, capacity and independent styled-paint checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -95635,7 +95666,38 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::with_len",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "T223/V267 explicit checked TextLine/StyledTextLine owners preserve stored glyph geometry and source bytes while overriding only logical uint length. Source consuming Arc syntax adapts to a new independently released root-pinned C3 owner; no implicit retain or destruction. Cursor/split remain separate.",
+        "implementation": [
+          {
+            "path": "src/text/line/owner.c3",
+            "detail": "Explicit root-pinned flattened length view and selective resource disposal."
+          },
+          {
+            "path": "src/text/line/queries.c3",
+            "detail": "Logical length separate from physical source bytes."
+          },
+          {
+            "path": "src/text/line/styled_owner.c3",
+            "detail": "Independently owned styles/decorations and adjusted layout."
+          },
+          {
+            "path": "src/text/line/glyph_queries.c3",
+            "detail": "Original stored glyphs with logical end fallback."
+          },
+          {
+            "path": "src/text/line/glyph_paint_cache.c3",
+            "detail": "Root-owned lazy raster staging/commit preserves masks and Atlas identity across metadata views."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-logical-line-length.md",
+            "detail": "Scoped native/portable lifetime, geometry, capacity and independent styled-paint checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -151484,11 +151546,11 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 76,
+    "reviewed_items": 78,
     "statuses": {
-      "adapted": 70,
+      "adapted": 72,
       "partial": 6,
-      "unreviewed": 5101
+      "unreviewed": 5099
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

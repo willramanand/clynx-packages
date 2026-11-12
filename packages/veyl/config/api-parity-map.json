@@ -2531,6 +2531,72 @@
           "detail": "Executed SDK fake startup/restore/hidden/retry and portable value/Host cases."
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::len",
+      "status": "adapted",
+      "reason": "T223/V267 explicit checked TextLine/StyledTextLine owners preserve stored glyph geometry and source bytes while overriding only logical uint length. Source consuming Arc syntax adapts to a new independently released root-pinned C3 owner; no implicit retain or destruction. Cursor/split remain separate.",
+      "implementation": [
+        {
+          "path": "src/text/line/owner.c3",
+          "detail": "Explicit root-pinned flattened length view and selective resource disposal."
+        },
+        {
+          "path": "src/text/line/queries.c3",
+          "detail": "Logical length separate from physical source bytes."
+        },
+        {
+          "path": "src/text/line/styled_owner.c3",
+          "detail": "Independently owned styles/decorations and adjusted layout."
+        },
+        {
+          "path": "src/text/line/glyph_queries.c3",
+          "detail": "Original stored glyphs with logical end fallback."
+        },
+        {
+          "path": "src/text/line/glyph_paint_cache.c3",
+          "detail": "Root-owned lazy raster staging/commit preserves masks and Atlas identity across metadata views."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-logical-line-length.md",
+          "detail": "Scoped native/portable lifetime, geometry, capacity and independent styled-paint checks."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::with_len",
+      "status": "adapted",
+      "reason": "T223/V267 explicit checked TextLine/StyledTextLine owners preserve stored glyph geometry and source bytes while overriding only logical uint length. Source consuming Arc syntax adapts to a new independently released root-pinned C3 owner; no implicit retain or destruction. Cursor/split remain separate.",
+      "implementation": [
+        {
+          "path": "src/text/line/owner.c3",
+          "detail": "Explicit root-pinned flattened length view and selective resource disposal."
+        },
+        {
+          "path": "src/text/line/queries.c3",
+          "detail": "Logical length separate from physical source bytes."
+        },
+        {
+          "path": "src/text/line/styled_owner.c3",
+          "detail": "Independently owned styles/decorations and adjusted layout."
+        },
+        {
+          "path": "src/text/line/glyph_queries.c3",
+          "detail": "Original stored glyphs with logical end fallback."
+        },
+        {
+          "path": "src/text/line/glyph_paint_cache.c3",
+          "detail": "Root-owned lazy raster staging/commit preserves masks and Atlas identity across metadata views."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-logical-line-length.md",
+          "detail": "Scoped native/portable lifetime, geometry, capacity and independent styled-paint checks."
+        }
+      ]
     }
   ]
 }

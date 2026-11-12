@@ -89,8 +89,30 @@ fn void capture_failures() @noinline
     line.release()!!; system.close()!!; file.release()!!; registry.close()!!;
     checks::check(dw::live_objects==baseline,"Native failed/retried query capture balances physical resources");
 }
+fn void length_views() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry registry; registry.init()!!;
+    text::FontFile file=text::font_bytes(&registry,font_fixture::NARROW[..])!!;
+    text::TextSystem system; system.init()!!;
+    text::TextLine original=system.layout_line("ABAB",20,system.font_id(file.select("GPUI-C3-TestFont")!!)!!,{},text::line_force_width(8)!!)!!;
+    text::ShapedGlyph[4] before,after;
+    (void)original.copy_shaped_glyphs(0,before[..])!!;
+    uint objects=dw::live_objects;
+    text::TextLine view=original.with_len(1)!!;
+    checks::check(view.length()!!==1 && original.length()!!==4 && view.closest_index_for_x(49)!!==1 && view.closest_index_for_x(24)!!==3 && view.closest_index_for_x(24.001f)!!==1,"Stored glyph at the width midpoint wins before exactly-one logical byte end fallback");
+    checks::check(view.index_for_x(23)!!.index==2 && view.font_id_for_index(3)!!.found && view.x_for_index(3)!!==24,"Metadata override never clamps stored glyph indices or physical fonts to reported length");
+    text::TextLine long_view=view.with_len(uint::max)!!;
+    checks::check(long_view.closest_index_for_x(49)!!==uint::max && long_view.copy_shaped_glyphs(0,after[..])!!==4 && dw::live_objects==objects,"Length-only queries reuse the captured physical layout without native object allocation");
+    foreach (i,glyph : before) checks::check(glyph.id.value==after[i].id.value && glyph.index==after[i].index && glyph.position.x==after[i].position.x && glyph.position.y==after[i].position.y,"Every original forced glyph remains byte-for-byte geometrically equivalent");
+    text::Caret end=original.caret(4)!!;
+    original.release()!!; view.release()!!; file.release()!!; system.clear()!!;
+    checks::check(long_view.caret(4)!!.x==end.x && long_view.caret(4)!!.y==end.y && long_view.caret(4)!!.height==end.height && long_view.shaped_counts()!!.glyphs==4,"Final length view owns original physical font and forced geometry after caller release/reset");
+    long_view.release()!!; system.close()!!; registry.close()!!;
+    checks::check(dw::live_objects==baseline,"Length-view source pins, physical capture and native layout release exactly once");
+}
 fn void run()
 {
-    exact_geometry(); physical_font_lifetime(); capture_failures();
+    exact_geometry(); physical_font_lifetime(); capture_failures(); length_views();
     io::printn("Stored glyph V194 native checks passed: fractional source order, midpoint/ligature/forced/empty edges and actual primary/fallback weak-font lifetimes");
 }

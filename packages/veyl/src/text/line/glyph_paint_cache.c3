@@ -8,6 +8,7 @@ struct LineRasterEntry @private { LineRasterKey key; GlyphSnapshotData raster; }
 struct LineRasterCache @private { LineRasterEntry[64] entries; uint count; }
 struct LineRasterWork @private
 {
+    TextLineData* owner;
     LineRasterCache* target; bool fresh;
     LineRasterEntry[64] pending; uint count;
     GlyphSnapshotData*[64] sources; LineRasterKey[64] keys; uint used;
@@ -32,11 +33,15 @@ fn void LineRasterWork.close(&self)
 }
 fn uint? stage_line_raster(TextLineData* data,LineRasterWork* work,LineRasterKey key) @private
 {
+    // Length-only views retain exactly the same physical glyphs. Keep raster
+    // identity and mask ownership at their pinned root, including lazy fills.
+    if (data.source.system) data=line_resource(data.source)!;
     foreach (i,existing : work.keys[:work.used]) if (same_raster_key(existing,key)) return (uint)i;
     if (work.used==64) return TEXT_FULL~;
     if (!key.options.valid()) return INVALID_TEXT~;
     if (!work.target)
     {
+        work.owner=data;
         work.target=data.rasters;
         if (!work.target) { work.target=mem::new(LineRasterCache); work.fresh=true; }
     }
@@ -60,11 +65,11 @@ fn uint? stage_line_raster(TextLineData* data,LineRasterWork* work,LineRasterKey
     uint index=work.used++; work.sources[index]=source; work.keys[index]=key;
     return index;
 }
-fn void commit_line_rasters(TextLineData* data,LineRasterWork* work) @private
+fn void commit_line_rasters(TextLineData* ignored,LineRasterWork* work) @private
 {
     if (!work.target) return;
     foreach (&entry : work.pending[:work.count])
     { work.target.entries[work.target.count++]=*entry; entry.raster.masks={}; }
     next_glyph_snapshot_identity+=(ulong)work.count;
-    work.count=0; data.rasters=work.target; work.fresh=false;
+    work.count=0; work.owner.rasters=work.target; work.fresh=false;
 }

@@ -226,3 +226,8 @@ T222 fixes the controlled native auxiliary-message busy spin and updates the
 checked core-only prototype executable. Full native/portable suites,67 tooling
 tests, actual hidden seed regression and prototype headless checks pass. Visible
 user causation and memory work remain open; planning stays61% overall /68% Windows.
+
+T223 ports logical line-length overrides with independent checked owners,
+unchanged stored geometry/decorations and shared root raster identities. Full
+native/portable suites,67tools and12GPUframes/368,640channels pass. Cursor/split
+remain; planning stays61%overall/68%Windows, API semantic coverage unset.
