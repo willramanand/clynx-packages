@@ -61,6 +61,8 @@ struct CacheSnapshot @private
 {
     CacheKey key; CacheSavedNode[] nodes; el::Namespace[] namespaces;
     CachePackets packets; CachePiece[] pieces; gpui::Dependencies reads; CacheChild[] children;
+    el::TextLayoutUse[] text_ranges;
+    text::LineLayoutIndex text_index; bool text_bound;
 }
 struct CacheData @private
 {

@@ -123,8 +123,12 @@ fn void commit_listeners(State* state) @private
     }
     ListenerBank* previous=runtime.current;runtime.current=candidate;runtime.draft=previous;
     runtime.building=false;runtime.token={};runtime.token_used=true;
-    // Frame.commit reserves the busy scope before its first visible mutation.
-    drop_listener_bank(previous);
+    // Retain the old owners through visual/semantic publication. Their final
+    // disposal can call arbitrary application code, including font invalidation.
+}
+fn void retire_listeners(State* state) @private
+{
+    if(state.listeners)drop_listener_bank(state.listeners.draft);
 }
 fn bool has_node_listeners(State* state,uint index) @private => state.listeners && state.listeners.draft.nodes[index].owners.count>0;
 fn bool has_event_listeners(State* state) @private => state.listeners && state.listeners.current.has_listeners;

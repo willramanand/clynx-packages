@@ -31,6 +31,12 @@ polish follow functional breadth; full GPUI core/parity remains the goal. See
 [progress ledger](docs/port-progress.md): 61% overall / 68% Windows, excluding Kit.
 The implementation notes below retain their historical milestone sequence.
 
+T228-T232 add automatic Tree/Frame text-cache transactions and retained built-in
+paragraph/color preparation, ordered cache usage replay, publication-safe final
+capture retirement, and Windows per-glyph emoji classification. Complete optimized
+Windows/portable checks pass; see [validation](docs/validation-automatic-window-text.md).
+Broader painting formats and native/platform qualification remain open.
+
 T219 connects scoped Window key consumption to Host native decisions, with saved
 acknowledgement retry and acknowledgement-before-retirement ordering. Existing
 standalone/prototype dispatch remains explicit; broader T211 closure stays open.

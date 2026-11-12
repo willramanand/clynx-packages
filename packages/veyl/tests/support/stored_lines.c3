@@ -13,7 +13,7 @@ fn text::StyledTextLine fixture(text::WindowTextSystem* service)
     text::TextLineData* data=text::line_resource(raw)!!; data.layout.metrics.trailing_width=40;
     backend::RichProbe* probe=data.layout.state; probe.shape_counts={1,2,4};
     probe.shape_runs[0]={0,0,2,20,false,false}; probe.shape_runs[1]={0,2,2,20,false,false};
-    foreach (i,&glyph : probe.shape_glyphs[:4]) *glyph={{(uint)i+1},{(float)i*10,0},(uint)i};
+    foreach (i,&glyph : probe.shape_glyphs[:4]) *glyph={{(uint)i+1},{(float)i*10,0},(uint)i,false};
     return line;
 }
 fn void text_is(text::StyledTextLine line,String expected)

@@ -5,6 +5,14 @@
 single-line layout, styled shaping, cached scalar/em widths and retained multiline
 shaping. Fractional sizes remain exact cache inputs.
 
+App `bind_text_system` enables automatic Tree-owned services. Each admitted
+`Frame.text_system()` borrows its Tree's service; frame transactions commit or
+roll back cache generations, and cached views replay retained usage ranges.
+Built-in label, paragraph, color-text and editable-region preparation consumes
+this service. See [automatic window text](automatic-window-text.md) for binding,
+lifetime and clamp distinctions. Focused portable frame checks passed in Fast;
+optimized frozen milestone validation remains pending.
+
 `shape_line` returns a checked `StyledTextLine`. Its layout owns an independent
 line lease; decoration snapshots contain copied colors and lengths. Foreground,
 underline and strike changes split native shaping; background-only changes do not.
@@ -46,7 +54,7 @@ and skips the hook.
 
 Source attribution is retained in each adapted module. The
 [operation review](text-service-parity-review.md) distinguishes selected behavior
-from remaining App reporting delivery, complete paint services and broader platform,
+from native missing-grapheme detection, complete paint services and broader platform,
 performance, IME and accessibility qualification.
 
 `TextLine.length()` and `StyledTextLine.length()` report logical layout length.
@@ -68,3 +76,9 @@ layout through `layout()`. Stored `split_at` and forward styled cursors now
 preserve captured glyphs and root raster identity; see
 [stored transforms](stored-line-transforms.md) for lifecycle, source boundary
 rules and explicit limits of native paragraph-only C3 extras.
+
+`ShapedGlyph.is_emoji` stores per-glyph backend classification. Windows uses
+color-font capability plus a singleton color translation probe; stored transforms
+preserve the bit. T232 passes [optimized frozen validation](validation-automatic-window-text.md).
+This metadata does not add SVG, bitmap or COLR paint-tree rendering, or establish
+native missing-glyph detection.

@@ -4,8 +4,20 @@
 module text;
 import input, platform;
 struct WindowTextSystem { LineCache cache; }
-fn void? WindowTextSystem.init(&self,TextSystem* system) => self.cache.init(system);
-fn void? WindowTextSystem.close(&self) => self.cache.close();
+fn void? WindowTextSystem.init(&self,TextSystem* system)
+{
+    if (self.cache.anchor) return LINE_CACHE_INITIALIZED~;
+    if (!system) return TEXT_SYSTEM_CLOSED~;
+    text_system_ok(system)!;
+    if (system.state.window_services==uint::max) return TEXT_FULL~;
+    self.cache.init(system)!; system.state.window_services++;
+}
+fn void? WindowTextSystem.close(&self)
+{
+    line_cache_owner_ok(&self.cache)!;
+    TextSystem* system=self.cache.system; text_system_ok(system)!;
+    self.cache.close()!; system.state.window_services--;
+}
 fn void WindowTextSystem.dispose(&self) { if (self.cache.anchor && !self.cache.closed) self.close()!!; }
 fn TextSystem*? WindowTextSystem.system(&self) { line_cache_ok(&self.cache)!; return self.cache.system; }
 fn LineLayoutIndex? WindowTextSystem.layout_index(&self) => self.cache.layout_index();

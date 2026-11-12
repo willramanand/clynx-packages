@@ -29,11 +29,17 @@ fn void finish_cache_frames(State* state,bool committed) @private
                 ui::views::drop_cache_snapshot(prior);data.registry.mutating=mutating;
             }
             if(committed){data.bound_tree=state.owner.identity;data.bound_path=node.path;}
+            if(committed && record.hit)
+            {
+                mem::free(data.snapshot.text_ranges);data.snapshot.text_ranges=record.text_ranges;record.text_ranges={};
+                data.snapshot.text_index=record.text_index;
+            }
             ui::views::drop_cache_snapshot(record.pending);record.pending=null;
             data.busy=false;record.pin.release()!!;record.data=null;
         }
         if(record.description){ui::dynamic::drop_description(record.description);record.description=null;}
         if(!record.replay_borrowed)mem::free(record.replay);
         record.replay={};record.replay_borrowed=false;record.replay_only=false;record.replay_count=0;
+        mem::free(record.text_ranges);record.text_ranges={};
     }
 }

@@ -11,6 +11,7 @@ optional QuickJS, precise VeryaOS/Lumen and Vortex/Ember & Ash proofs.
 ## §C
 
 - Separate project; Helios/Vortex unchanged.
+- 2026-11-12 user steering ! up to3 concurrent fresh bounded-task subagents plus orchestrator; keep independent useful work active, no reuse for new tasks, lighter models where suitable; narrow context/results and focused editing checks, full frozen milestone validation.
 - 2026-11-10 user direction ! GPUI core continues; GPUI Kit outside current objective except concrete capability reuse justified by framework/POC requirements. Existing Kit slice retained, no catalog expansion by default.
 - Supplied native-ui-framework-design.md ! ultimate product target; VeryaOS design ZIP + Helios Vortex launcher ! distinct visual/behavior references, not new tool permissions or authorization to migrate Helios. Reference provenance/deviations/priorities: docs/product-direction.md + docs/reference/sources.json.
 - User authorizes fast experimental iteration; broad qualification deferred.
@@ -532,6 +533,16 @@ V270: App missing-glyph delivery ! explicit checked TextSystem binding, one pers
 
 V271: focused build loop ! explicit tests/focused C3 entry replaces only portable main; same selected production/backend and ownership checks. Fast O0 requires focused entry, full default stays O1; distinct output case and exact scope reporting, frozen inputs supported. Fast result never substitutes for optimized/full milestone proof; record actual turnaround before revising schedule.
 
+V272: window text ownership/transaction ! each live WindowTextSystem pins parent even empty, count admission/close atomic and App unbind refuses attachments. Transaction owns working clones of both cache generations, preserves original owners/indices/epoch/frame until commit; abort after reuse/truncate restores exact originals. Checked stable header/thread/nesting/parent epoch/generation/capacity; commit preflights before single rotation, no implicit assignment retain.
+
+V273: automatic UI text cache ! Tree owns stable per-window service lazily from checked App binding, Frame starts/aborts/commits transaction with visual publication. Actual single/styled/wrapped/paragraph/color/editable preparation uses retained service; cached view/custom/deferred usage ranges replay into fresh current indices without reshaping. Validate cache/binding/font epoch before packet restore; repeated/nested hits and failed-frame rollback preserve geometry and text owners. Retire final listener/list captures after visual/semantic publication under busy guard; precommit font change still aborts. Unbound legacy path remains supported; source full-frame/epoch tests, no broader live qualification.
+
+V274: retained paragraph/color atlas ! preserve physical LF rows, existing UI clamp, styles/font boundaries, empty lines, alignment, density/fractional phase, layers and atomic Atlas publication while borrowing service-cached originals/plans. Omitted FontRuns select uniform base font for ordinary built-ins and all-empty physical paragraphs. Pixel-cache hits still record layout use; retained hit performs no native open/configure/shape. Do not substitute shape_text soft-boundary clamp for existing paragraph row semantics.
+
+V275: compact native build args ! live source/test/entry arguments relative to explicit project compile root; links/outputs stay absolute, caller location restored on success/fault. Preserve checks/optimization/target policy and strict project membership, avoid Windows command limit as port grows.
+
+V276: shaped glyph emoji metadata ! copied per-glyph is_emoji follows pinned backend semantics; Windows color-font gate plus independent singleton14em zero-offset natural palette0 translation success over source image formats, not advertised-format flags. Preserve through retained clone/stored/split views; no new painting-format claim.
+
 ## §T
 
 id|status|task|cites
@@ -819,6 +830,12 @@ T225|x|port source forward styled-line cursors with ordered traversal, visual-or
 T226|x|integrate App missing-glyph callbacks with generation-aware Subscription replacement, persistent foreground delivery and checked text-service teardown|V270,V195,V175,I.text,I.tasks,I.check
 
 T227|x|add focused portable verification entries and fast draft compile mode while retaining optimized full milestone checks|V271,V175,I.check
+
+T228|x|add checked window-text parent ownership and transactional cache frame lifecycle|V272,V270,V175,I.text,I.check
+T229|x|integrate actual per-window Tree/Frame text services and cached usage replay with rollback|V273,V272,V209,V175,I.text,I.elements,I.check
+T230|x|retain original paragraph/color shaping through atlas compositors with unchanged UI geometry and phase semantics|V274,V272,V175,I.text,I.check
+T231|x|compact live native compiler source arguments with scoped compile root|V275,V175,I.check
+T232|x|propagate pinned per-glyph emoji classification into captured/stored shaped values|V276,V175,I.text_lines,I.check
 
 ## §B
 
@@ -1398,3 +1415,11 @@ B571|2026-11-12|new reporting fixture joined optional unwrap and equality into i
 B572|2026-11-12|new callback fixture assumed App.cancel_tasks could run during App.flush despite established REENTRANT_FLUSH guard|assert rejection preserves scoped report/capture, then shut executor down outside delivery; fixture-only, V270 unchanged
 B573|2026-11-12|App.cancel_subscriptions bypassed fallible preparation and could dispose earlier captures before current reporter reset trapped at generation max|preflight all cancellation hooks before bulk mutation; focused old/new red-green regression preserves both observers/sink, V270
 B574|2026-11-12|old frozen-rejection helper used dot root after Push-Location while .NET path normalization used original process cwd, doubling snapshot prefix for testing sources|explicit absolute InputRoot in diagnostic helper; production/fixture inputs unchanged, V175
+B575|2026-11-12|new frame text fixture omitted void return, explicit private-test import and required if/else braces|mechanical fixture corrections before runtime execution; V273 unchanged
+B576|2026-11-12|live native project all-absolute source arguments reached38830 chars before options, exceeding Windows process limit|relative explicit sources reduce to24669 chars with scoped root and unchanged compiler policy; fake compiler success/fault checks, V275
+B577|2026-11-12|frame fixture selected synthetic font that shaped arbitrary text but rejected full plain raster|use supported MetricsProbe m20 for portable real built-in shaping/paint; focused checked Fast passes, fixture-only V273 unchanged
+B578|2026-11-12|Frame.commit retired old listener/list captures after text preflight but before scene publication; arbitrary final disposal could change font epoch across admission boundary|defer retirement until visual/semantic publication under existing busy guard; precommit reset still aborts, retirement reset refreshes next frame; V273
+B579|2026-11-12|new compositor test output clarification added naked if/else after successful run; retirement fixture guessed wrong accessibility status field|brace output branches and use existing Status.epoch; native whole-runtime type check passes; mechanical fixtures V273,V274 unchanged
+B580|2026-11-12|first snapshot overlapped final retirement regression edits and correctly rejected changed input|discard unpublished wave a; freeze b only after explicit final readiness, V175 unchanged
+B581|2026-11-12|postpublication variable-capture disposal could reenter a Tree without listener/semantic banks because busy guard admission ignored list captures|preflight variable capture presence too; standalone final-list-owner regression asserts rebuild/close FRAME_BUSY after publication, V273
+B582|2026-11-12|cached_paragraph_runs required explicit runs for nonempty LF bytes, rejecting uniform-font built-ins and all-empty paragraphs; portable fixture used explicit coverage and missed path|accept omitted runs as uniform base font; retain strict explicit coverage and add uniform/empty native regression, V274

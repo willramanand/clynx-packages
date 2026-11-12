@@ -76,7 +76,7 @@ fn void authored_capture() @noinline
     backend::RichProbe* probe=text::line_resource(original)!!.layout.state;
     probe.shape_counts.runs=2; probe.shape_counts.glyphs=2;
     probe.shape_runs[0]={0,0,1,20,false,false}; probe.shape_runs[1]={0,1,1,20,false,false};
-    probe.shape_glyphs[0]={{2},{0,0},0}; probe.shape_glyphs[1]={{3},{24,0},2};
+    probe.shape_glyphs[0]={{2},{0,0},0,false}; probe.shape_glyphs[1]={{3},{24,0},2,false};
     ui::Scene* scene=mem::new(ui::Scene); defer mem::free(scene); scene.reset_text()!!;
     ui::StyledGlyphInstance[8] instances; ui::StyledGlyphOp[16] operations;
     ui::StyledGlyphLineInfo info=prepare(scene,line,instances[..],operations[..],0,0,ui::GlyphLinePaintPass.FOREGROUND)!!;

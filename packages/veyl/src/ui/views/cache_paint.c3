@@ -30,6 +30,7 @@ fn void? stage_cache_snapshots(State* state) @private
         bool keep=false;defer {if(!keep)ui::views::drop_cache_snapshot(candidate);}
         candidate.key=record.key;candidate.reads=record.reads;
         ui::views::CacheSkip skip=snapshot_cache_nodes(state,(uint)root,candidate)!;
+        if(skip==ui::views::CacheSkip.NONE)capture_cache_text(state,root,candidate)!;
         if(skip==ui::views::CacheSkip.NONE)skip=capture_cache_children(state,root,candidate)!;
         if(skip==ui::views::CacheSkip.NONE)skip=capture_cache_pieces(state,root,candidate)!;
         data.skip=skip;if(skip!=ui::views::CacheSkip.NONE)continue;

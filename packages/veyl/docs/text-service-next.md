@@ -10,34 +10,39 @@ not a global completeness denominator.
 
 The remaining coherent packages are:
 
-1. Automatic per-window cache lifecycle and application integration. App
-   missing-glyph callbacks now have checked binding, replacement, cancellation
-   and persistent foreground delivery; see app-missing-glyphs.md. Stored queries,
-   with_len, split_at and cursors are delivered. WindowTextSystem frame hooks
-   remain caller-driven; Tree/Frame must own services, transact begin/abort/commit
-   and replay cache usage ranges automatically. Rotating an unused cache is
-   insufficient: built-in preparation must consume the owned service.
+1. Automatic per-window integration is implemented in T228–T230: App binding,
+   Tree-owned services, frame begin/abort/commit and cached-view usage replay.
+   Built-in labels, paragraphs, color text and editable regions consume the
+   retained service. See [automatic window text](automatic-window-text.md).
+   Complete optimized Windows/portable checks pass the corrected 1,123-input
+   [frozen milestone](validation-automatic-window-text.md). App callback binding and delivery
+   are documented in [App reporting](app-missing-glyphs.md).
 2. Backend missing-grapheme detection according to platform support. The pinned
    Windows sink remains no-op; reporting transport and injected callback tests
    do not establish actual detection. Broader platform reporting remains open.
 3. Retained styled wrapping and wider painting integration. Single-line
    GlyphScene painting has independent SDK-origin/mask and authored-decoration
    pixel checks, including forced positions, alignment and logical length views.
-   Broader phase/scale/platform qualification remains separate. T157 styled
-   wrapped packets remain uncached, and their paint route still needs an
-   independent pixel oracle.
+   Broader phase/scale/platform qualification remains separate. Raw retained
+   styled wrapped paint still lacks a paint-time alignment-width override and
+   an independent pixel oracle; automatic built-in paragraph integration does
+   not close these gaps. Packet caching is a C3 optimization opportunity, rather
+   than a requirement of the pinned paint method itself.
 4. Wider raster formats and integration. SVG/bitmap formats and COLR paint trees
    are not rendered by flat-COLR support. Image-format metadata alone does not
-   implement them. Broad typography,
+   implement them. T232 adds per-glyph `ShapedGlyph.is_emoji` classification
+   on Windows, with optimized frozen native validation. Classification
+   does not provide these painting formats. Broad typography,
    platform, IME, accessibility and performance qualification remain separate.
 
 Preserve delivered source distinctions: shape_line/layout_line ignore background
 changes for shaping boundaries; shape_text includes them. Global multiline clamp
-counts soft boundaries, not physical rows. Existing ordinary colored paragraphs
-reopen layouts and cannot stand in for retained styled shape_text painting.
+counts soft boundaries, not physical rows. Automatic built-in paragraph/color
+preparation now uses the retained service; its physical-row clamp remains distinct
+from raw retained styled `shape_text` painting and its soft-boundary clamp.
 
 Source basis: pinned text_system.rs, text_system/line.rs,
 text_system/line_wrapper.rs, PlatformTextSystem and the Windows direct_write.rs
 implementation. No replacement completion-hour estimate is supported. Fixed
-planning progress is61% overall /68% Windows, Kit excluded; API coverage
+planning progress is 61% overall / 68% Windows, Kit excluded; API coverage
 remains unset.

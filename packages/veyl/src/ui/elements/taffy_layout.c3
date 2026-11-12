@@ -25,6 +25,10 @@ fn void? prepare_node_content(State* state,uint i) @private
         String value=(String)state.text[node.text_offset:node.text_length];
         if (responsive_text(node.style))
         { node.text_run=limited_text_request(state,node,1000000,false,false,false)!; }
+        else if(state.text_bound && !node.style.hard_text)
+        {node.text_run=service_line(state,node,!node.style.wrap_text && !node.style.editable && !state.measurement)!;}
+        else if(state.text_bound)
+        {node.text_run=service_paragraph(state,node,value,1000000,node.font_runs,node.styled_runs,false,false,text::TextAlignment.START,0,node.style.font_face)!;}
         else if (node.style.hard_text)
         {
             if (node.style.rich)
@@ -86,6 +90,11 @@ fn frame_ly::Size? frame_measure(LayoutPass* pass, frame_ly::LayoutId id, frame_
         if (input.known.width.known) { width=math::min(width,input.known.width.pixels); }
         else if (input.available.width.kind==frame_ly::SpaceKind.DEFINITE) { width=math::min(width,math::max(0.0f,input.available.width.pixels)); }
         String value=(String)pass.state.text[node.text_offset:node.text_length];
+        if(pass.state.text_bound)
+        {
+            text::Run result=service_paragraph(pass.state,node,value,width,node.font_runs,node.styled_runs,false,node.style.wrap_text,text::TextAlignment.START,0,node.style.font_face)!;
+            return {result.width,result.height};
+        }
         if (node.style.hard_text)
         {
             if (node.style.rich)
@@ -243,6 +252,11 @@ fn void? finish_text_content(State* state,NodeData* node,ui::Rect area) @noinlin
     if (responsive_text(node.style))
     {
         node.text_run=limited_text_request(state,node,area.width,!state.measurement,true,true)!;
+    }
+    else if(state.text_bound)
+    {
+        String value=(String)state.text[node.text_offset:node.text_length];
+        node.text_run=service_paragraph(state,node,value,area.width,node.font_runs,node.styled_runs,!state.measurement,node.style.wrap_text,wrapped_alignment(node.style.text_alignment),0,node.style.font_face)!;
     }
     else if (node.style.hard_text)
     {

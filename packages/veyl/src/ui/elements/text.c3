@@ -86,7 +86,7 @@ fn void? paint_text(State* state, NodeData* node) @private
             {
                 float remaining = end - (float)start;
                 uint requested = remaining > text::WIDTH ? text::WIDTH : (uint)math::ceil(remaining);
-                text::Run tile = state.staging.atlas.prepare_region(value, node.style.font_size, start, requested,node.style.font_face,node.style.text_options)!;
+                text::Run tile = state.text_bound ? service_line_region(state,node,start,requested)! : state.staging.atlas.prepare_region(value, node.style.font_size, start, requested,node.style.font_face,node.style.text_options)!;
                 state.staging.@clip({x + (float)start, area.y, (float)tile.span, area.height})
                 {
                     state.staging.shaped_run(tile, x, y, node.style.foreground)!;

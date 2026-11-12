@@ -1,5 +1,5 @@
 module ui::elements;
-import ui::views @public,ui::dynamic @public,gpui @public,ui,gpu,image;
+import ui::views @public,ui::dynamic @public,gpui @public,ui,gpu,image,text;
 alias cv=module ui::views;
 alias dyn=module ui::dynamic;
 struct CacheRecord @private
@@ -9,6 +9,8 @@ struct CacheRecord @private
     cv::CacheSnapshot* pending;
     cv::CacheKey key; gpui::Dependencies reads;
     gpu::Quad[] replay;
+    TextLayoutUse[] text_ranges;
+    text::LineLayoutIndex text_index;
     ulong epoch; uint first,last,replay_count;
     bool resolved,hit,volatile_read,changed,unsupported,replay_only,replay_borrowed;
 }

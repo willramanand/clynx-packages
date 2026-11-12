@@ -1,5 +1,5 @@
 module ui::views;
-import ui::elements @public,ui::dynamic @public,gpui @public,ui,gpu;
+import ui::elements @public,ui::dynamic @public,gpui @public,ui,gpu,text;
 alias el=module ui::elements;
 alias dynamic=module ui::dynamic;
 fn el::Node? CachedView.mount(self,el::Frame frame,el::Node parent,el::Element description)
@@ -35,7 +35,12 @@ fn void? render_cache_miss(el::Frame frame,uint root) @private
     CacheBuildScope scope={data.registry.building,state,root,data};data.registry.building=&scope;defer data.registry.building=scope.previous;
     el::Phase prior=state.phase;state.phase=el::Phase.BUILD;defer state.phase=prior;
     uint start=state.node_count;
+    text::LineLayoutIndex text_start;uint text_checkpoint=state.text_use_count;
+    if(state.text_bound)text_start=el::text_use_start(state)!;
     render_into_existing(data.view,frame,{frame,root})!;
+    // Direct render consumers precede separately recorded per-node layout and
+    // phase callbacks. Preserve their source order without overlapping ranges.
+    if(state.text_bound)el::text_render_end(state,&state.nodes[root],text_start,text_checkpoint)!;
     el::validate_cached_materializations(state,root)!;
     el::prepare_customs(state)!;
     for(uint index=start;index<state.node_count;index++)el::prepare_node_content(state,index)!;
@@ -55,6 +60,7 @@ fn void? resolve_cache_roots(el::Frame frame,uint scope_root=el::LIMIT) @private
         bool hit=!el::missed_cache_ancestor(state,root) && !data.dirty && !data.saturated && !data.options.volatile_view && !record.unsupported && data.snapshot && same_cache_key(&record.key,&data.snapshot.key) && same_cache_description(record.description,data.snapshot.nodes[0].description)!;
         if(hit)hit=cache_children_valid(data.snapshot)!;
         if(hit)hit=el::cache_scrolls_current(state,data.snapshot)!;
+        if(hit)hit=el::cache_text_current(state,data.snapshot)!;
         if(hit && !valid_cache_pieces(data.snapshot))return el::INVALID_ELEMENT~;
         if(hit)
         {
@@ -65,6 +71,7 @@ fn void? resolve_cache_roots(el::Frame frame,uint scope_root=el::LIMIT) @private
         }
         if(hit)
         {
+            el::reuse_cache_text(state,root,data.snapshot)!;
             el::Phase prior=state.phase;state.phase=el::Phase.BUILD;
             defer state.phase=prior;
             el::restore_cache_nodes(frame,root,data.snapshot)!;

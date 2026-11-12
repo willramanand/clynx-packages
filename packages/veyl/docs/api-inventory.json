@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "a9e4bd1be870681133c050e9055cb28d2925ae078e08d512d6681996c93fad26",
+  "parity_map_digest": "451625f403cfceea4c71fc0e94c041c204b53f5d57356135c3be12e295b3721b",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -94120,11 +94120,15 @@
       "id": "crates/gpui/src/text_system.rs::WindowTextSystem::method::em_layout_width",
       "status": "adapted",
       "review": {
-        "reason": "Delegate cached scalar layout width for m. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. T156 C plus the snapshot-pointer source overlay passes all four focused O1 Window modes with unchanged assertions. Final root frozen integration qualification remains separate; full Window/ShapedLine APIs and unrelated IME/accessibility are outside this operation.",
+        "reason": "Delegate cached scalar layout width for m. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. Bound Apps now attach this service lazily to each Tree and expose a checked Frame borrow; frame transactions rotate caches only on commit and restore retained owners and usage indices on abort. Cached views replay ordered layout-use ranges into fresh indices, including nested and deferred phases. Full Window paint/platform parity and broad performance/IME/accessibility qualification remain outside this operation; current frozen integration results are recorded separately.",
         "implementation": [
           {
             "path": "src/text/window/services.c3",
             "detail": "WindowTextSystem.em_layout_width"
+          },
+          {
+            "path": "src/ui/elements/text_service.c3",
+            "detail": "Tree-owned service, checked Frame.text_system borrow, built-in consumers and ordered cached-view layout usage capture/replay."
           }
         ],
         "evidence": [
@@ -94143,6 +94147,10 @@
           {
             "path": "docs/text-service-parity-review.json",
             "detail": "Exact pinned source declaration/signature and selected operation review."
+          },
+          {
+            "path": "docs/automatic-window-text.md",
+            "detail": "Automatic Tree/Frame integration, transactional cache rotation and rollback, usage replay and explicit bounded ownership/paint qualification limits; no current frozen check pass inferred."
           }
         ]
       }
@@ -94207,11 +94215,15 @@
       "id": "crates/gpui/src/text_system.rs::WindowTextSystem::method::layout_line",
       "status": "adapted",
       "review": {
-        "reason": "Resolve TextRun fonts; merge adjacent identical resolved fonts only when color/underline/strike match, ignoring background-only changes; cache by required shaping boundaries and optional force width. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. T156 C plus the snapshot-pointer source overlay passes all four focused O1 Window modes with unchanged assertions. Final root frozen integration qualification remains separate; full Window/ShapedLine APIs and unrelated IME/accessibility are outside this operation.",
+        "reason": "Resolve TextRun fonts; merge adjacent identical resolved fonts only when color/underline/strike match, ignoring background-only changes; cache by required shaping boundaries and optional force width. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. Bound Apps now attach this service lazily to each Tree and expose a checked Frame borrow; frame transactions rotate caches only on commit and restore retained owners and usage indices on abort. Cached views replay ordered layout-use ranges into fresh indices, including nested and deferred phases. Full Window paint/platform parity and broad performance/IME/accessibility qualification remain outside this operation; current frozen integration results are recorded separately.",
         "implementation": [
           {
             "path": "src/text/window/services.c3",
             "detail": "WindowTextSystem.layout_line"
+          },
+          {
+            "path": "src/ui/elements/text_service.c3",
+            "detail": "Tree-owned service, checked Frame.text_system borrow, built-in consumers and ordered cached-view layout usage capture/replay."
           }
         ],
         "evidence": [
@@ -94230,6 +94242,10 @@
           {
             "path": "docs/text-service-parity-review.json",
             "detail": "Exact pinned source declaration/signature and selected operation review."
+          },
+          {
+            "path": "docs/automatic-window-text.md",
+            "detail": "Automatic Tree/Frame integration, transactional cache rotation and rollback, usage replay and explicit bounded ownership/paint qualification limits; no current frozen check pass inferred."
           }
         ]
       }
@@ -94254,11 +94270,15 @@
       "id": "crates/gpui/src/text_system.rs::WindowTextSystem::method::layout_width",
       "status": "adapted",
       "review": {
-        "reason": "Encode scalar and cache native unwrapped line with one resolved FontId run and no force width; return layout width. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. T156 C plus the snapshot-pointer source overlay passes all four focused O1 Window modes with unchanged assertions. Final root frozen integration qualification remains separate; full Window/ShapedLine APIs and unrelated IME/accessibility are outside this operation.",
+        "reason": "Encode scalar and cache native unwrapped line with one resolved FontId run and no force width; return layout width. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. Bound Apps now attach this service lazily to each Tree and expose a checked Frame borrow; frame transactions rotate caches only on commit and restore retained owners and usage indices on abort. Cached views replay ordered layout-use ranges into fresh indices, including nested and deferred phases. Full Window paint/platform parity and broad performance/IME/accessibility qualification remain outside this operation; current frozen integration results are recorded separately.",
         "implementation": [
           {
             "path": "src/text/window/services.c3",
             "detail": "WindowTextSystem.layout_width"
+          },
+          {
+            "path": "src/ui/elements/text_service.c3",
+            "detail": "Tree-owned service, checked Frame.text_system borrow, built-in consumers and ordered cached-view layout usage capture/replay."
           }
         ],
         "evidence": [
@@ -94277,6 +94297,10 @@
           {
             "path": "docs/text-service-parity-review.json",
             "detail": "Exact pinned source declaration/signature and selected operation review."
+          },
+          {
+            "path": "docs/automatic-window-text.md",
+            "detail": "Automatic Tree/Frame integration, transactional cache rotation and rollback, usage replay and explicit bounded ownership/paint qualification limits; no current frozen check pass inferred."
           }
         ]
       }
@@ -94301,11 +94325,15 @@
       "id": "crates/gpui/src/text_system.rs::WindowTextSystem::method::new",
       "status": "adapted",
       "review": {
-        "reason": "Construct a per-window text facade with shared TextSystem and generation-aware line-layout cache. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. T156 C plus the snapshot-pointer source overlay passes all four focused O1 Window modes with unchanged assertions. Final root frozen integration qualification remains separate; full Window/ShapedLine APIs and unrelated IME/accessibility are outside this operation.",
+        "reason": "Construct a per-window text facade with shared TextSystem and generation-aware line-layout cache. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. Bound Apps now attach this service lazily to each Tree and expose a checked Frame borrow; frame transactions rotate caches only on commit and restore retained owners and usage indices on abort. Cached views replay ordered layout-use ranges into fresh indices, including nested and deferred phases. Full Window paint/platform parity and broad performance/IME/accessibility qualification remain outside this operation; current frozen integration results are recorded separately.",
         "implementation": [
           {
             "path": "src/text/window/services.c3",
             "detail": "WindowTextSystem.init"
+          },
+          {
+            "path": "src/ui/elements/text_service.c3",
+            "detail": "Tree-owned service, checked Frame.text_system borrow, built-in consumers and ordered cached-view layout usage capture/replay."
           }
         ],
         "evidence": [
@@ -94324,6 +94352,10 @@
           {
             "path": "docs/text-service-parity-review.json",
             "detail": "Exact pinned source declaration/signature and selected operation review."
+          },
+          {
+            "path": "docs/automatic-window-text.md",
+            "detail": "Automatic Tree/Frame integration, transactional cache rotation and rollback, usage replay and explicit bounded ownership/paint qualification limits; no current frozen check pass inferred."
           }
         ]
       }
@@ -94368,11 +94400,15 @@
       "id": "crates/gpui/src/text_system.rs::WindowTextSystem::method::shape_line",
       "status": "adapted",
       "review": {
-        "reason": "Build font-free decoration runs (including background), merge equal adjacent decorations, call layout_line and retain original text/layout with styles. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. T156 C plus the snapshot-pointer source overlay passes all four focused O1 Window modes with unchanged assertions. Final root frozen integration qualification remains separate; full Window/ShapedLine APIs and unrelated IME/accessibility are outside this operation.",
+        "reason": "Build font-free decoration runs (including background), merge equal adjacent decorations, call layout_line and retain original text/layout with styles. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. Bound Apps now attach this service lazily to each Tree and expose a checked Frame borrow; frame transactions rotate caches only on commit and restore retained owners and usage indices on abort. Cached views replay ordered layout-use ranges into fresh indices, including nested and deferred phases. Full Window paint/platform parity and broad performance/IME/accessibility qualification remain outside this operation; current frozen integration results are recorded separately.",
         "implementation": [
           {
             "path": "src/text/window/services.c3",
             "detail": "WindowTextSystem.shape_line"
+          },
+          {
+            "path": "src/ui/elements/text_service.c3",
+            "detail": "Tree-owned service, checked Frame.text_system borrow, built-in consumers and ordered cached-view layout usage capture/replay."
           }
         ],
         "evidence": [
@@ -94391,6 +94427,10 @@
           {
             "path": "docs/text-service-parity-review.json",
             "detail": "Exact pinned source declaration/signature and selected operation review."
+          },
+          {
+            "path": "docs/automatic-window-text.md",
+            "detail": "Automatic Tree/Frame integration, transactional cache rotation and rollback, usage replay and explicit bounded ownership/paint qualification limits; no current frozen check pass inferred."
           }
         ]
       }
@@ -94415,7 +94455,7 @@
       "id": "crates/gpui/src/text_system.rs::WindowTextSystem::method::shape_text",
       "status": "adapted",
       "review": {
-        "reason": "Consume nonzero TextRun lengths across LF separators, split logical lines including empties, resolve styles, include backgrounds in decoration-change font-run segmentation, wrap with one global clamp budget and return independently retained wrapped styled lines. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. LF byte consumption/global wrap clamp and background-sensitive segmentation must be preserved separately from shape_line. No selected-service gap under explicit bounded ownership, global soft-boundary clamp and original-layout paint adaptations. Retained styled wrapped paint packets remain uncached; no independent multiline pixel or broad platform/performance/IME/accessibility qualification is claimed.",
+        "reason": "Consume nonzero TextRun lengths across LF separators, split logical lines including empties, resolve styles, include backgrounds in decoration-change font-run segmentation, wrap with one global clamp budget and return independently retained wrapped styled lines. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. LF byte consumption/global wrap clamp and background-sensitive segmentation must be preserved separately from shape_line. No selected-service gap under explicit bounded ownership, global soft-boundary clamp and original-layout paint adaptations. Retained styled wrapped paint packets remain uncached; no independent multiline pixel or broad platform/performance/IME/accessibility qualification is claimed. Bound Apps attach this service to each Tree and expose a checked Frame borrow; frame transactions and cached-view usage replay integrate retained text with commit/abort. UI paragraph helpers preserve their physical-row clamp separately from shape_text soft-boundary clamp. Current frozen integration results are recorded separately.",
         "implementation": [
           {
             "path": "src/text/window/paragraph.c3",
@@ -94432,6 +94472,10 @@
           {
             "path": "src/text/line/styled_wrapped_atlas.c3",
             "detail": "Atlas.prepare_styled_wrapped_line"
+          },
+          {
+            "path": "src/ui/elements/text_service.c3",
+            "detail": "Tree-owned service, checked Frame.text_system borrow, built-in consumers and ordered cached-view layout usage capture/replay."
           }
         ],
         "evidence": [
@@ -94454,6 +94498,10 @@
           {
             "path": "docs/text-service-parity-review.json",
             "detail": "Exact pinned source declaration/signature and selected operation review."
+          },
+          {
+            "path": "docs/automatic-window-text.md",
+            "detail": "Automatic Tree/Frame integration, transactional cache rotation and rollback, usage replay and explicit bounded ownership/paint qualification limits; no current frozen check pass inferred."
           }
         ]
       }

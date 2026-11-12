@@ -50,6 +50,7 @@ fn text::Run? request_colored(State* state,NodeData* node,OverflowWork* work,Str
             { work.styles.count=1; work.styles.entries[0]={.length=(uint)value.len,.font=node.style.font_face,.color=node.style.foreground}; }
         }
         text::TextAlignment alignment=paint ? wrapped_alignment(node.style.text_alignment) : text::TextAlignment.START;
+        if(state.text_bound)return service_colored(state,node,value,width,work.styles,paint,wrap,alignment,limit,base);
         if (paint)
         {
             node.color_run=state.staging.atlas.prepare_colored(value,node.style.font_size,width,work.styles.entries[:work.styles.count],node.style.text_options,wrap,alignment,limit,node.style.color_palette,base)!;
@@ -60,6 +61,7 @@ fn text::Run? request_colored(State* state,NodeData* node,OverflowWork* work,Str
 }
 fn text::Run? request_gray(State* state,NodeData* node,OverflowWork* work,String value,float width,bool paint,bool wrap,uint limit,text::Font base) @noinline @private
 {
+    if(state.text_bound)return service_paragraph(state,node,value,width,work.fonts,work.styles,paint,wrap,paint ? wrapped_alignment(node.style.text_alignment) : text::TextAlignment.START,limit,base);
     if (!value.len)
     {
         text::Run empty=state.staging.atlas.measure("",node.style.font_size,base,node.style.text_options)!;

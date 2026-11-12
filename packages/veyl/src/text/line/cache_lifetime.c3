@@ -5,7 +5,7 @@ module text;
 import platform;
 const LINE_CACHE_FRAME_LIMIT=32;
 const LINE_CACHE_USE_LIMIT=128;
-excuse { LINE_CACHE_CLOSED, LINE_CACHE_MOVED, LINE_CACHE_INITIALIZED, STALE_LAYOUT_INDEX, LINE_CACHE_IDENTITY_EXHAUSTED }
+excuse { LINE_CACHE_CLOSED, LINE_CACHE_MOVED, LINE_CACHE_INITIALIZED, STALE_LAYOUT_INDEX, LINE_CACHE_IDENTITY_EXHAUSTED, TEXT_TRANSACTION_ACTIVE, TEXT_TRANSACTION_CLOSED, TEXT_TRANSACTION_MOVED }
 struct LineLayoutIndex { ulong cache,font_epoch,frame; uint position,wrapped_position; }
 struct LineFrame @private
 {
@@ -25,6 +25,7 @@ struct LineCache
 {
     LineCache* anchor; TextSystem* system; LineCacheState* state;
     ulong identity,font_epoch,frame; uint thread; bool closed;
+    WindowTextTransaction* transaction;
 }
 ulong next_line_cache_identity=1;
 fn void? line_cache_owner_ok(LineCache* cache) @private
@@ -56,6 +57,7 @@ fn void? LineCache.init(&self,TextSystem* system)
 fn void? LineCache.close(&self)
 {
     line_cache_owner_ok(self)!;
+    if (self.transaction) return TEXT_TRANSACTION_ACTIVE~;
     self.state.current.dispose(); self.state.previous.dispose();
     mem::free(self.state); self.state=null; self.closed=true;
 }
@@ -64,6 +66,8 @@ fn LineLayoutIndex? LineCache.layout_index(&self)
 { line_cache_ok(self)!; return {self.identity,self.font_epoch,self.frame,self.state.current.used,self.state.current.wrapped_used}; }
 fn void? LineCache.finish_frame(&self)
 {
+    line_cache_owner_ok(self)!;
+    if (self.transaction) return TEXT_TRANSACTION_ACTIVE~;
     line_cache_ok(self)!;
     if (self.frame==ulong::max) return LINE_CACHE_IDENTITY_EXHAUSTED~;
     self.state.previous.dispose();

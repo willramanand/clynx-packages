@@ -266,6 +266,10 @@ struct NodeData
 }
 struct State @private
 {
+    text::WindowTextSystem window_text; text::WindowTextTransaction text_transaction;
+    text::TextSystem* text_parent; ulong text_binding; bool text_bound;
+    TextLayoutUse[TEXT_USE_LIMIT] text_uses; uint text_use_count;
+    text::LineLayoutIndex[LIMIT] callback_text_start; bool[LIMIT] callback_text_active;
     ui::drag::Point drag_preview_position;
     uint drag_preview_root;ui::drag::Registry* drag_preview_registry;
     CursorTree* cursors;
@@ -448,6 +452,7 @@ fn void? Tree.close(&self)
         uint guard=enter_listener_tree(self)!;defer leave_listener_tree(guard);
         gpui::close_pending_source(state.pending_input_source);
     }
+    close_tree_text(state)!;
     close_semantics(state)!;
     close_listeners(state)!;
     close_file_drop(state);
@@ -543,6 +548,8 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     normalize_typography(&root,&runs,&styled)!;
     if (root.text.len > state.text.len) return CAPACITY~;
     if (state.epoch == ulong::max) return GENERATION_EXHAUSTED~;
+    begin_tree_text(state)!;
+    defer catch state.text_transaction.dispose();
     state.staging.images.reset()!;
     state.staging.logical_scale=state.device_scale;
     state.staging.atlas.set_raster_scale(state.device_scale)!;
@@ -586,6 +593,7 @@ fn void abort(Frame frame) @private
     State* state = validate_tree(frame.tree)!!;
     if (state.epoch == frame.epoch)
     {
+        state.text_transaction.dispose();
         abort_semantics(state);
         abort_listeners(state);
         abort_cursors(state);
@@ -875,11 +883,15 @@ fn void? Frame.commit(self)
 {
     State* state = require_phase(self, Phase.PAINTED)!;
     uint listener_guard=64;
-    if(state.listeners || state.semantics)listener_guard=enter_listener_tree(self.tree)!;
+    bool retires_capture=false;
+    foreach(node:state.nodes[:state.node_count])if(node.variable_capture){retires_capture=true;break;}
+    if(state.listeners || state.semantics || retires_capture)listener_guard=enter_listener_tree(self.tree)!;
     defer {if(listener_guard<64)leave_listener_tree(listener_guard);}
     prepare_semantics(state)!;
     stage_focus_snapshot(state);
     drop_customs(state);
+    if(state.text_transaction.active)state.text_transaction.preflight_commit()!;
+    if(state.text_transaction.active)state.text_transaction.commit()!!;
     state.namespaces=state.namespace_candidates;
     foreach (index, slot : state.candidate)
     {
@@ -892,7 +904,6 @@ fn void? Frame.commit(self)
         }
     }
     publish_scrolls(self.tree);
-    foreach (&node : state.nodes[:state.node_count]) ui::list::drop_capture(&node.variable_capture,true);
     state.slots = state.candidate;
     state.hits = state.candidate_hits; state.hit_count = state.candidate_hit_count;
     state.scroll_regions = state.candidate_scroll_regions; state.scroll_count = state.candidate_scroll_count;
@@ -915,6 +926,10 @@ fn void? Frame.commit(self)
     state.layout_dirty = false;
     publish_semantics(state);
     state.committed_focus_snapshot=state.staged_focus_snapshot;
+    // Final-owner callbacks must observe the published frame. Keep the listener
+    // busy scope while retiring them, before cache finalization checks epochs.
+    foreach (&node : state.nodes[:state.node_count]) ui::list::drop_capture(&node.variable_capture,true);
+    retire_listeners(state);
     if (!chord_context_retained(state)) retire_chords(state);
     bool eligible = false;
     foreach (hit : state.hits[:state.hit_count])

@@ -19,21 +19,30 @@ fn void? color_paints(ColorWork* work,StyledLine paints,float y) @private
         work.result.rectangles[work.result.rectangle_count++]=rectangle;
     }
 }
-fn void? stage_color_line(Atlas* atlas,ColorWork* work,String line,float size,float width,TextRuns styles,Font base,LineOptions options,bool wrap,TextAlignment alignment,uint max_lines,uint palette,PhysicalLine physical,uint ordinal,bool paint=true) @noinline @private
+fn void? stage_color_line(Atlas* atlas,ColorWork* work,String line,float size,float width,TextRuns styles,Font base,LineOptions options,bool wrap,TextAlignment alignment,uint max_lines,uint palette,PhysicalLine physical,uint ordinal,bool paint=true,WindowTextSystem* service=null) @noinline @private
 {
     float y=work.plan.height;
+    WrappedLine retained; defer retained.dispose();
+    WrappedLineData* retained_wrap=null; TextLineData* retained_line=null;
+    if (service)
+    {
+        retained=cached_atlas_physical_line(service,line,size,width,base,{},styles,options,wrap,max_lines ? max_lines-work.plan.count : 0,true)!;
+        retained_wrap=wrapped_line_resource(retained)!; retained_line=line_resource(retained_wrap.original)!;
+    }
     if (!line.len)
     {
-        Run empty=atlas.measure("",size,base,options)!;
+        Run empty=retained_line ? (Run){.height=retained_line.snapshot.height} : atlas.measure("",size,base,options)!;
         if (work.plan.count==WRAP_ROW_LIMIT) return TEXT_FULL~;
         work.plan.rows[work.plan.count++]={physical.start,0,ordinal,0,0,y,empty.height,0,0,row_alignment_offset(0,width,alignment)!};
         work.plan.height=y+empty.height; return;
     }
-    backend::Layout layout; defer layout.close();
-    if (!layout.open_styled(line,size,styles) || !layout.configure(line,options)) return TEXT_FAILED~;
-    ShapedLine* source=mem::new(ShapedLine); defer mem::free(source);
-    *source=shape_snapshot(&layout,line)!;
-    WrapPlan plan=source.wrap_plan(wrap ? width : source.width,max_lines ? max_lines-work.plan.count : 0)!;
+    backend::Layout owned; defer owned.close();
+    backend::Layout* layout=retained_line ? &retained_line.layout : &owned;
+    if (!retained_line && (!layout.open_styled(line,size,styles) || !layout.configure(line,options))) return TEXT_FAILED~;
+    ShapedLine* source=retained_line ? &retained_line.snapshot : mem::new(ShapedLine);
+    defer { if (!retained_line) mem::free(source); }
+    if (!retained_line) *source=shape_snapshot(layout,line)!;
+    WrapPlan plan=retained_wrap ? retained_wrap.plan : source.wrap_plan(wrap ? width : source.width,max_lines ? max_lines-work.plan.count : 0)!;
     if (plan.count>WRAP_ROW_LIMIT-work.plan.count) return TEXT_FULL~;
     float logical_width=wrap ? math::min(width,source.width) : source.width;
     foreach (i,row : plan.rows[:plan.count])
@@ -46,7 +55,7 @@ fn void? stage_color_line(Atlas* atlas,ColorWork* work,String line,float size,fl
     work.plan.clamped=work.plan.clamped || plan.clamped;
     if (!paint) return;
     StyledLine paints;
-    wrapped_paints(&layout,line,source,&plan,styles,width,alignment,&paints)!;
+    wrapped_paints(layout,line,source,&plan,styles,width,alignment,&paints)!;
     color_paints(work,paints,y)!;
     TextRuns groups=glyph_groups(styles); color::Linear[FONT_RUN_LIMIT] colors;
     foreach (i,group : groups.entries[:groups.count]) colors[i]=group.color;
@@ -75,7 +84,7 @@ fn void? stage_color_line(Atlas* atlas,ColorWork* work,String line,float size,fl
         }
     }
 }
-fn ColorRun? Atlas.prepare_colored(&self,String value,float size,float width,TextRun[] runs,LineOptions options={},bool wrap=false,TextAlignment alignment=TextAlignment.START,uint max_lines=0,uint palette=0,Font empty_font={})
+fn ColorRun? prepare_colored_cached(Atlas* self,String value,float size,float width,TextRun[] runs,LineOptions options,bool wrap,TextAlignment alignment,uint max_lines,uint palette,Font empty_font,WindowTextSystem* service=null) @private
 {
     valid_paragraph(value,size)!; options=options.canonical()!; empty_font=canonical_font(empty_font)!;
     TextRuns styles=paragraph_styles(value,runs)!;
@@ -85,7 +94,11 @@ fn ColorRun? Atlas.prepare_colored(&self,String value,float size,float width,Tex
     PhysicalLines physical=physical_lines(value,max_lines)!;
     foreach (i,&entry : self.colors.entries[:self.colors.count])
     {
-        if (entry.length==value.len && (String)self.strings[entry.offset:entry.length]==value && entry.size==size && entry.width==width && entry.wrap==wrap && entry.alignment==alignment && entry.max_lines==max_lines && entry.palette==palette && same_options(entry.options,options) && same_text_runs(entry.styles,styles) && same_font(entry.empty_font,empty_font)) return color_handle(self,(uint)i);
+        if (entry.length==value.len && (String)self.strings[entry.offset:entry.length]==value && entry.size==size && entry.width==width && entry.wrap==wrap && entry.alignment==alignment && entry.max_lines==max_lines && entry.palette==palette && same_options(entry.options,options) && same_text_runs(entry.styles,styles) && same_font(entry.empty_font,empty_font))
+        {
+            if (service) cached_atlas_paragraph_rows(service,value,size,width,empty_font,{},styles,options,wrap,max_lines,true)!;
+            return color_handle(self,(uint)i);
+        }
     }
     sz offset=paragraph_string(self,value);
     if (self.colors.count==self.colors.entries.len || (offset<0 && value.len>self.strings.len-self.string_count)) return TEXT_FULL~;
@@ -96,7 +109,7 @@ fn ColorRun? Atlas.prepare_colored(&self,String value,float size,float width,Tex
     {
         TextRuns local=paragraph_slice_styles(value,styles,part.start,part.length)!;
         Font base=paragraph_font_at(empty_font,{},styles.entries[:styles.count],part.start);
-        stage_color_line(self,work,value[part.start:part.length],size,width,local,base,options,wrap,alignment,max_lines,palette,part,(uint)i)!;
+        stage_color_line(self,work,value[part.start:part.length],size,width,local,base,options,wrap,alignment,max_lines,palette,part,(uint)i,true,service)!;
         if (max_lines && work.plan.count==max_lines)
         { work.plan.clamped=work.plan.clamped || i+1<physical.count; break; }
     }
@@ -133,7 +146,7 @@ fn ColorRun? Atlas.prepare_colored(&self,String value,float size,float width,Tex
     self.x=x; self.y=y; self.shelf_height=shelf;
     return color_handle(self,index);
 }
-fn ParagraphPlan? Atlas.measure_colored(&self,String value,float size,float width,TextRun[] runs,LineOptions options={},bool wrap=false,TextAlignment alignment=TextAlignment.START,uint max_lines=0,uint palette=0,Font empty_font={})
+fn ParagraphPlan? measure_colored_cached(Atlas* self,String value,float size,float width,TextRun[] runs,LineOptions options,bool wrap,TextAlignment alignment,uint max_lines,uint palette,Font empty_font,WindowTextSystem* service=null) @private
 {
     valid_paragraph(value,size)!; options=options.canonical()!; empty_font=canonical_font(empty_font)!;
     TextRuns styles=paragraph_styles(value,runs)!;
@@ -147,9 +160,13 @@ fn ParagraphPlan? Atlas.measure_colored(&self,String value,float size,float widt
     {
         TextRuns local=paragraph_slice_styles(value,styles,part.start,part.length)!;
         Font base=paragraph_font_at(empty_font,{},styles.entries[:styles.count],part.start);
-        stage_color_line(self,work,value[part.start:part.length],size,width,local,base,options,wrap,alignment,max_lines,palette,part,(uint)i,false)!;
+        stage_color_line(self,work,value[part.start:part.length],size,width,local,base,options,wrap,alignment,max_lines,palette,part,(uint)i,false,service)!;
         if (max_lines && work.plan.count==max_lines)
         { work.plan.clamped=work.plan.clamped || i+1<physical.count; break; }
     }
     return work.plan;
 }
+fn ColorRun? Atlas.prepare_colored(&self,String value,float size,float width,TextRun[] runs,LineOptions options={},bool wrap=false,TextAlignment alignment=TextAlignment.START,uint max_lines=0,uint palette=0,Font empty_font={})
+    => prepare_colored_cached(self,value,size,width,runs,options,wrap,alignment,max_lines,palette,empty_font);
+fn ParagraphPlan? Atlas.measure_colored(&self,String value,float size,float width,TextRun[] runs,LineOptions options={},bool wrap=false,TextAlignment alignment=TextAlignment.START,uint max_lines=0,uint palette=0,Font empty_font={})
+    => measure_colored_cached(self,value,size,width,runs,options,wrap,alignment,max_lines,palette,empty_font);

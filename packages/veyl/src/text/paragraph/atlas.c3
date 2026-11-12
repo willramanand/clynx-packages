@@ -16,7 +16,7 @@ fn sz paragraph_string(Atlas* atlas,String value) @private
     foreach (&entry : atlas.paragraph_cache[:atlas.paragraph_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
     return -1;
 }
-fn StyledParagraph? paragraph_request(Atlas* atlas,String value,float size,float width,Font font,FontRuns fonts,TextRuns styles,LineOptions options,bool wrap,TextAlignment alignment,bool rich,bool paint,uint max_lines) @private
+fn StyledParagraph? paragraph_request(Atlas* atlas,String value,float size,float width,Font font,FontRuns fonts,TextRuns styles,LineOptions options,bool wrap,TextAlignment alignment,bool rich,bool paint,uint max_lines,WindowTextSystem* service=null) @private
 {
     valid_paragraph(value,size)!; options=options.canonical()!;
     ParagraphWork* work=mem::new(ParagraphWork);defer {work.dispose();mem::free(work);}
@@ -32,7 +32,11 @@ fn StyledParagraph? paragraph_request(Atlas* atlas,String value,float size,float
         string_offset=paragraph_string(atlas,value);
         foreach (&entry : atlas.paragraph_cache[:atlas.paragraph_count])
         {
-            if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value && entry.size==size && entry.width==width && entry.wrap==wrap && entry.rich==rich && entry.alignment==alignment && entry.max_lines==max_lines && same_font(entry.font,work.font) && same_runs_ref(&entry.fonts,&work.fonts) && same_text_runs_ref(&entry.styles,&work.styles) && same_options(entry.options,options)) return entry.result;
+            if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value && entry.size==size && entry.width==width && entry.wrap==wrap && entry.rich==rich && entry.alignment==alignment && entry.max_lines==max_lines && same_font(entry.font,work.font) && same_runs_ref(&entry.fonts,&work.fonts) && same_text_runs_ref(&entry.styles,&work.styles) && same_options(entry.options,options))
+            {
+                if (service) cached_atlas_paragraph_rows(service,value,size,width,work.font,work.fonts,work.styles,options,wrap,max_lines,rich)!;
+                return entry.result;
+            }
         }
         if (atlas.paragraph_count==atlas.paragraph_cache.len || (string_offset<0 && value.len>atlas.strings.len-atlas.string_count)) return TEXT_FULL~;
     }
@@ -51,21 +55,28 @@ fn StyledParagraph? paragraph_request(Atlas* atlas,String value,float size,float
         Font selected=paragraph_font_at(work.font,work.fonts.entries[:work.fonts.count],work.styles.entries[:work.styles.count],source.start);
         Atlas* target=paint ? work.scratch : atlas;
         if (paint) target.reset()!;
+        WrappedLine retained; defer retained.dispose();
+        WrappedLineData* retained_wrap=null; TextLineData* retained_line=null;
+        if (service)
+        {
+            retained=cached_atlas_physical_line(service,line,size,width,selected,work.local_fonts,work.local_styles,options,wrap,max_lines ? max_lines-result.plan.count : 0,rich)!;
+            retained_wrap=wrapped_line_resource(retained)!; retained_line=line_resource(retained_wrap.original)!;
+        }
         if (!source.length)
         {
-            Run empty=target.measure("",size,selected,options)!;
+            Run empty=retained_line ? (Run){.height=retained_line.snapshot.height} : target.measure("",size,selected,options)!;
             piece.line={.height=empty.height}; piece.plan.count=1;
         }
         else if (rich)
         {
             float phase=paint ? piece.y-math::floor(piece.y*density)/density : 0;
-            work.local_styled=wrapped_styled(target,line,size,width,work.local_styles,options,max_lines ? max_lines-result.plan.count : 0,alignment,paint,wrap,phase)!;
+            work.local_styled=wrapped_styled(target,line,size,width,work.local_styles,options,max_lines ? max_lines-result.plan.count : 0,alignment,paint,wrap,phase,retained_line ? &retained_line.layout : null,retained_line ? &retained_line.snapshot : null,retained_wrap ? &retained_wrap.plan : null)!;
             piece.line=work.local_styled.line; piece.plan=work.local_styled.plan;
         }
         else
         {
             float phase=paint ? piece.y-math::floor(piece.y*density)/density : 0;
-            work.local_mono=wrapped(target,line,size,width,max_lines ? max_lines-result.plan.count : 0,selected,work.local_fonts,options,paint,alignment,wrap,phase)!;
+            work.local_mono=wrapped(target,line,size,width,max_lines ? max_lines-result.plan.count : 0,selected,work.local_fonts,options,paint,alignment,wrap,phase,retained_line ? &retained_line.layout : null,retained_line ? &retained_line.snapshot : null,retained_wrap ? &retained_wrap.plan : null)!;
             piece.line={.width=work.local_mono.run.width,.height=work.local_mono.run.height}; piece.plan=work.local_mono.plan;
             if (paint && work.local_mono.run.pixel_width) { piece.line.count=1; piece.line.layers[0]={work.local_mono.run,{1,1,1,1}}; }
         }

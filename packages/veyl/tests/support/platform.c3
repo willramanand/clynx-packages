@@ -250,7 +250,7 @@ fn ShapeResult Layout.shaped_counts(&self,String value,text::ShapedCounts* outpu
             if ((byte&0xc0)==0x80) continue;
             uint glyph=byte=='m' ? 5 : byte=='0' ? 4 : byte=='B' ? 3 : 2;
             probe.shape_runs[cursor]={0,cursor,1,20,cursor%2==1,false};
-            probe.shape_glyphs[cursor]={{glyph},{(float)cursor*12,0},(uint)i}; cursor++;
+            probe.shape_glyphs[cursor]={{glyph},{(float)cursor*12,0},(uint)i,false}; cursor++;
         }
         probe.shape_counts={count ? 1 : 0,count,count}; probe.shape_ready=true;
     }

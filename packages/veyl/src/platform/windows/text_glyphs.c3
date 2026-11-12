@@ -118,7 +118,10 @@ fn int capture_glyphs(Callback* callback,float x,float y,GlyphRun* run,GlyphDesc
         }
         double vertical=(double)y-(double)capture.baseline-(double)offset.ascender;
         if (!math::is_finite(origin) || !math::is_finite(vertical) || math::abs(origin)>1000000 || math::abs(vertical)>1000000) return -2147024809;
-        capture.glyphs[capture.counts.glyphs+i]={{glyph},{(float)origin,(float)vertical},source};
+        // GPUI direct_write.rs1436-1446: color-capable face AND independent
+        // singleton translation. Monochrome glyphs in a color run stay false.
+        bool is_emoji=face.info.color_font && is_color_glyph(callback.factory,face.face,(ushort)glyph);
+        capture.glyphs[capture.counts.glyphs+i]={{glyph},{(float)origin,(float)vertical},source,is_emoji};
         pen+=rtl ? -(double)run.advances[i] : (double)run.advances[i];
         if (!math::is_finite(pen) || math::abs(pen)>1000000) return -2147024809;
     }

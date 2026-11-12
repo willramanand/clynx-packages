@@ -5,7 +5,7 @@ alias checks=module glyph_snapshot_checks;
 fn void positions(float[] source,float[] expected,float width=8)
 {
     text::ShapedGlyph[] values=mem::new_array(text::ShapedGlyph,source.len); defer mem::free(values);
-    foreach (i,x : source) values[i]={{(uint)i+1},{x,-2},(uint)i};
+    foreach (i,x : source) values[i]={{(uint)i+1},{x,-2},(uint)i,false};
     text::apply_force_positions(values,width)!!;
     foreach (i,glyph : values) checks::check(glyph.position.x==expected[i] && glyph.position.y==-2 && glyph.index==i && glyph.id.value==i+1,"Strict force transform changes only glyph X in stored order");
 }
@@ -67,7 +67,7 @@ fn void run()
     float[3] rtl={24,16,8}; float[3] rtl_expected={0,-8,-16}; positions(rtl[..],rtl_expected[..]);
     checks::check(checks::@fault_is(text::line_force_width(0),text::INVALID_TEXT) && checks::@fault_is(text::line_force_width(-1),text::INVALID_TEXT) && checks::@fault_is(text::line_force_width(bitcast(0x7fc00000U,float)),text::INVALID_TEXT),"Invalid enabled cell widths reject before construction");
     text::LineForceWidth ignored={false,73}; checks::check(!ignored.canonical()!!.width,"Disabled force canonicalizes its irrelevant width");
-    text::ShapedGlyph[3] overflow={{{1},{0,0},0},{{2},{600000,0},1},{{3},{900000,0},2}};
+    text::ShapedGlyph[3] overflow={{{1},{0,0},0,false},{{2},{600000,0},1,false},{{3},{900000,0},2,false}};
     checks::check(checks::@fault_is(text::apply_force_positions(overflow[..],1000000),text::TEXT_FULL),"Derived base/mark positions exceeding the coordinate bound reject");
     text::TextLineData* data=mem::new(text::TextLineData); data.forced=mem::new(text::ForceLineData);
     defer { mem::free(data.forced); mem::free(data); }

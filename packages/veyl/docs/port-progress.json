@@ -426,7 +426,8 @@
             "docs/validation-t126.md",
             "docs/validation-t128.md",
             "docs/validation-t130.md",
-            "docs/validation-t160-t162.md"
+            "docs/validation-t160-t162.md",
+            "docs/validation-automatic-window-text.md"
           ]
         },
         {
@@ -1165,6 +1166,11 @@
       "date": "2026-11-12",
       "earned": 60,
       "note": "T213 explicit typed internal drag and terminal sameFrame AnyView preview pass1055input nativechecked/portableunchecked complete O1 runtime entries, current-source native/portable checked focused drag tests and103CF. Real external FILE route regression fixed without unifying channels. Native normal1MiB overflow/depth16 retained; old preserved GPU text/density/clip evidence scoped before routing-only correction. Full input/gesture facade and native interoperability remain open:60/100overall,60/90Windows67%rounded. Solo workflow, Kit excluded; global API/hours coverage unset."
+    },
+    {
+      "date": "2026-11-12",
+      "earned": 61,
+      "note": "T228-T232 automatic Tree/Frame text services, transactional both-generation rollback, nested/deferred usage replay, retained physical paragraph/color compositors, publication-safe final capture retirement and per-glyph Windows emoji metadata pass complete1123-input nativechecked/portableunchecked O1. Omitted uniform runs bug caught by native full suite, fixed with red/green regression before corrected wavec. Broader glyph formats/paint and core/platform qualification remain; no new whole criterion earned. Fixed61/100overall,61/90Windows68%rounded; Kit excluded, API global coverage unset. Up to3 fresh bounded agents plus orchestrator; lighter models for bounded validation/docs."
     }
   ]
 }

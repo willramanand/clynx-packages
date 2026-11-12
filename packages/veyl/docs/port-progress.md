@@ -35,6 +35,13 @@ Details and evidence: [ledger](port-progress.json). Latest product scope:
 [product direction](product-direction.md). Baseline changes require an explicit
 version/rescore; completion must not be manufactured by dropping missing work.
 
+T228-T232 add automatic per-Tree text caching with transactional frame rollback,
+cached usage replay, retained paragraph/color preparation and Windows per-glyph
+emoji metadata. Complete optimized Windows/portable suites pass the corrected
+1,123-input [milestone](validation-automatic-window-text.md). Wider glyph formats,
+paint services and platform qualification remain; no new whole checklist item is
+earned, so the estimate stays 61% overall / 68% Windows.
+
 T120 adds selected native COLR color layers and static mixed/rich responsive text
 ([API](color-glyphs.md), [evidence](validation-t120.md)). Expanded raster controls
 and bitmap/COLRv1 remain, so TEXT-07 is still unearned: 52% overall / 58% Windows.

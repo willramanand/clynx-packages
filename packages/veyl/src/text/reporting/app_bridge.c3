@@ -2,7 +2,7 @@
 // f0d896f2c18a543335eb155f729d36b624695591. Main-thread C3 binding, explicit
 // Subscription/capture cleanup and bounded foreground scheduling are original.
 module gpui;
-import text @public, text::backend @public;
+import text @public, text::backend @public, ownership;
 excuse { TEXT_SERVICE_UNBOUND,TEXT_SERVICE_BOUND,TEXT_SERVICE_CLOSED,MISSING_RECEIVER_UNAVAILABLE }
 struct MissingGlyphBridge @private
 {
@@ -16,6 +16,14 @@ struct MissingGlyphBridge @private
 struct MissingGlyphPump @private { MissingGlyphBridge* bridge; }
 struct MissingGlyphPumpOutput @private { uint reserved; }
 ulong next_missing_binding=1;
+struct TextSystemBinding { text::TextSystem* system; ulong identity; bool found; }
+fn TextSystemBinding? App.text_system_binding(&self)
+{
+    validate_app(self)!;
+    if (!self.text_service.state) return {};
+    MissingGlyphBridge* bridge=missing_bridge(self)!;
+    return {bridge.system,bridge.identity,true};
+}
 fn bool same_missing_registration(Subscription a,Subscription b) @private
 { return a.app==b.app && a.app_identity==b.app_identity && a.generation==b.generation && a.slot==b.slot; }
 fn MissingGlyphBridge*? missing_bridge(App* app) @private
@@ -131,6 +139,7 @@ fn void? App.bind_text_system(&self,text::TextSystem* system)
 fn void? App.unbind_text_system(&self)
 {
     MissingGlyphBridge* bridge=missing_bridge(self)!;
+    if (bridge.system.state.window_services) return ownership::OWNERS_REMAIN~;
     if (self.global_mutating) return GLOBAL_BUSY~;
     if (self.flushing || self.active_scopes || (self.current_windows && self.current_windows.depth)) return BORROW_CONFLICT~;
     close_missing_binding(bridge); self.text_service={};

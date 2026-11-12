@@ -43,8 +43,9 @@ struct WrappedStyledWork @private
     backend::Layout layout; ShapedLine source;
     TextRuns styles,groups; WrappedStyledLine result;
 }
-fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,float size,float width,TextRuns styles,LineOptions options,uint max_lines,TextAlignment alignment,bool paint,bool soft_wrap=true,float phase_y=0) @private
+fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,float size,float width,TextRuns styles,LineOptions options,uint max_lines,TextAlignment alignment,bool paint,bool soft_wrap=true,float phase_y=0,backend::Layout* retained=null,ShapedLine* original=null,WrapPlan* original_plan=null) @private
 {
+    if ((retained!=null)!=(original!=null) || (retained!=null)!=(original_plan!=null)) return INVALID_TEXT~;
     valid(value,size)!; options=options.canonical()!;
     WrappedStyledWork* work=mem::new(WrappedStyledWork); defer {work.layout.close();mem::free(work);}
     work.styles=styles.canonical(value)!;
@@ -66,10 +67,11 @@ fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,float size,float 
         }
         if (atlas.wrapped_styled_count==atlas.wrapped_styled_cache.len || (string_offset<0 && value.len>atlas.strings.len-atlas.string_count)) return TEXT_FULL~;
     }
-    backend::Layout* layout=&work.layout;
-    if (!layout.open_styled(value,size,work.styles) || !layout.configure(value,options)) return TEXT_FAILED~;
-    ShapedLine* source=&work.source;
-    shape_snapshot_into(layout,value,source)!; work.result.plan=source.wrap_plan(soft_wrap ? width : source.width,max_lines)!;
+    backend::Layout* layout=retained ? retained : &work.layout;
+    if (!retained && (!layout.open_styled(value,size,work.styles) || !layout.configure(value,options))) return TEXT_FAILED~;
+    ShapedLine* source=original ? original : &work.source;
+    if (!original) shape_snapshot_into(layout,value,source)!;
+    work.result.plan=original_plan ? *original_plan : source.wrap_plan(soft_wrap ? width : source.width,max_lines)!;
     WrapPlan* plan=&work.result.plan;
     WrappedStyledLine* result=&work.result;
     result.line={.width=soft_wrap ? math::min(width,source.width) : source.width,.height=source.height*(float)plan.count};

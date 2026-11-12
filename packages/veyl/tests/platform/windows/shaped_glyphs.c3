@@ -69,7 +69,7 @@ fn void capture_failures(text::TextLine line) @noinline
 
 // Read the original native callback stream independently of the facade. This
 // oracle copies native cluster maps and design metrics before callbacks return.
-struct OracleGlyph { uint id,index; float x,y; dw::Object* face; float size; }
+struct OracleGlyph { uint id,index; float x,y; dw::Object* face; float size; bool is_emoji; }
 struct OracleRun { uint first,count; float size; bool rtl; }
 OracleGlyph[text::SHAPED_GLYPH_LIMIT] oracle_glyphs;
 OracleRun[text::SHAPED_RUN_LIMIT] oracle_runs;
@@ -79,6 +79,19 @@ float oracle_baseline;
 bool oracle_raster;
 dw::Object* oracle_factory;
 char[32768] oracle_mask,replayed_mask;
+fn bool singleton_color_oracle(dw::Object* face,ushort glyph)
+{
+    dw::Object* factory; dw::Object* enumerator;
+    defer { dw::release(&enumerator); dw::release(&factory); }
+    int status=((dw::QueryObject)oracle_factory.table[0])(oracle_factory,&dw::factory4_guid,&factory);
+    checks::check(dw::acquired(status,factory),"Independent emoji oracle opens the native color factory without a Face4 image-format query");
+    float advance=0; dw::GlyphOffset offset;
+    dw::GlyphRun singleton={.face=face,.size=14,.count=1,.indices=&glyph,.advances=&advance,.offsets=&offset};
+    status=((dw::TranslateColor)factory.table[slots::IDWRITEFACTORY4_TRANSLATECOLORGLYPHRUN])(factory,{0,0},&singleton,null,4|8|16|32|128,0,null,0,&enumerator);
+    bool opened=dw::acquired(status,enumerator);
+    checks::check(status==dw::COLOR_ABSENT || opened,"Independent emoji oracle returns a native singleton translation or NOCOLOR");
+    return status>=0;
+}
 fn uint byte_for_unit(uint unit)
 {
     uint byte=0; uint units=0;
@@ -97,6 +110,10 @@ fn int oracle_callback(dw::Callback* callback,void* ignored,float x,float y,uint
     checks::check(run && description && description.clusters && run.count && oracle_run_count<text::SHAPED_RUN_LIMIT && run.count<=text::SHAPED_GLYPH_LIMIT-oracle_count,"Independent original Draw callback has bounded native glyph data");
     text::FontMetrics metrics;
     checks::check(dw::face_metrics(run.face,&metrics),"Independent original physical face exposes valid design metrics");
+    dw::Object* face3; defer dw::release(&face3);
+    int face_status=((dw::QueryObject)run.face.table[0])(run.face,&dw::font_face3_guid,&face3);
+    checks::check(dw::acquired(face_status,face3),"Independent emoji oracle obtains the physical Face3");
+    bool color_font=((dw::ReadFaceBool)face3.table[slots::IDWRITEFONTFACE2_ISCOLORFONT])(face3)!=0;
     bool rtl=(run.bidi&1)!=0;
     if (oracle_raster)
     {
@@ -123,7 +140,8 @@ fn int oracle_callback(dw::Callback* callback,void* ignored,float x,float y,uint
         dw::Object* held;
         if (oracle_raster)
         { held=run.face; (void)((dw::AddRef)held.table[1])(held); dw::live_objects++; }
-        oracle_glyphs[oracle_count++]={id,byte_for_unit(description.position+cluster),origin,y-oracle_baseline-offset.ascender,held,run.size};
+        bool is_emoji=color_font && singleton_color_oracle(face3,id);
+        oracle_glyphs[oracle_count++]={id,byte_for_unit(description.position+cluster),origin,y-oracle_baseline-offset.ascender,held,run.size,is_emoji};
         pen+=run.advances[i];
     }
     return 0;
@@ -155,6 +173,7 @@ fn void original_oracle(text::TextLine line,bool raster=false) @noinline
         checks::check(line.copy_shaped_glyphs(i,glyphs[..])!!==1,"Every original glyph can be copied in a one-entry chunk");
         OracleGlyph expected=oracle_glyphs[i];
         checks::check(glyphs[0].id.value==expected.id && glyphs[0].index==expected.index && math::abs(glyphs[0].position.x-expected.x)<0.001f && math::abs(glyphs[0].position.y-expected.y)<0.001f,"Copied glyph preserves original physical glyph, visual pen/offset origin and leading UTF8 provenance");
+        checks::check(glyphs[0].is_emoji==expected.is_emoji,"Copied per-glyph emoji metadata matches independent native 14-em singleton translation gated by physical color-font capability");
         if (raster)
         {
             ushort id=(ushort)glyphs[0].id.value; float advance=0;
@@ -203,7 +222,7 @@ fn void metrics_and_lifetime() @noinline
     checks::check(info.metrics.units_per_em==1000 && info.metrics.ascent==800 && info.metrics.descent==-200 && info.glyph_count==6 && info.weight==400 && !info.color_font && family_is(line,view,"GPUI-C3-MetricFont"),"Physical line font reports authored design units, six glyphs, regular weight and copied actual family");
     checks::check(scaled.ascent==16 && scaled.descent==-4 && m.advance_x==20 && m.bounds.x==1 && m.bounds.width==18 && line.shaped_glyph_metrics(view,glyphs[1].id,20)!!.advance_x==10,"Physical glyph measurements scale the retained face's original design metrics to requested pixels");
     checks::check(checks::@fault_is(line.shaped_glyph_metrics(view,{6},20),text::INVALID_GLYPH_ID) && checks::@fault_is(line.shaped_glyph_metrics(view,{5},0),text::INVALID_TEXT),"Invalid physical glyph indices and pixel sizes reject before querying the native face");
-    text::ShapedGlyph[1] untouched={{{777},{123,456},789}};
+    text::ShapedGlyph[1] untouched={{{777},{123,456},789,false}};
     text::ShapedRun[1] unchanged; unchanged[0].first=432;
     checks::check(checks::@fault_is(line.copy_shaped_glyphs(4,untouched[..]),text::INVALID_TEXT) && untouched[0].id.value==777 && untouched[0].index==789 && checks::@fault_is(line.copy_shaped_runs(2,unchanged[..]),text::INVALID_TEXT) && unchanged[0].first==432,"Invalid chunk starts reject atomically before caller output writes");
     checks::check(line.copy_shaped_glyphs(3,untouched[..])!!==0 && untouched[0].index==789 && line.copy_shaped_runs(1,unchanged[..])!!==0 && unchanged[0].first==432 && line.copy_shaped_glyphs(0,untouched[:0])!!==0,"End-position and empty chunks are valid zero-entry copies");
@@ -281,7 +300,7 @@ fn void fallback_unicode_and_color() @noinline
     text::FontFile color=text::font_bytes(&registry,font_fixture::COLOR[..])!!;
     id=system.font_id(color.select("GPUI-C3-ColorFont")!!)!!;
     line=system.layout_line("ABA",20,id)!!; original_oracle(line); counts=line.shaped_counts()!!;
-    checks::check(counts.fonts==1 && counts.runs==1 && counts.glyphs==2 && line.copy_shaped_runs(0,runs[..])!!==1 && runs[0].color_font && line.shaped_font(runs[0].font)!!.color_font && family_is(line,runs[0].font,"GPUI-C3-ColorFont"),"Original COLR fixture marks the retained physical font and run as color-capable without per-glyph image classification");
+    checks::check(counts.fonts==1 && counts.runs==1 && counts.glyphs==2 && line.copy_shaped_runs(0,runs[..])!!==1 && runs[0].color_font && line.shaped_font(runs[0].font)!!.color_font && family_is(line,runs[0].font,"GPUI-C3-ColorFont"),"Original COLR fixture retains physical font and run color capability alongside per-glyph emoji classification");
     line.release()!!; color.release()!!;
     line=system.layout_line("",20,id)!!;
     counts=line.shaped_counts()!!;
@@ -289,8 +308,63 @@ fn void fallback_unicode_and_color() @noinline
     system.close()!!; registry.close()!!;
     checks::check(dw::live_objects==baseline,"Fallback, supplementary, RTL, color-face and empty captures restore native object baseline");
 }
+dw::GlyphImageApi emoji_original_api;
+uint emoji_queries,emoji_translations;
+fn int emoji_query(dw::Object* object,dw::Guid* guid,dw::Object** output)
+{
+    emoji_queries++;
+    checks::check(dw::equals(*guid,dw::factory4_guid),"Shaping emoji classification never requires optional Face4 or advertised image formats");
+    return emoji_original_api.query(object,guid,output);
+}
+fn int emoji_translate(dw::Object* factory,dw::NativePoint origin,dw::GlyphRun* run,dw::GlyphDescription* description,uint formats,uint measuring,dw::Matrix* transform,uint palette,dw::Object** output)
+{
+    emoji_translations++;
+    dw::GlyphOffset* offset=run.offsets;
+    checks::check(!origin.x && !origin.y && !description && formats==0xbc && !measuring && !transform && !palette &&
+        run.size==14 && run.count==1 && run.indices && run.advances && !run.advances[0] && offset &&
+        !offset.advance && !offset.ascender && !run.sideways && !run.bidi,
+        "Shaping uses pinned singleton 14-em, zero origin/advance/offset, natural measuring, palette0 and five color formats");
+    return emoji_original_api.translate(factory,origin,run,description,formats,measuring,transform,palette,output);
+}
+fn void emoji_metadata() @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry registry; registry.init()!!; text::TextSystem system; system.init()!!;
+    text::FontFile color=text::font_bytes(&registry,font_fixture::COLOR[..])!!;
+    text::FontId id=system.font_id(color.select("GPUI-C3-ColorFont")!!)!!;
+    // B is monochrome, AB is a colored ligature, A is colored: one color-font run.
+    text::TextLine line=system.layout_line("BABA",37,id)!!;
+    emoji_original_api=dw::glyph_image_api; emoji_queries=emoji_translations=0;
+    dw::glyph_image_api={&emoji_query,null,&emoji_translate};
+    text::ShapedCounts counts=line.shaped_counts()!!;
+    dw::glyph_image_api=emoji_original_api;
+    checks::check(counts.fonts==1 && counts.runs==1 && counts.glyphs==3 && emoji_queries==3 && emoji_translations==3,
+        "Mixed authored color run classifies each glyph through singleton translation without an image-format function");
+    original_oracle(line);
+    text::ShapedGlyph[3] glyphs;
+    checks::check(line.copy_shaped_glyphs(0,glyphs[..])!!==3 && glyphs[0].id.value==3 && !glyphs[0].is_emoji &&
+        glyphs[1].id.value==4 && glyphs[1].is_emoji && glyphs[2].id.value==2 && glyphs[2].is_emoji,
+        "One color-capable run retains false for authored monochrome B and true for its colored AB ligature and A");
+    text::TextLine clone=line.clone()!!;
+    text::TextLineSplit pair=line.split_at(1)!!;
+    text::TextLine forced=system.layout_line("BABA",37,id,{},text::line_force_width(8)!!)!!;
+    text::ShapedGlyph[3] raw,effective;
+    checks::check(forced.copy_original_shaped_glyphs(0,raw[..])!!==3 && forced.copy_shaped_glyphs(0,effective[..])!!==3,
+        "Original and forced glyph views expose complete mixed-color values");
+    foreach (i,glyph : glyphs) checks::check(raw[i].is_emoji==glyph.is_emoji && effective[i].is_emoji==glyph.is_emoji,
+        "Force-width position projection preserves per-glyph emoji metadata in both copied views");
+    color.release()!!; system.clear()!!; line.release()!!;
+    checks::check(clone.copy_shaped_glyphs(0,effective[..])!!==3 && !effective[0].is_emoji && effective[1].is_emoji && effective[2].is_emoji,
+        "Clone preserves per-glyph emoji values after original owner and font source release");
+    checks::check(pair.prefix.copy_shaped_glyphs(0,effective[..])!!==1 && !effective[0].is_emoji &&
+        pair.suffix.copy_shaped_glyphs(0,effective[..])!!==2 && effective[0].is_emoji && effective[1].is_emoji &&
+        effective[0].index==0 && effective[1].index==2,
+        "Stored split preserves monochrome/colored flags while rebasing source byte indices");
+    pair.dispose(); clone.release()!!; forced.release()!!; system.close()!!; registry.close()!!;
+    checks::check(dw::live_objects==baseline,"Emoji probes, clones, forced views and stored splits release every native owner");
+}
 fn void run() @noinline
 {
-    metrics_and_lifetime(); mixed_and_ligatures(); fallback_unicode_and_color();
-    io::printn("Native shaped glyphs V170 passed: original Draw/retry/failure cleanup, exact authored metrics/mixed/ligature/fallback faces, copied UTF8/RTL positions, per-face COLR metadata and weak line/source lifetimes");
+    metrics_and_lifetime(); mixed_and_ligatures(); fallback_unicode_and_color(); emoji_metadata();
+    io::printn("Native shaped glyphs V170 passed: original Draw/retry/failure cleanup, authored physical faces/positions, independent singleton emoji metadata, clone/view/split preservation and weak line/source lifetimes");
 }

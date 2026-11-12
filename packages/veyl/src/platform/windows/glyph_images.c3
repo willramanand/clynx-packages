@@ -19,6 +19,21 @@ fn int image_formats(Object* face,ushort glyph,uint first,uint last,uint* output
 fn int image_translate(Object* factory,NativePoint origin,GlyphRun* run,GlyphDescription* description,uint formats,uint measuring,Matrix* transform,uint palette,Object** output) @private
     => ((TranslateColor)factory.table[slots::IDWRITEFACTORY4_TRANSLATECOLORGLYPHRUN])(factory,origin,run,description,formats,measuring,transform,palette,output);
 GlyphImageApi glyph_image_api={&image_query,&image_formats,&image_translate};
+// Shaping uses translation success at the pinned 14-em probe size, rather
+// than Face4's optional advertised image formats or the shaped run size.
+fn bool is_color_glyph(Object* original_factory,Object* face,ushort glyph) @private
+{
+    if (!original_factory || !face || !glyph_image_api.query || !glyph_image_api.translate) return false;
+    Object* factory; Object* enumerator;
+    defer { release(&enumerator); release(&factory); }
+    int status=glyph_image_api.query(original_factory,&factory4_guid,&factory);
+    if (!acquired(status,factory)) return false;
+    float advance=0; GlyphOffset offset;
+    GlyphRun singleton={.face=face,.size=14,.count=1,.indices=&glyph,.advances=&advance,.offsets=&offset};
+    status=glyph_image_api.translate(factory,{0,0},&singleton,null,GLYPH_COLOR_PROBE_FORMATS,0,null,0,&enumerator);
+    (void)acquired(status,enumerator);
+    return status>=0;
+}
 fn text::backend::GlyphImageResult Layout.read_glyph_image_info(&self,uint font,uint glyph,uint ppem,text::GlyphImageInfo* output)
 {
     if (!self.shaped || !self.factory || !output || font>=self.shaped.counts.fonts ||
