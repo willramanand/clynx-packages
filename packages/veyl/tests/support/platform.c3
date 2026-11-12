@@ -210,7 +210,7 @@ fn bool Layout.clusters(&self,String value,text::ShapedCluster[] output,uint* co
     foreach (i,byte : value) output[i]={(uint)i,(uint)i+1,(float)i*12,12,false};
     *count=(uint)value.len; return true;
 }
-fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,uint layer=uint::max,float scale=1)
+fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,uint layer=uint::max,float scale=1,float source_origin=0)
 {
     if (!self.state || !math::is_finite(scale) || scale<=0 || scale>8) return false;
     wrap_calls++;
@@ -223,8 +223,8 @@ fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,flo
     foreach (&byte : bitmap) *byte=(char)(100+wrap_calls);
     return wrap_calls!=wrap_fail_call;
 }
-fn bool Layout.row_bounds(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,geometry::Rect* output,float scale=1)
-{ if (!self.state || first>=last) return false; *output={x+clusters[visual[first]].x,y,(float)(last-first)*12,20}; return true; }
+fn bool Layout.row_bounds(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,geometry::Rect* output,float scale=1,float source_origin=0)
+{ if (!self.state || first>=last) return false; *output={x+clusters[visual[first]].x-source_origin,y,(float)(last-first)*12,20}; return true; }
 fn bool Layout.character_metrics(&self,uint scalar,uint pixels,text::GlyphMeasurements* output) => false;
 // Deterministic copied physical shaping. Failure never publishes staged state.
 fn ShapeResult Layout.shaped_counts(&self,String value,text::ShapedCounts* output)

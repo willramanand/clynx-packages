@@ -55,7 +55,7 @@ fn WrappedRun? wrapped(Atlas* atlas,String value,float size,float width,uint max
     char[] bitmap=mem::new_array(char,(sz)(pixels_w*pixels_h)); defer mem::free(bitmap);
     foreach (i,row : plan.rows[:plan.count])
     {
-        if (!layout.raster_row(bitmap,pixels_w,pixels_h,left+row_alignment_offset(row.width,width,alignment)!-row.origin,top+phase_y+(float)i*line.height,value,line.clusters[:line.count],line.visual[:line.count],row.first,row.last,uint::max,density)) return TEXT_FAILED~;
+        if (!layout.raster_row(bitmap,pixels_w,pixels_h,left+row_alignment_offset(row.width,width,alignment)!,top+phase_y+(float)i*line.height,value,line.clusters[:line.count],line.visual[:line.count],row.first,row.last,uint::max,density,row.origin)) return TEXT_FAILED~;
     }
     result.run.x=x; result.run.y=y; result.run.pixel_width=pixels_w; result.run.pixel_height=pixels_h;
     result.run.offset_x=left; result.run.offset_y=top+phase_y;
@@ -89,7 +89,7 @@ fn WrappedBitmapBounds? wrapped_bounds(backend::Layout* layout,String value,Shap
         float shift=row_alignment_offset(row.width,width,alignment)!;
         min_x=math::min(min_x,shift); max_x=math::max(max_x,shift+row.width);
         geometry::Rect ink;
-        if (!layout.row_bounds(shift-row.origin,phase_y+(float)i*line.height,value,line.clusters[:line.count],line.visual[:line.count],row.first,row.last,&ink,scale)) return TEXT_FAILED~;
+        if (!layout.row_bounds(shift,phase_y+(float)i*line.height,value,line.clusters[:line.count],line.visual[:line.count],row.first,row.last,&ink,scale,row.origin)) return TEXT_FAILED~;
         if (!math::is_finite(ink.x) || !math::is_finite(ink.y) || !math::is_finite(ink.width) || !math::is_finite(ink.height) || ink.width<0 || ink.height<0 || !math::is_finite(ink.x+ink.width) || !math::is_finite(ink.y+ink.height)) return TEXT_FAILED~;
         if (!ink.width || !ink.height) continue;
         min_x=math::min(min_x,ink.x); min_y=math::min(min_y,ink.y); max_x=math::max(max_x,ink.x+ink.width); max_y=math::max(max_y,ink.y+ink.height);

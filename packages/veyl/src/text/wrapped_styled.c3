@@ -98,7 +98,7 @@ fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,float size,float 
         foreach (j,row : plan.rows[:plan.count])
         {
             float shift=row_alignment_offset(row.width,width,alignment)!;
-            if (!layout.raster_row(bitmap,w,h,bounds.left+shift-row.origin,bounds.top+phase_y+(float)j*source.height,value,source.clusters[:source.count],source.visual[:source.count],row.first,row.last,(uint)i,density)) return TEXT_FAILED~;
+            if (!layout.raster_row(bitmap,w,h,bounds.left+shift,bounds.top+phase_y+(float)j*source.height,value,source.clusters[:source.count],source.visual[:source.count],row.first,row.last,(uint)i,density,row.origin)) return TEXT_FAILED~;
         }
     }
     // Every row/layer/geometry has succeeded; publish together.

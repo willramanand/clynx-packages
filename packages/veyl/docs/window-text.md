@@ -82,3 +82,8 @@ color-font capability plus a singleton color translation probe; stored transform
 preserve the bit. T232 passes [optimized frozen validation](validation-automatic-window-text.md).
 This metadata does not add SVG, bitmap or COLR paint-tree rendering, or establish
 native missing-glyph detection.
+
+Retained wrapped painting accepts a checked optional paint width after its
+alignment and phase arguments, without rewrapping or changing measurements.
+Shared native row transport preserves fractional X phase while rebasing later
+rows. See [API and validation](wrapped-paint-width.md).

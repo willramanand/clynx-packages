@@ -543,6 +543,10 @@ V275: compact native build args ! live source/test/entry arguments relative to e
 
 V276: shaped glyph emoji metadata ! copied per-glyph is_emoji follows pinned backend semantics; Windows color-font gate plus independent singleton14em zero-offset natural palette0 translation success over source image formats, not advertised-format flags. Preserve through retained clone/stored/split views; no new painting-format claim.
 
+V277: retained styled wrapped paint width ! checked optional width overrides wrap width for shared foreground/background/decoration alignment without reshaping/rewrapping or changing retained plan/measurements. Default retains source fallback, zero valid; invalid width/raster failure leaves Atlas metadata/pixels unchanged. Preserve fractional density/phase; authored independent SDK-mask/offscreen GPU oracle, no visible composition qualification.
+
+V278: wrapped row raster phase ! preserve source row origin separately from destination alignment through native Draw; subtract source origin and add destination in widened callback arithmetic before final float conversion. Bounds/raster and mono/styled/retained routes agree; equivalent rows retain fractional phase, independent SDK oracle at1.25density quarter-phase boundary must match without tolerance widening.
+
 ## §T
 
 id|status|task|cites
@@ -836,6 +840,8 @@ T229|x|integrate actual per-window Tree/Frame text services and cached usage rep
 T230|x|retain original paragraph/color shaping through atlas compositors with unchanged UI geometry and phase semantics|V274,V272,V175,I.text,I.check
 T231|x|compact live native compiler source arguments with scoped compile root|V275,V175,I.check
 T232|x|propagate pinned per-glyph emoji classification into captured/stored shaped values|V276,V175,I.text_lines,I.check
+T233|x|add retained styled wrapped paint-time width and independent multiline pixel oracle|V277,V191,V175,I.window_text,I.check
+T234|x|fix wrapped row rebasing precision across shared bounds/raster transports|V278,V277,V175,I.window_text,I.check
 
 ## §B
 
@@ -1423,3 +1429,5 @@ B579|2026-11-12|new compositor test output clarification added naked if/else aft
 B580|2026-11-12|first snapshot overlapped final retirement regression edits and correctly rejected changed input|discard unpublished wave a; freeze b only after explicit final readiness, V175 unchanged
 B581|2026-11-12|postpublication variable-capture disposal could reenter a Tree without listener/semantic banks because busy guard admission ignored list captures|preflight variable capture presence too; standalone final-list-owner regression asserts rebuild/close FRAME_BUSY after publication, V273
 B582|2026-11-12|cached_paragraph_runs required explicit runs for nonempty LF bytes, rejecting uniform-font built-ins and all-empty paragraphs; portable fixture used explicit coverage and missed path|accept omitted runs as uniform base font; retain strict explicit coverage and add uniform/empty native regression, V274
+B583|2026-11-12|new wrapped GPU fixture required exact60px height despite60.000008 native metrics, CPU draft omitted braces and required exact wavy width after1.9e-6 endpoint subtraction drift|use established metric tolerance and required C3 braces; fixture-only, V277 unchanged
+B584|2026-11-12|later wrapped row passed float destination-minus-large-source-origin into Draw, losing phase before callback; CENTER26/density1.25 equivalent AB rows rasterized differently,453/552960 independent GPU channel mismatches|preserve source/destination independently until widened native callback and align bounds/raster transport; keep oracle unchanged, V278

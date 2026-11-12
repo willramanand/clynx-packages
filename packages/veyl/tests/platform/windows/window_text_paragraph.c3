@@ -92,6 +92,7 @@ fn void retained_background_and_paint() @noinline
     ui::Scene* scene=mem::new(ui::Scene); defer mem::free(scene); scene.reset_text()!!;
     text::WrappedStyledLine scene_paint=scene.atlas.prepare_styled_wrapped_line(kept)!!; scene.styled_run(scene_paint.line,5,8)!!;
     checks::check(scene.count>=6 && checks::@fault_is(system.close(),ownership::OWNERS_REMAIN),"Retained wrapped masks/background/solid/wavy decorations reach Scene while independent owners block parent close");
+    paint_width_checks(atlas,kept);
     text::StyledWrappedLine upgraded=weak.upgrade()!!; upgraded.release()!!; kept.release()!!;
     checks::check(checks::@fault_is(weak.upgrade(),ownership::STALE_HANDLE) && raw.measurements()!!.width>0,"Final styled owner release expires its weak token while independently returned layout remains alive");
     raw.release()!!; layout.release()!!;
@@ -134,6 +135,46 @@ fn void rollback() @noinline
     service.close()!!; system.close()!!; file.release()!!; fonts.close()!!;
     checks::check(dw::live_objects==baseline,"Failed journal and successful retry balance every raw/wrapped/styled owner");
 }
+// GPUI line.rs 466-526 uses paint bounds width for both glyphs and decorations.
+fn float mask_left(text::Atlas* atlas,text::Run run)
+{
+    for (uint x=0;x<run.pixel_width;x++) for (uint y=0;y<run.pixel_height;y++)
+    {
+        if (atlas.pixels[(run.y+y)*text::WIDTH+run.x+x]) return (float)x/run.pixel_scale()-run.offset_x;
+    }
+    return -100000;
+}
+fn void paint_width_checks(text::Atlas* atlas,text::StyledWrappedLine line)
+{
+    uint native=dw::live_objects; void* identity=text::native_paragraph_paint_identity(line)!!;
+    text::WrapPlan original=line.plan()!!;
+    text::WrappedLine layout=line.layout()!!; text::TextLine raw=layout.unwrapped()!!;
+    text::ShapedCounts counts=raw.shaped_counts()!!;
+    text::TextAlignment[3] alignments={text::TextAlignment.START,text::TextAlignment.CENTER,text::TextAlignment.END};
+    foreach (i,alignment : alignments)
+    {
+        atlas.reset()!!; atlas.set_raster_scale(1.5f)!!;
+        text::WrappedStyledLine fallback=atlas.prepare_styled_wrapped_line(line,alignment,0.375f)!!;
+        text::WrappedStyledLine explicit_wrap=atlas.prepare_styled_wrapped_line(line,alignment,0.375f,text::line_paint_width(12)!!)!!;
+        text::WrappedStyledLine paint=atlas.prepare_styled_wrapped_line(line,alignment,0.375f,text::line_paint_width(38.5f)!!)!!;
+        float delta=(float)i*13.25f;
+        checks::check(fallback.line.layers[0].run.pixel_width==explicit_wrap.line.layers[0].run.pixel_width && checks::near(fallback.line.rectangles[0].bounds.x,explicit_wrap.line.rectangles[0].bounds.x),"Omitted width matches explicit wrap width at fractional density and phase");
+        checks::check(paint.plan.count==original.count && paint.plan.clamped==original.clamped && paint.line.width==fallback.line.width && paint.line.height==fallback.line.height && paint.line.count==fallback.line.count && paint.line.rectangle_count==fallback.line.rectangle_count,"Override keeps native layers, wrap plan and retained logical size");
+        foreach (j,row : original.rows[:original.count]) checks::check(paint.plan.rows[j].first==row.first && paint.plan.rows[j].last==row.last && paint.plan.rows[j].origin==row.origin && paint.plan.rows[j].width==row.width,"Every retained wrap row remains exact under paint override");
+        foreach (j,rectangle : fallback.line.rectangles[:fallback.line.rectangle_count])
+        {
+            // Wavy endpoints subtract after alignment; allow float cancellation.
+            checks::check(checks::near(paint.line.rectangles[j].bounds.x,rectangle.bounds.x+delta) && paint.line.rectangles[j].bounds.y==rectangle.bounds.y && checks::near(paint.line.rectangles[j].bounds.width,rectangle.bounds.width),"START CENTER END override shifts backgrounds and solid/wavy underlines together");
+        }
+        foreach (j,layer : fallback.line.layers[:fallback.line.count])
+        {
+            float left=mask_left(atlas,layer.run); float shifted=mask_left(atlas,paint.line.layers[j].run);
+            checks::check(left>-99999 && shifted>-99999 && shifted-left>delta-1 && shifted-left<delta+1 && paint.line.layers[j].run.pixel_scale()==1.5f && checks::near(paint.line.layers[j].run.offset_y,layer.run.offset_y),"Native glyph masks follow decoration alignment within one raster pixel at fractional density and phase");
+        }
+    }
+    checks::check(raw.shaped_counts()!!.glyphs==counts.glyphs && dw::live_objects==native && text::native_paragraph_paint_identity(line)!!==identity,"Width painting preserves retained native shape counts and live object identity count");
+    raw.release()!!; layout.release()!!;
+}
 fn void run()
 {
     source_behavior(); retained_background_and_paint(); rollback();
@@ -141,3 +182,11 @@ fn void run()
 }
 
 
+
+module text;
+fn void*? native_paragraph_paint_identity(StyledWrappedLine line)
+{
+    StyledWrappedLineData* styled=styled_wrapped_line_resource(line)!;
+    WrappedLineData* wrapped=wrapped_line_resource(styled.original)!;
+    return line_resource(wrapped.original)!.layout.state;
+}

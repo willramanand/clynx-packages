@@ -2,14 +2,15 @@
 // Apache-2.0. Original C3 transactional row-mask/paint packet integration.
 module text;
 import platform, std::math;
-fn WrappedStyledLine? Atlas.prepare_styled_wrapped_line(&self,StyledWrappedLine line,TextAlignment alignment=TextAlignment.START,float phase_y=0) @noinline
+fn WrappedStyledLine? Atlas.prepare_styled_wrapped_line(&self,StyledWrappedLine line,TextAlignment alignment=TextAlignment.START,float phase_y=0,LinePaintWidth paint_width={}) @noinline
 {
     StyledWrappedLineData* styled=styled_wrapped_line_resource(line)!;
     WrappedLineData* wrapped=wrapped_line_resource(styled.original)!;
     TextLineData* original=line_resource(wrapped.original)!;
     if (self.thread!=platform::thread_id()) return WRONG_THREAD~;
     if (!math::is_finite(phase_y) || phase_y<0 || phase_y>=1) return INVALID_TEXT~;
-    float width=wrapped.options.enabled ? wrapped.options.width : original.snapshot.width;
+    paint_width=paint_width.canonical()!;
+    float width=paint_width.enabled ? paint_width.width : (wrapped.options.enabled ? wrapped.options.width : original.snapshot.width);
     (void)row_alignment_offset(0,width,alignment)!;
     WrappedStyledLine result={.line={.width=wrapped.width,.height=original.snapshot.height*(float)wrapped.plan.count},.plan=wrapped.plan};
     if (!original.length) return result;
@@ -38,8 +39,8 @@ fn WrappedStyledLine? Atlas.prepare_styled_wrapped_line(&self,StyledWrappedLine 
         {
             float shift=row_alignment_offset(row.width,width,alignment)!;
             uint layer=groups.count>1 ? (uint)i : uint::max;
-            if (!original.layout.raster_row(bitmap,w,h,bounds.left+shift-row.origin,bounds.top+phase_y+(float)j*original.snapshot.height,
-                value,original.snapshot.clusters[:original.snapshot.count],original.snapshot.visual[:original.snapshot.count],row.first,row.last,layer,density)) return TEXT_FAILED~;
+            if (!original.layout.raster_row(bitmap,w,h,bounds.left+shift,bounds.top+phase_y+(float)j*original.snapshot.height,
+                value,original.snapshot.clusters[:original.snapshot.count],original.snapshot.visual[:original.snapshot.count],row.first,row.last,layer,density,row.origin)) return TEXT_FAILED~;
         }
     }
     // All geometry and masks succeeded; publication cannot fail.

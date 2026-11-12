@@ -35,6 +35,11 @@ Details and evidence: [ledger](port-progress.json). Latest product scope:
 [product direction](product-direction.md). Baseline changes require an explicit
 version/rescore; completion must not be manufactured by dropping missing work.
 
+T233/T234 add retained wrapped paint-width overrides and correct fractional
+row-origin raster cancellation. The1,126-input optimized milestone and independent
+36-frame GPU oracle pass; see [validation](validation-wrapped-paint-width.md).
+No new whole checklist item is earned:61%overall/68%Windows remains unchanged.
+
 T228-T232 add automatic per-Tree text caching with transactional frame rollback,
 cached usage replay, retained paragraph/color preparation and Windows per-glyph
 emoji metadata. Complete optimized Windows/portable suites pass the corrected

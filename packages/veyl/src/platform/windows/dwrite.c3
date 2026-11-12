@@ -132,7 +132,7 @@ alias Glyphs = fn int(Callback*, void*, float, float, uint, GlyphRun*, void*, Ob
 alias Decoration = fn int(Callback*, void*, float, float, void*, Object*);
 alias Inline = fn int(Callback*, void*, float, float, Object*, int, int, Object*);
 struct CallbackTable { Query query; Ref add, release; Snapping snapping; Transform transform; Pixels pixels; Glyphs glyphs; Decoration underline, strike; Inline inline_object; }
-struct Callback { CallbackTable* table; Object* factory; char* bitmap; uint width, height, refs, runs; bool active; Object* effect; bool filtering; char* included; uint included_length; bool measuring,has_ink; Rect ink; Object* color_factory; ColorContext* colors; int draw_error; ShapedCapture* capture; float raster_scale; }
+struct Callback { CallbackTable* table; Object* factory; char* bitmap; uint width, height, refs, runs; bool active; Object* effect; bool filtering; char* included; uint included_length; bool measuring,has_ink; Rect ink; Object* color_factory; ColorContext* colors; int draw_error; ShapedCapture* capture; float raster_scale,row_destination_x,row_source_origin; }
 fn uint retain(Callback* self) { self.refs++; return self.refs; }
 fn uint retire(Callback* self) { if (self.refs) self.refs--; return self.refs; }
 fn int query(Callback* self, Guid* iid, void** result)

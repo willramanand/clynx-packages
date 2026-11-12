@@ -8,7 +8,7 @@ fractional Element/editor sizes. See [API](window-text.md),
 [latest combined verification](validation-t160-t162.md). Selected operation labels are
 not a global completeness denominator.
 
-The remaining coherent packages are:
+Current status and remaining packages:
 
 1. Automatic per-window integration is implemented in T228–T230: App binding,
    Tree-owned services, frame begin/abort/commit and cached-view usage replay.
@@ -23,14 +23,18 @@ The remaining coherent packages are:
 3. Retained styled wrapping and wider painting integration. Single-line
    GlyphScene painting has independent SDK-origin/mask and authored-decoration
    pixel checks, including forced positions, alignment and logical length views.
-   Broader phase/scale/platform qualification remains separate. Raw retained
-   styled wrapped paint still lacks a paint-time alignment-width override and
-   an independent pixel oracle; automatic built-in paragraph integration does
-   not close these gaps. Packet caching is a C3 optimization opportunity, rather
+   T233/T234 add [paint-width overrides](wrapped-paint-width.md) and independent
+   SDK-mask/offscreen multiline comparisons, including a corrected fractional
+   row-rebasing phase bug. Broader phase/scale/script/platform qualification
+   remains separate. Packet caching is a C3 optimization opportunity, rather
    than a requirement of the pinned paint method itself.
-4. Wider raster formats and integration. SVG/bitmap formats and COLR paint trees
-   are not rendered by flat-COLR support. Image-format metadata alone does not
-   implement them. T232 adds per-glyph `ShapedGlyph.is_emoji` classification
+4. Wider raster formats and integration. Windows source parity still needs
+   ClearType three-channel coverage rather than only grayscale/A8. Pinned Windows
+   direct_write.rs719–741 explicitly rasterizes COLR only;834–849 falls back to
+   monochrome black RGBA. Embedded SVG/bitmap glyphs and COLR paint trees are
+   extensions beyond that pinned Windows raster path, rather than Windows parity
+   blockers. Image-format metadata alone does not implement them. T232 adds
+   per-glyph `ShapedGlyph.is_emoji` classification
    on Windows, with optimized frozen native validation. Classification
    does not provide these painting formats. Broad typography,
    platform, IME, accessibility and performance qualification remain separate.

@@ -37,6 +37,12 @@ capture retirement, and Windows per-glyph emoji classification. Complete optimiz
 Windows/portable checks pass; see [validation](docs/validation-automatic-window-text.md).
 Broader painting formats and native/platform qualification remain open.
 
+T233/T234 add retained styled-wrapped paint-width overrides and fix row-origin
+float cancellation across shared wrapped bounds/raster paths. Complete optimized
+native/portable suites and36-frame independent SDK/GPU comparisons pass; see
+[validation](docs/validation-wrapped-paint-width.md). Windows ClearType coverage
+remains; embedded SVG/bitmap glyphs exceed the pinned Windows raster path.
+
 T219 connects scoped Window key consumption to Host native decisions, with saved
 acknowledgement retry and acknowledgement-before-retirement ordering. Existing
 standalone/prototype dispatch remains explicit; broader T211 closure stays open.

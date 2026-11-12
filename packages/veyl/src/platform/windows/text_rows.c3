@@ -51,28 +51,30 @@ fn int row_glyphs(Callback* callback,float x,float y,uint measuring,GlyphRun* ru
         GlyphRun part=*run; part.count=end-first;
         part.indices=run.indices+first; part.advances=run.advances+first;
         part.offsets=run.offsets ? (void*)((GlyphOffset*)run.offsets+first) : null;
-        double origin=(double)x+((run.bidi&1) ? -advance : advance);
+        // Preserve the original run coordinate until row-local cancellation.
+        // Passing destination-source through Draw first loses fractional phase.
+        double origin=(double)x+((run.bidi&1) ? -advance : advance)-(double)callback.row_source_origin+(double)callback.row_destination_x;
         if (!math::is_finite(origin) || math::abs(origin)>1000000) return -2147024809;
         int status=draw_part(callback,(float)origin,y,measuring,&part); if (status<0) return status;
         while (first<end) advance+=(double)run.advances[first++];
     }
     return 0;
 }
-fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,char[] included,Object* effect=null,bool filtering=false,float scale=1)
+fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,char[] included,Object* effect=null,bool filtering=false,float scale=1,float source_origin=0)
 {
     if (!self.layout || !included.len || included.len>2048 || !width || !height || width>2048 || height>1024 || bitmap.len!=(sz)(width*height) || !math::is_finite(x) || !math::is_finite(y)) return false;
-    if(!math::is_finite(scale)||scale<=0||scale>8)return false;
-    Callback callback={.table=&callback_table,.factory=self.factory,.bitmap=bitmap.ptr,.width=width,.height=height,.refs=1,.active=true,.included=included.ptr,.included_length=(uint)included.len,.effect=effect,.filtering=filtering,.raster_scale=scale};
-    int status=((Draw)self.layout.table[slots::IDWRITETEXTLAYOUT_DRAW])(self.layout,null,&callback,x,y);
+    if(!math::is_finite(scale)||scale<=0||scale>8||!math::is_finite(source_origin))return false;
+    Callback callback={.table=&callback_table,.factory=self.factory,.bitmap=bitmap.ptr,.width=width,.height=height,.refs=1,.active=true,.included=included.ptr,.included_length=(uint)included.len,.effect=effect,.filtering=filtering,.raster_scale=scale,.row_destination_x=x,.row_source_origin=source_origin};
+    int status=((Draw)self.layout.table[slots::IDWRITETEXTLAYOUT_DRAW])(self.layout,null,&callback,0,y);
     callback.active=false;
     return status>=0 && !callback.draw_error && callback.refs==1;
 }
-fn bool Layout.row_bounds(&self,float x,float y,char[] included,Rect* output,float scale=1)
+fn bool Layout.row_bounds(&self,float x,float y,char[] included,Rect* output,float scale=1,float source_origin=0)
 {
     if (!self.layout || !included.len || included.len>2048 || !math::is_finite(x) || !math::is_finite(y)) return false;
-    if(!math::is_finite(scale)||scale<=0||scale>8)return false;
-    Callback callback={.table=&callback_table,.factory=self.factory,.refs=1,.active=true,.included=included.ptr,.included_length=(uint)included.len,.measuring=true,.raster_scale=scale};
-    int status=((Draw)self.layout.table[slots::IDWRITETEXTLAYOUT_DRAW])(self.layout,null,&callback,x,y);
+    if(!math::is_finite(scale)||scale<=0||scale>8||!math::is_finite(source_origin))return false;
+    Callback callback={.table=&callback_table,.factory=self.factory,.refs=1,.active=true,.included=included.ptr,.included_length=(uint)included.len,.measuring=true,.raster_scale=scale,.row_destination_x=x,.row_source_origin=source_origin};
+    int status=((Draw)self.layout.table[slots::IDWRITETEXTLAYOUT_DRAW])(self.layout,null,&callback,0,y);
     callback.active=false;
     if (status<0 || callback.draw_error<0 || callback.refs!=1) return false;
     *output=callback.ink; return true;
@@ -96,22 +98,22 @@ fn bool row_mask(String value,text::ShapedCluster[] clusters,uint[] visual,uint 
     }
     *count=length; return true;
 }
-fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,uint layer=uint::max,float scale=1)
+fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,uint layer=uint::max,float scale=1,float source_origin=0)
 {
     dw::Layout* state=self.state; if (!state) return false;
     char[2048] included; uint length;
     if (!row_mask(value,clusters,visual,first,last,included[..],&length)) return false;
     if (layer!=uint::max && layer>=state.effect_count) return false;
     dw::Object* effect=layer==uint::max ? null : (dw::Object*)&state.effects[layer];
-    return state.raster_row(bitmap,width,height,x,y,included[:length],effect,layer!=uint::max,scale);
+    return state.raster_row(bitmap,width,height,x,y,included[:length],effect,layer!=uint::max,scale,source_origin);
 }
-fn bool Layout.row_bounds(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,geometry::Rect* output,float scale=1)
+fn bool Layout.row_bounds(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,geometry::Rect* output,float scale=1,float source_origin=0)
 {
     dw::Layout* state=self.state; if (!state) return false;
     char[2048] included; uint length;
     if (!row_mask(value,clusters,visual,first,last,included[..],&length)) return false;
     dw::Rect bounds;
-    if (!state.row_bounds(x,y,included[:length],&bounds,scale)) return false;
+    if (!state.row_bounds(x,y,included[:length],&bounds,scale,source_origin)) return false;
     *output={(float)bounds.left/scale,(float)bounds.top/scale,(float)(bounds.right-bounds.left)/scale,(float)(bounds.bottom-bounds.top)/scale};
     return true;
 }
