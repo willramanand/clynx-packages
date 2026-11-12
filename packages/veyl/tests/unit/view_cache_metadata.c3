@@ -145,4 +145,4 @@ fn void admission_and_projection_rollback()
  draw(f)!!;check(f.trace.renders==renders&&f.cached.info()!!.valid,"Successful retry reuses unchanged snapshot after late projection rollback");
  f.close();mem::free(f);
 }
-fn void run(){reuse_and_current_dispatch();callback_fault_cleanup();admission_and_projection_rollback();io::printn("View cache metadata V235 passed: genuine replay, fresh callback/semantic/focus banks and transactional owner rollback; nested caches deferred");}
+fn void run(){reuse_and_current_dispatch();callback_fault_cleanup();admission_and_projection_rollback();io::printn("View cache metadata V235 passed: genuine replay, fresh callback/semantic/focus banks and transactional owner rollback");}

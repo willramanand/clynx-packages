@@ -99,6 +99,7 @@ fn void prepare_listener_nodes(State* state) @private
 }
 fn void paint_listeners(State* state,uint index) @private
 {
+    paint_cursor_node(state,index);
     if(!state.listeners)return;
     ListenerBank* bank=state.listeners.draft;ListenerNode* node=&bank.nodes[index];
     if(node.owners.count && node.enabled)bank.has_listeners=true;

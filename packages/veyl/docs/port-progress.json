@@ -320,10 +320,11 @@
         {
           "id": "INPUT-08",
           "criterion": "Focus scopes/traps and complete focus handle facade",
-          "earned": false,
+          "earned": true,
           "evidence": [
-            "docs/validation-t138.md",
-            "docs/validation-t143.md"
+            "docs/validation-cursors-cache-focus.md",
+            "docs/validation-focus-identity.md",
+            "docs/owned-focus.md"
           ]
         },
         {
@@ -1139,6 +1140,11 @@
       "date": "2026-11-12",
       "earned": 59,
       "note": "T200 final exact source reveal and painted-tail query corrections plus T203 immediate focus actions/committed tab groups pass complete1005input four O1 runtime modes;101CF pass preceding1005A with only list implementation/test changes afterward;67tooling unchanged. Selected source List/ListState method-family mapping and final focused4mode legacy/new behavior close original LIST-05. Fixed59/100 overall,59/90Windows66%rounded. INPUT08 stays open for checked unbound-self containment correctionT206; Window/deferred/global/dynamic group and broad native/IME/AT/platform/performance qualification remain separate. Kit excluded; API/hours coverage unset."
+    },
+    {
+      "date": "2026-11-12",
+      "earned": 60,
+      "note": "T204/T205/T206/T207 retained cursors/hide service, nested cache epochs/dependencies, named/anchored replay and reflexive unbound/weak identity pass complete1020C four O1 modes with unchanged normal1MiB rich overflow/depth16.101CF67tools pass precedingB;Cdiff only legacy cursor compatibility+test. Actual pointer regression caught and restored unchanged old inference behind authored/global precedence; no desktop input/cursor actions. Original INPUT08 source FocusHandle/scope/trap criterion earned after behavior review, bounded C3 adaptations explicit. Fixed60/100 overall,60/90Windows67%rounded, Kit excluded. Source-general cache scopes/deferred Window/global actions and broad native/platform/IME/AT/performance/release remain open; API10more method mappings61total, global API/hours coverage unset."
     }
   ]
 }

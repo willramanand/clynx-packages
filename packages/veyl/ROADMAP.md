@@ -890,3 +890,5 @@ T196/T197/T199 add committed focus observations, explicit system appearance/moti
 T201/T202 add rich clipboard Items and current listener/semantic metadata on genuine cached hits. T200 callback/query/drag/readiness work is integrated while its exact source reveal policy remains open. Four1000-input B runtime modes pass;101 rejection and67 tooling checks pass on the preceding A inputs. See docs/validation-list-clipboard-cache.md. Fixed58%overall/64%Windows, Kit excluded.
 
 T200/T203 source list facade closure, immediate scoped focus actions and committed tab groups pass final1005-input four O1 modes. LIST-05 earned:59%overall/66%Windows, Kit excluded. T206 unbound focus identity, T204 cursors and T205 nested caches remain active. See docs/validation-focus-tab-list.md.
+
+T204–T207 retained cursors, nested/named/anchored cache replay and checked reflexive/weak focus identity pass1020C four O1 integration modes. Original INPUT-08 earned:60%overall/67%Windows, Kit excluded. T208 properties/T209 deferred cache/T210 wheel continue. See docs/validation-cursors-cache-focus.md.

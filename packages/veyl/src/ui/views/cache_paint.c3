@@ -15,9 +15,12 @@ fn void end_cache_paint(State* state,uint index) @private
 {if(state.nodes[index].cache.data)state.nodes[index].cache.last=(uint)state.staging.count;}
 fn void? stage_cache_snapshots(State* state) @private
 {
-    foreach(root,&node : state.nodes[:state.node_count])
+    // Descendants must establish retention before an ancestor pins their epochs.
+    for(uint at=state.node_count;at>0;at--)
     {
+        uint root=at-1;NodeData* node=&state.nodes[root];
         CacheRecord* record=&node.cache;if(!record.data || record.hit)continue;
+        gather_nested_cache_status(state,root);
         ui::views::CacheData* data=record.data;
         if(data.options.volatile_view || record.volatile_read){data.skip=ui::views::CacheSkip.VOLATILE;continue;}
         if(record.changed || data.epoch!=record.epoch || data.saturated){data.skip=ui::views::CacheSkip.CHANGED_DURING_CAPTURE;continue;}
@@ -26,6 +29,7 @@ fn void? stage_cache_snapshots(State* state) @private
         bool keep=false;defer {if(!keep)ui::views::drop_cache_snapshot(candidate);}
         candidate.key=record.key;candidate.reads=record.reads;
         ui::views::CacheSkip skip=snapshot_cache_nodes(state,(uint)root,candidate)!;
+        if(skip==ui::views::CacheSkip.NONE)skip=capture_cache_children(state,root,candidate)!;
         if(skip==ui::views::CacheSkip.NONE)skip=ui::views::capture_cache_packets(state.staging,record.first,record.last,&candidate.packets)!;
         data.skip=skip;if(skip!=ui::views::CacheSkip.NONE)continue;
         record.pending=candidate;keep=true;

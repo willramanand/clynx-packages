@@ -2,7 +2,7 @@
 // range/dependency reuse, Zed f0d896f2c18a543335eb155f729d36b624695591,
 // Apache-2.0. This is not general Window-arena or deferred-view cache parity.
 module ui::views;
-import ui::elements @public,ui::dynamic @public,gpui @public,ui,gpu,ownership,ownership::lease @public,ui::style,text,image;
+import input::context @public,ui::elements @public,ui::dynamic @public,gpui @public,ui,gpu,ownership,ownership::lease @public,ui::style,text,image;
 alias el=module ui::elements;
 alias dynamic=module ui::dynamic;
 excuse { CACHE_BUSY,CACHE_ALREADY_BOUND,INVALID_CACHE_STYLE,CACHE_IDENTITY_EXHAUSTED }
@@ -49,11 +49,12 @@ struct CachePackets @private
     gpu::Quad[] quads; CachePatch[] patches; char[] bytes;
     uint[] patch_for_quad;
 }
-struct CacheSavedNode @private { el::NodeData value; dynamic::Description* description; uint parent; }
+struct CacheSavedNode @private { el::NodeData value; dynamic::Description* description; input::context::KeyContext* named_context; uint parent; }
+struct CacheChild @private { CacheRegistry* registry; CacheOwner pin; ulong epoch; }
 struct CacheSnapshot @private
 {
     CacheKey key; CacheSavedNode[] nodes; el::Namespace[] namespaces;
-    CachePackets packets; gpui::Dependencies reads;
+    CachePackets packets; gpui::Dependencies reads; CacheChild[] children;
 }
 struct CacheData @private
 {

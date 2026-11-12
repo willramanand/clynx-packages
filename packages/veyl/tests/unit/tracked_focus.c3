@@ -213,8 +213,50 @@ fn void saved_identity_replacement()
     check(!tree.focused()!!.slot && !replacement.is_focused(&tree)!!,"Trap restoration never adopts a replacement owned identity through a reused saved ElementId");
     b.release()!!; replacement.release()!!; tree.close()!!; app.close()!!;
 }
+fn void logical_identity_containment()
+{
+    gpui::App app; app.init()!!; el::Tree tree; tree.init(&app)!!;
+    gpui::FocusHandle a=app.focus_handle()!!; gpui::FocusHandle b=app.focus_handle()!!;
+    gpui::FocusHandle same=a.clone()!!;
+    check(a.contains(a,&tree)!! && a.contains(same,&tree)!! && !a.contains(b,&tree)!!,
+        "V239 checked owned identity contains itself and a clone before any binding");
+    check(!a.contains_focused(&tree)!! && !a.within_focused(&tree)!!,
+        "V239 reflexivity does not invent logical focus for an unfocused owner");
+    a.focus(&tree)!!;
+    gpui::FocusHandle[253] leases; foreach (&lease : leases) *lease=a.clone()!!;
+    check(@fault_is(a.clone(),ownership::CAPACITY) && a.contains(same,&tree)!! &&
+        a.contains_focused(&tree)!! && a.within_focused(&tree)!! &&
+        !b.contains_focused(&tree)!! && !b.within_focused(&tree)!!,
+        "V239 unbound logical containment is nonacquiring even with every lease occupied");
+    foreach (&lease : leases) lease.release()!!;
+    frame(&tree,a,b)!!; frame(&tree)!!;
+    check(a.contains(same,&tree)!! && a.contains_focused(&tree)!! && a.within_focused(&tree)!! && !a.contains(b,&tree)!!,
+        "V239 unmount preserves self containment and logical focused identity without bound slots");
+    frame(&tree,a,b,8)!!;
+    check(a.contains(same,&tree)!! && a.contains_focused(&tree)!! && a.within_focused(&tree)!!,
+        "V239 remount preserves the same checked logical identity");
+    tree.@frame({0,0,150,150},el::box((el::Key)1,0).column(0,0).track_focus(a);el::Frame build)
+    { (void)build.add(build.root()!!,target(2,b))!!; build.finish()!!; }!!;
+    b.focus(&tree)!!;
+    check(a.contains(b,&tree)!! && !b.contains(a,&tree)!! && a.contains_focused(&tree)!! && b.within_focused(&tree)!!,
+        "V239 different identities still use committed parent ancestry");
+    gpui::App foreign; foreign.init()!!; gpui::FocusHandle wrong=foreign.focus_handle()!!;
+    check(@fault_is(a.contains(wrong,&tree),gpui::WRONG_APP) && @fault_is(wrong.contains(wrong,&tree),gpui::WRONG_APP),
+        "V239 identity shortcut follows both owner and Tree App checks");
+    wrong.release()!!; foreign.close()!!;
+    uint thread=app.thread; app.thread++;
+    check(@fault_is(a.contains(a,&tree),gpui::WRONG_THREAD) &&
+        @fault_is(a.contains_focused(&tree),gpui::WRONG_THREAD) && @fault_is(a.within_focused(&tree),gpui::WRONG_THREAD),
+        "V239 reflexive shortcuts preserve main-thread guards"); app.thread=thread;
+    gpui::FocusHandle expired=same; same.release()!!;
+    check(@fault_is(expired.contains(expired,&tree),ownership::STALE_HANDLE) &&
+        @fault_is(a.contains(expired,&tree),ownership::STALE_HANDLE) &&
+        @fault_is(expired.contains_focused(&tree),ownership::STALE_HANDLE) && @fault_is(expired.within_focused(&tree),ownership::STALE_HANDLE),
+        "V239 expired lease identity never gains reflexive authority while another owner survives");
+    a.release()!!; b.release()!!; tree.close()!!; app.close()!!;
+}
 fn void run()
 {
-    unbound_and_pins(); multi_tree_and_tabs(); admission_and_descriptions(); traps_and_retirement(); bounds_and_phase(); first_frame_edit_paint(); saved_identity_replacement();
+    unbound_and_pins(); multi_tree_and_tabs(); admission_and_descriptions(); traps_and_retirement(); bounds_and_phase(); first_frame_edit_paint(); saved_identity_replacement(); logical_identity_containment();
     io::printn("Tracked focus V178 passed: unbound/remount logical focus, transactional multi-Tree pins, signed tab stops, pointer/containment and erased descriptor lifetime/capacity rollback");
 }

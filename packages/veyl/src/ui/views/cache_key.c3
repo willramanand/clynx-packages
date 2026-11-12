@@ -39,7 +39,7 @@ fn bool cache_ancestors_supported(el::State* state,uint root) @private
     foreach(index,&node : state.nodes[:state.node_count])
     {
         if(index==root || !el::path_ancestor(node.path,state.nodes[root].path))continue;
-        if(node.anchored.enabled || node.deferred.enabled || node.cache.data)return false;
+        if(node.anchored.enabled || node.deferred.enabled)return false;
     }
     return true;
 }

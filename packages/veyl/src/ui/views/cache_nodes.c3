@@ -56,6 +56,7 @@ fn void? restore_cache_nodes(Frame frame,uint root,cv::CacheSnapshot* snapshot) 
         *node=saved.value;node.custom={};node.cache=cache;node.style=style;node.tracker=tracker;node.focus_tracker=focus;
         node.text_offset=offset;node.image_run=image_run;node.id={};
         node.first_child=first;node.last_child=last;node.next_sibling=next;
+        replay_cache_context(frame,{frame,index},saved.named_context)!;
     }
     foreach(value : snapshot.namespaces)
     {
@@ -73,7 +74,7 @@ fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot*
     for(uint index=0;index<count;index++)
     {
         NodeData* node=&state.nodes[source[index]];
-        if(node.uniform || node.variable || node.variable_group || node.uniform_deco_group || node.context_index || node.anchored.enabled || node.deferred.enabled || (index && node.cache.data) || !node.cache.description)return cv::CacheSkip.UNSUPPORTED;
+        if(node.uniform || node.variable || node.variable_group || node.uniform_deco_group || (!index && node.anchored.enabled) || node.deferred.enabled || !node.cache.description)return cv::CacheSkip.UNSUPPORTED;
     }
     output.nodes=mem::new_array(cv::CacheSavedNode,count);
     for(uint index=0;index<count;index++)
@@ -81,6 +82,8 @@ fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot*
         NodeData* node=&state.nodes[source[index]];
         dyn::Description* description=dyn::description(&state.nodes[root].cache.data.registry.descriptions,node.cache.description.value)!;
         output.nodes[index].value=*node;output.nodes[index].description=description;
+        output.nodes[index].named_context=capture_cache_context(state,node)!;
+        output.nodes[index].value.context_index=0;
         output.nodes[index].value.custom={};output.nodes[index].value.cache={};
         output.nodes[index].value.tracker={};output.nodes[index].value.focus_tracker={};
         output.nodes[index].value.style.shadow_styles={};

@@ -220,6 +220,7 @@ fn uint? Host.draw(&self)
         publish_committed_accessibility(state,handle)!;
         if(!geometry.device.width || !geometry.device.height)continue;
         record.desktop_busy=true; defer record.desktop_busy=false;
+        apply_tree_cursor(state,record)!;
         if (record.desktop.needs_present)
         {
             if (record.desktop.driver.draw(record.desktop.driver.user,record.desktop.target,handle.quads()!,handle.text_pixels()!,handle.image_pixels()!)!)

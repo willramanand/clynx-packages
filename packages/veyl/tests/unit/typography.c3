@@ -12,7 +12,7 @@ fn typo::TextStyle style(text::Font font={})=>typo::text_refinement().font(font)
 fn el::Element label(uint key,String text="AB")=>el::box((el::Key)key,40).shaped_label(text,20,ui::rgb(0xffffff));
 fn void values_and_refinement()
 {
- check(st::FIELD_COUNT==58&&st::ALL_FIELDS==((1UL<<58)-1),"Typography mask never changes existing58-field Style precedence");
+ check(st::FIELD_COUNT==59&&st::ALL_FIELDS==((1UL<<59)-1),"Typography remains separate from the copied59-field Style mask including cursor");
  typo::TextStyle defaults=typo::text_style();check(defaults.size.unit==typo::SizeUnit.REMS&&defaults.size.value==1&&defaults.white_space==typo::WhiteSpace.NORMAL&&defaults.line_height_in_pixels(16)!!==26,"Source default1rem/phi/normal whitespace rounds after resolution");
  check(typo::text_refinement().text_xs().resolve()!!.resolve(16)!!.size==12&&typo::text_refinement().text_sm().resolve()!!.resolve(16)!!.size==14&&typo::text_refinement().text_3xl().resolve()!!.resolve(16)!!.size==30,"Source typography scale remains rem-based under explicit caller rem size");
  check(typo::text_refinement().text_2xl().resolve()!!.resolve(20)!!.size==30,"Changing rem basis changes authored rem size without hidden global state");

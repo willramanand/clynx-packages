@@ -85,6 +85,8 @@ Postcommit callback faults keep that committed frame and clean delivery scopes.
 
 Selected contracts follow GPUI `window.rs`, `tab_stop.rs` and `elements/div.rs`,
 Zed Industries (Apache-2.0), commit
-`f0d896f2c18a543335eb155f729d36b624695591`. This facade is not complete INPUT-08
-parity or broad native-focus/accessibility qualification. No implicit retention,
+`f0d896f2c18a543335eb155f729d36b624695591`. The bounded FocusHandle/scope/trap criterion is implemented; full Window/global
+action APIs and broad native-focus/accessibility qualification remain open. No implicit retention,
 Arc, compiler-enforced moves or memory-safety claim is implied.
+
+T206 makes containment reflexive for a checked live handle even before mounting. A logically focused unmounted handle contains itself and is within itself; different identities still use committed ancestry. WeakFocusHandle.id/equals compare checked copied identity without upgrading or acquiring a lease, including retired generations while the address-stable App/registry headers live. Closed/moved/wrong-thread parents reject before registry access; different live Apps compare false. Copied identity grants no resource access.

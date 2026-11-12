@@ -23,7 +23,8 @@
     "src/platform/windowing.c3",
     "src/platform/window_chrome.c3",
     "src/platform/window_drop.c3",
-    "src/platform/preferences.c3"
+    "src/platform/preferences.c3",
+    "src/platform/cursor.c3"
   ],
   "testDirectories": [
     "tests/unit",
@@ -147,6 +148,8 @@
     "src/platform/window_drop.c3",
     "src/platform/preferences.c3",
     "tests/support/preferences.c3",
-    "tests/support/clipboard_items.c3"
+    "tests/support/clipboard_items.c3",
+    "src/platform/cursor.c3",
+    "tests/support/cursor_visibility.c3"
   ]
 }

@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "cb03be781bcc68d636a46348e28e54c5cae7cd2b151d9f92bc05526d63724ab2",
+  "parity_map_digest": "22c7e8ff89bbce7befebacd200017ca6d6aa6b1e25c9c7b9f13319166742c0d3",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -99033,7 +99033,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::FocusHandle::method::contains",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Checked same identity is reflexive even unbound; differing identities use last committed ancestry. Explicit bounded main-thread C3 ownership differs from implicit Rust Arc/Drop semantics; no broad native qualification.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/owned_focus.c3",
+            "detail": "Checked same identity is reflexive even unbound; differing identities use last committed ancestry."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/owned-focus.md",
+            "detail": "Source contracts, painted tab metadata and bounded adaptations."
+          },
+          {
+            "path": "docs/validation-focus-identity.md",
+            "detail": "Four focused optimized modes and explicit identity/lifetime/capacity cases."
+          },
+          {
+            "path": "docs/validation-focus-tab-list.md",
+            "detail": "Integrated immediate action/tab groups and existing focus suite execution."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -99053,7 +99076,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::FocusHandle::method::contains_focused",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Logical focused self is contained while unmounted; differing identities use committed ancestry. Explicit bounded main-thread C3 ownership differs from implicit Rust Arc/Drop semantics; no broad native qualification.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/owned_focus.c3",
+            "detail": "Logical focused self is contained while unmounted; differing identities use committed ancestry."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/owned-focus.md",
+            "detail": "Source contracts, painted tab metadata and bounded adaptations."
+          },
+          {
+            "path": "docs/validation-focus-identity.md",
+            "detail": "Four focused optimized modes and explicit identity/lifetime/capacity cases."
+          },
+          {
+            "path": "docs/validation-focus-tab-list.md",
+            "detail": "Integrated immediate action/tab groups and existing focus suite execution."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -99073,7 +99119,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::FocusHandle::method::dispatch_action",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Executes scoped capture/bubble visitor on handle committed origin immediately, independent of current focus/traps/tab eligibility; unbound no-op and explicit temporary pin/guard. Retained/global callback storage and deferred Window dispatch are separate. Explicit bounded main-thread C3 ownership differs from implicit Rust Arc/Drop semantics; no broad native qualification.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/focus_actions.c3",
+            "detail": "Executes scoped capture/bubble visitor on handle committed origin immediately, independent of current focus/traps/tab eligibility; unbound no-op and explicit temporary pin/guard. Retained/global callback storage and deferred Window dispatch are separate."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/owned-focus.md",
+            "detail": "Source contracts, painted tab metadata and bounded adaptations."
+          },
+          {
+            "path": "docs/validation-focus-identity.md",
+            "detail": "Four focused optimized modes and explicit identity/lifetime/capacity cases."
+          },
+          {
+            "path": "docs/validation-focus-tab-list.md",
+            "detail": "Integrated immediate action/tab groups and existing focus suite execution."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -99093,7 +99162,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::FocusHandle::method::downgrade",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Checked nonowning weak identity; upgrade needs an independent explicit lease and runtime parent checks. Explicit bounded main-thread C3 ownership differs from implicit Rust Arc/Drop semantics; no broad native qualification.",
+        "implementation": [
+          {
+            "path": "src/core/focus_ownership.c3",
+            "detail": "Checked nonowning weak identity; upgrade needs an independent explicit lease and runtime parent checks."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/owned-focus.md",
+            "detail": "Source contracts, painted tab metadata and bounded adaptations."
+          },
+          {
+            "path": "docs/validation-focus-identity.md",
+            "detail": "Four focused optimized modes and explicit identity/lifetime/capacity cases."
+          },
+          {
+            "path": "docs/validation-focus-tab-list.md",
+            "detail": "Integrated immediate action/tab groups and existing focus suite execution."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -99113,7 +99205,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::FocusHandle::method::focus",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Logical identity may be focused before binding; committed eligibility/traps/disable and explicit Tree scope remain checked. Explicit bounded main-thread C3 ownership differs from implicit Rust Arc/Drop semantics; no broad native qualification.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/owned_focus.c3",
+            "detail": "Logical identity may be focused before binding; committed eligibility/traps/disable and explicit Tree scope remain checked."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/owned-focus.md",
+            "detail": "Source contracts, painted tab metadata and bounded adaptations."
+          },
+          {
+            "path": "docs/validation-focus-identity.md",
+            "detail": "Four focused optimized modes and explicit identity/lifetime/capacity cases."
+          },
+          {
+            "path": "docs/validation-focus-tab-list.md",
+            "detail": "Integrated immediate action/tab groups and existing focus suite execution."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -99153,7 +99268,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::FocusHandle::method::is_focused",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Compares the checked logical weak identity independently of whether a node is mounted. Explicit bounded main-thread C3 ownership differs from implicit Rust Arc/Drop semantics; no broad native qualification.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/owned_focus.c3",
+            "detail": "Compares the checked logical weak identity independently of whether a node is mounted."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/owned-focus.md",
+            "detail": "Source contracts, painted tab metadata and bounded adaptations."
+          },
+          {
+            "path": "docs/validation-focus-identity.md",
+            "detail": "Four focused optimized modes and explicit identity/lifetime/capacity cases."
+          },
+          {
+            "path": "docs/validation-focus-tab-list.md",
+            "detail": "Integrated immediate action/tab groups and existing focus suite execution."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -99193,7 +99331,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::FocusHandle::method::tab_index",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "set_tab_index updates checked shared FocusInfo; signed32 bounds and explicit mutation replace Rust consuming builder syntax. Explicit bounded main-thread C3 ownership differs from implicit Rust Arc/Drop semantics; no broad native qualification.",
+        "implementation": [
+          {
+            "path": "src/core/focus_ownership.c3",
+            "detail": "set_tab_index updates checked shared FocusInfo; signed32 bounds and explicit mutation replace Rust consuming builder syntax."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/owned-focus.md",
+            "detail": "Source contracts, painted tab metadata and bounded adaptations."
+          },
+          {
+            "path": "docs/validation-focus-identity.md",
+            "detail": "Four focused optimized modes and explicit identity/lifetime/capacity cases."
+          },
+          {
+            "path": "docs/validation-focus-tab-list.md",
+            "detail": "Integrated immediate action/tab groups and existing focus suite execution."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -99213,7 +99374,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::FocusHandle::method::tab_stop",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "set_tab_stop updates checked shared FocusInfo; traversal snapshots values at successful paint. Explicit bounded main-thread C3 ownership differs from implicit Rust Arc/Drop semantics; no broad native qualification.",
+        "implementation": [
+          {
+            "path": "src/core/focus_ownership.c3",
+            "detail": "set_tab_stop updates checked shared FocusInfo; traversal snapshots values at successful paint."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/owned-focus.md",
+            "detail": "Source contracts, painted tab metadata and bounded adaptations."
+          },
+          {
+            "path": "docs/validation-focus-identity.md",
+            "detail": "Four focused optimized modes and explicit identity/lifetime/capacity cases."
+          },
+          {
+            "path": "docs/validation-focus-tab-list.md",
+            "detail": "Integrated immediate action/tab groups and existing focus suite execution."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -99233,7 +99417,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::FocusHandle::method::within_focused",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Logical focused self is within itself while unmounted; differing identities use committed ancestry. Explicit bounded main-thread C3 ownership differs from implicit Rust Arc/Drop semantics; no broad native qualification.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/owned_focus.c3",
+            "detail": "Logical focused self is within itself while unmounted; differing identities use committed ancestry."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/owned-focus.md",
+            "detail": "Source contracts, painted tab metadata and bounded adaptations."
+          },
+          {
+            "path": "docs/validation-focus-identity.md",
+            "detail": "Four focused optimized modes and explicit identity/lifetime/capacity cases."
+          },
+          {
+            "path": "docs/validation-focus-tab-list.md",
+            "detail": "Integrated immediate action/tab groups and existing focus suite execution."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -100835,7 +101042,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::WeakFocusHandle::method::upgrade",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Checked upgrade returns an independent explicit lease or typed failure, including capacity; parent/header/thread checks precede registry access. No implicit retain or Arc claim.",
+        "implementation": [
+          {
+            "path": "src/core/focus_ownership.c3",
+            "detail": "Weak upgrade and nonacquiring copied identity comparison."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-focus-identity.md",
+            "detail": "Expired/reused/closed/thread/capacity and nonacquiring equality cases."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -150869,10 +151091,10 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 51,
+    "reviewed_items": 61,
     "statuses": {
-      "adapted": 51,
-      "unreviewed": 5126
+      "adapted": 61,
+      "unreviewed": 5116
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

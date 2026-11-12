@@ -58,6 +58,25 @@ fn FocusHandle? WeakFocusHandle.upgrade(self)
     if (!self.app.focus_state || self.token.registry!=&self.app.focus_state.leases) return ownership::STALE_HANDLE~;
     return {self.app,self.app_identity,self.token.upgrade()!};
 }
+// Zed f0d896f2c18a543335eb155f729d36b624695591 window.rs, Apache-2.0:
+// WeakFocusHandle equality compares identity without upgrade.
+// C3 also checks the address-stable parent/registry header and token shape. An
+// issued retired generation remains an identity while that header lives; it
+// grants no resource access. Distinct live Apps have distinct copied identities.
+fn FocusId? WeakFocusHandle.id(self)
+{
+    if (!self.app) return ownership::STALE_HANDLE~;
+    focus_app(self.app,self.app_identity)!;
+    if (!self.app.focus_state) return ownership::STALE_HANDLE~;
+    FocusLeases* registry=&self.app.focus_state.leases;
+    FocusWeak token=self.token;
+    if (token.registry!=registry || registry.anchor!=registry || !registry.identity ||
+        token.registry_identity!=registry.identity || !token.slot || token.slot>64 ||
+        !token.generation || token.generation>registry.slots[token.slot-1].generation) return ownership::STALE_HANDLE~;
+    return {self.app_identity,token.registry_identity,token.generation,token.slot};
+}
+fn bool? WeakFocusHandle.equals(self,WeakFocusHandle other)
+{ FocusId a=self.id()!; FocusId b=other.id()!; return a.equals(b); }
 fn FocusId? FocusHandle.id(self)
 { WeakFocusHandle weak=self.downgrade()!; return {weak.app_identity,weak.token.registry_identity,weak.token.generation,weak.token.slot}; }
 fn FocusInfo? FocusHandle.info(self) => focus_resource(self)!.info;

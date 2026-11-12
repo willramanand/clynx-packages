@@ -23,7 +23,7 @@ int platform_window_set_cursor(NativeWindow* app,uint32_t style) {
     if (!on_thread(app) || !app->window || app->closed) return 0;
     HCURSOR cursor=window_stock_cursor(style); if (!cursor) return -1;
     app->cursor_style=style; app->cursor_handle=cursor;
-    if (app->pointer.inside && IsWindowEnabled(app->window)) SetCursor(cursor);
+    if (app->pointer.inside && IsWindowEnabled(app->window)) SetCursor(window_cursor_visible ? cursor : NULL);
     return 1;
 }
 int platform_window_cursor(NativeWindow* app,uint32_t* style) {

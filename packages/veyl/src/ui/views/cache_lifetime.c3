@@ -20,7 +20,13 @@ fn CacheData*? cache_access(CachedView value) @private
 fn void drop_cache_snapshot(CacheSnapshot* snapshot) @private
 {
     if (!snapshot) return;
-    foreach (node : snapshot.nodes) if (node.description) dynamic::drop_description(node.description);
+    foreach (&node : snapshot.nodes)
+    {
+        if (node.description) dynamic::drop_description(node.description);
+        mem::free(node.named_context);
+    }
+    foreach(&child:snapshot.children)if(child.pin.registry)child.pin.release()!!;
+    mem::free(snapshot.children);
     snapshot.packets.dispose(); mem::free(snapshot.nodes); mem::free(snapshot.namespaces); mem::free(snapshot);
 }
 fn void CacheResource.dispose(&self)

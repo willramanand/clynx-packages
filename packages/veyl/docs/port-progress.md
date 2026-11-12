@@ -2,8 +2,8 @@
 
 Baseline 1, 2026-11-12. Kit excluded.
 
-**Overall estimate: 59%** (59/100 capability milestones).
-**Windows-core estimate: 66%** (59/90 milestones).
+**Overall estimate: 60%** (60/100 capability milestones).
+**Windows-core estimate: 67%** (60/90 milestones).
 
 These are planning estimates from a fixed scope-grouped checklist, not audited
 exported-symbol coverage, engineering-hours completion or release readiness.
@@ -18,7 +18,7 @@ separately and does not inflate this GPUI-port percentage.
 | Entities, state and effects | 8 / 10 |
 | Elements, views and invalidation | 8 / 10 |
 | Layout and style | 6 / 10 |
-| Input, focus, editing and IME | 6 / 10 |
+| Input, focus, editing and IME | 7 / 10 |
 | Text and typography | 7 / 10 |
 | Rendering, assets and effects | 6 / 10 |
 | Tasks and execution | 7 / 10 |
@@ -188,3 +188,5 @@ T196/T197/T199 are integrated: committed focus observations, explicit system pre
 T201/T202 rich clipboard and interactive/accessibility cache reuse are integrated. T200 list callbacks/query/drag/readiness execute; exact source reveal policy still open. Four1000-input runtime modes pass;101 rejection/67 tooling checks on preceding A inputs. Fixed58%overall/64%Windows; [evidence](validation-list-clipboard-cache.md).
 
 T200/T203 final1005-input four O1 integration modes pass. Original LIST-05 earned after exact source reveal/painted-tail closure: fixed59%overall/66%Windows. Full focus identity closure remainsT206; [evidence](validation-focus-tab-list.md).
+
+T204/T205/T206/T207 pass1020C four O1 combined modes;101CF/67tools on precedingB, cursor-only compatibility correction afterward. Original INPUT-08 earned: fixed60%overall/67%Windows. Source-general cache/Window/native qualification stays open; [evidence](validation-cursors-cache-focus.md).

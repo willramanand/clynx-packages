@@ -59,8 +59,9 @@ ids are filtered out before publication. Relations use explicit copied full
 key paths. Invalid/unresolved relations and bounded data overflow reject the
 whole candidate. Cached listener/semantic descendants replay pixel/layout work
 while rebuilding current listener, focus, and semantic metadata from owned
-descriptions on hits. Nested caches, deferred/anchored subtrees, lists, and
-named-context cases retain their explicit unsupported fallback.
+descriptions on hits. Ordinary anchored descendants and copied internally authored named contexts
+also replay with fresh current metadata. Deferred subtrees, lists, and external
+anchored/root-context cases retain their explicit unsupported fallback.
 
 Create `ui::accessibility::Registry` on the owning App thread.
 `capture::adopt{Model,Payload}` adopts payload state and a checked weak target;

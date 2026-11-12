@@ -43,6 +43,7 @@ struct NativeWindow {
     WindowState fullscreen_client;
     UINT dpi;
     InputPointer pointer;
+    int cursor_hovered,cursor_nonclient;
     uint32_t cursor_style; HCURSOR cursor_handle;
     WindowChromeLayout chrome_layout;WindowFrameStatus frame_appearance;
     uint32_t chrome_hover,chrome_pressed;int chrome_ready;
@@ -60,6 +61,7 @@ static int on_thread(NativeWindow* app) {
 }
 #include "window_chrome.h"
 #include "window_control_impl.h"
+#include "window_cursor_visibility.h"
 #include "window_cursor.h"
 #include "window_accessibility.h"
 static volatile LONG64 window_identity;
@@ -227,6 +229,9 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         enqueue(app, event); return 0;
     }
     case WM_MOUSEMOVE: {
+        window_restore_cursor(app);
+        app->cursor_hovered=1;app->cursor_nonclient=0;
+        int already_inside=app->pointer.inside;
         if (!app->pointer.tracking) {
             TRACKMOUSEEVENT track={sizeof(track),TME_LEAVE,window,HOVER_DEFAULT};
             // Upstream treats tracking failure as best effort; retry on next move.
@@ -235,12 +240,19 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         RECT client; int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
         app->pointer.inside=GetClientRect(window,&client) && x>=0 && y>=0 && x<client.right && y<client.bottom;
         uint32_t pressed=input_pointer_pressed(wp);
-        if (!pressed && app->input.mouse_x==(float)x && app->input.mouse_y==(float)y) return 0;
+        // C3 transports hover entry through MOVE (source has a separate
+        // hovered-status callback). Re-entry must reach retained hit testing.
+        if (!pressed && already_inside && app->input.mouse_x==(float)x && app->input.mouse_y==(float)y) return 0;
         app->input.mouse_x=(float)x; app->input.mouse_y=(float)y;
         InputEvent event={0}; event.kind=INPUT_MOVE; event.x=(float)x; event.y=(float)y;
         event.pressed_button=pressed; event.modifiers=modifiers(); enqueue(app,event); return 0;
     }
+    case WM_NCMOUSEMOVE: {
+        if(!app->cursor_nonclient){TRACKMOUSEEVENT track={sizeof(track),TME_LEAVE|TME_NONCLIENT,window,HOVER_DEFAULT};app->cursor_nonclient=TrackMouseEvent(&track)!=FALSE;}
+        app->cursor_hovered=1;window_restore_cursor(app);break;
+    }
     case WM_MOUSELEAVE: case WM_NCMOUSELEAVE: {
+        window_cursor_leave();app->cursor_hovered=app->cursor_nonclient=0;
         app->pointer.tracking=app->pointer.inside=0;
         InputEvent event={0}; event.kind=INPUT_LEAVE; event.x=app->input.mouse_x; event.y=app->input.mouse_y;
         event.modifiers=modifiers(); enqueue(app,event); return 0;
@@ -253,7 +265,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         if((app->options.flags&WINDOW_CLIENT_CHROME)&&hit!=HTCLIENT)break;
         if (!IsWindowEnabled(window) || hit==HTLEFT || hit==HTRIGHT || hit==HTTOP || hit==HTTOPLEFT ||
             hit==HTTOPRIGHT || hit==HTBOTTOM || hit==HTBOTTOMLEFT || hit==HTBOTTOMRIGHT) break;
-        SetCursor(app->cursor_handle); return TRUE;
+        SetCursor(window_cursor_visible ? app->cursor_handle : NULL); return TRUE;
     }
     case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL: {
         InputEvent event;

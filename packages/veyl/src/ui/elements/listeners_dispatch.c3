@@ -165,6 +165,7 @@ fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_ap
     if(!event.valid()||input::file_kind(event.kind))return input::INVALID_EVENT~;
     if(!has_event_listeners(state))
     {
+        track_cursor_event(state,event)!;
         ui::Action action;
         if(!(resize_applied && event.kind==input::Kind.RESIZE))action=dispatch_default(self,event)!;
         return {.action=action,.propagate=true,.consumed=(bool)action};
@@ -175,6 +176,7 @@ fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_ap
     if(runtime.serial==ulong::max)return GENERATION_EXHAUSTED~;
     uint guard=enter_listener_tree(self)!;defer leave_listener_tree(guard);
     defer catch {runtime.token={};runtime.token_used=true;cancel_listener_pending(state);cancel_held(state);}
+    track_cursor_event(state,event)!;
     listeners::Routing route={.propagate=true};route_listener_event(state,event,&route)!;
     ui::Action action;
     if(route.propagate && !route.default_prevented && !(resize_applied && event.kind==input::Kind.RESIZE))action=dispatch_default(self,event)!;

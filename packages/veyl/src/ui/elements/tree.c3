@@ -2,7 +2,7 @@
 // Reference: Zed f0d896f2c18a543335eb155f729d36b624695591, crates/gpui/src/element.rs.
 // Built-in elements use the checked Taffy bridge; Rust trait/API parity is incomplete.
 module ui::elements;
-import ui::typography @public;
+import ui::typography @public,platform::cursor @public;
 import ui, gpu, gpui @public, std::math, input, input::bindings, text, text::editing, text::grapheme;
 import image;
 import ui::list @public;
@@ -40,6 +40,7 @@ fn bool ElementId.equals(self, ElementId other) =>
 
 struct Element
 {
+    platform::cursor::Request mouse_cursor;
     ui::accessibility::SemanticRef semantic_description;
     listeners::Set event_listeners; // borrowed until checked frame/description admission
     TabGroup tab_grouping;
@@ -265,6 +266,7 @@ struct NodeData
 }
 struct State @private
 {
+    CursorTree* cursors;
     SemanticTree* semantics;
     ListenerTree* listeners;
     FileSession* file_drop;
@@ -375,7 +377,7 @@ fn bool selection_valid(Element e) @private
     return false;
 }
 fn bool valid_element(Element e) @private =>
-    e.key != (Key)0 && ui::valid_opacity(e.paint_opacity) && valid_length(e.width_size) && valid_length(e.height_size) && valid_margins(e.margin_edges) &&
+    e.key != (Key)0 && e.mouse_cursor.valid() && ui::valid_opacity(e.paint_opacity) && valid_length(e.width_size) && valid_length(e.height_size) && valid_margins(e.margin_edges) &&
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
     math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) &&
     (!e.wrap_reverses || e.wraps) && (!e.reverses || e.is_container) &&
@@ -440,6 +442,7 @@ fn void? Tree.close(&self)
     close_semantics(state)!;
     close_listeners(state)!;
     close_file_drop(state);
+    close_cursors(state);
     clear_timeout_owner(state);
     unbind_scrolls(self);
     drop_focus_bindings(state);
@@ -575,6 +578,7 @@ fn void abort(Frame frame) @private
     {
         abort_semantics(state);
         abort_listeners(state);
+        abort_cursors(state);
         drop_customs(state);
         finish_cache_frames(state,false);
         foreach (&node : state.nodes[:state.node_count])
@@ -836,11 +840,13 @@ fn void? Frame.paint(self)
     State* state = require_phase(self, Phase.PREPAINT)!;
     foreach (node : state.nodes[:state.node_count]) if (node.uniform_deco_root && !node.uniform_deco_ready) return WRONG_PHASE~;
     state.staging.reset();
+    prepare_cursor_nodes(state);
     prepare_listener_nodes(state);
     begin_tab_order(state);
     Hit hovered = hit_at(state.candidate_hits[:state.candidate_hit_count], state.pointer.x, state.pointer.y);
     paint_node(state, 0, hovered.id)!;
     paint_deferred_nodes(state,hovered.id)!;
+    finish_cursor_nodes(state)!;
     complete_tab_order(state);
     state.staging.scale_output(state.device_scale)!;
     stage_cache_snapshots(state)!;
@@ -887,6 +893,7 @@ fn void? Frame.commit(self)
     state.named_contexts = state.candidate_named_contexts;
     state.action_root = state.nodes[0].id; state.committed_epoch = self.epoch;
     commit_listeners(state);
+    commit_cursors(state);
     state.committed_text = state.text;
     publish_focus_bindings(state);
     commit_focus_scopes(state);

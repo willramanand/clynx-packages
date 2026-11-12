@@ -16,7 +16,7 @@ Only successful frame commit replaces an existing cache candidate.
 
 Custom callbacks must be pure except drawing and owned phase state. External
 mutable data requires notification or `CacheOptions.volatile_view`. Unsupported
-nested caches, deferred/list content and opaque callback state fall back to an
+deferred/list content, external wrapper scopes and opaque callback state fall back to an
 ordinary render with a copied `CacheSkip` reason. Current bounds are64nodes,
 512quads and1MiB copied pixel patches per entry. This is not complete upstream
 Window arena/cache parity or a measured performance result.

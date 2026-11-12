@@ -2,12 +2,23 @@ module ui::elements;
 import ui::views @public,ui::dynamic @public,gpui @public;
 fn void finish_cache_frames(State* state,bool committed) @private
 {
+    bool requested=false;
     foreach(&node : state.nodes[:state.node_count])
     {
         CacheRecord* record=&node.cache;
         if(record.data)
         {
             ui::views::CacheData* data=record.data;
+            // A flattened hit does not mount child records. A child clear after
+            // staging is allowed, but invalidates reuse for the following frame.
+            // A late mismatch on a new candidate discards that candidate only;
+            // the visual/semantic frame has already committed at this boundary.
+            bool child_changed=committed && ((record.pending && !ui::views::cache_child_epochs_current(record.pending)) || (record.hit && !ui::views::cache_child_epochs_current(data.snapshot)));
+            if(child_changed)
+            {
+                record.changed=true;data.skip=ui::views::CacheSkip.CHANGED_DURING_CAPTURE;
+                if(!requested){state.owner.app.invalidate()!!;requested=true;}
+            }
             // Custom payload disposal and publication callbacks may invalidate.
             if(committed && record.pending && !record.changed && data.epoch==record.epoch && !data.saturated)
             {
