@@ -70,3 +70,16 @@ fn el::Node? View.mount(self, el::Frame frame, el::Node parent, el::Element desc
     }!;
     return root;
 }
+
+fn void? render_existing(View self,el::Frame frame,el::Node root) @private
+{
+    el::State* state=el::require_phase(frame,el::Phase.BUILD)!;
+    (void)self.id(frame.tree.app)!;
+    self.entity.@update(frame.tree.app;entity::Context{Type} model)
+    {
+        el::ComposeContext context=el::begin_existing_composition(frame,root)!;
+        defer el::end_composition(context)!!;
+        if(catch err=self.render(model,context)){el::poison_composition(frame);return err~;}
+        if(state.compose_failed || state.custom_failed)return el::COMPOSITION_FAILED~;
+    }!;
+}

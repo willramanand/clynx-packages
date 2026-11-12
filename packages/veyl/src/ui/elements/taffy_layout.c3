@@ -15,56 +15,57 @@ struct LayoutPass @private
     uint root;
     ui::Rect allocation;
 }
+fn void? prepare_node_content(State* state,uint i) @private
+{
+    NodeData* node=&state.nodes[i];
+    double width=(double)node.text_length*6*node.style.scale;
+    double height=node.text_length ? (double)7*node.style.scale : 0;
+    if (node.style.shaped)
+    {
+        String value=(String)state.text[node.text_offset:node.text_length];
+        if (responsive_text(node.style))
+        { node.text_run=limited_text_request(state,node,1000000,false,false,false)!; }
+        else if (node.style.hard_text)
+        {
+            if (node.style.rich)
+            {
+                text::StyledParagraph paragraph=state.staging.atlas.measure_paragraph_styled(value,node.style.font_size,1000000,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options,false)!;
+                node.text_run={.width=paragraph.line.width,.height=paragraph.line.height};
+            }
+            else
+            {
+                node.text_run=node.font_runs.count ? state.staging.atlas.measure_paragraph_runs(value,node.style.font_size,1000000,node.font_runs.entries[:node.font_runs.count],node.style.text_options,false)!.run :
+                    state.staging.atlas.measure_paragraph(value,node.style.font_size,1000000,node.style.font_face,node.style.text_options,false)!.run;
+            }
+        }
+        else if (node.style.wrap_text)
+        {
+            // Intrinsic/probe dimensions never allocate raster cache entries.
+            node.text_run=node.style.rich ? state.staging.atlas.measure_styled(value,node.style.font_size,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options)! : node.font_runs.count ? state.staging.atlas.measure_runs(value,node.style.font_size,node.font_runs.entries[:node.font_runs.count],node.style.text_options)! :
+                state.staging.atlas.measure(value,node.style.font_size,node.style.font_face,node.style.text_options)!;
+        }
+        else if (node.style.rich)
+        {
+            node.styled_line=state.staging.atlas.prepare_styled(value,node.style.font_size,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options)!;
+            node.text_run={.width=node.styled_line.width,.height=node.styled_line.height};
+        }
+        else if (node.font_runs.count) { node.text_run=state.staging.atlas.prepare_runs(value,node.style.font_size,node.font_runs.entries[:node.font_runs.count],node.style.text_options)!; }
+        else { node.text_run=node.style.editable ? state.staging.atlas.measure(value,node.style.font_size,node.style.font_face,node.style.text_options)! : state.staging.atlas.prepare(value,node.style.font_size,node.style.font_face,node.style.text_options)!; }
+        width=node.text_run.width; height=node.text_run.height;
+    }
+    if (node.style.has_image)
+    {
+        width=math::max(width,(double)node.image_run.width);
+        height=math::max(height,(double)node.image_run.height);
+    }
+    if (node.custom.payload) { width=node.custom.intrinsic.width; height=node.custom.intrinsic.height; }
+    if (!math::is_finite(width) || !math::is_finite(height) || width > (double)math::FLOAT_MAX || height > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
+    node.content_width=(float)width; node.content_height=(float)height;
+}
 fn void? prepare_content(State* state) @private
 {
     state.staging.reset_text()!;
-    for (uint i=0;i < state.node_count;i++)
-    {
-        NodeData* node=&state.nodes[i];
-        double width=(double)node.text_length*6*node.style.scale;
-        double height=node.text_length ? (double)7*node.style.scale : 0;
-        if (node.style.shaped)
-        {
-            String value=(String)state.text[node.text_offset:node.text_length];
-            if (responsive_text(node.style))
-            { node.text_run=limited_text_request(state,node,1000000,false,false,false)!; }
-            else if (node.style.hard_text)
-            {
-                if (node.style.rich)
-                {
-                    text::StyledParagraph paragraph=state.staging.atlas.measure_paragraph_styled(value,node.style.font_size,1000000,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options,false)!;
-                    node.text_run={.width=paragraph.line.width,.height=paragraph.line.height};
-                }
-                else
-                {
-                    node.text_run=node.font_runs.count ? state.staging.atlas.measure_paragraph_runs(value,node.style.font_size,1000000,node.font_runs.entries[:node.font_runs.count],node.style.text_options,false)!.run :
-                        state.staging.atlas.measure_paragraph(value,node.style.font_size,1000000,node.style.font_face,node.style.text_options,false)!.run;
-                }
-            }
-            else if (node.style.wrap_text)
-            {
-                // Intrinsic/probe dimensions never allocate raster cache entries.
-                node.text_run=node.style.rich ? state.staging.atlas.measure_styled(value,node.style.font_size,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options)! : node.font_runs.count ? state.staging.atlas.measure_runs(value,node.style.font_size,node.font_runs.entries[:node.font_runs.count],node.style.text_options)! :
-                    state.staging.atlas.measure(value,node.style.font_size,node.style.font_face,node.style.text_options)!;
-            }
-            else if (node.style.rich)
-            {
-                node.styled_line=state.staging.atlas.prepare_styled(value,node.style.font_size,node.styled_runs.entries[:node.styled_runs.count],node.style.text_options)!;
-                node.text_run={.width=node.styled_line.width,.height=node.styled_line.height};
-            }
-            else if (node.font_runs.count) { node.text_run=state.staging.atlas.prepare_runs(value,node.style.font_size,node.font_runs.entries[:node.font_runs.count],node.style.text_options)!; }
-            else { node.text_run=node.style.editable ? state.staging.atlas.measure(value,node.style.font_size,node.style.font_face,node.style.text_options)! : state.staging.atlas.prepare(value,node.style.font_size,node.style.font_face,node.style.text_options)!; }
-            width=node.text_run.width; height=node.text_run.height;
-        }
-        if (node.style.has_image)
-        {
-            width=math::max(width,(double)node.image_run.width);
-            height=math::max(height,(double)node.image_run.height);
-        }
-        if (node.custom.payload) { width=node.custom.intrinsic.width; height=node.custom.intrinsic.height; }
-        if (!math::is_finite(width) || !math::is_finite(height) || width > (double)math::FLOAT_MAX || height > (double)math::FLOAT_MAX) return INVALID_ELEMENT~;
-        node.content_width=(float)width; node.content_height=(float)height;
-    }
+    for(uint i=0;i<state.node_count;i++)prepare_node_content(state,i)!;
 }
 fn frame_ly::Size? frame_measure(LayoutPass* pass, frame_ly::LayoutId id, frame_ly::Measurement input) @private
 {
@@ -167,6 +168,14 @@ fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
     }
     bool content=node.content_width > 0 || node.content_height > 0 ||
         (node.custom.payload && (!count || node.custom.measure));
+    // Mixed own content uses the existing one-cell overlay wrapper. Its absolute
+    // children keep the outer padding box, but cannot name authored grid lines
+    // that belong to the nested flow grid. Reject before any geometry commits.
+    if(content && count && node.style.is_grid)
+    {
+        for(uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)
+        {Element e=state.nodes[child-1].style;if(e.placement==Placement.ABSOLUTE && has_grid_placement(e))return INVALID_ELEMENT~;}
+    }
     bool inferred=(node.uniform && node.uniform_options.sizing == UniformSizing.INFER) || (node.variable && node.variable_options.sizing == ListSizing.INFER);
     // GPUI's inferred content viewport participates in ordinary flex shrinking.
     // Preserve this default without changing fixed-size C3 elements; an explicit
@@ -181,14 +190,16 @@ fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
             .align_content=style.align_content,.justify_content=style.justify_content,.gap=style.gap,
             .grid_column={.start=frame_ly::grid_line(1)},.grid_row={.start=frame_ly::grid_line(1)},
             .min_size={frame_ly::pixels(0),frame_ly::pixels(0)}};
+        if(node.style.is_grid || node.style.is_block)
+        {flow.display=style.display;flow.grid=style.grid;flow.justify_items=style.justify_items;flow.align_items=style.align_items;}
         frame_ly::LayoutId flow_id=state.layout_engine.request(flow,flow_children[:flow_count])!;
         frame_ly::Style own={.align_self=frame_ly::Align.START,
             .grid_column={.start=frame_ly::grid_line(1)},.grid_row={.start=frame_ly::grid_line(1)}};
         frame_ly::LayoutId own_id=state.layout_engine.request_measured(own)!;
         pass.source[own_id.index]=index+1;
         layers[0]=flow_id; layers[1]=own_id;
-        style.display=frame_ly::Display.GRID; style.columns=1; style.rows=1; style.gap={};
-        style.align_items=frame_ly::Align.STRETCH; style.align_content=frame_ly::ContentAlign.STRETCH; style.justify_content=frame_ly::ContentAlign.STRETCH;
+        style.display=frame_ly::Display.GRID; style.columns=1; style.rows=1; style.grid={}; style.gap={};
+        style.align_items=frame_ly::Align.STRETCH; style.justify_items=frame_ly::Align.STRETCH; style.align_content=frame_ly::ContentAlign.STRETCH; style.justify_content=frame_ly::ContentAlign.STRETCH;
         id=state.layout_engine.request(style,layers[:layer_count])!;
     }
     else if (inferred || (content && !list))

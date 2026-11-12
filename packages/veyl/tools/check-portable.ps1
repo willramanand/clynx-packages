@@ -5,9 +5,9 @@ $root = Split-Path $PSScriptRoot -Parent
 $waveState=Get-VerificationWave $root $Wave
 $compiler = "$root/.local/toolchain/c3/c3c.exe"
 . "$PSScriptRoot/build/layout.ps1"
-$layout = Build-LayoutNative $root
+$layout = if ($waveState) { Build-LayoutNative $root -ProjectSourceRoot $waveState.InputRoot } else { Build-LayoutNative $root }
 . "$PSScriptRoot/build/path.ps1"
-$pathKernel = Build-PathNative $root
+$pathKernel = if ($waveState) { Build-PathNative $root -ProjectSourceRoot $waveState.InputRoot } else { Build-PathNative $root }
 . "$PSScriptRoot/build/svg.ps1"
 $svgKernel = Build-SvgNative $root
 . "$root/tools/build/text.ps1"

@@ -8,6 +8,7 @@ use std::{panic::{catch_unwind, AssertUnwindSafe}, ptr, slice};
 
 const ABI: u32 = 2;
 mod dashes;
+mod aa;
 const COMMAND_LIMIT: usize = 256;
 const TRIANGLE_LIMIT: usize = 8192;
 #[repr(C)]

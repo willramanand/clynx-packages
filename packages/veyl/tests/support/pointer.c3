@@ -27,7 +27,7 @@ fn void run() @noinline
     views::AnyView prepared=view::erase{desktop_checks::Model}(&erased,&root)!!;
     Probe* p=mem::new(Probe); defer mem::free(p); host::Host desktop; p.harness.trace.host=&desktop;
     host::init_driver(&desktop,&app,desktop_checks::ops(&p.harness.trace))!!;
-    desktop.state.services={&base::open_options,&base::query,&base::command,&base::title,&base::resize,&base::close_decision,null,null};
+    desktop.state.services={.open=&base::open_options,.query=&base::query,.command=&base::command,.title=&base::title,.resize=&base::resize,.close=&base::close_decision};
     controls::Options options=controls::options("Pointer",400,300)!!;
     windows::AnyWindowHandle handle=desktop.open_options(&prepared,options)!!; p.harness.trace.current=handle;
     checks::check(checks::@fault_is(desktop.set_cursor(handle,controls::CursorStyle.IBEAM),controls::UNAVAILABLE) &&

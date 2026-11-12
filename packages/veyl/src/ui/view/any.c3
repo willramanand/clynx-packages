@@ -8,7 +8,9 @@ excuse { REGISTRY_CLOSED, TYPE_MISMATCH, VIEW_BUSY }
 alias DropFn @private = fn void(void* payload);
 alias UpgradeFn @private = fn void*?(void* payload);
 alias MountFn @private = fn el::Node?(void* payload, el::Frame frame, el::Node parent, el::Element description);
-struct Operations @private { DropFn strong_drop, weak_drop; UpgradeFn upgrade; MountFn mount; }
+alias ValidateFn @private = fn gpui::EntityId?(void* payload, gpui::App* app);
+alias RenderExistingFn @private = fn void?(void* payload, el::Frame frame, el::Node root);
+struct Operations @private { DropFn strong_drop, weak_drop; UpgradeFn upgrade; MountFn mount; ValidateFn validate; RenderExistingFn render_existing; }
 struct StrongResource @private { Data* data; }
 struct WeakResource @private { Data* data; }
 alias StrongLeases=lease::Registry{StrongResource};
@@ -159,4 +161,15 @@ fn el::Node? AnyView.mount(self, el::Frame frame, el::Node parent, el::Element d
     AnyView pin=self.clone()!; defer pin.release()!!;
     data.info.rendering=true; defer data.info.rendering=false;
     return data.operations.mount(data.strong_payload,frame,parent,description);
+}
+
+fn gpui::EntityId? AnyView.validate(self)
+{ Data* data=access(self)!; return data.operations.validate(data.strong_payload,self.registry.app); }
+fn void? render_into_existing(AnyView self,el::Frame frame,el::Node root) @private
+{
+    Data* data=access(self)!;
+    if (self.registry.app!=frame.tree.app) return gpui::WRONG_APP~;
+    if (data.info.rendering) return VIEW_BUSY~;
+    AnyView pin=self.clone()!;defer pin.dispose();data.info.rendering=true;defer data.info.rendering=false;
+    data.operations.render_existing(data.strong_payload,frame,root)!;
 }

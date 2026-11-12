@@ -66,14 +66,31 @@ fn void? ShapedLine.validate(&self)
         seen[index]=true; previous=index;
     }
 }
+// The destination is fresh private staging, discarded on failure. Internal
+// nested layout callers avoid a full ShapedLine return temporary on the stack.
+fn void? shape_snapshot_into(backend::Layout* layout,String value,ShapedLine* output) @private
+{
+    if(value.len>MAX_TEXT || !unicode::single_line(value))return TEXT_FAILED~;
+    uint count;
+    if(!layout.clusters(value,output.clusters[..],&count) || count>MAX_TEXT)return TEXT_FAILED~;
+    output.length=(uint)value.len;output.count=count;
+    output.width=layout.metrics.trailing_width;output.height=layout.metrics.height;
+    foreach(i,byte:value)output.storage[i]=byte;
+    for(uint i=0;i<count;i++)output.visual[i]=i;
+    for(uint i=1;i<count;i++)
+    {
+        uint selected=output.visual[i];uint j=i;
+        while(j && output.clusters[output.visual[j-1]].x>output.clusters[selected].x)
+        {output.visual[j]=output.visual[j-1];j--;}
+        output.visual[j]=selected;
+    }
+    if(catch output.validate())return TEXT_FAILED~;
+}
 fn ShapedLine? shape_snapshot(backend::Layout* layout,String value) @private
 {
-    ShapedCluster[MAX_TEXT] clusters; uint count;
-    if (!layout.clusters(value,clusters[..],&count) || count>MAX_TEXT) return TEXT_FAILED~;
-    ShapedLine? result=shaped_line(value,clusters[:count],layout.metrics.trailing_width,layout.metrics.height);
-    if (catch result) return TEXT_FAILED~;
-    return result;
+    ShapedLine result;shape_snapshot_into(layout,value,&result)!;return result;
 }
+
 fn ShapedLine? Atlas.shape(&self,String value,float size,Font font={},LineOptions options={})
 {
     valid(value,size)!; options=options.canonical()!; font=canonical_font(font)!;

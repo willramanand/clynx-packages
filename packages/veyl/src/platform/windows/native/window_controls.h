@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 enum { WINDOW_POSITIONED=1, WINDOW_RESIZABLE=2, WINDOW_MINIMIZABLE=4,
-       WINDOW_SHOW=8, WINDOW_FOCUS=16, WINDOW_TITLEBAR=32, WINDOW_CLOSE_REQUESTS=64 };
+       WINDOW_SHOW=8, WINDOW_FOCUS=16, WINDOW_TITLEBAR=32, WINDOW_CLOSE_REQUESTS=64, WINDOW_CLIENT_CHROME=128 };
 enum { WINDOW_NORMAL=0, WINDOW_DIALOG=1, WINDOW_POPUP=2 };
 enum { WINDOW_ACTIVATE=0, WINDOW_MINIMIZE, WINDOW_MAXIMIZE, WINDOW_RESTORE,
        WINDOW_FULLSCREEN, WINDOW_SHOW_COMMAND, WINDOW_HIDE };
@@ -31,3 +31,14 @@ uint32_t platform_window_control_fact(uint32_t index);
 uint32_t platform_window_thread_awareness(void);
 int platform_window_set_cursor(NativeWindow* window,uint32_t style);
 int platform_window_cursor(NativeWindow* window,uint32_t* style);
+
+typedef struct {float x,y,width,height;uint32_t hit;} WindowChromeRegion;
+typedef struct {uint32_t abi,width,height,dpi,count;WindowChromeRegion regions[32];} WindowChromeLayout;
+typedef struct {uint32_t abi,mode,hover,pressed,ready,width,height,dpi,count;} WindowChromeStatus;
+typedef struct {uint32_t abi,dark,corners,border_mode,border_rgb,caption_mode,caption_rgb,text_mode,text_rgb;} WindowFrameAppearance;
+typedef struct {uint32_t abi,configured;WindowFrameAppearance requested;uint32_t accepted;} WindowFrameStatus;
+int platform_window_chrome_set(NativeWindow*,const WindowChromeLayout*);
+int platform_window_chrome_query(NativeWindow*,WindowChromeStatus*);
+int platform_window_frame_set(NativeWindow*,const WindowFrameAppearance*,uint32_t*);
+int platform_window_frame_query(NativeWindow*,WindowFrameStatus*);
+uint32_t platform_window_chrome_fact(uint32_t);

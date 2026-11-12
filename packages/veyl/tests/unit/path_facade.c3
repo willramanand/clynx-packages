@@ -92,5 +92,5 @@ fn void run()
 {
     path::Registry registry;registry.init()!!;
     arcs(&registry);dashes(&registry);packets();registry.close()!!;
-    io::printn("Path facade V208 passed: exact pinned elliptical/relative arcs, repeated/global/transform/zero dash semantics, packet/work admission and checked owner cleanup; AA remains binary triangles");
+    io::printn("Path facade V208 passed: exact pinned elliptical/relative arcs, repeated/global/transform/zero dash semantics, packet/work admission and checked owner cleanup; binary Scene.path route unchanged");
 }

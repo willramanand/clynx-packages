@@ -2,8 +2,8 @@
 
 Baseline 1, 2026-11-12. Kit excluded.
 
-**Overall estimate: 56%** (56/100 capability milestones).
-**Windows-core estimate: 62%** (56/90 milestones).
+**Overall estimate: 57%** (57/100 capability milestones).
+**Windows-core estimate: 63%** (57/90 milestones).
 
 These are planning estimates from a fixed scope-grouped checklist, not audited
 exported-symbol coverage, engineering-hours completion or release readiness.
@@ -16,7 +16,7 @@ separately and does not inflate this GPUI-port percentage.
 | Capability area | Earned / planned |
 |---|---|
 | Entities, state and effects | 8 / 10 |
-| Elements, views and invalidation | 7 / 10 |
+| Elements, views and invalidation | 8 / 10 |
 | Layout and style | 6 / 10 |
 | Input, focus, editing and IME | 6 / 10 |
 | Text and typography | 7 / 10 |
@@ -156,3 +156,11 @@ criteria after optimized integration and ownership tests. Native UIA, automatic
 Tree semantics, broader cache/context/motion and platform qualification remain.
 See [scope and evidence](validation-t176-t177.md). Fixed56/100 overall and56/90
 Windows (62% rounded); API coverage remains unset.
+
+T178-T187 add antialiased paths, bounded retained caching, native accessibility,
+grid, Window lifecycle/chrome and reusable UI testing. All four855-input O1
+runtime modes,83ownership compiler rejections and67tooling tests pass. The
+unchanged ELEMENT-07 manual root/layout/offset/phase criterion is now recognized
+as earned by executed T177; remaining manual Window/global-focus work stays
+separate. Fixed57% overall /63% Windows; API coverage remains unset. See
+[combined evidence](validation-t178-t187.md).

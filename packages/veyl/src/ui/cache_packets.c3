@@ -1,0 +1,93 @@
+// Owned physical primitives and exact sampler-neighbour patches. No source
+// Atlas handle/native glyph object survives capture; checked pixels are copied.
+module ui::views;
+import ui @public,gpu,text,image,std::math;
+fn void CachePackets.dispose(&self)
+{ mem::free(self.quads); mem::free(self.patches); mem::free(self.bytes); mem::free(self.patch_for_quad); *self={}; }
+fn CacheSkip? capture_cache_packets(ui::Scene* scene,uint first,uint last,CachePackets* output) @private
+{
+    if (first>last || last>(uint)scene.count) return ui::INVALID_RECT~;
+    uint count=last-first;
+    if (count>CACHE_QUAD_LIMIT) return CacheSkip.QUAD_BUDGET;
+    CachePatch[CACHE_PATCH_LIMIT] patches; uint[CACHE_QUAD_LIMIT] mapping; uint patch_count=0; uint bytes=0;
+    for (uint index=0;index<count;index++)
+    {
+        gpu::Quad quad=scene.quads[first+index];
+        if (quad.image_mode!=0 && quad.image_mode!=1) continue;
+        if (quad.image_mode==0 && quad.u==0 && quad.v==0 && ((!quad.uw && !quad.vh) || (quad.uw==1 && quad.vh==1))) continue;
+        bool rgba=quad.image_mode==1;
+        uint width=rgba ? image::WIDTH : text::WIDTH; uint height=rgba ? image::HEIGHT : text::HEIGHT;
+        if (!math::is_finite(quad.u) || !math::is_finite(quad.v) || !math::is_finite(quad.uw) || !math::is_finite(quad.vh) || quad.u<0 || quad.v<0 || quad.uw<0 || quad.vh<0 || quad.u+quad.uw>(float)width || quad.v+quad.vh>(float)height) return gpu::INVALID_SCENE~;
+        uint left=(uint)math::max(0.0f,math::floor(quad.u)-1); uint top=(uint)math::max(0.0f,math::floor(quad.v)-1);
+        uint right=(uint)math::min((float)width,math::ceil(quad.u+quad.uw)+1); uint bottom=(uint)math::min((float)height,math::ceil(quad.v+quad.vh)+1);
+        uint found=patch_count;
+        foreach (p,patch : patches[:patch_count]) if (patch.x==left && patch.y==top && patch.width==right-left && patch.height==bottom-top && patch.image==rgba) { found=(uint)p; break; }
+        if (found==patch_count)
+        {
+            if (patch_count==CACHE_PATCH_LIMIT) return CacheSkip.PIXEL_BUDGET;
+            uint area=(right-left)*(bottom-top)*(rgba ? 4 : 1);
+            if (area>CACHE_PATCH_BYTES-bytes) return CacheSkip.PIXEL_BUDGET;
+            patches[patch_count++]={left,top,right-left,bottom-top,bytes,rgba}; bytes+=area;
+        }
+        mapping[index]=found+1;
+    }
+    CachePackets candidate;
+    candidate.quads=mem::new_array(gpu::Quad,count);
+    candidate.patch_for_quad=mem::new_array(uint,count);
+    candidate.patches=mem::new_array(CachePatch,patch_count);
+    candidate.bytes=mem::new_array(char,bytes);
+    foreach (index,quad : scene.quads[first:count]) candidate.quads[index]=quad;
+    foreach (index,value : mapping[:count]) candidate.patch_for_quad[index]=value;
+    foreach (index,patch : patches[:patch_count])
+    {
+        candidate.patches[index]=patch;
+        uint channels=patch.image ? 4 : 1; uint stride=patch.image ? image::WIDTH : text::WIDTH;
+        char[] source=patch.image ? scene.images.pixels[..] : scene.atlas.pixels[..];
+        for (uint y=0;y<patch.height;y++) for (uint x=0;x<patch.width*channels;x++)
+        { candidate.bytes[patch.offset+y*patch.width*channels+x]=source[((patch.y+y)*stride+patch.x)*channels+x]; }
+    }
+    *output=candidate; return CacheSkip.NONE;
+}
+struct PatchPlacement @private { uint x,y; }
+fn bool pack_patch(CachePatch patch,uint width,uint height,uint* x,uint* y,uint* shelf,PatchPlacement* placement) @private
+{
+    if (patch.width>width || patch.height>height) return false;
+    if (*x+patch.width>width) { *x=0; *y+=*shelf; *shelf=0; }
+    if (*y+patch.height>height) return false;
+    *placement={*x,*y}; *x+=patch.width; *shelf=math::max(*shelf,patch.height); return true;
+}
+fn bool? import_cache_packets(ui::Scene* scene,CachePackets* packets,gpu::Quad[]* output) @private
+{
+    PatchPlacement[CACHE_PATCH_LIMIT] placements;
+    uint tx=scene.atlas.x; uint ty=math::max(scene.atlas.y,2U); uint ts=scene.atlas.shelf_height;
+    uint ix=scene.images.x; uint iy=scene.images.y; uint ishelf=scene.images.shelf;
+    foreach (index,patch : packets.patches)
+    {
+        bool packed=patch.image ? pack_patch(patch,image::WIDTH,image::HEIGHT,&ix,&iy,&ishelf,&placements[index]) :
+            pack_patch(patch,text::WIDTH,text::HEIGHT,&tx,&ty,&ts,&placements[index]);
+        if (!packed) return false;
+    }
+    gpu::Quad[] quads=mem::new_array(gpu::Quad,packets.quads.len); defer catch mem::free(quads);
+    foreach (index,source : packets.quads)
+    {
+        gpu::Quad quad=source; uint patch_index=packets.patch_for_quad[index];
+        if (patch_index)
+        {
+            CachePatch patch=packets.patches[patch_index-1]; PatchPlacement at=placements[patch_index-1];
+            quad.u+=(float)at.x-(float)patch.x; quad.v+=(float)at.y-(float)patch.y;
+        }
+        quads[index]=quad;
+    }
+    gpu::validate_scene(quads,scene.atlas.pixels[..],scene.images.pixels[..])!;
+    // Packing/UV checks finish before either destination Atlas changes.
+    foreach (index,patch : packets.patches)
+    {
+        PatchPlacement at=placements[index]; uint channels=patch.image ? 4 : 1; uint stride=patch.image ? image::WIDTH : text::WIDTH;
+        char[] target=patch.image ? scene.images.pixels[..] : scene.atlas.pixels[..];
+        for (uint y=0;y<patch.height;y++) for (uint x=0;x<patch.width*channels;x++)
+        { target[((at.y+y)*stride+at.x)*channels+x]=packets.bytes[patch.offset+y*patch.width*channels+x]; }
+    }
+    scene.atlas.x=tx; scene.atlas.y=ty; scene.atlas.shelf_height=ts;
+    scene.images.x=ix; scene.images.y=iy; scene.images.shelf=ishelf;
+    *output=quads; return true;
+}

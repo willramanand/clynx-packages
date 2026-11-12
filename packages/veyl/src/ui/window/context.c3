@@ -72,7 +72,10 @@ fn ui::Action? AnyWindowHandle.dispatch(self, input::Event event)
 {
     Record* record=access(self)!;
     if (record.access != Access.NONE || record.desktop_busy || self.registry.mutating) return WINDOW_BUSY~;
+    gpui::WindowNoticePlan notices;
+    if(event.kind==input::Kind.FOCUS_IN || event.kind==input::Kind.FOCUS_OUT)
+    {if(!event.valid())return input::INVALID_EVENT~;notices=prepare_activation_notice(self,event.kind==input::Kind.FOCUS_IN)!;}
     ui::Action result=record.tree.dispatch(event)!;
-    self.refresh()!;
+    self.refresh()!;gpui::publish_window_notices(self.registry.app,notices);
     return result;
 }

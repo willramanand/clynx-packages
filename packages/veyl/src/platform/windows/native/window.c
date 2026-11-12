@@ -41,6 +41,10 @@ struct NativeWindow {
     UINT dpi;
     InputPointer pointer;
     uint32_t cursor_style; HCURSOR cursor_handle;
+    WindowChromeLayout chrome_layout;WindowFrameStatus frame_appearance;
+    uint32_t chrome_hover,chrome_pressed;int chrome_ready;
+    const void* a11y_provider; A11yMessage a11y_message; A11yRelease a11y_release;
+    uint64_t a11y_generation,a11y_serial;
 };
 _Static_assert(sizeof(InputEvent) == 2400, "C3 event ABI");
 _Static_assert(sizeof(Input) == 307240, "C3 Input ABI");
@@ -49,8 +53,10 @@ _Static_assert(sizeof(WindowHandles) == 16, "C3 handles ABI");
 static int on_thread(NativeWindow* app) {
     return app && app->thread == GetCurrentThreadId();
 }
+#include "window_chrome.h"
 #include "window_control_impl.h"
 #include "window_cursor.h"
+#include "window_accessibility.h"
 static volatile LONG64 window_identity;
 static volatile LONG identity_exhausted;
 static __declspec(thread) int thread_quit_requested;
@@ -139,12 +145,24 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         SetWindowLongPtrW(window, GWLP_USERDATA, (LONG_PTR)app);
     }
     if (!app) return DefWindowProcW(window, msg, wp, lp);
+    if (accessibility_wake(app,window,msg,wp,lp)) return 0;
+    if (app->a11y_provider && app->a11y_message) {
+        intptr_t result=0;
+        int handled=app->a11y_message(app->a11y_provider,msg,(uintptr_t)wp,(intptr_t)lp,&result);
+        if (msg==WM_NCDESTROY) retire_accessibility(app,window);
+        if (handled>0) return (LRESULT)result;
+        if (handled<0) app->input.dirty=1;
+    }
+    if(app->options.flags&WINDOW_CLIENT_CHROME){
+        LRESULT chrome_result=0;WindowChromeApi chrome_calls=chrome_api();
+        if(chrome_message(&chrome_calls,app,msg,wp,lp,&chrome_result))return chrome_result;
+    }
     switch (msg) {
     case WM_GETMINMAXINFO: {
         if (!app->options.min_width || !lp) break;
         RECT minimum={0,0,(LONG)app->options.min_width,(LONG)app->options.min_height};
         DWORD style=(DWORD)GetWindowLongPtrW(window,GWL_STYLE),ex=(DWORD)GetWindowLongPtrW(window,GWL_EXSTYLE);
-        if (AdjustWindowRectExForDpi(&minimum,style,FALSE,ex,app->dpi ? app->dpi : window_dpi(window))) {
+        if (adjust_client_rect(&app->options,&minimum,style,ex,app->dpi ? app->dpi : window_dpi(window))) {
             MINMAXINFO* info=(MINMAXINFO*)lp;
             info->ptMinTrackSize.x=minimum.right-minimum.left; info->ptMinTrackSize.y=minimum.bottom-minimum.top;
         }
@@ -213,6 +231,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_SETCURSOR: {
         UINT hit=LOWORD(lp);
+        if((app->options.flags&WINDOW_CLIENT_CHROME)&&hit!=HTCLIENT)break;
         if (!IsWindowEnabled(window) || hit==HTLEFT || hit==HTRIGHT || hit==HTTOP || hit==HTTOPLEFT ||
             hit==HTTOPRIGHT || hit==HTBOTTOM || hit==HTBOTTOMLEFT || hit==HTBOTTOMRIGHT) break;
         SetCursor(app->cursor_handle); return TRUE;
@@ -388,7 +407,7 @@ NativeWindow* platform_window_open_options(const WindowOptions* options) {
     wchar_t wide_title[256];
     if (!native_title(options->title,options->title_length,wide_title,256)) goto fail;
     DWORD style=option_style(options),exstyle=option_ex_style(options);
-    if (!AdjustWindowRectExForDpi(&bounds,style,FALSE,exstyle,96)) goto fail;
+    if (!adjust_client_rect(options,&bounds,style,exstyle,96)) goto fail;
     int x=CW_USEDEFAULT,y=CW_USEDEFAULT;
     if (options->flags & WINDOW_POSITIONED) { x=options->x+bounds.left; y=options->y+bounds.top; }
     else if (selected) {
@@ -411,7 +430,7 @@ NativeWindow* platform_window_open_options(const WindowOptions* options) {
     app->next_owned=owned_windows; owned_windows=app;
     if (options->flags & WINDOW_POSITIONED) {
         RECT final_bounds={0,0,(LONG)options->width,(LONG)options->height};
-        if (!AdjustWindowRectExForDpi(&final_bounds,style,FALSE,exstyle,app->dpi) ||
+        if (!adjust_client_rect(options,&final_bounds,style,exstyle,app->dpi) ||
             !SetWindowPos(app->window,NULL,options->x+final_bounds.left,options->y+final_bounds.top,
                 final_bounds.right-final_bounds.left,final_bounds.bottom-final_bounds.top,SWP_NOZORDER|SWP_NOACTIVATE)) goto fail;
     } else if (platform_window_resize(app,options->width,options->height)<1) goto fail;
@@ -433,6 +452,7 @@ void platform_window_close(NativeWindow* app) {
     // Retire parent authority before DestroyWindow can synchronously destroy
     // owned dialogs and invoke their parent-restoration cleanup.
     app->closed=1;
+    retire_accessibility(app,app->window);
     if (app->window) DestroyWindow(app->window);
     retire_modal_parent(app);
     NativeWindow** cursor=&owned_windows;

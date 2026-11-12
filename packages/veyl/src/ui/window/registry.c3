@@ -125,7 +125,8 @@ fn void? AnyWindowHandle.set_bounds(self, ui::Rect bounds)
     Record* record=access(self)!;
     if (record.access != Access.NONE || record.desktop_busy || self.registry.mutating) return WINDOW_BUSY~;
     if (!valid_bounds(bounds)) return INVALID_BOUNDS~;
-    record.bounds=bounds; self.refresh()!;
+    gpui::WindowNoticePlan notices=prepare_bounds_notice(self,bounds)!;
+    record.bounds=bounds; self.refresh()!;gpui::publish_window_notices(self.registry.app,notices);
 }
 fn AnyWindowHandle? AnyWindowHandle.replace_root(self, views::AnyView* source)
 {
@@ -145,6 +146,7 @@ fn void? AnyWindowHandle.remove(self)
     Record* record=access(self)!; Registry* registry=self.registry;
     if (record.access != Access.NONE || record.desktop_busy || registry.mutating) return WINDOW_BUSY~;
     registry.mutating=true; defer registry.mutating=false;
+    gpui::retire_window_lifecycle(registry.app,window_route(self));
     gpui::retire_current_window_route(registry.app,window_route(self));
     registry.slots[self.id.slot-1].record=null; registry.count--;
     desktop::Attachment attachment=record.desktop; record.desktop={};

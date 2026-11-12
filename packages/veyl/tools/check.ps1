@@ -23,12 +23,19 @@ $output = "$root/build/$Target"
 & "$output/gpui-c3-checks.exe"
 if ($LASTEXITCODE) { throw 'Focused checks failed.' }
 $compiler = "$root/.local/toolchain/c3/c3c.exe"
-$appSources = @("$root/src/core/rendezvous.c3", "$root/src/core/task_rendezvous.c3", "$root/src/core/session_lifetime.c3", "$root/src/core/session_local.c3", "$root/src/core/session_state.c3", "$root/src/core/dedicated.c3", "$root/src/core/background_priority.c3", "$root/src/core/background_timers.c3", "$root/src/core/background_waker.c3", "$root/src/core/background.c3", "$root/src/core/background_values.c3", "$root/src/platform/wake.c3", "$root/src/platform/windows/wake.c3", "$root/src/core/ownership.c3", "$root/src/core/app.c3", "$root/src/core/release.c3", "$root/src/core/globals.c3", "$root/src/core/global_values.c3", "$root/src/core/entity.c3", "$root/src/core/effects.c3", "$root/src/core/deferred.c3", "$root/src/core/timers.c3", "$root/src/core/tasks.c3", "$root/src/core/task_values.c3", "$root/src/core/task_wakeup.c3", "$root/src/core/future.c3", "$root/src/core/deferred_app.c3", "$root/src/core/deferred_values.c3", "$root/src/core/emission.c3", "$root/src/core/event_values.c3", "$root/src/input/events.c3", "$root/src/input/keys.c3", "$root/src/input/key_text.c3", "$root/src/text/unicode.c3", "$root/src/platform/contracts.c3", "$root/src/platform/windows/runtime.c3", "$root/src/platform/windows/raw.c3")
 $sourceConfig = Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json
-$appSources += @("$root/src/core/focus_values.c3", "$root/src/core/focus_ownership.c3", "$root/src/core/current_window.c3", "$root/src/core/entity_borrow.c3", "$root/src/core/notification_reservation.c3", "$root/src/core/context_borrow.c3", "$root/src/core/context_origin.c3", "$root/src/core/context_background.c3", "$root/src/core/creation_values.c3", "$root/src/core/creation_queue.c3", "$root/src/core/creation_observation.c3", "$root/src/core/entity_creation.c3")
-$appSources += @("$root/src/core/frame_values.c3", "$root/src/core/frame_scheduler.c3", "$root/src/core/frame_callbacks.c3", "$root/src/core/frame_capture.c3")
 $uiSources = Get-ProjectSources $root $sourceConfig $sourceConfig.targets.$Target
+# One canonical selected project membership; new App dependencies cannot silently
+# disappear from ownership fixtures as the framework grows.
+$appSources = $uiSources
+$testingSources = $uiSources + @(Get-ChildItem "$root/src/testing" -Filter *.c3 -Recurse | Sort-Object FullName | ForEach-Object FullName)
 $fixtures = @(
+    @{ File = 'cache_registry_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
+    @{ File = 'cached_view_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
+    @{ File = 'testing_context_copy.c3'; Sources = $testingSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
+    @{ File = 'window_observer_capture_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable window observer capture requires adopt_in or clone_in' },
+    @{ File = 'window_observer_capture_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable window observer capture requires clone_owned or typed operations' },
+    @{ File = 'released_state_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable released state requires clone_owned or typed operations' },
     @{ File = 'accessibility_store_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'manual_element_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'accessibility_capture_read.c3'; Sources = $uiSources; Diagnostic = 'Owned accessibility captures need explicit clone_owned or typed operations' },

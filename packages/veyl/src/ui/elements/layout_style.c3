@@ -76,6 +76,12 @@ fn ly::Style? Element.layout_style(self, ly::Size intrinsic={})
         .overflow_y=self.scrolls ? ly::Overflow.SCROLL : (self.clips ? ly::Overflow.CLIP : ly::Overflow.VISIBLE)};
     if (self.width_size.constrained) { result.min_size.width=ly::pixels(self.width_size.min); result.max_size.width=ly::pixels(self.width_size.max); }
     if (self.height_size.constrained) { result.min_size.height=ly::pixels(self.height_size.min); result.max_size.height=ly::pixels(self.height_size.max); }
+    result.grid=self.grid_options;result.grid_column=self.grid_column;result.grid_row=self.grid_row;
+    result.justify_self=self.grid_justify_self;
+    if(self.grid_align_self!=ly::Align.DEFAULT)result.align_self=self.grid_align_self;
+    if(self.is_grid)
+    {result.display=ly::Display.GRID;result.gap={self.gap,self.line_gap};result.align_items=self.grid_align_items;result.justify_items=self.grid_justify_items;}
+    if(self.is_block)result.display=ly::Display.BLOCK;
     result.validate()!;
     return result;
 }

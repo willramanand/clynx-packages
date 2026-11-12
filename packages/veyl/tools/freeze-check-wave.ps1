@@ -31,6 +31,22 @@ foreach ($path in $portable) { $all.Add($path) | Out-Null }
 $auxiliary=@(Get-VerificationDirectorySources $root @('tests'))
 foreach ($path in $auxiliary) { $all.Add($path) | Out-Null }
 $native=@(Get-ChildItem -LiteralPath (Join-Path $root 'tests') -File -Recurse | Where-Object Extension -in @('.c','.cpp','.h','.hpp') | Sort-Object FullName | ForEach-Object { Get-VerificationRelativePath $root $_.FullName })
+# Keep mutable project kernels separate from external registry/toolchain caches.
+# Capturing their source lets checks use a wave-specific Cargo target directory.
+foreach ($kernel in @('path','layout','accessibility')) {
+    $directory=Resolve-VerificationWorkspacePath $root "native/$kernel"
+    if (!(Test-Path -LiteralPath $directory -PathType Container)) { continue }
+    foreach ($kernelInputName in @('Cargo.toml','Cargo.lock','pin.json','build.rs')) {
+        $file=Join-Path $directory $kernelInputName
+        if (Test-Path -LiteralPath $file -PathType Leaf) { $native+=Get-VerificationRelativePath $root $file }
+    }
+    foreach ($subdirectory in @('src','tests','include')) {
+        $path=Join-Path $directory $subdirectory
+        if (!(Test-Path -LiteralPath $path -PathType Container)) { continue }
+        $native+=@(Get-ChildItem -LiteralPath $path -File -Recurse | Where-Object Extension -in @('.rs','.c','.cpp','.h','.hpp') | Sort-Object FullName | ForEach-Object { Get-VerificationRelativePath $root $_.FullName })
+    }
+}
+$native=@($native | Sort-Object -Unique -CaseSensitive)
 foreach ($path in $native) { $all.Add($path) | Out-Null }
 # Preserve relative $embed and quoted native #include inputs, including fixture
 # fonts and renderer shaders. System/toolchain includes are deliberately external.
@@ -68,7 +84,7 @@ foreach ($record in $records) {
     [IO.File]::SetAttributes($snapshot,([IO.File]::GetAttributes($snapshot) -bor [IO.FileAttributes]::ReadOnly))
 }
 $portableLists=[ordered]@{sources=$portable}
-$manifest=[ordered]@{ schema=1; name=$Name; original_git_head=$head; config_path='config/targets.json'; membership_sha256=(Get-VerificationMembershipHash $runtime $portableLists $auxiliary $native); runtime=$runtime; portable=$portableLists; auxiliary_c3=$auxiliary; native_inputs=$native; files=$records; scope='Project input snapshot only; original workspace OS/toolchain/SDK and pinned native dependency caches remain external.' }
+$manifest=[ordered]@{ schema=1; name=$Name; original_git_head=$head; config_path='config/targets.json'; membership_sha256=(Get-VerificationMembershipHash $runtime $portableLists $auxiliary $native); runtime=$runtime; portable=$portableLists; auxiliary_c3=$auxiliary; native_inputs=$native; files=$records; scope='Project inputs, including available path/layout/accessibility kernel sources and locks; original workspace OS/toolchain/SDK and registry caches remain external. Selected builders use captured kernel sources when present; older waves retain their original external-kernel scope.' }
 $pendingManifest=Join-Path $destination '.manifest-pending.json'
 [IO.File]::WriteAllText($pendingManifest,($manifest | ConvertTo-Json -Depth 40)+"`n",[Text.UTF8Encoding]::new($false))
 $manifestPath=Join-Path $destination 'manifest.json'

@@ -55,6 +55,13 @@ fn Style overwrite(Style base,Refinement next) @private
     if (next.fields&(1UL<<47)) base.text_overflow=next.values.text_overflow;
     if (next.fields&(1UL<<48)) base.line_clamp=next.values.line_clamp;
     if (next.fields&(1UL<<49)) base.color_glyphs=next.values.color_glyphs;
+    if(next.fields&(1UL<<50))base.grid_options=next.values.grid_options;
+    if(next.fields&(1UL<<51))base.grid_column=next.values.grid_column;
+    if(next.fields&(1UL<<52))base.grid_row=next.values.grid_row;
+    if(next.fields&(1UL<<53))base.grid_align_items=next.values.grid_align_items;
+    if(next.fields&(1UL<<54))base.grid_justify_items=next.values.grid_justify_items;
+    if(next.fields&(1UL<<55))base.grid_align_self=next.values.grid_align_self;
+    if(next.fields&(1UL<<56))base.grid_justify_self=next.values.grid_justify_self;
     return base;
 }
 fn void? Refinement.validate(self) => el::validate_style_refinement(self);

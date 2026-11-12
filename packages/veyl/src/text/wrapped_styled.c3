@@ -36,9 +36,18 @@ fn void? wrapped_paints(backend::Layout* layout,String value,ShapedLine* source,
         }
     }
 }
+// Scoped heap workspace replaces the existing shaped-snapshot allocation.
+// Large copied plans/styles remain off the nested Element measurement stack.
+struct WrappedStyledWork @private
+{
+    backend::Layout layout; ShapedLine source;
+    TextRuns styles,groups; WrappedStyledLine result;
+}
 fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,float size,float width,TextRuns styles,LineOptions options,uint max_lines,TextAlignment alignment,bool paint,bool soft_wrap=true,float phase_y=0) @private
 {
-    valid(value,size)!; options=options.canonical()!; styles=styles.canonical(value)!;
+    valid(value,size)!; options=options.canonical()!;
+    WrappedStyledWork* work=mem::new(WrappedStyledWork); defer {work.layout.close();mem::free(work);}
+    work.styles=styles.canonical(value)!;
     (void)row_alignment_offset(0,width,alignment)!;
     if (!math::is_finite(phase_y) || phase_y<0 || phase_y>=1) return INVALID_TEXT~;
     if (max_lines>WRAP_ROW_LIMIT) return INVALID_TEXT~;
@@ -46,27 +55,29 @@ fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,float size,float 
     sz string_offset=-1;
     if (paint && value.len)
     {
-        foreach (entry : atlas.cache[:atlas.count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) { string_offset=entry.offset; break; }
-        foreach (entry : atlas.styled_cache[:atlas.styled_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) { string_offset=entry.offset; break; }
-        foreach (entry : atlas.wrapped_cache[:atlas.wrapped_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) { string_offset=entry.offset; break; }
-        foreach (entry : atlas.wrapped_styled_cache[:atlas.wrapped_styled_count])
+        foreach (&entry : atlas.cache[:atlas.count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) { string_offset=entry.offset; break; }
+        foreach (&entry : atlas.styled_cache[:atlas.styled_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) { string_offset=entry.offset; break; }
+        foreach (&entry : atlas.wrapped_cache[:atlas.wrapped_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) { string_offset=entry.offset; break; }
+        foreach (&entry : atlas.wrapped_styled_cache[:atlas.wrapped_styled_count])
         {
             if (entry.length!=value.len || (String)atlas.strings[entry.offset:entry.length]!=value) continue;
             string_offset=entry.offset;
-            if (entry.size==size && entry.width==width && entry.max_lines==max_lines && entry.phase_y==phase_y && entry.soft_wrap==soft_wrap && entry.alignment==alignment && same_options(entry.options,options) && same_text_runs(entry.styles,styles)) return entry.result;
+            if (entry.size==size && entry.width==width && entry.max_lines==max_lines && entry.phase_y==phase_y && entry.soft_wrap==soft_wrap && entry.alignment==alignment && same_options(entry.options,options) && same_text_runs(entry.styles,work.styles)) return entry.result;
         }
         if (atlas.wrapped_styled_count==atlas.wrapped_styled_cache.len || (string_offset<0 && value.len>atlas.strings.len-atlas.string_count)) return TEXT_FULL~;
     }
-    backend::Layout layout; defer layout.close();
-    if (!layout.open_styled(value,size,styles) || !layout.configure(value,options)) return TEXT_FAILED~;
-    ShapedLine* source=mem::new(ShapedLine); defer mem::free(source);
-    *source=shape_snapshot(&layout,value)!; WrapPlan plan=source.wrap_plan(soft_wrap ? width : source.width,max_lines)!;
-    WrappedStyledLine result={.line={.width=soft_wrap ? math::min(width,source.width) : source.width,.height=source.height*(float)plan.count},.plan=plan};
+    backend::Layout* layout=&work.layout;
+    if (!layout.open_styled(value,size,work.styles) || !layout.configure(value,options)) return TEXT_FAILED~;
+    ShapedLine* source=&work.source;
+    shape_snapshot_into(layout,value,source)!; work.result.plan=source.wrap_plan(soft_wrap ? width : source.width,max_lines)!;
+    WrapPlan* plan=&work.result.plan;
+    WrappedStyledLine* result=&work.result;
+    result.line={.width=soft_wrap ? math::min(width,source.width) : source.width,.height=source.height*(float)plan.count};
     if (!math::is_finite(result.line.height) || result.line.height>1000000) return TEXT_FULL~;
-    if (!paint || !value.len) return result;
-    TextRuns groups=glyph_groups(styles); result.line.count=groups.count;
+    if (!paint || !value.len) return *result;
+    work.groups=glyph_groups(work.styles); TextRuns* groups=&work.groups; result.line.count=groups.count;
     float density=atlas.raster_scale();
-    WrappedBitmapBounds bounds=wrapped_bounds(&layout,value,source,&plan,width,alignment,phase_y,density)!;
+    WrappedBitmapBounds bounds=wrapped_bounds(layout,value,source,plan,width,alignment,phase_y,density)!;
     uint w=bounds.width; uint h=bounds.height;
     uint x=atlas.x; uint y=atlas.y; uint shelf=atlas.shelf_height;
     foreach (i,group : groups.entries[:groups.count])
@@ -76,7 +87,7 @@ fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,float size,float 
         result.line.layers[i]={{result.line.width,result.line.height,x,y,w,h,bounds.left,bounds.top+phase_y,0,density},group.color};
         x+=w; shelf=math::max(shelf,h);
     }
-    wrapped_paints(&layout,value,source,&plan,styles,width,alignment,&result.line)!;
+    wrapped_paints(layout,value,source,plan,work.styles,width,alignment,&result.line)!;
     usz area=(usz)w*h;
     char[] pixels=mem::new_array(char,(sz)(area*(usz)groups.count)); defer mem::free(pixels);
     foreach (i,group : groups.entries[:groups.count])
@@ -99,8 +110,8 @@ fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,float size,float 
         foreach (i,byte : value) atlas.strings[atlas.string_count+i]=byte;
         atlas.string_count+=value.len;
     }
-    atlas.wrapped_styled_cache[atlas.wrapped_styled_count++]={result,styles,options,string_offset,value.len,size,max_lines,width,phase_y,alignment,soft_wrap};
-    atlas.x=x; atlas.y=y; atlas.shelf_height=shelf; return result;
+    atlas.wrapped_styled_cache[atlas.wrapped_styled_count++]={*result,work.styles,options,string_offset,value.len,size,max_lines,width,phase_y,alignment,soft_wrap};
+    atlas.x=x; atlas.y=y; atlas.shelf_height=shelf; return *result;
 }
 fn WrappedStyledLine? Atlas.prepare_wrapped_styled(&self,String value,float size,float width,TextRun[] styles,LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
     => wrapped_styled(self,value,size,width,text_runs(value,styles)!,options,max_lines,alignment,true);

@@ -26,7 +26,9 @@ closed subpaths and polygons. `curve_to(to,control)` matches GPUI argument order
 Move must start each subpath explicitly. Commands are copied and bounded at 256.
 Build preserves the builder on success/failure and publishes a new immutable Path.
 It supports EvenOdd/NonZero fill rules, butt/square/round caps and
-miter/miter-clip/round/bevel joins. Dash patterns and SVG arcs remain unimplemented.
+miter/miter-clip/round/bevel joins. `arc_to` and `relative_arc_to` delegate to
+the pinned SVG arc builder; `dash_array` copies bounded patterns and repeats odd
+length lists once. Invalid/all-zero patterns reject before tessellation.
 
 `transform(matrix)`, `translate`, uniform `scale` and degree-based `rotate` compose
 in the same order as the pinned builder. Transform applies before tessellation,
@@ -50,10 +52,19 @@ alpha coverage in the CPU reference. `CustomContext.path(path,origin,color)` is
 paint-only and adds the custom node's final world origin, using inherited clipping
 and frame rollback. Failed custom painting preserves the committed scene.
 
-Triangle edges currently use binary coverage. Smooth antialiasing, dashes/arcs,
-full SVG/canvas APIs, shadows/gradients/materials and live visual/performance
-qualification remain. This is useful geometry/painting coverage, not a claim of
-full GPUI PathBuilder or VeryaOS icon fidelity. See [T95 evidence](validation-t95.md).
+`Scene.path` keeps binary triangle coverage. `Scene.path_aa` opts into a cached
+mesh-union A8 mask with density and fractional-origin keys. `CustomContext.path_aa`
+uses the actual Tree density. Initialize the Scene Atlas with `reset_text` first
+(automatic for Tree); direct logical clip/origin use the supplied scale. CPU
+masks are bounded to8entries/4MiB per Path and2048x1024texels per mask; Scene
+placements retain copied paint independently. Atlas reset invalidates placements.
+Source release, rollback and per-texel CPU/GPU behavior have focused evidence.
+
+Path gradients/materials, general raw-Lyon buffer import/option compatibility
+and broad live visual/performance qualification remain. The checked C3 interface
+is a bounded adaptation, not a complete upstream Rust ABI or VeryaOS fidelity
+claim. See [initial paths](validation-t95.md), [arcs/dashes](validation-t174-t175.md)
+and [retained framework services](retained-framework-services.md).
 
 Normal builds are offline. Fresh setup: `tools/bootstrap-path.ps1` fetches exact
 locked packages into the ignored local cache. `tools/check-path-shader.ps1`

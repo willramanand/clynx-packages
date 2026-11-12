@@ -1,7 +1,7 @@
 module ui::path;
 import ownership, ownership::lease @public, platform;
-struct Resource @private { Triangle[] triangles; Bounds bounds; }
-fn void Resource.dispose(&self) { mem::free(self.triangles); *self={}; }
+struct Resource @private { Triangle[] triangles; Bounds bounds; AAStorage aa; }
+fn void Resource.dispose(&self) { self.aa.dispose(); mem::free(self.triangles); *self={}; }
 alias Leases=lease::Registry{Resource};
 alias Owner=lease::Owner{Resource};
 alias Token=lease::Weak{Resource};

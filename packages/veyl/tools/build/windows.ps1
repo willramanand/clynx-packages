@@ -1,12 +1,14 @@
 function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$CheckWindow, $ProjectSourceRoot=$Root) {
     . "$Root/tools/build/layout.ps1"
-    $layout = Build-LayoutNative $Root
+    $layout = Build-LayoutNative $Root -ProjectSourceRoot $ProjectSourceRoot
     . "$Root/tools/build/path.ps1"
-    $pathKernel = Build-PathNative $Root
+    $pathKernel = Build-PathNative $Root -ProjectSourceRoot $ProjectSourceRoot
     . "$Root/tools/build/svg.ps1"
     $svgKernel = Build-SvgNative $Root
     . "$Root/tools/build/text.ps1"
     $textKernel = Build-TextNative $Root
+    . "$Root/tools/build/accessibility.ps1"
+    $accessibility = Build-AccessibilityNative $Root -ProjectSourceRoot $ProjectSourceRoot
     $cl = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio' -Filter cl.exe -Recurse |
         Where-Object { $_.FullName -match '\\bin\\Hostx64\\x64\\cl.exe$' } |
         Sort-Object FullName -Descending | Select-Object -First 1
@@ -26,6 +28,34 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
     }
     $verification = @()
     if ($Checks) {
+        foreach ($packet in @(
+            @{Name='path-aa';File='path_aa_packets.c';Kernel=$pathKernel;Library='gpui_c3_path'},
+            @{Name='grid';File='grid_packets.c';Kernel=$layout;Library='gpui_c3_layout'},
+            @{Name='accessibility-abi';File='accessibility_abi.c';Kernel=$accessibility;Library='gpui_c3_accessibility'}
+        )) {
+            $packetSource=Join-Path $ProjectSourceRoot "tests/platform/windows/$($packet.File)"
+            if (!(Test-Path -LiteralPath $packetSource)) { continue } # Older captured waves do not contain later fixtures.
+            foreach ($runtime in $packet.Kernel.RuntimeFiles) { Copy-Item -LiteralPath $runtime -Destination $Output }
+            & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/$($packet.Name)-check.obj" "/Fe$Output/$($packet.Name)-check.exe" $packetSource /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" "$($packet.Kernel.Output)/release/$($packet.Library).dll.lib" | Out-Host
+            if ($LASTEXITCODE) { throw "Native packet compilation failed: $($packet.Name)" }
+            & "$Output/$($packet.Name)-check.exe" | Out-Host
+            if ($LASTEXITCODE) { throw "Native packet checks failed: $($packet.Name)" }
+        }
+        foreach ($chromeTest in @('window_chrome_packets','window_chrome_adapter')) {
+            $chromeSource=Join-Path $ProjectSourceRoot "tests/platform/windows/$chromeTest.c"
+            if (!(Test-Path -LiteralPath $chromeSource)) { continue }
+            & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/$chromeTest.obj" "/Fe$Output/$chromeTest.exe" $chromeSource /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib | Out-Host
+            if ($LASTEXITCODE) { throw "Chrome SDK adapter compilation failed: $chromeTest" }
+            & "$Output/$chromeTest.exe" | Out-Host
+            if ($LASTEXITCODE) { throw "Chrome SDK adapter checks failed: $chromeTest" }
+        }
+        $accessibilityPacket=Join-Path $ProjectSourceRoot 'tests/platform/windows/accessibility_packets.c'
+        if (Test-Path -LiteralPath $accessibilityPacket) {
+            & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/accessibility-window-check.obj" "/Fe$Output/accessibility-window-check.exe" $accessibilityPacket /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib | Out-Host
+            if ($LASTEXITCODE) { throw 'Native accessibility window packet compilation failed.' }
+            & "$Output/accessibility-window-check.exe" | Out-Host
+            if ($LASTEXITCODE) { throw 'Native accessibility window packet checks failed.' }
+        }
         foreach ($runtime in $pathKernel.RuntimeFiles) { Copy-Item -LiteralPath $runtime -Destination $Output }
         & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/path-packet-check.obj" "/Fe$Output/path-packet-check.exe" "$ProjectSourceRoot/tests/platform/windows/path_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" "$($pathKernel.Output)/release/gpui_c3_path.dll.lib" | Out-Host
         if ($LASTEXITCODE) { throw 'Native path packet check compilation failed.' }
@@ -89,5 +119,5 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         & "$Output/window-input-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native input check failed.' }
     }
-    return @{ Link = $objects + @('-z', "$Root/.local/wgpu/lib/wgpu_native.dll.lib", '-l', 'user32', '-l', 'dwrite', '-l', 'gdi32', '-l', 'imm32', '-l', 'ole32', '-l', 'windowscodecs', '-l', 'uuid', '-l', 'shcore', '-l', 'shell32', '-l', 'comctl32') + $layout.Link + $pathKernel.Link + $svgKernel.Link + $textKernel.Link; Verification = $verification; CompilerOptions = @('--wincrt=dynamic'); RuntimeFiles = @("$Root/.local/wgpu/lib/wgpu_native.dll") + $layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles + $textKernel.RuntimeFiles }
+    return @{ Link = $objects + @('-z', "$Root/.local/wgpu/lib/wgpu_native.dll.lib", '-l', 'user32', '-l', 'dwrite', '-l', 'gdi32', '-l', 'imm32', '-l', 'ole32', '-l', 'windowscodecs', '-l', 'uuid', '-l', 'shcore', '-l', 'shell32', '-l', 'comctl32') + $layout.Link + $pathKernel.Link + $svgKernel.Link + $textKernel.Link + $accessibility.Link; Verification = $verification; CompilerOptions = @('--wincrt=dynamic'); RuntimeFiles = @("$Root/.local/wgpu/lib/wgpu_native.dll") + $layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles + $textKernel.RuntimeFiles + $accessibility.RuntimeFiles }
 }

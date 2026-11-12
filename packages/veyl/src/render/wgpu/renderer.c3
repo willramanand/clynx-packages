@@ -5,6 +5,7 @@ import wgpu::raw @public, platform::window @public, gpu::surface @public, platfo
 import ownership::lease @public;
 import platform::wake @public;
 import platform::windowing;
+import accessibility;
 import std::atomic, std::io, std::math, libc, input, text, render::color, image;
 
 const char[*] SHADER = $embed("shaders/quad.wgsl");
@@ -326,6 +327,11 @@ fn RendererOwner? open_with_options(RendererRegistry* registry,windowing::Option
     return registry.new({state});
 }
 fn windowing::State? window_state(RendererOwner owner) => win::query(state_for(owner)!.window);
+fn accessibility::ProviderStatus? install_accessibility(RendererOwner owner) => win::install_accessibility(state_for(owner)!.window);
+fn accessibility::ProviderStatus? publish_accessibility(RendererOwner owner,accessibility::Snapshot* snapshot) => win::publish_accessibility(state_for(owner)!.window,snapshot);
+fn accessibility::ProviderStatus? accessibility_status(RendererOwner owner) => win::accessibility_status(state_for(owner)!.window);
+fn void? clear_accessibility(RendererOwner owner) => win::clear_accessibility(state_for(owner)!.window);
+fn uint? drain_accessibility_actions(RendererOwner owner,accessibility::ActionRequest[] output) => win::drain_accessibility_actions(state_for(owner)!.window,output);
 fn void? set_cursor(RendererOwner owner,windowing::CursorStyle style) => win::set_cursor(state_for(owner)!.window,style);
 fn windowing::CursorStyle? cursor_style(RendererOwner owner) => win::cursor_style(state_for(owner)!.window);
 fn void? window_command(RendererOwner owner,windowing::Command command) => win::command(state_for(owner)!.window,command);

@@ -23,6 +23,7 @@ struct Scene
     bool[8192] device_quads;
     text::Atlas atlas;
     image::Atlas images;
+    PathAAPlacementCache path_aa_cache;
 }
 
 fn Color rgb(uint packed) => color::srgb(packed);

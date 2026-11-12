@@ -9,11 +9,11 @@ struct ParagraphCache @private
 fn sz paragraph_string(Atlas* atlas,String value) @private
 {
     foreach (&entry : atlas.colors.entries[:atlas.colors.count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
-    foreach (entry : atlas.cache[:atlas.count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
-    foreach (entry : atlas.styled_cache[:atlas.styled_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
-    foreach (entry : atlas.wrapped_cache[:atlas.wrapped_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
-    foreach (entry : atlas.wrapped_styled_cache[:atlas.wrapped_styled_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
-    foreach (entry : atlas.paragraph_cache[:atlas.paragraph_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
+    foreach (&entry : atlas.cache[:atlas.count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
+    foreach (&entry : atlas.styled_cache[:atlas.styled_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
+    foreach (&entry : atlas.wrapped_cache[:atlas.wrapped_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
+    foreach (&entry : atlas.wrapped_styled_cache[:atlas.wrapped_styled_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
+    foreach (&entry : atlas.paragraph_cache[:atlas.paragraph_count]) if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value) return entry.offset;
     return -1;
 }
 fn StyledParagraph? paragraph_request(Atlas* atlas,String value,float size,float width,Font font,FontRuns fonts,TextRuns styles,LineOptions options,bool wrap,TextAlignment alignment,bool rich,bool paint,uint max_lines) @private
@@ -28,7 +28,7 @@ fn StyledParagraph? paragraph_request(Atlas* atlas,String value,float size,float
     if (paint && value.len)
     {
         string_offset=paragraph_string(atlas,value);
-        foreach (entry : atlas.paragraph_cache[:atlas.paragraph_count])
+        foreach (&entry : atlas.paragraph_cache[:atlas.paragraph_count])
         {
             if (entry.length==value.len && (String)atlas.strings[entry.offset:entry.length]==value && entry.size==size && entry.width==width && entry.wrap==wrap && entry.rich==rich && entry.alignment==alignment && entry.max_lines==max_lines && same_font(entry.font,font) && same_runs(entry.fonts,fonts) && same_text_runs(entry.styles,styles) && same_options(entry.options,options)) return entry.result;
         }

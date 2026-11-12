@@ -33,11 +33,12 @@ static int native_title(const char* text,uint32_t length,wchar_t* output,int cap
 }
 static int native_options_valid(const WindowOptions* options) {
     wchar_t title[256],display[128];
-    if (!options || options->kind>WINDOW_POPUP || (options->flags & ~127U) ||
+    if (!options || options->kind>WINDOW_POPUP || (options->flags & ~255U) ||
         !options->width || !options->height || options->width>16384 || options->height>16384 ||
         options->min_width>16384 || options->min_height>16384 || (!options->min_width != !options->min_height) ||
         options->x < -1000000 || options->x>1000000 || options->y < -1000000 || options->y>1000000 ||
         options->display_length>=128 || !native_title(options->title,options->title_length,title,256)) return 0;
+    if ((options->flags&WINDOW_CLIENT_CHROME) && (options->kind==WINDOW_POPUP || (options->flags&WINDOW_TITLEBAR)))return 0;
     if (options->display_length && !MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,options->display,(int)options->display_length,display,127)) return 0;
     for (uint32_t i=0;i<options->display_length;i++) if (!options->display[i]) return 0;
     return 1;
@@ -84,7 +85,7 @@ static int restore_bounds(NativeWindow* app,WindowState* result) {
     if (!GetWindowPlacement(app->window,&placement)) return 0;
     RECT inset={0,0,0,0};
     DWORD style=(DWORD)GetWindowLongPtrW(app->window,GWL_STYLE),ex=(DWORD)GetWindowLongPtrW(app->window,GWL_EXSTYLE);
-    if (!AdjustWindowRectExForDpi(&inset,style,FALSE,ex,window_dpi(app->window))) return 0;
+    if (!adjust_client_rect(&app->options,&inset,style,ex,window_dpi(app->window))) return 0;
     RECT rectangle=placement.rcNormalPosition;
     // WINDOWPLACEMENT normally uses workspace coordinates. Tool windows use
     // screen coordinates; convert only ordinary top-level placement values.
@@ -133,7 +134,10 @@ int platform_window_resize(NativeWindow* app,uint32_t width,uint32_t height) {
     if (!width || !height || width>16384 || height>16384) return -1;
     RECT bounds={0,0,(LONG)width,(LONG)height};
     DWORD style=(DWORD)GetWindowLongPtrW(app->window,GWL_STYLE),ex=(DWORD)GetWindowLongPtrW(app->window,GWL_EXSTYLE);
-    if (!AdjustWindowRectExForDpi(&bounds,style,FALSE,ex,window_dpi(app->window))) return -1;
+    if (!adjust_client_rect(&app->options,&bounds,style,ex,window_dpi(app->window))) return -1;
+    // A maximized custom frame restores a DPI-sized top inset in NCCALCSIZE.
+    if((app->options.flags&WINDOW_CLIENT_CHROME)&&IsZoomed(app->window))
+        bounds.top=-(GetSystemMetricsForDpi(SM_CXSIZEFRAME,window_dpi(app->window))+GetSystemMetricsForDpi(SM_CXPADDEDBORDER,window_dpi(app->window)));
     return SetWindowPos(app->window,NULL,0,0,bounds.right-bounds.left,bounds.bottom-bounds.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE) ? 1 : -1;
 }
 static int set_style(HWND handle,int index,LONG_PTR style) {
@@ -153,13 +157,16 @@ static int fullscreen_window(NativeWindow* app) {
         }
         return 1;
     }
+    // Custom NCCALCSIZE must see restored mode during synchronous frame messages.
+    app->fullscreen=0;
     if (!set_style(app->window,GWL_STYLE,app->fullscreen_style) || !set_style(app->window,GWL_EXSTYLE,app->fullscreen_exstyle) ||
-        !SetWindowPlacement(app->window,&app->fullscreen_placement) || !SetWindowPos(app->window,NULL,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED)) return -1;
+        !SetWindowPlacement(app->window,&app->fullscreen_placement) || !SetWindowPos(app->window,NULL,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED)) { app->fullscreen=1;return -1; }
     app->fullscreen=0; return 1;
 }
 int platform_window_command(NativeWindow* app,uint32_t command) {
     if (!on_thread(app) || !app->window || app->closed) return 0;
     if (command>WINDOW_HIDE) return -1;
+    if(command==WINDOW_FULLSCREEN || (command==WINDOW_RESTORE&&app->fullscreen))chrome_invalidate(app);
     switch (command) {
     case WINDOW_ACTIVATE:
         if (IsIconic(app->window)) ShowWindow(app->window,SW_RESTORE);
@@ -188,6 +195,6 @@ int platform_window_close_decision(NativeWindow* app,uint64_t identity,uint64_t 
     return 1;
 }
 uint32_t platform_window_control_fact(uint32_t index) {
-    static const uint32_t facts[]={sizeof(WindowOptions),sizeof(WindowState),offsetof(WindowOptions,flags),offsetof(WindowOptions,x),offsetof(WindowOptions,display),offsetof(WindowState,dpi),offsetof(WindowState,identity),offsetof(WindowState,display),offsetof(WindowState,title),WINDOW_CLOSE_REQUESTS,WINDOW_POPUP,WINDOW_HIDE,offsetof(WindowState,awareness),4};
+    static const uint32_t facts[]={sizeof(WindowOptions),sizeof(WindowState),offsetof(WindowOptions,flags),offsetof(WindowOptions,x),offsetof(WindowOptions,display),offsetof(WindowState,dpi),offsetof(WindowState,identity),offsetof(WindowState,display),offsetof(WindowState,title),WINDOW_CLOSE_REQUESTS,WINDOW_POPUP,WINDOW_HIDE,offsetof(WindowState,awareness),4,WINDOW_CLIENT_CHROME};
     return index<sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

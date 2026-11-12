@@ -74,6 +74,8 @@ struct Style
     bool has_aspect_ratio;
     float aspect_ratio;
     Size intrinsic;
+    GridOptions grid;
+    Align justify_items,justify_self;
 }
 fn Style flex_style() => {.shrink=1};
 fn void? Dimension.validate(self, bool signed_value=false)
@@ -110,6 +112,8 @@ fn void? Style.validate(self)
         !nonnegative(self.gap.width) || !nonnegative(self.gap.height) ||
         !nonnegative(self.intrinsic.width) || !nonnegative(self.intrinsic.height) ||
         !nonnegative(self.aspect_ratio) || (self.has_aspect_ratio ? self.aspect_ratio <= 0 : self.aspect_ratio != 0)) return INVALID_STYLE~;
+    self.grid.validate()!;
+    if((uint)self.justify_items>(uint)Align.STRETCH || (uint)self.justify_self>(uint)Align.STRETCH)return INVALID_STYLE~;
     self.width.validate()!; self.height.validate()!; self.basis.validate()!;
     self.min_size.width.validate()!; self.min_size.height.validate()!; self.max_size.width.validate()!; self.max_size.height.validate()!;
     self.inset.left.validate(true)!; self.inset.top.validate(true)!; self.inset.right.validate(true)!; self.inset.bottom.validate(true)!;

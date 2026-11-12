@@ -1,7 +1,7 @@
 // Selected deferred.rs/window.rs queue ordering, Zed Industries, Apache-2.0,
 // f0d896f2c18a543335eb155f729d36b624695591. No additional subtree owners.
 module ui::elements;
-import ui,std::math;
+import ui,std::math,gpui @public;
 excuse { DEFERRED_CYCLE }
 const DEFERRED_DEPTH_LIMIT=10;
 struct DeferredOptions { uint priority; ui::Rect clip; bool has_clip; }
@@ -120,6 +120,8 @@ fn void? prepaint_deferred_customs(State* state) @private
             if (!record.requested) return WRONG_PHASE~;
             CustomContext context=begin_custom(state,index,CustomStep.PREPAINT)!;
             defer state.custom_busy=false;
+            gpui::DependencyReadObserver observer;bool observed=begin_cache_callback(state,index,&observer)!;
+            defer end_cache_callback(state,index,&observer,observed)!!;
             if (catch err=record.prepaint(record.payload,context)) { state.custom_failed=true; return err~; }
             record.prepainted=true;
         }

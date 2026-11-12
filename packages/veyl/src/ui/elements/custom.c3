@@ -1,7 +1,7 @@
 // Original C3 adaptation of Element phase-state ownership. Reference: pinned
 // crates/gpui/src/element.rs, c9ec80acfa97f33def66f5361b22015871960aa3.
 module ui::elements;
-import ui, ui::layout;
+import ui, ui::layout,gpui @public;
 import ui::path, image, text;
 excuse { CUSTOM_INVALID, CUSTOM_FAILED, STALE_CUSTOM_SCOPE }
 enum CustomStep { REQUEST, MEASURE, PREPAINT, PAINT, DROP }
@@ -192,6 +192,8 @@ fn void? prepare_customs(State* state) @private
         if (!record.payload || record.requested) continue;
         CustomContext context=begin_custom(state,i,CustomStep.REQUEST)!;
         defer state.custom_busy=false;
+        gpui::DependencyReadObserver observer;bool observed=begin_cache_callback(state,i,&observer)!;
+        defer end_cache_callback(state,i,&observer,observed)!!;
         if (catch err=record.request(record.payload,context,&record.intrinsic)) { state.custom_failed=true; return err~; }
         if (state.compose_failed) return COMPOSITION_FAILED~;
         if (state.custom_failed) return CUSTOM_FAILED~;
@@ -206,6 +208,8 @@ fn ui::layout::Size? measure_custom(State* state, uint index, ui::layout::Measur
     if (!record.measure) return record.intrinsic;
     CustomContext context=begin_custom(state,index,CustomStep.MEASURE)!;
     defer state.custom_busy=false;
+    gpui::DependencyReadObserver observer;bool observed=begin_cache_callback(state,index,&observer)!;
+    defer end_cache_callback(state,index,&observer,observed)!!;
     ui::layout::Size? result=record.measure(record.payload,context,input);
     if (catch err=result) { state.custom_failed=true; return err~; }
     if (catch err=result.validate()) { state.custom_failed=true; return err~; }
@@ -223,6 +227,8 @@ fn void? prepaint_customs(State* state) @private
         if (!record.requested) return WRONG_PHASE~;
         CustomContext context=begin_custom(state,i,CustomStep.PREPAINT)!;
         defer state.custom_busy=false;
+        gpui::DependencyReadObserver observer;bool observed=begin_cache_callback(state,i,&observer)!;
+        defer end_cache_callback(state,i,&observer,observed)!!;
         if (catch err=record.prepaint(record.payload,context)) { state.custom_failed=true; return err~; }
         record.prepainted=true;
     }
@@ -234,6 +240,8 @@ fn void? paint_custom(State* state, uint index) @private
     if (!record.prepainted || record.painted) return WRONG_PHASE~;
     CustomContext context=begin_custom(state,index,CustomStep.PAINT)!;
     defer state.custom_busy=false;
+    gpui::DependencyReadObserver observer;bool observed=begin_cache_callback(state,index,&observer)!;
+    defer end_cache_callback(state,index,&observer,observed)!!;
     if (catch err=record.paint(record.payload,context)) { state.custom_failed=true; return err~; }
     record.painted=true;
 }

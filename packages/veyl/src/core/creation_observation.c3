@@ -21,7 +21,7 @@ fn gpui::Subscription? observe_new(gpui::App* app, Callback callback)
     if (!callback) return gpui::INVALID_CALLBACK~;
     Capture* capture = mem::new(Capture); defer catch mem::free(capture);
     capture.callback = callback;
-    gpui::Subscription result = gpui::subscribe(app, {}, {}, capture, null, &drop_capture)!;
+    gpui::Subscription result = gpui::subscribe(app, {}, {}, capture, null, &drop_capture,false)!;
     gpui::ObserverSlot* slot = &app.observers[result.slot - 1];
     slot.kind = gpui::EffectKind.CREATED; slot.creation_type = Type; slot.creation_deliver = &deliver;
     return result;

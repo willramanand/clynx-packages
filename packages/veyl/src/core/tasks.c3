@@ -95,6 +95,7 @@ fn TaskAdmission? task_room(App* app, void* source = null, bool queued = true) @
 fn TaskToken publish_task(App* app, TaskAdmission admission, typeid state_type, typeid result_type,
     void* capture, void* state, void* output, DropFn drop_state, DropFn drop_output, TaskPollFn poll, bool ready = false) @private
 {
+    volatile_dependency_reads(app);
     TaskSlot* slot = &app.tasks.slots[admission.slot]; ulong generation = slot.generation + 1;
     *slot = {.capture = capture, .state = state, .output = output, .state_type = state_type, .result_type = result_type,
         .drop_state = drop_state, .drop_output = drop_output, .poll = poll, .generation = generation, .owners = 1,

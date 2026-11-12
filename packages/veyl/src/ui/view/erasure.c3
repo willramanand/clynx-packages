@@ -21,7 +21,11 @@ fn el::Node? erased_mount(void* payload, el::Frame frame, el::Node parent, el::E
 {
     View* value=payload; return value.mount(frame,parent,description);
 }
-fn erased::Operations operations() @private => {&erased_strong_drop,&erased_weak_drop,&erased_upgrade,&erased_mount};
+fn gpui::EntityId? erased_validate(void* payload,gpui::App* app) @private
+{ View* value=payload;return value.id(app); }
+fn void? erased_render_existing(void* payload,el::Frame frame,el::Node root) @private
+{ View* value=payload;render_existing(*value,frame,root)!; }
+fn erased::Operations operations() @private => {&erased_strong_drop,&erased_weak_drop,&erased_upgrade,&erased_mount,&erased_validate,&erased_render_existing};
 fn erased::AnyView? erase(erased::Registry* registry, View* source)
 {
     erased::registry_ok(registry)!;

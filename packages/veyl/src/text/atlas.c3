@@ -2,7 +2,7 @@
 module text;
 import text::backend @public, text::unicode, platform, std::math;
 alias n = module text::backend;
-excuse { INVALID_TEXT, TEXT_FULL, TEXT_FAILED, WRONG_THREAD }
+excuse { INVALID_TEXT, TEXT_FULL, TEXT_FAILED, WRONG_THREAD, ATLAS_EPOCH_EXHAUSTED }
 const WIDTH = 2048;
 const HEIGHT = 1024;
 const MAX_TEXT = 2048;
@@ -26,11 +26,13 @@ struct Atlas
     sz count, string_count;
     uint x, y, shelf_height, thread;
     float raster_density; // Zero is the legacy/default1px per logical unit.
+    ulong reset_serial;
 }
 fn void? Atlas.reset(&self)
 {
     uint thread = platform::thread_id();
     if (self.thread && self.thread != thread) return WRONG_THREAD~;
+    if (self.reset_serial==ulong::max) return ATLAS_EPOCH_EXHAUSTED~;
     glyph_reset_preflight(self)!;
     color_reset(self)!;
     glyph_reset_commit(self);
@@ -43,6 +45,7 @@ fn void? Atlas.reset(&self)
     self.wrapped_styled_count=0;
     self.paragraph_count=0;
     self.x = 1; self.y = 1; self.shelf_height = 0;
+    self.reset_serial++;
 }
 fn void? valid(String value, float size)
 {

@@ -19,12 +19,14 @@
     "src/platform/wake.c3",
     "src/platform/desktop.c3",
     "src/platform/displays.c3",
-    "src/platform/windowing.c3"
+    "src/platform/windowing.c3",
+    "src/platform/window_chrome.c3"
   ],
   "testDirectories": [
     "tests/unit",
     "tests/abi",
-    "tests/data"
+    "tests/data",
+    "src/testing"
   ],
   "example": "examples/counter/main.c3",
   "testEntry": "tests/main.c3",
@@ -90,7 +92,8 @@
     "src/render/svg",
     "src/platform/services",
     "src/platform/application",
-    "src/accessibility"
+    "src/accessibility",
+    "src/testing"
   ],
   "portableCheckFiles": [
     "src/platform/contracts.c3",
@@ -131,6 +134,9 @@
     "tests/support/window_controls.c3",
     "tests/support/pointer.c3",
     "tests/support/application.c3",
-    "src/platform/windowing.c3"
+    "tests/support/accessibility.c3",
+    "src/platform/windowing.c3",
+    "src/platform/window_chrome.c3",
+    "tests/support/window_chrome.c3"
   ]
 }

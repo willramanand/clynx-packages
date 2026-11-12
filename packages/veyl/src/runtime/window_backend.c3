@@ -2,6 +2,7 @@
 module platform::desktop;
 import gpu @public, input, platform::wake @public;
 import platform::windowing;
+import accessibility;
 struct Target @private { gpu::RendererRegistry registry; gpu::RendererOwner renderer; }
 fn void*? open_target(void* user, String title, uint width, uint height) @private
 {
@@ -49,4 +50,23 @@ fn void? cursor_target(void* user,void* value,windowing::CursorStyle style) @pri
 { Target* target=value; gpu::set_cursor(target.renderer,style)!; }
 fn windowing::CursorStyle? cursor_query_target(void* user,void* value) @private
 { Target* target=value; return gpu::cursor_style(target.renderer); }
-fn WindowServices system_window_services() => {&open_options_target,&query_target,&command_target,&title_target,&resize_target,&close_decision_target,&cursor_target,&cursor_query_target};
+fn accessibility::ProviderStatus? a11y_publish_target(void* user,void* value,accessibility::Snapshot* snapshot) @private
+{Target* target=value;return gpu::publish_accessibility(target.renderer,snapshot);}
+fn accessibility::ProviderStatus? a11y_status_target(void* user,void* value) @private
+{Target* target=value;return gpu::accessibility_status(target.renderer);}
+fn accessibility::ProviderStatus? a11y_install_target(void* user,void* value) @private
+{Target* target=value;return gpu::install_accessibility(target.renderer);}
+fn void? a11y_clear_target(void* user,void* value) @private
+{Target* target=value;gpu::clear_accessibility(target.renderer)!;}
+fn uint? a11y_drain_target(void* user,void* value,accessibility::ActionRequest[] output) @private
+{Target* target=value;return gpu::drain_accessibility_actions(target.renderer,output);}
+fn void? chrome_set_target(void* user,void* value,windowing::ChromeLayout layout) @private
+{Target* target=value;gpu::set_window_chrome(target.renderer,layout)!;}
+fn windowing::ChromeStatus? chrome_query_target(void* user,void* value) @private
+{Target* target=value;return gpu::window_chrome(target.renderer);}
+fn windowing::FrameAccepted? frame_set_target(void* user,void* value,windowing::FrameAppearance appearance) @private
+{Target* target=value;return gpu::set_frame_appearance(target.renderer,appearance);}
+fn windowing::FrameAppearanceStatus? frame_query_target(void* user,void* value) @private
+{Target* target=value;return gpu::frame_appearance(target.renderer);}
+fn WindowServices system_window_services() => {&open_options_target,&query_target,&command_target,&title_target,&resize_target,&close_decision_target,&cursor_target,&cursor_query_target,
+    &a11y_publish_target,&a11y_status_target,&a11y_clear_target,&a11y_drain_target,&a11y_install_target,&chrome_set_target,&chrome_query_target,&frame_set_target,&frame_query_target};

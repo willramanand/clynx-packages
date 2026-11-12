@@ -202,19 +202,20 @@ fn void native_admission()
     raw::Node[1] packets={{.parent=uint::max,.style=backend::pack(ly::resolve_style({},ly::DEFAULT_OPTIONS)!!)}};
     raw::Node valid=packets[0]; raw::Space space={2,2,0,0};
     raw::Bounds[1] output={{999,999,999,999}}; RawContext context;
+    check(raw::compute(1,&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0 && !context.calls && output[0].x==999,"native rich wrong version rejects before callback/output");
     packets[0].style.wrap=99;
-    check(raw::compute(&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0,"native rich wrap enum rejected");
+    check(raw::compute(2,&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0,"native rich wrap enum rejected");
     packets[0]=valid; packets[0].style.width.kind=99;
-    check(raw::compute(&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0,"native rich dimension enum rejected");
+    check(raw::compute(2,&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0,"native rich dimension enum rejected");
     packets[0]=valid; packets[0].style.border.left={2,0.1f};
-    check(raw::compute(&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0,"native rich percentage border rejected");
+    check(raw::compute(2,&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0,"native rich percentage border rejected");
     packets[0]=valid; packets[0].style.has_aspect_ratio=2;
-    check(raw::compute(&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0,"native rich optional flag rejected");
+    check(raw::compute(2,&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0,"native rich optional flag rejected");
     packets[0]=valid; packets[0].style.column_start={1,66};
-    check(raw::compute(&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0,"native rich grid range rejected");
+    check(raw::compute(2,&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0,"native rich grid range rejected");
     check(!context.calls && output[0].x == 999,"native admission rejects before user callback or output publication");
     packets[0]=valid;
-    check(raw::compute(&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0 && context.calls == 1 && output[0].x == 999,"native rich output validator rejects infinite callback result atomically");
+    check(raw::compute(2,&packets[0],1,&space,&invalid_result,&context,&output[0],1) != 0 && context.calls == 1 && output[0].x == 999,"native rich output validator rejects infinite callback result atomically");
 }
 fn void frame_migration_goldens(ly::Engine engine)
 {

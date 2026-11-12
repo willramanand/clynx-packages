@@ -24,7 +24,8 @@ fn void drop_state(gpui::App* app, Type* state) @private
 fn void Cell.dispose(&self)
 {
     gpui::retire_entity(self.app, self.id);
-    if (self.state == State.READY) drop_state(self.app, &self.value);
+    bool queued=gpui::publish_dying_entity(self.app,self.id,Type,&self.value,self.state==State.READY);
+    if (self.state == State.READY && !queued) drop_state(self.app, &self.value);
 }
 alias Storage = lease::Registry{Cell};
 alias Pin = lease::Owner{Cell};

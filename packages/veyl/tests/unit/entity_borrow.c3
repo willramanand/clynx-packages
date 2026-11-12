@@ -102,6 +102,7 @@ fn void values_and_exits()
     uint invalidations = 0;
     app.window_sinks[0] = {&invalidations, &invalidated};
     Delivery delivery = {target, 11, true}; gpui::Subscription subscription = observe(&app, &delivery);
+    check(app.flush()!! == 0, "Subscription activation is internal and precedes borrow assertions");
     app.dirty = false; log_count = 0; Borrow saved;
     target.@as_mut(&app; Borrow value)
     {

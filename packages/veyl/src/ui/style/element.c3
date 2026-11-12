@@ -17,7 +17,7 @@ fn Element apply_style_values(Element self,style::Refinement patch) @private
     if (patch.fields&(1UL<<7)) { self.insets.right=value.inset_right; if (value.inset_right.present && self.placement==Placement.FLOW) self.placement=Placement.RELATIVE; }
     if (patch.fields&(1UL<<8)) { self.margin_edges.bottom=value.margin_bottom; }
     if (patch.fields&(1UL<<9)) { self.insets.bottom=value.inset_bottom; if (value.inset_bottom.present && self.placement==Placement.FLOW) self.placement=Placement.RELATIVE; }
-    if (patch.fields&(1UL<<10)) { self.is_container=value.container!=style::Container.NONE; self.is_row=value.container==style::Container.ROW; }
+    if (patch.fields&(1UL<<10)) { self.is_container=value.container!=style::Container.NONE; self.is_row=value.container==style::Container.ROW; self.is_grid=value.container==style::Container.GRID;self.is_block=value.container==style::Container.BLOCK;self.grid_options={.enabled=self.is_grid}; }
     if (patch.fields&(1UL<<11)) { self.reverses=value.reverse; }
     if (patch.fields&(1UL<<12)) { self.wraps=value.wrap!=style::Wrap.NONE; self.wrap_reverses=value.wrap==style::Wrap.REVERSE; }
     if (patch.fields&(1UL<<13)) { self.padding=value.padding; }
@@ -57,13 +57,20 @@ fn Element apply_style_values(Element self,style::Refinement patch) @private
     if (patch.fields&(1UL<<47)) { self.overflow=value.text_overflow; }
     if (patch.fields&(1UL<<48)) { self.max_text_lines=value.line_clamp; }
     if (patch.fields&(1UL<<49)) { self.colored_text=value.color_glyphs.enabled; self.color_palette=value.color_glyphs.palette; }
+    if(patch.fields&(1UL<<50))self.grid_options=value.grid_options;
+    if(patch.fields&(1UL<<51))self.grid_column=value.grid_column;
+    if(patch.fields&(1UL<<52))self.grid_row=value.grid_row;
+    if(patch.fields&(1UL<<53))self.grid_align_items=value.grid_align_items;
+    if(patch.fields&(1UL<<54))self.grid_justify_items=value.grid_justify_items;
+    if(patch.fields&(1UL<<55))self.grid_align_self=value.grid_align_self;
+    if(patch.fields&(1UL<<56))self.grid_justify_self=value.grid_justify_self;
     return self;
 }
 fn void? validate_style_refinement(style::Refinement patch) @private
 {
     if (patch.fields&~style::ALL_FIELDS) return style::INVALID_REFINEMENT~;
     style::Style value=patch.values;
-    if ((patch.fields&(1UL<<(uint)style::Field.CONTAINER)) && (uint)value.container>2) return style::INVALID_REFINEMENT~;
+    if ((patch.fields&(1UL<<(uint)style::Field.CONTAINER)) && (uint)value.container>4) return style::INVALID_REFINEMENT~;
     if ((patch.fields&(1UL<<(uint)style::Field.WRAP)) && (uint)value.wrap>2) return style::INVALID_REFINEMENT~;
     if ((patch.fields&(1UL<<(uint)style::Field.FILL)) && (uint)value.fill.kind>2) return style::INVALID_REFINEMENT~;
     if ((patch.fields&(1UL<<(uint)style::Field.ALIGN_SELF)) && (uint)value.align_self.value>(uint)Align.FLEX_END) return style::INVALID_REFINEMENT~;
@@ -94,7 +101,7 @@ fn style::Style? Element.style_values(self)
     value.inset_right=self.insets.right;
     value.margin_bottom=self.margin_edges.bottom;
     value.inset_bottom=self.insets.bottom;
-    value.container=self.is_container ? (self.is_row ? style::Container.ROW : style::Container.COLUMN) : style::Container.NONE;
+    value.container=self.is_grid ? style::Container.GRID : (self.is_block ? style::Container.BLOCK : (self.is_container ? (self.is_row ? style::Container.ROW : style::Container.COLUMN) : style::Container.NONE));
     value.reverse=self.reverses;
     value.wrap=self.wraps ? (self.wrap_reverses ? style::Wrap.REVERSE : style::Wrap.NORMAL) : style::Wrap.NONE;
     value.padding=self.padding;
@@ -134,5 +141,8 @@ fn style::Style? Element.style_values(self)
     value.text_overflow=self.overflow;
     value.line_clamp=self.max_text_lines;
     value.color_glyphs={self.colored_text,self.color_palette};
+    value.grid_options=self.grid_options;value.grid_column=self.grid_column;value.grid_row=self.grid_row;
+    value.grid_align_items=self.grid_align_items;value.grid_justify_items=self.grid_justify_items;
+    value.grid_align_self=self.grid_align_self;value.grid_justify_self=self.grid_justify_self;
     value.font=value.font.canonical()!; return value;
 }

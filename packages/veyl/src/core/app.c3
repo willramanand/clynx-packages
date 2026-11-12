@@ -43,10 +43,13 @@ struct ObserverSlot
     void* state;
     DeliverFn deliver;
     DropFn drop;
-    bool active, running;
+    bool active, running, pending;
+    void* payload;typeid value_type;
     EffectKind kind;
     typeid global_type, event_type;
     EventDeliverFn event_deliver;
+    ReleaseDeliver release_deliver;WindowNoticeDeliver window_deliver;
+    WindowNoticeKind lifecycle_kind;WindowRoute lifecycle_route;
     CreationDeliver creation_deliver;
     typeid creation_type;
     ulong order, after_event;
@@ -78,6 +81,8 @@ struct App
     bool global_mutating;
     Effect[EFFECT_LIMIT] effects;
     uint effect_count;
+    ActivationPending[EFFECT_LIMIT] pending_activations;
+    uint pending_activations_count;
     QueuedEvent[LIMIT] pending_events;
     uint pending_events_count;
     QueuedEvent* current_event;
@@ -96,6 +101,8 @@ struct App
     FrameState* frames;
     ulong background_identity;
     DependencyCapture capture;
+    DependencyReadObserver* dependency_reads;
+    WindowLifecycleState* window_lifecycle;
     InvalidationSink[LIMIT] window_sinks;
 }
 
@@ -121,44 +128,55 @@ fn void? App.init(&self, Clock clock = &os::ticks)
 fn void cancel_slot(App* app, uint index) @private
 {
     ObserverSlot* slot = &app.observers[index];
-    slot.active = false;
+    slot.active = false;slot.pending=false;
     if (!slot.running && slot.state)
     {
         void* state = slot.state;
         DropFn drop = slot.drop;
         slot.state = null;
+        if(slot.kind==EffectKind.RELEASED)release_listener_cancelled(app,slot.subject);
         slot.deliver = null;
-        slot.drop = null;
+        slot.drop = null;slot.payload=null;slot.value_type={};
+        bool mutating=app.global_mutating;app.global_mutating=true;defer app.global_mutating=mutating;
         drop(state);
     }
 }
 
-fn void? App.close(&self)
+fn void? close_preflight(App* self,uint allowed_owned_resources=0) @private
 {
     validate_app(self)!;
     if (self.global_mutating) return GLOBAL_BUSY~;
+    if (self.dependency_reads) return BORROW_CONFLICT~;
     frame_close_preflight(self)!;
-    if (self.active_scopes || self.reserved_creations || self.flushing || self.live_entities || self.live_stores || self.live_resources || (self.current_windows && self.current_windows.depth) || (self.tasks && self.tasks.live_leases) ||
+    if (self.active_scopes || self.reserved_creations || self.flushing || self.live_entities || self.live_stores || self.live_resources>allowed_owned_resources || (self.current_windows && self.current_windows.depth) || (self.tasks && self.tasks.live_leases) ||
         (self.background && (self.background.live_dedicated_leases || has_sender_owners(self.background))))
     {
         return ownership::OWNERS_REMAIN~;
     }
+    validate_effects(self)!;
+}
+
+fn void? App.close(&self)
+{
+    close_preflight(self)!;
     frame_close(self);
     self.shutdown_background()!;
     self.cancel_tasks()!;
     self.discard_deferred()!;
     self.discard_events()!;
     self.discard_created()!;
-    self.clear_globals(false)!;
     for (uint i = 0; i < LIMIT; i++) cancel_slot(self, i);
+    self.discard_releases()!;self.discard_window_notices()!;
+    self.clear_globals(false)!;
     foreach (&watch : self.release_watches) watch.active = false;
     self.pending_globals_count = 0;
     self.pending_count = 0;
-    self.effect_count = 0;
+    self.effect_count = 0;self.pending_activations_count=0;
     if (self.tasks) { mem::free(self.tasks); self.tasks = null; }
     if (self.focus_state) { self.focus_state.leases.close()!; mem::free(self.focus_state); self.focus_state=null; }
     if (self.current_windows) { mem::free(self.current_windows); self.current_windows=null; }
     if (self.creations) { mem::free(self.creations); self.creations=null; }
+    close_lifecycle(self);
     self.closed = true;
 }
 
@@ -173,11 +191,13 @@ fn bool matches_dependency(Dependencies* reads, ChangeKind kind, EntityId entity
 }
 fn void invalidate_dependencies(App* app, ChangeKind kind, EntityId entity={}, typeid global_type={}) @private
 {
+    invalidate_dependency_reads(app,kind,entity,global_type);
     if (app.capture.active && matches_dependency(&app.capture.reads,kind,entity,global_type)) app.capture.changed=true;
     foreach (sink : app.window_sinks) if (sink.state) sink.invalidate(sink.state,kind,entity,global_type);
 }
 fn void? record_dependency(App* app, EntityId entity={}, typeid global_type={}) @private
 {
+    record_dependency_reads(app,entity,global_type)!;
     if (!app.capture.active || !app.capture.recording) return;
     Dependencies* reads=&app.capture.reads;
     if (global_type)
@@ -197,6 +217,7 @@ fn ulong? App.now(&self)
 {
     validate_app(self)!;
     if (!self.clock) return INVALID_CALLBACK~;
+    volatile_dependency_reads(self);
     return self.clock();
 }
 
@@ -249,7 +270,7 @@ fn void retire_entity(App* app, EntityId id) @private
     for (uint i = 0; i < LIMIT; i++)
     {
         ObserverSlot* slot = &app.observers[i];
-        if (slot.state && (slot.subject.equals(id) || slot.target.equals(id))) cancel_slot(app, i);
+        if (slot.state && (slot.target.equals(id) || (slot.subject.equals(id) && slot.kind!=EffectKind.RELEASED))) cancel_slot(app, i);
     }
     for (uint i = 0; i < LIMIT; i++)
     {
@@ -294,26 +315,16 @@ fn void end_scope(ScopeToken token) @private
 }
 
 fn Subscription? subscribe(App* app, EntityId subject, EntityId target,
-                            void* state, DeliverFn deliver, DropFn drop) @private
+                            void* state, DeliverFn deliver, DropFn drop,bool pending=true) @private
 {
-    validate_app(app)!;
-    if (app.global_mutating) return GLOBAL_BUSY~;
-    if (app.observer_order == ulong::max) return GENERATION_EXHAUSTED~;
-    foreach (index, &slot : app.observers)
-    {
-        if (slot.state || slot.generation == ulong::max) continue;
-        slot.generation++;
-        slot.subject = subject;
-        slot.target = target;
-        slot.state = state;
-        slot.deliver = deliver;
-        slot.drop = drop;
-        slot.active = true; slot.kind = EffectKind.ENTITY;
-        slot.order = ++app.observer_order;
-        slot.event_deliver = null;
-        return {app, app.identity, slot.generation, (uint)index + 1};
-    }
-    return CAPACITY~;
+    uint index=observer_room(app,pending)!;
+    ObserverSlot* slot=&app.observers[index];slot.generation++;
+    slot.subject=subject;slot.target=target;slot.state=state;slot.deliver=deliver;slot.drop=drop;
+    slot.active=!pending;slot.pending=pending;slot.running=false;slot.kind=EffectKind.ENTITY;
+    slot.payload=null;slot.value_type={};slot.order=++app.observer_order;slot.event_deliver=null;
+    volatile_dependency_reads(app);
+    if(pending)queue_observer_activation(app,index,slot.generation);
+    return {app,app.identity,slot.generation,index+1};
 }
 
 fn void? Subscription.cancel(&self)
@@ -349,6 +360,10 @@ fn uint? App.flush(&self)
     self.pending_events = {}; self.pending_events_count = 0;
     Effect[EFFECT_LIMIT] effects = self.effects;
     uint count = self.effect_count; self.effect_count = 0;
+    ActivationPending[EFFECT_LIMIT] activations=self.pending_activations;self.pending_activations_count=0;
+    ReleaseSubject[LIFECYCLE_LIMIT] released;take_release_batch(self,&released[0]);
+    defer drop_release_batch(self,&released[0]);
+    WindowNotice[LIFECYCLE_LIMIT] window_notices;take_window_notice_batch(self,&window_notices[0]);
     CreatedPacket[LIMIT] created;
     take_created_batch(self, &created[0]);
     defer finish_created_batch(self, &created[0]);
@@ -358,7 +373,7 @@ fn uint? App.flush(&self)
     uint[LIMIT] order; uint observer_count = 0;
     foreach (index, slot : self.observers)
     {
-        if (!slot.active) continue;
+        if (!slot.state) continue;
         generations[index] = slot.generation;
         uint position = observer_count;
         while (position && self.observers[order[position - 1]].order > slot.order)
@@ -371,6 +386,19 @@ fn uint? App.flush(&self)
     fault first_error;
     foreach (effect : effects[:count])
     {
+        if(effect.kind==EffectKind.RELEASED)
+        {
+            uint? processed=deliver_released(self,&released[effect.index]);
+            if(catch error=processed){if(!first_error)first_error=error;}else{delivered+=processed;}
+            continue;
+        }
+        if(effect.kind==EffectKind.WINDOW_LIFECYCLE)
+        {
+            uint? processed=deliver_window_notice(self,window_notices[effect.index]);
+            if(catch error=processed){if(!first_error)first_error=error;}else{delivered+=processed;}
+            continue;
+        }
+        if(effect.kind==EffectKind.ACTIVATE){activate_observer(self,activations[effect.index]);continue;}
         if (effect.kind == EffectKind.CREATED)
         {
             uint? processed = deliver_created(self, &created[effect.index]);

@@ -45,6 +45,7 @@ fn uint? deferred_room(App* app, void* source = null, bool waiting = false) @pri
 fn Deferred publish_deferred(App* app, uint index, EntityId target, typeid value_type,
     void* state, void* payload, DeferredDeliverFn deliver, DropFn drop, bool waiting = false, ulong deadline = 0, ulong now = 0) @private
 {
+    volatile_dependency_reads(app);
     ulong generation = app.deferred[index].generation + 1;
     app.deferred[index] = {.state = state, .payload = payload, .value_type = value_type,
         .deliver = deliver, .drop = drop, .target = target, .generation = generation,

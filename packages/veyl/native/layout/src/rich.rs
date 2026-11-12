@@ -14,6 +14,10 @@ pub struct Edges { left: Value, top: Value, right: Value, bottom: Value }
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Placement { kind: u32, value: i32 }
+#[repr(C)] #[derive(Clone,Copy)]
+pub struct Track { min: Value, max: Value }
+#[repr(C)]
+pub struct Tracks { entries: [Track;16], count: u32 }
 #[repr(C)]
 pub struct RichStyle {
     display: u32, direction: u32, wrap: u32, position: u32,
@@ -25,6 +29,8 @@ pub struct RichStyle {
     gap_x: Value, gap_y: Value,
     scrollbar_width: f32, grow: f32, shrink: f32, aspect_ratio: f32, has_aspect_ratio: u32,
     column_start: Placement, column_end: Placement, row_start: Placement, row_end: Placement,
+    grid_columns: Tracks, grid_rows: Tracks, auto_columns: Tracks, auto_rows: Tracks,
+    grid_enabled: u32, grid_flow: u32, justify_items: u32, justify_self: u32,
 }
 #[repr(C)]
 pub struct RichNode { parent: u32, style: RichStyle }
@@ -89,10 +95,31 @@ fn template<S: CheapCloneStr>(count: u32, minimum: u32) -> Result<Vec<GridTempla
     };
     Ok(vec![repeat(count as u16,vec![track])])
 }
+// REM values are resolved and device-snapped by the checked C3 converter.
+// Tags5/9 are deliberately rejected here rather than reinterpreted as pixels.
+fn grid_min(v: Value) -> Result<MinTrackSizingFunction,i32> {
+    if !nonnegative(v.value) || (v.kind<=2 && v.value!=0.0) {return Err(1);}
+    Ok(match v.kind {0=>auto(),1=>min_content(),2=>max_content(),3=>length(v.value),4=>percent(v.value),_=>return Err(1)})
+}
+fn grid_max(v: Value) -> Result<MaxTrackSizingFunction,i32> {
+    if !nonnegative(v.value) || (v.kind<=2 && v.value!=0.0) {return Err(1);}
+    Ok(match v.kind {0=>auto(),1=>min_content(),2=>max_content(),3=>length(v.value),4=>percent(v.value),6=>fr(v.value),7=>MaxTrackSizingFunction::fit_content_px(v.value),8=>MaxTrackSizingFunction::fit_content_percent(v.value),_=>return Err(1)})
+}
+fn grid_tracks(input: &Tracks) -> Result<Vec<TrackSizingFunction>,i32> {
+    if input.count>16 {return Err(1);}
+    input.entries[..input.count as usize].iter().map(|v| Ok(minmax(grid_min(v.min)?,grid_max(v.max)?))).collect()
+}
+fn grid_template<S:CheapCloneStr>(input:&Tracks)->Result<Vec<GridTemplateComponent<S>>,i32> {
+    Ok(grid_tracks(input)?.into_iter().map(GridTemplateComponent::Single).collect())
+}
 fn style(s: &RichStyle) -> Result<Style, i32> {
     if s.display > 3 || s.direction > 3 || s.wrap > 2 || s.position > 1 || s.has_aspect_ratio > 1
         || ![s.scrollbar_width,s.grow,s.shrink,s.aspect_ratio].iter().all(|v| nonnegative(*v))
         || (s.has_aspect_ratio == 0 && s.aspect_ratio != 0.0) || (s.has_aspect_ratio == 1 && s.aspect_ratio <= 0.0) { return Err(1); }
+    if s.grid_enabled>1 || s.grid_flow>3 || s.columns>64 || s.rows>64 || s.column_min>2 || s.row_min>2 {return Err(1);}
+    // Validate copied descriptions even if this node currently uses flex/block.
+    let columns=grid_template(&s.grid_columns)?;let rows=grid_template(&s.grid_rows)?;
+    let auto_columns=grid_tracks(&s.auto_columns)?;let auto_rows=grid_tracks(&s.auto_rows)?;
     Ok(Style {
         display: match s.display { 0 => Display::Flex, 1 => Display::Grid, 2 => Display::None, _ => Display::Block },
         flex_direction: match s.direction { 0 => FlexDirection::Row, 1 => FlexDirection::Column, 2 => FlexDirection::RowReverse, _ => FlexDirection::ColumnReverse },
@@ -109,7 +136,11 @@ fn style(s: &RichStyle) -> Result<Style, i32> {
         align_content: content(s.align_content)?, justify_content: content(s.justify_content)?,
         gap: Size { width: metric(s.gap_x,false)?, height: metric(s.gap_y,false)? },
         flex_basis: dimension(s.basis)?, flex_grow: s.grow, flex_shrink: s.shrink,
-        grid_template_columns: template(s.columns,s.column_min)?, grid_template_rows: template(s.rows,s.row_min)?,
+        grid_template_columns: if s.grid_enabled==1 {columns}else{template(s.columns,s.column_min)?},
+        grid_template_rows: if s.grid_enabled==1 {rows}else{template(s.rows,s.row_min)?},
+        grid_auto_columns: auto_columns, grid_auto_rows: auto_rows,
+        grid_auto_flow: match s.grid_flow {0=>GridAutoFlow::Row,1=>GridAutoFlow::Column,2=>GridAutoFlow::RowDense,_=>GridAutoFlow::ColumnDense},
+        justify_items: align(s.justify_items)?,justify_self: if s.justify_self==0{None}else{Some(align(s.justify_self)?)},
         grid_column: Line { start: placement(s.column_start)?, end: placement(s.column_end)? },
         grid_row: Line { start: placement(s.row_start)?, end: placement(s.row_end)? },
         ..Default::default()
@@ -118,8 +149,9 @@ fn style(s: &RichStyle) -> Result<Style, i32> {
 
 /// Fixed-layout private packets and borrowed callbacks; output is success-only.
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_layout_compute(nodes: *const RichNode, count: u32, space: *const Space,
+pub unsafe extern "C" fn gpui_c3_layout_compute_v2(version:u32,nodes: *const RichNode, count: u32, space: *const Space,
     callback: MeasureFn, context: *mut c_void, output: *mut Bounds, capacity: u32) -> i32 {
+    if version!=2 {return 1;}
     if nodes.is_null() || output.is_null() || space.is_null() || callback.is_none() || context.is_null()
         || count == 0 || count as usize > LIMIT || capacity < count { return 1; }
     let width = match decode_space((*space).width_kind,(*space).width) { Ok(value) => value, Err(code) => return code };
@@ -141,13 +173,19 @@ pub unsafe extern "C" fn gpui_c3_layout_compute(nodes: *const RichNode, count: u
 pub extern "C" fn gpui_c3_layout_abi(field: u32) -> u32 {
     use std::mem::{size_of,align_of,offset_of};
     match field {
-        0 => 1,
+        0 => 2,
         1 => size_of::<RichNode>() as u32, 2 => align_of::<RichNode>() as u32,
         3 => size_of::<RichStyle>() as u32, 4 => offset_of!(RichNode,style) as u32,
         5 => (offset_of!(RichNode,style)+offset_of!(RichStyle,width)) as u32,
         6 => (offset_of!(RichNode,style)+offset_of!(RichStyle,padding)) as u32,
         7 => (offset_of!(RichNode,style)+offset_of!(RichStyle,column_start)) as u32,
         8 => size_of::<Measurement>() as u32, 9 => size_of::<Space>() as u32, 10 => size_of::<Bounds>() as u32,
+        11 => size_of::<Track>() as u32, 12 => size_of::<Tracks>() as u32,
+        13 => (offset_of!(RichNode,style)+offset_of!(RichStyle,grid_columns)) as u32,
+        14 => (offset_of!(RichNode,style)+offset_of!(RichStyle,justify_self)) as u32,
         _ => 0,
     }
 }
+#[cfg(test)]
+#[path="grid_tests.rs"]
+mod tests;

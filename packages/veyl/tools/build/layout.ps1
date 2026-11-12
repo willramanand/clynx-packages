@@ -1,7 +1,11 @@
 # Explicit local dependency setup only with -Bootstrap; ordinary builds are offline.
-function Build-LayoutNative($Root, [bool]$Bootstrap = $false) {
-    $dependency = Join-Path $Root 'native/layout'
-    $output = Join-Path $Root 'build/layout-native'
+function Build-LayoutNative($Root, [bool]$Bootstrap = $false, [string]$ProjectSourceRoot = $Root) {
+    $workspace=[IO.Path]::GetFullPath($Root).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    $sourceRoot=[IO.Path]::GetFullPath($ProjectSourceRoot).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    if ($sourceRoot -ne $workspace -and !$sourceRoot.StartsWith($workspace+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw 'Layout source root escapes workspace.' }
+    $captured=$sourceRoot -ne $workspace -and (Test-Path -LiteralPath (Join-Path $sourceRoot 'native/layout/Cargo.toml'))
+    $dependency=Join-Path $(if ($captured) { $sourceRoot } else { $workspace }) 'native/layout'
+    $output=if ($captured) { Join-Path (Split-Path $sourceRoot -Parent) 'results/native-deps/layout' } else { Join-Path $workspace 'build/layout-native' }
     # Reuse the evaluation's existing project-local cache, without another fetch.
     $cargoHome = Join-Path $Root '.local/cargo-probe'
     $savedCargoHome = $env:CARGO_HOME
@@ -26,7 +30,7 @@ function Build-LayoutNative($Root, [bool]$Bootstrap = $false) {
             $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive[0].FullName).Hash.ToLowerInvariant()
             if ($hash -ne $package.checksum) { throw "Pinned archive checksum mismatch for $($package.name)." }
         }
-        return @{ Link = @('-z', "$output/release/gpui_c3_layout.dll.lib"); RuntimeFiles = @("$output/release/gpui_c3_layout.dll"); Output = $output }
+        return @{ Link = @('-z', "$output/release/gpui_c3_layout.dll.lib"); RuntimeFiles = @("$output/release/gpui_c3_layout.dll"); Output = $output; Source = $dependency; Captured = $captured }
     } finally {
         $env:CARGO_HOME = $savedCargoHome
         $env:CARGO_TARGET_DIR = $savedTarget

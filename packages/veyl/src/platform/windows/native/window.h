@@ -63,3 +63,7 @@ uint64_t platform_ticks(void);
 uint32_t platform_thread_id(void);
 uint32_t platform_input_fact(uint32_t index);
 #include "window_controls.h"
+#include "../../../../native/accessibility/include/accessibility.h"
+int platform_window_accessibility_get(NativeWindow*,const void**,A11yTarget*,uint64_t*,int);
+int platform_window_accessibility_attach(NativeWindow*,uint64_t,const void*,A11yMessage,A11yRelease);
+int platform_window_accessibility_clear(NativeWindow*);

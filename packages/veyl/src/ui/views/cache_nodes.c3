@@ -1,0 +1,103 @@
+module ui::elements;
+import ui::views @public,ui::dynamic @public,gpui @public,ui,gpu,image;
+alias cv=module ui::views;
+alias dyn=module ui::dynamic;
+struct CacheRecord @private
+{
+    cv::CacheData* data; cv::CacheOwner pin;
+    dyn::Description* description;
+    cv::CacheSnapshot* pending;
+    cv::CacheKey key; gpui::Dependencies reads;
+    gpu::Quad[] replay;
+    ulong epoch; uint first,last;
+    bool resolved,hit,volatile_read,changed,unsupported;
+}
+fn ComposeContext? begin_existing_composition(Frame frame,Node root) @private
+{
+    State* state=require_phase(frame,Phase.BUILD)!;(void)validate_node(frame,root)!;
+    if(state.compose_depth==DEPTH)return CAPACITY~;
+    if(state.compose_serial==ulong::max)return GENERATION_EXHAUSTED~;
+    ulong serial=++state.compose_serial;state.compose_stack[state.compose_depth++]={serial,root.index};
+    return {frame,serial,state.compose_depth};
+}
+fn dyn::Description*? capture_cache_description(Frame frame,Node parent,Element value) @private
+{
+    State* state=validate_frame(frame)!;
+    foreach(sink : frame.tree.app.window_sinks)
+    {
+        if(sink.invalidate!=&cv::cache_invalidates)continue;
+        cv::CacheRegistry* registry=sink.state;
+        for(cv::CacheBuildScope* scope=registry.building;scope;scope=scope.previous)
+        {
+            if(scope.state!=state || (!path_equals(state.nodes[scope.root].path,state.nodes[parent.index].path) && !path_ancestor(state.nodes[scope.root].path,state.nodes[parent.index].path)))continue;
+            return dyn::description(&registry.descriptions,value);
+        }
+    }
+    return null;
+}
+fn bool cache_descendant(State* state,uint root,uint index) @private => root==index || path_ancestor(state.nodes[root].path,state.nodes[index].path);
+fn void? restore_cache_nodes(Frame frame,uint root,cv::CacheSnapshot* snapshot) @private
+{
+    State* state=validate_frame(frame)!;
+    uint[cv::CACHE_NODE_LIMIT] indices;indices[0]=root;
+    foreach(local,&saved : snapshot.nodes)
+    {
+        uint index=root;
+        if(local)
+        {
+            Node added=frame.add({frame,indices[saved.parent]},saved.description.value)!;index=added.index;indices[local]=index;
+        }
+        NodeData* node=&state.nodes[index];
+        // Preserve newly admitted checked owners, text/shadow arenas and links.
+        CacheRecord cache=node.cache; Element style=node.style;
+        ScrollHandle tracker=node.tracker; gpui::FocusHandle focus=node.focus_tracker;
+        sz offset=node.text_offset;image::Run image_run=node.image_run;
+        uint first=node.first_child;uint last=node.last_child;uint next=node.next_sibling;
+        *node=saved.value;node.custom={};node.cache=cache;node.style=style;node.tracker=tracker;node.focus_tracker=focus;
+        node.text_offset=offset;node.image_run=image_run;node.id={};
+        node.first_child=first;node.last_child=last;node.next_sibling=next;
+    }
+    foreach(value : snapshot.namespaces)
+    {
+        bool found=false;foreach(candidate : state.namespace_candidates)if(candidate.alive && candidate.token==value.token)found=true;
+        if(found)continue;
+        bool admitted=false;foreach(&candidate : state.namespace_candidates)if(!candidate.alive){*candidate=value;admitted=true;break;}
+        if(!admitted)return CAPACITY~;
+    }
+}
+fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot* output) @private
+{
+    uint count=0;uint[LIMIT] local;uint[LIMIT] source;
+    for(uint index=0;index<state.node_count;index++)if(cache_descendant(state,root,index)){local[index]=count;source[count++]=index;}
+    if(count>cv::CACHE_NODE_LIMIT)return cv::CacheSkip.NODE_BUDGET;
+    for(uint index=0;index<count;index++)
+    {
+        NodeData* node=&state.nodes[source[index]];
+        if(node.uniform || node.variable || node.variable_group || node.uniform_deco_group || node.context_index || node.anchored.enabled || node.deferred.enabled || (index && node.cache.data) || !node.cache.description)return cv::CacheSkip.UNSUPPORTED;
+    }
+    output.nodes=mem::new_array(cv::CacheSavedNode,count);
+    for(uint index=0;index<count;index++)
+    {
+        NodeData* node=&state.nodes[source[index]];
+        dyn::Description* description=dyn::description(&state.nodes[root].cache.data.registry.descriptions,node.cache.description.value)!;
+        output.nodes[index].value=*node;output.nodes[index].description=description;
+        output.nodes[index].value.custom={};output.nodes[index].value.cache={};
+        output.nodes[index].value.tracker={};output.nodes[index].value.focus_tracker={};
+        output.nodes[index].value.style.shadow_styles={};
+        if(index)
+        {
+            uint parent=0;for(uint p=0;p<count;p++)if(state.nodes[source[p]].path.depth+1==node.path.depth && path_ancestor(state.nodes[source[p]].path,node.path)){parent=p;break;}
+            output.nodes[index].parent=parent;
+        }
+    }
+    Namespace[LIMIT] used;uint namespaces=0;
+    foreach(value : state.namespace_candidates)
+    {
+        if(!value.alive)continue;bool found=false;
+        foreach(&saved : output.nodes)for(uint d=0;d<saved.value.path.depth;d++)if(saved.value.path.namespaces[d]==value.token)found=true;
+        if(found)used[namespaces++]=value;
+    }
+    output.namespaces=mem::new_array(Namespace,namespaces);
+    foreach(index,value : used[:namespaces])output.namespaces[index]=value;
+    return cv::CacheSkip.NONE;
+}

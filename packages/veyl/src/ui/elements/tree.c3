@@ -6,7 +6,7 @@ import ui, gpu, gpui @public, std::math, input, input::bindings, text, text::edi
 import image;
 import ui::list @public;
 import input::context;
-import ui::layout;
+import ui::layout,ui::views @public,ui::dynamic @public;
 
 excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
          WRONG_PHASE, INVALID_ELEMENT, DUPLICATE_KEY, CAPACITY, STALE_ELEMENT,
@@ -38,6 +38,10 @@ fn bool ElementId.equals(self, ElementId other) =>
 struct Element
 {
     Key key;
+    ui::layout::GridOptions grid_options;
+    ui::layout::GridRange grid_column,grid_row;
+    ui::layout::Align grid_align_items,grid_justify_items,grid_align_self,grid_justify_self;
+    bool is_grid,is_block;
     Length width_size, height_size;
     Margins margin_edges;
     ScrollHandle tracker;
@@ -85,11 +89,11 @@ struct Element
 fn Element box(Key key, float height) => { .key = key, .height_size = px(height) };
 fn Element Element.column(self, float padding, float gap)
 {
-    self.is_container = true; self.is_row = false; self.reverses = false; self.padding = padding; self.gap = gap; return self;
+    self.is_container = true; self.is_grid=false;self.is_block=false;self.grid_options={}; self.is_row = false; self.reverses = false; self.padding = padding; self.gap = gap; return self;
 }
 fn Element Element.row(self, float padding, float gap)
 {
-    self.is_container = true; self.is_row = true; self.reverses = false; self.padding = padding; self.gap = gap; return self;
+    self.is_container = true; self.is_grid=false;self.is_block=false;self.grid_options={}; self.is_row = true; self.reverses = false; self.padding = padding; self.gap = gap; return self;
 }
 // Reverse placement, not declaration/paint/focus order. Call after row/column.
 fn Element Element.reverse(self, bool value = true) { self.reverses = value; return self; }
@@ -204,6 +208,7 @@ struct Pointer { float x, y; bool pressed, released, down, cancelled; }
 struct NodeData
 {
     gpui::FocusHandle focus_tracker;
+    CacheRecord cache;
     CustomRecord custom;
     AnchoredRecord anchored; DeferredRecord deferred;
     Element style; // text slice is cleared after copying into the frame text arena
@@ -359,7 +364,7 @@ fn bool valid_element(Element e) @private =>
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
     math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) &&
     (!e.wrap_reverses || e.wraps) && (!e.reverses || e.is_container) &&
-    valid_position(e) &&
+    valid_position(e) && valid_grid_element(e) &&
     (!e.has_image || (e.image_fit >= ImageFit.CONTAIN && e.image_fit <= ImageFit.COVER)) && finite_color(e.image_tint) &&
     math::is_finite(e.grow_weight) && e.grow_weight >= 0 &&
     math::is_finite(e.shrink_weight) && e.shrink_weight >= 0 &&
@@ -539,6 +544,7 @@ fn void abort(Frame frame) @private
     if (state.epoch == frame.epoch)
     {
         drop_customs(state);
+        finish_cache_frames(state,false);
         foreach (&node : state.nodes[:state.node_count])
         {
             drop_scroll_capture(frame.tree,frame.epoch,&node.tracker);
@@ -597,9 +603,11 @@ fn Node? Frame.add(self, Node parent, Element element)
     defer catch focus_tracker.dispose();
     image::Run image_run;
     if (element.has_image) image_run = state.staging.images.prepare(element.image_source)!;
+    ui::dynamic::Description* cache_description=capture_cache_description(self,parent,element)!;
     uint index = state.node_count++;
     NodeData* node = &state.nodes[index];
     *node = {};
+    node.cache.description=cache_description;
     node.tracker=tracker.take();
     node.focus_tracker=focus_tracker.take();
     copy_description(state, node, element, image_run,runs,styled);
@@ -662,6 +670,7 @@ fn void? Frame.prepaint(self)
     State* state = require_phase(self, Phase.LAYOUT)!;
     if (state.measurement) return WRONG_PHASE~;
     foreach (node : state.nodes[:state.node_count]) if ((node.uniform && !node.uniform_ready) || (node.variable && !node.variable_ready)) return WRONG_PHASE~;
+    ui::views::resolve_cache_roots(self)!;
     prepare_candidates(self)!;
     for (uint n = 0; n < state.node_count; n++)
     {
@@ -713,6 +722,8 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
 {
     NodeData* node = &state.nodes[index];
     if (node.deferred.enabled && !node.deferred.painting) return;
+    if(begin_cache_paint(state,index)!)return;
+    defer end_cache_paint(state,index);
     if (node.shadow_clip_bounds.width && node.shadow_clip_bounds.height)
     {
         state.staging.@clip(node.shadow_clip_bounds)
@@ -781,6 +792,7 @@ fn void? Frame.paint(self)
     paint_node(state, 0, hovered.id)!;
     paint_deferred_nodes(state,hovered.id)!;
     state.staging.scale_output(state.device_scale)!;
+    stage_cache_snapshots(state)!;
     state.phase = Phase.PAINTED;
 }
 fn Slot*? resolve(Tree* tree, ElementId id) @private
@@ -832,6 +844,7 @@ fn void? Frame.commit(self)
         if (hit.id.equals(state.armed) && hit.action == state.armed_action) { eligible = true; break; }
     }
     if (!eligible) { state.armed = {}; state.armed_action = (ui::Action)0; }
+    finish_cache_frames(state,true);
 }
 fn void? Frame.finish(self) { self.layout()!; self.prepaint()!; self.paint()!; self.commit()!; }
 fn ui::Rect? Frame.bounds(self, Node node)

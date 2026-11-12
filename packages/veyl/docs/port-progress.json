@@ -152,8 +152,11 @@
         {
           "id": "ELEMENT-07",
           "criterion": "Manual AnyElement root/layout/offset/phase facade",
-          "earned": false,
-          "evidence": []
+          "earned": true,
+          "evidence": [
+            "docs/validation-t176-t177.md",
+            "docs/validation-t178-t187.md"
+          ]
         },
         {
           "id": "ELEMENT-08",
@@ -1100,6 +1103,11 @@
       "date": "2026-11-12",
       "earned": 56,
       "note": "T164-T177 deliver core-only Windows workbench, PMv2/density-aware masks, native controls/services/lifecycle, copied styles, motion/springs, arc/dash paths, anchored/deferred/canvas, portable semantic snapshots and manual root phases. Four752-input native/portable O1 modes and77 compiler rejections pass; prior733-input path/overlay integration plus real GPU source masks/previews/path cases pass. Original ELEMENT-09 anchored/deferred/canvas and A11Y-01 portable semantic-tree criteria now earned; criteria/weights/denominators unchanged. Window draw queues/cache/global focus/native UIA/qualification and broader motion wrappers remain separate milestones. Fixed56/100 overall and56/90 Windows (62% rounded), Kit excluded, API coverage unset."
+    },
+    {
+      "date": "2026-11-12",
+      "earned": 57,
+      "note": "T178-T187 add AA paths, bounded retained cache, native provider/lazy install, grid, Window observers/lifecycle/chrome and reusable CPU UI testing. Complete855-input native/portable O1 four modes,83compiler rejections and67tooling pass. Recognize unchanged ELEMENT-07 manual AnyElement root/layout/offset/phase criterion executed byT177 and revalidated here; remaining manual Window/global-focus facade stays separate. Native UIA/AT, full cache/grid/path facade closure, profiling/platform qualification and global API audit remain unearned. Default1MiB rich-text stack regression fixed without test weakening. Fixed57/100 overall,57/90 Windows(63%rounded), Kit excluded; API/hours coverage unset."
     }
   ]
 }

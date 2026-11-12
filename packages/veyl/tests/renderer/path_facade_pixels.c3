@@ -46,6 +46,6 @@ fn int main()
     }
     path_pixel_check(stroke_pixels>0 && ellipse_pixels>0 && analytic_pixels>6000,"Independent analytic checks observe actual dash and arc ink");
     path_pixel_check(curved_pixels>20 && curved_pixels<120,"Ordinary SVG arc plus dash pattern now yields real finite painted stroke");
-    io::printfn("Path facade GPU V208 passed: %d dash pixels, %d ellipse pixels, %d curved dash pixels, %d analytic comparisons, source owners released before capture; no window; binary AA limitation retained",stroke_pixels,ellipse_pixels,curved_pixels,analytic_pixels);
+    io::printfn("Path facade GPU V208 passed: %d dash pixels, %d ellipse pixels, %d curved dash pixels, %d analytic comparisons, source owners released before capture; no window; binary Scene.path route retained",stroke_pixels,ellipse_pixels,curved_pixels,analytic_pixels);
     return 0;
 }

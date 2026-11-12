@@ -1,0 +1,12 @@
+[package]
+name="gpui_c3_accessibility"
+version="0.1.0"
+edition="2024"
+license="Apache-2.0"
+[lib]
+crate-type=["cdylib","rlib"]
+[dependencies]
+accesskit={version="=0.24.1",features=["enumn"]}
+accesskit_windows="=0.34.0"
+accesskit_consumer="=0.38.0"
+windows={version="=0.62.2",features=["Win32_Foundation","Win32_UI_WindowsAndMessaging","Win32_UI_Accessibility","Win32_System_Threading"]}

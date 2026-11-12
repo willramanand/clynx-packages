@@ -198,6 +198,51 @@ class VerificationWave(unittest.TestCase):
         text = (ROOT / 'tools/check-text-system.ps1').read_text(encoding='utf-8')
         self.assertIn('tests/platform/windows/shaped_glyphs.c3', text)
 
+    @unittest.skipUnless(os.name == 'nt' and (Path.home()/'.cargo/bin/cargo.exe').is_file(), 'Installed Windows Rust toolchain required')
+    def test_captured_native_kernel_builds_independently(self):
+        self.native_kernel_fixture('path', 'gpui_c3_path', 'Build-PathNative')
+
+    @unittest.skipUnless(os.name == 'nt' and (Path.home()/'.cargo/bin/cargo.exe').is_file(), 'Installed Windows Rust toolchain required')
+    def test_captured_layout_kernel_builds_independently(self):
+        self.native_kernel_fixture('layout', 'gpui_c3_layout', 'Build-LayoutNative')
+
+    def native_kernel_fixture(self, kernel, crate, function):
+        import ctypes
+        native = self.root/'native'/kernel
+        (native/'src').mkdir(parents=True)
+        (native/'Cargo.toml').write_text(f'[package]\nname="{crate}"\nversion="0.1.0"\nedition="2021"\n[lib]\ncrate-type=["cdylib"]\n', encoding='utf-8')
+        (native/'Cargo.lock').write_text(f'version = 4\n[[package]]\nname="{crate}"\nversion="0.1.0"\n', encoding='utf-8')
+        (native/'pin.json').write_text('{"compiled_registry_packages":[]}', encoding='utf-8')
+        source = native/'src/lib.rs'
+        source.write_text('#[no_mangle] pub extern "C" fn wave_value()->u32 {17}\n', encoding='utf-8')
+        self.freeze()
+        manifest = json.loads(self.manifest.read_text(encoding='utf-8'))
+        self.assertIn(f'native/{kernel}/src/lib.rs', manifest['native_inputs'])
+        source.write_text('#[no_mangle] pub extern "C" fn wave_value()->u32 {29}\n', encoding='utf-8')
+        builder = str(ROOT/f'tools/build/{kernel}.ps1').replace("'", "''")
+        result = self.helper(f". '{builder}'; " + '''$wave=Get-VerificationWave $root $env:WAVE_TEST_MANIFEST;
+            $beforeCargo=$env:CARGO_HOME; $beforeTarget=$env:CARGO_TARGET_DIR;
+            $frozen=Build-PathNative $root -ProjectSourceRoot $wave.InputRoot;
+            $live=Build-PathNative $root;
+            if ($env:CARGO_HOME -ne $beforeCargo -or $env:CARGO_TARGET_DIR -ne $beforeTarget) { throw 'native builder leaked environment' };
+            [ordered]@{frozen=$frozen.RuntimeFiles[0]; live=$live.RuntimeFiles[0]; captured=$frozen.Captured; source=$frozen.Source} | ConvertTo-Json -Compress'''.replace('Build-PathNative', function))
+        observed = json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertTrue(observed['captured'])
+        self.assertNotEqual(observed['frozen'], observed['live'])
+        self.assertIn('verification-waves', observed['source'])
+        def value(path):
+            library = ctypes.CDLL(path)
+            try:
+                library.wave_value.restype = ctypes.c_uint32
+                return library.wave_value()
+            finally:
+                free = ctypes.WinDLL('kernel32').FreeLibrary
+                free.argtypes = [ctypes.c_void_p]
+                free.restype = ctypes.c_int
+                self.assertTrue(free(library._handle))
+        self.assertEqual(value(observed['frozen']), 17)
+        self.assertEqual(value(observed['live']), 29)
+
     def test_compact_compiler_arguments_and_compile_scope_restore(self):
         for index in range(600):
             (self.root / f'src/common/m{index:04d}.c3').write_text('module many_sources;\n', encoding='utf-8')

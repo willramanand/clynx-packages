@@ -3,6 +3,8 @@ module layout::taffy::raw @private;
 struct Value { uint kind; float value; }
 struct Edges { Value left; Value top; Value right; Value bottom; }
 struct Placement { uint kind; int value; }
+struct Track { Value min,max; }
+struct Tracks { Track[16] entries; uint count; }
 struct Style
 {
     uint display, direction, wrap, position;
@@ -15,6 +17,8 @@ struct Style
     float scrollbar_width, grow, shrink, aspect_ratio;
     uint has_aspect_ratio;
     Placement column_start, column_end, row_start, row_end;
+    Tracks grid_columns,grid_rows,auto_columns,auto_rows;
+    uint grid_enabled,grid_flow,justify_items,justify_self;
 }
 struct Node { uint parent; Style style; }
 struct Bounds { float x; float y; float width; float height; }
@@ -27,4 +31,4 @@ struct Measurement
 struct MeasuredSize { float width; float height; }
 alias MeasureFn=fn int(Measurement* input, MeasuredSize* output, void* context);
 extern fn uint abi(uint field) @cname("gpui_c3_layout_abi");
-extern fn int compute(Node* nodes, uint count, Space* space, MeasureFn measure, void* context, Bounds* output, uint capacity) @cname("gpui_c3_layout_compute");
+extern fn int compute(uint version,Node* nodes, uint count, Space* space, MeasureFn measure, void* context, Bounds* output, uint capacity) @cname("gpui_c3_layout_compute_v2");

@@ -7,6 +7,12 @@
 #include <stdint.h>
 #include <wchar.h>
 #include "../../../src/platform/windows/native/window.h"
+#ifndef WINDOW_CONTROLS_CLIENT_RECT
+#define WINDOW_CONTROLS_CLIENT_RECT client_rect
+#endif
+#ifndef WINDOW_CONTROLS_CLIENT_SCREEN
+#define WINDOW_CONTROLS_CLIENT_SCREEN client_screen
+#endif
 typedef struct {
     NativeWindow* app; RECT outer; DWORD style,exstyle; UINT dpi;
     WINDOWPLACEMENT placement; int visible,minimized,maximized,enabled,alive;
@@ -69,7 +75,7 @@ static BOOL WINAPI position(HWND handle,HWND after,int x,int y,int width,int hei
     if (!(flags & SWP_NOMOVE)) { win->outer.left=x; win->outer.top=y; }
     if (!(flags & SWP_NOSIZE)) { w=width; h=height; }
     win->outer.right=win->outer.left+w; win->outer.bottom=win->outer.top+h;
-    RECT client; client_rect(handle,&client); if (!suppress_size) window_proc(handle,WM_SIZE,0,MAKELPARAM(client.right,client.bottom)); return TRUE;
+    RECT client; WINDOW_CONTROLS_CLIENT_RECT(handle,&client); if (!suppress_size) window_proc(handle,WM_SIZE,0,MAKELPARAM(client.right,client.bottom)); return TRUE;
 }
 static BOOL WINAPI visible(HWND handle) { return fake(handle)->visible; }
 static BOOL WINAPI iconic(HWND handle) { return fake(handle)->minimized; }
@@ -110,8 +116,8 @@ static BOOL WINAPI title_set(HWND handle,LPCWSTR title) { wcscpy_s(fake(handle)-
 #define AreDpiAwarenessContextsEqual equal_awareness
 #define GetAwarenessFromDpiAwarenessContext read_awareness
 #define AdjustWindowRectExForDpi adjust
-#define GetClientRect client_rect
-#define ClientToScreen client_screen
+#define GetClientRect WINDOW_CONTROLS_CLIENT_RECT
+#define ClientToScreen WINDOW_CONTROLS_CLIENT_SCREEN
 #define GetWindowPlacement get_placement
 #define SetWindowPlacement set_placement
 #define SetWindowPos position

@@ -36,6 +36,9 @@ fn raw::Value metric(ly::Metric value) @private => {value.kind == ly::MetricKind
 fn raw::Value margin(ly::Margin value) @private => {value.kind == ly::MarginKind.AUTO ? 0U : (value.kind == ly::MarginKind.PIXELS ? 1U : 2U),value.value};
 fn raw::Edges metrics(ly::MetricEdges value) @private => {metric(value.left),metric(value.top),metric(value.right),metric(value.bottom)};
 fn raw::Placement placement(ly::GridPlacement value) @private => {(uint)value.kind,value.value};
+fn raw::Value breadth(ly::GridBreadth value) @private => {(uint)value.kind,value.value};
+fn raw::Tracks tracks(ly::GridTracks source) @private
+{raw::Tracks result;result.count=source.count;for(uint i=0;i<source.count;i++)result.entries[i]={breadth(source.entries[i].min),breadth(source.entries[i].max)};return result;}
 fn raw::Style pack(ly::Style s) @private
 {
     return {.display=(uint)s.display,.direction=(uint)s.direction,.wrap=(uint)s.wrap,.position=(uint)s.position,
@@ -49,6 +52,8 @@ fn raw::Style pack(ly::Style s) @private
         .padding=metrics(s.padding_edges),.border=metrics(s.border),.gap_x=metric(s.gap_lengths.width),.gap_y=metric(s.gap_lengths.height),
         .scrollbar_width=s.scrollbar_width.value,.grow=s.grow,.shrink=s.shrink,
         .aspect_ratio=s.aspect_ratio,.has_aspect_ratio=(uint)s.has_aspect_ratio,
+        .grid_columns=tracks(s.grid.columns),.grid_rows=tracks(s.grid.rows),.auto_columns=tracks(s.grid.auto_columns),.auto_rows=tracks(s.grid.auto_rows),
+        .grid_enabled=(uint)s.grid.enabled,.grid_flow=(uint)s.grid.flow,.justify_items=(uint)s.justify_items,.justify_self=(uint)s.justify_self,
         .column_start=placement(s.grid_column.start),.column_end=placement(s.grid_column.end),.row_start=placement(s.grid_row.start),.row_end=placement(s.grid_row.end)};
 }
 fn void? calculate(ly::ComputeNode[] nodes, ly::SpaceSize available, void* context, ly::MeasureCall measure, ly::LayoutOptions options, ly::Bounds[] output)
@@ -56,17 +61,18 @@ fn void? calculate(ly::ComputeNode[] nodes, ly::SpaceSize available, void* conte
     if (!nodes.len || nodes.len > ly::NODE_LIMIT || output.len < nodes.len) return ly::INVALID_LAYOUT~;
     Scratch* scratch=mem::new(Scratch); defer mem::free(scratch);
     uptr base=(uptr)&scratch.nodes[0];
-    if (raw::abi(0) != 1 || raw::abi(1) != raw::Node::size || raw::abi(2) != raw::Node::alignment || raw::abi(3) != raw::Style::size ||
+    if (raw::abi(0) != 2 || raw::abi(1) != raw::Node::size || raw::abi(2) != raw::Node::alignment || raw::abi(3) != raw::Style::size ||
         raw::abi(4) != (uptr)&scratch.nodes[0].style-base || raw::abi(5) != (uptr)&scratch.nodes[0].style.width-base ||
         raw::abi(6) != (uptr)&scratch.nodes[0].style.padding-base || raw::abi(7) != (uptr)&scratch.nodes[0].style.column_start-base ||
-        raw::abi(8) != raw::Measurement::size || raw::abi(9) != raw::Space::size || raw::abi(10) != raw::Bounds::size) return ly::ABI_MISMATCH~;
+        raw::abi(8) != raw::Measurement::size || raw::abi(9) != raw::Space::size || raw::abi(10) != raw::Bounds::size || raw::abi(11)!=raw::Track::size || raw::abi(12)!=raw::Tracks::size ||
+        raw::abi(13)!=(uptr)&scratch.nodes[0].style.grid_columns-base || raw::abi(14)!=(uptr)&scratch.nodes[0].style.justify_self-base) return ly::ABI_MISMATCH~;
     foreach (index, node : nodes)
     {
         scratch.nodes[index]={node.parent,pack(node.style)};
     }
     raw::Space space={(uint)available.width.kind,(uint)available.height.kind,available.width.pixels,available.height.pixels};
     Invocation invocation={nodes,context,measure,options,{}};
-    int code=raw::compute(&scratch.nodes[0],(uint)nodes.len,&space,&invoke,&invocation,&scratch.bounds[0],(uint)nodes.len);
+    int code=raw::compute(2,&scratch.nodes[0],(uint)nodes.len,&space,&invoke,&invocation,&scratch.bounds[0],(uint)nodes.len);
     if (invocation.error) return invocation.error~;
     if (code) return ly::BACKEND_FAILED~;
     foreach (index, node : nodes)

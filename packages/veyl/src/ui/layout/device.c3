@@ -66,6 +66,10 @@ fn Style? resolve_style(Style style, LayoutOptions options) @private
     { style.gap_lengths={metric_pixels(style.gap.width),metric_pixels(style.gap.height)}; style.has_gap_lengths=true; }
     style.gap_lengths.width=device_metric(style.gap_lengths.width,options)!; style.gap_lengths.height=device_metric(style.gap_lengths.height,options)!;
     style.scrollbar_width=device_metric(style.scrollbar_width,options)!;
+    style.grid.columns=device_grid_tracks(style.grid.columns,options)!;
+    style.grid.rows=device_grid_tracks(style.grid.rows,options)!;
+    style.grid.auto_columns=device_grid_tracks(style.grid.auto_columns,options)!;
+    style.grid.auto_rows=device_grid_tracks(style.grid.auto_rows,options)!;
     return style;
 }
 fn SpaceSize? device_space(SpaceSize value, LayoutOptions options) @private

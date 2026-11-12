@@ -9,7 +9,7 @@ struct RoutedBatch { windows::AnyWindowHandle window; input::Batch input; }
 // Keep registry tombstones in the address-stable Host through close; copied
 // window handles may still perform checked failure while Host storage lives.
 struct Host { Host* anchor; State* state; windows::Registry windows; bool closed; }
-struct State @private { windows::Registry* windows; backend::Driver driver; backend::WindowServices services; input::Batch scratch; uint cursor; bool busy; }
+struct State @private { windows::Registry* windows; backend::Driver driver; backend::WindowServices services; input::Batch scratch; uint cursor; bool busy,pending_poll; windows::AnyWindowHandle pending_window; }
 fn State*? host_state(Host* host) @private
 {
     if (!host || !host.anchor || host.closed) return HOST_CLOSED~;
@@ -37,7 +37,7 @@ fn windows::Record*? target(State* state, windows::AnyWindowHandle handle) @priv
 fn void? Host.close(&self)
 {
     State* state=host_state(self)!; state.busy=true; defer catch state.busy=false;
-    state.windows.remove_all()!; state.windows.close()!;
+    state.windows.remove_all()!;state.pending_poll=false;state.pending_window={}; state.windows.close()!;
     mem::free(state); self.state=null; self.closed=true;
 }
 fn windows::AnyWindowHandle? Host.open(&self, ui::views::AnyView* root, String title="GPUI C3", uint width=960, uint height=640)
@@ -86,12 +86,32 @@ fn Step? poll_one(State* state, uint index, RoutedBatch* output, bool wait=false
         if (event.key_ticket.present())
         { if (pending.present()) return input::INVALID_EVENT~; pending=event.key_ticket; }
     }
+    state.pending_poll=true;state.pending_window=handle;
+    return consume_pending_poll(state,output);
+}
+fn Step? consume_pending_poll(State* state,RoutedBatch* output) @private
+{
+    windows::AnyWindowHandle handle=state.pending_window;
+    windows::Record*? found=target(state,handle);
+    if(catch error=found)
+    {
+        if(error!=windows::STALE_WINDOW)return error~;
+        state.pending_poll=false;state.pending_window={};mem::clear(output,RoutedBatch::size);output.window=handle;return Step.CLOSED;
+    }
+    windows::Record* record=found;
+    // The native batch/ticket was consumed already. Keep this single scratch
+    // copy through admission faults and do not poll any native target again.
+    if(record.bounds.width!=(float)state.scratch.size.width || record.bounds.height!=(float)state.scratch.size.height)
+    {handle.set_bounds({0,0,(float)state.scratch.size.width,(float)state.scratch.size.height})!;}
+    input::KeyTicket pending;
+    foreach(event : state.scratch.events()!)if(event.key_ticket.present())pending=event.key_ticket;
     record.desktop.pending=pending;
-    if (record.bounds.width != (float)state.scratch.size.width || record.bounds.height != (float)state.scratch.size.height)
-    { handle.set_bounds({0,0,(float)state.scratch.size.width,(float)state.scratch.size.height})!; }
-    if (state.scratch.dirty) record.desktop.needs_present=true;
-    if (!state.scratch.count && !state.scratch.dirty) return Step.IDLE;
-    *output={handle,state.scratch}; return Step.INPUT;
+    if(state.scratch.dirty)record.desktop.needs_present=true;
+    state.pending_poll=false;state.pending_window={};
+    if(!state.scratch.count && !state.scratch.dirty)return Step.IDLE;
+    // Copy directly into caller storage; a second large aggregate temporary
+    // here would exhaust the normal stack in the nested next/poll path.
+    output.window=handle;mem::copy(&output.input,&state.scratch,input::Batch::size);return Step.INPUT;
 }
 fn Step? Host.next(&self, RoutedBatch* output, bool wait=true, uint timeout_ms=uint::max)
 {
@@ -100,6 +120,12 @@ fn Step? Host.next(&self, RoutedBatch* output, bool wait=true, uint timeout_ms=u
     gpui::App* app=state.windows.app;
     if (app.active_scopes || app.flushing || app.global_mutating) return gpui::BORROW_CONFLICT~;
     state.busy=true; defer state.busy=false;
+    if(state.pending_poll)
+    {
+        uint next_cursor=state.pending_window.id.slot%64;
+        Step replayed=consume_pending_poll(state,output)!;
+        if(replayed!=Step.IDLE){state.cursor=next_cursor;return replayed;}
+    }
     uint first=64; bool pending=false;
     for (uint n=0;n < 64;n++)
     {

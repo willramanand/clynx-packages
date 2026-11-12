@@ -74,7 +74,7 @@ fn void run() @noinline
     host::init_driver(&desktop,&app,desktop_checks::ops(&h.trace))!!;
     controls::Options options=controls::options("Configured café",640,480)!!; options.close_requests=true; options.show=false;
     checks::check(checks::@fault_is(desktop.open_options(&prepared,options),controls::UNAVAILABLE) && prepared.registry && !desktop.windows.count,"Missing optional driver hooks preserve root and legacy driver contract");
-    desktop.state.services={&open_options,&query,&command,&title,&resize,&close_decision,null,null};
+    desktop.state.services={.open=&open_options,.query=&query,.command=&command,.title=&title,.resize=&resize,.close=&close_decision};
     h.trace.fail_open=true;
     checks::check(checks::@fault_is(desktop.open_options(&prepared,options),desktop_checks::OPEN_FAILED) && prepared.registry && !desktop.windows.count,"Failed configured native creation rolls back CPU record and preserves caller root"); h.trace.fail_open=false;
     views::AnyView second=prepared.clone()!!;
