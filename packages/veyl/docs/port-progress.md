@@ -2,8 +2,8 @@
 
 Baseline 1, 2026-11-11. Kit excluded.
 
-**Overall estimate: 53%** (53/100 capability milestones).
-**Windows-core estimate: 59%** (53/90 milestones).
+**Overall estimate: 54%** (54/100 capability milestones).
+**Windows-core estimate: 60%** (54/90 milestones).
 
 These are planning estimates from a fixed scope-grouped checklist, not audited
 exported-symbol coverage, engineering-hours completion or release readiness.
@@ -19,7 +19,7 @@ separately and does not inflate this GPUI-port percentage.
 | Elements, views and invalidation | 6 / 10 |
 | Layout and style | 6 / 10 |
 | Input, focus, editing and IME | 6 / 10 |
-| Text and typography | 6 / 10 |
+| Text and typography | 7 / 10 |
 | Rendering, assets and effects | 6 / 10 |
 | Tasks and execution | 7 / 10 |
 | Scrolling and virtualization | 4 / 5 |
@@ -130,3 +130,15 @@ unchanged wave checks from the full run, and all eight API tests pass. See
 has47 records,45 scoped adapted and two partial reporting gaps; this is not global
 API coverage. Wider reporting/paint/platform work keeps TEXT-08 unearned:
 **53% overall / 59% Windows**, Kit excluded.
+
+T160–T162 add [captured-glyph queries](glyph-position-queries.md),
+[reporting transport](missing-glyph-reporting.md) and fractional Element/editor
+sizes. All four642-input O1 modes, all65 compiler rejections,58 relevant tooling
+checks and eight API tests pass. [Source review and evidence](validation-t160-t162.md)
+close TEXT-08 against its original metrics/cache/fallback facade criterion.
+Previous notes also listed broader paint/App/qualification gaps; those remain in
+TEXT-07/TEXT-09/TEXT-10 rather than reopening this narrower facade milestone.
+Caller-driven cache frame hooks do not imply automatic UI Frame/Window integration.
+The denominator is unchanged: **54% overall /60% Windows**, Kit excluded. All51
+selected reviewed records are scoped adapted; thousands of other lexical items
+remain unreviewed, so audited global API coverage stays unset.

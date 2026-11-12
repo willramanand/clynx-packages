@@ -410,3 +410,17 @@ stored-glyph helpers and broader platform qualification remain; the grouped text
 contract stays partial, global API coverage unset, fixed estimates53% overall /
 59% Windows. [Verification](validation-t156-t159.md) distinguishes exact executed
 scope and limits.
+
+## T160–T162 metrics/cache facade closure
+
+Four captured-glyph scans, generation-scoped reporting transport and fractional
+Element/editor sizes pass the642-input native/portable O1 wave in both modes,
+all65 compiler rejections and relevant tooling/API checks. See
+[verification](validation-t160-t162.md). Source review closes TEXT-08 against its
+original metrics/cache/fallback facade criterion, with explicit bounded Windows
+C3 policies. Automatic UI Frame/Window cache hooks, App reporting delivery and
+full paint/cursor services remain TEXT-09; expanded raster and broad text fidelity
+remain TEXT-07/TEXT-10. The grouped text contract remains partial. Fixed progress
+is54% overall /60% Windows, Kit excluded; all51 selected records are scoped
+adapted, while thousands of other lexical items remain unreviewed. Global API
+coverage remains unset.

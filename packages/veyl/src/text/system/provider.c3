@@ -17,10 +17,12 @@ fn void? TextSystem.set_font_collection(&self,FontSet collection={})
     if (!incoming && !previous) return;
     if (incoming && previous && same_set_identity(collection.downgrade()!,self.state.provider.downgrade()!)) return;
     if (self.epoch==ulong::max) return FONT_IDENTITY_EXHAUSTED~;
+    missing_reporting_reset_preflight(self)!;
     FontSet staged; defer staged.dispose();
     if (incoming) staged=collection.clone()!;
     discard_fonts(self); self.state.provider.dispose();
     self.state.provider=staged.take(); self.epoch++;
+    missing_reporting_reset(self);
 }
 fn bool? TextSystem.has_font_collection(&self)
 { text_system_ok(self)!; return font_set_owner_present(self.state.provider); }

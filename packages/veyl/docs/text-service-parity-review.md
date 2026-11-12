@@ -2,7 +2,7 @@
 
 T156–T159 final integrated verification: one immutable 627-input text-services-20261111a wave; complete native and portable O1 checked/unchecked suites; styled16-frame and forced133-frame GPU comparisons in both modes; all64 compiler rejections. Full tooling checks are recorded in the validation note. Source-stable focused worker evidence remains historical supporting detail.
 
-31 review-eligible lexical methods only: TextSystem21, WindowTextSystem6, LineWrapper4. No percentage or total API denominator. Crate-private reporting/frame hooks are separately visible gaps.
+31 review-eligible lexical methods only: TextSystem21, WindowTextSystem6, LineWrapper4. No percentage or total API denominator. Reporting transport, App integration and unreviewed frame/paint breadth are tracked separately.
 
 The [JSON review](text-service-parity-review.json) records exact inventory IDs, declarations, source hashes, signatures, concrete C3 behavior, intentional adaptations, remaining differences and operation-specific evidence. The primary agent accepted these scoped records into the method mapping after [final integration](validation-t156-t159.md). The fixed planning estimate is unchanged.
 
@@ -10,13 +10,13 @@ Adapted means the selected operation exists within the explicit bounded C3 contr
 
 All source pins were checked against SHA256 and Git blob identity. The Windows DirectWrite implementation at lines124–204 has no prewarm override; its inherited platform.rs:1557 hook is empty. Resolving descriptors is therefore the actual Windows work for this operation. The C3 owner stays on its owning thread, and no performance improvement is claimed.
 
-Main-thread checks, explicit clone/take/release and checked weak upgrades replace Rust shared ownership. Assignment does not retain; compiler-enforced moves, memory safety and OS sandboxing are not claimed. Missing-grapheme reporting is a separate concrete gap despite its crate-private source visibility. Broad platform, performance, IME and accessibility qualification remains deferred.
+Main-thread checks, explicit clone/take/release and checked weak upgrades replace Rust shared ownership. Assignment does not retain; compiler-enforced moves, memory safety and OS sandboxing are not claimed. T161 implements missing-grapheme transport and receiver ownership despite its crate-private source visibility; App callback/subscription/foreground delivery remains a separate concrete gap. Broad platform, performance, IME and accessibility qualification remains deferred.
 
 | Operation | Proposal | Remaining work |
 |---|---|---|
-| `TextSystem::new` | partial | reporting |
+| `TextSystem::new` | adapted | Scoped operation present |
 | `TextSystem::all_font_names` | adapted | Scoped operation present |
-| `TextSystem::add_fonts` | partial | reporting |
+| `TextSystem::add_fonts` | adapted | Scoped operation present |
 | `TextSystem::get_font_for_id` | adapted | Scoped operation present |
 | `TextSystem::resolve_font` | adapted | Scoped operation present |
 | `TextSystem::prewarm_fonts` | adapted | Scoped operation present |
@@ -54,9 +54,11 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **C3:** `src/text/system/lifetime.c3`: TextSystem.init; `src/text/system/resolution.c3`: default_primary_fallbacks; `src/text/wrapper/values.c3`: LineWrapperPool Address-stable explicitly initialized/closed main-thread owner and selected compile-time backend replace Arc<dyn PlatformTextSystem>/locks. Bounded caches, explicit faults and no implicit destruction.
 
-**Remaining:** Missing-grapheme reporting channel/sink/receiver is absent. T158 now supplies the wrapper pool; reporting remains a distinct concrete constructor gap.
+**Remaining:** No selected-operation reporting-state gap: T161 supplies lazy generation-scoped state, single receiver, source-backed Windows sink and transactional successful-font-change reset. Explicit empty-addition/same-provider no-ops and bounded main-thread poll ownership are documented C3 adaptations. App callback/executor delivery remains a separate operation.
 
 **Evidence:** [text_system.c3](../tests/unit/text_system.c3): Uninitialized/moved/thread/closed/stale service admission.; [text_system.c3](../tests/support/text_system.c3): Explicit face/source/line lifetime, capacities and source ten-font fallback order..
+
+**Later integration:** [Reporting lifecycle and frozen verification](validation-t160-t162.md).
 
 ### TextSystem::all_font_names
 
@@ -74,9 +76,11 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **C3:** `src/text/system/font_loading.c3`: TextSystem.add_fonts/add_font_files; `src/text/system/provider.c3`: TextSystem.set_font_collection Borrowed bytes are copied into explicit FontFile owners; stage immutable provider extension and pins, publish only on success, advance checked epoch and lazily invalidate line caches. Existing retained lines survive. No process font installation.
 
-**Remaining:** Missing-grapheme reporter reset is absent because the reporting subsystem is missing. Core font-registration/provider/cache-generation behavior exists independently.
+**Remaining:** No selected-operation reporting-state gap: T161 supplies lazy generation-scoped state, single receiver, source-backed Windows sink and transactional successful-font-change reset. Explicit empty-addition/same-provider no-ops and bounded main-thread poll ownership are documented C3 adaptations. App callback/executor delivery remains a separate operation.
 
 **Evidence:** [text_system.c3](../tests/platform/windows/text_system.c3): font_loading tests native family/style preservation, repeated addition and rollback.; [text_system.c3](../tests/support/text_system.c3): font_loading tests invalid second source, native failure, cumulative64 limit and staged owner-capacity rollback..
+
+**Later integration:** [Reporting lifecycle and frozen verification](validation-t160-t162.md).
 
 ### TextSystem::get_font_for_id
 
@@ -359,3 +363,5 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 **Evidence:** [line_wrapper.c3](../tests/unit/line_wrapper.c3): Direction/affix/index/copied output admission.; [line_wrapper.c3](../tests/support/line_wrapper.c3): Worker-reported O1 safe=yes/no source strict-affix/floor,2:1 middle, style edits, grapheme/inline-element/indent, pool and error/lifetime cases.; [line_wrapper.c3](../tests/platform/windows/line_wrapper.c3): Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup..
 
 Final accepted records and remaining behavior are authoritative in the JSON review. Combined verification is recorded in [T156–T159 evidence](validation-t156-t159.md); earlier worker execution notes remain historical.
+
+T160–T162 accepts the two reporting-state records as scoped adapted after [final verification](validation-t160-t162.md); App delivery and complete styled paint are still separate.

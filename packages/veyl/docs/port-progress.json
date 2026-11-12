@@ -406,14 +406,20 @@
         {
           "id": "TEXT-08",
           "criterion": "Full font metrics/text cache and font fallback facade",
-          "earned": false,
+          "earned": true,
           "evidence": [
             "docs/validation-t135.md",
             "docs/validation-t141.md",
             "docs/validation-t145.md",
             "docs/validation-t149.md",
             "docs/validation-t155.md",
-            "docs/validation-t156-t159.md"
+            "docs/validation-t156-t159.md",
+            "docs/validation-t121.md",
+            "docs/validation-t123.md",
+            "docs/validation-t126.md",
+            "docs/validation-t128.md",
+            "docs/validation-t130.md",
+            "docs/validation-t160-t162.md"
           ]
         },
         {
@@ -1074,6 +1080,11 @@
       "date": "2026-11-11",
       "earned": 53,
       "note": "T156–T159 add retained styled single/multiline WindowTextSystem services, exact shaping-boundary paint keys, pooled fragment wrapping/truncation and source-backed Windows prewarm dispatch. Four627-input native/portable O1 modes, styled16-frame and forced133-frame GPU checks in both modes and all64 compiler rejections pass. Tooling substring collision fixed; final58 tooling checks plus seven unchanged wave checks pass, as do eight API inventory checks. Selected ledger47 reviewed/45 scoped adapted/two reporting partial; not global API coverage. Full reporting/paint/platform qualification keeps TEXT-08 unearned. Fixed53/100 overall and53/90 Windows (59% rounded), Kit excluded."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 54,
+      "note": "T160–T162 implement exact captured-glyph queries, generation-scoped reporting transport/receiver/reset and fractional Element/editor sizing. Four642-input native/portable O1 modes, all65 compiler rejections,58 relevant tooling and eight API tests pass. Source review closes original TEXT-08 metrics/cache/fallback facade criterion within bounded Windows C3 policy: exact dual maps/frame hooks/provider/source/scalar caches. Caller-driven Frame/Window integration, App delivery/full paint/cursor remain TEXT-09; raster/qualification remain TEXT-07/TEXT-10. Criterion/denominators unchanged. Fixed54/100 overall and54/90 Windows (60%), Kit excluded;51 selected scoped-adapted records are not global API coverage."
     }
   ]
 }

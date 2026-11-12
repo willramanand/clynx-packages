@@ -6,10 +6,12 @@ Latest verified milestones: T151–T154 close the common-context milestone with
 construction/background adapters, queued creation observers and associated-window
 fallback, and add forced glyph lines. T155–T159 add fractional retained/Atlas text,
 retained styled single/multiline services, pooled fragment wrapping/truncation and
-prewarm dispatch. Current priorities are reporting, remaining stored-glyph queries,
-complete styled/color painting, then the remaining core/platform breadth. See
+prewarm dispatch. T160–T162 add stored-glyph queries, reporting transport and
+fractional Element/editor sizing, closing the font-metrics/cache/fallback facade
+milestone. Current priorities are App reporting delivery, complete styled/color
+painting and remaining stored-line services, then the core/platform breadth. See
 [remaining text work](docs/text-service-next.md) and the fixed
-[progress ledger](docs/port-progress.md): 53% overall / 59% Windows, excluding Kit.
+[progress ledger](docs/port-progress.md): 54% overall / 60% Windows, excluding Kit.
 The implementation notes below retain their historical milestone sequence.
 
 Continue the full GPUI core port toward the native C3 framework in

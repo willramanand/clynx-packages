@@ -29,6 +29,7 @@ fn void? TextSystem.set_primary_fallbacks(&self,Font[] candidates)
 {
     text_system_ok(self)!;
     if (candidates.len>PRIMARY_FALLBACK_LIMIT) return TEXT_FULL~;
+    missing_reporting_reset_preflight(self)!;
     PrimaryFallbacks* work=mem::new(PrimaryFallbacks); bool published=false;
     defer { if (!published) work.dispose(); mem::free(work); }
     foreach (i,candidate : candidates)
@@ -40,6 +41,7 @@ fn void? TextSystem.set_primary_fallbacks(&self,Font[] candidates)
     }
     self.state.primary.dispose(); self.state.primary=*work; published=true;
     self.state.resolution_count=0; self.state.resolution_next=0;
+    missing_reporting_reset(self);
 }
 fn ResolutionEntry* cached_resolution(TextSystem* system,Font font) @private
 {

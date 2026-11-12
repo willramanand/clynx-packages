@@ -59,7 +59,7 @@ struct Element
     ImageFit image_fit;
     image::Owner image_source;
     ui::Color image_tint;
-    uint font_size;
+    float font_size;
     text::Font font_face;
     text::LineOptions text_options;
     text::TextOverflow overflow;
@@ -150,7 +150,7 @@ fn Element Element.label(self, String text, float scale, ui::Color color)
 {
     self.text = text; self.scale = scale; self.foreground = color; self.shaped = false; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; self.wrap_text=false; self.hard_text=false; self.overflow={}; self.max_text_lines=0; self.colored_text=false; self.color_palette=0; return self;
 }
-fn Element Element.shaped_label(self, String value, uint pixels, ui::Color color)
+fn Element Element.shaped_label(self, String value, float pixels, ui::Color color)
 {
     self.text = value; self.font_size = pixels; self.foreground = color; self.shaped = true; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; return self;
 }
@@ -162,9 +162,9 @@ fn Element Element.line_clamp(self,uint lines) { self.max_text_lines=lines; retu
 fn Element Element.color_glyphs(self,bool enabled=true,uint palette=0) { self.colored_text=enabled; self.color_palette=enabled ? palette : 0; return self; }
 fn Element Element.font(self,text::Font font) { self.font_face=font; self.run_styles={}; self.styled_runs={}; self.rich=false; return self; }
 fn Element Element.font_runs(self,text::FontRun[] runs) { self.run_styles=runs; self.styled_runs={}; self.rich=false; return self; }
-fn Element Element.styled_label(self,String value,uint size,text::TextRun[] runs)
+fn Element Element.styled_label(self,String value,float size,text::TextRun[] runs)
 { self=self.shaped_label(value,size,{}); self.styled_runs=runs; self.rich=true; return self; }
-fn Element Element.text_field(self, ui::Action action, String value, uint pixels, editing::Selection selection, ui::Color color)
+fn Element Element.text_field(self, ui::Action action, String value, float pixels, editing::Selection selection, ui::Color color)
 {
     self = self.shaped_label(value, pixels, color).on_click(action).clip();
     self.selection = selection; self.editable = true; return self;
@@ -193,7 +193,7 @@ struct Slot
 }
 struct Hit { ElementId id; ui::Rect bounds; ui::Action action; }
 struct FocusEntry { ElementId id; ui::Rect bounds; ui::Action action; bool editable; }
-struct TextField { ElementId id; ui::Rect clip; float x, y; sz offset, length; uint font_size, caret; text::Font font; text::LineOptions options; }
+struct TextField { ElementId id; ui::Rect clip; float x, y; sz offset, length; float font_size; uint caret; text::Font font; text::LineOptions options; }
 struct KeyArm { ElementId id; ui::Action action; input::Key key; }
 struct ScrollRegion { ElementId id; ui::Rect bounds; uint parent; }
 struct ScrollInfo { float offset, limit, minimum; }

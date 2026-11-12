@@ -24,9 +24,10 @@ sizes receive floats directly. Retained physical Draw captures and glyph raster
 options preserve the actual em size. Cache clear and source release retain their
 existing explicit owner/pin behavior, including old retained line painting.
 
-This change covers the text service and Atlas APIs. Element and editor font-size
-facades still need their broader API work. Complete retained WindowTextSystem
-styling, wrapper pooling, missing-grapheme reporting, other-platform execution and
-broad typography/performance qualification remain open.
+T155 covers the text service and Atlas APIs. T162 extends fractional sizes through
+Element labels, styled labels and text fields, including copied descriptions and
+committed editor geometry. Retained styled services, wrapper pooling and reporting
+transport are also delivered. Full styled/color paint, App reporting delivery,
+other-platform execution and broad typography/performance qualification remain.
 
-See [T155 evidence](validation-t155.md).
+See [T155 evidence](validation-t155.md) and [T160–T162 evidence](validation-t160-t162.md).

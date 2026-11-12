@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "review_date": "2026-11-11",
-  "scope": "31 review-eligible lexical methods only: TextSystem21, WindowTextSystem6, LineWrapper4. No percentage or total API denominator. Crate-private reporting/frame hooks are separately visible gaps.",
+  "scope": "31 review-eligible lexical methods only: TextSystem21, WindowTextSystem6, LineWrapper4. No percentage or total API denominator. Reporting transport and App integration are distinguished from this selected public-method count.",
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "inventory": "docs/api-inventory.json",
@@ -56,7 +56,7 @@
       "disable_missing_glyph_reporting",
       "report_missing_glyphs_in_test"
     ],
-    "behavior": "Generation-scoped missing-grapheme batches, a single-take receiver, platform sink wiring and reset are absent; selected public-method count must not hide them.",
+    "behavior": "T161 implements generation-scoped bounded queue/history, single checked receiver, private sink lifecycle and font-reset behavior. App callback/subscription/foreground delivery remains absent. The pinned Windows sink hook itself is a source-backed no-op; transport tests do not imply native detection.",
     "source_path": "crates/gpui/src/text_system.rs",
     "source_lines": [
       313,
@@ -78,7 +78,7 @@
       },
       "signature": "fn new ( platform_text_system : Arc < dyn PlatformTextSystem > ) -> Self",
       "visibility": "pub",
-      "proposal": "partial",
+      "proposal": "adapted",
       "source_behavior": "Install platform text service, ten-font primary fallback stack, metrics/raster/resolution caches, wrapper pool, font generation and missing-glyph reporting channel.",
       "c3_implementation": [
         {
@@ -92,10 +92,14 @@
         {
           "path": "src/text/wrapper/values.c3",
           "symbol": "LineWrapperPool"
+        },
+        {
+          "path": "src/text/reporting/queue.c3",
+          "symbol": "Lazy state, generation reset preflight and channel ownership"
         }
       ],
       "intentional_adaptation": "Address-stable explicitly initialized/closed main-thread owner and selected compile-time backend replace Arc<dyn PlatformTextSystem>/locks. Bounded caches, explicit faults and no implicit destruction.",
-      "remaining_behavior": "Missing-grapheme reporting channel/sink/receiver is absent. T158 now supplies the wrapper pool; reporting remains a distinct concrete constructor gap.",
+      "remaining_behavior": "No selected-operation reporting-state gap: T161 supplies lazy generation-scoped state, single receiver, source-backed Windows sink and transactional successful-font-change reset. Explicit empty-addition/same-provider no-ops and bounded main-thread poll ownership are documented C3 adaptations. App callback/executor delivery remains a separate operation.",
       "evidence": [
         {
           "path": "tests/unit/text_system.c3",
@@ -108,9 +112,13 @@
         {
           "path": "docs/validation-t156-t159.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/validation-t160-t162.md",
+          "detail": "Four final integrated native/portable O1 modes plus queue/history/reset/lifetime tests."
         }
       ],
-      "followup_package": "reporting"
+      "followup_package": null
     },
     {
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::all_font_names",
@@ -158,7 +166,7 @@
       },
       "signature": "fn add_fonts ( & self , fonts : Vec < Cow < 'static , [ u8 ] > > ) -> Result < ( ) >",
       "visibility": "pub",
-      "proposal": "partial",
+      "proposal": "adapted",
       "source_behavior": "Add copied/static font byte data through backend; on success clear descriptor resolution, reset missing-glyph reporter and increment generation so line caches invalidate.",
       "c3_implementation": [
         {
@@ -168,10 +176,14 @@
         {
           "path": "src/text/system/provider.c3",
           "symbol": "TextSystem.set_font_collection"
+        },
+        {
+          "path": "src/text/reporting/queue.c3",
+          "symbol": "Lazy state, generation reset preflight and channel ownership"
         }
       ],
       "intentional_adaptation": "Borrowed bytes are copied into explicit FontFile owners; stage immutable provider extension and pins, publish only on success, advance checked epoch and lazily invalidate line caches. Existing retained lines survive. No process font installation.",
-      "remaining_behavior": "Missing-grapheme reporter reset is absent because the reporting subsystem is missing. Core font-registration/provider/cache-generation behavior exists independently.",
+      "remaining_behavior": "No selected-operation reporting-state gap: T161 supplies lazy generation-scoped state, single receiver, source-backed Windows sink and transactional successful-font-change reset. Explicit empty-addition/same-provider no-ops and bounded main-thread poll ownership are documented C3 adaptations. App callback/executor delivery remains a separate operation.",
       "evidence": [
         {
           "path": "tests/platform/windows/text_system.c3",
@@ -184,9 +196,13 @@
         {
           "path": "docs/validation-t156-t159.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/validation-t160-t162.md",
+          "detail": "Four final integrated native/portable O1 modes plus queue/history/reset/lifetime tests."
         }
       ],
-      "followup_package": "reporting"
+      "followup_package": null
     },
     {
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::get_font_for_id",
@@ -1388,5 +1404,6 @@
       ],
       "followup_package": null
     }
-  ]
+  ],
+  "later_integration": "T160–T162: missing-grapheme transport/receiver/reset lifecycle closes the constructor and font-addition selected-operation gaps after combined frozen verification. App callback subscriptions/foreground delivery, complete paint/cursor services and broad qualification remain separate. Four LineLayout query records are reviewed in the global map with docs/glyph-position-queries.md."
 }

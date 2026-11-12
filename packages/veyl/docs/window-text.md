@@ -46,5 +46,5 @@ and skips the hook.
 
 Source attribution is retained in each adapted module. The
 [operation review](text-service-parity-review.md) distinguishes selected behavior
-from missing-grapheme reporting, complete paint services and broader platform,
+from remaining App reporting delivery, complete paint services and broader platform,
 performance, IME and accessibility qualification.

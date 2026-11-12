@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "7d1b85c572748c92199ad4769cb3abaf1254cc22adb4039c744931b9869b2b22",
+  "parity_map_digest": "cb03be781bcc68d636a46348e28e54c5cae7cd2b151d9f92bc05526d63724ab2",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -92412,9 +92412,9 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::add_fonts",
-      "status": "partial",
+      "status": "adapted",
       "review": {
-        "reason": "Add copied/static font byte data through backend; on success clear descriptor resolution, reset missing-glyph reporter and increment generation so line caches invalidate. Borrowed bytes are copied into explicit FontFile owners; stage immutable provider extension and pins, publish only on success, advance checked epoch and lazily invalidate line caches. Existing retained lines survive. No process font installation. Missing-grapheme reporter reset is absent because the reporting subsystem is missing. Core font-registration/provider/cache-generation behavior exists independently.",
+        "reason": "Add copied/static font byte data through backend; on success clear descriptor resolution, reset missing-glyph reporter and increment generation so line caches invalidate. Borrowed bytes are copied into explicit FontFile owners; stage immutable provider extension and pins, publish only on success, advance checked epoch and lazily invalidate line caches. Existing retained lines survive. No process font installation. No selected-operation reporting-state gap: T161 supplies lazy generation-scoped state, single receiver, source-backed Windows sink and transactional successful-font-change reset. Explicit empty-addition/same-provider no-ops and bounded main-thread poll ownership are documented C3 adaptations. App callback/executor delivery remains a separate operation.",
         "implementation": [
           {
             "path": "src/text/system/font_loading.c3",
@@ -92423,6 +92423,10 @@
           {
             "path": "src/text/system/provider.c3",
             "detail": "TextSystem.set_font_collection"
+          },
+          {
+            "path": "src/text/reporting/queue.c3",
+            "detail": "Lazy state, generation reset preflight and channel ownership"
           }
         ],
         "evidence": [
@@ -92439,8 +92443,12 @@
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
+            "path": "docs/validation-t160-t162.md",
+            "detail": "Four final integrated native/portable O1 modes plus queue/history/reset/lifetime tests."
+          },
+          {
             "path": "docs/text-service-parity-review.json",
-            "detail": "Exact pinned source declaration/signature and selected operation review."
+            "detail": "Exact selected-operation source review and explicit adaptations."
           }
         ]
       }
@@ -93273,9 +93281,9 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::TextSystem::method::new",
-      "status": "partial",
+      "status": "adapted",
       "review": {
-        "reason": "Install platform text service, ten-font primary fallback stack, metrics/raster/resolution caches, wrapper pool, font generation and missing-glyph reporting channel. Address-stable explicitly initialized/closed main-thread owner and selected compile-time backend replace Arc<dyn PlatformTextSystem>/locks. Bounded caches, explicit faults and no implicit destruction. Missing-grapheme reporting channel/sink/receiver is absent. T158 now supplies the wrapper pool; reporting remains a distinct concrete constructor gap.",
+        "reason": "Install platform text service, ten-font primary fallback stack, metrics/raster/resolution caches, wrapper pool, font generation and missing-glyph reporting channel. Address-stable explicitly initialized/closed main-thread owner and selected compile-time backend replace Arc<dyn PlatformTextSystem>/locks. Bounded caches, explicit faults and no implicit destruction. No selected-operation reporting-state gap: T161 supplies lazy generation-scoped state, single receiver, source-backed Windows sink and transactional successful-font-change reset. Explicit empty-addition/same-provider no-ops and bounded main-thread poll ownership are documented C3 adaptations. App callback/executor delivery remains a separate operation.",
         "implementation": [
           {
             "path": "src/text/system/lifetime.c3",
@@ -93288,6 +93296,10 @@
           {
             "path": "src/text/wrapper/values.c3",
             "detail": "LineWrapperPool"
+          },
+          {
+            "path": "src/text/reporting/queue.c3",
+            "detail": "Lazy state, generation reset preflight and channel ownership"
           }
         ],
         "evidence": [
@@ -93304,8 +93316,12 @@
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
+            "path": "docs/validation-t160-t162.md",
+            "detail": "Four final integrated native/portable O1 modes plus queue/history/reset/lifetime tests."
+          },
+          {
             "path": "docs/text-service-parity-review.json",
-            "detail": "Exact pinned source declaration/signature and selected operation review."
+            "detail": "Exact selected-operation source review and explicit adaptations."
           }
         ]
       }
@@ -95709,7 +95725,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::LineLayout::method::closest_index_for_x",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Forward captured-origin scan, ties choose previous, exact one-byte strict final midpoint rule and general multibyte return-length rule. Stored order including RTL is preserved; effective forced positions do not replace stored width. Finite-X faults and explicit found values are C3 adaptations. Returned weak faces remain checked through clone/font-clear and expire with final line owner; no cursor/paint/native editing parity claim.",
+        "implementation": [
+          {
+            "path": "src/text/line/glyph_queries.c3",
+            "detail": "TextLine.closest_index_for_x over validated captured data"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/glyph-position-queries.md",
+            "detail": "Pinned source scans, result/lifetime and boundary differences."
+          },
+          {
+            "path": "tests/support/glyph_queries.c3",
+            "detail": "Exact authored order/RTL/empty/duplicate/midpoint/force/backend cases."
+          },
+          {
+            "path": "tests/platform/windows/glyph_queries.c3",
+            "detail": "Actual capture/fallback/weak lifetime and no native hit-query instrumentation."
+          },
+          {
+            "path": "docs/validation-t160-t162.md",
+            "detail": "Final frozen native/portable O1 checks in both safety modes."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -95729,7 +95772,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::LineLayout::method::font_id_for_index",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "First forward captured glyph index>=requested uint byte offset returns checked weak physical ShapedFontId, otherwise absent; physical fallback identity is distinct from service descriptor FontId. Stored order including RTL is preserved; effective forced positions do not replace stored width. Finite-X faults and explicit found values are C3 adaptations. Returned weak faces remain checked through clone/font-clear and expire with final line owner; no cursor/paint/native editing parity claim.",
+        "implementation": [
+          {
+            "path": "src/text/line/glyph_queries.c3",
+            "detail": "TextLine.font_id_for_index over validated captured data"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/glyph-position-queries.md",
+            "detail": "Pinned source scans, result/lifetime and boundary differences."
+          },
+          {
+            "path": "tests/support/glyph_queries.c3",
+            "detail": "Exact authored order/RTL/empty/duplicate/midpoint/force/backend cases."
+          },
+          {
+            "path": "tests/platform/windows/glyph_queries.c3",
+            "detail": "Actual capture/fallback/weak lifetime and no native hit-query instrumentation."
+          },
+          {
+            "path": "docs/validation-t160-t162.md",
+            "detail": "Final frozen native/portable O1 checks in both safety modes."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -95749,7 +95819,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::LineLayout::method::index_for_x",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Reverse captured run/glyph scan, absent at or beyond original width, otherwise first reverse origin<=x or present0. Stored order including RTL is preserved; effective forced positions do not replace stored width. Finite-X faults and explicit found values are C3 adaptations. Returned weak faces remain checked through clone/font-clear and expire with final line owner; no cursor/paint/native editing parity claim.",
+        "implementation": [
+          {
+            "path": "src/text/line/glyph_queries.c3",
+            "detail": "TextLine.index_for_x over validated captured data"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/glyph-position-queries.md",
+            "detail": "Pinned source scans, result/lifetime and boundary differences."
+          },
+          {
+            "path": "tests/support/glyph_queries.c3",
+            "detail": "Exact authored order/RTL/empty/duplicate/midpoint/force/backend cases."
+          },
+          {
+            "path": "tests/platform/windows/glyph_queries.c3",
+            "detail": "Actual capture/fallback/weak lifetime and no native hit-query instrumentation."
+          },
+          {
+            "path": "docs/validation-t160-t162.md",
+            "detail": "Final frozen native/portable O1 checks in both safety modes."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -95789,7 +95886,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::LineLayout::method::x_for_index",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "First forward captured glyph index>=arbitrary requested uint byte offset, otherwise original width; no native caret interpolation. Stored order including RTL is preserved; effective forced positions do not replace stored width. Finite-X faults and explicit found values are C3 adaptations. Returned weak faces remain checked through clone/font-clear and expire with final line owner; no cursor/paint/native editing parity claim.",
+        "implementation": [
+          {
+            "path": "src/text/line/glyph_queries.c3",
+            "detail": "TextLine.x_for_index over validated captured data"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/glyph-position-queries.md",
+            "detail": "Pinned source scans, result/lifetime and boundary differences."
+          },
+          {
+            "path": "tests/support/glyph_queries.c3",
+            "detail": "Exact authored order/RTL/empty/duplicate/midpoint/force/backend cases."
+          },
+          {
+            "path": "tests/platform/windows/glyph_queries.c3",
+            "detail": "Actual capture/fallback/weak lifetime and no native hit-query instrumentation."
+          },
+          {
+            "path": "docs/validation-t160-t162.md",
+            "detail": "Final frozen native/portable O1 checks in both safety modes."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -150745,11 +150869,10 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 47,
+    "reviewed_items": 51,
     "statuses": {
-      "adapted": 45,
-      "partial": 2,
-      "unreviewed": 5130
+      "adapted": 51,
+      "unreviewed": 5126
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

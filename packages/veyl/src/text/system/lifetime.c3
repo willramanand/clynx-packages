@@ -24,6 +24,7 @@ struct TextSystemState @private
     StyledTextLineLeases styled_lines;
     StyledWrappedLineLeases styled_wrapped_lines;
     LineWrapperPool wrappers;
+    MissingGlyphReporting* reporting;
     FontSet provider;
 }
 struct TextSystem
@@ -57,12 +58,16 @@ fn void? TextSystem.clear(&self)
 {
     text_system_ok(self)!;
     if (self.epoch==ulong::max) return FONT_IDENTITY_EXHAUSTED~;
+    missing_reporting_reset_preflight(self)!;
     clear_line_wrappers(self); discard_fonts(self); self.epoch++;
+    missing_reporting_reset(self);
 }
 fn void? TextSystem.close(&self)
 {
-    text_system_ok(self)!; self.state.styled_wrapped_lines.close()!; self.state.styled_lines.close()!; self.state.wrapped_lines.close()!; self.state.lines.close()!;
+    text_system_ok(self)!; missing_reporting_close_preflight(self)!;
+    self.state.styled_wrapped_lines.close()!; self.state.styled_lines.close()!; self.state.wrapped_lines.close()!; self.state.lines.close()!;
     close_line_wrappers(self)!;
+    missing_reporting_close(self);
     discard_fonts(self); self.state.primary.dispose(); self.state.provider.dispose();
     mem::free(self.state); self.state=null; self.closed=true;
 }
