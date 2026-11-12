@@ -9,6 +9,7 @@ fn bool property_notice(WindowNoticeKind kind) @private => kind>=WindowNoticeKin
 fn void drop_window_notice(App* app,WindowNotice* notice) @private
 {
     if(notice.property){mem::free(notice.property);notice.property=null;app.window_lifecycle.property_packets--;}
+    if(notice.pending){mem::free(notice.pending);notice.pending=null;app.window_lifecycle.pending_packets--;}
     *notice={};
 }
 fn void drop_window_notice_batch(App* app,WindowNotice* batch) @private
@@ -41,9 +42,9 @@ fn WindowPropertyPlan? prepare_window_properties(App* app,WindowRoute route,ui::
     }
     uint reclaimed=plan.remove_visibility?1u:0u;
     effect_room(app,plan.count>reclaimed?plan.count-reclaimed:0)!;
-    if(plan.count>LIFECYCLE_LIMIT-state.notice_count+reclaimed)return CAPACITY~;
-    if((ulong)plan.count>ulong::max-state.serial)return GENERATION_EXHAUSTED~;
-    uint free=0;if(plan.count)foreach(i,ready:state.ready_notices)if(!ready || (plan.remove_visibility && i==plan.visibility_index)){plan.indices[free++]=(uint)i;if(free==plan.count)break;}
+    if(plan.count>LIFECYCLE_LIMIT-state.notice_count-state.pending_reserved+reclaimed)return CAPACITY~;
+    if((ulong)state.pending_reserved>ulong::max-state.serial || (ulong)plan.count>ulong::max-state.serial-state.pending_reserved)return GENERATION_EXHAUSTED~;
+    uint free=0;if(plan.count)foreach(i,ready:state.ready_notices)if((!ready && !state.promised_notices[i]) || (plan.remove_visibility && i==plan.visibility_index)){plan.indices[free++]=(uint)i;if(free==plan.count)break;}
     if(free!=plan.count)return CAPACITY~;
     for(uint i=0;i<plan.count;i++)
     {

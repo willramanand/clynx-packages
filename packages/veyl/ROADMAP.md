@@ -15,11 +15,14 @@ semantic/manual element services. T178-T187 add antialiased paths, retained view
 caching, native accessibility services, grid, lifecycle/chrome and reusable UI
 testing. T188-T190/T192 deliver retained monitor scaling, typed event listeners, scoped
 modal redraw and multiplicative paint opacity. T191/T193/T194 deliver list follow/proportional/focus behavior, committed Element
-semantics and copied external file drops. Focus subscriptions, read-only system
-preferences and actual hidden-provider service checks now proceed in parallel. Detailed remaining API audits and
+semantics and copied external file drops. Subsequent verified work adds focus
+subscriptions, read-only preferences, hidden-provider checks, cached list/decorations,
+typed internal drag and copied pending-key inspection. Fixed-Window pending-key
+observation now proceeds sequentially under T211; global resolved-key delivery
+and the scoped consumption adapter remain open. Detailed remaining API audits and
 polish follow functional breadth; full GPUI core/parity remains the goal. See
 [remaining text work](docs/text-service-next.md) and the fixed
-[progress ledger](docs/port-progress.md): 58% overall / 64% Windows, excluding Kit.
+[progress ledger](docs/port-progress.md): 60% overall / 67% Windows, excluding Kit.
 The implementation notes below retain their historical milestone sequence.
 
 Continue the full GPUI core port toward the native C3 framework in

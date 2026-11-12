@@ -8,9 +8,9 @@ fn WindowNoticePlan? prepare_window_notices(App* app,WindowRoute route,bool acti
     if(has_window_notice_listener(app,route,WindowNoticeKind.BOUNDS))plan.notices[plan.count++]={.route=route,.kind=WindowNoticeKind.BOUNDS,.x=x,.y=y,.width=width,.height=height,.scale=scale,.active=active};
     if(!plan.count)return plan;
     effect_room(app,plan.count)!;WindowLifecycleState* state=lifecycle_state(app);
-    if(plan.count>LIFECYCLE_LIMIT-state.notice_count)return CAPACITY~;
-    if((ulong)plan.count>ulong::max-state.serial)return GENERATION_EXHAUSTED~;
-    uint free=0;foreach(i,ready : state.ready_notices)if(!ready){plan.indices[free++]=(uint)i;if(free==plan.count)break;}
+    if(plan.count>LIFECYCLE_LIMIT-state.notice_count-state.pending_reserved)return CAPACITY~;
+    if((ulong)state.pending_reserved>ulong::max-state.serial || (ulong)plan.count>ulong::max-state.serial-state.pending_reserved)return GENERATION_EXHAUSTED~;
+    uint free=0;foreach(i,ready : state.ready_notices)if(!ready && !state.promised_notices[i]){plan.indices[free++]=(uint)i;if(free==plan.count)break;}
     if(free!=plan.count)return CAPACITY~;
     return plan;
 }
@@ -49,7 +49,7 @@ fn uint? deliver_window_notice(App* app,WindowNotice notice) @private
     if(first)return first~;return delivered;
 }
 fn void retire_window_lifecycle(App* app,WindowRoute route) @private
-{for(uint i=0;i<LIMIT;i++)if(app.observers[i].state && app.observers[i].kind==EffectKind.WINDOW_LIFECYCLE && same_window_route(app.observers[i].lifecycle_route,route))cancel_slot(app,i);retire_window_property_packets(app,route);}
+{for(uint i=0;i<LIMIT;i++)if(app.observers[i].state && app.observers[i].kind==EffectKind.WINDOW_LIFECYCLE && same_window_route(app.observers[i].lifecycle_route,route))cancel_slot(app,i);retire_window_property_packets(app,route);retire_pending_packets(app,route);}
 fn void? App.discard_window_notices(&self)
 {
     validate_app(self)!;if(self.global_mutating)return GLOBAL_BUSY~;
@@ -72,15 +72,27 @@ fn void? validate_lifecycle(App* app) @private
         else if(slot.phase==ReleasePhase.QUEUED){released++;if(!*slot.present)return INVALID_EFFECT~;}
         else {return INVALID_EFFECT~;}
     }
-    uint property_count=0;
+    uint property_count=0;uint pending_count=0;uint promises=0;
     foreach(i,ready : state.ready_notices)if(ready)
     {
-        WindowNotice* notice=&state.notices[i];if(!notice.serial || (uint)notice.kind>5)return INVALID_EFFECT~;
+        WindowNotice* notice=&state.notices[i];if(!notice.serial || (uint)notice.kind>6 || state.promised_notices[i])return INVALID_EFFECT~;
         if(property_notice(notice.kind)){if(!notice.property || !notice.property.value.valid())return INVALID_EFFECT~;property_count++;}
         else if(notice.property)return INVALID_EFFECT~;
+        if(notice.kind==WindowNoticeKind.PENDING_INPUT){if(!notice.pending || !notice.pending.value.valid())return INVALID_EFFECT~;pending_count++;}
+        else if(notice.pending)return INVALID_EFFECT~;
         notices++;
     }
     if(property_count>state.property_packets || (!app.flushing && property_count!=state.property_packets))return INVALID_EFFECT~;
+    bool[LIFECYCLE_LIMIT] used;
+    foreach(source:state.pending_sources)if(source)
+    {
+        if(source.app!=app || !source.tree || !source.tree.state || source.tree.state.pending_input_source!=source)return INVALID_EFFECT~;
+        if(!source.promise){if(source.cancellation)return INVALID_EFFECT~;continue;}
+        if(source.promise>LIFECYCLE_LIMIT || !source.cancellation || source.cancellation.value.count || used[source.promise-1] || !state.promised_notices[source.promise-1])return INVALID_EFFECT~;
+        used[source.promise-1]=true;promises++;
+    }
+    foreach(i,promised:state.promised_notices)if(promised!=used[i])return INVALID_EFFECT~;
+    if(promises!=state.pending_reserved || pending_count>state.pending_packets || (!app.flushing && pending_count!=state.pending_packets))return INVALID_EFFECT~;
     if(state.reserved!=reserved || state.release_count!=released || state.notice_count!=notices)return INVALID_EFFECT~;
 }
 fn void close_lifecycle(App* app) @private

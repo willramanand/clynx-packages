@@ -23,6 +23,7 @@ fn void? effect_room(App* app,uint extra=1) @private
     if(app.reserved_notifications>room)return CAPACITY~;room-=app.reserved_notifications;
     if(app.reserved_creations>room)return CAPACITY~;room-=app.reserved_creations;
     uint releases=release_reservations(app);if(releases>room)return CAPACITY~;room-=releases;
+    uint pending=pending_input_reservations(app);if(pending>room)return CAPACITY~;room-=pending;
     if(extra>room)return CAPACITY~;
 }
 fn void append_effect(App* app, EffectKind kind, uint index) @private
@@ -48,6 +49,7 @@ fn void? validate_effects(App* app) @private
     if (reserved != app.reserved_notifications) return INVALID_EFFECT~;
     validate_lifecycle(app)!;
     if(release_reservations(app)>EFFECT_LIMIT-app.effect_count-app.reserved_notifications-app.reserved_creations)return INVALID_EFFECT~;
+    if(pending_input_reservations(app)>EFFECT_LIMIT-app.effect_count-app.reserved_notifications-app.reserved_creations-release_reservations(app))return INVALID_EFFECT~;
     uint release_count=app.window_lifecycle ? app.window_lifecycle.release_count : 0;
     uint notice_count=app.window_lifecycle ? app.window_lifecycle.notice_count : 0;
     uint created_count = validate_creations(app)!;

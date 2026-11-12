@@ -20,7 +20,12 @@ fn void? reconcile_timeout_owner(State* state, ulong now) @private
 {
     if (!state.pause_watch.app) return;
     bindings::Resolver* stage = mem::new(bindings::Resolver); defer mem::free(stage); *stage = state.chords.resolver;
-    if (refresh_paused_resolver(state, stage, now)!) state.chords.resolver = *stage;
+    if (refresh_paused_resolver(state, stage, now)!)
+    {
+        gpui::PendingInputPlan plan=gpui::prepare_pending_change(state.pending_input_source,&state.chords.resolver,stage,now)!;
+        defer gpui::cancel_pending_plan(&plan);
+        state.chords.resolver=*stage;gpui::publish_pending_change(&plan);
+    }
     if (!state.chords.resolver.paused) clear_timeout_owner(state);
 }
 fn bool? set_timeout_owner(Tree* tree, gpui::EntityId owner, bool paused, ulong now) @private
@@ -33,12 +38,16 @@ fn bool? set_timeout_owner(Tree* tree, gpui::EntityId owner, bool paused, ulong 
     if (paused) { changed = stage.pause_timeout(now)!; }
     else { changed = stage.resume_timeout(now)!; }
     if (!changed) return false;
+    gpui::PendingInputPlan plan=gpui::prepare_pending_change(state.pending_input_source,&state.chords.resolver,stage,now)!;
+    defer gpui::cancel_pending_plan(&plan);
     gpui::ReleaseWatch watch;
     if (paused) watch = gpui::watch_release(tree.app, owner)!;
+    defer catch if(watch.app)watch.cancel()!!;
     tree.app.invalidate()!;
     state.chords.resolver = *stage;
     if (paused) { clear_timeout_owner(state); state.pause_watch = watch; state.pause_owner = owner; }
     else { clear_timeout_owner(state); }
+    gpui::publish_pending_change(&plan);
     return true;
 }
 

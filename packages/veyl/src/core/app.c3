@@ -131,6 +131,7 @@ fn void cancel_slot(App* app, uint index) @private
 {
     ObserverSlot* slot = &app.observers[index];
     slot.active = false;slot.pending=false;
+    if(slot.kind==EffectKind.WINDOW_LIFECYCLE && slot.lifecycle_kind==WindowNoticeKind.PENDING_INPUT)pending_listener_cancelled(app,slot.lifecycle_route);
     if (!slot.running && slot.state)
     {
         void* state = slot.state;

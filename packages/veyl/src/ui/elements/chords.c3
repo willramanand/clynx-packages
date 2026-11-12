@@ -3,7 +3,7 @@
 // repeats in order. A fresh event is retried only after those effects run.
 // Pinned GPUI keymap.rs/window.rs behavior references: docs/port-map.md.
 module ui::elements;
-import input, input::bindings, ui;
+import input, input::bindings, ui, gpui @public;
 const CHORD_PACKETS = input::CAPACITY;
 enum ChordKind { COMMAND, INPUT }
 struct ChordKey
@@ -55,6 +55,7 @@ fn void clear_chord_packets(ChordState* chords) @private
 }
 fn void retire_chords(State* state) @private
 {
+    gpui::cancel_pending_input(state.pending_input_source);
     clear_timeout_owner(state);
     state.modifiers.cancel();
     (void)state.chords.resolver.cancel(); clear_chord_packets(&state.chords);
@@ -156,8 +157,10 @@ fn uint? Tree.chord_wait(&self, ulong now)
 }
 // Caller owns output storage. Heap staging avoids large value-return stack
 // amplification and leaves both output and pending packets intact on failure.
-fn void publish_chord(State* state, ChordState* candidate, ChordResult* result, ChordResult* output, bindings::Keymap* map) @private
+fn void? publish_chord(State* state, ChordState* candidate, ChordResult* result, ChordResult* output, bindings::Keymap* map, ulong now) @private
 {
+    gpui::PendingInputPlan plan=gpui::prepare_pending_change(state.pending_input_source,&state.chords.resolver,&candidate.resolver,now)!;
+    defer gpui::cancel_pending_plan(&plan);
     bool issued = false;
     foreach (&item : result.storage[:result.count])
     {
@@ -168,6 +171,7 @@ fn void publish_chord(State* state, ChordState* candidate, ChordResult* result, 
     state.chords = *candidate;
     if (!state.chords.resolver.paused) clear_timeout_owner(state);
     *output = *result;
+    gpui::publish_pending_change(&plan);
 }
 fn void? finish_before(ChordResult* result, Tree* tree, State* state, bindings::Keymap* map, ChordState* candidate,
     bindings::ContextPath path, ulong now) @private
@@ -209,7 +213,7 @@ fn void? expire_chords_impl(Tree* self, bindings::Keymap* map, ulong now, ChordR
     if (!resolved.pending) { resolved_packets(result, self, state, map, candidate, resolved); clear_chord_packets(candidate); }
     else { result.pending = true; }
     result.cancelled = result.cancelled || domain_changed;
-    publish_chord(state, candidate, result, output, map);
+    publish_chord(state, candidate, result, output, map, now)!;
 }
 fn void? Tree.key_chords(&self, bindings::Keymap* map, input::Event event, ulong now, ChordResult* output, bool composing = false, bool consume_modifier = false)
 {
@@ -242,7 +246,7 @@ fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, 
     {
         resolved_packets(result, self, state, map, candidate, elapsed);
         clear_chord_packets(candidate); result.consumed = true; result.retry = true;
-        publish_chord(state, candidate, result, output, map); return;
+        publish_chord(state, candidate, result, output, map, now)!; return;
     }
     bool pending = candidate.resolver.buffered.count != 0;
     if (text_intent(event))
@@ -250,7 +254,7 @@ fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, 
         if (pending)
         {
             finish_before(result, self, state, &eligible, candidate, path, now)!;
-            publish_chord(state, candidate, result, output, map);
+            publish_chord(state, candidate, result, output, map, now)!;
         }
         else
         {
@@ -266,20 +270,20 @@ fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, 
             if (candidate.resolver.buffered.storage[i].key != event.key || candidate.released[i]) continue;
             append_key(candidate, event, i)!;
             candidate.released[i] = true; result.consumed = true; result.pending = true;
-            publish_chord(state, candidate, result, output, map); return;
+            publish_chord(state, candidate, result, output, map, now)!; return;
         }
     }
     if (event.kind != input::Kind.KEY_DOWN)
     {
         result.pending = pending; result.cancelled = elapsed.cancelled || domain_changed;
-        publish_chord(state, candidate, result, output, map); return;
+        publish_chord(state, candidate, result, output, map, now)!; return;
     }
     bindings::Stroke stroke = {event.key, event.modifiers};
     bool paired = event.key_text.mode == input::KeyTextMode.PREVIEW && event.key_ticket.present();
     bool permitted = !text_stroke(stroke) || paired;
     if (!pending && !permitted)
     {
-        result.cancelled = elapsed.cancelled || domain_changed; publish_chord(state, candidate, result, output, map); return;
+        result.cancelled = elapsed.cancelled || domain_changed; publish_chord(state, candidate, result, output, map, now)!; return;
     }
     uint repeat_index = bindings::SEQUENCE_LIMIT;
     bool extends = !pending;
@@ -306,7 +310,7 @@ fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, 
         if (!extends)
         {
             finish_before(result, self, state, &eligible, candidate, path, now)!;
-            publish_chord(state, candidate, result, output, map); return;
+            publish_chord(state, candidate, result, output, map, now)!; return;
         }
     }
     uint paired_mask = candidate.paired_mask;
@@ -341,8 +345,8 @@ fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, 
         }
         clear_chord_packets(candidate);
     }
+    publish_chord(state, candidate, result, output, map, now)!;
     if (result.consumed) { cancel_held(state); self.app.invalidate()!; }
-    publish_chord(state, candidate, result, output, map);
 }
 
 fn bindings::PendingStatus? Tree.chord_status(&self, ulong now)
@@ -358,7 +362,11 @@ fn void? Tree.pending_input(&self, ulong now, bindings::PendingInputSnapshot* ou
     bindings::Resolver* stage = mem::new(bindings::Resolver); defer mem::free(stage);
     *stage = state.chords.resolver;
     bool resumed = refresh_paused_resolver(state, stage, now)!;
+    gpui::PendingInputPlan plan;
+    if(resumed)plan=gpui::prepare_pending_change(state.pending_input_source,&state.chords.resolver,stage,now)!;
+    defer gpui::cancel_pending_plan(&plan);
     stage.pending_input(now, output)!;
     if (resumed) state.chords.resolver = *stage;
     if (!state.chords.resolver.paused) clear_timeout_owner(state);
+    gpui::publish_pending_change(&plan);
 }

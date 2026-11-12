@@ -25,6 +25,36 @@ no borrowed text or layout handles and need no release operation. Use explicitly
 allocated storage where convenient; internal resolver staging uses the heap.
 
 Inspection uses the existing checked Tree/Window lifetime and frame guards. It
-does not establish a subscription or report key handling. T211 still requires
-reserved pending-change delivery, App-global resolved-key observation, and the
-scoped consumer that drives real binding/action/raw/editor routing.
+does not establish a subscription or report key handling.
+
+## Pending-change subscriptions
+
+`gpui::window_pending_observation::{observe,adopt,clone}<Target,Payload>` registers
+a weak target and a fixed `VisualOrigin`. Its callback receives an expiring typed
+capture view, a copied `PendingInputChange`, a checked target context and the
+actual registered Window context. Disposable captures require explicit adopt or
+clone; assignment does not retain a capture or subscription.
+
+Registration is immediately active and emits no initial callback. Changes are
+queued for explicit `App.flush`, after mutation scopes exit. Each notice keeps
+the snapshot captured at publication and excludes subscriptions registered later.
+Actual shortcut start/advance/completion/cancellation and timeout pause/resume
+publish changes. Ordinary countdown and key-up do not publish extra notices.
+The callback's copied snapshot can differ from a fresh inspection of the Window.
+
+Before exposing a nonempty sequence, the adapter reserves an empty cancellation
+packet, a notice slot, an effect slot and serial budget. Focus and blur can then
+cancel input without allocating or failing after their state change. Other
+lifecycle/property producers respect those reservations. A fallible transition
+that needs additional queue space fails before publishing resolver/output state.
+
+Cancel subscriptions explicitly. The last cancellation releases unused reserved
+capacity and its Tree binding. Target/Window retirement and Tree close release
+that storage as well; Window retirement also drops its queued snapshots. A
+callback fault releases its delivered packet and preserves still-pending input.
+Self cancellation keeps the callback capture alive until its scope exits.
+
+These are explicit bounded C3 and deferred-timing adaptations of pinned GPUI
+pending-input observation. They do not report key handling. T211 still requires
+App-global resolved-key observation and the scoped consumer that drives real
+binding/action/raw/editor routing.

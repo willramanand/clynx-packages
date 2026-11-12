@@ -330,6 +330,7 @@ struct State @private
     KeyArm key_arm;
     ChordState chords;
     gpui::ReleaseWatch pause_watch;
+    gpui::PendingInputSource* pending_input_source;
     gpui::EntityId pause_owner;
     input::ModifierState modifiers;
     bindings::NamedKeymap command_map;
@@ -441,6 +442,11 @@ fn void? Tree.close(&self)
 {
     State* state = validate_tree(self)!;
     if (state.active || listener_tree_busy(self)) return FRAME_BUSY~;
+    if(state.pending_input_source)
+    {
+        uint guard=enter_listener_tree(self)!;defer leave_listener_tree(guard);
+        gpui::close_pending_source(state.pending_input_source);
+    }
     close_semantics(state)!;
     close_listeners(state)!;
     close_file_drop(state);

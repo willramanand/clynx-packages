@@ -2,7 +2,7 @@
   "schema": 1,
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
-  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete.",
+  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete. Two selected pending-input Window/Context methods now have behavior-reviewed copied/deferred C3 mappings; App-global resolved-keystroke consumption remains open.",
   "mappings": [
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::as_mut",
@@ -2106,6 +2106,60 @@
         {
           "path": "docs/validation-focus-identity.md",
           "detail": "Expired/reused/closed/thread/capacity and nonacquiring equality cases."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::pending_input",
+      "status": "adapted",
+      "reason": "V249 copies up to four actually received logical keys and original preview into caller-owned storage, with captured layout and explicit timed/paused remainder. Focus/blur retires resolver authority. Explicit clocks, bounded copied output, checked faults and owner-release reconciliation replace Rust borrowed Option/status. This inspection does not report key handling or establish global observer completion.",
+      "implementation": [
+        {
+          "path": "src/input/pending_snapshot.c3",
+          "detail": "Atomic copied received-key/layout and timeout snapshots."
+        },
+        {
+          "path": "src/ui/window/pending_input.c3",
+          "detail": "Checked retained Window/Context inspection facade."
+        },
+        {
+          "path": "src/ui/elements/chords.c3",
+          "detail": "Actual resolver and released-pause-owner staging."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-pending-input.md",
+          "detail": "Executed native/portable checked O1 and portable unchecked O1 headless inspection, scope, output, layout and timing cases."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_pending_input",
+      "status": "adapted",
+      "reason": "V250 fixed-Window weak-target subscriptions are immediately active without a fabricated initial callback; real resolver/focus/timeout transitions enqueue independent snapshots with registration cutoff and expiring capture/Window/model scopes. Heap cancellation packet, notice/effect capacity and serial budget are reserved before nonempty publication. Explicit adopt/clone/cancel, bounded capacity and App.flush timing are C3 adaptations; App-global resolved-keystroke observation and scoped consumption remain T211 gaps.",
+      "implementation": [
+        {
+          "path": "src/core/window_pending_observation.c3",
+          "detail": "Typed weak-target fixed-Window captures and scoped callbacks."
+        },
+        {
+          "path": "src/core/window_pending_packets.c3",
+          "detail": "Reserved publication/cancellation transport and deterministic cleanup."
+        },
+        {
+          "path": "src/ui/elements/timeout.c3",
+          "detail": "Real pause and disposal-time resume publications."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-pending-observation.md",
+          "detail": "Executed focused delivery, fault/ownership, capacity, serial, timing and retirement cases."
+        },
+        {
+          "path": "tests/unit/pending_observation.c3",
+          "detail": "Real resolver paths and checked callback scopes."
         }
       ]
     }
