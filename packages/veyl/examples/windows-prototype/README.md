@@ -15,6 +15,11 @@ The app uses installed Windows fonts and generated original artwork, without Kit
 The toolbar uses native minimize, maximize/restore and fullscreen controls.
 Reduced motion replaces the changing progress-bar width with a static track;
 background verification and its numeric progress continue.
+Navigation and library selection colors ease to their new state over180ms;
+verification progress eases over120ms. These finite transitions use the shared
+Timeline/frame scheduler and advance only after successful native presentation.
+Reduced motion applies static endpoints immediately. Completed or cancelled
+transitions leave no recurring idle frame requests.
 Settings can open a native folder picker and an information prompt. The chosen
 folder is a session-only preference; sample verification does not write into it.
 The export action selects a destination with the native save dialog; it writes

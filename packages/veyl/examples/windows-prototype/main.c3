@@ -13,7 +13,7 @@ fn void? run_native()
     session.monitor_scale(initial.scale,{initial.bounds.width,initial.bounds.height})!;
     gpu::Input* batch=mem::new(gpu::Input);defer mem::free(batch);
     (void)session.refresh()!;
-    (void)gpu::draw(renderer,session.tree.quads()!,session.tree.text_pixels()!,session.tree.image_pixels()!)!;
+    session.presented(gpu::draw(renderer,session.tree.quads()!,session.tree.text_pixels()!,session.tree.image_pixels()!)!)!;
     gpu::window_command(renderer,platform::windowing::Command.SHOW)!;
     gpu::window_command(renderer,platform::windowing::Command.ACTIVATE)!;
     while(desktop::poll(&session.app,renderer,batch,true,session.app.wait_ms(uint::max)!)!)
@@ -40,7 +40,7 @@ fn void? run_native()
         bool repaint=session.refresh()!;
         // Event handlers may have already rebuilt the scene before the batch
         // ends; presenting the committed scene is independent of rebuilding it.
-        if(repaint || batch.dirty || batch.count)(void)gpu::draw(renderer,session.tree.quads()!,session.tree.text_pixels()!,session.tree.image_pixels()!)!;
+        if(repaint || batch.dirty || batch.count)session.presented(gpu::draw(renderer,session.tree.quads()!,session.tree.text_pixels()!,session.tree.image_pixels()!)!)!;
         (void)gpu::text_input(renderer,session.tree.text_input(session.controller.composing)!)!;
     }
     if(gpu::errors(renderer)!)return gpu::RENDER_FAILED~;

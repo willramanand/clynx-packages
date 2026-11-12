@@ -8,7 +8,8 @@
     "src/text",
     "src/render",
     "src/runtime",
-    "src/platform/services"
+    "src/platform/services",
+    "src/platform/application"
   ],
   "commonFiles": [
     "src/platform/contracts.c3",
@@ -86,7 +87,8 @@
     "src/layout/taffy",
     "src/render/path",
     "src/render/svg",
-    "src/platform/services"
+    "src/platform/services",
+    "src/platform/application"
   ],
   "portableCheckFiles": [
     "src/platform/contracts.c3",
@@ -126,6 +128,7 @@
     "tests/support/desktop_services.c3",
     "tests/support/window_controls.c3",
     "tests/support/pointer.c3",
+    "tests/support/application.c3",
     "src/platform/windowing.c3"
   ]
 }

@@ -18,6 +18,8 @@ Build with `./tools/build-prototype.ps1`; use `./tools/run-prototype.ps1` to ope
 [Density, animation and pointer APIs](docs/dpi-animation-input.md) now have
 [optimized native/portable validation](docs/validation-t167-t169.md), including
 fresh text masks and GPU previews at 100%, 150% and 200% display scaling.
+[Application lifecycle](docs/application-lifecycle.md), [style refinement](docs/styles.md)
+and spring/motion services have [combined validation](docs/validation-t170-t173.md).
 
 Static [SVG assets](docs/svg-assets.md) now parse once into checked owned documents
 and rasterize color or tinted alpha icons through the existing image renderer.

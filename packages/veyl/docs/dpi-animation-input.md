@@ -32,6 +32,14 @@ before closing resources they retain, and keep the App header alive while handle
 exist. This scheduler uses App-global timer pacing rather than a native display
 link. It does not read or change operating-system motion preferences.
 
+Copied SpringConfig/State values add analytic underdamped, critical and overdamped
+motion, moving-target ramps and conservative settlement times. SpringDuration
+represents infinity explicitly. SpringMotion preserves velocity when retargeted
+and supports pause, stop, complete, cancel and reduced-motion sampling. The caller
+owns its clock and frame requests. SampledSpring preserves overshoot between
+exact endpoints; scalar AnimationPhase helpers support arbitrary interpolation
+ranges. Generic target projections and retained spring Element wrappers remain.
+
 Pointer events carry explicit button, pressed-button and click-count metadata.
 The native adapter supports primary, secondary, middle, back and forward buttons
 and leave events. Legacy authored events with button NONE keep primary behavior.

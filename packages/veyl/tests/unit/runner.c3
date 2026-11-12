@@ -23,6 +23,8 @@ import styled_glyph_line_checks, native_styled_glyph_line_checks;
 import window_controls_checks, native_window_controls_checks;
 import desktop_services_checks, native_desktop_services_checks;
 import animation_checks, frame_scheduler_checks, frame_scheduler_probe_checks;
+import spring_checks, style_refinement_checks;
+import application_checks, application_native_checks;
 import pointer_checks, native_pointer_checks;
 import dpi_density_checks, native_dpi_density_checks;
 import fallback_checks, native_fallback_checks;
@@ -145,6 +147,8 @@ fn void run()
     window_controls_checks::run(); native_window_controls_checks::run();
     desktop_services_checks::run(); native_desktop_services_checks::run();
     animation_checks::run(); frame_scheduler_checks::run(); frame_scheduler_probe_checks::run();
+    spring_checks::run(); style_refinement_checks::run();
+    application_checks::run(); application_native_checks::run();
     pointer_checks::run(); native_pointer_checks::run();
     dpi_density_checks::run(); native_dpi_density_checks::run();
     owned_focus_checks::run(); tracked_focus_checks::run();

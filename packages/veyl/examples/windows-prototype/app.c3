@@ -1,6 +1,6 @@
 module waypoint;
 import gpui @public, gpui::desktop, gpui::entity, gpui::tasks, gpui::background, gpu, ui, ui::elements, ui::text_input;
-import image, input, text::composition, text::editing, platform::clipboard, platform::windowing, platform::services, std::io, std::math, libc;
+import image, input, text::composition, text::editing, platform, platform::clipboard, platform::windowing, platform::services, std::io, std::math, libc;
 alias el=module ui::elements;
 alias edit=module text::editing;
 struct Session
@@ -14,6 +14,7 @@ struct Session
     platform::services::Path folder,export_path; // Copied app-owned dialog values.
     bool maximized,fullscreen,quit;
     uint frames;
+    Motion motion;
 }
 fn image::Owner? make_art(image::Registry* registry)
 {
@@ -30,6 +31,7 @@ fn image::Owner? make_art(image::Registry* registry)
 }
 fn void Session.dispose(&self)
 {
+    if(self.motion.request.app)self.motion.request.dispose();
     if(self.job.token.app){self.job.cancel()!!;self.job.release()!!;}
     if(self.tree_ready){self.tree.close()!!;self.tree_ready=false;}
     if(self.model.store)self.model.release()!!;
@@ -43,15 +45,17 @@ fn void Session.dispose(&self)
 fn void? Session.init(&self,bool headless)
 {
     self.headless=headless;self.size={1160,780};self.scale=1;
-    self.app.init()!;self.app_ready=true;defer catch self.dispose();
+    self.app.init(headless?&deterministic_clock:&platform::ticks)!;self.app_ready=true;defer catch self.dispose();
     self.store=mem::new(ModelStore);self.store.init(&self.app)!;self.store_ready=true;
     self.model=self.store.new(initial_model()!)!;
+    self.motion.init(self.model.read(&self.app)!);
     self.tree.init(&self.app)!;self.tree_ready=true;
     self.images.init()!;self.images_ready=true;self.art=make_art(&self.images)!;
     self.controller=mem::new(ui::text_input::Controller);
 }
 fn void? Session.publish(&self,Model value)
 {
+    self.sync_motion(value)!;
     self.model.@update(&self.app;ModelContext context){context.set(value)!;}!;
     self.app.invalidate()!;
 }
@@ -292,5 +296,6 @@ fn void? headless()
     (void)session.handle({.kind=input::Kind.KEY_DOWN,.key=input::Key.ENTER},&consumed)!;
     (void)session.handle({.kind=input::Kind.KEY_UP,.key=input::Key.ENTER},&consumed)!;
     ensure(session.model.read(&session.app)!.screen==Screen.OVERVIEW,"Keyboard activation runs the same production navigation action as pointer clicks");
-    io::printfn("Waypoint headless passed: %d production frames, all screens/skins/sizes, pointer+keyboard+text+scroll, async verify/cancel, settings and checked cleanup.",session.frames);
+    session.check_motion()!;motion_cleanup_check()!;
+    io::printfn("Waypoint headless passed: %d production frames, all screens/skins/sizes, pointer+keyboard+text+scroll, async verify/cancel, settings, presentation-driven finite motion/reduced-motion/idle/cancel and checked cleanup.",session.frames);
 }

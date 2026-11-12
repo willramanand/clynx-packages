@@ -22,6 +22,8 @@ import styled_glyph_line_checks, styled_glyph_line_probe_checks;
 import window_controls_checks, window_controls_probe_checks;
 import desktop_services_checks, desktop_services_probe_checks;
 import animation_checks, frame_scheduler_checks, frame_scheduler_probe_checks;
+import spring_checks, style_refinement_checks;
+import application_checks, application_probe_checks;
 import pointer_checks, pointer_probe_checks;
 import dpi_density_checks;
 import text_system_checks, text_system_probe_checks;
@@ -136,6 +138,8 @@ fn int main()
     window_controls_checks::run(); window_controls_probe_checks::run();
     desktop_services_checks::run(); desktop_services_probe_checks::run();
     animation_checks::run(); frame_scheduler_checks::run(); frame_scheduler_probe_checks::run();
+    spring_checks::run(); style_refinement_checks::run();
+    application_checks::run(); application_probe_checks::run();
     pointer_checks::run(); pointer_probe_checks::run();
     dpi_density_checks::run();
     owned_focus_checks::run(); tracked_focus_checks::run();

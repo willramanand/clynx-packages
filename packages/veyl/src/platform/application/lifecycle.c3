@@ -1,0 +1,61 @@
+module platform::application;
+import gpui @public, gpui::action, gpui::deferred_app, gpui::deferred_values;
+struct QuitCapture @private { Runtime* runtime; ulong identity; }
+fn void? post_quit(deferred_values::View{QuitCapture} capture,gpui::App* app) @private
+{
+    QuitCapture value=capture.read()!;
+    State* state=runtime_state(value.runtime)!;
+    if (value.identity!=value.runtime.identity || value.runtime.app!=app) return CLOSED~;
+    state.quit_deferred={}; state.quit_requested=false;
+    if (state.busy) { state.last_error=BUSY; return BUSY~; }
+    if (state.phase!=Phase.STARTING && state.phase!=Phase.RUNNING) return INVALID_PHASE~;
+    if (catch error=state.quit()) { state.last_error=error; return error~; }
+    state.quit_posted=true;
+}
+fn bool? Runtime.request_quit(&self)
+{
+    // Native Windows quit targets the owning OS thread's message queue; it
+    // does not isolate other applications/windows sharing that same queue.
+    State* state=runtime_state(self)!;
+    if (state.phase!=Phase.STARTING && state.phase!=Phase.RUNNING) return INVALID_PHASE~;
+    if (state.quit_requested || state.quit_posted) return false;
+    state.quit_deferred=deferred_app::schedule{QuitCapture}(self.app,{self,self.identity},&post_quit)!;
+    state.quit_requested=true; return true;
+}
+fn void clear_launch(Runtime* runtime) @private
+{
+    State* state=runtime.state;
+    state.mutating=true; retire_callback(state,(uint)CallbackKind.LAUNCH); state.mutating=false;
+}
+fn void? Runtime.start(&self)
+{
+    State* state=runtime_state(self)!;
+    if (state.busy) return BUSY~;
+    if (state.phase!=Phase.CREATED) return INVALID_PHASE~;
+    state.phase=Phase.STARTING; fault error;
+    if (catch failure=invoke(self,{CallbackKind.LAUNCH,(gpui::action::Id)0})) error=failure;
+    clear_launch(self);
+    if (error) { state.quit_deferred.cancel()!; state.quit_requested=false; state.phase=Phase.FAILED; return error~; }
+    state.phase=Phase.RUNNING;
+}
+fn void? Runtime.finish(&self)
+{
+    State* state=runtime_state(self)!;
+    if (state.busy) return BUSY~;
+    if (state.phase==Phase.FINISHED) return;
+    if (state.phase!=Phase.RUNNING) return INVALID_PHASE~;
+    state.phase=Phase.FINISHING; state.quit_deferred.cancel()!; state.quit_requested=false;
+    fault error;
+    // Windows invokes its bool-returning quit callback after loop exit and
+    // ignores that bool. It is not an application quit-veto protocol.
+    if (catch failure=invoke(self,{CallbackKind.QUIT,(gpui::action::Id)0})) error=failure;
+    state.phase=Phase.FINISHED;
+    if (error) return error~;
+}
+macro void? Runtime.@run(&self; @body())
+{
+    self.start()!;
+    defer (void)self.finish();
+    @body();
+    self.finish()!;
+}

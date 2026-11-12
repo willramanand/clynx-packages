@@ -14,10 +14,11 @@ fn void? label(el::Frame frame,el::Node parent,el::Key key,String value,float si
     if(!height)element=element.height(el::content());
     (void)frame.add(parent,element)!;
 }
-fn void? button(el::Frame frame,el::Node parent,el::Key key,ui::Action action,String title,Palette p,bool active=false,float width=0)
+fn void? button(el::Frame frame,el::Node parent,el::Key key,ui::Action action,String title,Palette p,bool active=false,float width=0,float strength=-1)
 {
-    el::Element element=el::box(key,42).inset(12).rounded(p.radius/2).border(1,active?p.accent:p.line)
-        .bg(active?p.raised:p.panel).hover_bg(p.hover).pressed_bg(p.line).focus_ring(p.accent).on_click(action).shaped_label(title,14.5f,active?p.accent:p.text);
+    if(strength<0)strength=active?1:0;
+    el::Element element=el::box(key,42).inset(12).rounded(p.radius/2).border(1,motion_color(p.line,p.accent,strength))
+        .bg(motion_color(p.panel,p.raised,strength)).hover_bg(p.hover).pressed_bg(p.line).focus_ring(p.accent).on_click(action).shaped_label(title,14.5f,motion_color(p.text,p.accent,strength));
     if(width)element=element.width(el::px(width));
     (void)frame.add(parent,element)!;
 }
@@ -27,7 +28,7 @@ fn void? heading(el::Frame frame,el::Node parent,Model value,Palette p)
     String caption=value.screen==Screen.OVERVIEW?"A place for the things you want to make and explore.":value.screen==Screen.LIBRARY?"Browse local samples. Prepare a pack, then open its preview.":value.screen==Screen.ACTIVITY?"Your sample preparation and preview history.":"Your workspace, with an app-owned look and feel.";
     label(frame,parent,(el::Key)41,caption,14,p.muted,28)!;
 }
-fn void? overview(el::Frame frame,el::Node parent,Model value,Palette p,image::Owner art,bool narrow)
+fn void? overview(el::Frame frame,el::Node parent,Model value,Palette p,image::Owner art,bool narrow,Motion* motion)
 {
     el::Element hero_style=el::box((el::Key)60,narrow?260:176).bg(p.raised).rounded(p.radius).inset(16);
     hero_style=narrow?hero_style.column(16,8):hero_style.row(16,20);
@@ -52,10 +53,10 @@ fn void? overview(el::Frame frame,el::Node parent,Model value,Palette p,image::O
     if(value.running)
     {
         label(frame,parent,(el::Key)63,"A sample pack is being checked on background workers.",14,p.accent,28)!;
-        (void)frame.add(parent,el::box((el::Key)64,8).width(el::percent(value.reduced_motion?1:(float)value.progress/100)).bg(value.reduced_motion?p.line:p.accent).rounded(4))!;
+        (void)frame.add(parent,el::box((el::Key)64,8).width(el::percent(value.reduced_motion?1:motion.progress.value[0])).bg(value.reduced_motion?p.line:p.accent).rounded(4))!;
     }
 }
-fn void? library(el::Frame frame,el::Node parent,Model value,Palette p,image::Owner art,bool narrow,ui::text_input::Controller* controller)
+fn void? library(el::Frame frame,el::Node parent,Model value,Palette p,image::Owner art,bool narrow,ui::text_input::Controller* controller,Motion* motion)
 {
     text::composition::Preview preview;
     String query=value.search.value()!; edit::Selection selection=value.search.selection()!;
@@ -72,8 +73,9 @@ fn void? library(el::Frame frame,el::Node parent,Model value,Palette p,image::Ow
     {
         if(!matches(item.title,query) && !matches(item.category,query))continue;
         found++;
-        el::Node row=frame.add(list,el::box((el::Key)(100+i),value.dense?46:70).column(12,2).bg(value.selected==i?p.raised:p.panel)
-            .border(1,value.selected==i?p.accent:p.line).rounded(p.radius/2).hover_bg(p.hover).focus_ring(p.accent).on_click((ui::Action)(ITEM_ACTION+i)))!;
+        float strength=motion.selection.value[i];
+        el::Node row=frame.add(list,el::box((el::Key)(100+i),value.dense?46:70).column(12,2).bg(motion_color(p.panel,p.raised,strength))
+            .border(1,motion_color(p.line,p.accent,strength)).rounded(p.radius/2).hover_bg(p.hover).focus_ring(p.accent).on_click((ui::Action)(ITEM_ACTION+i)))!;
         label(frame,row,(el::Key)1,item.title,16,p.text,value.dense?22:25)!;
         if(!value.dense)label(frame,row,(el::Key)2,value.ready[i]?"READY / sample pack verified":item.category,11.5f,value.ready[i]?p.accent:p.muted,18)!;
     }
@@ -85,7 +87,7 @@ fn void? library(el::Frame frame,el::Node parent,Model value,Palette p,image::Ow
     if(value.running && value.job_item==value.selected)
     {
         char[64] progress;label(frame,detail,(el::Key)4,(String)io::bprintf(&progress,"Verifying sample pack / %d%%",value.progress)!,13,p.accent,22)!;
-        (void)frame.add(detail,el::box((el::Key)5,7).width(el::percent(value.reduced_motion?1:(float)value.progress/100)).bg(value.reduced_motion?p.line:p.accent).rounded(3))!;
+        (void)frame.add(detail,el::box((el::Key)5,7).width(el::percent(value.reduced_motion?1:motion.progress.value[0])).bg(value.reduced_motion?p.line:p.accent).rounded(3))!;
         button(frame,detail,(el::Key)6,CANCEL_JOB,"Cancel preparation",p)!;
     }
     else
@@ -140,7 +142,7 @@ fn void? render(Session* session)
         el::Element nav=narrow?el::box((el::Key)2,58).width(el::percent(1)).row(10,6):el::box((el::Key)2,0).height(el::percent(1)).width(el::px(194)).column(18,10);
         el::Node sidebar=frame.add(base,nav.bg(p.panel))!;
         if(!narrow){label(frame,sidebar,(el::Key)1,"WAYPOINT",19,p.accent,48)!;label(frame,sidebar,(el::Key)2,value.skin==Skin.GLACIER?"GLACIER EDITION":"COPPER EDITION",10.5f,p.muted,30)!;}
-        for(uint i=0;i<4;i++)button(frame,sidebar,(el::Key)(10+i),(ui::Action)(i+1),screen_name(bitcast(i,Screen)),p,(uint)value.screen==i,narrow?math::max(1.0f,(logical_width-50)/4):0)!;
+        for(uint i=0;i<4;i++)button(frame,sidebar,(el::Key)(10+i),(ui::Action)(i+1),screen_name(bitcast(i,Screen)),p,(uint)value.screen==i,narrow?math::max(1.0f,(logical_width-50)/4):0,session.motion.navigation.value[i])!;
         if(!narrow)label(frame,sidebar,(el::Key)30,"Local samples / native C3",11,p.muted,70)!;
         el::Element main_style=el::box((el::Key)3,0).column(narrow?16:26,12).scroll_y();
         main_style=narrow?main_style.width(el::percent(1)).height(el::px(0)).grow():main_style.width(el::px(0)).grow().height(el::percent(1));
@@ -154,8 +156,8 @@ fn void? render(Session* session)
         heading(frame,main,value,p)!;
         switch(value.screen)
         {
-            case Screen.OVERVIEW:overview(frame,main,value,p,session.art,narrow)!;
-            case Screen.LIBRARY:library(frame,main,value,p,session.art,narrow,session.controller)!;
+            case Screen.OVERVIEW:overview(frame,main,value,p,session.art,narrow,&session.motion)!;
+            case Screen.LIBRARY:library(frame,main,value,p,session.art,narrow,session.controller,&session.motion)!;
             case Screen.ACTIVITY:activity_screen(frame,main,value,p)!;
             case Screen.SETTINGS:settings(frame,main,value,p)!;
         }

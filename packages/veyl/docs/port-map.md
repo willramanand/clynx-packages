@@ -1,5 +1,12 @@
 # Port boundaries and source references
 
+T170–T173 adapt pinned GPUI Windows application/menu behavior, `style.rs`
+refinements, `elements/animation.rs` and `spring.rs` into checked C3 values and
+explicit lifecycle/ownership. Source attribution remains in the implementation.
+The App-global timer/presentation boundary, explicit style inheritance and
+caller-owned scalar spring state are documented adaptations rather than claims
+of complete Rust facade or native display-link parity.
+
 T87 extends the engine using pinned GPUI layout conversion and device-pixel
 semantics from `style.rs` (blob `323c79e004fef41ffce959ac67eee2600ab50d39`),
 `util.rs` (`13ee752dadf00ac0f4f2e450bb908ba544550943`) and grid placement in
