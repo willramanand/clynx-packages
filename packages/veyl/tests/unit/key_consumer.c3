@@ -186,4 +186,22 @@ fn void editor_fault_and_retirement()
     result=dispatch(f,map,{.kind=input::Kind.KEY_UP,.key=input::Key.SPACE},5,&trace,Mode.RETIRE)!!;
     check(result.retired && !result.consumed && @fault_is(f.a.info(),windows::STALE_WINDOW),"Requested retirement skips remaining defaults and removes Window after consumer scopes release");f.close();mem::free(f);
 }
-fn void run(){numeric_and_defaults();chords_replay_and_expiry();named_candidates();fallback_cause();target_pin();shared_raw_target();accepted_action_retirement();editor_fault_and_retirement();io::printn("Scoped key consumer checks passed");}
+fn void v256_resolved_numeric_candidates()
+{
+    fakes::Fixture* f=fixture();b::NamedKeymap* named=mem::new(b::NamedKeymap);defer mem::free(named);
+    b::ResolvedKeymap* resolved=mem::new(b::ResolvedKeymap);defer mem::free(resolved);
+    b::ScopePath* scopes=mem::new(b::ScopePath);defer mem::free(scopes);
+    b::Stroke[1] keys={{input::Key.F5,input::CONTROL}};
+    (void)named.add_binding(keys[..],{.action=(ui::Action)1})!!;(void)named.add_binding(keys[..],{.action=(ui::Action)2})!!;
+    el::Tree* tree=&windows::access(f.a)!!.tree;tree.key_scopes(tree.state.action_root,scopes)!!;named.resolve(scopes,resolved)!!;
+    uint calls;ui::Action[4] seen;
+    windows::KeyDispatchResult result=keys::@dispatch{fakes::TargetState}(f.a,f.target,&resolved.map,down(input::Key.F5,input::CONTROL),0;windows::KeyStep step,windows::KeyControl control,entity::Context{fakes::TargetState} model,windows::Context window)
+    {
+        if(step.phase==windows::KeyPhase.ACTION){seen[calls++]=step.action.action;if(step.action.action==(ui::Action)2)control.propagate()!!;}
+    }!!;
+    check(resolved.map.ordered && calls==2 && seen[0]==(ui::Action)2 && seen[1]==(ui::Action)1 && result.commands==1 && !result.raw_steps,"V256 resolved numeric Keymap propagates through ordered candidates before raw fallback");
+    Trace trace;result=dispatch(f,&resolved.map,down(input::Key.F5,input::CONTROL),1,&trace,Mode.PROPAGATE)!!;
+    check(trace.actions==2 && trace.seen[0]==(ui::Action)2 && trace.seen[1]==(ui::Action)1 && !result.commands && result.raw_steps==1 && !result.consumed,"V256 all propagated resolved candidates replay original input exactly once");
+    f.close();mem::free(f);
+}
+fn void run(){numeric_and_defaults();chords_replay_and_expiry();named_candidates();fallback_cause();target_pin();shared_raw_target();accepted_action_retirement();editor_fault_and_retirement();v256_resolved_numeric_candidates();io::printn("Scoped key consumer checks passed");}

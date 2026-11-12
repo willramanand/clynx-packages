@@ -30,9 +30,9 @@ Reference: pinned GPUI `Window::dispatch_key_event` and `replay_pending_input`
 in `crates/gpui/src/window.rs`, commit
 `f0d896f2c18a543335eb155f729d36b624695591`. Explicit checked scopes, owned packet
 replay and native key-ticket acknowledgement remain documented C3 adaptations.
-T211 remains open for the next concrete API check: ordered binding candidates
-when a resolved Keymap is supplied to the numeric consumer, which currently
-stages only one candidate outside the named-map path. Native key-ticket/live
+The subsequent [V256 check](validation-resolved-key-candidates.md) covers ordered
+binding candidates supplied through a resolved numeric Keymap. T211 remains open
+for remaining key-listener/API policy closure; native key-ticket/live
 qualification remains separately tracked by T43. Fixed planning progress stays 60% overall
 and 67% Windows. No native desktop, broad IME/accessibility or performance
 qualification is claimed.

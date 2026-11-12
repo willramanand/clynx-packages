@@ -176,7 +176,12 @@ fn void? start_command(KeyDispatchState* work,elements::KeyMatch match) @private
     else
     {
         work.route=elements::binding_route_impl(tree,&work.map,match,work.composing,null,false,match.origin)!;
-        work.candidates={.count=1};work.candidates.storage[0]={match.action,match.context,true};
+        if(work.map.ordered)
+        {
+            kb::ContextPath path=tree.key_contexts(match.origin)!;
+            work.candidates=work.map.candidates(match.keys,path.storage[:path.count],match.repeat,&match.evidence)!;
+        }
+        else {work.candidates={.count=1};work.candidates.storage[0]={match.action,match.context,true};}
     }
     work.action_binding=true;work.action_resume=KeyStage.ITEM;work.stage=KeyStage.ACTION;
 }

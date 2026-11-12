@@ -6,6 +6,9 @@ use the `when` variants. The call pins the target explicitly, holds a checked
 Window scope and enters a mutable target scope around each lexical callback.
 It drives the actual committed Tree resolver.
 Maps, packet results and context snapshots are staged on the heap.
+The numeric adapter also accepts an ordered `Keymap` produced by
+`NamedKeymap.resolve`; it tries the same evidence-filtered candidates in order,
+then replays original input once if every action propagates.
 
 The lexical body receives `KeyStep`, `KeyControl`, the typed model context and
 the event Window context. It runs at three stages:
