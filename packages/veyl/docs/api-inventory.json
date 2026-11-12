@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "dda4ed604abfbfa37ed3e1f7fa5243fdb683c1f9342690bd28b9983a9c41de6d",
+  "parity_map_digest": "a9e4bd1be870681133c050e9055cb28d2925ae078e08d512d6681996c93fad26",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -4628,7 +4628,38 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::on_missing_glyphs",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "C3 exposes explicit bind_text_system/unbind_text_system, typed payload registration with checked adopt/clone ownership, and one detached foreground receiver. Callback and report/capture views are checked against App, subscription, binding and delivery generation; they expire at callback exit, including self-cancellation. Main-thread delivery and explicit cancellation/disposal preserve ownership without Rust implicit drops or move guarantees. The Windows glyph sink is intentionally a no-op, and injected-report callback tests do not demonstrate actual glyph detection; API semantic coverage remains unset.",
+        "implementation": [
+          {
+            "path": "src/text/reporting/app_bridge.c3",
+            "detail": "Explicit App/TextSystem binding, receiver lifecycle and foreground dispatch."
+          },
+          {
+            "path": "src/text/reporting/app_callbacks.c3",
+            "detail": "Typed callback registration, replacement, cancellation and generation lifecycle."
+          },
+          {
+            "path": "src/text/reporting/app_views.c3",
+            "detail": "Checked ephemeral report and payload capture views."
+          },
+          {
+            "path": "src/core/app_text_service.c3",
+            "detail": "Core App foreground work, wake, error and close hook contract for the reporting bridge."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/app-missing-glyphs.md",
+            "detail": "Public C3 semantics, ownership constraints, lifecycle and platform limitation."
+          },
+          {
+            "path": "docs/validation-app-missing-glyphs.md",
+            "detail": "Focused validation status and explicit non-detection limitation."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -151701,11 +151732,11 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 83,
+    "reviewed_items": 84,
     "statuses": {
-      "adapted": 77,
+      "adapted": 78,
       "partial": 6,
-      "unreviewed": 5094
+      "unreviewed": 5093
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

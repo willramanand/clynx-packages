@@ -9,4 +9,17 @@ lifetime checks enabled in optimized builds. Do not claim memory safety or OS
 sandboxing from these conventions. Main-thread ownership first; no Arc claim.
 Fast iteration: build/run + small ownership regression checks; broad platform,
 performance, IME and accessibility qualification deferred, never reported passed.
-No sub-agents. Preserve upstream attribution when adapting source.
+Preserve upstream attribution when adapting source.
+Use at most three concurrent sub-agents, plus the orchestrator. Create fresh
+sub-agents for each bounded task; do not reuse agents across new tasks. Keep
+useful independent work assigned while available; do not manufacture busywork.
+Prefer lighter models for well-scoped work, stronger reasoning for hard reviews.
+Give each agent narrow context and explicit file ownership; do not revert peers.
+Require concise results and verification evidence; no nested delegation beyond
+the three-agent limit.
+
+Efficiency: Windows behavior first; retain cross-platform boundaries/backlog.
+Port cohesive slices from pinned source; avoid speculative redesign.
+Read narrow file ranges and short logs; reuse verified findings.
+Use focused fast checks while editing, full optimized frozen checks at milestones.
+Batch related API reviews/documentation; keep progress reports brief.

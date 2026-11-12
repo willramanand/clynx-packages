@@ -31,6 +31,9 @@ fn void Subscription.dispose(&self){if(self.app)self.cancel()!!;}
 fn void? App.cancel_subscriptions(&self)
 {
     validate_app(self)!;if(self.global_mutating)return GLOBAL_BUSY~;
+    // Reject a fallible bulk cancellation before retiring any earlier capture.
+    foreach (&slot : self.observers)
+        if ((slot.active || slot.pending) && slot.cancel_prepare) slot.cancel_prepare(slot.state,self)!;
     for(uint i=0;i<LIMIT;i++)cancel_slot(self,i);
 }
 fn void*? window_observer_payload(Subscription token,ScopeToken context,typeid value_type) @private

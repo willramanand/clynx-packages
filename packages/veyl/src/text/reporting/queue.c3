@@ -2,12 +2,14 @@
 module text;
 import text::backend @public, ownership;
 struct QueuedMissingGlyph @private { MissingGlyph value; ulong generation; }
+alias MissingGlyphNotify @private=fn void(void* state);
 struct MissingGlyphReporting @private
 {
     QueuedMissingGlyph[MISSING_GLYPH_LIMIT] queue; uint queue_head,queue_count;
     MissingGlyph[MISSING_GLYPH_LIMIT] history; uint history_head,history_count;
     ulong generation,history_generation,receiver_lease;
     bool taken,active,closed,enabled;
+    void* notify_state; MissingGlyphNotify notify;
 }
 fn MissingGlyphReporting* missing_reporting_state(TextSystem* system) @private
 {
@@ -37,6 +39,7 @@ fn void? MissingGlyphSink.report(self,MissingGlyph[] reports)
         uint slot=(state.queue_head+state.queue_count)%MISSING_GLYPH_LIMIT;
         state.queue[slot]={value,generation}; state.queue_count++;
     }
+    if (state.queue_count && state.notify) state.notify(state.notify_state);
 }
 fn void? missing_reporting_reset_preflight(TextSystem* system) @private
 { if (system.state.reporting && system.state.reporting.generation==ulong::max) return MISSING_GLYPH_GENERATION_EXHAUSTED~; }

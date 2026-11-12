@@ -965,3 +965,11 @@ Full1104-input native checked/portable unchecked O1,67tools and18GPUframes/
 552,960channels pass; source/font owners retire before copied fragment paint.
 TEXT-09 application/service integration and wider glyph metadata/qualification
 remain; fixed61%overall/68%Windows. See docs/validation-stored-line-transforms.md.
+
+T226/T227 add generation-aware App missing-glyph callbacks with a persistent
+detached foreground receiver and focused optimized/fast verification entries.
+Full1112-input native checked/portable unchecked O1,70tools and112 intended
+rejections pass; both focused modes pass. Windows reports are injected, not
+detection evidence. Automatic UI text-cache integration remains; fixed61%overall/
+68%Windows. Fresh bounded agents capped at3 plus orchestrator, lighter models
+for suitable tasks; see AGENTS.md and docs/validation-app-missing-glyphs.md.

@@ -3,7 +3,7 @@
 module gpui;
 excuse { INVALID_EFFECT, STALE_EVENT }
 const EFFECT_LIMIT = LIMIT * 6;
-enum EffectKind : uint { ENTITY, GLOBAL, EVENT, DEFERRED, TASK, CREATED, ACTIVATE, RELEASED, WINDOW_LIFECYCLE, WINDOW_FOCUS, KEYSTROKE, KEY_INTERCEPT }
+enum EffectKind : uint { ENTITY, GLOBAL, EVENT, DEFERRED, TASK, CREATED, ACTIVATE, RELEASED, WINDOW_LIFECYCLE, WINDOW_FOCUS, KEYSTROKE, KEY_INTERCEPT, MISSING_GLYPH }
 struct Effect { EffectKind kind; uint index; }
 alias EventDeliverFn = fn void?(void* state, App* app, EventToken token);
 struct QueuedEvent

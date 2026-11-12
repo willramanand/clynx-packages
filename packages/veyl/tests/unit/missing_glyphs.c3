@@ -1,5 +1,6 @@
 module missing_glyph_checks;
 import text @public, fallback_checks, ownership, font_fixture, std::io;
+import app_missing_glyph_checks;
 alias checks=module fallback_checks;
 fn text::MissingGlyph item(uint value)
 {
@@ -111,6 +112,7 @@ fn void provider_resets() @noinline
 }
 fn void run()
 {
+    app_missing_glyph_checks::run();
     values(); queue_and_history(); provider_resets();
     io::printn("Missing-grapheme V195 values/channel passed: copied UTF8/class, single owner, queue/dedup/FIFO/reset/overflow/atomic output and font-provider generation lifecycle");
 }

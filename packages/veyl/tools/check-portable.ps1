@@ -1,8 +1,10 @@
-param([switch]$Unchecked, [string]$Wave)
+param([switch]$Unchecked, [string]$Wave, [string]$Entry, [switch]$Fast)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/lib/verification-wave.ps1"
 $waveState=Get-VerificationWave $root $Wave
+if ($Fast -and !$Entry) { throw '-Fast requires an explicit focused entry; the complete suite remains optimized.' }
+if ($Entry -and $Entry -notmatch '^tests/focused/[A-Za-z0-9_-]+\.c3$') { throw 'Focused entry must be a C3 file directly inside tests/focused.' }
 $compiler = "$root/.local/toolchain/c3/c3c.exe"
 . "$PSScriptRoot/build/layout.ps1"
 $layout = if ($waveState) { Build-LayoutNative $root -ProjectSourceRoot $waveState.InputRoot } else { Build-LayoutNative $root }
@@ -25,7 +27,15 @@ else {
 }
 $safety = if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
 $mode = if ($Unchecked) { 'unchecked' } else { 'checked' }
-$output = Get-VerificationOutput $root $waveState 'portable' $mode 'build/portable-checks'
+$case='portable'; $liveOutput='build/portable-checks'
+if ($Entry) {
+    $sources=@($sources | Where-Object { ($_ -replace '\\','/') -ne 'tests/support/main.c3' })
+    $sources+=Resolve-VerificationInput $root $waveState $Entry -Relative
+    $case='portable-focused-'+[IO.Path]::GetFileNameWithoutExtension($Entry)
+    if ($Fast) { $case+='-fast' }
+    $liveOutput='build/'+$case+'-'+$mode
+}
+$output = Get-VerificationOutput $root $waveState $case $mode $liveOutput
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $link = $layout.Link + $pathKernel.Link + $svgKernel.Link + $textKernel.Link
 # BEGIN SCOPED VERIFICATION COMPILE
@@ -33,10 +43,12 @@ $compileLocationPushed=$false
 try {
     if ($waveState) { Push-Location -LiteralPath $waveState.InputRoot; $compileLocationPushed=$true }
     else { Push-Location -LiteralPath $root; $compileLocationPushed=$true }
-    & $compiler compile @sources -O1 $safety --wincrt=dynamic -o "$output/core-ui-checks" @link
+    $optimization=if ($Fast) { '-O0' } else { '-O1' }
+    & $compiler compile @sources $optimization $safety --wincrt=dynamic -o "$output/core-ui-checks" @link
 } finally { if ($compileLocationPushed) { Pop-Location } }
 # END SCOPED VERIFICATION COMPILE
 if ($LASTEXITCODE) { throw 'Portable core/UI compilation failed.' }
 foreach ($file in ($layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles + $textKernel.RuntimeFiles)) { Copy-Item -LiteralPath $file -Destination $output }
 & "$output/core-ui-checks.exe"
 if ($LASTEXITCODE) { throw 'Portable core/UI checks failed.' }
+if ($Entry) { Write-Host "Focused portable entry passed: $Entry ($optimization $safety); full-suite qualification is separate." }

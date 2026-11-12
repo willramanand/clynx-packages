@@ -56,6 +56,7 @@ struct ObserverSlot
     CreationDeliver creation_deliver;
     typeid creation_type;
     ulong order, after_event;
+    ObserverCancelPrepare cancel_prepare; ObserverCancelNotify cancel_notify;
 }
 struct Subscription { App* app; ulong app_identity, generation; uint slot; }
 // Private shared dependency boundary; UI/window types and native ABI stay out.
@@ -82,6 +83,7 @@ struct App
     uint pending_globals_count;
     ulong global_order;
     bool global_mutating;
+    AppTextService text_service;
     Effect[EFFECT_LIMIT] effects;
     uint effect_count;
     ActivationPending[EFFECT_LIMIT] pending_activations;
@@ -132,6 +134,7 @@ fn void? App.init(&self, Clock clock = &os::ticks)
 fn void cancel_slot(App* app, uint index) @private
 {
     ObserverSlot* slot = &app.observers[index];
+    if ((slot.active || slot.pending) && slot.cancel_notify) slot.cancel_notify(slot.state,app);
     slot.active = false;slot.pending=false;
     if(slot.kind==EffectKind.WINDOW_LIFECYCLE && slot.lifecycle_kind==WindowNoticeKind.PENDING_INPUT)pending_listener_cancelled(app,slot.lifecycle_route);
     if (!slot.running && slot.state)
@@ -141,7 +144,7 @@ fn void cancel_slot(App* app, uint index) @private
         slot.state = null;
         if(slot.kind==EffectKind.RELEASED)release_listener_cancelled(app,slot.subject);
         slot.deliver = null;
-        slot.drop = null;slot.payload=null;slot.value_type={};
+        slot.drop = null;slot.payload=null;slot.value_type={};slot.cancel_prepare=null;slot.cancel_notify=null;
         bool mutating=app.global_mutating;app.global_mutating=true;defer app.global_mutating=mutating;
         drop(state);
     }
@@ -171,6 +174,7 @@ fn void? App.close(&self)
     self.discard_events()!;
     self.discard_created()!;
     for (uint i = 0; i < LIMIT; i++) cancel_slot(self, i);
+    if (self.text_service.close) { self.text_service.close(self.text_service.state); self.text_service={}; }
     self.discard_releases()!;self.discard_window_notices()!;self.discard_keystrokes()!;
     self.clear_globals(false)!;
     foreach (&watch : self.release_watches) watch.active = false;
@@ -238,6 +242,7 @@ fn void detach_resource(App* app) @private { validate_app(app)!!; app.live_resou
 fn bool? App.needs_work(&self)
 {
     validate_app(self)!;
+    if (self.text_service.pending && self.text_service.pending(self.text_service.state)) return true;
     if (self.dirty || self.effect_count > 0) return true;
     return self.background ? self.background.signal.wait(0) : false;
 }
@@ -327,6 +332,7 @@ fn Subscription? subscribe(App* app, EntityId subject, EntityId target,
     slot.subject=subject;slot.target=target;slot.state=state;slot.deliver=deliver;slot.drop=drop;
     slot.active=!pending;slot.pending=pending;slot.running=false;slot.kind=EffectKind.ENTITY;
     slot.payload=null;slot.value_type={};slot.order=++app.observer_order;slot.event_deliver=null;slot.focus_deliver=null;slot.focus_watch={};slot.focus_kind=FocusChangeKind.FOCUS;
+    slot.cancel_prepare=null;slot.cancel_notify=null;
     volatile_dependency_reads(app);
     if(pending)queue_observer_activation(app,index,slot.generation);
     return {app,app.identity,slot.generation,index+1};
@@ -339,7 +345,11 @@ fn void? Subscription.cancel(&self)
     if (self.app_identity == self.app.identity && self.slot && self.slot <= LIMIT)
     {
         ObserverSlot* slot = &self.app.observers[self.slot - 1];
-        if (slot.generation == self.generation) cancel_slot(self.app, self.slot - 1);
+        if (slot.generation == self.generation)
+        {
+            if ((slot.active || slot.pending) && slot.cancel_prepare) slot.cancel_prepare(slot.state,self.app)!;
+            cancel_slot(self.app, self.slot - 1);
+        }
     }
     *self = {};
 }
@@ -355,6 +365,7 @@ fn uint? App.flush(&self)
     pump_background(self)!;
     if (self.background) collect_background(self.background);
     promote_timers(self)!;
+    if (self.text_service.wake) self.text_service.wake(self.text_service.state);
     self.flushing = true;
     defer self.flushing = false;
     EntityId[LIMIT] batch = self.pending;
@@ -420,7 +431,13 @@ fn uint? App.flush(&self)
             else { delivered += processed; }
             continue;
         }
-        if (effect.kind == EffectKind.TASK) { delivered += run_task(self, effect.index); continue; }
+        if (effect.kind == EffectKind.TASK)
+        {
+            delivered += run_task(self, effect.index);
+            if (self.text_service.error)
+            { fault error=self.text_service.error(self.text_service.state); if (error && !first_error) first_error=error; }
+            continue;
+        }
         if (effect.kind == EffectKind.DEFERRED)
         {
             uint? processed = run_deferred(self, effect.index);
@@ -465,6 +482,9 @@ fn uint? App.flush(&self)
             dispose_event(self, &events[effect.index]);
         }
     }
+    if (self.text_service.wake) self.text_service.wake(self.text_service.state);
+    if (self.text_service.error)
+    { fault error=self.text_service.error(self.text_service.state); if (error && !first_error) first_error=error; }
     if (first_error) return first_error~;
     return delivered;
 }

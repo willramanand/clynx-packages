@@ -26,6 +26,7 @@ struct TextSystemState @private
     StyledLineCursorLeases cursors;
     LineWrapperPool wrappers;
     MissingGlyphReporting* reporting;
+    uptr reporting_app; ulong reporting_app_identity;
     FontSet provider;
 }
 struct TextSystem
@@ -66,6 +67,7 @@ fn void? TextSystem.clear(&self)
 fn void? TextSystem.close(&self)
 {
     text_system_ok(self)!; missing_reporting_close_preflight(self)!;
+    if (self.state.reporting_app) return ownership::OWNERS_REMAIN~;
     self.state.cursors.close()!; self.state.styled_wrapped_lines.close()!; self.state.styled_lines.close()!; self.state.wrapped_lines.close()!; self.state.lines.close()!;
     close_line_wrappers(self)!;
     missing_reporting_close(self);

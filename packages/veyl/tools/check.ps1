@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/lib/python.ps1"
 . "$PSScriptRoot/lib/project.ps1"
+. "$PSScriptRoot/lib/verification-wave.ps1"
 $python = Get-ProjectPython
 & $python "$PSScriptRoot/bindings/wgpu.py" --check
 if ($LASTEXITCODE) { throw 'Generated wgpu bindings drifted from pinned headers.' }
@@ -35,6 +36,8 @@ $fixtures = @(
     @{ File = 'pending_capture_plain.c3'; Sources = $uiSources; Diagnostic = 'Disposable pending capture requires adopt or clone' },
     @{ File = 'pending_capture_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable lifecycle capture requires clone_owned' },
     @{ File = 'keystroke_capture_plain.c3'; Sources = $uiSources; Diagnostic = 'Disposable keystroke capture requires adopt or clone' },
+    @{ File = 'missing_glyph_capture_plain.c3'; Sources = $uiSources; Diagnostic = 'Disposable missing-glyph capture requires adopt or clone' },
+    @{ File = 'missing_glyph_capture_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable missing-glyph capture requires explicit clone_owned' },
     @{ File = 'app_keystroke_plain.c3'; Sources = $uiSources; Diagnostic = 'Disposable App keystroke capture requires adopt or clone' },
     @{ File = 'app_keystroke_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable App keystroke capture requires clone_owned' },
     @{ File = 'key_intercept_plain.c3'; Sources = $uiSources; Diagnostic = 'Disposable interceptor capture requires adopt or clone' },
@@ -142,14 +145,19 @@ $fixtures = @(
     @{ File = 'raw_handle.c3'; Sources = @("$root/src/render/wgpu/generated/raw.c3"); Diagnostic = "Implicitly casting 'WGPUDevice' to 'WGPUBuffer'" }
 )
 New-Item -ItemType Directory -Path "$output/compile-fail" -Force | Out-Null
-foreach ($fixture in $fixtures) {
-    $sources = $fixture.Sources
-    $result = & $compiler compile-only @sources "$root/tests/compile_fail/$($fixture.File)" --obj-out "$output/compile-fail" 2>&1
-    if (!$LASTEXITCODE -or ($result -join "`n") -notmatch [regex]::Escape($fixture.Diagnostic)) {
-        throw "Compile-fail fixture did not produce its intended diagnostic: $($fixture.File): $result"
+# Keep the growing source list below Windows' command-line limit, with the
+# same explicit relative-path root used by frozen verification compiles.
+Push-Location -LiteralPath $root
+try {
+    foreach ($fixture in $fixtures) {
+        $sources = @($fixture.Sources | ForEach-Object { Get-VerificationRelativePath $root $_ })
+        $result = & $compiler compile-only @sources "tests/compile_fail/$($fixture.File)" --obj-out "$output/compile-fail" 2>&1
+        if (!$LASTEXITCODE -or ($result -join "`n") -notmatch [regex]::Escape($fixture.Diagnostic)) {
+            throw "Compile-fail fixture did not produce its intended diagnostic: $($fixture.File): $result"
+        }
+        Write-Host "Compile-time rejection passed: $($fixture.File)"
     }
-    Write-Host "Compile-time rejection passed: $($fixture.File)"
-}
+} finally { Pop-Location }
 if (!$Headless) {
     & "$output/gpui-c3.exe" --smoke
     if ($LASTEXITCODE) { throw 'Native smoke failed.' }

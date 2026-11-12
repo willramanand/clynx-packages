@@ -10,16 +10,16 @@ not a global completeness denominator.
 
 The remaining coherent packages are:
 
-1. App missing-grapheme delivery: callback replacement, generation-aware
-   subscriptions, persistent receiver/task lifetime and foreground delivery after
-   layout. The channel, history and font-reset lifecycle are implemented. The
-   pinned Windows backend still inherits an empty sink hook; transport does not
-   imply Windows detection. C3 App currently needs an explicit TextSystem binding.
-2. Application integration after stored-line transformations. Captured-glyph
-   queries, logical with_len, stored split_at and forward cursors are delivered
-   through checked owners and GlyphScene painting. See stored-line-transforms.md
-   for native paragraph-only C3 extras unavailable on fragments. Cache frame
-   hooks remain caller-driven; UI Frame/Window does not automatically invoke them.
+1. Automatic per-window cache lifecycle and application integration. App
+   missing-glyph callbacks now have checked binding, replacement, cancellation
+   and persistent foreground delivery; see app-missing-glyphs.md. Stored queries,
+   with_len, split_at and cursors are delivered. WindowTextSystem frame hooks
+   remain caller-driven; Tree/Frame must own services, transact begin/abort/commit
+   and replay cache usage ranges automatically. Rotating an unused cache is
+   insufficient: built-in preparation must consume the owned service.
+2. Backend missing-grapheme detection according to platform support. The pinned
+   Windows sink remains no-op; reporting transport and injected callback tests
+   do not establish actual detection. Broader platform reporting remains open.
 3. Retained styled wrapping and wider painting integration. Single-line
    GlyphScene painting has independent SDK-origin/mask and authored-decoration
    pixel checks, including forced positions, alignment and logical length views.
