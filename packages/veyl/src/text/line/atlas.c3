@@ -12,7 +12,7 @@ fn Run? Atlas.prepare_line(&self,TextLine line) @noinline
     if (data.force_option.enabled) return FORCE_WIDTH_UNSUPPORTED~;
     if (self.thread!=platform::thread_id()) return WRONG_THREAD~;
     if (!data.length) return {.width=data.layout.metrics.trailing_width,.height=data.layout.metrics.height};
-    return prepare(self,(String)data.storage[:data.length],data.size,0,0,false,retained_font_key(data),retained_runs_key(data),data.options,&data.layout);
+    return prepare(self,(String)data.storage[:data.length],data.size,0,0,false,retained_font_key(data),retained_runs_key(data),data.options,&data.layout,data.boundaries);
 }
 fn Run? Atlas.prepare_line_region(&self,TextLine line,uint start,uint span) @noinline
 {
@@ -22,7 +22,7 @@ fn Run? Atlas.prepare_line_region(&self,TextLine line,uint start,uint span) @noi
     if (self.thread!=platform::thread_id()) return WRONG_THREAD~;
     if (!data.length)
     { if (start) return INVALID_TEXT~; return {.width=data.layout.metrics.trailing_width,.height=data.layout.metrics.height}; }
-    return prepare(self,(String)data.storage[:data.length],data.size,start,span,true,retained_font_key(data),retained_runs_key(data),data.options,&data.layout);
+    return prepare(self,(String)data.storage[:data.length],data.size,start,span,true,retained_font_key(data),retained_runs_key(data),data.options,&data.layout,data.boundaries);
 }
 fn WrappedRun? Atlas.prepare_wrapped_line(&self,WrappedLine line,TextAlignment alignment=TextAlignment.START,float phase_y=0) @noinline
 {
@@ -31,5 +31,5 @@ fn WrappedRun? Atlas.prepare_wrapped_line(&self,WrappedLine line,TextAlignment a
     float width=data.options.enabled ? data.options.width : original.snapshot.width;
     return wrapped(self,(String)original.storage[:original.length],original.size,width,data.options.max_lines,
         retained_font_key(original),retained_runs_key(original),original.options,true,alignment,data.options.enabled,phase_y,
-        &original.layout,&original.snapshot,&data.plan);
+        &original.layout,&original.snapshot,&data.plan,original.boundaries);
 }

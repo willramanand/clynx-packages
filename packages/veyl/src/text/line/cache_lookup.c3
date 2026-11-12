@@ -1,11 +1,11 @@
 module text;
-struct LineRequest @private { String value; float size; Font primary; FontRuns fonts; LineOptions options; LineForceWidth force; }
+struct LineRequest @private { String value; float size; Font primary; FontRuns fonts; LineOptions options; LineForceWidth force; LineBoundaries boundaries; }
 fn LineRequest? line_request(TextSystem* system,String value,float size,FontId id,LineOptions options,LineForceWidth force={}) @private
 {
     Font font=system.get_font_for_id(id)!; valid(value,size)!; options=options.canonical()!;
     FontRuns fonts;
     if (value.len) { fonts.count=1; fonts.entries[0]={(uint)value.len,font}; }
-    return {value,size,font,fonts,options,force.canonical()!};
+    return {value,size,font,fonts,options,force.canonical()!,{}};
 }
 fn LineRequest? line_runs_request(TextSystem* system,String value,float size,FontIdRun[] entries,LineOptions options,FontId empty_font,LineForceWidth force={}) @private
 {
@@ -16,14 +16,14 @@ fn LineRequest? line_runs_request(TextSystem* system,String value,float size,Fon
     foreach (i,entry : entries) converted[i]={entry.length,system.get_font_for_id(entry.font)!};
     FontRuns fonts=font_runs(value,converted[:entries.len])!;
     if (!fonts.count) return INVALID_TEXT~;
-    return {value,size,fonts.entries[0].font,fonts,options,force.canonical()!};
+    return {value,size,fonts.entries[0].font,fonts,options,force.canonical()!,{}};
 }
 fn bool line_matches(TextLine line,LineRequest* request) @private
 {
     if (!line.system) return false;
     TextLineData* data=line_resource(line)!!;
     return data.size==request.size && (String)data.storage[:data.length]==request.value &&
-        same_font(data.primary,request.primary) && same_runs(data.fonts,request.fonts) && same_options(data.options,request.options) && same_force_width(data.force_option,request.force);
+        same_font(data.primary,request.primary) && same_runs(data.fonts,request.fonts) && same_options(data.options,request.options) && same_force_width(data.force_option,request.force) && same_boundaries(data.boundaries,request.boundaries);
 }
 enum PendingLineKind : uint @private { CURRENT, PREVIOUS, NEW }
 struct PendingLine @private
@@ -47,7 +47,7 @@ fn PendingLine? prepare_cached_line(LineCache* cache,LineRequest* request) @priv
         work.use=line.downgrade()!; work.caller=line.clone()!;
         work.kind=PendingLineKind.PREVIOUS; work.previous=(uint)i; published=true; return work;
     }
-    work.staged=retain_layout(cache.system,request.value,request.size,request.primary,request.fonts,request.options,request.force)!;
+    work.staged=retain_layout(cache.system,request.value,request.size,request.primary,request.fonts,request.options,request.force,request.boundaries)!;
     work.use=work.staged.downgrade()!; work.caller=work.staged.clone()!;
     work.kind=PendingLineKind.NEW; published=true; return work;
 }

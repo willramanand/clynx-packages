@@ -412,7 +412,8 @@
             "docs/validation-t141.md",
             "docs/validation-t145.md",
             "docs/validation-t149.md",
-            "docs/validation-t155.md"
+            "docs/validation-t155.md",
+            "docs/validation-t156-t159.md"
           ]
         },
         {
@@ -1068,6 +1069,11 @@
       "date": "2026-11-11",
       "earned": 53,
       "note": "T155 carries fractional sizes through retained/Atlas native shaping, widths, exact cache keys and public metadata. All four 597-input native/portable O1 modes and both 133-frame offscreen GPU modes pass (4,085,760 channels/zero mismatches per GPU run). One reviewed layout_width operation becomes scoped adapted; full styled WindowTextSystem, wrapper services, reporting and qualification keep TEXT-08 unearned. Fixed53/100 overall and 53/90 Windows (59% rounded), Kit excluded, API coverage unset."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 53,
+      "note": "T156–T159 add retained styled single/multiline WindowTextSystem services, exact shaping-boundary paint keys, pooled fragment wrapping/truncation and source-backed Windows prewarm dispatch. Four627-input native/portable O1 modes, styled16-frame and forced133-frame GPU checks in both modes and all64 compiler rejections pass. Tooling substring collision fixed; final58 tooling checks plus seven unchanged wave checks pass, as do eight API inventory checks. Selected ledger47 reviewed/45 scoped adapted/two reporting partial; not global API coverage. Full reporting/paint/platform qualification keeps TEXT-08 unearned. Fixed53/100 overall and53/90 Windows (59% rounded), Kit excluded."
     }
   ]
 }

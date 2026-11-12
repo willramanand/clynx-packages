@@ -5,12 +5,14 @@ struct WrappedRun { Run run; WrapPlan plan; }
 struct WrappedCache @private
 {
     WrappedRun result; Font font; FontRuns runs; LineOptions options;
-    sz offset,length; float size; uint max_lines; float wrap_width,phase_y; TextAlignment alignment; bool soft_wrap;
+    sz offset,length; float size; uint max_lines; float wrap_width,phase_y; TextAlignment alignment; bool soft_wrap; LineBoundaries boundaries;
 }
-fn WrappedRun? wrapped(Atlas* atlas,String value,float size,float width,uint max_lines,Font font,FontRuns runs,LineOptions options,bool paint,TextAlignment alignment,bool soft_wrap=true,float phase_y=0,backend::Layout* retained=null,ShapedLine* original=null,WrapPlan* original_plan=null) @private
+fn WrappedRun? wrapped(Atlas* atlas,String value,float size,float width,uint max_lines,Font font,FontRuns runs,LineOptions options,bool paint,TextAlignment alignment,bool soft_wrap=true,float phase_y=0,backend::Layout* retained=null,ShapedLine* original=null,WrapPlan* original_plan=null,LineBoundaries boundaries={}) @private
 {
     if ((retained!=null)!=(original!=null) || (retained!=null)!=(original_plan!=null)) return INVALID_TEXT~;
     valid(value,size)!; options=options.canonical()!; font=canonical_font(font)!;
+    valid_boundaries(value,boundaries)!;
+    if (boundaries.count && !retained) return INVALID_TEXT~;
     if (runs.count) runs=runs.canonical(value)!;
     if (!math::is_finite(width) || width<0 || width>1000000 || max_lines>WRAP_ROW_LIMIT) return INVALID_TEXT~;
     (void)row_alignment_offset(0,width,alignment)!;
@@ -25,7 +27,7 @@ fn WrappedRun? wrapped(Atlas* atlas,String value,float size,float width,uint max
         {
             if (entry.length!=value.len || (String)atlas.strings[entry.offset:entry.length]!=value) continue;
             string_offset=entry.offset;
-            if (entry.size==size && entry.wrap_width==width && entry.max_lines==max_lines && entry.phase_y==phase_y && entry.soft_wrap==soft_wrap && entry.alignment==alignment && same_font(entry.font,font) && same_runs(entry.runs,runs) && same_options(entry.options,options)) return entry.result;
+            if (entry.size==size && entry.wrap_width==width && entry.max_lines==max_lines && entry.phase_y==phase_y && entry.soft_wrap==soft_wrap && entry.alignment==alignment && same_font(entry.font,font) && same_runs(entry.runs,runs) && same_options(entry.options,options) && same_boundaries(entry.boundaries,boundaries)) return entry.result;
         }
         if (atlas.wrapped_count==atlas.wrapped_cache.len || (string_offset<0 && value.len>atlas.strings.len-atlas.string_count)) return TEXT_FULL~;
     }
@@ -64,7 +66,7 @@ fn WrappedRun? wrapped(Atlas* atlas,String value,float size,float width,uint max
         foreach (i,byte : value) atlas.strings[atlas.string_count+i]=byte;
         atlas.string_count+=value.len;
     }
-    atlas.wrapped_cache[atlas.wrapped_count++]={result,font,runs,options,string_offset,value.len,size,max_lines,width,phase_y,alignment,soft_wrap};
+    atlas.wrapped_cache[atlas.wrapped_count++]={result,font,runs,options,string_offset,value.len,size,max_lines,width,phase_y,alignment,soft_wrap,boundaries};
     atlas.x=x+pixels_w; atlas.y=y; atlas.shelf_height=math::max(shelf,pixels_h);
     return result;
 }

@@ -42,11 +42,12 @@ fn void? append_wave_regions(StyledLine* line,geometry::Regions regions,float y,
     }
     if (active) add_paint(line,{first,y,last-first,style.underline.thickness*3},color,true,true)!;
 }
-fn StyledLine? Atlas.prepare_styled(&self,String value,float size,TextRun[] runs,LineOptions options={})
+fn StyledLine? prepare_styled_layout(Atlas* self,String value,float size,TextRun[] runs,LineOptions options,backend::Layout* retained=null,ShapedLine* original=null) @private @noinline
 {
     valid(value,size)!; options=options.canonical()!; TextRuns selected=text_runs(value,runs)!;
     if (self.thread != platform::thread_id()) return WRONG_THREAD~;
-    if (!value.len) return {.height=options.height};
+    if ((retained!=null)!=(original!=null)) return INVALID_TEXT~;
+    if (!value.len) return {.height=retained ? retained.metrics.height : options.height};
     sz string_offset=-1;
     foreach (entry : self.cache[:self.count]) if (entry.length == value.len && (String)self.strings[entry.offset:entry.length] == value) { string_offset=entry.offset; break; }
     foreach (entry : self.styled_cache[:self.styled_count])
@@ -56,10 +57,18 @@ fn StyledLine? Atlas.prepare_styled(&self,String value,float size,TextRun[] runs
         if (entry.size == size && same_options(entry.options,options) && same_text_runs(entry.styles,selected)) return entry.line;
     }
     if (self.styled_count == self.styled_cache.len || (string_offset<0 && value.len>self.strings.len-self.string_count)) return TEXT_FULL~;
-    backend::Layout layout; defer layout.close();
-    if (!layout.open_styled(value,size,selected)) return TEXT_FAILED~;
-    if (!layout.configure(value,options)) return TEXT_FAILED~;
-    ShapedLine source=shape_snapshot(&layout,value)!;
+    backend::Layout owned; defer owned.close();
+    backend::Layout* layout=retained ? retained : &owned;
+    if (!retained && (!layout.open_styled(value,size,selected) || !layout.configure(value,options))) return TEXT_FAILED~;
+    ShapedLine* source=original;
+    ShapedLine* owned_source;
+    defer mem::free(owned_source);
+    if (!source)
+    {
+        owned_source=mem::new(ShapedLine);
+        *owned_source=shape_snapshot(layout,value)!;
+        source=owned_source;
+    }
     TextRuns groups=text::glyph_groups(selected); StyledLine line={.count=groups.count,.width=layout.metrics.trailing_width,.height=layout.metrics.height};
     float left=math::ceil(math::max(0.0f,layout.overhang.left))+1;
     float top=math::ceil(math::max(0.0f,layout.overhang.top))+1;
@@ -83,9 +92,9 @@ fn StyledLine? Atlas.prepare_styled(&self,String value,float size,TextRun[] runs
         {
             uint end=offset;
             for (uint j=(uint)i;j<selected.count && same_wave_style(entry,selected.entries[j]);j++) end+=selected.entries[j].length;
-            append_wave_group(&line,&layout,value,offset,end,entry)!;
+            append_wave_group(&line,layout,value,offset,end,entry)!;
         }
-        geometry::Regions regions=wrapped_regions(&layout,value,&source,{0,source.count,0,source.width},offset,offset+entry.length,0,0)!;
+        geometry::Regions regions=wrapped_regions(layout,value,source,{0,source.count,0,source.width},offset,offset+entry.length,0,0)!;
         offset+=entry.length;
         foreach (region : regions.storage[:regions.count])
         {
@@ -98,7 +107,9 @@ fn StyledLine? Atlas.prepare_styled(&self,String value,float size,TextRun[] runs
     char[] bitmaps=mem::new_array(char,(sz)(area*(usz)groups.count)); defer mem::free(bitmaps);
     foreach (i,entry : groups.entries[:groups.count])
     {
-        if (!layout.raster_layer(bitmaps[(sz)(area*(usz)i):(sz)area],width,height,left,top,(uint)i)) return TEXT_FAILED~;
+        char[] bitmap=bitmaps[(sz)(area*(usz)i):(sz)area];
+        bool complete=retained && groups.count==1 ? layout.raster(bitmap,width,height,left,top) : layout.raster_layer(bitmap,width,height,left,top,(uint)i);
+        if (!complete) return TEXT_FAILED~;
     }
     foreach (i,layer : line.layers[:line.count])
     {
@@ -113,4 +124,15 @@ fn StyledLine? Atlas.prepare_styled(&self,String value,float size,TextRun[] runs
     self.styled_cache[self.styled_count++]={line,selected,string_offset,value.len,size,options};
     self.x=x; self.y=y; self.shelf_height=shelf;
     return line;
+}
+
+fn StyledLine? Atlas.prepare_styled(&self,String value,float size,TextRun[] runs,LineOptions options={})
+    => prepare_styled_layout(self,value,size,runs,options);
+fn StyledLine? Atlas.prepare_styled_line(&self,StyledTextLine line) @noinline
+{
+    StyledTextLineData* styled=styled_text_line_resource(line)!;
+    TextLineData* original=line_resource(styled.original)!;
+    if (original.force_option.enabled) return FORCE_WIDTH_UNSUPPORTED~;
+    return prepare_styled_layout(self,(String)original.storage[:original.length],original.size,
+        styled.styles.entries[:styled.styles.count],original.options,&original.layout,&original.snapshot);
 }

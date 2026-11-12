@@ -2,858 +2,8 @@
   "schema": 1,
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
-  "scope": "Reviewed selected text contracts and every root AppContext/VisualContext method. Scoped adapted, partial and missing labels distinguish actual behavior; all other lexical items remain unreviewed. No semantic global coverage denominator.",
+  "scope": "Reviewed31 selected text-service methods and all16 root AppContext/VisualContext methods. Scoped adapted and partial labels distinguish actual behavior; all other lexical items remain unreviewed. No semantic global coverage denominator.",
   "mappings": [
-    {
-      "id": "crates/gpui/src/gpui.rs::AppContext::method::new",
-      "status": "adapted",
-      "reason": "Checked common new/adopt/@new reserve a strong queued EntityCreated packet before publication; raw Store creation remains storage-only. The callback uses explicit caller candidate ownership, and private reservations cancel on faults or ordinary early returns. Associated VisualOrigin construction attempts fresh window entry, falls back only on closed/stale/busy entry, preserves ambient routing and never retries a started callback. App.flush/discard is explicit, unlike source automatic outermost-update draining; unavailable creation windows deliver None. These are documented C3 adaptations.",
-      "implementation": [
-        {
-          "path": "src/core/context_facade.c3",
-          "detail": "plain new and explicit adopt"
-        },
-        {
-          "path": "src/core/context_facade.c3",
-          "detail": "@new owns private reservation and self-aware builder"
-        },
-        {
-          "path": "src/core/entity.c3",
-          "detail": "checked BUILDING scope and publication"
-        },
-        {
-          "path": "src/core/current_window.c3",
-          "detail": "synchronous seed admission"
-        },
-        {
-          "path": "src/core/entity_creation.c3",
-          "detail": "Executed T151-T154 checked construction/background/creation implementation"
-        },
-        {
-          "path": "src/core/creation_queue.c3",
-          "detail": "Executed T151-T154 checked construction/background/creation implementation"
-        },
-        {
-          "path": "src/ui/window/app_construction.c3",
-          "detail": "Executed T151-T154 checked construction/background/creation implementation"
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/context-parity-review.md",
-          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
-        },
-        {
-          "path": "tests/unit/context_facade.c3",
-          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
-        },
-        {
-          "path": "docs/validation-t137.md",
-          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
-        },
-        {
-          "path": "tests/unit/current_window.c3",
-          "detail": "source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests"
-        },
-        {
-          "path": "docs/current-window.md",
-          "detail": "explicit synchronous seed adaptation; final execution is recorded separately in validation-t146.md"
-        },
-        {
-          "path": "docs/validation-t146.md",
-          "detail": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all64 tooling and all58 compiler rejections; not rerun by this review"
-        },
-        {
-          "path": "docs/validation-t153.md",
-          "detail": "Focused and combined immutable-input checked/unchecked execution"
-        },
-        {
-          "path": "docs/validation-t154.md",
-          "detail": "Focused and combined immutable-input checked/unchecked execution"
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/gpui.rs::AppContext::method::reserve_entity",
-      "status": "adapted",
-      "reason": "Explicit cancellation/checks replace implicit Rust slot drop. Caller cleans reservation; fixed capacity/faults are deliberate. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
-      "implementation": [
-        {
-          "path": "src/core/context_facade.c3",
-          "detail": "checked common origin/store"
-        },
-        {
-          "path": "src/core/entity.c3",
-          "detail": "RESERVED state, stable id, explicit take/cancel"
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/context-parity-review.md",
-          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
-        },
-        {
-          "path": "tests/unit/context_facade.c3",
-          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
-        },
-        {
-          "path": "docs/validation-t137.md",
-          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
-        },
-        {
-          "path": "tests/unit/reservations.c3",
-          "detail": "identity, cancellation, unfinished access, cyclic construction and capacity"
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/gpui.rs::AppContext::method::insert_entity",
-      "status": "adapted",
-      "reason": "Common @insert_entity validates the origin and caller reservation before construction, consumes the reservation/source on success and preserves both with deliberate candidate edits on fault or ordinary early return. Associated VisualOrigin insertion has fresh-entry/App-only fallback semantics and one-shot callbacks. Reserved insertion emits no fictitious EntityCreated effect. Explicit C3 reservation/source ownership, synchronous current-window seeding and scoped callbacks replace Rust moves and generic callback results.",
-      "implementation": [
-        {
-          "path": "src/core/context_facade.c3",
-          "detail": "common prebuilt plain state insertion"
-        },
-        {
-          "path": "src/core/context_facade.c3",
-          "detail": "common owned insert_adopt"
-        },
-        {
-          "path": "src/core/entity.c3",
-          "detail": "Reservation.@construct builder primitive"
-        },
-        {
-          "path": "src/ui/window/app_construction.c3",
-          "detail": "Executed T151-T154 checked construction/background/creation implementation"
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/context-parity-review.md",
-          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
-        },
-        {
-          "path": "tests/unit/context_facade.c3",
-          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
-        },
-        {
-          "path": "docs/validation-t137.md",
-          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
-        },
-        {
-          "path": "tests/unit/reservations.c3",
-          "detail": "failed builder restores caller reservation and candidate ownership"
-        },
-        {
-          "path": "docs/validation-t151.md",
-          "detail": "Focused and combined immutable-input checked/unchecked execution"
-        },
-        {
-          "path": "docs/validation-t154.md",
-          "detail": "Focused and combined immutable-input checked/unchecked execution"
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/gpui.rs::AppContext::method::update_entity",
-      "status": "adapted",
-      "reason": "Checked read/set/adopt/resource methods replace escaping mutable reference; caller output variables replace R. Admitted writes/effects survive callback faults. Explicit flush replaces automatic outer-update draining. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
-      "implementation": [
-        {
-          "path": "src/core/context_facade.c3",
-          "detail": "checked common @update_entity"
-        },
-        {
-          "path": "src/core/entity.c3",
-          "detail": "pin/dependency recording/exclusive conflicts"
-        },
-        {
-          "path": "src/core/entity.c3",
-          "detail": "explicit notify; set/adopt preflight effects before writes"
-        },
-        {
-          "path": "src/core/entity.c3",
-          "detail": "scope and pin cleanup"
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/context-parity-review.md",
-          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
-        },
-        {
-          "path": "tests/unit/context_facade.c3",
-          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
-        },
-        {
-          "path": "docs/validation-t137.md",
-          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/gpui.rs::AppContext::method::read_entity",
-      "status": "adapted",
-      "reason": "Readonly Context/resource operations replace &T; output variables replace R. Resources require explicit operations/clone; readonly target does not freeze unrelated App state. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
-      "implementation": [
-        {
-          "path": "src/core/context_facade.c3",
-          "detail": "common checked reader"
-        },
-        {
-          "path": "src/core/entity.c3",
-          "detail": "pinned readonly scope"
-        },
-        {
-          "path": "src/core/entity.c3",
-          "detail": "plain read rejects disposable state; explicit clone_owned"
-        },
-        {
-          "path": "src/core/entity.c3",
-          "detail": "checked App accessor"
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/context-parity-review.md",
-          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
-        },
-        {
-          "path": "tests/unit/context_facade.c3",
-          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
-        },
-        {
-          "path": "docs/validation-t137.md",
-          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
-        },
-        {
-          "path": "tests/unit/entity_resources.c3",
-          "detail": "owned-state cloning and reader constraints"
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::all_font_names",
-      "status": "partial",
-      "reason": "Sorted unique copied family snapshots combine installed/provider names with explicit bounded ownership. The C3 return/lifetime contract differs from Vec<String>; other platform and broad font qualification remain deferred.",
-      "implementation": [
-        {
-          "path": "src/text/system/font_names.c3",
-          "detail": "TextSystem.all_font_names stages and publishes immutable sorted unique family snapshots."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/validation-t132.md",
-          "detail": "Selected actual Windows and synthetic name enumeration, sorting, capacity, failure and lifetime evidence."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Portable font_names copied snapshot and provider/source lifetime regressions."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::add_fonts",
-      "status": "partial",
-      "reason": "Transactional copied font registration invalidates service font/cache epochs while old retained lines pin their sources. Main-thread C3 registry/explicit ownership differs from Rust shared synchronization; other OS and broad qualification remain deferred.",
-      "implementation": [
-        {
-          "path": "src/text/system/font_loading.c3",
-          "detail": "TextSystem.add_fonts validates, copies and stages registered font sources before publication."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/validation-t131.md",
-          "detail": "Selected font loading, registration/provider invalidation, ownership and rollback evidence."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Portable font_loading failure/epoch/source lifetime checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::get_font_for_id",
-      "status": "partial",
-      "reason": "Checked epoch-scoped C3 FontId returns a copied admitted canonical font selector. Explicit faults/lifetime rules differ from upstream Option and shared ownership; full platform and fallback facade qualification remains open.",
-      "implementation": [
-        {
-          "path": "src/text/system/lifetime.c3",
-          "detail": "TextSystem.get_font_for_id checks parent/epoch and copies the retained selector."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Retained primary face/query cache and copied selector identity evidence."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Portable retained service stale/foreign/thread and copied metric/selector checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::resolve_font",
-      "status": "partial",
-      "reason": "Ordered checked full-selector primary fallback resolution and bounded positive/negative caching exist. C3 returns explicit missing/infrastructure faults instead of upstream panic behavior; full multi-platform and real-world fallback qualification remains deferred.",
-      "implementation": [
-        {
-          "path": "src/text/system/resolution.c3",
-          "detail": "TextSystem.resolve_font candidate priority, negative/direct/fallback caches and retained fallback source pins."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/validation-t123.md",
-          "detail": "Selected native and portable resolution priority, failure propagation, stale-hit and source ownership evidence."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Portable resolution cache, capacity, failure and configured-source regressions."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::bounding_box",
-      "status": "partial",
-      "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed bounding_box scaling, checked native query and/or retained metric forwarding."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::typographic_bounds",
-      "status": "partial",
-      "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed typographic_bounds scaling, checked native query and/or retained metric forwarding."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::advance",
-      "status": "partial",
-      "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed advance scaling, checked native query and/or retained metric forwarding."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::layout_width",
-      "status": "adapted",
-      "reason": "Original scalar shaping preserves features/fallback and distinguishes whole-layout width from primary ideal advance. T155 carries the exact fractional font size through native DirectWrite and independent width-cache identity, including adjacent representable sizes, invalid-size rejection and retained source lifetimes. Finite positive sizes through128px, explicit checked main-thread ownership/faults and bounded caches are documented C3 adaptations. This scoped operation status does not claim all text services or other-platform qualification.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed layout_width scaling, checked native query and/or retained metric forwarding."
-        },
-        {
-          "path": "src/platform/windows/text.c3",
-          "detail": "Float font size passed to private native layout"
-        },
-        {
-          "path": "src/text/system/lifetime.c3",
-          "detail": "Exact float size in isolated-width keys"
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        },
-        {
-          "path": "docs/validation-t155.md",
-          "detail": "Authored fractional native and synthetic cache/geometry/lifetime cases; all four O1 runtime modes"
-        },
-        {
-          "path": "tests/platform/windows/fractional_text.c3",
-          "detail": "Actual authored15.5px widths, original em, carets, mixed features and retained painting"
-        },
-        {
-          "path": "tests/support/fractional_text.c3",
-          "detail": "Synthetic exact/adjacent keys, configure failure, previous-frame promotion and ownership"
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::em_width",
-      "status": "partial",
-      "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed em_width scaling, checked native query and/or retained metric forwarding."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::em_advance",
-      "status": "partial",
-      "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed em_advance scaling, checked native query and/or retained metric forwarding."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::ch_width",
-      "status": "partial",
-      "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed ch_width scaling, checked native query and/or retained metric forwarding."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::ch_advance",
-      "status": "partial",
-      "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed ch_advance scaling, checked native query and/or retained metric forwarding."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::units_per_em",
-      "status": "partial",
-      "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed units_per_em scaling, checked native query and/or retained metric forwarding."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::cap_height",
-      "status": "partial",
-      "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed cap_height scaling, checked native query and/or retained metric forwarding."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::x_height",
-      "status": "partial",
-      "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed x_height scaling, checked native query and/or retained metric forwarding."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::ascent",
-      "status": "partial",
-      "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed ascent scaling, checked native query and/or retained metric forwarding."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::descent",
-      "status": "partial",
-      "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed descent scaling, checked native query and/or retained metric forwarding."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/text_system.rs::TextSystem::method::baseline_offset",
-      "status": "partial",
-      "reason": "Retained primary-face metrics, checked IDs and explicit query/cache/source lifetimes execute against authored native and synthetic fonts. Finite metric sizes are bounded to 128px; main-thread explicit C3 ownership and faults differ from shared Rust ownership, and other-platform/font qualification remains.",
-      "implementation": [
-        {
-          "path": "src/text/system/metrics.c3",
-          "detail": "Reviewed baseline_offset scaling, checked native query and/or retained metric forwarding."
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/metric-api-review.md",
-          "detail": "Source-to-behavior review, concrete authored numeric cases and explicit remaining limits."
-        },
-        {
-          "path": "docs/validation-t122.md",
-          "detail": "Executed retained metric/feature/fallback/cache/failure and ownership evidence."
-        },
-        {
-          "path": "tests/platform/windows/text_system.c3",
-          "detail": "Actual authored metric-font and shaping regressions."
-        },
-        {
-          "path": "tests/support/text_system.c3",
-          "detail": "Synthetic bounds, cache, stale/source and failure checks."
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/gpui.rs::AppContext::method::update_window",
-      "status": "adapted",
-      "reason": "Checked Context replaces three arguments; root clones on explicit request. Output variables replace R. Same-window busy faults and cross-window nesting are explicit. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
-      "implementation": [
-        {
-          "path": "src/ui/window/app_context.c3",
-          "detail": "checked origin and erased target"
-        },
-        {
-          "path": "src/ui/window/context.c3",
-          "detail": "identity/exclusive scope, active route push and serial expiry"
-        },
-        {
-          "path": "src/ui/window/context.c3",
-          "detail": "checked App/root_clone inside body"
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/context-parity-review.md",
-          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
-        },
-        {
-          "path": "tests/unit/context_facade.c3",
-          "detail": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
-        },
-        {
-          "path": "docs/validation-t142.md",
-          "detail": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/gpui.rs::AppContext::method::read_window",
-      "status": "adapted",
-      "reason": "Readonly scoped Context replaces callback-owned parameter; request explicit Entity clone if owner must escape. Output variables replace R. This is ownership convention, not missing root lookup. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
-      "implementation": [
-        {
-          "path": "src/ui/window/app_context.c3",
-          "detail": "common typed read"
-        },
-        {
-          "path": "src/ui/window/typed.c3",
-          "detail": "handle/current-root type validation"
-        },
-        {
-          "path": "src/ui/window/typed.c3",
-          "detail": "temporary root clone and readonly entity scope"
-        },
-        {
-          "path": "src/core/entity.c3",
-          "detail": "body can explicitly clone owned Entity"
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/context-parity-review.md",
-          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
-        },
-        {
-          "path": "tests/unit/context_facade.c3",
-          "detail": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
-        },
-        {
-          "path": "docs/validation-t142.md",
-          "detail": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
-        }
-      ]
-    },
-    {
-      "id": "crates/gpui/src/gpui.rs::AppContext::method::with_window",
-      "status": "adapted",
-      "reason": "bool? separates presence from faults. Seed is synchronous and includes insertion; independently published entity may keep seed after enclosing render fails. Render route changes are transactional. Remaining: No further operation gap identified in explicit T146 contract; final focused/integrated execution evidence is recorded in validation-t146.md, not rerun here. Source queued creation-observer/order remains CP7, not an absent lookup engine.",
-      "implementation": [
-        {
-          "path": "src/ui/window/app_context.c3",
-          "detail": "bool? checked scope"
-        },
-        {
-          "path": "src/core/current_window.c3",
-          "detail": "direct App map"
-        },
-        {
-          "path": "src/core/current_window.c3",
-          "detail": "preflight before frame commit; publish after commit"
-        },
-        {
-          "path": "src/ui/window/current_window.c3",
-          "detail": "registry/slot/generation and busy checks"
-        }
-      ],
-      "evidence": [
-        {
-          "path": "docs/context-parity-review.md",
-          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
-        },
-        {
-          "path": "tests/unit/current_window.c3",
-          "detail": "source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests"
-        },
-        {
-          "path": "docs/current-window.md",
-          "detail": "explicit synchronous seed adaptation; final execution is recorded separately in validation-t146.md"
-        },
-        {
-          "path": "docs/validation-t146.md",
-          "detail": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all64 tooling and all58 compiler rejections; not rerun by this review"
-        }
-      ]
-    },
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::as_mut",
       "status": "adapted",
@@ -945,6 +95,165 @@
       ]
     },
     {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::insert_entity",
+      "status": "adapted",
+      "reason": "Common @insert_entity validates the origin and caller reservation before construction, consumes the reservation/source on success and preserves both with deliberate candidate edits on fault or ordinary early return. Associated VisualOrigin insertion has fresh-entry/App-only fallback semantics and one-shot callbacks. Reserved insertion emits no fictitious EntityCreated effect. Explicit C3 reservation/source ownership, synchronous current-window seeding and scoped callbacks replace Rust moves and generic callback results.",
+      "implementation": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "common prebuilt plain state insertion"
+        },
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "common owned insert_adopt"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "Reservation.@construct builder primitive"
+        },
+        {
+          "path": "src/ui/window/app_construction.c3",
+          "detail": "Executed T151-T154 checked construction/background/creation implementation"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
+        },
+        {
+          "path": "docs/validation-t137.md",
+          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
+        },
+        {
+          "path": "tests/unit/reservations.c3",
+          "detail": "failed builder restores caller reservation and candidate ownership"
+        },
+        {
+          "path": "docs/validation-t151.md",
+          "detail": "Focused and combined immutable-input checked/unchecked execution"
+        },
+        {
+          "path": "docs/validation-t154.md",
+          "detail": "Focused and combined immutable-input checked/unchecked execution"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::new",
+      "status": "adapted",
+      "reason": "Checked common new/adopt/@new reserve a strong queued EntityCreated packet before publication; raw Store creation remains storage-only. The callback uses explicit caller candidate ownership, and private reservations cancel on faults or ordinary early returns. Associated VisualOrigin construction attempts fresh window entry, falls back only on closed/stale/busy entry, preserves ambient routing and never retries a started callback. App.flush/discard is explicit, unlike source automatic outermost-update draining; unavailable creation windows deliver None. These are documented C3 adaptations.",
+      "implementation": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "plain new and explicit adopt"
+        },
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "@new owns private reservation and self-aware builder"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "checked BUILDING scope and publication"
+        },
+        {
+          "path": "src/core/current_window.c3",
+          "detail": "synchronous seed admission"
+        },
+        {
+          "path": "src/core/entity_creation.c3",
+          "detail": "Executed T151-T154 checked construction/background/creation implementation"
+        },
+        {
+          "path": "src/core/creation_queue.c3",
+          "detail": "Executed T151-T154 checked construction/background/creation implementation"
+        },
+        {
+          "path": "src/ui/window/app_construction.c3",
+          "detail": "Executed T151-T154 checked construction/background/creation implementation"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
+        },
+        {
+          "path": "docs/validation-t137.md",
+          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
+        },
+        {
+          "path": "tests/unit/current_window.c3",
+          "detail": "source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests"
+        },
+        {
+          "path": "docs/current-window.md",
+          "detail": "explicit synchronous seed adaptation; final execution is recorded separately in validation-t146.md"
+        },
+        {
+          "path": "docs/validation-t146.md",
+          "detail": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all64 tooling and all58 compiler rejections; not rerun by this review"
+        },
+        {
+          "path": "docs/validation-t153.md",
+          "detail": "Focused and combined immutable-input checked/unchecked execution"
+        },
+        {
+          "path": "docs/validation-t154.md",
+          "detail": "Focused and combined immutable-input checked/unchecked execution"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::read_entity",
+      "status": "adapted",
+      "reason": "Readonly Context/resource operations replace &T; output variables replace R. Resources require explicit operations/clone; readonly target does not freeze unrelated App state. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
+      "implementation": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "common checked reader"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "pinned readonly scope"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "plain read rejects disposable state; explicit clone_owned"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "checked App accessor"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
+        },
+        {
+          "path": "docs/validation-t137.md",
+          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
+        },
+        {
+          "path": "tests/unit/entity_resources.c3",
+          "detail": "owned-state cloning and reader constraints"
+        }
+      ]
+    },
+    {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::read_global",
       "status": "adapted",
       "reason": "Typed Context/resource clone replaces &G; missing is a checked fault. Output variables replace R; no implicit insertion. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
@@ -982,36 +291,188 @@
       ]
     },
     {
-      "id": "crates/gpui/src/gpui.rs::VisualContext::method::window_handle",
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::read_window",
       "status": "adapted",
-      "reason": "T148 implements the selected scoped operation using registration-checked associated origins, target-current routing where specified, staged ownership and weak-focus projection. C3 explicit candidates, scoped callbacks/faults and parent-storage conventions are intentional; native Window/A11y qualification is separate.",
+      "reason": "Readonly scoped Context replaces callback-owned parameter; request explicit Entity clone if owner must escape. Output variables replace R. This is ownership convention, not missing root lookup. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
       "implementation": [
         {
-          "path": "src/ui/window/visual_origin.c3",
-          "detail": "Registration-resolved origin and checked associated-scope authority."
+          "path": "src/ui/window/app_context.c3",
+          "detail": "common typed read"
         },
         {
-          "path": "src/ui/window/visual_context.c3",
-          "detail": "Five scoped visual operations and target-versus-associated selection."
+          "path": "src/ui/window/typed.c3",
+          "detail": "handle/current-root type validation"
         },
         {
-          "path": "src/ui/view/root_stage.c3",
-          "detail": "Pre-publication typed root ownership staging."
+          "path": "src/ui/window/typed.c3",
+          "detail": "temporary root clone and readonly entity scope"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "body can explicitly clone owned Entity"
         }
       ],
       "evidence": [
         {
-          "path": "docs/validation-t148.md",
-          "detail": "Focused and integrated checked/optimized five-op lifecycle, registration, source and ownership tests."
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
         },
         {
-          "path": "tests/unit/visual_context.c3",
-          "detail": "Executed route, construction, replacement and focus regressions."
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
+        },
+        {
+          "path": "docs/validation-t142.md",
+          "detail": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
         }
       ]
     },
     {
-      "id": "crates/gpui/src/gpui.rs::VisualContext::method::update_window_entity",
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::reserve_entity",
+      "status": "adapted",
+      "reason": "Explicit cancellation/checks replace implicit Rust slot drop. Caller cleans reservation; fixed capacity/faults are deliberate. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
+      "implementation": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "checked common origin/store"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "RESERVED state, stable id, explicit take/cancel"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
+        },
+        {
+          "path": "docs/validation-t137.md",
+          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
+        },
+        {
+          "path": "tests/unit/reservations.c3",
+          "detail": "identity, cancellation, unfinished access, cyclic construction and capacity"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::update_entity",
+      "status": "adapted",
+      "reason": "Checked read/set/adopt/resource methods replace escaping mutable reference; caller output variables replace R. Admitted writes/effects survive callback faults. Explicit flush replaces automatic outer-update draining. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
+      "implementation": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "checked common @update_entity"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "pin/dependency recording/exclusive conflicts"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "explicit notify; set/adopt preflight effects before writes"
+        },
+        {
+          "path": "src/core/entity.c3",
+          "detail": "scope and pin cleanup"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
+        },
+        {
+          "path": "docs/validation-t137.md",
+          "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::update_window",
+      "status": "adapted",
+      "reason": "Checked Context replaces three arguments; root clones on explicit request. Output variables replace R. Same-window busy faults and cross-window nesting are explicit. No additional operation gap identified in the documented scoped C3 profile; shared scheduling/ownership adaptations remain explicit.",
+      "implementation": [
+        {
+          "path": "src/ui/window/app_context.c3",
+          "detail": "checked origin and erased target"
+        },
+        {
+          "path": "src/ui/window/context.c3",
+          "detail": "identity/exclusive scope, active route push and serial expiry"
+        },
+        {
+          "path": "src/ui/window/context.c3",
+          "detail": "checked App/root_clone inside body"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/context_facade.c3",
+          "detail": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
+        },
+        {
+          "path": "docs/validation-t142.md",
+          "detail": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::AppContext::method::with_window",
+      "status": "adapted",
+      "reason": "bool? separates presence from faults. Seed is synchronous and includes insertion; independently published entity may keep seed after enclosing render fails. Render route changes are transactional. Remaining: No further operation gap identified in explicit T146 contract; final focused/integrated execution evidence is recorded in validation-t146.md, not rerun here. Source queued creation-observer/order remains CP7, not an absent lookup engine.",
+      "implementation": [
+        {
+          "path": "src/ui/window/app_context.c3",
+          "detail": "bool? checked scope"
+        },
+        {
+          "path": "src/core/current_window.c3",
+          "detail": "direct App map"
+        },
+        {
+          "path": "src/core/current_window.c3",
+          "detail": "preflight before frame commit; publish after commit"
+        },
+        {
+          "path": "src/ui/window/current_window.c3",
+          "detail": "registry/slot/generation and busy checks"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/context-parity-review.md",
+          "detail": "Complete source-backed semantic review with intentional adaptations and operation-specific gaps."
+        },
+        {
+          "path": "tests/unit/current_window.c3",
+          "detail": "source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests"
+        },
+        {
+          "path": "docs/current-window.md",
+          "detail": "explicit synchronous seed adaptation; final execution is recorded separately in validation-t146.md"
+        },
+        {
+          "path": "docs/validation-t146.md",
+          "detail": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all64 tooling and all58 compiler rejections; not rerun by this review"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::VisualContext::method::focus",
       "status": "adapted",
       "reason": "T148 implements the selected scoped operation using registration-checked associated origins, target-current routing where specified, staged ownership and weak-focus projection. C3 explicit candidates, scoped callbacks/faults and parent-storage conventions are intentional; native Window/A11y qualification is separate.",
       "implementation": [
@@ -1114,7 +575,7 @@
       ]
     },
     {
-      "id": "crates/gpui/src/gpui.rs::VisualContext::method::focus",
+      "id": "crates/gpui/src/gpui.rs::VisualContext::method::update_window_entity",
       "status": "adapted",
       "reason": "T148 implements the selected scoped operation using registration-checked associated origins, target-current routing where specified, staged ownership and weak-focus projection. C3 explicit candidates, scoped callbacks/faults and parent-storage conventions are intentional; native Window/A11y qualification is separate.",
       "implementation": [
@@ -1139,6 +600,1138 @@
         {
           "path": "tests/unit/visual_context.c3",
           "detail": "Executed route, construction, replacement and focus regressions."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::VisualContext::method::window_handle",
+      "status": "adapted",
+      "reason": "T148 implements the selected scoped operation using registration-checked associated origins, target-current routing where specified, staged ownership and weak-focus projection. C3 explicit candidates, scoped callbacks/faults and parent-storage conventions are intentional; native Window/A11y qualification is separate.",
+      "implementation": [
+        {
+          "path": "src/ui/window/visual_origin.c3",
+          "detail": "Registration-resolved origin and checked associated-scope authority."
+        },
+        {
+          "path": "src/ui/window/visual_context.c3",
+          "detail": "Five scoped visual operations and target-versus-associated selection."
+        },
+        {
+          "path": "src/ui/view/root_stage.c3",
+          "detail": "Pre-publication typed root ownership staging."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t148.md",
+          "detail": "Focused and integrated checked/optimized five-op lifecycle, registration, source and ownership tests."
+        },
+        {
+          "path": "tests/unit/visual_context.c3",
+          "detail": "Executed route, construction, replacement and focus regressions."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::add_fonts",
+      "status": "partial",
+      "reason": "Add copied/static font byte data through backend; on success clear descriptor resolution, reset missing-glyph reporter and increment generation so line caches invalidate. Borrowed bytes are copied into explicit FontFile owners; stage immutable provider extension and pins, publish only on success, advance checked epoch and lazily invalidate line caches. Existing retained lines survive. No process font installation. Missing-grapheme reporter reset is absent because the reporting subsystem is missing. Core font-registration/provider/cache-generation behavior exists independently.",
+      "implementation": [
+        {
+          "path": "src/text/system/font_loading.c3",
+          "detail": "TextSystem.add_fonts/add_font_files"
+        },
+        {
+          "path": "src/text/system/provider.c3",
+          "detail": "TextSystem.set_font_collection"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "font_loading tests native family/style preservation, repeated addition and rollback."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "font_loading tests invalid second source, native failure, cumulative64 limit and staged owner-capacity rollback."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::advance",
+      "status": "adapted",
+      "reason": "Map one scalar to a primary glyph, fail if unavailable, scale design advance in both axes. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.advance -> glyph_for_char -> glyph_metrics"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "docs/metric-api-review.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Authored m and zero advances20/10 at20px, distinct from contour bounds18/8."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Authored m and zero advances20/10 at20px, distinct from contour bounds18/8."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::all_font_names",
+      "status": "adapted",
+      "reason": "Ask backend for family names including added fonts, sort exact strings and remove duplicates. Explicit immutable FontNames owner and caller-slice copy replace Vec<String>; <=4096 sorted unique families and staged admission. No selected-operation gap in installed+configured provider union. Font installation outside this service and broad enumeration/platform qualification are excluded.",
+      "implementation": [
+        {
+          "path": "src/text/system/font_names.c3",
+          "detail": "TextSystem.all_font_names"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "font_names tests actual installed/provider union, owner independence and native admission cleanup."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Case/UTF8 exact sort+dedup, copied snapshots, capacity/failure/thread/source ownership."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::ascent",
+      "status": "adapted",
+      "reason": "Scale cached primary-face ascent. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.ascent"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "docs/metric-api-review.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Authored positive ascent800 design units and fractional cases."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Authored positive ascent800 design units and fractional cases."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::baseline_offset",
+      "status": "adapted",
+      "reason": "Return (line_height-ascent-descent)/2+ascent from scaled metrics. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.baseline_offset -> FontMeasurements.baseline_offset"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "docs/metric-api-review.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Authored custom line-height formula and invalid/nonfinite input guards."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Authored custom line-height formula and invalid/nonfinite input guards."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::bounding_box",
+      "status": "adapted",
+      "reason": "Scale retained primary-face design bounding box by font size/units per em. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.bounding_box -> font_measurements.bounding_box"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "docs/metric-api-review.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Authored metric-font box, signed coordinates and fractional scale oracles."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Authored metric-font box, signed coordinates and fractional scale oracles."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::cap_height",
+      "status": "adapted",
+      "reason": "Scale cached primary-face capital-height metric. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.cap_height"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "docs/metric-api-review.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Authored cap-height700 design units; independent fractional scaling."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Authored cap-height700 design units; independent fractional scaling."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::ch_advance",
+      "status": "adapted",
+      "reason": "Return zero advance through advance. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.ch_advance"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "docs/metric-api-review.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Authored zero advance10 at20px and7.75 at15.5px; differs from zero contour width."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Authored zero advance10 at20px and7.75 at15.5px; differs from zero contour width."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::ch_width",
+      "status": "adapted",
+      "reason": "Return zero contour width through typographic_bounds. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.ch_width"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "docs/metric-api-review.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Authored zero width8 at20px and6.2 at15.5px; differs from zero advance."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Authored zero width8 at20px and6.2 at15.5px; differs from zero advance."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::descent",
+      "status": "adapted",
+      "reason": "Scale cached primary-face descent under source signed-metric convention. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.descent"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "docs/metric-api-review.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Native font metrics map the positive Windows descent into source negative design descent; at_size preserves that signed value."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Native font metrics map the positive Windows descent into source negative design descent; at_size preserves that signed value."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::em_advance",
+      "status": "adapted",
+      "reason": "Return m advance through advance. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.em_advance"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "docs/metric-api-review.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Authored m advance20 at20px and15.5 at15.5px; differs from m contour width."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Authored m advance20 at20px and15.5 at15.5px; differs from m contour width."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::em_width",
+      "status": "adapted",
+      "reason": "Return m contour width through typographic_bounds. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.em_width"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "docs/metric-api-review.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Authored m width18 at20px and13.95 at15.5px; differs from m advance."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Authored m width18 at20px and13.95 at15.5px; differs from m advance."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::get_font_for_id",
+      "status": "adapted",
+      "reason": "Search descriptor-resolution cache for a direct Font matching the FontId; return None if unavailable. C3 returns copied canonical resolved selector from the checked retained face entry. It remains available after resolution-cache FIFO eviction while its FontId epoch is valid; invalid/foreign/cleared IDs fault rather than return None. Selector contains checked weak source references, not implicit owner clones. This stable retained-entry lookup intentionally differs from source direct-cache-only optional lookup. No missing selected behavior under that explicit contract.",
+      "implementation": [
+        {
+          "path": "src/text/system/lifetime.c3",
+          "detail": "TextSystem.get_font_for_id"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Native resolved source/fallback selector inspection."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Provider-first/explicit-source selector identity, epoch and invalid ID checks."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::layout_width",
+      "status": "adapted",
+      "reason": "Encode one scalar and shape it as a complete single-font layout; return the native layout width, not primary glyph advance. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. Exact float size/scalar/options cache stores copied widths; source does not require that cache. No selected-operation gap after T155 fractional shaping. Do not substitute ideal primary advance or isolated glyph bounds.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.layout_width"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t155.md",
+          "detail": "All four frozen O1 runtime modes; fractional shaping/cache evidence."
+        },
+        {
+          "path": "tests/platform/windows/fractional_text.c3",
+          "detail": "15.5px scalar width and feature-dependent actual shaping."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Native calt/fallback width differs from primary advance; failure/cache/source cases."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::line_wrapper",
+      "status": "adapted",
+      "reason": "Resolve font, pop reusable per-font-and-size character width cache from wrapper pool, construct wrapper and return handle that returns cache on Drop. Exclusive mutable handle uses explicit release/take, checked parent/epoch/thread and bounded16-active/8-idle cache pool instead of Arc/Drop. Assignment aliases a handle and does not retain; no clone or weak API. ASCII128/nonASCII64 width caches are per-font/exact-size. No selected-operation gap under the bounded exclusive-handle contract. clear expires active measurement authority; stale release discards its cache, and close refuses active handles.",
+      "implementation": [
+        {
+          "path": "src/text/wrapper/lifetime.c3",
+          "detail": "TextSystem.line_wrapper/LineWrapperHandle.release/take"
+        },
+        {
+          "path": "src/text/wrapper/values.c3",
+          "detail": "LineWrapperPool/WrapperWidths"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/line_wrapper.c3",
+          "detail": "Value/admission/explicit handle contract."
+        },
+        {
+          "path": "tests/support/line_wrapper.c3",
+          "detail": "Worker-reported all four focused O1 lane modes; width reuse, active/idle capacity, fractional key, clear/stale/thread/alias and release."
+        },
+        {
+          "path": "tests/platform/windows/line_wrapper.c3",
+          "detail": "Actual width-cache return after explicit release and source retirement after clear."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::new",
+      "status": "partial",
+      "reason": "Install platform text service, ten-font primary fallback stack, metrics/raster/resolution caches, wrapper pool, font generation and missing-glyph reporting channel. Address-stable explicitly initialized/closed main-thread owner and selected compile-time backend replace Arc<dyn PlatformTextSystem>/locks. Bounded caches, explicit faults and no implicit destruction. Missing-grapheme reporting channel/sink/receiver is absent. T158 now supplies the wrapper pool; reporting remains a distinct concrete constructor gap.",
+      "implementation": [
+        {
+          "path": "src/text/system/lifetime.c3",
+          "detail": "TextSystem.init"
+        },
+        {
+          "path": "src/text/system/resolution.c3",
+          "detail": "default_primary_fallbacks"
+        },
+        {
+          "path": "src/text/wrapper/values.c3",
+          "detail": "LineWrapperPool"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/text_system.c3",
+          "detail": "Uninitialized/moved/thread/closed/stale service admission."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Explicit face/source/line lifetime, capacities and source ten-font fallback order."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::prewarm_fonts",
+      "status": "adapted",
+      "reason": "Resolve descriptors sequentially, deduplicate resulting FontIds in first-seen order and invoke PlatformTextSystem.prewarm_fonts once, including an empty list. Borrow checked FaceData pointers during one synchronous hook after FontId dedup. Keep service on owner thread; no executor scheduling. Source Windows implementation124-204 has no override of empty platform.rs1557 default, so backend no-op is source-backed; no measured speedup claim. No selected-operation gap in the published Windows hook contract. Sequential resolution failure leaves earlier cache entries and skips hook. Main-thread ownership is retained despite Rust background recommendation; no performance improvement is asserted.",
+      "implementation": [
+        {
+          "path": "src/text/system/prewarm.c3",
+          "detail": "TextSystem.prewarm_fonts"
+        },
+        {
+          "path": "src/platform/windows/font_prewarm.c3",
+          "detail": "text::backend::prewarm_fonts"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/prewarm_fonts.c3",
+          "detail": "Empty/uninitialized/moved/thread/closed guards."
+        },
+        {
+          "path": "tests/support/prewarm_fonts.c3",
+          "detail": "Executed isolated O1 safe=yes/no: ordered resolved-ID dedup, no shaping, failure/capacity, provider/source/policy and clear/close."
+        },
+        {
+          "path": "tests/platform/windows/prewarm_fonts.c3",
+          "detail": "Executed isolated O1 safe=yes/no: actual installed/bundled/provider resolution, no extra native hook object retention, authored later shaping and balanced cleanup."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::resolve_font",
+      "status": "adapted",
+      "reason": "Use cached direct/fallback resolution; otherwise try full requested font, cache missing candidates and walk the ordered primary fallback stack. Main-thread checked source/policy pins, provider-first lookup, explicit-source override and FONT_NOT_FOUND fault replace synchronized Rust lookup and panic. Native infrastructure failure remains distinct from confirmed absence. No selected-operation gap in the bounded retained service. Source fallback on backend errors is intentionally narrowed: C3 only falls back on confirmed family absence.",
+      "implementation": [
+        {
+          "path": "src/text/system/resolution.c3",
+          "detail": "TextSystem.resolve_font/direct_candidate"
+        },
+        {
+          "path": "src/text/system/provider.c3",
+          "detail": "provider_font"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "resolution/font_provider tests actual alias/default/custom fallback and source priority."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Negative/direct/fallback cache, native error distinction, full selector ordering, stale source, capacity and epoch checks."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::typographic_bounds",
+      "status": "adapted",
+      "reason": "Map one scalar to a primary glyph, fail if unavailable, query design contour bounds and scale. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.typographic_bounds -> glyph_for_char -> glyph_metrics"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "docs/metric-api-review.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Authored m and zero contour widths18/8 at20px; missing scalar returns MISSING_GLYPH."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Authored m and zero contour widths18/8 at20px; missing scalar returns MISSING_GLYPH."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::units_per_em",
+      "status": "adapted",
+      "reason": "Read cached primary-face units-per-em metric. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.units_per_em"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "docs/metric-api-review.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Authored design units1000; immutable face metrics are retained and reused."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Authored design units1000; immutable face metrics are retained and reused."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::TextSystem::method::x_height",
+      "status": "adapted",
+      "reason": "Scale cached primary-face x-height metric. Checked epoch FontId, explicit fault and finite 0<size<=128 float pixels replace unchecked/shared Rust queries. Primary-face metrics stay separate from shaped fallback width; private DirectWrite ABI never escapes. No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
+      "implementation": [
+        {
+          "path": "src/text/system/metrics.c3",
+          "detail": "TextSystem.x_height"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-t122.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "docs/metric-api-review.md",
+          "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
+        },
+        {
+          "path": "tests/platform/windows/text_system.c3",
+          "detail": "Authored x-height500 design units; independent fractional scaling."
+        },
+        {
+          "path": "tests/support/text_system.c3",
+          "detail": "Authored x-height500 design units; independent fractional scaling."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::WindowTextSystem::method::em_layout_width",
+      "status": "adapted",
+      "reason": "Delegate cached scalar layout width for m. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. T156 C plus the snapshot-pointer source overlay passes all four focused O1 Window modes with unchanged assertions. Final root frozen integration qualification remains separate; full Window/ShapedLine APIs and unrelated IME/accessibility are outside this operation.",
+      "implementation": [
+        {
+          "path": "src/text/window/services.c3",
+          "detail": "WindowTextSystem.em_layout_width"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_text.c3",
+          "detail": "Authored m scalar width and cached layout reuse rather than primary contour width."
+        },
+        {
+          "path": "tests/support/window_text.c3",
+          "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::WindowTextSystem::method::layout_line",
+      "status": "adapted",
+      "reason": "Resolve TextRun fonts; merge adjacent identical resolved fonts only when color/underline/strike match, ignoring background-only changes; cache by required shaping boundaries and optional force width. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. T156 C plus the snapshot-pointer source overlay passes all four focused O1 Window modes with unchanged assertions. Final root frozen integration qualification remains separate; full Window/ShapedLine APIs and unrelated IME/accessibility are outside this operation.",
+      "implementation": [
+        {
+          "path": "src/text/window/services.c3",
+          "detail": "WindowTextSystem.layout_line"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_text.c3",
+          "detail": "Background-only ligature reuse, color/decoration boundary shaping, exact fractional/font/force cache keys."
+        },
+        {
+          "path": "tests/support/window_text.c3",
+          "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::WindowTextSystem::method::layout_width",
+      "status": "adapted",
+      "reason": "Encode scalar and cache native unwrapped line with one resolved FontId run and no force width; return layout width. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. T156 C plus the snapshot-pointer source overlay passes all four focused O1 Window modes with unchanged assertions. Final root frozen integration qualification remains separate; full Window/ShapedLine APIs and unrelated IME/accessibility are outside this operation.",
+      "implementation": [
+        {
+          "path": "src/text/window/services.c3",
+          "detail": "WindowTextSystem.layout_width"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_text.c3",
+          "detail": "Native scalar/feature width through line cache, exact fractional size and frame reuse."
+        },
+        {
+          "path": "tests/support/window_text.c3",
+          "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::WindowTextSystem::method::new",
+      "status": "adapted",
+      "reason": "Construct a per-window text facade with shared TextSystem and generation-aware line-layout cache. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. T156 C plus the snapshot-pointer source overlay passes all four focused O1 Window modes with unchanged assertions. Final root frozen integration qualification remains separate; full Window/ShapedLine APIs and unrelated IME/accessibility are outside this operation.",
+      "implementation": [
+        {
+          "path": "src/text/window/services.c3",
+          "detail": "WindowTextSystem.init"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_text.c3",
+          "detail": "Parent address/thread/close checks and headless constructor; explicit LineCache lifecycle."
+        },
+        {
+          "path": "tests/support/window_text.c3",
+          "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::WindowTextSystem::method::shape_line",
+      "status": "adapted",
+      "reason": "Build font-free decoration runs (including background), merge equal adjacent decorations, call layout_line and retain original text/layout with styles. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. Selected source operation exists under the stated bounded contract. T156 C plus the snapshot-pointer source overlay passes all four focused O1 Window modes with unchanged assertions. Final root frozen integration qualification remains separate; full Window/ShapedLine APIs and unrelated IME/accessibility are outside this operation.",
+      "implementation": [
+        {
+          "path": "src/text/window/services.c3",
+          "detail": "WindowTextSystem.shape_line"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_text.c3",
+          "detail": "Independent retained layout/decorations, source background boundary distinction, atomic owner/cache admission and original native layout raster path."
+        },
+        {
+          "path": "tests/support/window_text.c3",
+          "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::WindowTextSystem::method::shape_text",
+      "status": "adapted",
+      "reason": "Consume nonzero TextRun lengths across LF separators, split logical lines including empties, resolve styles, include backgrounds in decoration-change font-run segmentation, wrap with one global clamp budget and return independently retained wrapped styled lines. Address-stable WindowTextSystem wraps checked parent TextSystem and LineCache without requiring a native window. Explicit TextLine/StyledTextLine clone/take/release owners and copied decorations replace shared Rust line owners. LF byte consumption/global wrap clamp and background-sensitive segmentation must be preserved separately from shape_line. No selected-service gap under explicit bounded ownership, global soft-boundary clamp and original-layout paint adaptations. Retained styled wrapped paint packets remain uncached; no independent multiline pixel or broad platform/performance/IME/accessibility qualification is claimed.",
+      "implementation": [
+        {
+          "path": "src/text/window/paragraph.c3",
+          "detail": "WindowTextSystem.shape_text"
+        },
+        {
+          "path": "src/text/window/paragraph_values.c3",
+          "detail": "ParagraphLineOptions/StyledWrappedLines"
+        },
+        {
+          "path": "src/text/line/styled_wrapped_owner.c3",
+          "detail": "StyledWrappedLine explicit owners"
+        },
+        {
+          "path": "src/text/line/styled_wrapped_atlas.c3",
+          "detail": "Atlas.prepare_styled_wrapped_line"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_text_paragraph.c3",
+          "detail": "Copied paragraph option/clamp admission."
+        },
+        {
+          "path": "tests/support/window_text_paragraph.c3",
+          "detail": "Retained original row/style ownership and transactional raster/cache checks."
+        },
+        {
+          "path": "tests/platform/windows/window_text_paragraph.c3",
+          "detail": "Worker-reported isolated O1 draft evidence for source LF style consumption, background segmentation, explicit0/global clamp and native paint; final combined snapshot pending."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_wrapper.rs::LineWrapper::method::should_truncate_line",
+      "status": "adapted",
+      "reason": "For START/END accumulate cached isolated scalar widths, reserve strict-affix budget before each scalar and truncate when width.floor()>budget; MIDDLE returns None in this public query. Copied bounded outputs and explicit checked handle release replace borrowed iterators/Cow/Drop. Scalar truncation semantics are distinct from grapheme-safe wrap and from final shaped-fit Atlas safeguards. No selected-operation gap under copied bounded output/exclusive cache adaptations. Worker reports all four final focused live O1 modes passed; broader platform/performance/IME/accessibility qualification remains deferred.",
+      "implementation": [
+        {
+          "path": "src/text/wrapper/truncate.c3",
+          "detail": "LineWrapperHandle.should_truncate_line"
+        },
+        {
+          "path": "src/text/wrapper/plans.c3",
+          "detail": "Source scalar truncation/word-wrap planner"
+        },
+        {
+          "path": "src/platform/windows/wrapper_width.c3",
+          "detail": "Private source-style Draw/HitTest isolated-scalar widths"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/line_wrapper.c3",
+          "detail": "Direction/affix/index/copied output admission."
+        },
+        {
+          "path": "tests/support/line_wrapper.c3",
+          "detail": "Worker-reported O1 safe=yes/no source strict-affix/floor,2:1 middle, style edits, grapheme/inline-element/indent, pool and error/lifetime cases."
+        },
+        {
+          "path": "tests/platform/windows/line_wrapper.c3",
+          "detail": "Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_wrapper.rs::LineWrapper::method::truncate_line",
+      "status": "adapted",
+      "reason": "Use cached isolated widths; START removes through next scalar boundary, END trims trailing whitespace/punctuation, MIDDLE budgets remaining content2:1 front/back; splice affix and update TextRun lengths/styles. Copied bounded outputs and explicit checked handle release replace borrowed iterators/Cow/Drop. Scalar truncation semantics are distinct from grapheme-safe wrap and from final shaped-fit Atlas safeguards. No selected-operation gap under copied bounded output/exclusive cache adaptations. Worker reports all four final focused live O1 modes passed; broader platform/performance/IME/accessibility qualification remains deferred.",
+      "implementation": [
+        {
+          "path": "src/text/wrapper/truncate.c3",
+          "detail": "LineWrapperHandle.truncate_line"
+        },
+        {
+          "path": "src/text/wrapper/plans.c3",
+          "detail": "Source scalar truncation/word-wrap planner"
+        },
+        {
+          "path": "src/platform/windows/wrapper_width.c3",
+          "detail": "Private source-style Draw/HitTest isolated-scalar widths"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/line_wrapper.c3",
+          "detail": "Direction/affix/index/copied output admission."
+        },
+        {
+          "path": "tests/support/line_wrapper.c3",
+          "detail": "Worker-reported O1 safe=yes/no source strict-affix/floor,2:1 middle, style edits, grapheme/inline-element/indent, pool and error/lifetime cases."
+        },
+        {
+          "path": "tests/platform/windows/line_wrapper.c3",
+          "detail": "Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_wrapper.rs::LineWrapper::method::truncate_wrapped_line",
+      "status": "adapted",
+      "reason": "For <=1 lines or START delegate flat width*max-lines; MIDDLE delegates one width; otherwise track word-wrap boundaries, source indent and final-line affix cut, then splice text/styles. Copied bounded outputs and explicit checked handle release replace borrowed iterators/Cow/Drop. Scalar truncation semantics are distinct from grapheme-safe wrap and from final shaped-fit Atlas safeguards. No selected-operation gap under copied bounded output/exclusive cache adaptations. Worker reports all four final focused live O1 modes passed; broader platform/performance/IME/accessibility qualification remains deferred.",
+      "implementation": [
+        {
+          "path": "src/text/wrapper/truncate.c3",
+          "detail": "LineWrapperHandle.truncate_wrapped_line"
+        },
+        {
+          "path": "src/text/wrapper/plans.c3",
+          "detail": "Source scalar truncation/word-wrap planner"
+        },
+        {
+          "path": "src/platform/windows/wrapper_width.c3",
+          "detail": "Private source-style Draw/HitTest isolated-scalar widths"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/line_wrapper.c3",
+          "detail": "Direction/affix/index/copied output admission."
+        },
+        {
+          "path": "tests/support/line_wrapper.c3",
+          "detail": "Worker-reported O1 safe=yes/no source strict-affix/floor,2:1 middle, style edits, grapheme/inline-element/indent, pool and error/lifetime cases."
+        },
+        {
+          "path": "tests/platform/windows/line_wrapper.c3",
+          "detail": "Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_wrapper.rs::LineWrapper::method::wrap_line",
+      "status": "adapted",
+      "reason": "Concatenate text and inline-element placeholders; walk Unicode breaks/grapheme boundaries using cached isolated scalar widths plus explicit element widths; yield UTF8 boundaries with continuation indentation. Copied bounded outputs and explicit checked handle release replace borrowed iterators/Cow/Drop. Scalar truncation semantics are distinct from grapheme-safe wrap and from final shaped-fit Atlas safeguards. No selected-operation gap under copied bounded output/exclusive cache adaptations. Worker reports all four final focused live O1 modes passed; broader platform/performance/IME/accessibility qualification remains deferred.",
+      "implementation": [
+        {
+          "path": "src/text/wrapper/wrap.c3",
+          "detail": "LineWrapperHandle.wrap_line"
+        },
+        {
+          "path": "src/text/wrapper/plans.c3",
+          "detail": "Source scalar truncation/word-wrap planner"
+        },
+        {
+          "path": "src/platform/windows/wrapper_width.c3",
+          "detail": "Private source-style Draw/HitTest isolated-scalar widths"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/line_wrapper.c3",
+          "detail": "Direction/affix/index/copied output admission."
+        },
+        {
+          "path": "tests/support/line_wrapper.c3",
+          "detail": "Worker-reported O1 safe=yes/no source strict-affix/floor,2:1 middle, style edits, grapheme/inline-element/indent, pool and error/lifetime cases."
+        },
+        {
+          "path": "tests/platform/windows/line_wrapper.c3",
+          "detail": "Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup."
+        },
+        {
+          "path": "docs/validation-t156-t159.md",
+          "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
+        },
+        {
+          "path": "docs/text-service-parity-review.json",
+          "detail": "Exact pinned source declaration/signature and selected operation review."
         }
       ]
     }

@@ -25,6 +25,8 @@ uint retained_raster_calls;
 bool retained_raster_fail;
 bool retained_caret_fail,retained_hit_fail,retained_regions_fail;
 uint retained_open_calls,retained_configure_calls,retained_cluster_calls;
+uint retained_boundary_calls;
+bool retained_boundary_fail;
 struct RichProbe
 {
     text::TextRuns styles; uint metric_scalar; text::Font font; bool shape_probe,shape_ready;
@@ -62,6 +64,14 @@ fn bool Layout.open_font(&self, String value, float size, text::Font font)
     RichProbe* probe=mem::new(RichProbe); probe.font=font; self.state=probe; self.metrics={(float)value.len*12,20,16}; self.overhang={}; return true;
 }
 fn bool Layout.open_runs(&self,String value,float size,text::FontRuns runs) => false;
+fn bool Layout.apply_boundaries(&self,String value,float size,uint[] lengths)
+{
+    retained_boundary_calls++;
+    if (!self.state || retained_boundary_fail || lengths.len>text::FONT_RUN_LIMIT || !math::is_finite(size) || size<=0 || size>128) return false;
+    uint total=0;
+    foreach (length : lengths) { if (!length || length>value.len-total) return false; total+=length; }
+    return total==value.len;
+}
 fn bool Layout.open_styled(&self,String value,float size,text::TextRuns runs)
 {
     if (self.state || value != "AB" || size != 20 || !runs.count) return false;

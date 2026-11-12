@@ -131,12 +131,12 @@ class TextDependency(unittest.TestCase):
     def test_v148_paragraph_checks(self):
         for filename in ['tests/unit/runner.c3', 'tests/support/main.c3', 'tests/renderer/typography.c3']:
             source = (ROOT/filename).read_text()
-            self.assertEqual(source.count('paragraph_checks::run();')-source.count('native_paragraph_checks::run();'), 1)
+            self.assertEqual(len(re.findall(r'\bparagraph_checks::run\(\);', source)), 1)
             self.assertIn('import paragraph_checks;', source)
             if filename != 'tests/support/main.c3':
-                self.assertEqual(source.count('native_paragraph_checks::run();'), 1)
+                self.assertEqual(len(re.findall(r'\bnative_paragraph_checks::run\(\);', source)), 1)
             else:
-                self.assertEqual(source.count('paragraph_probe_checks::run();'), 1)
+                self.assertEqual(len(re.findall(r'\bparagraph_probe_checks::run\(\);', source)), 1)
         self.assertIn('tests/support/paragraph_probe.c3', json.loads((ROOT/'config/targets.json').read_text())['portableCheckFiles'])
         fixture = (ROOT/'tests/renderer/wrapped_pixels.c3').read_text()
         self.assertIn('AB\\nAB', fixture)

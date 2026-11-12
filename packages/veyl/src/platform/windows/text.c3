@@ -47,21 +47,31 @@ fn bool Layout.open_runs(&self,String value,float size,text::FontRuns runs)
     self.overhang={state.overhang.left,state.overhang.top,state.overhang.right,state.overhang.bottom};
     return true;
 }
+fn bool Layout.apply_boundaries(&self,String value,float size,uint[] bytes)
+{
+    dw::Layout* state=self.state;
+    if (!state || bytes.len>text::FONT_RUN_LIMIT) return false;
+    uint[text::FONT_RUN_LIMIT] lengths;
+    uint offset=0; uint previous=0;
+    foreach (i,length : bytes)
+    {
+        if (!length || length>value.len-offset) return false;
+        offset+=length;
+        uint? end=unicode::utf16_offset(value,offset); if (catch end) return false;
+        lengths[i]=end-previous; previous=end;
+    }
+    if (offset!=value.len || !state.set_effects(lengths[:bytes.len],size)) return false;
+    self.metrics={state.metrics.trailing_width,state.metrics.height,state.baseline};
+    self.overhang={state.overhang.left,state.overhang.top,state.overhang.right,state.overhang.bottom};
+    return true;
+}
 fn bool Layout.open_styled(&self,String value,float size,text::TextRuns runs)
 {
     text::TextRuns? selected=runs.canonical(value); if (catch selected) return false;
     if (!self.open_runs(value,size,text::font_runs_for_styles(selected))) return false;
     text::TextRuns groups=text::glyph_groups(selected); uint[text::FONT_RUN_LIMIT] lengths;
-    uint offset=0; uint previous=0;
-    foreach (i,entry : groups.entries[:groups.count])
-    {
-        offset+=entry.length; uint end=unicode::utf16_offset(value,offset)!!;
-        lengths[i]=end-previous; previous=end;
-    }
-    dw::Layout* state=self.state;
-    if (!state.set_effects(lengths[:groups.count],size)) { self.close(); return false; }
-    self.metrics={state.metrics.trailing_width,state.metrics.height,state.baseline};
-    self.overhang={state.overhang.left,state.overhang.top,state.overhang.right,state.overhang.bottom};
+    foreach (i,entry : groups.entries[:groups.count]) lengths[i]=entry.length;
+    if (!self.apply_boundaries(value,size,lengths[:groups.count])) { self.close(); return false; }
     return true;
 }
 fn bool Layout.raster_layer(&self,char[] bitmap,uint width,uint height,float x,float y,uint layer)

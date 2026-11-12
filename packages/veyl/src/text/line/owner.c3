@@ -8,6 +8,7 @@ struct TextLineData @private
     backend::Layout layout;
     char[MAX_TEXT] storage; uint length; float size;
     Font primary; FontRuns fonts; LineOptions options;
+    LineBoundaries boundaries;
     LineFontPin[FONT_RUN_LIMIT] pins; uint pin_count;
     ShapedLine snapshot; // Always original native cluster geometry.
     LineForceWidth force_option; ForceLineData* forced; LineRasterCache* rasters;
@@ -63,12 +64,13 @@ fn void? pin_line_font(TextLineData* data,Font font) @private
     if (sourced(font)) pin.file=pin_font_source(font)!;
     if (sourced_fallbacks(font)) pin.policy=font.fallbacks.upgrade()!;
 }
-fn TextLine? retain_layout(TextSystem* system,String value,float size,Font primary,FontRuns fonts,LineOptions options,LineForceWidth force={}) @private @noinline
+fn TextLine? retain_layout(TextSystem* system,String value,float size,Font primary,FontRuns fonts,LineOptions options,LineForceWidth force={},LineBoundaries boundaries={}) @private @noinline
 {
     LineResource resource={mem::new(TextLineData)}; bool published=false;
     defer { if (!published) resource.dispose(); }
     TextLineData* data=resource.data;
     data.force_option=force.canonical()!;
+    valid_boundaries(value,boundaries)!; data.boundaries=boundaries;
     data.length=(uint)value.len; data.size=size; data.primary=primary; data.fonts=fonts; data.options=options;
     if (!fonts.count) { pin_line_font(data,primary)!; }
     else { foreach (entry : fonts.entries[:fonts.count]) pin_line_font(data,entry.font)!; }
@@ -76,6 +78,7 @@ fn TextLine? retain_layout(TextSystem* system,String value,float size,Font prima
     if (fonts.count>1)
     { if (!data.layout.open_runs(value,size,fonts)) return TEXT_FAILED~; }
     else { if (!data.layout.open_font(value,size,primary)) return TEXT_FAILED~; }
+    if (boundaries.count && !data.layout.apply_boundaries(value,size,boundaries.lengths[:boundaries.count])) return TEXT_FAILED~;
     if (!data.layout.configure(value,options)) return TEXT_FAILED~;
     data.snapshot=shape_snapshot(&data.layout,value)!;
     if (data.force_option.enabled) build_force_line(data)!;

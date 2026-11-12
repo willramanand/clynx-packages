@@ -67,7 +67,7 @@ fn void Layout.close(&self)
 }
 fn bool Layout.open(&self, ushort[] value, float size)
     => self.open_font(value,size,text::font()!!);
-fn bool Layout.open_font(&self,ushort[] value,float size,text::Font font)
+fn bool Layout.open_font(&self,ushort[] value,float size,text::Font font,bool allow_multiline=false)
 {
     if (self.factory || self.format || self.layout || self.collection || self.typography || !math::is_finite(size) || size<=0 || size > 128) return false;
     text::Font? selected=text::canonical_font(font);
@@ -103,12 +103,15 @@ fn bool Layout.open_font(&self,ushort[] value,float size,text::Font font)
         self.factory, value.ptr, (uint)value.len, self.format, 2048, 1024, &self.layout);
     if (!acquired(status, self.layout)) return false;
     if (!apply_features(self.factory,self.layout,selected.features,(uint)value.len,&self.typography)) return false;
-    return self.refresh_metrics();
+    return self.refresh_metrics(allow_multiline);
 }
-fn bool Layout.refresh_metrics(&self)
+fn bool Layout.refresh_metrics(&self,bool allow_multiline=false)
 {
     if (((GetMetrics)self.layout.table[s::IDWRITETEXTLAYOUT_GETMETRICS])(self.layout, &self.metrics) < 0) return false;
     if (!math::is_finite(self.metrics.trailing_width) || !math::is_finite(self.metrics.height) || self.metrics.trailing_width < 0 || self.metrics.height <= 0) return false;
+    // Isolated wrapper scalars can be mandatory breaks. Their source-style Draw
+    // width capture needs no one-line caret/raster geometry or dimension reset.
+    if (allow_multiline) return self.metrics.lines>0 && self.metrics.lines<=2;
     LineMetrics line; uint lines;
     if (((GetLineMetrics)self.layout.table[s::IDWRITETEXTLAYOUT_GETLINEMETRICS])(self.layout,&line,1,&lines)<0 || lines != 1 || !math::is_finite(line.baseline) || (!self.uniform && (line.baseline<0 || line.baseline>self.metrics.height))) return false;
     self.baseline=line.baseline;

@@ -7,7 +7,7 @@ const WIDTH = 2048;
 const HEIGHT = 1024;
 const MAX_TEXT = 2048;
 struct Run { float width, height; uint x, y, pixel_width, pixel_height; float offset_x, offset_y; uint span; }
-struct CachedRun { Run run; sz offset, length; float font_size; uint start, span; bool region; Font font; FontRuns runs; LineOptions options; }
+struct CachedRun { Run run; sz offset, length; float font_size; uint start, span; bool region; Font font; FontRuns runs; LineOptions options; LineBoundaries boundaries; }
 struct Atlas
 {
     char[WIDTH * HEIGHT] pixels;
@@ -49,9 +49,11 @@ fn void? valid(String value, float size)
     if (!value.len) return;
     if (!unicode::single_line(value)) return INVALID_TEXT~;
 }
-fn Run? prepare(Atlas* self, String value, float size, uint start, uint requested_span, bool region, Font font,FontRuns runs={},LineOptions options={},n::Layout* retained=null) @private
+fn Run? prepare(Atlas* self, String value, float size, uint start, uint requested_span, bool region, Font font,FontRuns runs={},LineOptions options={},n::Layout* retained=null,LineBoundaries boundaries={}) @private
 {
     valid(value, size)!; options=options.canonical()!;
+    valid_boundaries(value,boundaries)!;
+    if (boundaries.count && !retained) return INVALID_TEXT~;
     font=canonical_font(font)!;
     if (runs.count) runs=runs.canonical(value)!;
     if (self.thread != platform::thread_id()) return WRONG_THREAD~;
@@ -62,7 +64,7 @@ fn Run? prepare(Atlas* self, String value, float size, uint start, uint requeste
     {
         if (entry.length != value.len || (String)self.strings[entry.offset:entry.length] != value) continue;
         string_offset = entry.offset;
-        if (entry.font_size == size && same_font(entry.font,font) && same_runs(entry.runs,runs) && same_options(entry.options,options) && entry.region == region && entry.start == start && entry.span == requested_span) return entry.run;
+        if (entry.font_size == size && same_font(entry.font,font) && same_runs(entry.runs,runs) && same_options(entry.options,options) && same_boundaries(entry.boundaries,boundaries) && entry.region == region && entry.start == start && entry.span == requested_span) return entry.run;
     }
     if (self.count == self.cache.len || (string_offset < 0 && value.len > self.strings.len - self.string_count)) return TEXT_FULL~;
     n::Layout owned; defer owned.close();
@@ -110,7 +112,7 @@ fn Run? prepare(Atlas* self, String value, float size, uint start, uint requeste
         foreach (index, c : value) self.strings[self.string_count + index] = c;
         self.string_count += value.len;
     }
-    self.cache[self.count++] = {run, string_offset, value.len, size, start, requested_span, region,font,runs,options};
+    self.cache[self.count++] = {run, string_offset, value.len, size, start, requested_span, region,font,runs,options,boundaries};
     self.x = x + width; self.y = y; self.shelf_height = height > shelf ? height : shelf;
     return run;
 }

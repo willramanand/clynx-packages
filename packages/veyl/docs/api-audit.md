@@ -397,3 +397,16 @@ All 11 root AppContext and five VisualContext methods now have [source-backed se
 ## T148–T150 executed context and sprite operations
 
 Five visual operations and notifying mutable borrow now have integrated checked/optimized evidence and scoped-adapted method records. The 34 reviewed records comprise 13 adapted and 21 partial operations; these are not global API coverage. Snapshot/atlas/Scene glyph output passes independent checked/optimized GPU comparisons after all source owners close. Common constructors/background/creation effects, forced text and platform qualification remain; fixed estimates stay 52% overall / 58% Windows.
+
+## T156–T159 retained text-service operation review
+
+The [31-operation text review](text-service-parity-review.md) now has final
+combined frozen evidence for retained styled single/multiline shaping, exact
+boundary-sensitive raster keys, pooled fragment wrapping/truncation and checked
+prewarm dispatch. The global selected ledger has47 reviewed records:45 scoped
+adapted and two partial constructor/font-addition reporting gaps. All other
+lexical items remain unreviewed. Full paint/color, reporting/application delivery,
+stored-glyph helpers and broader platform qualification remain; the grouped text
+contract stays partial, global API coverage unset, fixed estimates53% overall /
+59% Windows. [Verification](validation-t156-t159.md) distinguishes exact executed
+scope and limits.

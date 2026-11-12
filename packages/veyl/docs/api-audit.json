@@ -1311,12 +1311,15 @@
         "TextLine shaped_counts/copy_shaped_runs/copy_shaped_glyphs",
         "weak line-scoped actual physical font metadata/family/glyph metrics",
         "TextLine independent per-glyph format/missing/color-translation diagnostics",
-        "physical outline/COLR-v0 grayscale raster query/fill with independent A8 layers"
+        "physical outline/COLR-v0 grayscale raster query/fill with independent A8 layers",
+        "WindowTextSystem retained single/multiline styled ownership and source boundary keys",
+        "LineWrapper pooled isolated widths, fragments/indent/truncation and explicit release",
+        "prewarm resolved face borrowing with source-backed empty Windows hook"
       ],
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T122-T145 retained font/line/cache/provider/loading/name/paint/geometry/physical-glyph diagnostics and independent grayscale/COLR-v0 raster execute. Typed atlas/Scene bridge, forced positioning, source BGRA/gamma/wider-format raster, reporting, complete WindowTextSystem and broad qualification remain; TEXT-08 unearned."
+      "gap": "T122–T159 retained metrics/font/line/cache/provider/loading/physical-glyph and styled Window services execute, including fractional and forced glyph rendering, pooled wrappers and prewarm. Full styled color/forced paint composition, missing-grapheme reporting/application delivery, remaining stored-glyph helpers and wider-format raster/platform qualification remain; TEXT-08 unearned. See docs/validation-t156-t159.md and current method-level review; historical grouped contract stays partial."
     }
   ],
   "next_priority": [

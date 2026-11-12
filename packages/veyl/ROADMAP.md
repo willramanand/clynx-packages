@@ -4,9 +4,10 @@
 
 Latest verified milestones: T151–T154 close the common-context milestone with
 construction/background adapters, queued creation observers and associated-window
-fallback, and add forced glyph lines. T155 adds fractional retained/Atlas text
-shaping. Current priorities are retained styled WindowTextSystem services, pooled
-fragment wrapping, reporting, then the remaining core/platform breadth. See
+fallback, and add forced glyph lines. T155–T159 add fractional retained/Atlas text,
+retained styled single/multiline services, pooled fragment wrapping/truncation and
+prewarm dispatch. Current priorities are reporting, remaining stored-glyph queries,
+complete styled/color painting, then the remaining core/platform breadth. See
 [remaining text work](docs/text-service-next.md) and the fixed
 [progress ledger](docs/port-progress.md): 53% overall / 59% Windows, excluding Kit.
 The implementation notes below retain their historical milestone sequence.

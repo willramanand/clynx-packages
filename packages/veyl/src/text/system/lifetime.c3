@@ -21,6 +21,9 @@ struct TextSystemState @private
     ResolutionEntry[FONT_RESOLUTION_CACHE] resolutions; uint resolution_count,resolution_next;
     LineLeases lines;
     WrappedLineLeases wrapped_lines;
+    StyledTextLineLeases styled_lines;
+    StyledWrappedLineLeases styled_wrapped_lines;
+    LineWrapperPool wrappers;
     FontSet provider;
 }
 struct TextSystem
@@ -54,11 +57,12 @@ fn void? TextSystem.clear(&self)
 {
     text_system_ok(self)!;
     if (self.epoch==ulong::max) return FONT_IDENTITY_EXHAUSTED~;
-    discard_fonts(self); self.epoch++;
+    clear_line_wrappers(self); discard_fonts(self); self.epoch++;
 }
 fn void? TextSystem.close(&self)
 {
-    text_system_ok(self)!; self.state.wrapped_lines.close()!; self.state.lines.close()!;
+    text_system_ok(self)!; self.state.styled_wrapped_lines.close()!; self.state.styled_lines.close()!; self.state.wrapped_lines.close()!; self.state.lines.close()!;
+    close_line_wrappers(self)!;
     discard_fonts(self); self.state.primary.dispose(); self.state.provider.dispose();
     mem::free(self.state); self.state=null; self.closed=true;
 }

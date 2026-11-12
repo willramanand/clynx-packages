@@ -119,3 +119,14 @@ keys and Atlas painting. All four 597-input O1 runtime modes and both 133-frame
 GPU comparisons pass, with zero mismatches. `TextSystem.layout_width` becomes a
 scoped adapted operation. Wider text services remain; the fixed planning score
 stays **53% overall / 59% Windows**, Kit excluded and API coverage unset.
+
+T156–T159 add [retained styled text and pooled wrapping](window-text.md),
+multiline LF/clamp semantics and source-backed Windows prewarm dispatch. All four
+627-input native/portable O1 modes, both styled16-frame and forced133-frame GPU
+modes, and all64 compiler-rejection checks pass. The tooling run exposed one
+registration-name collision; the final58 tooling checks pass alongside seven
+unchanged wave checks from the full run, and all eight API tests pass. See
+[verification and limits](validation-t156-t159.md). The selected method ledger
+has47 records,45 scoped adapted and two partial reporting gaps; this is not global
+API coverage. Wider reporting/paint/platform work keeps TEXT-08 unearned:
+**53% overall / 59% Windows**, Kit excluded.
