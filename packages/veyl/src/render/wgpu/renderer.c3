@@ -9,6 +9,8 @@ import accessibility,gpui::desktop,platform::preferences @public;
 import std::atomic, std::io, std::math, libc, input, text, render::color, image;
 
 const char[*] SHADER = $embed("shaders/quad.wgsl");
+fn w::WGPUCompositeAlphaMode? surface_alpha(w::WGPUCompositeAlphaMode[] modes) @private
+{if(!modes.len)return INITIALIZATION_FAILED~;foreach(mode:modes)if(mode==w::COMPOSITE_ALPHA_MODE_PREMULTIPLIED)return mode;return modes[0];}
 fn w::WGPUTextureFormat? srgb_surface(w::WGPUTextureFormat[] formats) @private
 {
     foreach (format : formats)
@@ -39,6 +41,7 @@ struct State @private
     w::WGPUSurfaceConfiguration config;
     Atomic{uint} errors;
     bool configured,modal_polling;platform::preferences::FrameBinding frame_preferences;
+    windowing::BackgroundStatus background;
     uint retries;
     bool adapter_callback_seen;
     bool device_callback_seen;
@@ -303,7 +306,9 @@ fn void? initialize(State* state, windowing::Options options) @private
     state.config = w::init_surface_configuration();
     state.config.device = state.device;
     state.config.format = srgb_surface(caps.formats[:(sz)caps.formatCount])!;
-    state.config.alphaMode = caps.alphaModes[0];
+    state.config.alphaMode = surface_alpha(caps.alphaModes[:(sz)caps.alphaModeCount])!;
+    state.background=win::background_appearance(state.window)!;
+    state.background.surface=state.config.alphaMode==w::COMPOSITE_ALPHA_MODE_PREMULTIPLIED?windowing::SurfaceTransparency.PREMULTIPLIED:windowing::SurfaceTransparency.UNSUPPORTED;
     state.config.width = width;
     state.config.height = height;
     state.config.presentMode = w::PRESENT_MODE_FIFO;
@@ -463,7 +468,8 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] imag
     }
     state.retries = 0;
     upload_scene(state,width,height,quads,pixels,image_pixels);
-    encode_pass(state,&frame,quads,render::color::srgb(0x0b101a))!;
+    render::color::Linear clear=background_clear(state)!;
+    encode_pass(state,&frame,quads,clear)!;
     submit_frame(state,&frame)!;
     if (w::wgpuSurfacePresent(state.surface) != w::STATUS_SUCCESS) return RENDER_FAILED~;
     w::wgpuInstanceProcessEvents(state.instance);

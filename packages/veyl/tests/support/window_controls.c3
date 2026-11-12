@@ -15,7 +15,15 @@ alias entity=module gpui::entity;
 alias views=module ui::views;
 alias view=module ui::view;
 alias windows=module ui::windows;
-struct Harness { desktop_checks::Trace trace; controls::Options options; controls::State[8] states; uint commands,titles,resizes,decisions; bool malformed,reentrant; }
+struct Harness { desktop_checks::Trace trace; controls::Options options; controls::State[8] states; uint commands,titles,resizes,decisions; bool malformed,reentrant;controls::BackgroundStatus[8] backgrounds;uint backgrounds_set; }
+fn controls::BackgroundStatus? background_set(void* user,void* target,controls::BackgroundAppearance appearance)
+{
+    Harness* h=user;desktop_checks::Terminal* terminal=target;h.backgrounds_set++;
+    h.reentrant=checks::@fault_is(h.trace.host.background_appearance(h.trace.current),host::HOST_BUSY);
+    h.backgrounds[terminal.id-1]={.requested=appearance,.configured=true,.available=true,.accepted=true,.surface=controls::SurfaceTransparency.UNSUPPORTED};return h.backgrounds[terminal.id-1];
+}
+fn controls::BackgroundStatus? background_query(void* user,void* target)
+{Harness* h=user;desktop_checks::Terminal* terminal=target;controls::BackgroundStatus value=h.backgrounds[terminal.id-1];if(h.malformed){value.available=false;value.accepted=true;}return value;}
 fn void*? open_options(void* user,controls::Options options)
 {
     Harness* h=user; h.options=options;
@@ -72,7 +80,7 @@ fn void run() @noinline
     views::AnyView prepared=view::erase{desktop_checks::Model}(&erased,&root)!!;
     host::Host desktop; Harness* h=mem::new(Harness); defer mem::free(h); h.trace.host=&desktop;
     host::init_driver(&desktop,&app,desktop_checks::ops(&h.trace))!!;
-    controls::Options options=controls::options("Configured café",640,480)!!; options.close_requests=true; options.show=false;options.movable=false;
+    controls::Options options=controls::options("Configured café",640,480)!!; options.close_requests=true; options.show=false;options.movable=false;options.background=controls::BackgroundAppearance.BLURRED;
     checks::check(checks::@fault_is(desktop.open_options(&prepared,options),controls::UNAVAILABLE) && prepared.registry && !desktop.windows.count,"Missing optional driver hooks preserve root and legacy driver contract");
     desktop.state.services={.open=&open_options,.query=&query,.command=&command,.title=&title,.resize=&resize,.close=&close_decision};
     h.trace.fail_open=true;
@@ -80,7 +88,13 @@ fn void run() @noinline
     views::AnyView second=prepared.clone()!!;
     windows::AnyWindowHandle a=desktop.open_options(&prepared,options)!!; h.trace.current=a;
     windows::AnyWindowHandle b=desktop.open_options(&second,options)!!;
-    checks::check(!h.options.movable,"V258 Host passes copied custom-drag policy to its private driver without rewriting it");
+    checks::check(!h.options.movable&&h.options.background==controls::BackgroundAppearance.BLURRED,"V258/V259 Host passes copied custom-drag/background policy to its private driver without rewriting it");
+    checks::check(checks::@fault_is(desktop.background_appearance(a),controls::UNAVAILABLE),"V259 absent background hooks preserve existing Host drivers");
+    desktop.state.services.background_set=&background_set;desktop.state.services.background_query=&background_query;
+    controls::BackgroundStatus background=desktop.set_background_appearance(a,controls::BackgroundAppearance.BLURRED)!!;
+    checks::check(background.accepted&&background.surface==controls::SurfaceTransparency.UNSUPPORTED&&h.reentrant&&desktop.background_appearance(a)!!.requested==controls::BackgroundAppearance.BLURRED,"V259 Host forwards checked background service and reports surface support separately");
+    uint background_calls=h.backgrounds_set;checks::check(checks::@fault_is(desktop.set_background_appearance(a,bitcast(99U,controls::BackgroundAppearance)),controls::INVALID_OPTIONS)&&h.backgrounds_set==background_calls,"V259 bad background rejects before driver mutation");
+    h.malformed=true;checks::check(checks::@fault_is(desktop.background_appearance(a),controls::INVALID_STATE),"V259 malformed background status cannot escape driver");h.malformed=false;
     controls::State state=desktop.window_state(a)!!;
     checks::check(!prepared.registry && !second.registry && state.title()!!=="Configured café" && !state.visible && h.reentrant,"Configured creation copies options and checked query rejects callback reentry");
     desktop.window_command(a,controls::Command.TOGGLE_FULLSCREEN)!!;

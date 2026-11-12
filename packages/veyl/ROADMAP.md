@@ -31,8 +31,14 @@ polish follow functional breadth; full GPUI core/parity remains the goal. See
 The implementation notes below retain their historical milestone sequence.
 
 T215 adds the Windows custom-chrome movable option with independent control and
-resize behavior. Native materials and initial placement remain Windows option
-gaps; live qualification remains separate.
+resize behavior. Initial placement and visible Windows composition remain gaps;
+live qualification remains separate.
+
+T216 connects all five native background requests through Window/Renderer/Host,
+with explicit API/surface support, source build gates, premultiplied surface
+selection and source-correct white/transparent clears. Fake native and actual
+offscreen GPU checks run headlessly. Initial placement and visible compositor
+qualification remain open.
 
 Continue the full GPUI core port toward the native C3 framework in
 [product direction](docs/product-direction.md). GPUI Kit is outside current scope

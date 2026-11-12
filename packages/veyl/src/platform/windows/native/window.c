@@ -47,6 +47,7 @@ struct NativeWindow {
     int cursor_hovered,cursor_nonclient;
     uint32_t cursor_style; HCURSOR cursor_handle;
     WindowChromeLayout chrome_layout;WindowFrameStatus frame_appearance;
+    WindowBackgroundStatus background;
     uint32_t chrome_hover,chrome_pressed;int chrome_ready;
     WindowModal modal;
     WindowDrop* file_drop;uint64_t file_drop_sequence;uint32_t file_drop_error;
@@ -61,6 +62,7 @@ static int on_thread(NativeWindow* app) {
     return app && app->thread == GetCurrentThreadId();
 }
 #include "window_chrome.h"
+#include "window_background.h"
 #include "window_control_impl.h"
 #include "window_cursor_visibility.h"
 #include "window_cursor.h"
@@ -474,6 +476,7 @@ NativeWindow* platform_window_open_options(const WindowOptions* options) {
     if (!GetClientRect(app->window,&client)) goto fail;
     app->input.width=(uint32_t)client.right; app->input.height=(uint32_t)client.bottom;
     app->input.dirty = 1;
+    if((options->flags>>9)&7U){WindowBackgroundStatus background;if(platform_window_background_set(app,(options->flags>>9)&7U,&background)<1)goto fail;}
     if (options->flags & WINDOW_SHOW) ShowWindow(app->window,(options->flags & WINDOW_FOCUS) ? SW_SHOW : SW_SHOWNOACTIVATE);
     return app;
 fail:

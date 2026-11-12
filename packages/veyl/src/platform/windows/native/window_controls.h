@@ -43,3 +43,8 @@ int platform_window_chrome_query(NativeWindow*,WindowChromeStatus*);
 int platform_window_frame_set(NativeWindow*,const WindowFrameAppearance*,uint32_t*);
 int platform_window_frame_query(NativeWindow*,WindowFrameStatus*);
 uint32_t platform_window_chrome_fact(uint32_t);
+
+typedef struct {uint32_t abi,configured,requested,available,accepted;} WindowBackgroundStatus;
+int platform_window_background_set(NativeWindow*,uint32_t,WindowBackgroundStatus*);
+int platform_window_background_query(NativeWindow*,WindowBackgroundStatus*);
+uint32_t platform_window_background_fact(uint32_t);

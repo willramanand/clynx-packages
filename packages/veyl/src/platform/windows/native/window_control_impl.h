@@ -33,7 +33,7 @@ static int native_title(const char* text,uint32_t length,wchar_t* output,int cap
 }
 static int native_options_valid(const WindowOptions* options) {
     wchar_t title[256],display[128];
-    if (!options || options->kind>WINDOW_POPUP || (options->flags & ~511U) ||
+    if (!options || options->kind>WINDOW_POPUP || (options->flags & ~4095U) || ((options->flags>>9)&7U)>4 ||
         !options->width || !options->height || options->width>16384 || options->height>16384 ||
         options->min_width>16384 || options->min_height>16384 || (!options->min_width != !options->min_height) ||
         options->x < -1000000 || options->x>1000000 || options->y < -1000000 || options->y>1000000 ||

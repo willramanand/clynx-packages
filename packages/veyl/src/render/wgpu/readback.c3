@@ -1,7 +1,7 @@
 // Internal, opt-in GPU diagnostic. No window, surface or presentation.
 // Native mapping follows pinned wgpu-native v29.0.1.1 src/lib.rs callbacks.
 module gpu;
-import wgpu::raw @public, platform, render::color, std::atomic, std::io;
+import wgpu::raw @public, platform,platform::windowing, render::color, std::atomic, std::io;
 alias w = module wgpu::raw;
 
 struct MapMailbox @private
@@ -62,6 +62,8 @@ fn void? Offscreen.close(&self)
 }
 // sRGB attachment bytes: RGB contains encoded premultiplied linear color when
 // the clear alpha is zero. This is deliberately not a straight-alpha PNG API.
+fn void? Offscreen.capture_background(&self,platform::windowing::BackgroundAppearance appearance,Quad[] quads,char[] output,char[] pixels={},char[] image_pixels={})
+{self.capture(quads,output,pixels,image_pixels,appearance.clear_color()!)!;}
 fn void? Offscreen.capture(&self,Quad[] quads,char[] output,char[] pixels={},char[] image_pixels={},color::Linear clear={0,0,0,1})
 {
     self.validate()!;

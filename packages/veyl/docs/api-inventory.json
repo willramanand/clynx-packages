@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "10ef45c1f6f0f055565b1bfea3051e04c88b0f70d4523fc1a98a1375290aa224",
+  "parity_map_digest": "eed3d9eb4e543604ac9a2490bc784592361ebd2f50493d879f85265c84530818",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -54891,7 +54891,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformWindow::method::background_appearance",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T216/V259 Windows copied getter reports requested mode plus explicit availability/acceptance; renderer adds actual selected surface support. Explicit scoped status differs from a bare Rust enum; other platforms and live compositor qualification remain open.",
+        "implementation": [
+          {
+            "path": "src/platform/window_background.c3",
+            "detail": "Portable typed mode/status and clear policy."
+          },
+          {
+            "path": "src/platform/windows/native/window_background.h",
+            "detail": "Source-gated native requests and scoped DLL handling."
+          },
+          {
+            "path": "src/render/wgpu/window_background.c3",
+            "detail": "Checked renderer state, explicit owner pin and actual clear helper."
+          },
+          {
+            "path": "src/ui/window/desktop_background.c3",
+            "detail": "Checked optional Host services and copied status."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-window-backgrounds.md",
+            "detail": "Executed SDK fake payload/creation, renderer/Host ownership and real six-frame GPU readback; live compositor unqualified."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56095,7 +56122,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_background_appearance",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T216/V259 Windows request/renderer/Host implementation has exact version-gated accent/DWM calls, explicit native acceptance and surface support, checked ownership and source clear policy. Other OS adapters and visible HWND composition qualification remain open.",
+        "implementation": [
+          {
+            "path": "src/platform/window_background.c3",
+            "detail": "Portable typed mode/status and clear policy."
+          },
+          {
+            "path": "src/platform/windows/native/window_background.h",
+            "detail": "Source-gated native requests and scoped DLL handling."
+          },
+          {
+            "path": "src/render/wgpu/window_background.c3",
+            "detail": "Checked renderer state, explicit owner pin and actual clear helper."
+          },
+          {
+            "path": "src/ui/window/desktop_background.c3",
+            "detail": "Checked optional Host services and copied status."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-window-backgrounds.md",
+            "detail": "Executed SDK fake payload/creation, renderer/Host ownership and real six-frame GPU readback; live compositor unqualified."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59531,7 +59585,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::WindowOptions::field::window_background",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T216/V259 Options.background reaches checked native creation before show through private option bits; actual hidden-creation fake transport is executed. Opaque default, all five values and copied Host forwarding are checked; other platform adapters remain open.",
+        "implementation": [
+          {
+            "path": "src/platform/window_background.c3",
+            "detail": "Portable typed mode/status and clear policy."
+          },
+          {
+            "path": "src/platform/windows/native/window_background.h",
+            "detail": "Source-gated native requests and scoped DLL handling."
+          },
+          {
+            "path": "src/render/wgpu/window_background.c3",
+            "detail": "Checked renderer state, explicit owner pin and actual clear helper."
+          },
+          {
+            "path": "src/ui/window/desktop_background.c3",
+            "detail": "Checked optional Host services and copied status."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-window-backgrounds.md",
+            "detail": "Executed SDK fake payload/creation, renderer/Host ownership and real six-frame GPU readback; live compositor unqualified."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60531,7 +60612,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::gpui::platform::enum::WindowBackgroundAppearance",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "T216/V259 Copied five-mode enum, bounded validation and checked source clear policy; this value mapping does not claim any OS material is visibly supported.",
+        "implementation": [
+          {
+            "path": "src/platform/window_background.c3",
+            "detail": "Portable typed mode/status and clear policy."
+          },
+          {
+            "path": "src/platform/windows/native/window_background.h",
+            "detail": "Source-gated native requests and scoped DLL handling."
+          },
+          {
+            "path": "src/render/wgpu/window_background.c3",
+            "detail": "Checked renderer state, explicit owner pin and actual clear helper."
+          },
+          {
+            "path": "src/ui/window/desktop_background.c3",
+            "detail": "Checked optional Host services and copied status."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-window-backgrounds.md",
+            "detail": "Executed SDK fake payload/creation, renderer/Host ownership and real six-frame GPU readback; live compositor unqualified."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -151264,11 +151372,11 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 68,
+    "reviewed_items": 72,
     "statuses": {
-      "adapted": 67,
-      "partial": 1,
-      "unreviewed": 5109
+      "adapted": 68,
+      "partial": 4,
+      "unreviewed": 5105
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

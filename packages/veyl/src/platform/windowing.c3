@@ -26,6 +26,7 @@ struct Options
     ChromeMode chrome;
     // Controls custom drag/button hit regions, not arbitrary OS window moves.
     bool movable;
+    BackgroundAppearance background;
 }
 struct State
 {
@@ -53,7 +54,7 @@ fn Options? Options.canonical(self)
     if (self.title_length>=self.title_storage.len || self.display_length>=self.display_storage.len || (uint)self.kind>2 ||
         !self.bounds.valid() || self.min_width>16384 || self.min_height>16384 || (!self.min_width != !self.min_height) ||
         !valid_name((String)self.title_storage[:self.title_length],255) || !valid_name((String)self.display_storage[:self.display_length],127)) return INVALID_OPTIONS~;
-    if((uint)self.chrome>1 || (self.chrome==ChromeMode.CLIENT&&(self.kind==Kind.POPUP||self.titlebar)))return INVALID_OPTIONS~;
+    if((uint)self.chrome>1 || (uint)self.background>4 || (self.chrome==ChromeMode.CLIENT&&(self.kind==Kind.POPUP||self.titlebar)))return INVALID_OPTIONS~;
     return self;
 }
 fn Options? options(String title="GPUI C3",uint width=960,uint height=640)
@@ -106,4 +107,4 @@ alias AccessibilityInstallFn=fn accessibility::ProviderStatus?(void* user,void* 
 alias AccessibilityClearFn=fn void?(void* user,void* target);
 alias AccessibilityDrainFn=fn uint?(void* user,void* target,accessibility::ActionRequest[] output);
 struct WindowServices { OpenOptionsFn open; WindowQueryFn query; WindowCommandFn command; WindowTitleFn title; WindowResizeFn resize; WindowCloseFn close; WindowCursorFn cursor; WindowCursorQueryFn cursor_query;
-    AccessibilityPublishFn a11y_publish; AccessibilityStatusFn a11y_status; AccessibilityClearFn a11y_clear; AccessibilityDrainFn a11y_drain; AccessibilityInstallFn a11y_install; WindowChromeSetFn chrome_set; WindowChromeQueryFn chrome_query; WindowFrameSetFn frame_set; WindowFrameQueryFn frame_query; WindowFileDropFn file_drop; WindowFileDropQueryFn file_drop_query; }
+    AccessibilityPublishFn a11y_publish; AccessibilityStatusFn a11y_status; AccessibilityClearFn a11y_clear; AccessibilityDrainFn a11y_drain; AccessibilityInstallFn a11y_install; WindowChromeSetFn chrome_set; WindowChromeQueryFn chrome_query; WindowFrameSetFn frame_set; WindowFrameQueryFn frame_query; WindowFileDropFn file_drop; WindowFileDropQueryFn file_drop_query; WindowBackgroundSetFn background_set; WindowBackgroundQueryFn background_query; }

@@ -26,5 +26,10 @@ fn void run()
     appearance={.text=ch::frame_rgb(0x1000000)};check(@fault_is(appearance.canonical(),ch::INVALID_OPTIONS),"frame colors are explicit24bit sRGB");
     appearance={.corners=bitcast(99U,ch::CornerStyle)};check(@fault_is(appearance.canonical(),ch::INVALID_OPTIONS),"forged corner style rejects");
     ch::FrameAppearanceStatus frame={.configured=true,.requested={.dark=true},.accepted={.dark=true}};check(frame.valid(),"partial acceptance remains explicit without implying atomicOSupdate");frame.configured=false;check(!frame.valid(),"unconfigured snapshot cannot claim accepted attribute");
+    ch::BackgroundAppearance[5] modes={ch::BackgroundAppearance.OPAQUE,ch::BackgroundAppearance.TRANSPARENT,ch::BackgroundAppearance.BLURRED,ch::BackgroundAppearance.MICA,ch::BackgroundAppearance.MICA_ALT};
+    foreach(mode:modes){ch::BackgroundStatus value={.requested=mode,.configured=true,.available=true,.accepted=true,.surface=ch::SurfaceTransparency.UNSUPPORTED};check(value.valid(),"V259 OS acceptance and unavailable surface transparency are independent");check(mode.clear_color()!!.a==(mode==ch::BackgroundAppearance.OPAQUE?1.0f:0.0f),"V259 source opaque/transparent clear policy");}
+    ch::BackgroundStatus background={.configured=true,.accepted=true};check(!background.valid(),"V259 accepted backdrop requires an available native API");
+    background={.requested=ch::BackgroundAppearance.MICA};check(!background.valid(),"V259 unconfigured background has default opaque request only");
+    options=ch::options()!!;options.background=bitcast(99U,ch::BackgroundAppearance);check(@fault_is(options.canonical(),ch::INVALID_OPTIONS),"V259 invalid background rejects before native creation");
     io::printn("Window chrome copied-value checks passed: explicit client mode, bounded copied caller-pixel regions/fractional conversion, canonical appearance and malformed/status admission");
 }
