@@ -487,6 +487,8 @@ V249: pending input inspection ! bounded copied received keystrokes with origina
 
 V250: pending-input subscriptions ! immediate fixed-Window weak-target registration, copied snapshots queued at explicit App.flush with order/cutoff/scoped capture and fault cleanup. Real resolver start/advance/completion/cancel, pause/resume/released-owner query transitions only; ordinary countdown/key-up silent. Nonempty observed state reserves heap empty packet, physical notice/effect slot and serial budget before mutation; void retirement spends reservation without allocation/fault. Last unsubscribe/target or Window retirement/Tree close releases promises and bindings exactly once; queued snapshots independent of later state. Shared lifecycle/property queues respect reservations; global keystroke/consumer completion remains T211.
 
+V251: key defaults ! actual Tree keyboard branches return handled/action separately; button arm/repeat/release, Escape cancellation and Tab traversal need no emitted Action or observed state difference. Legacy key delegates with unchanged Action. Private raw-key deferral runs source listener/click ordering once, issues existing one-use default authority and delays Tree defaults only; stop/prevention/character preference/fault/stale-token gate real completion. Editor spends same authority; no fabricated resolved-key observer or T211 completion.
+
 ## §T
 
 id|status|task|cites
@@ -1276,3 +1278,5 @@ B516|2026-11-12|external FILE events translated to mouse routing invoked interna
 B517|2026-11-12|pending snapshot focused harness included unrelated tests without fixtures, then text replacement matched safety-expression else instead of source branch|explicit four-test native membership and structured helper correction; V175 unchanged, harness-only failures before product compile
 B518|2026-11-12|pending observer exhaustion fixture invoked full Window activation with bounds interest, then queried explicitly cleared self-cancel token as live|exercise direct void Tree focus cancellation and assert cleared token; Window preflight and Subscription.cancel behavior correct, V250 unchanged
 B519|2026-11-12|integration command supplied wave name where checker requires manifest path|pass frozen build/verification-waves path to both runtime checks; V175 unchanged, invocation-only failure before build
+B520|2026-11-12|key-default fixture omitted outcome fault unwrap and editor focus admission, mistaking inactive editor for active default completion|unwrap checked outcome and explicitly focus editable target before exercising real editor; V251 unchanged, fixture-only corrections
+B521|2026-11-12|new editor-default fixture used three-character geometry against synthetic MetricsProbe that deliberately supports one scalar|use original one-scalar A fixture and verify actual caret1-to0 movement; native layout behavior unchanged, V251 unchanged

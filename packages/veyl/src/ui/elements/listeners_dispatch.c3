@@ -159,12 +159,13 @@ fn void? route_listener_event(State* state,input::Event event,listeners::Routing
 }
 fn EventResult? Tree.dispatch_event(&self,input::Event event)
 {return dispatch_tree_event(self,event);}
-fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_applied=false) @private
+fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_applied=false,bool key_defaults_deferred=false) @private
 {
     State* state=validate_tree(self)!;
     if(state.active || listener_tree_busy(self))return FRAME_BUSY~;
     if(state.listeners){state.listeners.token={};state.listeners.token_used=true;}
     if(!event.valid()||input::file_kind(event.kind))return input::INVALID_EVENT~;
+    if(key_defaults_deferred && event.kind!=input::Kind.KEY_DOWN && event.kind!=input::Kind.KEY_UP)return input::INVALID_EVENT~;
     ui::drag::Registry* drag_dispatch;
     if(event.kind==input::Kind.MOVE||event.kind==input::Kind.PRESS||event.kind==input::Kind.RELEASE)drag_dispatch=ui::drag::begin_dispatch(self.app)!;
     defer ui::drag::end_dispatch(drag_dispatch,event.kind==input::Kind.RELEASE);
@@ -172,7 +173,7 @@ fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_ap
     {
         track_cursor_event(state,event)!;
         ui::Action action;
-        if(!(resize_applied && event.kind==input::Kind.RESIZE))action=dispatch_default(self,event)!;
+        if(!key_defaults_deferred && !(resize_applied && event.kind==input::Kind.RESIZE))action=dispatch_default(self,event)!;
         return {.action=action,.propagate=true,.consumed=(bool)action};
     }
     if(self.app.global_mutating)return gpui::GLOBAL_BUSY~;
@@ -184,7 +185,7 @@ fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_ap
     track_cursor_event(state,event)!;
     listeners::Routing route={.propagate=true};route_listener_event(state,event,&route)!;
     ui::Action action;
-    if(route.propagate && !route.default_prevented && !(resize_applied && event.kind==input::Kind.RESIZE))action=dispatch_default(self,event)!;
+    if(route.propagate && !route.default_prevented && !key_defaults_deferred && !(resize_applied && event.kind==input::Kind.RESIZE))action=dispatch_default(self,event)!;
     runtime.token={self.identity,state.committed_epoch,++runtime.serial};runtime.token_kind=event.kind;
     runtime.default_blocked=!route.propagate || route.default_prevented;runtime.token_used=false;
     return {action,route.propagate,route.default_prevented,!route.propagate || route.default_prevented || (bool)action,runtime.token};

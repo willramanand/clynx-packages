@@ -104,6 +104,7 @@ import release_checks;
 import paused_timeout_checks;
 import pending_input_checks;
 import pending_observation_checks;
+import key_default_checks;
 import global_checks;
 import emitted_event_checks;
 import entity_resource_checks;
@@ -231,6 +232,7 @@ fn int main()
     paused_timeout_checks::run();
     pending_input_checks::run();
     pending_observation_checks::run();
+    key_default_checks::run();
     global_checks::run();
     emitted_event_checks::run();
     entity_resource_checks::run();

@@ -1,7 +1,7 @@
 // Original C3 keyed-focus adaptation. Reference: pinned GPUI window.rs focus and
 // dispatch concepts. This is not its full focus tree or key-binding engine.
 module ui::elements;
-import input, ui, gpui @public;
+import input, input::listeners, ui, gpui @public;
 
 fn FocusEntry focus_entry(FocusEntry[] entries, ElementId id) @private
 {
@@ -44,34 +44,37 @@ fn void? Tree.invalidate_layout(&self)
     if (state.active) return FRAME_BUSY~;
     retire_chords(state); cancel_held(state); state.layout_dirty = true; self.app.invalidate()!;
 }
-fn ui::Action? Tree.key(&self, input::Key key, bool down, bool repeat = false, input::Modifiers modifiers = (input::Modifiers)0)
+struct KeyOutcome {ui::Action action;bool handled;}
+// Recognition belongs to the executing default branch, including accepted
+// no-op repeats. It is not inferred from action emission or focus differences.
+fn KeyOutcome? Tree.key_outcome(&self, input::Key key, bool down, bool repeat = false, input::Modifiers modifiers = (input::Modifiers)0)
 {
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
     if (!input::known_key(key) || key == input::Key.NONE || !input::valid_modifiers(modifiers)) return input::INVALID_EVENT~;
     if (state.layout_dirty) return STALE_LAYOUT~;
-    if (!state.window_active) return (ui::Action)0;
+    if (!state.window_active) return {};
     if (down && state.chords.resolver.buffered.count) retire_chords(state);
     if ((uint)modifiers & ((uint)input::CONTROL | (uint)input::ALT | (uint)input::SUPER | (uint)input::FUNCTION))
     {
-        state.key_arm = {}; return (ui::Action)0;
+        state.key_arm = {}; return {};
     }
     if (key == input::Key.ESCAPE)
     {
         if (down) { retire_chords(state); cancel_held(state); self.app.invalidate()!; }
-        return (ui::Action)0;
+        return {.handled=down};
     }
     if (key == input::Key.TAB)
     {
-        if (!down || repeat || (!state.focus_count && !state.focus_trap_count)) return (ui::Action)0;
+        if (!down || repeat || (!state.focus_count && !state.focus_trap_count)) return {};
         self.app.invalidate()!;
         bool reverse = (bool)((uint)modifiers & (uint)input::SHIFT);
         tab_scope_focus(state,reverse);
-        return (ui::Action)0;
+        return {.handled=true};
     }
-    if (!input::enter_key(key) && key != input::Key.SPACE) return (ui::Action)0;
+    if (!input::enter_key(key) && key != input::Key.SPACE) return {};
     FocusEntry focused = focus_entry(state.focus_entries[:state.focus_count], state.focused);
-    if (focused.editable) { state.key_arm = {}; return (ui::Action)0; }
+    if (focused.editable) { state.key_arm = {}; return {}; }
     if (down)
     {
         if (!repeat && state.key_arm.key == input::Key.NONE && focused.action)
@@ -79,15 +82,26 @@ fn ui::Action? Tree.key(&self, input::Key key, bool down, bool repeat = false, i
             state.armed = {}; state.armed_action = (ui::Action)0;
             state.key_arm = {focused.id, focused.action, key}; self.app.invalidate()!;
         }
-        return (ui::Action)0;
+        return {.handled=(bool)focused.action};
     }
-    if (state.key_arm.key != key) return (ui::Action)0;
+    if (state.key_arm.key != key) return {};
     KeyArm arm = state.key_arm; state.key_arm = {}; self.app.invalidate()!;
-    if (!focused.action || !focused.id.equals(arm.id) || focused.action != arm.action) return (ui::Action)0;
+    if (!focused.action || !focused.id.equals(arm.id) || focused.action != arm.action) return {.handled=true};
     Slot* slot = resolve(self, focused.id)!;
     if (slot.activations == ulong::max) return GENERATION_EXHAUSTED~;
     slot.activations++;
-    return focused.action;
+    return {focused.action,true};
+}
+// Existing callers keep the action-only contract.
+fn ui::Action? Tree.key(&self,input::Key key,bool down,bool repeat=false,input::Modifiers modifiers=(input::Modifiers)0)
+{return self.key_outcome(key,down,repeat,modifiers)!.action;}
+// Internal completion after raw listeners have issued default authority.
+fn KeyOutcome? complete_key_default(Tree* tree,input::Event event,listeners::DefaultToken token) @private
+{
+    if(!event.valid() || (event.kind!=input::Kind.KEY_DOWN && event.kind!=input::Kind.KEY_UP))return input::INVALID_EVENT~;
+    if(!consume_listener_default(tree,token,event.kind)!)return {};
+    if(event.kind==input::Kind.KEY_DOWN && event.key_text.mode==input::KeyTextMode.PREFER_CHARACTER)return {};
+    return tree.key_outcome(event.key,event.kind==input::Kind.KEY_DOWN,event.repeat,event.modifiers);
 }
 fn void? paint_focus(State* state, NodeData* node) @private
 {
