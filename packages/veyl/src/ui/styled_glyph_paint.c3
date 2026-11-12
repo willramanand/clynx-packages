@@ -22,7 +22,7 @@ fn void? stage_styled_glyph_rect(Scene* scene,StyledGlyphOp operation,float opac
         decoration=underline_geometry(original.x,original.y,original.width,style)!;
         original=decoration.bounds;
     }
-    Rect bounds=scene.clipping ? original.intersection(scene.clip_bounds)! : original;
+    Rect bounds=scene.clipping ? original.intersection(scene_device_clip(scene))! : original;
     if (!bounds.width || !bounds.height) return;
     if (*used==staged.len) return SCENE_FULL~;
     Color ink=operation.color;
@@ -67,6 +67,6 @@ fn void? Scene.styled_glyph_line(&self,StyledGlyphInstance[] instances,StyledGly
             default: return text::INVALID_TEXT~;
         }
     }
-    foreach (i,quad : staged[:used]) self.quads[self.count+i]=quad;
+    foreach (i,quad : staged[:used]) { self.quads[self.count+i]=quad; self.device_quads[self.count+i]=true; }
     self.count+=used;
 }

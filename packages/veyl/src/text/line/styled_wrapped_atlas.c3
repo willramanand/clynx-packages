@@ -17,14 +17,15 @@ fn WrappedStyledLine? Atlas.prepare_styled_wrapped_line(&self,StyledWrappedLine 
     // Native effect ordinals follow source shaping segments, including a
     // background-only change. Keep those mask layers even if colors coincide.
     TextRuns* groups=&styled.styles; result.line.count=groups.count;
-    WrappedBitmapBounds bounds=wrapped_bounds(&original.layout,value,&original.snapshot,&wrapped.plan,width,alignment,phase_y)!;
+    float density=self.raster_scale();
+    WrappedBitmapBounds bounds=wrapped_bounds(&original.layout,value,&original.snapshot,&wrapped.plan,width,alignment,phase_y,density)!;
     uint w=bounds.width; uint h=bounds.height;
     uint x=self.x; uint y=self.y; uint shelf=self.shelf_height;
     foreach (i,group : groups.entries[:groups.count])
     {
         if (x+w>WIDTH) { x=0; y+=shelf; shelf=0; }
         if (y+h>HEIGHT) return TEXT_FULL~;
-        result.line.layers[i]={{result.line.width,result.line.height,x,y,w,h,bounds.left,bounds.top+phase_y,0},group.color};
+        result.line.layers[i]={{result.line.width,result.line.height,x,y,w,h,bounds.left,bounds.top+phase_y,0,density},group.color};
         x+=w; shelf=math::max(shelf,h);
     }
     wrapped_paints(&original.layout,value,&original.snapshot,&wrapped.plan,styled.styles,width,alignment,&result.line)!;
@@ -38,7 +39,7 @@ fn WrappedStyledLine? Atlas.prepare_styled_wrapped_line(&self,StyledWrappedLine 
             float shift=row_alignment_offset(row.width,width,alignment)!;
             uint layer=groups.count>1 ? (uint)i : uint::max;
             if (!original.layout.raster_row(bitmap,w,h,bounds.left+shift-row.origin,bounds.top+phase_y+(float)j*original.snapshot.height,
-                value,original.snapshot.clusters[:original.snapshot.count],original.snapshot.visual[:original.snapshot.count],row.first,row.last,layer)) return TEXT_FAILED~;
+                value,original.snapshot.clusters[:original.snapshot.count],original.snapshot.visual[:original.snapshot.count],row.first,row.last,layer,density)) return TEXT_FAILED~;
         }
     }
     // All geometry and masks succeeded; publication cannot fail.

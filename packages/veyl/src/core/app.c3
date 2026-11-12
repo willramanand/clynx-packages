@@ -93,6 +93,7 @@ struct App
     CurrentWindowState* current_windows;
     CreationState* creations;
     CreationBridge creation_bridge;
+    FrameState* frames;
     ulong background_identity;
     DependencyCapture capture;
     InvalidationSink[LIMIT] window_sinks;
@@ -136,11 +137,13 @@ fn void? App.close(&self)
 {
     validate_app(self)!;
     if (self.global_mutating) return GLOBAL_BUSY~;
+    frame_close_preflight(self)!;
     if (self.active_scopes || self.reserved_creations || self.flushing || self.live_entities || self.live_stores || self.live_resources || (self.current_windows && self.current_windows.depth) || (self.tasks && self.tasks.live_leases) ||
         (self.background && (self.background.live_dedicated_leases || has_sender_owners(self.background))))
     {
         return ownership::OWNERS_REMAIN~;
     }
+    frame_close(self);
     self.shutdown_background()!;
     self.cancel_tasks()!;
     self.discard_deferred()!;

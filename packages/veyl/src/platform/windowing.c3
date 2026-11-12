@@ -5,6 +5,12 @@ import text::unicode, std::math;
 excuse { INVALID_OPTIONS, INVALID_STATE, UNAVAILABLE, STALE_CLOSE_REQUEST, WINDOW_CLOSED }
 enum Kind : uint { NORMAL, DIALOG, POPUP }
 enum Command : uint { ACTIVATE, MINIMIZE, MAXIMIZE, RESTORE, TOGGLE_FULLSCREEN, SHOW, HIDE }
+enum DpiAwareness : uint { UNAWARE, SYSTEM, PER_MONITOR, PER_MONITOR_V2, UNKNOWN }
+// Requested styles. Windows aliases/fallbacks match pinned GPUI util.rs.
+enum CursorStyle : uint { ARROW, IBEAM, CROSSHAIR, CLOSED_HAND, OPEN_HAND, POINTING_HAND,
+    RESIZE_LEFT, RESIZE_RIGHT, RESIZE_LEFT_RIGHT, RESIZE_UP, RESIZE_DOWN, RESIZE_UP_DOWN,
+    RESIZE_UP_LEFT_DOWN_RIGHT, RESIZE_UP_RIGHT_DOWN_LEFT, RESIZE_COLUMN, RESIZE_ROW,
+    IBEAM_VERTICAL, OPERATION_NOT_ALLOWED, DRAG_LINK, DRAG_COPY, CONTEXTUAL_MENU }
 // Bounds describe the client rectangle in the caller's Win32 coordinate space,
 // including OS DPI virtualization when applicable. UI/input/Tree keep these raw
 // pixel values; DPI metadata does not imply logical or device normalization.
@@ -20,7 +26,7 @@ struct Options
 struct State
 {
     Bounds bounds,restore_bounds;
-    uint dpi; float scale;
+    uint dpi; float scale; DpiAwareness awareness;
     bool visible,active,minimized,maximized,fullscreen;
     CloseRequest close_request;
     char[128] display_storage; uint display_length;
@@ -68,7 +74,7 @@ fn Options? Options.on_display(self,String display)
 }
 fn bool State.valid(&self)
 {
-    return self.bounds.valid(true) && self.restore_bounds.valid(true) && self.dpi>=1 && self.dpi<=9600 &&
+    return self.bounds.valid(true) && self.restore_bounds.valid(true) && self.dpi>=1 && self.dpi<=9600 && (uint)self.awareness<=4 &&
         math::is_finite(self.scale) && self.scale==(float)self.dpi/96.0f && self.display_length<128 && self.title_length<256 &&
         valid_name((String)self.display_storage[:self.display_length],127) && valid_name((String)self.title_storage[:self.title_length],255) &&
         ((!self.close_request.window && !self.close_request.sequence) || (self.close_request.window && self.close_request.sequence));
@@ -87,4 +93,6 @@ alias WindowCommandFn=fn void?(void* user,void* target,windowing::Command comman
 alias WindowTitleFn=fn void?(void* user,void* target,String title);
 alias WindowResizeFn=fn void?(void* user,void* target,uint width,uint height);
 alias WindowCloseFn=fn void?(void* user,void* target,windowing::CloseRequest request,bool accept);
-struct WindowServices { OpenOptionsFn open; WindowQueryFn query; WindowCommandFn command; WindowTitleFn title; WindowResizeFn resize; WindowCloseFn close; }
+alias WindowCursorFn=fn void?(void* user,void* target,windowing::CursorStyle style);
+alias WindowCursorQueryFn=fn windowing::CursorStyle?(void* user,void* target);
+struct WindowServices { OpenOptionsFn open; WindowQueryFn query; WindowCommandFn command; WindowTitleFn title; WindowResizeFn resize; WindowCloseFn close; WindowCursorFn cursor; WindowCursorQueryFn cursor_query; }

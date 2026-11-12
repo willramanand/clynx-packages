@@ -1,6 +1,9 @@
 module platform::desktop;
 fn WindowServices system_window_services() => {};
 
+module platform::windowing;
+fn DpiAwareness current_awareness() => DpiAwareness.UNKNOWN;
+
 module window_controls_probe_checks;
 import gpui, gpui::desktop @public, gpui::entity, ui::windows @public, ui::views, ui::view;
 import platform::desktop @public, platform::windowing, desktop_checks @public, window_controls_checks, ownership, std::io;
@@ -71,7 +74,7 @@ fn void run() @noinline
     host::init_driver(&desktop,&app,desktop_checks::ops(&h.trace))!!;
     controls::Options options=controls::options("Configured café",640,480)!!; options.close_requests=true; options.show=false;
     checks::check(checks::@fault_is(desktop.open_options(&prepared,options),controls::UNAVAILABLE) && prepared.registry && !desktop.windows.count,"Missing optional driver hooks preserve root and legacy driver contract");
-    desktop.state.services={&open_options,&query,&command,&title,&resize,&close_decision};
+    desktop.state.services={&open_options,&query,&command,&title,&resize,&close_decision,null,null};
     h.trace.fail_open=true;
     checks::check(checks::@fault_is(desktop.open_options(&prepared,options),desktop_checks::OPEN_FAILED) && prepared.registry && !desktop.windows.count,"Failed configured native creation rolls back CPU record and preserves caller root"); h.trace.fail_open=false;
     views::AnyView second=prepared.clone()!!;

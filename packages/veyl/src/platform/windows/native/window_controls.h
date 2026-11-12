@@ -18,6 +18,7 @@ typedef struct {
     uint32_t dpi,flags; uint64_t identity,close_sequence;
     char display[128]; uint32_t display_length;
     char title[256]; uint32_t title_length;
+    uint32_t awareness;
 } WindowState;
 NativeWindow* platform_window_open_options(const WindowOptions* options);
 int platform_window_state(NativeWindow* window,WindowState* output);
@@ -26,3 +27,7 @@ int platform_window_title(NativeWindow* window,const char* title,uint32_t length
 int platform_window_resize(NativeWindow* window,uint32_t width,uint32_t height);
 int platform_window_close_decision(NativeWindow* window,uint64_t identity,uint64_t sequence,int accept);
 uint32_t platform_window_control_fact(uint32_t index);
+// Read-only current thread awareness. Does not change process or thread policy.
+uint32_t platform_window_thread_awareness(void);
+int platform_window_set_cursor(NativeWindow* window,uint32_t style);
+int platform_window_cursor(NativeWindow* window,uint32_t* style);

@@ -60,6 +60,7 @@ fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target
         case input::Kind.COMPOSITION_END:
             (void)self.cancel_composition(); return {};
         case input::Kind.PRESS:
+            if (!event.primary()) return {};
             text::TextHit hit = tree.text_hit(target, event.x, event.y)!;
             uint position = hit.offset;
             if (provisional)
@@ -81,6 +82,7 @@ fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target
             text::TextHit hit = tree.text_hit(target, event.x, event.y)!;
             return buffer.select(self.anchor, buffer.snap(hit.offset, hit.trailing)!);
         case input::Kind.RELEASE:
+            if (!event.primary()) return {};
             if (!self.drag.equals(target)) return {};
             text::TextHit hit = tree.text_hit(target, event.x, event.y)!;
             uint offset = buffer.snap(hit.offset, hit.trailing)!;

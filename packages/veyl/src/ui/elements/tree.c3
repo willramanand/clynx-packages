@@ -263,6 +263,7 @@ struct State @private
     ui::layout::Registry layout_registry;
     ui::layout::Engine layout_engine;
     bool active, layout_dirty, measurement, measure_max_width;
+    float device_scale;
     bool uniform_build, uniform_wrapper;
     uint uniform_row;
     bool candidate_started;
@@ -403,6 +404,7 @@ fn void? Tree.init(&self, gpui::App* app)
     self.identity = next_tree_identity++;
     self.state = state;
     state.owner=self;
+    state.device_scale=1;
     self.state.window_active = true;
     self.state.binding_generation = 1;
     self.state.chords.resolver.timeout_ms = 1000;
@@ -500,6 +502,8 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     if (root.text.len > state.text.len) return CAPACITY~;
     if (state.epoch == ulong::max) return GENERATION_EXHAUSTED~;
     state.staging.images.reset()!;
+    state.staging.logical_scale=state.device_scale;
+    state.staging.atlas.set_raster_scale(state.device_scale)!;
     image::Run image_run;
     if (root.has_image) image_run = state.staging.images.prepare(root.image_source)!;
     ScrollHandle tracker;
@@ -769,6 +773,7 @@ fn void? Frame.paint(self)
     state.staging.reset();
     Hit hovered = hit_at(state.candidate_hits[:state.candidate_hit_count], state.pointer.x, state.pointer.y);
     paint_node(state, 0, hovered.id)!;
+    state.staging.scale_output(state.device_scale)!;
     state.phase = Phase.PAINTED;
 }
 fn Slot*? resolve(Tree* tree, ElementId id) @private

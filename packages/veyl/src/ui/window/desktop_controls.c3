@@ -35,6 +35,23 @@ fn controls::State? Host.window_state(&self,windows::AnyWindowHandle handle)
     if (!result.valid()) return controls::INVALID_STATE~;
     return result;
 }
+fn void? Host.set_cursor(&self,windows::AnyWindowHandle handle,controls::CursorStyle style)
+{
+    State* state; windows::Record* record=control_target(self,handle,&state)!;
+    if ((uint)style>20) return controls::INVALID_OPTIONS~;
+    if (!state.services.cursor) return controls::UNAVAILABLE~;
+    state.busy=true; defer state.busy=false; record.desktop_busy=true; defer record.desktop_busy=false;
+    state.services.cursor(state.driver.user,record.desktop.target,style)!;
+}
+fn controls::CursorStyle? Host.cursor_style(&self,windows::AnyWindowHandle handle)
+{
+    State* state; windows::Record* record=control_target(self,handle,&state)!;
+    if (!state.services.cursor_query) return controls::UNAVAILABLE~;
+    state.busy=true; defer state.busy=false; record.desktop_busy=true; defer record.desktop_busy=false;
+    controls::CursorStyle style=state.services.cursor_query(state.driver.user,record.desktop.target)!;
+    if ((uint)style>20) return controls::INVALID_STATE~;
+    return style;
+}
 fn void? Host.window_command(&self,windows::AnyWindowHandle handle,controls::Command command)
 {
     State* state; windows::Record* record=control_target(self,handle,&state)!;

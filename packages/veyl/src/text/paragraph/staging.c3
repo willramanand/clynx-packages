@@ -49,6 +49,7 @@ fn void? paragraph_stage_piece(ParagraphWork* work,ParagraphPiece* piece,TextRun
 }
 fn StyledLine? paragraph_flatten(ParagraphWork* work,ParagraphPlan plan) @private
 {
+    float density=work.scratch.raster_scale();
     StyledLine result={.width=plan.width,.height=plan.height};
     uint[FONT_RUN_LIMIT] indices;
     foreach (i,active : work.active)
@@ -70,12 +71,12 @@ fn StyledLine? paragraph_flatten(ParagraphWork* work,ParagraphPlan plan) @privat
             float x=-layer.run.offset_x; float y=piece.y-layer.run.offset_y;
             if (!math::is_finite(x) || !math::is_finite(y)) return TEXT_FAILED~;
             min_x=math::min(min_x,x); min_y=math::min(min_y,y);
-            max_x=math::max(max_x,x+(float)layer.run.pixel_width); max_y=math::max(max_y,y+(float)layer.run.pixel_height);
+            max_x=math::max(max_x,x+(float)layer.run.pixel_width/density); max_y=math::max(max_y,y+(float)layer.run.pixel_height/density);
         }
     }
     if (!result.count) return result;
-    float left=math::ceil(-min_x); float top=math::ceil(-min_y);
-    float rw=math::ceil(max_x+left); float rh=math::ceil(max_y+top);
+    float left=math::ceil(-min_x*density)/density; float top=math::ceil(-min_y*density)/density;
+    float rw=math::ceil((max_x+left)*density); float rh=math::ceil((max_y+top)*density);
     if (!math::is_finite(rw) || !math::is_finite(rh) || rw<1 || rh<1 || rw>WIDTH || rh>HEIGHT) return TEXT_FULL~;
     // The composed masks live temporarily on the scratch atlas's pixel buffer only
     // after every physical line has been copied to independent piece storage.
@@ -86,7 +87,7 @@ fn StyledLine? paragraph_flatten(ParagraphWork* work,ParagraphPlan plan) @privat
     {
         foreach (i,layer : piece.line.layers[:piece.line.count])
         {
-            float px=left-layer.run.offset_x; float py=top+piece.y-layer.run.offset_y;
+            float px=(left-layer.run.offset_x)*density; float py=(top+piece.y-layer.run.offset_y)*density;
             float ix=math::round(px); float iy=math::round(py);
             if (math::abs(px-ix)>0.001f || math::abs(py-iy)>0.001f || ix<0 || iy<0 || ix+(float)layer.run.pixel_width>rw || iy+(float)layer.run.pixel_height>rh) return TEXT_FAILED~;
             usz destination=area*(usz)indices[piece.groups[i]];
@@ -105,7 +106,7 @@ fn StyledLine? paragraph_flatten(ParagraphWork* work,ParagraphPlan plan) @privat
     {
         if (x+width>WIDTH) { x=0; y+=shelf; shelf=0; }
         if (y+height>HEIGHT) return TEXT_FULL~;
-        layer.run={plan.width,plan.height,x,y,width,height,left,top,0};
+        layer.run={plan.width,plan.height,x,y,width,height,left,top,0,density};
         for (uint row=0;row<height;row++) for (uint col=0;col<width;col++) work.scratch.pixels[(y+row)*WIDTH+x+col]=masks[area*(usz)i+(usz)row*width+col];
         x+=width; shelf=math::max(shelf,height);
     }

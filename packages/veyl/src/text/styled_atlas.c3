@@ -70,10 +70,11 @@ fn StyledLine? prepare_styled_layout(Atlas* self,String value,float size,TextRun
         source=owned_source;
     }
     TextRuns groups=text::glyph_groups(selected); StyledLine line={.count=groups.count,.width=layout.metrics.trailing_width,.height=layout.metrics.height};
-    float left=math::ceil(math::max(0.0f,layout.overhang.left))+1;
-    float top=math::ceil(math::max(0.0f,layout.overhang.top))+1;
-    float rw=math::ceil(line.width+left+math::ceil(math::max(0.0f,layout.overhang.right))+1);
-    float rh=math::ceil(line.height+top+math::ceil(math::max(0.0f,layout.overhang.bottom))+1);
+    float density=self.raster_scale();
+    float left=(math::ceil(math::max(0.0f,layout.overhang.left)*density)+1)/density;
+    float top=(math::ceil(math::max(0.0f,layout.overhang.top)*density)+1)/density;
+    float rw=math::ceil((line.width+left)*density+math::ceil(math::max(0.0f,layout.overhang.right)*density)+1);
+    float rh=math::ceil((line.height+top)*density+math::ceil(math::max(0.0f,layout.overhang.bottom)*density)+1);
     if (!math::is_finite(rw) || !math::is_finite(rh) || rw<1 || rh<1 || rw>WIDTH || rh>HEIGHT) return TEXT_FULL~;
     uint width=(uint)rw; uint height=(uint)rh;
     uint x=self.x; uint y=self.y; uint shelf=self.shelf_height;
@@ -81,7 +82,7 @@ fn StyledLine? prepare_styled_layout(Atlas* self,String value,float size,TextRun
     {
         if (x+width>WIDTH) { x=0; y+=shelf; shelf=0; }
         if (y+height>HEIGHT) return TEXT_FULL~;
-        line.layers[i]={{line.width,line.height,x,y,width,height,left,top,0},entry.color};
+        line.layers[i]={{line.width,line.height,x,y,width,height,left,top,0,density},entry.color};
         x+=width; shelf=math::max(shelf,height);
     }
     // Geometry and every mask finish in temporary storage before atlas mutation.
@@ -108,7 +109,7 @@ fn StyledLine? prepare_styled_layout(Atlas* self,String value,float size,TextRun
     foreach (i,entry : groups.entries[:groups.count])
     {
         char[] bitmap=bitmaps[(sz)(area*(usz)i):(sz)area];
-        bool complete=retained && groups.count==1 ? layout.raster(bitmap,width,height,left,top) : layout.raster_layer(bitmap,width,height,left,top,(uint)i);
+        bool complete=retained && groups.count==1 ? layout.raster(bitmap,width,height,left,top,density) : layout.raster_layer(bitmap,width,height,left,top,(uint)i,density);
         if (!complete) return TEXT_FAILED~;
     }
     foreach (i,layer : line.layers[:line.count])

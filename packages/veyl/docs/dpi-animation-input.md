@@ -1,0 +1,43 @@
+# Density, animation and pointer APIs
+
+Tree layout, font sizes, scrolling, hit testing and `text_caret` use logical
+pixels. Set `Tree.set_scale` and `Atlas.set_raster_scale` to the current monitor
+scale, then refresh before routing input. Convert raw pointer coordinates with
+`Tree.logical_event` once. Wheel amounts and resize extents retain their units.
+`Tree.text_input` supplies device coordinates to the operating system.
+
+Changing Atlas density resets masks and expires glyph/color epochs. Run pixel
+dimensions and UV coordinates are physical; logical text geometry remains stable.
+Scene output scales ordinary geometry once; already physical GlyphScene packets
+are tagged. Accepted scales are finite, greater than zero and at most eight.
+The fixed Atlas capacity and existing primitive limits still apply.
+
+The prototype embeds PerMonitorV2 awareness. Libraries do not change the embedding
+process's awareness; another executable must declare its own startup policy.
+Focused tests cover 96/144/192 DPI and return. Live cross-monitor behavior remains
+a separate check.
+
+`ui::animation` provides copied easing values, Animation descriptors and Timeline
+sequences. Timelines sample explicit millisecond clocks and return a value, a
+completion flag and demand for another frame. Reduced motion yields the final
+stage's static endpoint. Finite zero-duration behavior and strict duration
+boundaries are explicit; arbitrary easing outputs are checked for finiteness.
+
+`App.frame_scheduler` returns a non-owning checked scheduler. Typed
+`gpui::frame` captures use explicit adoption for resources. A timer marks a
+request ready; its callback runs after successful Host presentation, or an explicit
+`presented` boundary. Reentrant requests wait for another frame. Handles support
+take, cancel, detach and disposal; assignment aliases authority. Clear captures
+before closing resources they retain, and keep the App header alive while handles
+exist. This scheduler uses App-global timer pacing rather than a native display
+link. It does not read or change operating-system motion preferences.
+
+Pointer events carry explicit button, pressed-button and click-count metadata.
+The native adapter supports primary, secondary, middle, back and forward buttons
+and leave events. Legacy authored events with button NONE keep primary behavior.
+Nonprimary presses do not activate ordinary controls or move editor carets.
+Adjacent moves coalesce only when metadata matches; semantic events remain
+ordering barriers. Checked window cursor requests expose the requested style;
+the query does not claim to observe the global system cursor. Tree cursor
+inference covers editable fields and actions. Generic listeners, gestures,
+OLE drops and an explicit per-element cursor request stack remain separate work.

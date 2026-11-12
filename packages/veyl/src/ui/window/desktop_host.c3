@@ -167,5 +167,6 @@ fn uint? Host.draw(&self)
         }
         if (record.dirty || record.desktop.needs_present) app.dirty=true;
     }
+    if (presented) (void)gpui::deliver_frame_callbacks(app)!;
     return presented;
 }

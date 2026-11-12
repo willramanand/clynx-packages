@@ -26,6 +26,10 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
     }
     $verification = @()
     if ($Checks) {
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/pointer-check.obj" "/Fe$Output/pointer-check.exe" "$ProjectSourceRoot/tests/platform/windows/pointer_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib | Out-Host
+        if ($LASTEXITCODE) { throw 'Native pointer check compilation failed.' }
+        & "$Output/pointer-check.exe" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native pointer fake API checks failed.' }
         & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-controls-check.obj" "/Fe$Output/window-controls-check.exe" "$ProjectSourceRoot/tests/platform/windows/window_controls_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib | Out-Host
         if ($LASTEXITCODE) { throw 'Native window-control check compilation failed.' }
         & "$Output/window-controls-check.exe" | Out-Host

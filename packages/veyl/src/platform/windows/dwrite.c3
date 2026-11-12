@@ -132,7 +132,7 @@ alias Glyphs = fn int(Callback*, void*, float, float, uint, GlyphRun*, void*, Ob
 alias Decoration = fn int(Callback*, void*, float, float, void*, Object*);
 alias Inline = fn int(Callback*, void*, float, float, Object*, int, int, Object*);
 struct CallbackTable { Query query; Ref add, release; Snapping snapping; Transform transform; Pixels pixels; Glyphs glyphs; Decoration underline, strike; Inline inline_object; }
-struct Callback { CallbackTable* table; Object* factory; char* bitmap; uint width, height, refs, runs; bool active; Object* effect; bool filtering; char* included; uint included_length; bool measuring,has_ink; Rect ink; Object* color_factory; ColorContext* colors; int draw_error; ShapedCapture* capture; }
+struct Callback { CallbackTable* table; Object* factory; char* bitmap; uint width, height, refs, runs; bool active; Object* effect; bool filtering; char* included; uint included_length; bool measuring,has_ink; Rect ink; Object* color_factory; ColorContext* colors; int draw_error; ShapedCapture* capture; float raster_scale; }
 fn uint retain(Callback* self) { self.refs++; return self.refs; }
 fn uint retire(Callback* self) { if (self.refs) self.refs--; return self.refs; }
 fn int query(Callback* self, Guid* iid, void** result)
@@ -145,7 +145,8 @@ fn int query(Callback* self, Guid* iid, void** result)
 }
 fn int snapping(Callback* self, void* context, int* disabled) { *disabled = 0; return 0; }
 fn int transform(Callback* self, void* context, Matrix* matrix) { *matrix = {1,0,0,1,0,0}; return 0; }
-fn int pixels(Callback* self, void* context, float* value) { *value = 1; return 0; }
+fn float callback_scale(Callback* self) => self.raster_scale ? self.raster_scale : 1;
+fn int pixels(Callback* self, void* context, float* value) { *value = callback_scale(self); return 0; }
 fn int draw_fault(Callback* self,int status)
 { if (status<0 && !self.draw_error) self.draw_error=status; return status; }
 fn int decoration(Callback* self, void* context, float x, float y, void* data, Object* effect) => draw_fault(self,-2147467263);
@@ -165,7 +166,7 @@ fn int analyse_glyphs(Callback* self,float x,float y,uint measuring,GlyphRun* ru
     Object* analysis;
     defer release(&analysis);
     int status = ((Analyse)self.factory.table[s::IDWRITEFACTORY_CREATEGLYPHRUNANALYSIS])(
-        self.factory, run, 1, null, 5, measuring, x, y, &analysis);
+        self.factory, run, callback_scale(self), null, 5, measuring, x, y, &analysis);
     if (!acquired(status, analysis)) return -2147467259;
     for (uint kind = 0; kind < 2; kind++)
     {
@@ -209,12 +210,13 @@ fn int analyse_glyphs(Callback* self,float x,float y,uint measuring,GlyphRun* ru
     self.runs++; return 0;
 }
 CallbackTable callback_table = {&query, &retain, &retire, &snapping, &transform, &pixels, &glyphs, &decoration, &decoration, &inline_object};
-fn bool Layout.raster(&self, char[] bitmap, uint width, uint height, float x, float y)
-    => self.raster_effect(bitmap,width,height,x,y,null,false);
-fn bool Layout.raster_effect(&self,char[] bitmap,uint width,uint height,float x,float y,Object* effect,bool filtering)
+fn bool Layout.raster(&self, char[] bitmap, uint width, uint height, float x, float y,float scale=1)
+    => self.raster_effect(bitmap,width,height,x,y,null,false,scale);
+fn bool Layout.raster_effect(&self,char[] bitmap,uint width,uint height,float x,float y,Object* effect,bool filtering,float scale=1)
 {
     if (!width || !height || width > 2048 || height > 1024 || bitmap.len != (sz)(width * height)) return false;
-    Callback callback = {.table=&callback_table,.factory=self.factory,.bitmap=bitmap.ptr,.width=width,.height=height,.refs=1,.active=true};
+    if(!math::is_finite(scale) || scale<=0 || scale>8)return false;
+    Callback callback = {.table=&callback_table,.factory=self.factory,.bitmap=bitmap.ptr,.width=width,.height=height,.refs=1,.active=true,.raster_scale=scale};
     callback.effect=effect; callback.filtering=filtering;
     int status = ((Draw)self.layout.table[s::IDWRITETEXTLAYOUT_DRAW])(self.layout, null, &callback, x, y);
     callback.active = false;

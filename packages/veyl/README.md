@@ -15,6 +15,9 @@ The core-only [Windows workbench](examples/windows-prototype/README.md) exercise
 four screens, two palettes, editing, background work and native desktop controls.
 Build with `./tools/build-prototype.ps1`; use `./tools/run-prototype.ps1` to open it.
 [Prototype validation](docs/validation-t164-t166.md) records the verified scope.
+[Density, animation and pointer APIs](docs/dpi-animation-input.md) now have
+[optimized native/portable validation](docs/validation-t167-t169.md), including
+fresh text masks and GPU previews at 100%, 150% and 200% display scaling.
 
 Static [SVG assets](docs/svg-assets.md) now parse once into checked owned documents
 and rasterize color or tinted alpha icons through the existing image renderer.

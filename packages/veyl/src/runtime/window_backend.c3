@@ -45,4 +45,8 @@ fn void? resize_target(void* user,void* value,uint width,uint height) @private
 { Target* target=value; gpu::resize_window(target.renderer,width,height)!; }
 fn void? close_decision_target(void* user,void* value,windowing::CloseRequest request,bool accept) @private
 { Target* target=value; gpu::decide_window_close(target.renderer,request,accept)!; }
-fn WindowServices system_window_services() => {&open_options_target,&query_target,&command_target,&title_target,&resize_target,&close_decision_target};
+fn void? cursor_target(void* user,void* value,windowing::CursorStyle style) @private
+{ Target* target=value; gpu::set_cursor(target.renderer,style)!; }
+fn windowing::CursorStyle? cursor_query_target(void* user,void* value) @private
+{ Target* target=value; return gpu::cursor_style(target.renderer); }
+fn WindowServices system_window_services() => {&open_options_target,&query_target,&command_target,&title_target,&resize_target,&close_decision_target,&cursor_target,&cursor_query_target};

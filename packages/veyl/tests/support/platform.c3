@@ -80,31 +80,31 @@ fn bool Layout.open_styled(&self,String value,float size,text::TextRuns runs)
     RichProbe* probe=mem::new(RichProbe); probe.styles=runs;
     self.state=probe; self.metrics={24,20,16}; self.overhang={}; return true;
 }
-fn bool Layout.raster_layer(&self,char[] pixels,uint width,uint height,float x,float y,uint layer)
+fn bool Layout.raster_layer(&self,char[] pixels,uint width,uint height,float x,float y,uint layer,float scale=1)
 {
-    if (!self.state) return false; rich_calls++;
+    if (!self.state || !math::is_finite(scale) || scale<=0 || scale>8) return false; rich_calls++;
     foreach (&byte : pixels) *byte=layer ? 200 : 120;
     return layer != rich_fail_layer;
 }
 // Explicit synthetic color provider; these masks are never native evidence.
 uint color_fail_layer=uint::max;
 uint color_raster_calls;
-fn ColorResult Layout.color_layers(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,color::Linear[] colors,uint palette,ColorLayerInfo[] output,uint* count)
+fn ColorResult Layout.color_layers(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,color::Linear[] colors,uint palette,ColorLayerInfo[] output,uint* count,float scale=1)
 {
-    if (!self.state || value!="AB" || !colors.len || first>last || last>2) return ColorResult.FAILED;
+    if (!self.state || value!="AB" || !colors.len || first>last || last>2 || !math::is_finite(scale) || scale<=0 || scale>8) return ColorResult.FAILED;
     RichProbe* probe=self.state; text::Font font=probe.styles.entries[0].font;
     if ((String)font.storage[:font.length]!="GPUI-C3-ColorProbe") return ColorResult.FAILED;
     uint needed=last-first;
     if (output.len<needed) return ColorResult.FULL;
-    for (uint i=first;i<last;i++) output[i-first]={{math::floor(x+12*(float)i),math::floor(y),12,20},i==0 ? (color::Linear){1,0,0,1} : colors[colors.len-1],i,i==0};
+    for (uint i=first;i<last;i++) output[i-first]={{math::floor((x+12*(float)i)*scale),math::floor(y*scale),12*scale,20*scale},i==0 ? (color::Linear){1,0,0,1} : colors[colors.len-1],i,i==0};
     *count=needed; return ColorResult.OK;
 }
-fn bool Layout.raster_color(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,color::Linear[] colors,uint palette,uint ordinal)
+fn bool Layout.raster_color(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,color::Linear[] colors,uint palette,uint ordinal,float scale=1)
 {
-    if (!self.state || value!="AB" || ordinal<first || ordinal>=last || ordinal>=2 || bitmap.len!=(sz)(width*height)) return false;
+    if (!self.state || value!="AB" || ordinal<first || ordinal>=last || ordinal>=2 || bitmap.len!=(sz)(width*height) || !math::is_finite(scale) || scale<=0 || scale>8) return false;
     color_raster_calls++;
     for (uint row=0;row<height;row++) for (uint col=0;col<width;col++)
-    { if ((float)col>=x+12*(float)ordinal && (float)col<x+12*(float)ordinal+12 && (float)row>=y && (float)row<y+20) bitmap[row*width+col]=(char)(ordinal ? 180 : 140); }
+    { if ((float)col>=(x+12*(float)ordinal)*scale && (float)col<(x+12*(float)ordinal+12)*scale && (float)row>=y*scale && (float)row<(y+20)*scale) bitmap[row*width+col]=(char)(ordinal ? 180 : 140); }
     return ordinal!=color_fail_layer;
 }
 fn bool Layout.configure(&self,String value,text::LineOptions options)
@@ -129,13 +129,13 @@ fn void Layout.close(&self)
     }
     mem::free(self.state); self.state=null;
 }
-fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, float y)
+fn bool Layout.raster(&self, char[] pixels, uint width, uint height, float x, float y,float scale=1)
 {
     RichProbe* probe=self.state;
-    if (!probe || !probe.metric_scalar || pixels.len!=(sz)(width*height)) return false;
+    if (!probe || !probe.metric_scalar || pixels.len!=(sz)(width*height) || !math::is_finite(scale) || scale<=0 || scale>8) return false;
     retained_raster_calls++;
     for (uint row=0;row<height;row++) for (uint col=0;col<width;col++)
-    { if ((float)col>=x && (float)col<x+self.metrics.trailing_width && (float)row>=y && (float)row<y+self.metrics.height) pixels[row*width+col]=150; }
+    { if ((float)col>=x*scale && (float)col<(x+self.metrics.trailing_width)*scale && (float)row>=y*scale && (float)row<(y+self.metrics.height)*scale) pixels[row*width+col]=150; }
     return !retained_raster_fail;
 }
 fn bool Layout.caret(&self, String value, uint offset, geometry::Caret* output)
@@ -210,9 +210,9 @@ fn bool Layout.clusters(&self,String value,text::ShapedCluster[] output,uint* co
     foreach (i,byte : value) output[i]={(uint)i,(uint)i+1,(float)i*12,12,false};
     *count=(uint)value.len; return true;
 }
-fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,uint layer=uint::max)
+fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,uint layer=uint::max,float scale=1)
 {
-    if (!self.state) return false;
+    if (!self.state || !math::is_finite(scale) || scale<=0 || scale>8) return false;
     wrap_calls++;
     if (layer!=uint::max)
     {
@@ -223,7 +223,7 @@ fn bool Layout.raster_row(&self,char[] bitmap,uint width,uint height,float x,flo
     foreach (&byte : bitmap) *byte=(char)(100+wrap_calls);
     return wrap_calls!=wrap_fail_call;
 }
-fn bool Layout.row_bounds(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,geometry::Rect* output)
+fn bool Layout.row_bounds(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,geometry::Rect* output,float scale=1)
 { if (!self.state || first>=last) return false; *output={x+clusters[visual[first]].x,y,(float)(last-first)*12,20}; return true; }
 fn bool Layout.character_metrics(&self,uint scalar,uint pixels,text::GlyphMeasurements* output) => false;
 // Deterministic copied physical shaping. Failure never publishes staged state.

@@ -35,7 +35,8 @@ fn StyledParagraph? paragraph_request(Atlas* atlas,String value,float size,float
         if (atlas.paragraph_count==atlas.paragraph_cache.len || (string_offset<0 && value.len>atlas.strings.len-atlas.string_count)) return TEXT_FULL~;
     }
     ParagraphWork* work=mem::new(ParagraphWork); defer { work.dispose(); mem::free(work); }
-    if (paint) { work.scratch=mem::new(Atlas); }
+    float density=atlas.raster_scale();
+    if (paint) { work.scratch=mem::new(Atlas); work.scratch.set_raster_scale(density)!; }
     if (rich) { work.groups=glyph_groups(styles); }
     else { work.groups.count=1; work.groups.entries[0].color={1,1,1,1}; }
     StyledParagraph result; result.plan.physical_count=physical.total; result.plan.clamped=physical.clamped;
@@ -56,13 +57,13 @@ fn StyledParagraph? paragraph_request(Atlas* atlas,String value,float size,float
         }
         else if (rich)
         {
-            float phase=paint ? piece.y-math::floor(piece.y) : 0;
+            float phase=paint ? piece.y-math::floor(piece.y*density)/density : 0;
             WrappedStyledLine styled=wrapped_styled(target,line,size,width,local_styles,options,max_lines ? max_lines-result.plan.count : 0,alignment,paint,wrap,phase)!;
             piece.line=styled.line; piece.plan=styled.plan;
         }
         else
         {
-            float phase=paint ? piece.y-math::floor(piece.y) : 0;
+            float phase=paint ? piece.y-math::floor(piece.y*density)/density : 0;
             WrappedRun mono=wrapped(target,line,size,width,max_lines ? max_lines-result.plan.count : 0,selected,local_fonts,options,paint,alignment,wrap,phase)!;
             piece.line={.width=mono.run.width,.height=mono.run.height}; piece.plan=mono.plan;
             if (paint && mono.run.pixel_width) { piece.line.count=1; piece.line.layers[0]={mono.run,{1,1,1,1}}; }

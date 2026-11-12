@@ -23,10 +23,10 @@ fn bool Layout.open_font(&self, String value, float size, text::Font font)
     self.overhang = {state.overhang.left, state.overhang.top, state.overhang.right, state.overhang.bottom};
     return true;
 }
-fn bool Layout.raster(&self, char[] bitmap, uint width, uint height, float x, float y)
+fn bool Layout.raster(&self, char[] bitmap, uint width, uint height, float x, float y,float scale=1)
 {
     dw::Layout* state = self.state;
-    return state && state.raster(bitmap, width, height, x, y);
+    return state && state.raster(bitmap, width, height, x, y,scale);
 }
 fn bool Layout.open_runs(&self,String value,float size,text::FontRuns runs)
 {
@@ -74,10 +74,10 @@ fn bool Layout.open_styled(&self,String value,float size,text::TextRuns runs)
     if (!self.apply_boundaries(value,size,lengths[:groups.count])) { self.close(); return false; }
     return true;
 }
-fn bool Layout.raster_layer(&self,char[] bitmap,uint width,uint height,float x,float y,uint layer)
+fn bool Layout.raster_layer(&self,char[] bitmap,uint width,uint height,float x,float y,uint layer,float scale=1)
 {
     dw::Layout* state=self.state;
-    return state && layer<state.effect_count && state.raster_effect(bitmap,width,height,x,y,(dw::Object*)&state.effects[layer],true);
+    return state && layer<state.effect_count && state.raster_effect(bitmap,width,height,x,y,(dw::Object*)&state.effects[layer],true,scale);
 }
 fn bool Layout.configure(&self,String value,text::LineOptions options)
 {

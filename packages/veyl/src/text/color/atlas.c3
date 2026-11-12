@@ -50,13 +50,14 @@ fn void? stage_color_line(Atlas* atlas,ColorWork* work,String line,float size,fl
     color_paints(work,paints,y)!;
     TextRuns groups=glyph_groups(styles); color::Linear[FONT_RUN_LIMIT] colors;
     foreach (i,group : groups.entries[:groups.count]) colors[i]=group.color;
-    float phase=y-math::floor(y);
+    float density=atlas.raster_scale();
+    float phase=y-math::floor(y*density)/density;
     foreach (i,row : plan.rows[:plan.count])
     {
         float x=row_alignment_offset(row.width,width,alignment)!-row.origin;
         float row_y=phase+(float)i*source.height;
         backend::ColorLayerInfo[COLOR_LAYER_LIMIT] metadata; uint count;
-        backend::ColorResult status=layout.color_layers(x,row_y,line,source.clusters[:source.count],source.visual[:source.count],row.first,row.last,colors[:groups.count],palette,metadata[:COLOR_LAYER_LIMIT-work.count],&count);
+        backend::ColorResult status=layout.color_layers(x,row_y,line,source.clusters[:source.count],source.visual[:source.count],row.first,row.last,colors[:groups.count],palette,metadata[:COLOR_LAYER_LIMIT-work.count],&count,density);
         if (status==backend::ColorResult.FULL) return TEXT_FULL~;
         if (status!=backend::ColorResult.OK || count>COLOR_LAYER_LIMIT-work.count) return TEXT_FAILED~;
         foreach (info : metadata[:count])
@@ -68,9 +69,9 @@ fn void? stage_color_line(Atlas* atlas,ColorWork* work,String line,float size,fl
             if (area>PARAGRAPH_STAGE_BYTES-work.bytes) return TEXT_FULL~;
             ColorPiece* piece=&work.pieces[work.count++];
             piece.pixels=mem::new_array(char,(sz)area); work.bytes+=area;
-            float left=1-bounds.x; float top=1-bounds.y;
-            piece.layer={.run={.pixel_width=w,.pixel_height=h,.offset_x=left,.offset_y=top+phase-y},.color=info.color};
-            if (!layout.raster_color(piece.pixels,w,h,x+left,row_y+top,line,source.clusters[:source.count],source.visual[:source.count],row.first,row.last,colors[:groups.count],palette,info.ordinal)) return TEXT_FAILED~;
+            float left=(1-bounds.x)/density; float top=(1-bounds.y)/density;
+            piece.layer={.run={.pixel_width=w,.pixel_height=h,.offset_x=left,.offset_y=top+phase-y,.raster_scale=density},.color=info.color};
+            if (!layout.raster_color(piece.pixels,w,h,x+left,row_y+top,line,source.clusters[:source.count],source.visual[:source.count],row.first,row.last,colors[:groups.count],palette,info.ordinal,density)) return TEXT_FAILED~;
         }
     }
 }

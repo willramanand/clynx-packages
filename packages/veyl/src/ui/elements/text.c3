@@ -188,6 +188,8 @@ fn input::TextInput? Tree.text_input(&self, bool composing = false)
     if (!self.edit_action()!) return {};
     ElementId id = self.focused()!;
     ui::Rect caret = self.text_caret(id)!;
+    float scale=self.scale()!;
+    caret.x*=scale; caret.y*=scale; caret.width*=scale; caret.height*=scale;
     if (!caret.width || !caret.height) return {};
     input::TextInput result = {{id.tree, id.generation, id.slot}, caret.x, caret.y, caret.width, caret.height, composing};
     if (!result.valid()) return INVALID_ELEMENT~;

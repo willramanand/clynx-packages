@@ -65,14 +65,15 @@ fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,float size,float 
     if (!math::is_finite(result.line.height) || result.line.height>1000000) return TEXT_FULL~;
     if (!paint || !value.len) return result;
     TextRuns groups=glyph_groups(styles); result.line.count=groups.count;
-    WrappedBitmapBounds bounds=wrapped_bounds(&layout,value,source,&plan,width,alignment,phase_y)!;
+    float density=atlas.raster_scale();
+    WrappedBitmapBounds bounds=wrapped_bounds(&layout,value,source,&plan,width,alignment,phase_y,density)!;
     uint w=bounds.width; uint h=bounds.height;
     uint x=atlas.x; uint y=atlas.y; uint shelf=atlas.shelf_height;
     foreach (i,group : groups.entries[:groups.count])
     {
         if (x+w>WIDTH) { x=0; y+=shelf; shelf=0; }
         if (y+h>HEIGHT) return TEXT_FULL~;
-        result.line.layers[i]={{result.line.width,result.line.height,x,y,w,h,bounds.left,bounds.top+phase_y,0},group.color};
+        result.line.layers[i]={{result.line.width,result.line.height,x,y,w,h,bounds.left,bounds.top+phase_y,0,density},group.color};
         x+=w; shelf=math::max(shelf,h);
     }
     wrapped_paints(&layout,value,source,&plan,styles,width,alignment,&result.line)!;
@@ -84,7 +85,7 @@ fn WrappedStyledLine? wrapped_styled(Atlas* atlas,String value,float size,float 
         foreach (j,row : plan.rows[:plan.count])
         {
             float shift=row_alignment_offset(row.width,width,alignment)!;
-            if (!layout.raster_row(bitmap,w,h,bounds.left+shift-row.origin,bounds.top+phase_y+(float)j*source.height,value,source.clusters[:source.count],source.visual[:source.count],row.first,row.last,(uint)i)) return TEXT_FAILED~;
+            if (!layout.raster_row(bitmap,w,h,bounds.left+shift-row.origin,bounds.top+phase_y+(float)j*source.height,value,source.clusters[:source.count],source.visual[:source.count],row.first,row.last,(uint)i,density)) return TEXT_FAILED~;
         }
     }
     // Every row/layer/geometry has succeeded; publish together.

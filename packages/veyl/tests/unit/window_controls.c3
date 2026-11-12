@@ -22,5 +22,9 @@ fn void run()
     check(state.valid() && state.title()!!=="" && state.display_name()!!=="","State preserves device client-screen coordinates and independent DPI metadata");
     state.scale=1;
     check(!state.valid(),"Malformed scale/DPI snapshot is rejected atomically by typed bridge");
+    state.scale=1.5f; state.awareness=controls::DpiAwareness.PER_MONITOR_V2;
+    check(state.valid(),"Copied window awareness distinguishes PMv2 without changing caller policy");
+    state.awareness=bitcast((uint)99,controls::DpiAwareness);
+    check(!state.valid(),"Unknown copied awareness enum rejects rather than implying DPI qualification");
     io::printn("Windows controls V199 copied value checks passed: defaults, UTF8/title/display copies, minimum/enum/bounds admission and explicit device/DPI metadata");
 }

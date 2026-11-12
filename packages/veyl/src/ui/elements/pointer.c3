@@ -1,5 +1,14 @@
 module ui::elements;
 import ui, std::math;
+// Retain capture/arming while clearing hover until the next client move. Valid
+// layout/hit coordinates are bounded far inside this finite outside sentinel.
+fn ui::Action? Tree.pointer_leave(&self)
+{
+    State* state=validate_tree(self)!;
+    if (state.active) return FRAME_BUSY~;
+    state.pointer.x=-float::max; state.pointer.y=-float::max;
+    self.app.invalidate()!; return (ui::Action)0;
+}
 
 fn ui::Action? Tree.pointer(&self, Pointer pointer)
 {

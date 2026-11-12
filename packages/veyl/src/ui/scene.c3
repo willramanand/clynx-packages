@@ -17,6 +17,10 @@ struct Scene
     sz element_count;
     Rect clip_bounds;
     bool clipping;
+    // Tree primitives are logical until scale_output; physical GlyphScene
+    // packets remain device pixels and are explicitly tagged on publication.
+    float logical_scale;
+    bool[8192] device_quads;
     text::Atlas atlas;
     image::Atlas images;
 }
@@ -61,7 +65,7 @@ fn Element div(Rect bounds) => { .bounds = bounds };
 fn Element Element.bg(self, Color background) { self.background = background; return self; }
 fn Element Element.on_click(self, Action action) { self.action = action; return self; }
 
-fn void Scene.reset(&self) { self.count = 0; self.element_count = 0; }
+fn void Scene.reset(&self) { self.count = 0; self.element_count = 0; self.device_quads={}; }
 fn void? Scene.reset_text(&self) { self.reset(); self.atlas.reset()!; }
 
 fn void? Scene.quad(&self, Rect r, Color color)
@@ -126,15 +130,17 @@ fn void? Scene.sprite(&self, image::Owner owner, Rect original, Color tint = {1,
 fn void? Scene.shaped_run(&self, text::Run run, float x, float y, Color color)
 {
     if (!run.pixel_width || !run.pixel_height) return;
-    Rect original = {x - run.offset_x, y - run.offset_y, (float)run.pixel_width, (float)run.pixel_height};
+    float density=run.pixel_scale();
+    if (!math::is_finite(density) || density<=0 || density>8) return INVALID_RECT~;
+    Rect original = {x - run.offset_x, y - run.offset_y, (float)run.pixel_width/density, (float)run.pixel_height/density};
     if (!original.valid()) return INVALID_RECT~;
     Rect bounds = self.clipping ? original.intersection(self.clip_bounds)! : original;
     if (!bounds.width || !bounds.height) return;
     if (self.count == self.quads.len) return SCENE_FULL~;
     self.quads[self.count++] = {.x = bounds.x, .y = bounds.y, .width = bounds.width, .height = bounds.height,
         .r = color.r, .g = color.g, .b = color.b, .a = color.a,
-        .u = (float)run.x + bounds.x - original.x, .v = (float)run.y + bounds.y - original.y,
-        .uw = bounds.width, .vh = bounds.height};
+        .u = (float)run.x + (bounds.x - original.x)*density, .v = (float)run.y + (bounds.y - original.y)*density,
+        .uw = bounds.width*density, .vh = bounds.height*density};
 }
 
 fn void? Scene.add(&self, Element element)

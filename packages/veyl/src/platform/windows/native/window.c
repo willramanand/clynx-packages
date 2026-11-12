@@ -14,6 +14,7 @@
 #include "keyboard_map.h"
 #include "input_modifiers.h"
 #include "input_wheel.h"
+#include "input_pointer.h"
 
 struct NativeWindow {
     HWND window;
@@ -38,15 +39,18 @@ struct NativeWindow {
     WINDOWPLACEMENT fullscreen_placement;
     WindowState fullscreen_client;
     UINT dpi;
+    InputPointer pointer;
+    uint32_t cursor_style; HCURSOR cursor_handle;
 };
-_Static_assert(sizeof(InputEvent) == 2384, "C3 event ABI");
-_Static_assert(sizeof(Input) == 305192, "C3 Input ABI");
+_Static_assert(sizeof(InputEvent) == 2400, "C3 event ABI");
+_Static_assert(sizeof(Input) == 307240, "C3 Input ABI");
 _Static_assert(sizeof(WindowHandles) == 16, "C3 handles ABI");
 
 static int on_thread(NativeWindow* app) {
     return app && app->thread == GetCurrentThreadId();
 }
 #include "window_control_impl.h"
+#include "window_cursor.h"
 static volatile LONG64 window_identity;
 static volatile LONG identity_exhausted;
 static __declspec(thread) int thread_quit_requested;
@@ -87,14 +91,11 @@ static uint32_t modifiers(void) {
 static void enqueue(NativeWindow* app, InputEvent event) {
     app->input.dirty = 1;
     if (app->input.overflow) return;
+    if (app->input.count && input_pointer_coalesces(&app->input.events[app->input.count-1],&event)) {
+        app->input.events[app->input.count-1]=event; return;
+    }
     if (app->input.count == INPUT_CAPACITY) { app->input.overflow = 1; return; }
     app->input.events[app->input.count++] = event;
-}
-static void point_event(NativeWindow* app, uint32_t kind, float x, float y, float delta) {
-    InputEvent event = {0};
-    event.kind = kind; event.x = x; event.y = y; event.delta = delta;
-    event.modifiers = modifiers();
-    enqueue(app, event);
 }
 static void simple_event(NativeWindow* app, uint32_t kind) {
     if (kind == INPUT_CANCEL || kind == INPUT_FOCUS_OUT) app->text.high = 0;
@@ -150,15 +151,33 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_DPICHANGED: {
-        UINT dpi=LOWORD(wp); if (!dpi || !lp) break;
+        UINT dpi=LOWORD(wp); if (!dpi || dpi>9600 || !lp) break;
         RECT bounds=*(RECT*)lp;
         if (IsZoomed(window)) {
             MONITORINFO monitor={0}; monitor.cbSize=sizeof(monitor);
             if (GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&monitor)) bounds=monitor.rcWork;
         }
         app->dpi=dpi;
-        (void)SetWindowPos(window,NULL,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top,SWP_NOZORDER|SWP_NOACTIVATE);
-        app->input.dirty=1; return 0;
+        // WM_SIZE can be absent (including unchanged extents). Refresh the
+        // actual client size independently before the next surface/UI frame.
+        // These remain caller Win32 coordinates; no logical UI scale is applied.
+        int64_t width=(int64_t)bounds.right-bounds.left,height=(int64_t)bounds.bottom-bounds.top;
+        app->input.dirty=1;
+        if (width<=0 || height<=0 || width>65535 || height>65535 ||
+            !SetWindowPos(window,NULL,bounds.left,bounds.top,(int)width,(int)height,SWP_NOZORDER|SWP_NOACTIVATE)) {
+            app->input_error=1; return 0;
+        }
+        RECT client;
+        if (!GetClientRect(window,&client) || client.right<0 || client.bottom<0 || client.right>16384 || client.bottom>16384) {
+            app->input_error=1; return 0;
+        }
+        if (app->input.width!=(uint32_t)client.right || app->input.height!=(uint32_t)client.bottom) {
+            composition_cancel(app); app->text.high=0;
+            app->input.width=(uint32_t)client.right; app->input.height=(uint32_t)client.bottom;
+            InputEvent event={0}; event.kind=INPUT_RESIZE;
+            event.width=app->input.width; event.height=app->input.height; enqueue(app,event);
+        }
+        return 0;
     }
     case WM_MOVE: case WM_DISPLAYCHANGE: case WM_SHOWWINDOW: case WM_ACTIVATE:
         app->input.dirty=1; break;
@@ -170,10 +189,34 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         event.width = app->input.width; event.height = app->input.height;
         enqueue(app, event); return 0;
     }
-    case WM_MOUSEMOVE:
-        app->input.mouse_x = (float)GET_X_LPARAM(lp);
-        app->input.mouse_y = (float)GET_Y_LPARAM(lp);
-        point_event(app, INPUT_MOVE, app->input.mouse_x, app->input.mouse_y, 0); return 0;
+    case WM_MOUSEMOVE: {
+        if (!app->pointer.tracking) {
+            TRACKMOUSEEVENT track={sizeof(track),TME_LEAVE,window,HOVER_DEFAULT};
+            // Upstream treats tracking failure as best effort; retry on next move.
+            app->pointer.tracking=TrackMouseEvent(&track)!=FALSE;
+        }
+        RECT client; int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
+        app->pointer.inside=GetClientRect(window,&client) && x>=0 && y>=0 && x<client.right && y<client.bottom;
+        uint32_t pressed=input_pointer_pressed(wp);
+        if (!pressed && app->input.mouse_x==(float)x && app->input.mouse_y==(float)y) return 0;
+        app->input.mouse_x=(float)x; app->input.mouse_y=(float)y;
+        InputEvent event={0}; event.kind=INPUT_MOVE; event.x=(float)x; event.y=(float)y;
+        event.pressed_button=pressed; event.modifiers=modifiers(); enqueue(app,event); return 0;
+    }
+    case WM_MOUSELEAVE: case WM_NCMOUSELEAVE: {
+        app->pointer.tracking=app->pointer.inside=0;
+        InputEvent event={0}; event.kind=INPUT_LEAVE; event.x=app->input.mouse_x; event.y=app->input.mouse_y;
+        event.modifiers=modifiers(); enqueue(app,event); return 0;
+    }
+    case WM_SETTINGCHANGE:
+        if (wp==29 || wp==30 || wp==32) input_pointer_settings(&app->pointer,wp);
+        break;
+    case WM_SETCURSOR: {
+        UINT hit=LOWORD(lp);
+        if (!IsWindowEnabled(window) || hit==HTLEFT || hit==HTRIGHT || hit==HTTOP || hit==HTTOPLEFT ||
+            hit==HTTOPRIGHT || hit==HTBOTTOM || hit==HTBOTTOMLEFT || hit==HTBOTTOMRIGHT) break;
+        SetCursor(app->cursor_handle); return TRUE;
+    }
     case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL: {
         InputEvent event;
         if (input_wheel_event(&ScreenToClient, window, msg, wp, lp, modifiers(), &event)) {
@@ -182,26 +225,37 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     }
-    case WM_LBUTTONDOWN:
-        composition_cancel(app);
-        SetFocus(window);
+    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_XBUTTONDOWN: {
+        uint32_t button=msg==WM_LBUTTONDOWN ? INPUT_BUTTON_LEFT : msg==WM_RBUTTONDOWN ? INPUT_BUTTON_RIGHT :
+            msg==WM_MBUTTONDOWN ? INPUT_BUTTON_MIDDLE : HIWORD(wp)==XBUTTON1 ? INPUT_BUTTON_BACK : HIWORD(wp)==XBUTTON2 ? INPUT_BUTTON_FORWARD : 0;
+        if (!button) return TRUE;
+        InputEvent event={0}; event.kind=INPUT_PRESS; event.button=button;
+        event.x=(float)GET_X_LPARAM(lp); event.y=(float)GET_Y_LPARAM(lp); event.modifiers=modifiers();
+        if (!input_pointer_click(&app->pointer,button,GET_X_LPARAM(lp),GET_Y_LPARAM(lp),GetTickCount64(),&event.click_count)) {
+            app->input_error=1; return 0;
+        }
+        if (button==INPUT_BUTTON_LEFT) { composition_cancel(app); SetFocus(window); }
         SetCapture(window);
-        app->input.mouse_x = (float)GET_X_LPARAM(lp);
-        app->input.mouse_y = (float)GET_Y_LPARAM(lp);
-        app->input.down = 1;
-        point_event(app, INPUT_PRESS, app->input.mouse_x, app->input.mouse_y, 0);
-        return 0;
-    case WM_LBUTTONUP:
-        app->input.mouse_x = (float)GET_X_LPARAM(lp);
-        app->input.mouse_y = (float)GET_Y_LPARAM(lp);
-        app->input.down = 0;
-        point_event(app, INPUT_RELEASE, app->input.mouse_x, app->input.mouse_y, 0);
+        app->input.mouse_x=event.x; app->input.mouse_y=event.y;
+        app->pointer.held|=1U<<(button-1); app->input.down=(app->pointer.held&1)!=0;
+        enqueue(app,event); return msg==WM_XBUTTONDOWN ? TRUE : 0;
+    }
+    case WM_LBUTTONUP: case WM_RBUTTONUP: case WM_MBUTTONUP: case WM_XBUTTONUP: {
+        uint32_t button=msg==WM_LBUTTONUP ? INPUT_BUTTON_LEFT : msg==WM_RBUTTONUP ? INPUT_BUTTON_RIGHT :
+            msg==WM_MBUTTONUP ? INPUT_BUTTON_MIDDLE : HIWORD(wp)==XBUTTON1 ? INPUT_BUTTON_BACK : HIWORD(wp)==XBUTTON2 ? INPUT_BUTTON_FORWARD : 0;
+        if (!button) return TRUE;
+        InputEvent event={0}; event.kind=INPUT_RELEASE; event.button=button; event.click_count=app->pointer.count;
+        event.x=(float)GET_X_LPARAM(lp); event.y=(float)GET_Y_LPARAM(lp); event.modifiers=modifiers();
+        app->input.mouse_x=event.x; app->input.mouse_y=event.y;
+        app->pointer.held&=~(1U<<(button-1)); app->input.down=(app->pointer.held&1)!=0; enqueue(app,event);
         // ReleaseCapture synchronously sends WM_CAPTURECHANGED. Finish the normal
         // release first so its cancellation path cannot erase an unpolled press.
         ReleaseCapture();
-        return 0;
+        return msg==WM_XBUTTONUP ? TRUE : 0;
+    }
     case WM_CAPTURECHANGED:
-        if (app->input.down) {
+        if (app->pointer.held || app->input.down) {
+            app->pointer.held=0;
             app->input.down = 0;
             composition_cancel(app);
             simple_event(app, INPUT_CANCEL);
@@ -276,7 +330,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         app->input.focused = 1; simple_event(app, INPUT_FOCUS_IN); modifiers_event(app, 1); return 0;
     case WM_KILLFOCUS:
         composition_cancel(app);
-        app->input.focused = 0; app->input.down = 0;
+        app->input.focused = 0; app->input.down = 0; app->pointer.held=0;
         app->modifiers.initialized = 0;
         simple_event(app, INPUT_FOCUS_OUT);
         if (GetCapture() == window) ReleaseCapture();
@@ -321,6 +375,9 @@ NativeWindow* platform_window_open_options(const WindowOptions* options) {
     app->identity = (uint64_t)identity;
     app->thread = GetCurrentThreadId();
     app->options=*options; app->pending_show=SW_SHOWNORMAL;
+    input_pointer_settings(&app->pointer,0);
+    app->cursor_handle=window_stock_cursor(0);
+    if (!app->cursor_handle) { free(app); return NULL; }
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = window_proc;
     wc.hInstance = GetModuleHandleW(NULL);
@@ -564,7 +621,7 @@ uint32_t platform_input_fact(uint32_t index) {
         sizeof(KeyText), offsetof(KeyText, storage), INPUT_KEY_TEXT_LIMIT,
         INPUT_KEY_TEXT_NONE, INPUT_KEY_TEXT_PREVIEW, INPUT_KEY_TEXT_PREFER_CHARACTER, INPUT_KEY_TEXT_REPLAY,
         sizeof(KeyTicket), offsetof(KeyTicket, sequence), offsetof(InputEvent, key_text), offsetof(InputEvent, key_ticket), INPUT_TEXT_BOUNDARY,
-        INPUT_KEY_OEM_1, INPUT_KEY_OEM_PLUS, INPUT_KEY_OEM_COMMA, INPUT_KEY_OEM_MINUS, INPUT_KEY_OEM_PERIOD, INPUT_KEY_OEM_2, INPUT_KEY_OEM_3, INPUT_KEY_OEM_4, INPUT_KEY_OEM_5, INPUT_KEY_OEM_6, INPUT_KEY_OEM_7, INPUT_KEY_OEM_8, INPUT_KEY_OEM_102, INPUT_KEY_NUMPAD_0, INPUT_KEY_NUMPAD_1, INPUT_KEY_NUMPAD_2, INPUT_KEY_NUMPAD_3, INPUT_KEY_NUMPAD_4, INPUT_KEY_NUMPAD_5, INPUT_KEY_NUMPAD_6, INPUT_KEY_NUMPAD_7, INPUT_KEY_NUMPAD_8, INPUT_KEY_NUMPAD_9, INPUT_KEY_NUMPAD_MULTIPLY, INPUT_KEY_NUMPAD_ADD, INPUT_KEY_NUMPAD_SEPARATOR, INPUT_KEY_NUMPAD_SUBTRACT, INPUT_KEY_NUMPAD_DECIMAL, INPUT_KEY_NUMPAD_DIVIDE, INPUT_KEY_NUMPAD_ENTER, INPUT_KEY_MODIFIER_SHIFT, INPUT_KEY_MODIFIER_CONTROL, INPUT_KEY_MODIFIER_ALT, INPUT_KEY_MODIFIER_SUPER, INPUT_KEY_MODIFIER_FUNCTION, INPUT_KEY_CONTEXT_MENU, INPUT_FUNCTION, INPUT_KEY_ABNT_C1, INPUT_KEYBOARD_LAYOUT, INPUT_MODIFIERS_CHANGED, INPUT_MODIFIERS_SYNC, INPUT_WHEEL_HORIZONTAL
+        INPUT_KEY_OEM_1, INPUT_KEY_OEM_PLUS, INPUT_KEY_OEM_COMMA, INPUT_KEY_OEM_MINUS, INPUT_KEY_OEM_PERIOD, INPUT_KEY_OEM_2, INPUT_KEY_OEM_3, INPUT_KEY_OEM_4, INPUT_KEY_OEM_5, INPUT_KEY_OEM_6, INPUT_KEY_OEM_7, INPUT_KEY_OEM_8, INPUT_KEY_OEM_102, INPUT_KEY_NUMPAD_0, INPUT_KEY_NUMPAD_1, INPUT_KEY_NUMPAD_2, INPUT_KEY_NUMPAD_3, INPUT_KEY_NUMPAD_4, INPUT_KEY_NUMPAD_5, INPUT_KEY_NUMPAD_6, INPUT_KEY_NUMPAD_7, INPUT_KEY_NUMPAD_8, INPUT_KEY_NUMPAD_9, INPUT_KEY_NUMPAD_MULTIPLY, INPUT_KEY_NUMPAD_ADD, INPUT_KEY_NUMPAD_SEPARATOR, INPUT_KEY_NUMPAD_SUBTRACT, INPUT_KEY_NUMPAD_DECIMAL, INPUT_KEY_NUMPAD_DIVIDE, INPUT_KEY_NUMPAD_ENTER, INPUT_KEY_MODIFIER_SHIFT, INPUT_KEY_MODIFIER_CONTROL, INPUT_KEY_MODIFIER_ALT, INPUT_KEY_MODIFIER_SUPER, INPUT_KEY_MODIFIER_FUNCTION, INPUT_KEY_CONTEXT_MENU, INPUT_FUNCTION, INPUT_KEY_ABNT_C1, INPUT_KEYBOARD_LAYOUT, INPUT_MODIFIERS_CHANGED, INPUT_MODIFIERS_SYNC, INPUT_WHEEL_HORIZONTAL, offsetof(InputEvent,button), offsetof(InputEvent,pressed_button), offsetof(InputEvent,click_count), INPUT_LEAVE, INPUT_BUTTON_NONE, INPUT_BUTTON_LEFT, INPUT_BUTTON_RIGHT, INPUT_BUTTON_MIDDLE, INPUT_BUTTON_BACK, INPUT_BUTTON_FORWARD
     };
     return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

@@ -11,6 +11,8 @@ struct Event
     CompositionText composition;
     KeyText key_text;
     input::KeyTicket key_ticket;
+    uint button,pressed_button;
+    ulong click_count;
 }
 struct Input
 {
@@ -47,6 +49,7 @@ struct WindowState
     uint dpi,flags; ulong identity,close_sequence;
     char[128] display; uint display_length;
     char[256] title; uint title_length;
+    uint awareness;
 }
 extern fn NativeWindow* open_options(WindowOptions* options) @cname("platform_window_open_options");
 extern fn int window_state(NativeWindow* window,WindowState* output) @cname("platform_window_state");
@@ -55,11 +58,14 @@ extern fn int window_title(NativeWindow* window,char* title,uint length) @cname(
 extern fn int window_resize(NativeWindow* window,uint width,uint height) @cname("platform_window_resize");
 extern fn int close_decision(NativeWindow* window,ulong identity,ulong sequence,int accept) @cname("platform_window_close_decision");
 extern fn uint window_control_fact(uint index) @cname("platform_window_control_fact");
+extern fn uint thread_awareness() @cname("platform_window_thread_awareness");
+extern fn int window_set_cursor(NativeWindow* window,uint style) @cname("platform_window_set_cursor");
+extern fn int window_cursor(NativeWindow* window,uint* style) @cname("platform_window_cursor");
 fn bool verify_window_control_abi()
 {
-    uint[12] expected={(uint)WindowOptions::size,(uint)WindowState::size,(uint)$reflect(WindowOptions.flags).offset,
+    uint[14] expected={(uint)WindowOptions::size,(uint)WindowState::size,(uint)$reflect(WindowOptions.flags).offset,
         (uint)$reflect(WindowOptions.x).offset,(uint)$reflect(WindowOptions.display).offset,(uint)$reflect(WindowState.dpi).offset,
-        (uint)$reflect(WindowState.identity).offset,(uint)$reflect(WindowState.display).offset,(uint)$reflect(WindowState.title).offset,64,2,6};
+        (uint)$reflect(WindowState.identity).offset,(uint)$reflect(WindowState.display).offset,(uint)$reflect(WindowState.title).offset,64,2,6,(uint)$reflect(WindowState.awareness).offset,4};
     foreach (i,value : expected) if (window_control_fact((uint)i)!=value) return false;
     return true;
 }
@@ -154,7 +160,7 @@ const uint[] INPUT_FACTS = {
     (uint)input::KeyTextMode.NONE, (uint)input::KeyTextMode.PREVIEW, (uint)input::KeyTextMode.PREFER_CHARACTER, (uint)input::KeyTextMode.REPLAY,
     (uint)input::KeyTicket::size, (uint)$reflect(input::KeyTicket.sequence).offset,
     (uint)$reflect(Event.key_text).offset, (uint)$reflect(Event.key_ticket).offset, (uint)input::Kind.TEXT_BOUNDARY,
-    (uint)input::Key.OEM_1, (uint)input::Key.OEM_PLUS, (uint)input::Key.OEM_COMMA, (uint)input::Key.OEM_MINUS, (uint)input::Key.OEM_PERIOD, (uint)input::Key.OEM_2, (uint)input::Key.OEM_3, (uint)input::Key.OEM_4, (uint)input::Key.OEM_5, (uint)input::Key.OEM_6, (uint)input::Key.OEM_7, (uint)input::Key.OEM_8, (uint)input::Key.OEM_102, (uint)input::Key.NUMPAD_0, (uint)input::Key.NUMPAD_1, (uint)input::Key.NUMPAD_2, (uint)input::Key.NUMPAD_3, (uint)input::Key.NUMPAD_4, (uint)input::Key.NUMPAD_5, (uint)input::Key.NUMPAD_6, (uint)input::Key.NUMPAD_7, (uint)input::Key.NUMPAD_8, (uint)input::Key.NUMPAD_9, (uint)input::Key.NUMPAD_MULTIPLY, (uint)input::Key.NUMPAD_ADD, (uint)input::Key.NUMPAD_SEPARATOR, (uint)input::Key.NUMPAD_SUBTRACT, (uint)input::Key.NUMPAD_DECIMAL, (uint)input::Key.NUMPAD_DIVIDE, (uint)input::Key.NUMPAD_ENTER, (uint)input::Key.MODIFIER_SHIFT, (uint)input::Key.MODIFIER_CONTROL, (uint)input::Key.MODIFIER_ALT, (uint)input::Key.MODIFIER_SUPER, (uint)input::Key.MODIFIER_FUNCTION, (uint)input::Key.CONTEXT_MENU, (uint)input::FUNCTION, (uint)input::Key.ABNT_C1, (uint)input::Kind.KEYBOARD_LAYOUT, (uint)input::Kind.MODIFIERS_CHANGED, (uint)input::Kind.MODIFIERS_SYNC, (uint)input::Kind.WHEEL_HORIZONTAL
+    (uint)input::Key.OEM_1, (uint)input::Key.OEM_PLUS, (uint)input::Key.OEM_COMMA, (uint)input::Key.OEM_MINUS, (uint)input::Key.OEM_PERIOD, (uint)input::Key.OEM_2, (uint)input::Key.OEM_3, (uint)input::Key.OEM_4, (uint)input::Key.OEM_5, (uint)input::Key.OEM_6, (uint)input::Key.OEM_7, (uint)input::Key.OEM_8, (uint)input::Key.OEM_102, (uint)input::Key.NUMPAD_0, (uint)input::Key.NUMPAD_1, (uint)input::Key.NUMPAD_2, (uint)input::Key.NUMPAD_3, (uint)input::Key.NUMPAD_4, (uint)input::Key.NUMPAD_5, (uint)input::Key.NUMPAD_6, (uint)input::Key.NUMPAD_7, (uint)input::Key.NUMPAD_8, (uint)input::Key.NUMPAD_9, (uint)input::Key.NUMPAD_MULTIPLY, (uint)input::Key.NUMPAD_ADD, (uint)input::Key.NUMPAD_SEPARATOR, (uint)input::Key.NUMPAD_SUBTRACT, (uint)input::Key.NUMPAD_DECIMAL, (uint)input::Key.NUMPAD_DIVIDE, (uint)input::Key.NUMPAD_ENTER, (uint)input::Key.MODIFIER_SHIFT, (uint)input::Key.MODIFIER_CONTROL, (uint)input::Key.MODIFIER_ALT, (uint)input::Key.MODIFIER_SUPER, (uint)input::Key.MODIFIER_FUNCTION, (uint)input::Key.CONTEXT_MENU, (uint)input::FUNCTION, (uint)input::Key.ABNT_C1, (uint)input::Kind.KEYBOARD_LAYOUT, (uint)input::Kind.MODIFIERS_CHANGED, (uint)input::Kind.MODIFIERS_SYNC, (uint)input::Kind.WHEEL_HORIZONTAL, (uint)$reflect(Event.button).offset, (uint)$reflect(Event.pressed_button).offset, (uint)$reflect(Event.click_count).offset, (uint)input::Kind.LEAVE, (uint)input::MouseButton.NONE, (uint)input::MouseButton.LEFT, (uint)input::MouseButton.RIGHT, (uint)input::MouseButton.MIDDLE, (uint)input::MouseButton.BACK, (uint)input::MouseButton.FORWARD
 };
 fn bool verify_input_abi()
 {
@@ -163,7 +169,7 @@ fn bool verify_input_abi()
 }
 fn input::Event? decode(Event raw)
 {
-    if (raw.kind < 1 || raw.kind > (uint)input::Kind.WHEEL_HORIZONTAL || raw.key > (uint)input::LAST_KEY || raw.repeat > 1 ||
+    if (raw.kind < 1 || raw.kind > (uint)input::Kind.LEAVE || raw.key > (uint)input::LAST_KEY || raw.repeat > 1 || raw.button>5 || raw.pressed_button>5 ||
         raw.key_text.mode > (uint)input::KeyTextMode.PREFER_CHARACTER ||
         (raw.modifiers & ~(uint)input::ALL_MODIFIERS)) return input::INVALID_EVENT~;
     bool modifier = raw.kind == (uint)input::Kind.MODIFIERS_CHANGED || raw.kind == (uint)input::Kind.MODIFIERS_SYNC;
@@ -171,7 +177,8 @@ fn input::Event? decode(Event raw)
     input::Event result = {(input::Kind)raw.kind, raw.x, raw.y, raw.delta,
         (input::Key)raw.key, (input::Modifiers)raw.modifiers, (bool)raw.repeat, {raw.width, raw.height}, modifier ? (input::Scalar)0 : (input::Scalar)raw.scalar,
         {raw.composition.length, raw.composition.anchor, raw.composition.caret, raw.composition.storage},
-        {(input::KeyTextMode)raw.key_text.mode, raw.key_text.length, raw.key_text.storage}, raw.key_ticket, modifier && raw.scalar != 0};
+        {(input::KeyTextMode)raw.key_text.mode, raw.key_text.length, raw.key_text.storage}, raw.key_ticket, modifier && raw.scalar != 0,
+        (input::MouseButton)raw.button,(input::MouseButton)raw.pressed_button,raw.click_count};
     if (!result.valid()) return input::INVALID_EVENT~;
     return result;
 }

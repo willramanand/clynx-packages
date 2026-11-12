@@ -15,6 +15,15 @@ static void retire_modal_parent(NativeWindow* app) {
 static UINT window_dpi(HWND window) {
     UINT dpi=GetDpiForWindow(window); return dpi ? dpi : 96;
 }
+static uint32_t copied_awareness(DPI_AWARENESS_CONTEXT context) {
+    if (!context) return 4;
+    if (AreDpiAwarenessContextsEqual(context,DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return 3;
+    DPI_AWARENESS awareness=GetAwarenessFromDpiAwarenessContext(context);
+    return awareness>=DPI_AWARENESS_UNAWARE && awareness<=DPI_AWARENESS_PER_MONITOR_AWARE ? (uint32_t)awareness : 4;
+}
+uint32_t platform_window_thread_awareness(void) {
+    return copied_awareness(GetThreadDpiAwarenessContext());
+}
 static int native_title(const char* text,uint32_t length,wchar_t* output,int capacity) {
     if (!text || length>=256 || capacity<1) return 0;
     for (uint32_t i=0;i<length;i++) if (!text[i]) return 0;
@@ -95,7 +104,8 @@ int platform_window_state(NativeWindow* app,WindowState* output) {
     if (!on_thread(app) || !output || !app->window || app->closed) return 0;
     WindowState staged={0};
     if (!client_bounds(app,&staged) || !restore_bounds(app,&staged)) return -1;
-    staged.dpi=window_dpi(app->window); staged.identity=app->identity; staged.close_sequence=app->pending_close;
+    staged.dpi=window_dpi(app->window); staged.awareness=copied_awareness(GetWindowDpiAwarenessContext(app->window));
+    staged.identity=app->identity; staged.close_sequence=app->pending_close;
     if (IsWindowVisible(app->window) && !IsIconic(app->window)) staged.flags|=WINDOW_VISIBLE;
     if (GetActiveWindow()==app->window) staged.flags|=WINDOW_ACTIVE;
     if (IsIconic(app->window)) staged.flags|=WINDOW_MINIMIZED;
@@ -178,6 +188,6 @@ int platform_window_close_decision(NativeWindow* app,uint64_t identity,uint64_t 
     return 1;
 }
 uint32_t platform_window_control_fact(uint32_t index) {
-    static const uint32_t facts[]={sizeof(WindowOptions),sizeof(WindowState),offsetof(WindowOptions,flags),offsetof(WindowOptions,x),offsetof(WindowOptions,display),offsetof(WindowState,dpi),offsetof(WindowState,identity),offsetof(WindowState,display),offsetof(WindowState,title),WINDOW_CLOSE_REQUESTS,WINDOW_POPUP,WINDOW_HIDE};
+    static const uint32_t facts[]={sizeof(WindowOptions),sizeof(WindowState),offsetof(WindowOptions,flags),offsetof(WindowOptions,x),offsetof(WindowOptions,display),offsetof(WindowState,dpi),offsetof(WindowState,identity),offsetof(WindowState,display),offsetof(WindowState,title),WINDOW_CLOSE_REQUESTS,WINDOW_POPUP,WINDOW_HIDE,offsetof(WindowState,awareness),4};
     return index<sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

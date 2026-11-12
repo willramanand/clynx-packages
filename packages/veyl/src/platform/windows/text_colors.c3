@@ -63,7 +63,7 @@ fn int color_piece(Callback* callback,GlyphRun* run,float x,float y,uint measuri
     uint ordinal=context.ordinal++;
     if (context.collecting)
     {
-        Callback probe={.factory=callback.factory,.measuring=true};
+        Callback probe={.factory=callback.factory,.measuring=true,.raster_scale=callback_scale(callback)};
         int status=analyse_glyphs(&probe,x,y,measuring,run); if (status<0) return status;
         if (!probe.has_ink) return 0;
         if (context.count==context.capacity) return COLOR_FULL;
@@ -128,13 +128,13 @@ fn bool color_context(Layout* layout,color::Linear[] colors,uint palette,ColorCo
     }
     return true;
 }
-fn int Layout.collect_colors(&self,float x,float y,char[] included,color::Linear[] colors,uint palette,backend::ColorLayerInfo[] output,uint* count)
+fn int Layout.collect_colors(&self,float x,float y,char[] included,color::Linear[] colors,uint palette,backend::ColorLayerInfo[] output,uint* count,float scale=1)
 {
-    if (!count || !included.len || included.len>2048 || !math::is_finite(x) || !math::is_finite(y)) return -2147024809;
+    if (!count || !included.len || included.len>2048 || !math::is_finite(x) || !math::is_finite(y) || !math::is_finite(scale) || scale<=0 || scale>8) return -2147024809;
     ColorContext* context=mem::new(ColorContext); defer mem::free(context);
     if (!color_context(self,colors,palette,context)) return -2147024809;
     context.collecting=true; context.capacity=(uint)math::min(output.len,(sz)text::COLOR_LAYER_LIMIT);
-    Callback callback={.table=&callback_table,.factory=self.factory,.refs=1,.active=true,.included=included.ptr,.included_length=(uint)included.len,.color_factory=self.color_factory,.colors=context};
+    Callback callback={.table=&callback_table,.factory=self.factory,.refs=1,.active=true,.included=included.ptr,.included_length=(uint)included.len,.color_factory=self.color_factory,.colors=context,.raster_scale=scale};
     int status=((Draw)self.layout.table[slots::IDWRITETEXTLAYOUT_DRAW])(self.layout,null,&callback,x,y);
     callback.active=false;
     if (callback.draw_error<0) return callback.draw_error;
@@ -142,13 +142,14 @@ fn int Layout.collect_colors(&self,float x,float y,char[] included,color::Linear
     foreach (i,layer : context.layers[:context.count]) output[i]=layer;
     *count=context.count; return 0;
 }
-fn bool Layout.raster_color(&self,char[] bitmap,uint width,uint height,float x,float y,char[] included,color::Linear[] colors,uint palette,uint ordinal)
+fn bool Layout.raster_color(&self,char[] bitmap,uint width,uint height,float x,float y,char[] included,color::Linear[] colors,uint palette,uint ordinal,float scale=1)
 {
     if (!width || !height || width>2048 || height>1024 || bitmap.len!=(sz)(width*height) || !included.len || included.len>2048 || !math::is_finite(x) || !math::is_finite(y) || ordinal>=4096) return false;
+    if(!math::is_finite(scale)||scale<=0||scale>8)return false;
     ColorContext* context=mem::new(ColorContext); defer mem::free(context);
     if (!color_context(self,colors,palette,context)) return false;
     context.target=ordinal;
-    Callback callback={.table=&callback_table,.factory=self.factory,.bitmap=bitmap.ptr,.width=width,.height=height,.refs=1,.active=true,.included=included.ptr,.included_length=(uint)included.len,.color_factory=self.color_factory,.colors=context};
+    Callback callback={.table=&callback_table,.factory=self.factory,.bitmap=bitmap.ptr,.width=width,.height=height,.refs=1,.active=true,.included=included.ptr,.included_length=(uint)included.len,.color_factory=self.color_factory,.colors=context,.raster_scale=scale};
     int status=((Draw)self.layout.table[slots::IDWRITETEXTLAYOUT_DRAW])(self.layout,null,&callback,x,y);
     callback.active=false;
     return status>=0 && !callback.draw_error && callback.refs==1 && context.rastered;
@@ -157,18 +158,18 @@ fn bool Layout.raster_color(&self,char[] bitmap,uint width,uint height,float x,f
 module text::backend;
 import text, text::geometry, render::color, platform::windows::dwrite @public;
 alias dw=module platform::windows::dwrite;
-fn ColorResult Layout.color_layers(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,color::Linear[] colors,uint palette,ColorLayerInfo[] output,uint* count)
+fn ColorResult Layout.color_layers(&self,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,color::Linear[] colors,uint palette,ColorLayerInfo[] output,uint* count,float scale=1)
 {
     dw::Layout* state=self.state; if (!state) return ColorResult.FAILED;
     char[2048] included; uint length;
     if (!row_mask(value,clusters,visual,first,last,included[..],&length)) return ColorResult.FAILED;
-    int status=state.collect_colors(x,y,included[:length],colors,palette,output,count);
+    int status=state.collect_colors(x,y,included[:length],colors,palette,output,count,scale);
     return status>=0 ? ColorResult.OK : status==dw::COLOR_FULL ? ColorResult.FULL : ColorResult.FAILED;
 }
-fn bool Layout.raster_color(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,color::Linear[] colors,uint palette,uint ordinal)
+fn bool Layout.raster_color(&self,char[] bitmap,uint width,uint height,float x,float y,String value,text::ShapedCluster[] clusters,uint[] visual,uint first,uint last,color::Linear[] colors,uint palette,uint ordinal,float scale=1)
 {
     dw::Layout* state=self.state; if (!state) return false;
     char[2048] included; uint length;
     if (!row_mask(value,clusters,visual,first,last,included[..],&length)) return false;
-    return state.raster_color(bitmap,width,height,x,y,included[:length],colors,palette,ordinal);
+    return state.raster_color(bitmap,width,height,x,y,included[:length],colors,palette,ordinal,scale);
 }

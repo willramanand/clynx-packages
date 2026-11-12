@@ -326,6 +326,8 @@ fn RendererOwner? open_with_options(RendererRegistry* registry,windowing::Option
     return registry.new({state});
 }
 fn windowing::State? window_state(RendererOwner owner) => win::query(state_for(owner)!.window);
+fn void? set_cursor(RendererOwner owner,windowing::CursorStyle style) => win::set_cursor(state_for(owner)!.window,style);
+fn windowing::CursorStyle? cursor_style(RendererOwner owner) => win::cursor_style(state_for(owner)!.window);
 fn void? window_command(RendererOwner owner,windowing::Command command) => win::command(state_for(owner)!.window,command);
 fn void? set_window_title(RendererOwner owner,String title) => win::set_title(state_for(owner)!.window,title);
 fn void? resize_window(RendererOwner owner,uint width,uint height) => win::resize(state_for(owner)!.window,width,height);

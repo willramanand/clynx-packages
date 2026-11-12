@@ -23,6 +23,13 @@ Dialogs are synchronous and modal. A valid active window on the calling thread
 is used when available, with a parentless fallback; no window owner is retained.
 Headless mode never opens dialogs or invokes shell operations.
 
+The executable declares PerMonitorV2 awareness at startup. Monitor density is
+applied to fresh text masks and final drawing geometry; layout, fonts, editing,
+scrolling and hit testing stay in logical pixels. Headless checks include
+96→144→192→96 DPI transitions and the device caret boundary. Initial client size
+is 1160×780 logical pixels; the native minimum remains 440×520 device pixels.
+The manifest belongs to this executable and does not change an embedding host.
+
 This is a runnable framework workbench, not full Windows parity. Network services,
 real package installation, persisted preferences, full accessibility and broader
 IME/DPI/platform qualification remain separate work.

@@ -129,16 +129,18 @@ fn void? settings(el::Frame frame,el::Node parent,Model value,Palette p)
 fn void? render(Session* session)
 {
     Model value=session.model.read(&session.app)!;Palette p=palette(value.skin);
-    bool narrow=session.size.width<760;
+    float logical_width=(float)session.size.width/session.scale;
+    float logical_height=(float)session.size.height/session.scale;
+    bool narrow=logical_width<760;
     el::Element root=el::box((el::Key)1,0).bg(p.canvas);
     root=narrow?root.column(0,0):root.row(0,0);
-    session.tree.@frame({0,0,(float)session.size.width,(float)session.size.height},root;el::Frame frame)
+    session.tree.@frame({0,0,logical_width,logical_height},root;el::Frame frame)
     {
         el::Node base=frame.root()!;
         el::Element nav=narrow?el::box((el::Key)2,58).width(el::percent(1)).row(10,6):el::box((el::Key)2,0).height(el::percent(1)).width(el::px(194)).column(18,10);
         el::Node sidebar=frame.add(base,nav.bg(p.panel))!;
         if(!narrow){label(frame,sidebar,(el::Key)1,"WAYPOINT",19,p.accent,48)!;label(frame,sidebar,(el::Key)2,value.skin==Skin.GLACIER?"GLACIER EDITION":"COPPER EDITION",10.5f,p.muted,30)!;}
-        for(uint i=0;i<4;i++)button(frame,sidebar,(el::Key)(10+i),(ui::Action)(i+1),screen_name(bitcast(i,Screen)),p,(uint)value.screen==i,narrow?math::max(1.0f,((float)session.size.width-50)/4):0)!;
+        for(uint i=0;i<4;i++)button(frame,sidebar,(el::Key)(10+i),(ui::Action)(i+1),screen_name(bitcast(i,Screen)),p,(uint)value.screen==i,narrow?math::max(1.0f,(logical_width-50)/4):0)!;
         if(!narrow)label(frame,sidebar,(el::Key)30,"Local samples / native C3",11,p.muted,70)!;
         el::Element main_style=el::box((el::Key)3,0).column(narrow?16:26,12).scroll_y();
         main_style=narrow?main_style.width(el::percent(1)).height(el::px(0)).grow():main_style.width(el::px(0)).grow().height(el::percent(1));

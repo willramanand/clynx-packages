@@ -3,7 +3,8 @@ module input;
 import std::math, text::unicode;
 excuse { OVERFLOW, INVALID_EVENT, PLATFORM_ERROR, KEY_PENDING, STALE_KEY }
 const CAPACITY = 128;
-enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END, TEXT_BOUNDARY, KEYBOARD_LAYOUT, MODIFIERS_CHANGED, MODIFIERS_SYNC, WHEEL_HORIZONTAL }
+enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END, TEXT_BOUNDARY, KEYBOARD_LAYOUT, MODIFIERS_CHANGED, MODIFIERS_SYNC, WHEEL_HORIZONTAL, LEAVE }
+enum MouseButton : uint { NONE, LEFT, RIGHT, MIDDLE, BACK, FORWARD }
 typedef Scalar = uint;
 fn bool valid_scalar(Scalar value) => (uint)value <= 0x10ffff && ((uint)value < 0xd800 || (uint)value > 0xdfff);
 struct Size { uint width, height; }
@@ -53,7 +54,11 @@ struct Event
     KeyText key_text;
     KeyTicket key_ticket;
     bool caps_lock;
+    MouseButton button, pressed_button;
+    ulong click_count;
 }
+// Zero metadata preserves authored primary events from the original facade.
+fn bool Event.primary(self) => self.button==MouseButton.NONE || self.button==MouseButton.LEFT;
 struct Batch
 {
     Size size;
@@ -64,6 +69,9 @@ struct Batch
 }
 fn bool Event.valid(self)
 {
+    if ((uint)self.button>5 || (uint)self.pressed_button>5) return false;
+    if (self.kind!=Kind.PRESS && self.kind!=Kind.RELEASE && (self.button!=MouseButton.NONE || self.click_count)) return false;
+    if (self.kind!=Kind.MOVE && self.pressed_button!=MouseButton.NONE) return false;
     if (!self.key_text.valid() || !self.key_ticket.valid()) return false;
     if (self.kind != Kind.KEY_DOWN && (self.key_text.mode != KeyTextMode.NONE || self.key_ticket.present())) return false;
     if ((self.key_text.mode == KeyTextMode.PREVIEW || self.key_text.mode == KeyTextMode.PREFER_CHARACTER) && !self.key_ticket.present()) return false;
@@ -79,7 +87,7 @@ fn bool Event.valid(self)
     if (self.composition.length || self.composition.anchor || self.composition.caret) return false;
     switch (self.kind)
     {
-        case Kind.MOVE: case Kind.PRESS: case Kind.RELEASE: case Kind.WHEEL: case Kind.WHEEL_HORIZONTAL:
+        case Kind.MOVE: case Kind.PRESS: case Kind.RELEASE: case Kind.WHEEL: case Kind.WHEEL_HORIZONTAL: case Kind.LEAVE:
             return math::is_finite(self.x) && math::is_finite(self.y) && math::is_finite(self.delta);
         case Kind.KEY_DOWN: case Kind.KEY_UP: return self.key != Key.NONE;
         case Kind.TEXT: return valid_scalar(self.scalar) && self.key == Key.NONE;

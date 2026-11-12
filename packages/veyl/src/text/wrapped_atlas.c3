@@ -45,7 +45,8 @@ fn WrappedRun? wrapped(Atlas* atlas,String value,float size,float width,uint max
     WrappedRun result={.run={.width=soft_wrap ? math::min(width,line.width) : line.width,.height=line.height*(float)plan.count},.plan=plan};
     if (!math::is_finite(result.run.height) || result.run.height>1000000) return TEXT_FULL~;
     if (!paint || !value.len) return result;
-    WrappedBitmapBounds bounds=wrapped_bounds(layout,value,line,&plan,width,alignment,phase_y)!;
+    float density=atlas.raster_scale();
+    WrappedBitmapBounds bounds=wrapped_bounds(layout,value,line,&plan,width,alignment,phase_y,density)!;
     float left=bounds.left; float top=bounds.top;
     uint pixels_w=bounds.width; uint pixels_h=bounds.height;
     uint x=atlas.x; uint y=atlas.y; uint shelf=atlas.shelf_height;
@@ -54,10 +55,11 @@ fn WrappedRun? wrapped(Atlas* atlas,String value,float size,float width,uint max
     char[] bitmap=mem::new_array(char,(sz)(pixels_w*pixels_h)); defer mem::free(bitmap);
     foreach (i,row : plan.rows[:plan.count])
     {
-        if (!layout.raster_row(bitmap,pixels_w,pixels_h,left+row_alignment_offset(row.width,width,alignment)!-row.origin,top+phase_y+(float)i*line.height,value,line.clusters[:line.count],line.visual[:line.count],row.first,row.last)) return TEXT_FAILED~;
+        if (!layout.raster_row(bitmap,pixels_w,pixels_h,left+row_alignment_offset(row.width,width,alignment)!-row.origin,top+phase_y+(float)i*line.height,value,line.clusters[:line.count],line.visual[:line.count],row.first,row.last,uint::max,density)) return TEXT_FAILED~;
     }
     result.run.x=x; result.run.y=y; result.run.pixel_width=pixels_w; result.run.pixel_height=pixels_h;
     result.run.offset_x=left; result.run.offset_y=top+phase_y;
+    result.run.raster_scale=density;
     // No mutation until every native row and all admission/capacity checks finish.
     for (uint row=0;row<pixels_h;row++) for (uint col=0;col<pixels_w;col++) atlas.pixels[(y+row)*WIDTH+x+col]=bitmap[row*pixels_w+col];
     if (string_offset<0)
@@ -79,7 +81,7 @@ fn WrappedRun? Atlas.measure_wrapped(&self,String value,float size,float width,F
 fn WrappedRun? Atlas.measure_wrapped_runs(&self,String value,float size,float width,FontRun[] runs,LineOptions options={},uint max_lines=0,TextAlignment alignment=TextAlignment.START)
     => wrapped(self,value,size,width,max_lines,{},font_runs(value,runs)!,options,false,alignment);
 struct WrappedBitmapBounds @private { float left,top; uint width,height; }
-fn WrappedBitmapBounds? wrapped_bounds(backend::Layout* layout,String value,ShapedLine* line,WrapPlan* plan,float width,TextAlignment alignment,float phase_y=0) @private
+fn WrappedBitmapBounds? wrapped_bounds(backend::Layout* layout,String value,ShapedLine* line,WrapPlan* plan,float width,TextAlignment alignment,float phase_y=0,float scale=1) @private
 {
     float min_x=0; float min_y=0; float max_x=0; float max_y=line.height*(float)plan.count+phase_y;
     foreach (i,row : plan.rows[:plan.count])
@@ -87,13 +89,13 @@ fn WrappedBitmapBounds? wrapped_bounds(backend::Layout* layout,String value,Shap
         float shift=row_alignment_offset(row.width,width,alignment)!;
         min_x=math::min(min_x,shift); max_x=math::max(max_x,shift+row.width);
         geometry::Rect ink;
-        if (!layout.row_bounds(shift-row.origin,phase_y+(float)i*line.height,value,line.clusters[:line.count],line.visual[:line.count],row.first,row.last,&ink)) return TEXT_FAILED~;
+        if (!layout.row_bounds(shift-row.origin,phase_y+(float)i*line.height,value,line.clusters[:line.count],line.visual[:line.count],row.first,row.last,&ink,scale)) return TEXT_FAILED~;
         if (!math::is_finite(ink.x) || !math::is_finite(ink.y) || !math::is_finite(ink.width) || !math::is_finite(ink.height) || ink.width<0 || ink.height<0 || !math::is_finite(ink.x+ink.width) || !math::is_finite(ink.y+ink.height)) return TEXT_FAILED~;
         if (!ink.width || !ink.height) continue;
         min_x=math::min(min_x,ink.x); min_y=math::min(min_y,ink.y); max_x=math::max(max_x,ink.x+ink.width); max_y=math::max(max_y,ink.y+ink.height);
     }
-    float left=math::ceil(-min_x)+1; float top=math::ceil(-min_y)+1;
-    float rw=math::ceil(max_x+left+1); float rh=math::ceil(max_y+top+1);
+    float left=(math::ceil(-min_x*scale)+1)/scale; float top=(math::ceil(-min_y*scale)+1)/scale;
+    float rw=math::ceil((max_x+left)*scale+1); float rh=math::ceil((max_y+top)*scale+1);
     if (!math::is_finite(rw) || !math::is_finite(rh) || rw<1 || rh<1 || rw>WIDTH || rh>HEIGHT) return TEXT_FULL~;
     return {left,top,(uint)rw,(uint)rh};
 }

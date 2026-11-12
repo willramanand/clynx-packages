@@ -63,6 +63,6 @@ fn void? Scene.glyph_line(&self,GlyphInstance[] instances,Color foreground,float
     gpu::Quad[] staged=mem::new_array(gpu::Quad,self.quads.len-self.count); defer mem::free(staged);
     sz count=0;
     foreach (instance : instances) stage_glyph_sprite(self,instance.sprite,instance.placement,foreground,opacity,staged,&count)!;
-    foreach (i,quad : staged[:count]) self.quads[self.count+i]=quad;
+    foreach (i,quad : staged[:count]) { self.quads[self.count+i]=quad; self.device_quads[self.count+i]=true; }
     self.count+=count;
 }

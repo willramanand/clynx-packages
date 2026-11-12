@@ -47,7 +47,8 @@
         "tests/abi/wic.cpp",
         "tests/abi/clipboard.cpp",
         "tests/abi/displays.cpp",
-        "tests/platform/windows/desktop_services_sdk.c"
+        "tests/platform/windows/desktop_services_sdk.c",
+        "tests/platform/windows/dpi_density_sdk.cpp"
       ],
       "buildFunction": "Build-WindowsNative",
       "compiler": ".local/toolchain/c3/c3c.exe",
@@ -124,6 +125,7 @@
     "tests/support/styled_glyph_line.c3",
     "tests/support/desktop_services.c3",
     "tests/support/window_controls.c3",
+    "tests/support/pointer.c3",
     "src/platform/windowing.c3"
   ]
 }

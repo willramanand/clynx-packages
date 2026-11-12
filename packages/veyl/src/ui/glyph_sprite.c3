@@ -39,7 +39,7 @@ fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement 
         long right=left+(long)layer.bounds.width; long bottom=top+(long)layer.bounds.height;
         if (math::abs(left)>1000000 || math::abs(top)>1000000 || math::abs(right)>1000000 || math::abs(bottom)>1000000) return INVALID_RECT~;
         Rect original={(float)left,(float)top,(float)layer.bounds.width,(float)layer.bounds.height};
-        Rect bounds=self.clipping ? original.intersection(self.clip_bounds)! : original;
+        Rect bounds=self.clipping ? original.intersection(scene_device_clip(self))! : original;
         if (!bounds.width || !bounds.height) continue;
         if (count==staged.len) return SCENE_FULL~;
         Color ink=layer.foreground ? foreground : layer.color; ink.a*=opacity;
@@ -54,6 +54,6 @@ fn void? Scene.glyph_sprite(&self,text::GlyphSprite sprite,GlyphPlacement placem
     if (self.count<0 || self.count>self.quads.len) return SCENE_FULL~;
     gpu::Quad[] staged=mem::new_array(gpu::Quad,(sz)math::min((sz)text::GLYPH_RASTER_LAYER_LIMIT,self.quads.len-self.count)); defer mem::free(staged);
     sz count=0; stage_glyph_sprite(self,sprite,placement,foreground,opacity,staged,&count)!;
-    foreach (i,quad : staged[:count]) self.quads[self.count+i]=quad;
+    foreach (i,quad : staged[:count]) { self.quads[self.count+i]=quad; self.device_quads[self.count+i]=true; }
     self.count+=count;
 }

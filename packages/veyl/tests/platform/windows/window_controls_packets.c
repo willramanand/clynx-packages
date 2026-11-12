@@ -16,6 +16,7 @@ static FakeWindow windows[16]; static unsigned created,destroyed;
 static HWND fake_active; static int fail_create,fail_adjust,fail_position,fail_monitor;
 static HWND child_to_destroy; static unsigned enable_calls;
 static UINT creation_dpi=96; static int suppress_size;
+static DPI_AWARENESS_CONTEXT fake_awareness=DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
 static LRESULT CALLBACK window_proc(HWND,UINT,WPARAM,LPARAM);
 static FakeWindow* fake(HWND handle) { return (FakeWindow*)handle; }
 static int border(DWORD style) { return style & WS_THICKFRAME ? 8 : 0; }
@@ -45,6 +46,15 @@ static LONG_PTR WINAPI set_long(HWND handle,int index,LONG_PTR value) {
     else if (index==GWL_STYLE) win->style=(DWORD)value; else win->exstyle=(DWORD)value; return previous;
 }
 static UINT WINAPI dpi_for(HWND handle) { return fake(handle)->dpi; }
+static DPI_AWARENESS_CONTEXT WINAPI window_awareness(HWND handle) { (void)handle; return fake_awareness; }
+static DPI_AWARENESS_CONTEXT WINAPI thread_awareness(void) { return fake_awareness; }
+static BOOL WINAPI equal_awareness(DPI_AWARENESS_CONTEXT a,DPI_AWARENESS_CONTEXT b) { return a==b; }
+static DPI_AWARENESS WINAPI read_awareness(DPI_AWARENESS_CONTEXT context) {
+    if (context==DPI_AWARENESS_CONTEXT_UNAWARE) return DPI_AWARENESS_UNAWARE;
+    if (context==DPI_AWARENESS_CONTEXT_SYSTEM_AWARE) return DPI_AWARENESS_SYSTEM_AWARE;
+    if (context==DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE || context==DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) return DPI_AWARENESS_PER_MONITOR_AWARE;
+    return DPI_AWARENESS_INVALID;
+}
 static BOOL WINAPI client_rect(HWND handle,LPRECT output) {
     FakeWindow* win=fake(handle); int b=border(win->style)*(int)win->dpi/96;
     *output=(RECT){0,0,win->outer.right-win->outer.left-b*2,win->outer.bottom-win->outer.top-b*2-caption(win->style)*(int)win->dpi/96}; return TRUE;
@@ -95,6 +105,10 @@ static BOOL WINAPI title_set(HWND handle,LPCWSTR title) { wcscpy_s(fake(handle)-
 #define GetWindowLongPtrW get_long
 #define SetWindowLongPtrW set_long
 #define GetDpiForWindow dpi_for
+#define GetWindowDpiAwarenessContext window_awareness
+#define GetThreadDpiAwarenessContext thread_awareness
+#define AreDpiAwarenessContextsEqual equal_awareness
+#define GetAwarenessFromDpiAwarenessContext read_awareness
 #define AdjustWindowRectExForDpi adjust
 #define GetClientRect client_rect
 #define ClientToScreen client_screen
@@ -137,6 +151,38 @@ int main(void) {
     window_proc(handle,WM_GETMINMAXINFO,0,(LPARAM)&limits); require(limits.ptMinTrackSize.x==316 && limits.ptMinTrackSize.y==246,8);
     fake(handle)->dpi=144; RECT suggested={50,60,900,700}; window_proc(handle,WM_DPICHANGED,MAKEWPARAM(144,144),(LPARAM)&suggested);
     require(a->dpi==144 && fake(handle)->outer.left==50 && platform_window_state(a,&state)==1 && state.dpi==144,9);
+    require(state.awareness==3 && platform_window_thread_awareness()==3,41);
+    // Apply real native handler with absent WM_SIZE. Monitor changes in both
+    // directions must publish the actual current size and request a fresh frame.
+    suppress_size=1;
+    const UINT dpis[]={96,144,192,96};
+    for (unsigned i=0;i<4;i++) {
+        UINT dpi=dpis[i]; fake(handle)->dpi=dpi;
+        RECT next={(LONG)(100+i*10),200,(LONG)(100+i*10+800*dpi/96),(LONG)(200+600*dpi/96)};
+        a->input.dirty=0; a->input.count=0;
+        window_proc(handle,WM_DPICHANGED,MAKEWPARAM(dpi,dpi),(LPARAM)&next);
+        RECT actual; client_rect(handle,&actual);
+        require(!a->input_error && a->dpi==dpi && a->input.dirty && a->input.width==(uint32_t)actual.right && a->input.height==(uint32_t)actual.bottom,42);
+        require(a->input.count==1 && a->input.events[0].kind==INPUT_RESIZE && a->input.events[0].width==a->input.width,43);
+        require(platform_window_state(a,&state)==1 && state.dpi==dpi && state.width==a->input.width && state.height==a->input.height && state.awareness==3,44);
+        require(!memcmp(&fake(handle)->outer,&next,sizeof(RECT)),45);
+        MINMAXINFO scaled_limits={0}; window_proc(handle,WM_GETMINMAXINFO,0,(LPARAM)&scaled_limits);
+        require(scaled_limits.ptMinTrackSize.x==(LONG)(300+16*dpi/96) && scaled_limits.ptMinTrackSize.y==(LONG)(200+46*dpi/96),46);
+    }
+    // Metadata changes still repaint when no resize occurs. Legacy raw minimum
+    // client dimensions remain fixed; only native non-client insets scale.
+    a->input.dirty=0; a->input.count=0; RECT same=fake(handle)->outer;
+    window_proc(handle,WM_DPICHANGED,MAKEWPARAM(96,96),(LPARAM)&same);
+    require(a->input.dirty && !a->input.count,47);
+    fake_awareness=DPI_AWARENESS_CONTEXT_UNAWARE;
+    require(platform_window_state(a,&state)==1 && state.awareness==0 && platform_window_thread_awareness()==0,48);
+    fake_awareness=DPI_AWARENESS_CONTEXT_SYSTEM_AWARE; require(platform_window_thread_awareness()==1,49);
+    fake_awareness=DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE; require(platform_window_thread_awareness()==2,50);
+    fake_awareness=NULL; require(platform_window_thread_awareness()==4,51);
+    fake_awareness=DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
+    fail_position=1; window_proc(handle,WM_DPICHANGED,MAKEWPARAM(144,144),(LPARAM)&same);
+    require(a->input_error && a->input.dirty && !memcmp(&fake(handle)->outer,&same,sizeof(RECT)),52);
+    fail_position=0; a->input_error=0; a->dpi=96; suppress_size=0;
     RECT original=fake(handle)->outer; fake(handle)->placement.rcNormalPosition=original;
     require(platform_window_command(a,WINDOW_FULLSCREEN)==1 && a->fullscreen && platform_window_state(a,&state)==1 && (state.flags&WINDOW_IS_FULLSCREEN) && state.width==1920,10);
     require(platform_window_command(a,WINDOW_RESTORE)==1 && !a->fullscreen && !memcmp(&fake(handle)->outer,&original,sizeof(RECT)),11);

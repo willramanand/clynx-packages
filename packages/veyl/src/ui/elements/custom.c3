@@ -49,6 +49,8 @@ fn ElementId? CustomContext.id(self)
     return node.id;
 }
 fn bool? CustomContext.is_measurement(self) { (void)custom_scope(self)!; return self.frame.tree.state.measurement; }
+// Bounds/primitives remain logical; physical GlyphScene callers use this scale.
+fn float? CustomContext.scale(self) { (void)custom_scope(self)!; return self.frame.tree.state.device_scale; }
 fn ui::Rect? CustomContext.child_bounds(self, Node child)
 {
     NodeData* parent=custom_scope(self)!;

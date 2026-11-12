@@ -8,6 +8,7 @@ struct Session
     gpui::App app; ModelStore* store; ModelEntity model; el::Tree tree;
     image::Registry images; image::Owner art; ui::text_input::Controller* controller;
     tasks::Task{uint} job; uint chunk; input::Size size;
+    float scale; // Monitor density; size is device pixels, UI is logical.
     bool app_ready,store_ready,tree_ready,images_ready,headless;
     gpu::RendererOwner renderer; // Borrowed alias; run_native releases it.
     platform::services::Path folder,export_path; // Copied app-owned dialog values.
@@ -41,7 +42,7 @@ fn void Session.dispose(&self)
 }
 fn void? Session.init(&self,bool headless)
 {
-    self.headless=headless;self.size={1160,780};
+    self.headless=headless;self.size={1160,780};self.scale=1;
     self.app.init()!;self.app_ready=true;defer catch self.dispose();
     self.store=mem::new(ModelStore);self.store.init(&self.app)!;self.store_ready=true;
     self.model=self.store.new(initial_model()!)!;
@@ -138,6 +139,13 @@ fn bool? Session.refresh(&self,bool force=false)
     gpu::validate_scene(self.tree.quads()!,self.tree.text_pixels()!,self.tree.image_pixels()!)!;
     self.frames++;return true;
 }
+fn void? Session.monitor_scale(&self,float scale,input::Size size)
+{
+    self.tree.set_scale(scale)!;
+    self.scale=scale;
+    if(size.width && size.height)self.size=size;
+    self.app.invalidate()!;
+}
 fn void? Session.focus_search(&self)
 {
     self.action(NAV_LIBRARY)!;(void)self.refresh()!;
@@ -154,6 +162,7 @@ fn bool? Session.handle(&self,input::Event event,bool* consumed)
         if(!event.size.width || !event.size.height)return false;
         self.size=event.size;
     }
+    event=self.tree.logical_event(event)!;
     if(event.kind==input::Kind.KEY_DOWN && event.key_text.mode!=input::KeyTextMode.PREFER_CHARACTER)
     {
         if(event.key==input::Key.ESCAPE && !self.controller.composing){*consumed=true;return true;}
@@ -192,7 +201,7 @@ fn void? Session.click(&self,ui::Action wanted)
 {
     for(uint y=8;y<self.size.height;y+=8)for(uint x=8;x<self.size.width;x+=8)
     {
-        if(self.tree.hit((float)x,(float)y)!.action!=wanted)continue;
+        if(self.tree.hit((float)x/self.scale,(float)y/self.scale)!.action!=wanted)continue;
         bool consumed;
         (void)self.handle({.kind=input::Kind.PRESS,.x=(float)x,.y=(float)y},&consumed)!;
         (void)self.handle({.kind=input::Kind.RELEASE,.x=(float)x,.y=(float)y},&consumed)!;
@@ -202,6 +211,8 @@ fn void? Session.click(&self,ui::Action wanted)
 }
 fn void? headless()
 {
+    ensure(platform::windowing::current_awareness()==platform::windowing::DpiAwareness.PER_MONITOR_V2,"Prototype starts PerMonitorV2 before any window creation");
+    io::printn("Headless DPI awareness: PerMonitorV2 (no windows created).");
     Session* session=mem::new(Session);defer mem::free(session);session.init(true)!;defer session.dispose();
     (void)session.refresh()!;
     bool consumed;
@@ -232,6 +243,23 @@ fn void? headless()
     ensure(session.model.read(&session.app)!.search.value()! == "é","Selection replacement accepts a real UTF8 scalar through the text controller");
     (void)session.handle({.kind=input::Kind.KEY_DOWN,.key=input::Key.Z,.modifiers=input::CONTROL},&consumed)!;
     ensure(session.model.read(&session.app)!.search.value()! == "North","Undo restores the production search model and history");
+    // Production monitor transitions preserve logical editor geometry and
+    // rerasterize physical masks; raw input is converted once by handle().
+    el::Key[3] dpi_path={(el::Key)1,(el::Key)3,(el::Key)50};
+    ui::Rect initial_caret=session.tree.text_caret(session.tree.find(dpi_path[..])!)!;
+    float[4] densities={1,1.5,2,1};
+    foreach(density:densities)
+    {
+        session.monitor_scale(density,{(uint)(1160*density),(uint)(780*density)})!;(void)session.refresh()!;
+        el::ElementId field=session.tree.find(dpi_path[..])!;
+        ui::Rect caret=session.tree.text_caret(field)!;input::TextInput os=session.tree.text_input()!;
+        ensure(math::abs(caret.x-initial_caret.x)<0.01f && math::abs(caret.y-initial_caret.y)<0.01f,"Monitor transitions preserve logical caret and layout");
+        ensure(math::abs(os.x-caret.x*density)<0.01f && math::abs(os.height-caret.height*density)<0.01f,"OS caret uses device pixels exactly once");
+        session.click(SEARCH)!;
+        ensure(session.tree.focused()!.equals(field),"Device pointer input reaches logical search field across DPI changes");
+        (void)session.handle({.kind=input::Kind.KEY_DOWN,.key=input::Key.END},&consumed)!;
+        io::printfn("Headless DPI transition: %f scale / %dx%d device / logical caret %f,%f / OS %f,%f",density,session.size.width,session.size.height,caret.x,caret.y,os.x,os.y);
+    }
     ensure(matches(CATALOG[2].title,"North") && !matches(CATALOG[0].title,"North"),"Search predicate filters real library content");
     session.click((ui::Action)(ITEM_ACTION+2))!;session.click(PRIMARY)!;
     ensure(session.model.read(&session.app)!.running,"Pointer action starts a real background sample job");

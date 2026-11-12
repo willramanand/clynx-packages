@@ -29,10 +29,10 @@ fn controls::State? query(Window window)
     control_window_ok(window)!;
     raw::WindowState native;
     control_result(raw::window_state(window.state,&native))!;
-    if (!native.identity || native.flags & ~31U) return controls::INVALID_STATE~;
+    if (!native.identity || native.flags & ~31U || native.awareness>4) return controls::INVALID_STATE~;
     controls::State result={.bounds={native.x,native.y,native.width,native.height},
         .restore_bounds={native.restore_x,native.restore_y,native.restore_width,native.restore_height},
-        .dpi=native.dpi,.scale=(float)native.dpi/96.0f,.visible=(native.flags&1)!=0,.active=(native.flags&2)!=0,
+        .dpi=native.dpi,.scale=(float)native.dpi/96.0f,.awareness=(controls::DpiAwareness)native.awareness,.visible=(native.flags&1)!=0,.active=(native.flags&2)!=0,
         .minimized=(native.flags&4)!=0,.maximized=(native.flags&8)!=0,.fullscreen=(native.flags&16)!=0,
         .display_storage=native.display,.display_length=native.display_length,.title_storage=native.title,.title_length=native.title_length};
     if (native.close_sequence) result.close_request={native.identity,native.close_sequence};
@@ -62,4 +62,26 @@ fn void? decide_close(Window window,controls::CloseRequest request,bool accept)
     int result=raw::close_decision(window.state,request.window,request.sequence,(int)accept);
     if (!result) return controls::STALE_CLOSE_REQUEST~;
     if (result<0) return WINDOW_FAILED~;
+}
+fn void? set_cursor(Window window,controls::CursorStyle style)
+{
+    control_window_ok(window)!;
+    if ((uint)style>20) return controls::INVALID_OPTIONS~;
+    control_result(raw::window_set_cursor(window.state,(uint)style))!;
+}
+fn controls::CursorStyle? cursor_style(Window window)
+{
+    control_window_ok(window)!; uint style;
+    control_result(raw::window_cursor(window.state,&style))!;
+    if (style>20) return controls::INVALID_STATE~;
+    return (controls::CursorStyle)style;
+}
+
+module platform::windowing;
+import platform::windows::raw @public;
+// Read-only caller-thread metadata; application startup chooses DPI policy.
+fn DpiAwareness current_awareness()
+{
+    uint value=raw::thread_awareness();
+    return value<=4 ? (DpiAwareness)value : DpiAwareness.UNKNOWN;
 }

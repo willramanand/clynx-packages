@@ -6,7 +6,7 @@ excuse { INVALID_TEXT, TEXT_FULL, TEXT_FAILED, WRONG_THREAD }
 const WIDTH = 2048;
 const HEIGHT = 1024;
 const MAX_TEXT = 2048;
-struct Run { float width, height; uint x, y, pixel_width, pixel_height; float offset_x, offset_y; uint span; }
+struct Run { float width, height; uint x, y, pixel_width, pixel_height; float offset_x, offset_y; uint span; float raster_scale; }
 struct CachedRun { Run run; sz offset, length; float font_size; uint start, span; bool region; Font font; FontRuns runs; LineOptions options; LineBoundaries boundaries; }
 struct Atlas
 {
@@ -25,6 +25,7 @@ struct Atlas
     sz styled_count;
     sz count, string_count;
     uint x, y, shelf_height, thread;
+    float raster_density; // Zero is the legacy/default1px per logical unit.
 }
 fn void? Atlas.reset(&self)
 {
@@ -74,21 +75,22 @@ fn Run? prepare(Atlas* self, String value, float size, uint start, uint requeste
         if (runs.count ? !layout.open_runs(value,size,runs) : !layout.open_font(value, size, font)) return TEXT_FAILED~;
         if (!layout.configure(value,options)) return TEXT_FAILED~;
     }
-    float left = math::ceil(layout.overhang.left > 0 ? layout.overhang.left : 0) + 1;
-    float top = math::ceil(layout.overhang.top > 0 ? layout.overhang.top : 0) + 1;
-    float right = math::ceil(layout.overhang.right > 0 ? layout.overhang.right : 0) + 1;
-    float bottom = math::ceil(layout.overhang.bottom > 0 ? layout.overhang.bottom : 0) + 1;
-    float raster_width = math::ceil(layout.metrics.trailing_width + left + right);
+    float density=self.raster_scale();
+    float left = (math::ceil(math::max(0.0f,layout.overhang.left)*density)+1)/density;
+    float top = (math::ceil(math::max(0.0f,layout.overhang.top)*density)+1)/density;
+    float right = (math::ceil(math::max(0.0f,layout.overhang.right)*density)+1)/density;
+    float bottom = (math::ceil(math::max(0.0f,layout.overhang.bottom)*density)+1)/density;
+    float raster_width = math::ceil((layout.metrics.trailing_width + left + right)*density);
     uint span = 0;
     if (region)
     {
         if ((float)start > math::ceil(layout.metrics.trailing_width + right)) return INVALID_TEXT~;
-        float available = WIDTH - left - right;
+        float available = (float)WIDTH/density - left - right;
         if (!math::is_finite(available) || available < 1) return TEXT_FULL~;
         span = requested_span > (uint)available ? (uint)available : requested_span;
-        raster_width = (float)span + left + right;
+        raster_width = math::ceil(((float)span + left + right)*density);
     }
-    float raster_height = math::ceil(layout.metrics.height + top + bottom);
+    float raster_height = math::ceil((layout.metrics.height + top + bottom)*density);
     if (!math::is_finite(raster_width) || !math::is_finite(raster_height) || raster_width < 1 || raster_height < 1 || raster_width > WIDTH || raster_height > HEIGHT) return TEXT_FULL~;
     uint width = (uint)raster_width;
     uint height = (uint)raster_height;
@@ -99,13 +101,13 @@ fn Run? prepare(Atlas* self, String value, float size, uint start, uint requeste
     if (y + height > HEIGHT) return TEXT_FULL~;
     char[] bitmap = mem::new_array(char, (sz)(width * height));
     defer mem::free(bitmap);
-    if (!layout.raster(bitmap, width, height, left - (float)start, top)) return TEXT_FAILED~;
+    if (!layout.raster(bitmap, width, height, left - (float)start, top,density)) return TEXT_FAILED~;
     // Publish only after all fallible native work succeeds.
     for (uint row = 0; row < height; row++)
     {
         for (uint col = 0; col < width; col++) self.pixels[(y + row) * WIDTH + x + col] = bitmap[row * width + col];
     }
-    Run run = {layout.metrics.trailing_width, layout.metrics.height, x, y, width, height, left - (float)start, top, span};
+    Run run = {layout.metrics.trailing_width, layout.metrics.height, x, y, width, height, left - (float)start, top, span,density};
     if (string_offset < 0)
     {
         string_offset = self.string_count;

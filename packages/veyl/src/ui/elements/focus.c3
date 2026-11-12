@@ -123,9 +123,16 @@ fn ui::Action? Tree.dispatch(&self, input::Event event)
     if (state.active) return FRAME_BUSY~;
     switch (event.kind)
     {
-        case input::Kind.MOVE: return self.pointer({event.x, event.y, false, false, state.pointer.down, false});
-        case input::Kind.PRESS: return self.pointer({event.x, event.y, true, false, true, false});
-        case input::Kind.RELEASE: return self.pointer({event.x, event.y, false, true, false, false});
+        case input::Kind.MOVE:
+            bool down=event.pressed_button==input::MouseButton.LEFT || (event.pressed_button==input::MouseButton.NONE && state.pointer.down);
+            return self.pointer({event.x, event.y, false, false, down, false});
+        case input::Kind.PRESS:
+            if (!event.primary()) return (ui::Action)0;
+            return self.pointer({event.x, event.y, true, false, true, false});
+        case input::Kind.RELEASE:
+            if (!event.primary()) return (ui::Action)0;
+            return self.pointer({event.x, event.y, false, true, false, false});
+        case input::Kind.LEAVE: return self.pointer_leave();
         case input::Kind.WHEEL:
             (void)self.scroll(event.x, event.y, -event.delta * 48)!;
             state.pointer.x = event.x; state.pointer.y = event.y;
