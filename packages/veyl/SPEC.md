@@ -514,6 +514,8 @@ V261: stopped key interception ! commit native modifier evidence then enter orig
 
 V262: scoped desktop key consumption ! actual Window consumer result acknowledges matching Host native ticket before requested retirement. Pre-admission failure leaves ticket untouched; post-admission fault conservatively consumes native key and preserves original fault. Failed send stores immutable decision; repeat consumer rejects before callbacks, retry sends same decision without replay. Scoped Host/Window/target pins guard driver/application reentry and unwind before deferred close. Numeric/named dispatch and explicit expiry share consumer; no native ticket invented for replay/expiry. Driver-fake and full optimized native/portable checks; no live input qualification.
 
+V263: idle diagnostics ! bounded hidden/nonactivating owned Window, real prototype composition and initial GPU present, explicit poll/redraw/zero-wait counters; sampled process CPU delta with interval/logical CPU normalization and distinct working-set/private byte counters. Record binary/source identity and prototype PMv2 manifest; reject input drift. Type sizes describe inline layout, not allocator totals; Scene contains Atlas, never double-count as independent ownership. No visible-compositor/user-reported baseline or improvement claim from hidden run; live idle/growth/reduction work stays T220.
+
 ## §T
 
 id|status|task|cites
@@ -787,7 +789,7 @@ T218|x|source-correct raw capture after stopped keystroke interception|V261,V252
 
 T219|x|connect scoped Window key consumer to Host native acknowledgement and retry lifecycle|V262,V261,V252,V253,I.desktop_keys,I.elements,I.input,I.check
 
-T220|.|investigate and reduce reported prototype idle CPU and memory with actual wake/work/allocation evidence|V175,V198,V206,V224,I.check,I.run
+T220|~|investigate and reduce reported prototype idle CPU and memory with actual wake/work/allocation evidence|V175,V198,V206,V224,V263,I.check,I.run
 
 ## §B
 
@@ -1347,3 +1349,7 @@ B551|2026-11-12|Host fixture bound action on child but dispatched with root arri
 B552|2026-11-12|lexical callback return bypassed optional Host outcome branch and left native key pending|deferred conservative fault acknowledgement runs after consumer cleanup before Window close; send failure retains retry decision, V262
 B553|2026-11-12|Host fixture retained explicit target owner through Store.close after releasing root clone|release independent target lease before Store teardown; runtime OWNERS_REMAIN guard worked, V262 unchanged
 B554|2026-11-12|Host expiry fixture advanced clock to1000 then reused native ticket sequence2 as dispatch clock|keep fixture dispatch time monotonic after expiry; INVALID_CLOCK guard worked, V262 unchanged
+B555|2026-11-12|local idle diagnostic reused script-relative tool imports after moving helper under .local|resolve imports against explicit project tools directory; no product invariant changed
+B556|2026-11-12|idle probe initialized multiple C3 counters in one declaration|split frame baseline from zero counters; diagnostic-only syntax correction
+B557|2026-11-12|idle sampler opened child stdout with sharing that excluded existing writer, failing before samples|read through FileStream ReadWrite sharing; bounded cleanup terminated own diagnostic child, remeasure verified unchanged binary
+B558|2026-11-12|PowerShell Measure-Object property lookup over ordered dictionary samples produced null memory peaks despite valid samples|aggregate explicit numeric dictionary values and reject missing/nonpositive counters before report; V263

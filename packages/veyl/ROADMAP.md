@@ -933,3 +933,8 @@ T220 prioritizes the reported roughly3% idle CPU/100MB prototype footprint.
 Track wake/redraw causes and memory categories before claiming improvement; see
 [idle performance investigation](docs/idle-performance.md). No process baseline
 or broad performance qualification has been established.
+
+T220 now has a bounded hidden idle/memory diagnostic: no rapid wakes/redraws in
+the first manifested7s run, with explicit CPU/working-set/private-byte samples.
+The visible3% report is not reproduced or resolved; allocation attribution and
+measured reductions remain active.

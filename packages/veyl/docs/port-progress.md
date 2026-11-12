@@ -207,3 +207,7 @@ T219 connects actual scoped key completion to Host native decisions/retry and
 retirement ordering. Complete native checked/portable unchecked O1 and 67 tooling
 tests pass. Fixed-baseline planning remains61% overall /68% Windows; T220 tracks
 reported idle CPU/memory without claiming a measured baseline or improvement.
+
+T220 adds actual bounded hidden idle/process-memory observations and inline
+component sizes. Visible idle reproduction and memory reductions remain open;
+no additional capability earned, planning stays61% overall /68% Windows.

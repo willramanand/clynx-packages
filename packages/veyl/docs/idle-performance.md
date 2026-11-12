@@ -43,3 +43,33 @@ Next work under T220:
 Desktop ownership remains with the user. Headless checks and read-only process
 sampling are available; visible launches/movement are deferred until control is
 available under the user's existing instructions.
+
+## First executed hidden observation
+
+The optimized checked hidden-window diagnostic now executes the real prototype
+composition and one actual GPU presentation with the prototype PMv2 manifest.
+Over 7,016 ms it records 28 deliberate 250 ms polls and zero rapid polls, input
+batches, events, zero waits or redraws. A 6.918 s process sample records 0.015625 s
+CPU: about 0.226% of one core, or 0.0071% normalized across 32 logical processors.
+CPU counters have finite resolution; this is not a claim of literal zero work.
+
+Peak sampled total working set is 228,462,592 bytes (217.9 MiB); peak private
+committed bytes is 451,338,240 (430.4 MiB). These are different memory categories,
+and total working set differs from private working set commonly displayed by
+Task Manager. This hidden test has not reproduced the reported visible-idle CPU
+use, and it has not explained or reduced the memory footprint.
+
+Inline type sizes show one Scene at 5,514,640 bytes; Tree owns two scene banks,
+about10.5 MiB together, plus a 2,721,464-byte Tree state. Scene already contains
+its 3,399,184-byte text Atlas and 1,051,184-byte image Atlas. Session already
+contains App. These nested sizes must not be summed as independent allocations.
+They do not account for allocator reservations, transient composition/cache
+allocations, font/runtime libraries or GPU/driver memory.
+
+Run `tools/check-prototype-idle.ps1` to build and observe, or `-ReuseBuild` to
+remeasure a hash-verified unchanged compiled artifact. A runner-only change can
+reuse that artifact; the report separately records its original build script
+and current measurement script hashes. See [recorded data](prototype-idle-baseline.json)
+and [validation scope](validation-prototype-idle.md). T220 remains active:
+visible idle reproduction, after-work wake checks, staged allocation attribution
+and measured memory reductions still remain.
