@@ -48,6 +48,8 @@ struct KeyOutcome {ui::Action action;bool handled;}
 // Recognition belongs to the executing default branch, including accepted
 // no-op repeats. It is not inferred from action emission or focus differences.
 fn KeyOutcome? Tree.key_outcome(&self, input::Key key, bool down, bool repeat = false, input::Modifiers modifiers = (input::Modifiers)0)
+{return key_outcome_impl(self,key,down,repeat,modifiers);}
+fn KeyOutcome? key_outcome_impl(Tree* self,input::Key key,bool down,bool repeat,input::Modifiers modifiers,bool preserve_pending=false) @private
 {
     State* state = validate_tree(self)!;
     if(state.key_consumer && !state.key_consumer_access)return FRAME_BUSY~;
@@ -55,7 +57,7 @@ fn KeyOutcome? Tree.key_outcome(&self, input::Key key, bool down, bool repeat = 
     if (!input::known_key(key) || key == input::Key.NONE || !input::valid_modifiers(modifiers)) return input::INVALID_EVENT~;
     if (state.layout_dirty) return STALE_LAYOUT~;
     if (!state.window_active) return {};
-    if (down && state.chords.resolver.buffered.count) retire_chords(state);
+    if (down && !preserve_pending && state.chords.resolver.buffered.count) retire_chords(state);
     if ((uint)modifiers & ((uint)input::CONTROL | (uint)input::ALT | (uint)input::SUPER | (uint)input::FUNCTION))
     {
         state.key_arm = {}; return {};
@@ -97,12 +99,12 @@ fn KeyOutcome? Tree.key_outcome(&self, input::Key key, bool down, bool repeat = 
 fn ui::Action? Tree.key(&self,input::Key key,bool down,bool repeat=false,input::Modifiers modifiers=(input::Modifiers)0)
 {return self.key_outcome(key,down,repeat,modifiers)!.action;}
 // Internal completion after raw listeners have issued default authority.
-fn KeyOutcome? complete_key_default(Tree* tree,input::Event event,listeners::DefaultToken token) @private
+fn KeyOutcome? complete_key_default(Tree* tree,input::Event event,listeners::DefaultToken token,bool preserve_pending=false) @private
 {
     if(!event.valid() || (event.kind!=input::Kind.KEY_DOWN && event.kind!=input::Kind.KEY_UP))return input::INVALID_EVENT~;
     if(!consume_listener_default(tree,token,event.kind)!)return {};
     if(event.kind==input::Kind.KEY_DOWN && event.key_text.mode==input::KeyTextMode.PREFER_CHARACTER)return {};
-    return tree.key_outcome(event.key,event.kind==input::Kind.KEY_DOWN,event.repeat,event.modifiers);
+    return key_outcome_impl(tree,event.key,event.kind==input::Kind.KEY_DOWN,event.repeat,event.modifiers,preserve_pending);
 }
 fn void? paint_focus(State* state, NodeData* node) @private
 {

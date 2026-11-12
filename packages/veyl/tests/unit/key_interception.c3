@@ -59,7 +59,7 @@ fn void order_stop_and_reports()
     (void)map.bind({input::Key.F5,input::CONTROL},(ui::Action)1)!!;
     gpui::Subscription first=watch(f,trace,1,Mode.STOP);gpui::Subscription second=watch(f,trace,2,Mode.PASS);
     windows::KeyDispatchResult result=consumer::dispatch(f,&map,consumer::down(input::Key.F5,input::CONTROL),0,&body)!!;
-    check(trace.calls==2 && trace.tags[0]==1 && trace.tags[1]==2 && result.consumed && !result.commands && !result.raw_steps && !body.intercepts && !f.app.flush()!! && !reports.calls,"All registered callbacks observe in order after a stop, then binding/raw/lexical stages and post reports are suppressed");
+    check(trace.calls==2 && trace.tags[0]==1 && trace.tags[1]==2 && result.consumed && !result.commands && result.raw_steps==1 && !body.intercepts && !f.app.flush()!! && !reports.calls,"All registered callbacks observe in order after a stop, then bindings/lexical stages and post reports stay suppressed without raw restoration");
     check(@fault_is(escaped.read(),gpui::STALE_KEY_INTERCEPT) && @fault_is(escaped_event.info(),gpui::STALE_KEY_INTERCEPT) && @fault_is(escaped_control.propagate(),gpui::STALE_KEY_INTERCEPT),"Capture, event and propagation control expire after interception");
     gpui::Subscription third=watch(f,trace,3,Mode.PROPAGATE);
     result=consumer::dispatch(f,&map,consumer::down(input::Key.F5,input::CONTROL),1,&body)!!;
@@ -223,4 +223,84 @@ fn void v257_modifier_consumer()
     check(result.consumed && result.raw_steps==1 && !f.app.flush()!! && !reports.calls,"V257 raw modifier stop consumes input and suppresses completed-keystroke report");
     observer.cancel()!!;f.a.remove()!!;registry.close()!!;f.close();mem::free(f);
 }
-fn void run(){app_owned_without_entity();order_stop_and_reports();registration_retirement_and_ownership();modifiers_faults_and_reentry();v255_captured_focus_route();v255_current_input_preference();v257_modifier_consumer();io::printn("Registered App keystroke interception checks passed");}
+struct StoppedPayload {uint delta;bool restore,fail;}
+fn void? stopped_raw(capture::View{fakes::TargetState,StoppedPayload} capture,entity::Context{fakes::TargetState} model,input::listeners::Control control,input::listeners::Event event)
+{
+    StoppedPayload payload=capture.read()!;fakes::TargetState value=model.read()!;value.last+=payload.delta;model.set(value)!;
+    if(payload.restore)control.propagate()!;
+    if(payload.fail)return EXPECTED_INTERCEPT_FAULT~;
+}
+fn input::listeners::Listener stopped_listener(input::listeners::Registry* registry,fakes::Fixture* f,input::listeners::Spec spec,uint delta,bool restore=false,bool fail=false)
+{
+    StoppedPayload payload={delta,restore,fail};
+    return capture::adopt{fakes::TargetState,StoppedPayload}(registry,spec,f.target.downgrade()!!,&payload,&stopped_raw)!!;
+}
+fn void stopped_frame(fakes::Fixture* f,input::listeners::Listener[] root_listeners,input::listeners::Listener[] child_listeners={})
+{
+    ui::elements::Tree* tree=&windows::access(f.a)!!.tree;
+    ui::elements::Element root=ui::elements::box((ui::elements::Key)1,0).column(0,0).on_action((ui::Action)1);
+    ui::elements::Element child=ui::elements::box((ui::elements::Key)2,30).on_click((ui::Action)1);
+    foreach(listener:root_listeners)root=root.listen(listener)!!;
+    foreach(listener:child_listeners)child=child.listen(listener)!!;
+    tree.@frame({0,0,100,70},root;ui::elements::Frame frame)
+    {(void)frame.add(frame.root()!!,child)!!;frame.finish()!!;}!!;
+    tree.focus(tree_chord_checks::target(tree,(ui::elements::Key)2))!!;
+}
+fn void v261_stopped_capture()
+{
+    fakes::Fixture* f=consumer::fixture();Trace* trace=mem::new(Trace);defer mem::free(trace);
+    input::listeners::Registry registry;registry.init(&f.app)!!;
+    input::listeners::Listener capture_down=stopped_listener(&registry,f,input::listeners::key_down(input::listeners::Phase.CAPTURE),10,true);
+    input::listeners::Listener bubble_down=stopped_listener(&registry,f,input::listeners::key_down(),1);
+    input::listeners::Listener up=stopped_listener(&registry,f,input::listeners::key_up(),100);
+    input::listeners::Listener click_listener=stopped_listener(&registry,f,input::listeners::click(),1000);
+    input::listeners::Listener faulty=stopped_listener(&registry,f,input::listeners::key_down(input::listeners::Phase.CAPTURE),10000,true,true);
+    consumer::ModifierPayload modifier_payload={.delta=100000};
+    input::listeners::Listener modifier=capture::adopt{fakes::TargetState,consumer::ModifierPayload}(&registry,input::listeners::modifiers_changed(),f.target.downgrade()!!,&modifier_payload,&consumer::modifier_raw)!!;
+    input::listeners::Listener[1] root={capture_down};input::listeners::Listener[1] child={bubble_down};stopped_frame(f,root[..],child[..]);
+    input::bindings::Keymap map;(void)map.bind({input::Key.F5,input::CONTROL},(ui::Action)1)!!;
+    app_keystroke_checks::Trace* reports=mem::new(app_keystroke_checks::Trace);defer mem::free(reports);
+    gpui::Subscription observer=app_keystroke_observation::observe{app_keystroke_checks::Payload}(&f.app,{reports,1},&app_keystroke_checks::reported)!!;
+    current=watch(f,trace,1,Mode.STOP);consumer::Trace body;uint before=f.target.read(&f.app)!!.last;
+    windows::KeyDispatchResult result=consumer::dispatch(f,&map,consumer::down(input::Key.F5,input::CONTROL),0,&body)!!;
+    check(result.raw_steps==1 && !result.commands && !result.consumed && !body.intercepts && body.raw==1 && f.target.read(&f.app)!!.last==before+11,"V261 stopped registered interceptor enters capture; capture can restore raw/default path without resolving binding");
+    check(f.app.flush()!!==1 && reports.calls==1 && !reports.snapshot.info.action,"V261 restored raw completion publishes actual keystroke with no accepted binding");
+    result=consumer::dispatch(f,&map,consumer::down(input::Key.SPACE),0,&body)!!;
+    check(result.consumed && !result.commands,"V261 restored capture can execute actual Space default arming");(void)f.app.flush()!!;
+    result=consumer::dispatch(f,&map,{.kind=input::Kind.KEY_UP,.key=input::Key.SPACE},0,&body)!!;
+    check(result.consumed && result.commands==1,"V261 release completes actual default armed after stopped interception");
+    current.cancel()!!;before=f.target.read(&f.app)!!.last;body={};
+    result=consumer::dispatch(f,&map,consumer::down(input::Key.F5,input::CONTROL),1,&body,consumer::Mode.STOP_INTERCEPT)!!;
+    check(!result.consumed && !result.commands && body.intercepts==1 && body.raw==1 && f.target.read(&f.app)!!.last==before+11,"V261 lexical stop follows same captured raw restoration policy");(void)f.app.flush()!!;
+    current=watch(f,trace,1,Mode.STOP);
+    input::listeners::Listener[2] ordered={bubble_down,capture_down};stopped_frame(f,ordered[..]);before=f.target.read(&f.app)!!.last;body={};uint reports_before=reports.calls;
+    result=consumer::dispatch(f,&map,consumer::down(input::Key.F5,input::CONTROL),2,&body)!!;
+    check(result.consumed && result.raw_steps==1 && !body.raw && f.target.read(&f.app)!!.last==before && !f.app.flush()!! && reports.calls==reports_before,"V261 first bubble-only wrapper consumes stopped capture before later capture callback");
+    ordered={up,capture_down};stopped_frame(f,ordered[..]);before=f.target.read(&f.app)!!.last;body={};
+    result=consumer::dispatch(f,&map,consumer::down(input::Key.F5,input::CONTROL),3,&body)!!;
+    check(!result.consumed && f.target.read(&f.app)!!.last==before+10,"V261 source paints down wrappers before up wrappers regardless of fluent declaration order");(void)f.app.flush()!!;
+    root[0]=modifier;child[0]=capture_down;stopped_frame(f,root[..],child[..]);before=f.target.read(&f.app)!!.last;body={};
+    result=consumer::dispatch(f,&map,consumer::down(input::Key.F5,input::CONTROL),3,&body)!!;
+    check(!result.consumed && f.target.read(&f.app)!!.last==before+10,"V261 nodes without key wrappers do not prevent descendant capture from restoring propagation");(void)f.app.flush()!!;
+    root[0]=up;stopped_frame(f,root[..],child[..]);before=f.target.read(&f.app)!!.last;body={};
+    result=consumer::dispatch(f,&map,consumer::down(input::Key.F5,input::CONTROL),3,&body)!!;
+    check(result.consumed && f.target.read(&f.app)!!.last==before,"V261 wrong event type in first painted wrapper preserves stop before descendant capture");
+    root[0]=modifier;stopped_frame(f,root[..]);
+    (void)consumer::dispatch(f,&map,{.kind=input::Kind.MODIFIERS_CHANGED,.modifiers=input::SHIFT},3,&body)!!;before=f.target.read(&f.app)!!.last;reports_before=reports.calls;
+    result=consumer::dispatch(f,&map,{.kind=input::Kind.MODIFIERS_CHANGED},3,&body)!!;
+    check(result.consumed && !result.commands && f.target.read(&f.app)!!.last==before && !f.app.flush()!! && reports.calls==reports_before,"V261 stopped standalone modifier cannot bypass key finish guard to invoke modifier listener or report");
+    input::listeners::Listener[2] child_click={capture_down,click_listener};stopped_frame(f,{},child_click[..]);before=f.target.read(&f.app)!!.last;body={};
+    result=consumer::dispatch(f,&map,consumer::down(input::Key.SPACE),4,&body)!!;
+    check(result.consumed && !body.raw && f.target.read(&f.app)!!.last==before,"V261 focused keyboard-click wrapper precedes user capture and preserves stopped propagation");
+    root[0]=faulty;stopped_frame(f,root[..]);
+    check(@fault_is(consumer::dispatch(f,&map,consumer::down(input::Key.F8),5,&body),EXPECTED_INTERCEPT_FAULT) && !windows::access(f.a)!!.tree.state.key_consumer && !registry.running,"V261 fault after stopped capture unwinds raw listener and consumer scopes");
+    root[0]=capture_down;stopped_frame(f,root[..]);body={};result=consumer::dispatch(f,&map,consumer::down(input::Key.F8),6,&body)!!;check(!result.consumed,"V261 recovery dispatch remains usable after raw fault");(void)f.app.flush()!!;
+    current.cancel()!!;map={};input::bindings::Stroke[2] sequence={{input::Key.K,input::CONTROL},{input::Key.F5,input::CONTROL}};
+    (void)map.bind_sequence(sequence[..],(ui::Action)1)!!;
+    result=consumer::dispatch(f,&map,consumer::down(input::Key.K,input::CONTROL),7,&body)!!;check(result.pending,"V261 prefix retained before stopped interception");
+    current=watch(f,trace,1,Mode.STOP);result=consumer::dispatch(f,&map,consumer::down(input::Key.F8),8,&body)!!;
+    check(result.pending && !result.consumed && !result.commands,"V261 restored raw propagation leaves pending resolver untouched");(void)f.app.flush()!!;
+    current.cancel()!!;result=consumer::dispatch(f,&map,consumer::down(input::Key.F5,input::CONTROL),9,&body)!!;check(result.commands==1 && !result.pending,"V261 untouched pending prefix completes on next unblocked stroke");(void)f.app.flush()!!;
+    observer.cancel()!!;capture_down.dispose();bubble_down.dispose();up.dispose();click_listener.dispose();faulty.dispose();modifier.dispose();f.a.remove()!!;registry.close()!!;f.close();mem::free(f);
+}
+fn void run(){v261_stopped_capture();app_owned_without_entity();order_stop_and_reports();registration_retirement_and_ownership();modifiers_faults_and_reentry();v255_captured_focus_route();v255_current_input_preference();v257_modifier_consumer();io::printn("Registered App keystroke interception checks passed");}

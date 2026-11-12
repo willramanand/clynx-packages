@@ -28,7 +28,7 @@ struct KeyDispatchState @private
     elements::ChordKey[input::CAPACITY] report_saved;uint report_saved_count;
     input::Event report_fresh;bool report_names_ready,raw_report_ready;
     InputPreference action_preference,raw_preference;
-    gpui::KeyInterceptFrame interception;bool native_evidence_committed;
+    gpui::KeyInterceptFrame interception;bool native_evidence_committed,raw_stopped;
 }
 fn void? preflight_key_reports(void* state) @private
 {
@@ -154,13 +154,20 @@ fn bool? intercept_key_step(KeyDispatchState* work,input::Event event) @private
     if(work.record.remove_requested){work.yielding=false;work.result.retired=true;work.result.consumed=!work.propagate;work.stage=KeyStage.FINISHED;return false;}
     if(!work.propagate)
     {
-        (void)work.record.tree.state.modifiers.update(work.original)!;work.native_evidence_committed=true;
-        work.yielding=false;work.result.consumed=true;work.stage=KeyStage.FINISHED;return false;
+        stopped_key_raw(work)!;work.yielding=false;return false;
     }
     work.step.preference=key_preference(work,event);return true;
 }
 fn void start_raw(KeyDispatchState* work,input::Event event,bool current,KeyStage resume) @private
-{work.raw=event;work.raw_current=current;work.raw_resume=resume;work.raw_preference=key_preference(work,event);work.stage=KeyStage.RAW;}
+{work.raw=event;work.raw_current=current;work.raw_resume=resume;work.raw_preference=key_preference(work,event);work.raw_stopped=false;work.stage=KeyStage.RAW;}
+fn void? stopped_key_raw(KeyDispatchState* work) @private
+{
+    // Source finish_dispatch_key_event still enters the first raw key closure
+    // with propagation false. Keep the pending resolver untouched.
+    work.batch.recognized_modifier=work.record.tree.state.modifiers.update(work.original)!;
+    work.native_evidence_committed=true;
+    start_raw(work,work.original,true,KeyStage.FINISHED);work.raw_stopped=true;
+}
 fn void? start_command(KeyDispatchState* work,elements::KeyMatch match) @private
 {
     elements::Tree* tree=&work.record.tree;work.match=match;work.candidate=0;
@@ -193,9 +200,9 @@ fn void? finish_raw(KeyDispatchState* work) @private
     {
         if(work.token_spent)
         {
-            if(work.raw.key_text.mode!=input::KeyTextMode.PREFER_CHARACTER)outcome=tree.key_outcome(work.raw.key,work.raw.kind==input::Kind.KEY_DOWN,work.raw.repeat,work.raw.modifiers)!;
+            if(work.raw.key_text.mode!=input::KeyTextMode.PREFER_CHARACTER)outcome=elements::key_outcome_impl(tree,work.raw.key,work.raw.kind==input::Kind.KEY_DOWN,work.raw.repeat,work.raw.modifiers,work.raw_stopped)!;
         }
-        else {outcome=elements::complete_key_default(tree,work.raw,work.token)!;work.token_spent=true;}
+        else {outcome=elements::complete_key_default(tree,work.raw,work.token,work.raw_stopped)!;work.token_spent=true;}
         handled|=outcome.handled;
     }
     if(!work.token_spent){tree.cancel_default(work.token)!;work.token_spent=true;}
@@ -238,9 +245,7 @@ fn bool? next_key_step(KeyDispatchState* work) @private
                 {
                     // Native modifier evidence precedes interception even when
                     // the binding/default path is suppressed by this callback.
-                    (void)record.tree.state.modifiers.update(work.original)!;
-                    work.native_evidence_committed=true;
-                    work.result.consumed=true;work.stage=KeyStage.FINISHED;
+                    stopped_key_raw(work)!;
                 }
             case KeyPhase.ACTION:
                 if(!work.propagate)
@@ -322,7 +327,7 @@ fn bool? next_key_step(KeyDispatchState* work) @private
             case KeyStage.RAW:
                 work.editor_called=false;work.editor_handled=false;work.token_spent=false;work.prevented=false;
                 bool keyboard=work.raw.kind==input::Kind.KEY_DOWN || work.raw.kind==input::Kind.KEY_UP;
-                elements::EventResult raw=elements::dispatch_tree_event(tree,work.raw,false,keyboard,work.raw_current?work.captured_origin:work.replay_origin)!;
+                elements::EventResult raw=elements::dispatch_tree_event(tree,work.raw,false,keyboard,work.raw_current?work.captured_origin:work.replay_origin,!work.raw_stopped)!;
                 work.result.raw_steps++;work.token=raw.token;work.raw_open=true;work.propagate=raw.propagate;work.prevented=raw.default_prevented;
                 work.stage=KeyStage.RAW_DONE;
                 if(work.propagate)return yield_key_step(work,KeyPhase.RAW,work.raw);

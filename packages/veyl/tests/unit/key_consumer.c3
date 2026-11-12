@@ -93,7 +93,7 @@ fn void numeric_and_defaults()
     result=dispatch(f,map,{.kind=input::Kind.KEY_UP,.key=input::Key.SPACE},6,&trace)!!;
     check(result.consumed && result.commands==1 && f.target.read(&f.app)!!.last==1,"Default release routes its actual activation action");
     result=dispatch(f,map,down(input::Key.F8),7,&trace,Mode.STOP_INTERCEPT)!!;
-    check(result.consumed && !result.raw_steps,"Interceptor stop prevents binding/raw/default work");
+    check(result.consumed && result.raw_steps==1 && !result.commands,"Interceptor stop enters raw routing without restoring defaults");
     result=dispatch(f,map,down(input::Key.F8),8,&trace,Mode.STOP_RAW)!!;check(result.consumed,"Raw stop is actual consumption");
     (void)dispatch(f,map,down(input::Key.F8),9,&trace,Mode.REENTER)!!;
     (void)map.bind({input::Key.MODIFIER_SHIFT,(input::Modifiers)0},(ui::Action)1)!!;

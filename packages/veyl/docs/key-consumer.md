@@ -14,7 +14,7 @@ The lexical body receives `KeyStep`, `KeyControl`, the typed model context and
 the event Window context. It runs at three stages:
 
 - `INTERCEPT` precedes binding resolution for ordinary key-down and recognized
-  standalone modifier release. Stop propagation to intercept the input.
+  standalone modifier release. Stop propagation to bypass binding resolution. The stopped raw-capture behavior below still applies.
 - `ACTION` visits actual capture/bubble handlers and ordered binding candidates.
   Capture propagates by default; bubble accepts by default. Call `propagate` to
   continue, or `stop_propagation` to accept at that handler.
@@ -63,4 +63,21 @@ This is an opt-in retained C3 adapter. Legacy raw primitives retain their own
 explicit contracts; the adapter does not automatically replace Host input
 acknowledgement or alter native clocks. Completed stages now feed the
 [App-global report transport](keystroke-observation.md). Remaining interceptor
-policy/API closure stays open under T211.
+API/native integration closure stays open under T211.
+
+Stopped registered or lexical interception now enters the captured raw path with
+propagation disabled. This follows the pinned Window finish-dispatch behavior:
+the first painted key wrapper checks propagation even if its event type or phase
+does not match. A matching capture callback can call `propagate()` and restore
+later raw callbacks, defaults and an ordinary completion report. Binding
+resolution remains bypassed for that input. A bubble-only or wrong-type first
+wrapper leaves the input stopped. Nodes without key wrappers do not stop the
+search for the first wrapper in a descendant.
+
+The focused keyboard-click wrapper comes first, followed by all down wrappers
+and then all up wrappers, as in Div paint registration. Stopped modifier releases
+cannot enter modifier listeners or reports through a skipped key pass. Pending
+chords remain untouched by intercepted input, including ordinary restored raw
+completion; explicit focus changes, Escape and other cancellation still apply.
+`raw_steps` counts entering raw routing even when no user callback executes.
+See [executed regression evidence](validation-stopped-key-capture.md).

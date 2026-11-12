@@ -23,7 +23,8 @@ App-global resolved-key delivery with protected reservations, standalone App
 captures and registered synchronous interceptors. Captured binding/raw routes
 now survive interceptor and replay focus changes, with current text preference.
 Typed modifier-change listeners now bubble on that captured path, with owned
-captures and cached-view replay. Interceptor-stop/API closure stays open.
+captures and cached-view replay. T218 restores pinned stopped-interceptor raw capture, including propagation
+restoration and untouched pending chords. Broader API/native integration stays open.
 Detailed remaining API audits and
 polish follow functional breadth; full GPUI core/parity remains the goal. See
 [remaining text work](docs/text-service-next.md) and the fixed

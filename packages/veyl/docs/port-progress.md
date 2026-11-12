@@ -198,3 +198,7 @@ T212/T214 uniform-list/decoration cache replay passes combined1042-input native 
 T213 internal typed drag and preview integration pass;103ownership checks. No full INPUT-07 award: fixed60%overall/67%Windows. [Evidence](validation-internal-drag.md).
 
 T217 initial placement and restore queries close the three scoped Windows option gaps. WINDOW-03 earned with combined display/DPI/chrome/control/background evidence; WINDOW-05 live qualification remains open. Fixed61%overall/68%Windows; API coverage unset. [Evidence](validation-window-placement.md).
+
+T218 corrects stopped-interceptor raw capture, wrapper ordering and pending-prefix
+preservation; complete native checked/portable unchecked O1 and 67 tooling tests
+pass. No additional fixed-baseline criterion earned: 61% overall / 68% Windows.
