@@ -14,13 +14,19 @@ fn uint? TextLine.copy_text(self,char[] output)
 }
 fn Font? TextLine.primary_font(self) => line_resource(self)!.primary;
 fn FontRuns? TextLine.fonts(self) => line_resource(self)!.fonts;
+// RAW original native cluster geometry, even for a forced line. Use
+// positioned_snapshot() for the C3 projected advance geometry.
 fn ShapedLine? TextLine.snapshot(self) => line_resource(self)!.snapshot;
 fn WrapPlan? TextLine.wrap_plan(self,float width,uint max_lines=0)
-{ TextLineData* data=line_resource(self)!; return data.snapshot.wrap_plan(width,max_lines); }
-fn Caret? TextLine.caret(self,uint offset)
+{ TextLineData* data=line_resource(self)!; if (data.force_option.enabled) return FORCE_WIDTH_UNSUPPORTED~; return data.snapshot.wrap_plan(width,max_lines); }
+// Affinity distinguishes projected force-width cluster edges. An unforced
+// line keeps its original native single-caret behavior for either affinity.
+fn Caret? TextLine.caret(self,uint offset,CaretAffinity affinity=CaretAffinity.DOWNSTREAM)
 {
     TextLineData* data=line_resource(self)!; String value=(String)data.storage[:data.length];
     if (catch unicode::utf16_offset(value,offset)) return INVALID_TEXT~;
+    if ((uint)affinity>1) return INVALID_TEXT~;
+    if (data.forced) return force_caret(data,offset,affinity);
     Caret result;
     if (!data.layout.caret(value,offset,&result)) return TEXT_FAILED~;
     if (!math::is_finite(result.x) || !math::is_finite(result.y) || !math::is_finite(result.height) || result.height<=0) return TEXT_FAILED~;
@@ -30,6 +36,7 @@ fn TextHit? TextLine.hit_text(self,float x,float y)
 {
     TextLineData* data=line_resource(self)!;
     if (!math::is_finite(x) || !math::is_finite(y)) return INVALID_TEXT~;
+    if (data.forced) return force_hit(data,x,y);
     TextHit result;
     if (!data.layout.hit((String)data.storage[:data.length],x,y,&result)) return TEXT_FAILED~;
     if (catch unicode::utf16_offset((String)data.storage[:data.length],result.offset)) return TEXT_FAILED~;
@@ -41,6 +48,7 @@ fn Regions? TextLine.selection_regions(self,uint start,uint end)
     if (start>end) return INVALID_TEXT~;
     if (catch unicode::utf16_offset(value,start)) return INVALID_TEXT~;
     if (catch unicode::utf16_offset(value,end)) return INVALID_TEXT~;
+    if (data.forced) return force_regions(data,start,end);
     Regions result;
     if (!data.layout.regions(value,start,end,&result) || result.count>result.storage.len) return TEXT_FAILED~;
     foreach (region : result.storage[:result.count])

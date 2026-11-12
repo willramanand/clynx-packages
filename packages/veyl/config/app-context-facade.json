@@ -5,7 +5,7 @@
       "name": "new",
       "result": "Entity",
       "parameters": "Type value",
-      "target": "new",
+      "target": "create_with_creation",
       "arguments": "value"
     },
     {

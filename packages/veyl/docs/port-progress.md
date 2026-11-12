@@ -2,8 +2,8 @@
 
 Baseline 1, 2026-11-11. Kit excluded.
 
-**Overall estimate: 52%** (52/100 capability milestones).
-**Windows-core estimate: 58%** (52/90 milestones).
+**Overall estimate: 53%** (53/100 capability milestones).
+**Windows-core estimate: 59%** (53/90 milestones).
 
 These are planning estimates from a fixed scope-grouped checklist, not audited
 exported-symbol coverage, engineering-hours completion or release readiness.
@@ -15,7 +15,7 @@ separately and does not inflate this GPUI-port percentage.
 
 | Capability area | Earned / planned |
 |---|---|
-| Entities, state and effects | 7 / 10 |
+| Entities, state and effects | 8 / 10 |
 | Elements, views and invalidation | 6 / 10 |
 | Layout and style | 6 / 10 |
 | Input, focus, editing and IME | 6 / 10 |
@@ -109,3 +109,7 @@ T141–T144 add [glyph image diagnostics](glyph-images.md), [common window targe
 T145/T146 add [independent glyph raster](glyph-raster.md) and [direct current-window lookup](current-window.md). Native/portable checked and optimized suites pass from one 553-input wave; all 64 tooling and 58 compiler-rejection checks pass. Broader milestones stay partial: fixed **52% overall / 58% Windows**, Kit excluded and API coverage unset.
 
 T148–T150 add [visual contexts](visual-context.md), [glyph sprites](glyph-sprites.md) and [notifying mutable borrows](mutable-borrow.md). The 572-input four-mode wave, both 108-frame independent GPU runs, all 61 compiler rejections and 64 tooling tests pass. Larger milestones stay partial: unchanged **52% overall / 58% Windows**, Kit excluded and API coverage unset.
+
+T151–T154 add common background/insertion adapters, [queued creation observers](creation-observers.md), associated-window construction fallback and [forced glyph lines](forced-glyph-lines.md). All four 594-input native/portable modes, both 109-frame GPU comparisons, all 63 compiler rejections and 65 tooling tests pass. All 16 scoped root-context operations are adapted; CORE-08 now earns its existing point: **53% overall / 59% Windows**. Other milestones, full API closure and broad qualification remain.
+
+The earlier Windows 120–250-hour forecast was withdrawn: its scope and throughput basis were inconsistent. No replacement completion-hour range is supported yet. Planning percentages are milestone counts, not elapsed-work or remaining-hours estimates.

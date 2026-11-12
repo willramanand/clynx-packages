@@ -2,8 +2,8 @@
 // Pinned source identities and selected semantics: docs/port-map.md.
 module gpui;
 excuse { INVALID_EFFECT, STALE_EVENT }
-const EFFECT_LIMIT = LIMIT * 5;
-enum EffectKind : uint { ENTITY, GLOBAL, EVENT, DEFERRED, TASK }
+const EFFECT_LIMIT = LIMIT * 6;
+enum EffectKind : uint { ENTITY, GLOBAL, EVENT, DEFERRED, TASK, CREATED }
 struct Effect { EffectKind kind; uint index; }
 alias EventDeliverFn = fn void?(void* state, App* app, EventToken token);
 struct QueuedEvent
@@ -19,7 +19,8 @@ struct EventToken { App* app; ulong app_identity, generation; }
 fn void? effect_room(App* app, uint extra = 1) @private
 {
     if (app.effect_count > EFFECT_LIMIT || app.reserved_notifications > EFFECT_LIMIT - app.effect_count ||
-        extra > EFFECT_LIMIT - app.effect_count - app.reserved_notifications) return CAPACITY~;
+        app.reserved_creations > EFFECT_LIMIT - app.effect_count - app.reserved_notifications ||
+        extra > EFFECT_LIMIT - app.effect_count - app.reserved_notifications - app.reserved_creations) return CAPACITY~;
 }
 fn void append_effect(App* app, EffectKind kind, uint index) @private
 {
@@ -29,7 +30,8 @@ fn void? validate_effects(App* app) @private
 {
     if (app.pending_count > LIMIT || app.pending_globals_count > LIMIT || app.pending_events_count > LIMIT || app.pending_deferred_count > LIMIT || app.pending_tasks_count > LIMIT || app.effect_count > EFFECT_LIMIT) return CAPACITY~;
     if (app.reserved_notifications > LIMIT - app.pending_count ||
-        app.reserved_notifications > EFFECT_LIMIT - app.effect_count) return INVALID_EFFECT~;
+        app.reserved_notifications > EFFECT_LIMIT - app.effect_count ||
+        app.reserved_creations > EFFECT_LIMIT - app.effect_count - app.reserved_notifications) return INVALID_EFFECT~;
     uint reserved = 0;
     foreach (scope : app.scopes)
     {
@@ -41,8 +43,9 @@ fn void? validate_effects(App* app) @private
         if (scope.notifying_borrow && (!scope.active || !scope.writing)) return INVALID_EFFECT~;
     }
     if (reserved != app.reserved_notifications) return INVALID_EFFECT~;
-    if (app.effect_count != app.pending_count + app.pending_globals_count + app.pending_events_count + app.pending_deferred_count + app.pending_tasks_count) return INVALID_EFFECT~;
-    bool[LIMIT] entities, globals, events, deferred, tasks;
+    uint created_count = validate_creations(app)!;
+    if (app.effect_count != app.pending_count + app.pending_globals_count + app.pending_events_count + app.pending_deferred_count + app.pending_tasks_count + created_count) return INVALID_EFFECT~;
+    bool[LIMIT] entities, globals, events, deferred, tasks, created;
     foreach (effect : app.effects[:app.effect_count])
     {
         switch (effect.kind)
@@ -70,6 +73,10 @@ fn void? validate_effects(App* app) @private
                 if (!task.occupied || !task.queued || (task.phase != TaskPhase.PENDING && task.phase != TaskPhase.CANCELLED)) return INVALID_EFFECT~;
                 if (task.phase == TaskPhase.PENDING && (!task.capture || !task.state || !task.output || !task.poll)) return INVALID_EFFECT~;
                 tasks[effect.index] = true;
+            case CREATED:
+                if (!app.creations || effect.index >= LIMIT || created[effect.index] ||
+                    app.creations.slots[effect.index].phase != CreationPhase.QUEUED) return INVALID_EFFECT~;
+                created[effect.index] = true;
             default: return INVALID_EFFECT~;
         }
     }

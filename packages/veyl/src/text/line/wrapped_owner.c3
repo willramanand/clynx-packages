@@ -25,6 +25,7 @@ fn WrappedLineData*? wrapped_line_resource(WrappedLine value) @private
 fn WrappedLine? TextLine.wrap(self,LineWrapOptions options={}) @noinline
 {
     TextLineData* original=line_resource(self)!; options=options.canonical()!;
+    if (original.force_option.enabled) return FORCE_WIDTH_UNSUPPORTED~;
     WrappedLineResource work={mem::new(WrappedLineData)}; bool published=false;
     defer { if (!published) work.dispose(); }
     work.data.options=options;

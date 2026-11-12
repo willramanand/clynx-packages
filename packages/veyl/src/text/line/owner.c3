@@ -9,13 +9,16 @@ struct TextLineData @private
     char[MAX_TEXT] storage; uint length,size;
     Font primary; FontRuns fonts; LineOptions options;
     LineFontPin[FONT_RUN_LIMIT] pins; uint pin_count;
-    ShapedLine snapshot;
+    ShapedLine snapshot; // Always original native cluster geometry.
+    LineForceWidth force_option; ForceLineData* forced; LineRasterCache* rasters;
 }
 struct LineResource @private { TextLineData* data; }
 fn void LineResource.dispose(&self)
 {
     if (self.data)
     {
+        close_line_rasters(self.data);
+        mem::free(self.data.forced);
         self.data.layout.close();
         for (uint i=self.data.pin_count;i>0;i--)
         { self.data.pins[i-1].policy.dispose(); self.data.pins[i-1].file.dispose(); }
@@ -60,11 +63,12 @@ fn void? pin_line_font(TextLineData* data,Font font) @private
     if (sourced(font)) pin.file=pin_font_source(font)!;
     if (sourced_fallbacks(font)) pin.policy=font.fallbacks.upgrade()!;
 }
-fn TextLine? retain_layout(TextSystem* system,String value,uint size,Font primary,FontRuns fonts,LineOptions options) @private @noinline
+fn TextLine? retain_layout(TextSystem* system,String value,uint size,Font primary,FontRuns fonts,LineOptions options,LineForceWidth force={}) @private @noinline
 {
     LineResource resource={mem::new(TextLineData)}; bool published=false;
     defer { if (!published) resource.dispose(); }
     TextLineData* data=resource.data;
+    data.force_option=force.canonical()!;
     data.length=(uint)value.len; data.size=size; data.primary=primary; data.fonts=fonts; data.options=options;
     if (!fonts.count) { pin_line_font(data,primary)!; }
     else { foreach (entry : fonts.entries[:fonts.count]) pin_line_font(data,entry.font)!; }
@@ -74,24 +78,25 @@ fn TextLine? retain_layout(TextSystem* system,String value,uint size,Font primar
     else { if (!data.layout.open_font(value,size,primary)) return TEXT_FAILED~; }
     if (!data.layout.configure(value,options)) return TEXT_FAILED~;
     data.snapshot=shape_snapshot(&data.layout,value)!;
+    if (data.force_option.enabled) build_force_line(data)!;
     LineOwner token=system.state.lines.new(resource)!; published=true;
     return {system,token};
 }
-fn TextLine? TextSystem.layout_line(&self,String value,uint size,FontId id,LineOptions options={})
+fn TextLine? TextSystem.layout_line(&self,String value,uint size,FontId id,LineOptions options={},LineForceWidth force={})
 {
     Font primary=self.get_font_for_id(id)!; valid(value,size)!; options=options.canonical()!;
     FontRuns fonts;
     if (value.len) { fonts.count=1; fonts.entries[0]={(uint)value.len,primary}; }
-    return retain_layout(self,value,size,primary,fonts,options);
+    return retain_layout(self,value,size,primary,fonts,options,force);
 }
-fn TextLine? TextSystem.layout_line_runs(&self,String value,uint size,FontIdRun[] entries,LineOptions options={},FontId empty_font={})
+fn TextLine? TextSystem.layout_line_runs(&self,String value,uint size,FontIdRun[] entries,LineOptions options={},FontId empty_font={},LineForceWidth force={})
 {
     text_system_ok(self)!; valid(value,size)!; options=options.canonical()!;
     if (entries.len>FONT_RUN_LIMIT) return INVALID_TEXT~;
-    if (!value.len && !entries.len) return self.layout_line(value,size,empty_font,options);
+    if (!value.len && !entries.len) return self.layout_line(value,size,empty_font,options,force);
     FontRun[FONT_RUN_LIMIT] converted;
     foreach (i,entry : entries) converted[i]={entry.length,self.get_font_for_id(entry.font)!};
     FontRuns fonts=font_runs(value,converted[:entries.len])!;
     if (!fonts.count) return INVALID_TEXT~;
-    return retain_layout(self,value,size,fonts.entries[0].font,fonts,options);
+    return retain_layout(self,value,size,fonts.entries[0].font,fonts,options,force);
 }

@@ -78,6 +78,7 @@ fn void Fixture.close(&self)
 {
     if (self.a_registry) { self.a_registry.remove_all()!!; self.a_registry.close()!!; mem::free(self.a_registry); self.a_registry=null; }
     if (self.b_registry) { self.b_registry.remove_all()!!; self.b_registry.close()!!; mem::free(self.b_registry); self.b_registry=null; }
+    self.app.discard_created()!!;
     self.a_view.release()!!; self.b_view.release()!!; self.erased.close()!!;
     self.a_model.release()!!; self.b_model.release()!!; self.store.close()!!;
     self.a_focus.release()!!; self.b_focus.release()!!; self.app.close()!!;
@@ -220,6 +221,7 @@ fn void root_staging_and_ownership()
     OwnedEntity retained=weak.upgrade()!!; retained.release()!!;
     check(f.origin.window_handle()!!.state_type==Owned && drops==1,"Stable origin refreshes root tag while installed root retains an independent model owner");
     f.a.remove()!!;
+    f.app.discard_created()!!;
     check(@fault_is(weak.upgrade(),ownership::STALE_HANDLE) && drops==2,"Removing installed root releases its independent owner exactly once");
     resources.close()!!; f.close(); mem::free(f);
 }

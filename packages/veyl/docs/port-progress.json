@@ -71,13 +71,16 @@
         {
           "id": "CORE-08",
           "criterion": "Full common AppContext construction/update/read facade",
-          "earned": false,
+          "earned": true,
           "evidence": [
             "docs/validation-t137.md",
             "docs/validation-t142.md",
             "docs/validation-t146.md",
             "docs/validation-t148.md",
-            "docs/validation-t150.md"
+            "docs/validation-t150.md",
+            "docs/validation-t151.md",
+            "docs/validation-t153.md",
+            "docs/validation-t154.md"
           ]
         },
         {
@@ -1054,6 +1057,11 @@
       "date": "2026-11-11",
       "earned": 52,
       "note": "T148-T150 add five checked visual operations, immutable glyph snapshots/atomic atlas+Scene paint, and reserved notifying mutable borrows. All four 572-input Windows/portable modes, both 108-frame GPU modes (3,317,760 channels/0 mismatches/maximum 1/255 each), 64 tooling and all 61 compiler rejections pass. Six operation-specific records become scoped adapted; global API coverage remains unset. Constructors/background/creation effects, forced text/Window services and qualification remain; fixed 52/100 overall and 52/90 Windows (58% rounded), denominator unchanged."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 53,
+      "note": "T151-T154 close CP1/CP3/CP7 and associated-window constructor fallback and add forced-width retained glyph lines. All four native/portable O1 modes pass from one 594-input snapshot; both 109-frame GPU modes pass with 0 mismatches; all 63 compiler rejections and 65 tooling tests pass. All 16 reviewed root AppContext/VisualContext operations now have scoped adapted records, earning the existing CORE-08 milestone. Fixed denominator100 overall/90 Windows unchanged: 53% overall, 59% Windows. Full lexical/semantic API closure and qualification remain; no API or hours percentage inferred."
     }
   ]
 }

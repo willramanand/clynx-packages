@@ -47,6 +47,8 @@ struct ObserverSlot
     EffectKind kind;
     typeid global_type, event_type;
     EventDeliverFn event_deliver;
+    CreationDeliver creation_deliver;
+    typeid creation_type;
     ulong order, after_event;
 }
 struct Subscription { App* app; ulong app_identity, generation; uint slot; }
@@ -64,7 +66,7 @@ struct App
     bool closed, dirty, flushing;
     ScopeRecord[LIMIT] scopes;
     EntityId[LIMIT] pending;
-    uint pending_count, reserved_notifications;
+    uint pending_count, reserved_notifications, reserved_creations;
     ObserverSlot[LIMIT] observers;
     ReleaseSlot[LIMIT] release_watches;
     Clock clock;
@@ -89,6 +91,8 @@ struct App
     BackgroundEngine* background;
     FocusState* focus_state;
     CurrentWindowState* current_windows;
+    CreationState* creations;
+    CreationBridge creation_bridge;
     ulong background_identity;
     DependencyCapture capture;
     InvalidationSink[LIMIT] window_sinks;
@@ -132,7 +136,7 @@ fn void? App.close(&self)
 {
     validate_app(self)!;
     if (self.global_mutating) return GLOBAL_BUSY~;
-    if (self.active_scopes || self.flushing || self.live_entities || self.live_stores || self.live_resources || (self.current_windows && self.current_windows.depth) || (self.tasks && self.tasks.live_leases) ||
+    if (self.active_scopes || self.reserved_creations || self.flushing || self.live_entities || self.live_stores || self.live_resources || (self.current_windows && self.current_windows.depth) || (self.tasks && self.tasks.live_leases) ||
         (self.background && (self.background.live_dedicated_leases || has_sender_owners(self.background))))
     {
         return ownership::OWNERS_REMAIN~;
@@ -141,6 +145,7 @@ fn void? App.close(&self)
     self.cancel_tasks()!;
     self.discard_deferred()!;
     self.discard_events()!;
+    self.discard_created()!;
     self.clear_globals(false)!;
     for (uint i = 0; i < LIMIT; i++) cancel_slot(self, i);
     foreach (&watch : self.release_watches) watch.active = false;
@@ -150,6 +155,7 @@ fn void? App.close(&self)
     if (self.tasks) { mem::free(self.tasks); self.tasks = null; }
     if (self.focus_state) { self.focus_state.leases.close()!; mem::free(self.focus_state); self.focus_state=null; }
     if (self.current_windows) { mem::free(self.current_windows); self.current_windows=null; }
+    if (self.creations) { mem::free(self.creations); self.creations=null; }
     self.closed = true;
 }
 
@@ -324,7 +330,7 @@ fn uint? App.flush(&self)
     validate_app(self)!;
     if (self.flushing) return REENTRANT_FLUSH~;
     if (self.global_mutating) return GLOBAL_BUSY~;
-    if (self.active_scopes) return BORROW_CONFLICT~;
+    if (self.active_scopes || self.reserved_creations || (self.current_windows && self.current_windows.depth)) return BORROW_CONFLICT~;
     validate_effects(self)!;
     if ((ulong)self.pending_events_count > ulong::max - self.event_generation) return GENERATION_EXHAUSTED~;
     pump_background(self)!;
@@ -340,6 +346,9 @@ fn uint? App.flush(&self)
     self.pending_events = {}; self.pending_events_count = 0;
     Effect[EFFECT_LIMIT] effects = self.effects;
     uint count = self.effect_count; self.effect_count = 0;
+    CreatedPacket[LIMIT] created;
+    take_created_batch(self, &created[0]);
+    defer finish_created_batch(self, &created[0]);
     self.pending_deferred_count = 0;
     self.pending_tasks_count = 0;
     ulong[LIMIT] generations;
@@ -359,6 +368,13 @@ fn uint? App.flush(&self)
     fault first_error;
     foreach (effect : effects[:count])
     {
+        if (effect.kind == EffectKind.CREATED)
+        {
+            uint? processed = deliver_created(self, &created[effect.index]);
+            if (catch err = processed) { if (!first_error) first_error = err; }
+            else { delivered += processed; }
+            continue;
+        }
         if (effect.kind == EffectKind.TASK) { delivered += run_task(self, effect.index); continue; }
         if (effect.kind == EffectKind.DEFERRED)
         {

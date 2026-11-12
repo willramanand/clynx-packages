@@ -6,8 +6,8 @@
   "mappings": [
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::new",
-      "status": "partial",
-      "reason": "Candidate pointer/explicit adoption replace builder return ownership. Unconsumed private reservation cancels on fault and ordinary early return. Failed publication leaves candidate, including explicit callback edits, with caller. Remaining: General queued EntityCreated observers/order are absent. T146 synchronous creation/insertion seed is an explicit adaptation, not source effect timing. App.flush/pumping is explicit rather than automatic outermost update draining. No durable AsyncWindowContext exists. Future associated weak origins must decide source new's associated-window attempt and App-only fallback; origin.app() alone does not implement that origin-specific behavior.",
+      "status": "adapted",
+      "reason": "Checked common new/adopt/@new reserve a strong queued EntityCreated packet before publication; raw Store creation remains storage-only. The callback uses explicit caller candidate ownership, and private reservations cancel on faults or ordinary early returns. Associated VisualOrigin construction attempts fresh window entry, falls back only on closed/stale/busy entry, preserves ambient routing and never retries a started callback. App.flush/discard is explicit, unlike source automatic outermost-update draining; unavailable creation windows deliver None. These are documented C3 adaptations.",
       "implementation": [
         {
           "path": "src/core/context_facade.c3",
@@ -24,6 +24,18 @@
         {
           "path": "src/core/current_window.c3",
           "detail": "synchronous seed admission"
+        },
+        {
+          "path": "src/core/entity_creation.c3",
+          "detail": "Executed T151-T154 checked construction/background/creation implementation"
+        },
+        {
+          "path": "src/core/creation_queue.c3",
+          "detail": "Executed T151-T154 checked construction/background/creation implementation"
+        },
+        {
+          "path": "src/ui/window/app_construction.c3",
+          "detail": "Executed T151-T154 checked construction/background/creation implementation"
         }
       ],
       "evidence": [
@@ -50,6 +62,14 @@
         {
           "path": "docs/validation-t146.md",
           "detail": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all64 tooling and all58 compiler rejections; not rerun by this review"
+        },
+        {
+          "path": "docs/validation-t153.md",
+          "detail": "Focused and combined immutable-input checked/unchecked execution"
+        },
+        {
+          "path": "docs/validation-t154.md",
+          "detail": "Focused and combined immutable-input checked/unchecked execution"
         }
       ]
     },
@@ -88,8 +108,8 @@
     },
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::insert_entity",
-      "status": "partial",
-      "reason": "Explicit reservation/source pointers replace value moves. Caller reservation survives failed builder, unlike @new private cancellation. T146 seeds insertion synchronously in active window. Remaining: No common-origin builder adapter for existing caller reservation, despite lower-level construction primitive. Define fault/ordinary-return/publication cleanup retaining caller reservation/source. Do not add a fictitious source creation-observer effect to insertion. Future durable visual origins need source associated-window attempt/fallback policy; common origin.app() alone does not provide it.",
+      "status": "adapted",
+      "reason": "Common @insert_entity validates the origin and caller reservation before construction, consumes the reservation/source on success and preserves both with deliberate candidate edits on fault or ordinary early return. Associated VisualOrigin insertion has fresh-entry/App-only fallback semantics and one-shot callbacks. Reserved insertion emits no fictitious EntityCreated effect. Explicit C3 reservation/source ownership, synchronous current-window seeding and scoped callbacks replace Rust moves and generic callback results.",
       "implementation": [
         {
           "path": "src/core/context_facade.c3",
@@ -102,6 +122,10 @@
         {
           "path": "src/core/entity.c3",
           "detail": "Reservation.@construct builder primitive"
+        },
+        {
+          "path": "src/ui/window/app_construction.c3",
+          "detail": "Executed T151-T154 checked construction/background/creation implementation"
         }
       ],
       "evidence": [
@@ -120,6 +144,14 @@
         {
           "path": "tests/unit/reservations.c3",
           "detail": "failed builder restores caller reservation and candidate ownership"
+        },
+        {
+          "path": "docs/validation-t151.md",
+          "detail": "Focused and combined immutable-input checked/unchecked execution"
+        },
+        {
+          "path": "docs/validation-t154.md",
+          "detail": "Focused and combined immutable-input checked/unchecked execution"
         }
       ]
     },
@@ -833,8 +865,8 @@
     },
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::background_spawn",
-      "status": "partial",
-      "reason": "Explicit transferred CPU state with RunFn/PollFn replaces Rust Future closure. C3 does not prove Send or moves; synchronization does not make arbitrary captures safe across threads. Remaining: Real executor exists; checked common-origin background_spawn/adopt_future entry is absent. Validate origin before transfer, preserve input on failed admission, retain Task result/cancel cleanup and forward to real background, never gpui::future.",
+      "status": "adapted",
+      "reason": "Common-origin spawn/adopt and spawn_future/adopt_future validate the origin before transfer, forward to the real worker executor and return typed Task results with priority/wake/cancel/disposal behavior. The origin is not captured. Copy routes reject disposable input. Explicit C3 callback/poll state and ownership replace Rust Future/Send/moves; arbitrary captured values are not proven thread safe.",
       "implementation": [
         {
           "path": "src/core/background_values.c3",
@@ -851,6 +883,14 @@
         {
           "path": "src/core/future.c3",
           "detail": "separate main-thread path, not equivalent"
+        },
+        {
+          "path": "src/core/context_origin.c3",
+          "detail": "Executed T151-T154 checked construction/background/creation implementation"
+        },
+        {
+          "path": "src/core/context_background.c3",
+          "detail": "Executed T151-T154 checked construction/background/creation implementation"
         }
       ],
       "evidence": [
@@ -873,6 +913,14 @@
         {
           "path": "docs/validation-t59.md",
           "detail": "recorded resumable checked/optimized evidence"
+        },
+        {
+          "path": "docs/validation-t151.md",
+          "detail": "Focused and combined immutable-input checked/unchecked execution"
+        },
+        {
+          "path": "tests/unit/context_background.c3",
+          "detail": "Focused and combined immutable-input checked/unchecked execution"
         }
       ]
     },
@@ -974,7 +1022,7 @@
     {
       "id": "crates/gpui/src/gpui.rs::VisualContext::method::new_window_entity",
       "status": "adapted",
-      "reason": "T148 implements the selected scoped operation using registration-checked associated origins, target-current routing where specified, staged ownership and weak-focus projection. C3 explicit candidates, scoped callbacks/faults and parent-storage conventions are intentional; native Window/A11y qualification is separate.",
+      "reason": "T148 implements the selected scoped operation using registration-checked associated origins, target-current routing where specified, staged ownership and weak-focus projection. C3 explicit candidates, scoped callbacks/faults and parent-storage conventions are intentional; native Window/A11y qualification is separate. T153 additionally stages and publishes queued strong creation observations with the captured creation-window route; explicit flush/discard and optional unavailable-window delivery are documented adaptations.",
       "implementation": [
         {
           "path": "src/ui/window/visual_origin.c3",
@@ -987,6 +1035,10 @@
         {
           "path": "src/ui/view/root_stage.c3",
           "detail": "Pre-publication typed root ownership staging."
+        },
+        {
+          "path": "src/core/entity_creation.c3",
+          "detail": "Creation admission before publication and explicit strong queue ownership"
         }
       ],
       "evidence": [
@@ -997,13 +1049,17 @@
         {
           "path": "tests/unit/visual_context.c3",
           "detail": "Executed route, construction, replacement and focus regressions."
+        },
+        {
+          "path": "docs/validation-t153.md",
+          "detail": "Executed VisualContext new and installed-root creation observations"
         }
       ]
     },
     {
       "id": "crates/gpui/src/gpui.rs::VisualContext::method::replace_root_view",
       "status": "adapted",
-      "reason": "T148 implements the selected scoped operation using registration-checked associated origins, target-current routing where specified, staged ownership and weak-focus projection. C3 explicit candidates, scoped callbacks/faults and parent-storage conventions are intentional; native Window/A11y qualification is separate.",
+      "reason": "T148 implements the selected scoped operation using registration-checked associated origins, target-current routing where specified, staged ownership and weak-focus projection. C3 explicit candidates, scoped callbacks/faults and parent-storage conventions are intentional; native Window/A11y qualification is separate. T153 additionally stages and publishes queued strong creation observations with the captured creation-window route; explicit flush/discard and optional unavailable-window delivery are documented adaptations.",
       "implementation": [
         {
           "path": "src/ui/window/visual_origin.c3",
@@ -1016,6 +1072,10 @@
         {
           "path": "src/ui/view/root_stage.c3",
           "detail": "Pre-publication typed root ownership staging."
+        },
+        {
+          "path": "src/core/entity_creation.c3",
+          "detail": "Creation admission before publication and explicit strong queue ownership"
         }
       ],
       "evidence": [
@@ -1026,6 +1086,10 @@
         {
           "path": "tests/unit/visual_context.c3",
           "detail": "Executed route, construction, replacement and focus regressions."
+        },
+        {
+          "path": "docs/validation-t153.md",
+          "detail": "Executed VisualContext new and installed-root creation observations"
         }
       ]
     },

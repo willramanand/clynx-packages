@@ -33,13 +33,15 @@ fn TextRuns? paragraph_slice_styles(String value,TextRuns runs,uint start,uint l
     }
     return result.canonical(value[start:length]);
 }
-fn Font paragraph_font_at(Font fallback,FontRuns fonts,TextRuns styles,uint position) @private
+// Borrow caller-owned span tables during selection. Copying both bounded tables
+// here consumed stack inside native layout measurement at descriptor depth16.
+fn Font paragraph_font_at(Font fallback,FontRun[] fonts,TextRun[] styles,uint position) @private
 {
     uint offset=0; Font selected=fallback;
-    foreach (entry : fonts.entries[:fonts.count])
+    foreach (entry : fonts)
     { selected=entry.font; offset+=entry.length; if (position<offset) return selected; }
     offset=0;
-    foreach (entry : styles.entries[:styles.count])
+    foreach (entry : styles)
     { selected=entry.font; offset+=entry.length; if (position<offset) return selected; }
     return selected;
 }

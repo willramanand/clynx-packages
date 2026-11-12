@@ -31,9 +31,9 @@ fn uint? TextLine.copy_shaped_runs(self,uint start,ShapedRun[] output)
     foreach (i,run : source[start:count]) output[i]={{weak,run.font},run.first,run.count,run.font_size,run.rtl,run.color_font};
     return count;
 }
-fn uint? TextLine.copy_shaped_glyphs(self,uint start,ShapedGlyph[] output)
+fn uint? copy_line_original_glyphs(TextLineData* data,uint start,ShapedGlyph[] output) @private
 {
-    TextLineData* data=line_resource(self)!; ShapedCounts counts=line_shaped_counts(data)!;
+    ShapedCounts counts=line_shaped_counts(data)!;
     if (start>counts.glyphs) return INVALID_TEXT~;
     uint count=(uint)math::min(output.len,(sz)(counts.glyphs-start));
     ShapedGlyph[] source=data.layout.shaped_glyphs();
@@ -63,6 +63,17 @@ fn uint? TextLine.copy_shaped_glyphs(self,uint start,ShapedGlyph[] output)
     }
     foreach (present : covered[:count]) if (!present) return TEXT_FAILED~;
     foreach (i,glyph : source[start:count]) output[i]=glyph;
+    return count;
+}
+// Original retained physical origins, unaffected by a force-width overlay.
+fn uint? TextLine.copy_original_shaped_glyphs(self,uint start,ShapedGlyph[] output)
+{ return copy_line_original_glyphs(line_resource(self)!,start,output); }
+// Effective origins. The native capture itself is never rewritten.
+fn uint? TextLine.copy_shaped_glyphs(self,uint start,ShapedGlyph[] output)
+{
+    TextLineData* data=line_resource(self)!;
+    uint count=copy_line_original_glyphs(data,start,output)!;
+    if (data.forced) foreach (i,&glyph : output[:count]) *glyph=data.forced.glyphs[start+i];
     return count;
 }
 fn TextLineData*? shaped_font_resource(TextLine line,ShapedFontId font) @private

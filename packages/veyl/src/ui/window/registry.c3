@@ -72,12 +72,14 @@ fn void? Registry.init(&self, gpui::App* app)
     gpui::attach_resource(app)!;
     self.anchor=self; self.app=app; self.app_identity=app.identity; self.identity=next_registry++; self.sink=free;
     app.window_sinks[free]={self,&invalidate};
+    app.creation_bridge=&dispatch_creation;
 }
 fn void? Registry.close(&self)
 {
     registry_ok(self)!;
     if (self.mutating) return WINDOW_BUSY~;
     if (self.count) return ownership::OWNERS_REMAIN~;
+    gpui::retire_creation_registry(self.app,self,self.identity);
     self.app.window_sinks[self.sink]={}; gpui::detach_resource(self.app); self.closed=true;
 }
 fn bool valid_bounds(ui::Rect bounds) @private => math::is_finite(bounds.x) && math::is_finite(bounds.y) &&

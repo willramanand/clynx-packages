@@ -56,6 +56,8 @@ macro Entity? @replace_root_view(origin,Store* store,Type* source,view::RenderFn
     views::Registry* registry=windows::root_stage_registry(scope.context)!;
     Reservation reservation=target.reserve()!;
     defer if (reservation.store) reservation.cancel()!!;
+    entity::CreationStage{Type} creation=entity::prepare_creation{Type}(reservation)!;
+    defer entity::cancel_creation{Type}(&creation);
     views::AnyView staged=view::stage_reserved_root{Type}(registry,reservation,render)!;
     defer staged.dispose();
     Entity result=reservation.@construct(source; Construction model)
@@ -66,6 +68,7 @@ macro Entity? @replace_root_view(origin,Store* store,Type* source,view::RenderFn
         (void)windows::root_stage_registry(scope.context)!;
     }!;
     windows::install_staged_root(scope.context,&staged);
+    entity::publish_creation{Type}(&creation);
     return result;
 }
 macro gpui::WeakFocusHandle? focus_projection(Context model) @private

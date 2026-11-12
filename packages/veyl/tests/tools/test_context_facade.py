@@ -45,6 +45,16 @@ class ContextFacadeGeneration(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Duplicate'):
             GEN.render(manifest)
 
+    def test_handwritten_constructor_dispatch_is_narrow(self):
+        manifest = json.loads((ROOT / GEN.MANIFEST).read_text(encoding='utf-8'))
+        manifest['forwarders'][0]['target'] = 'create_with_creation'
+        generated = GEN.render(manifest)
+        self.assertIn('return entity::create_with_creation{Type}(checked_store(app,store)!,value);', generated)
+        self.assertNotIn('prepare_creation', generated)
+        manifest['forwarders'][0]['name'] = 'adopt'
+        with self.assertRaisesRegex(ValueError, 'handwritten constructor'):
+            GEN.render(manifest)
+
 
 if __name__ == '__main__':
     unittest.main()

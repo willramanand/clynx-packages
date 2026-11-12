@@ -94,7 +94,7 @@ fn ColorRun? Atlas.prepare_colored(&self,String value,uint size,float width,Text
     foreach (i,part : physical.lines[:physical.count])
     {
         TextRuns local=paragraph_slice_styles(value,styles,part.start,part.length)!;
-        Font base=paragraph_font_at(empty_font,{},styles,part.start);
+        Font base=paragraph_font_at(empty_font,{},styles.entries[:styles.count],part.start);
         stage_color_line(self,work,value[part.start:part.length],size,width,local,base,options,wrap,alignment,max_lines,palette,part,(uint)i)!;
         if (max_lines && work.plan.count==max_lines)
         { work.plan.clamped=work.plan.clamped || i+1<physical.count; break; }
@@ -145,7 +145,7 @@ fn ParagraphPlan? Atlas.measure_colored(&self,String value,uint size,float width
     foreach (i,part : physical.lines[:physical.count])
     {
         TextRuns local=paragraph_slice_styles(value,styles,part.start,part.length)!;
-        Font base=paragraph_font_at(empty_font,{},styles,part.start);
+        Font base=paragraph_font_at(empty_font,{},styles.entries[:styles.count],part.start);
         stage_color_line(self,work,value[part.start:part.length],size,width,local,base,options,wrap,alignment,max_lines,palette,part,(uint)i,false)!;
         if (max_lines && work.plan.count==max_lines)
         { work.plan.clamped=work.plan.clamped || i+1<physical.count; break; }

@@ -46,7 +46,7 @@ fn StyledParagraph? paragraph_request(Atlas* atlas,String value,uint size,float 
         TextRuns local_styles; FontRuns local_fonts; TextRuns local_groups;
         if (rich) { local_styles=paragraph_slice_styles(value,styles,source.start,source.length)!; local_groups=glyph_groups(local_styles); }
         else if (fonts.count) { local_fonts=paragraph_slice_runs(value,fonts,source.start,source.length)!; }
-        Font selected=paragraph_font_at(font,fonts,styles,source.start);
+        Font selected=paragraph_font_at(font,fonts.entries[:fonts.count],styles.entries[:styles.count],source.start);
         Atlas* target=paint ? work.scratch : atlas;
         if (paint) target.reset()!;
         if (!source.length)

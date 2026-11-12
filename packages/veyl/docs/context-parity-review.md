@@ -1,6 +1,8 @@
 # Root context semantic review
 
-**Historical baseline at T147.** T148/T150 subsequently implemented the five visual operations and notifying mutable borrow. See [visual evidence](validation-t148.md), [borrow evidence](validation-t150.md) and the current global method ledger; the original proposals below retain the starting gap analysis.
+**Historical baseline at T147.** T151/T153/T154 subsequently closed existing-reservation builders, common background adapters, queued creation observers and associated-window constructor fallback. All 16 root-context operations now have scoped adapted implementations; see [T151](validation-t151.md), [T153](validation-t153.md), [T154](validation-t154.md) and the current global ledger. These operation labels are not full GPUI API coverage.
+
+**Earlier implementation update.** T148/T150 subsequently implemented the five visual operations and notifying mutable borrow. See [visual evidence](validation-t148.md), [borrow evidence](validation-t150.md) and the current global method ledger; the original proposals below retain the starting gap analysis.
 
 Reviewed 2026-11-11 against Zed GPUI `f0d896f2c18a543335eb155f729d36b624695591`. All **11 AppContext methods and 5 VisualContext methods** in gpui.rs are covered. Associated Result is metadata, not a method. BorrowAppContext, Reservation.entity_id, concrete App/Window breadth and derive expansion are excluded.
 

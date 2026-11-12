@@ -111,6 +111,7 @@ fn void retire_current_window_entity(App* app,EntityId entity) @private
 }
 fn void retire_current_window_route(App* app,WindowRoute route) @private
 {
+    retire_creation_route(app,route);
     if (!app.current_windows) return;
     foreach (&entry : app.current_windows.entries) if (entry.live && same_window_route(entry.route,route))
     { entry.live=false; entry.route={}; if (!entry.held) *entry={}; }

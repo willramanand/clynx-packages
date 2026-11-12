@@ -16,15 +16,7 @@ alias GlobalContext=globals::Context{Type};
 // once and invokes the origin's existing checked app accessor again.
 macro gpui::App*? origin_app(origin) @private
 {
-    var checked_origin=origin;
-    $if $Typeof(checked_origin)==gpui::App*:
-        gpui::validate_app(checked_origin)!;
-        return checked_origin;
-    $else
-        gpui::App* app=checked_origin.app()!;
-        gpui::validate_app(app)!;
-        return app;
-    $endif
+    return gpui::context_origin_app(origin);
 }
 fn Store*? checked_store(gpui::App* app,Store* store) @private
 {
@@ -38,7 +30,7 @@ fn Store*? checked_store(gpui::App* app,Store* store) @private
 macro Entity? new(origin,Store* store,Type value)
 {
     gpui::App* app=origin_app(origin)!;
-    return checked_store(app,store)!.new(value);
+    return entity::create_with_creation{Type}(checked_store(app,store)!,value);
 }
 
 macro Reservation? reserve_entity(origin,Store* store)
@@ -57,12 +49,25 @@ macro Entity? insert_entity(origin,Store* store,Reservation* reservation,Type va
 macro Entity? adopt(origin,Store* store,Type* source)
 {
     gpui::App* app=origin_app(origin)!;
-    return checked_store(app,store)!.adopt(source);
+    return entity::adopt_with_creation{Type}(checked_store(app,store)!,source);
 }
 macro Entity? insert_adopt(origin,Store* store,Reservation* reservation,Type* source)
 {
     gpui::App* app=origin_app(origin)!;
     return checked_store(app,store)!.insert_adopt(reservation,source);
+}
+// The caller owns this reservation on callback fault or ordinary early return.
+// Construction admission precedes the body; publication may still fail after
+// it, preserving candidate edits and the reservation for an explicit retry.
+macro Entity? @insert_entity(origin,Store* store,Reservation* reservation,Type* source; @body(Construction construction))
+{
+    gpui::App* app=origin_app(origin)!;
+    Store* target=checked_store(app,store)!;
+    (void)entity::insertion{Type}(target,reservation,source)!;
+    return reservation.@construct(source; Construction construction)
+    {
+        @body(construction);
+    };
 }
 // A fault cancels only this operation's private reservation. Construction
 // edits to caller state and effects on other entities remain caller-owned.
@@ -75,10 +80,14 @@ macro Entity? @new(origin,Store* store,Type* source; @body(Construction construc
     // A callback may leave its enclosing function normally as well as with a
     // fault. A published construction clears the reservation before this runs.
     defer if (reservation.store) reservation.cancel()!!;
-    return reservation.@construct(source; Construction construction)
+    entity::CreationStage{Type} creation=entity::prepare_creation{Type}(reservation)!;
+    defer entity::cancel_creation{Type}(&creation);
+    Entity result=reservation.@construct(source; Construction construction)
     {
         @body(construction);
-    };
+    }!;
+    entity::publish_creation{Type}(&creation);
+    return result;
 }
 macro void? @read_entity(origin,Entity target; @body(Context context))
 {

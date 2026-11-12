@@ -19,7 +19,7 @@ fn GlyphPlacement? glyph_placement(float logical_x,float logical_y,float scale=1
     double quarters=glyph_round(x*4); double integer=math::floor(quarters/4);
     return {(int)integer,(int)glyph_round(y),{(uint)(quarters-integer*4),0},scale};
 }
-fn void? Scene.glyph_sprite(&self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity=1)
+fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity,gpu::Quad[] staged,sz* used) @private
 {
     text::GlyphAtlasEntry* entry=text::glyph_sprite_resource(&self.atlas,sprite)!;
     if (!foreground.bounded() || !math::is_finite(opacity) || opacity<0 || opacity>1 ||
@@ -28,8 +28,7 @@ fn void? Scene.glyph_sprite(&self,text::GlyphSprite sprite,GlyphPlacement placem
         math::abs((long)placement.device_x)>1000000 || math::abs((long)placement.device_y)>1000000) return INVALID_RECT~;
     if (self.count<0 || self.count>self.quads.len) return SCENE_FULL~;
     if (entry.info.raster.layers>text::GLYPH_RASTER_LAYER_LIMIT) return text::INVALID_TEXT~;
-    gpu::Quad[] staged=mem::new_array(gpu::Quad,(sz)entry.info.raster.layers); defer mem::free(staged);
-    sz count=0;
+    sz count=*used;
     foreach (tile : entry.layers[:entry.info.raster.layers])
     {
         text::GlyphRasterLayer layer=tile.raster;
@@ -42,12 +41,19 @@ fn void? Scene.glyph_sprite(&self,text::GlyphSprite sprite,GlyphPlacement placem
         Rect original={(float)left,(float)top,(float)layer.bounds.width,(float)layer.bounds.height};
         Rect bounds=self.clipping ? original.intersection(self.clip_bounds)! : original;
         if (!bounds.width || !bounds.height) continue;
-        if (count==self.quads.len-self.count) return SCENE_FULL~;
+        if (count==staged.len) return SCENE_FULL~;
         Color ink=layer.foreground ? foreground : layer.color; ink.a*=opacity;
         staged[count++]={.x=bounds.x,.y=bounds.y,.width=bounds.width,.height=bounds.height,
             .r=ink.r,.g=ink.g,.b=ink.b,.a=ink.a,
             .u=(float)tile.x+bounds.x-original.x,.v=(float)tile.y+bounds.y-original.y,.uw=bounds.width,.vh=bounds.height};
     }
+    *used=count;
+}
+fn void? Scene.glyph_sprite(&self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity=1)
+{
+    if (self.count<0 || self.count>self.quads.len) return SCENE_FULL~;
+    gpu::Quad[] staged=mem::new_array(gpu::Quad,(sz)math::min((sz)text::GLYPH_RASTER_LAYER_LIMIT,self.quads.len-self.count)); defer mem::free(staged);
+    sz count=0; stage_glyph_sprite(self,sprite,placement,foreground,opacity,staged,&count)!;
     foreach (i,quad : staged[:count]) self.quads[self.count+i]=quad;
     self.count+=count;
 }

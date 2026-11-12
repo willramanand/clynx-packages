@@ -7,7 +7,7 @@ once and checks it again before touching the target store/entity or caller sourc
 No durable erased context or implicit owner is created.
 
 The facade supplies `new`, `adopt`, `reserve_entity`, `insert_entity`,
-`insert_adopt`, `@new`, `@read_entity`, `@update_entity`, `@read_global` and
+`insert_adopt`, `@new`, `@insert_entity`, `@read_entity`, `@update_entity`, `@read_global` and
 `@update_global`. Existing checked storage, read-only/borrow rules, explicit
 resource adoption, notifications and render dependency capture remain authoritative.
 Foreign stores/entities reject before mutation. Copy routes reject disposable
@@ -39,6 +39,28 @@ returns and faults close temporary scopes/pins through existing cleanup.
 closed or busy target and propagates callback faults. It does not infer the
 association by searching window dependency lists.
 
-See [T137 evidence](validation-t137.md). Wider background/context APIs keep
-CORE-08 partial. These conventions provide runtime checks and explicit cleanup;
+`@insert_entity` supplies the same construction view for a caller-owned
+reservation and candidate. Success consumes both. A fault or normal early return
+preserves the reservation and candidate, including explicit callback edits, for
+the caller to retry or cancel. It does not cancel external reservations.
+
+`gpui::app_context_background{InputType,ResultType}` supplies `spawn`, `adopt`,
+`spawn_future` and `adopt_future`, with typed tasks and background priorities.
+These use the actual background executor. The origin is checked before input
+transfer on the App thread; it is not implicitly captured by the worker. Copy
+routes reject disposable inputs; adoption remains explicit.
+
+High-level new/adopt/builders now queue [creation observations](creation-observers.md).
+Raw Store creation and reserved insertion keep their storage-only semantics.
+
+`ui::window_app_context{Type}` supplies construction operations for a copied
+`VisualOrigin`. Each operation attempts fresh associated-window entry. A closed,
+stale or busy associated window falls back to App-only construction and preserves
+any ambient window route. Invalid App/thread/source origins still fail. Constructor
+body and publication faults propagate after one attempt; they never trigger a
+second callback. Reservation alone uses the App and does not enter a window.
+
+See [T137](validation-t137.md), [T151](validation-t151.md) and
+[T154](validation-t154.md) evidence. These close the scoped common facade (CORE-08); wider application lifecycle and window subscriptions remain separate milestones.
+These conventions provide runtime checks and explicit cleanup;
 they do not establish memory safety or compiler-enforced moves.

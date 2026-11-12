@@ -23,7 +23,7 @@ fn bool? truncation_fits(String value,uint size,float width,Font font,FontRuns f
         FontRuns local_fonts; TextRuns local_styles;
         if (fonts.count) local_fonts=paragraph_slice_runs(value,fonts,start,cursor-start)!;
         if (styles.count) local_styles=paragraph_slice_styles(value,styles,start,cursor-start)!;
-        Font selected=paragraph_font_at(font,fonts,styles,start);
+        Font selected=paragraph_font_at(font,fonts.entries[:fonts.count],styles.entries[:styles.count],start);
         float line_width=truncation_layout_width(value[start:cursor-start],size,selected,local_fonts,local_styles,options)!;
         fits=fits && line_width<=width; start=cursor+1;
     }

@@ -9,6 +9,7 @@ fn FontRuns retained_runs_key(TextLineData* data) @private
 fn Run? Atlas.prepare_line(&self,TextLine line) @noinline
 {
     TextLineData* data=line_resource(line)!;
+    if (data.force_option.enabled) return FORCE_WIDTH_UNSUPPORTED~;
     if (self.thread!=platform::thread_id()) return WRONG_THREAD~;
     if (!data.length) return {.width=data.layout.metrics.trailing_width,.height=data.layout.metrics.height};
     return prepare(self,(String)data.storage[:data.length],data.size,0,0,false,retained_font_key(data),retained_runs_key(data),data.options,&data.layout);
@@ -16,6 +17,7 @@ fn Run? Atlas.prepare_line(&self,TextLine line) @noinline
 fn Run? Atlas.prepare_line_region(&self,TextLine line,uint start,uint span) @noinline
 {
     TextLineData* data=line_resource(line)!;
+    if (data.force_option.enabled) return FORCE_WIDTH_UNSUPPORTED~;
     if (!span) return INVALID_TEXT~;
     if (self.thread!=platform::thread_id()) return WRONG_THREAD~;
     if (!data.length)

@@ -98,7 +98,7 @@ fn void forwarding()
     }!!;
     uint thread=app.thread; app.thread++;
     check(@fault_is(facade::new{Value}(&app,&store,{4}),gpui::WRONG_THREAD),"App origins retain ordinary thread guards"); app.thread=thread;
-    first.release()!!; second.release()!!; store.close()!!; app.close()!!;
+    first.release()!!; second.release()!!; app.discard_created()!!; store.close()!!; app.close()!!;
     check(@fault_is(facade::reserve_entity{Value}(&app,&store),gpui::APP_CLOSED),"Closed App rejects before closed target Store");
 }
 fn void provenance()
@@ -151,7 +151,7 @@ fn void construction()
     check(!source.number && made.read(&app)!!.number==11 && made.id(&app)!!.equals(identity) && !app.active_scopes,
         "One-shot builder publishes with stable identity and explicitly clears candidate");
     check(@fault_is(facade::reserve_entity{Value}(saved,&store),gpui::STALE_CONTEXT),"Saved construction origin expires after publication");
-    Entity upgraded=weak.upgrade()!!; upgraded.release()!!; made.release()!!;
+    Entity upgraded=weak.upgrade()!!; upgraded.release()!!; made.release()!!; app.discard_created()!!;
     check(@fault_is(weak.upgrade(),ownership::STALE_HANDLE),"Constructed weak identity expires after final explicit release");
     store.close()!!;
     OwnedStore resources; resources.init(&app)!!; owned=drops=0;
@@ -166,14 +166,14 @@ fn void construction()
         "Fault cancels private reservation and rejects expired construction origin before adoption");
     escaped.release()!!; check(!app.live_entities && owned==1,"Cancelled unfinished identity drops no caller payload");
     OwnedEntity adopted=facade::adopt{Owned}(&app,&resources,&candidate)!!;
-    check(!candidate.live,"Explicit adopt transfers source only after successful admission"); adopted.release()!!;
+    check(!candidate.live,"Explicit adopt transfers source only after successful admission"); adopted.release()!!; app.discard_created()!!;
     candidate=make_owned(2);
     entity::Reservation{Owned} pending=facade::reserve_entity{Owned}(&app,&resources)!!;
     OwnedEntity inserted=facade::insert_adopt{Owned}(&app,&resources,&pending,&candidate)!!;
     check(!candidate.live && !pending.store,"Explicit owned insertion transfers candidate and reservation"); inserted.release()!!;
     candidate=make_owned(3);
     OwnedEntity built=facade::@new{Owned}(&app,&resources,&candidate; OwnedConstruction context) { candidate.number=5; }!!;
-    check(!candidate.live && owned==1,"One-shot owned success transfers caller payload once"); built.release()!!;
+    check(!candidate.live && owned==1,"One-shot owned success transfers caller payload once"); built.release()!!; app.discard_created()!!;
     check(!owned && drops==3 && !app.live_entities,"Owned facade paths dispose exactly once");
     resources.close()!!; app.close()!!;
 }
@@ -218,7 +218,7 @@ fn void window_origin()
     check(model.read(&app)!!.number==3 && @fault_is(facade::@read_entity{Value}(saved,model; Context context) { bodies++; },windows::STALE_WINDOW_SCOPE) && !bodies,
         "Shared facade supports live window origin and rejects it after window scope exit");
     handle.remove()!!; registry.close()!!; root.release()!!; erased.close()!!; model.release()!!;
-    store.close()!!; app.close()!!;
+    app.discard_created()!!; store.close()!!; app.close()!!;
 }
 // V177: common origin validation delegates to authoritative window/root scopes.
 struct WindowFixture
@@ -249,6 +249,7 @@ fn void WindowFixture.init(&self)
 fn void WindowFixture.close(&self)
 {
     self.registry.remove_all()!!; self.registry.close()!!;
+    self.app.discard_created()!!;
     self.first_view.release()!!; self.second_view.release()!!; self.erased.close()!!;
     self.first.release()!!; self.second.release()!!; self.store.close()!!; self.app.close()!!;
 }
@@ -401,10 +402,121 @@ fn void window_targets_dependencies()
     check(fixture.a.info()!!.dirty && fixture.b.info()!!.dirty && !fixture.app.active_scopes,"Window-origin global update retains both-window dependency invalidation");
     fixture.close(); mem::free(fixture);
 }
+// V184: unlike @new, insertion never owns cancellation of the reservation.
+fn OwnedEntity? failed_insert(gpui::App* app,OwnedStore* store,entity::Reservation{Owned}* reservation,Owned* source,OwnedConstruction* saved)
+{
+    return facade::@insert_entity{Owned}(app,store,reservation,source; OwnedConstruction context)
+    { *saved=context; source.number=17; return EXPECTED_FAULT~; };
+}
+fn void? early_insert(gpui::App* app,OwnedStore* store,entity::Reservation{Owned}* reservation,Owned* source)
+{
+    (void)facade::@insert_entity{Owned}(app,store,reservation,source; OwnedConstruction context)
+    { source.number=19; return; }!;
+}
+macro void @reserved_roundtrip(#origin,WindowFixture* fixture)
+{
+    Reservation pending=fixture.store.reserve()!!;
+    gpui::EntityId id=pending.id()!!; Value candidate={21};
+    Entity inserted=facade::@insert_entity{Value}(#origin,&fixture.store,&pending,&candidate; Construction context)
+    {
+        check(context.id()!!.equals(id),"Common reserved builder exposes the original identity");
+        Entity self=context.entity()!!;
+        check(@fault_is(self.read(&fixture.app),gpui::ENTITY_UNINITIALIZED),"Reserved builder cannot read unfinished state");
+        self.release()!!; candidate.number++; bodies++;
+    }!!;
+    check(!pending.store && !candidate.number && inserted.id(&fixture.app)!!.equals(id) && inserted.read(&fixture.app)!!.number==22,
+        "Common reserved builder consumes reservation and candidate exactly at successful publication");
+    inserted.release()!!;
+}
+fn void reserved_origins()
+{
+    WindowFixture* fixture=mem::new(WindowFixture); fixture.init();
+    evaluations=bodies=0; Context saved; GlobalContext global; Construction construction; windows::Context window;
+    @reserved_roundtrip(counted(&fixture.app),fixture);
+    fixture.first.@read(&fixture.app; Context origin)
+    { saved=origin; @reserved_roundtrip(counted_context(origin),fixture); }!!;
+    globals::@read{Setting}(&fixture.app; GlobalContext origin)
+    { global=origin; @reserved_roundtrip(counted_global(origin),fixture); }!!;
+    Reservation outer=fixture.store.reserve()!!; Value value={1};
+    Entity made=outer.@construct(&value; Construction origin)
+    { construction=origin; @reserved_roundtrip(counted_construction(origin),fixture); }!!;
+    made.release()!!;
+    fixture.a.@update(&fixture.app; windows::Context origin)
+    { window=origin; @reserved_roundtrip(counted_window(origin),fixture); }!!;
+    check(evaluations==5 && bodies==5 && !fixture.app.active_scopes,"All five insertion origins evaluate once and release construction guards");
+    Reservation pending=fixture.store.reserve()!!; gpui::EntityId id=pending.id()!!; Value source={3}; bodies=0;
+    check(@fault_is(facade::@insert_entity{Value}(saved,&fixture.store,&pending,&source; Construction c) { bodies++; },gpui::STALE_CONTEXT) &&
+        @fault_is(facade::@insert_entity{Value}(global,&fixture.store,&pending,&source; Construction c) { bodies++; },gpui::STALE_GLOBAL) &&
+        @fault_is(facade::@insert_entity{Value}(construction,&fixture.store,&pending,&source; Construction c) { bodies++; },gpui::STALE_CONTEXT) &&
+        @fault_is(facade::@insert_entity{Value}(window,&fixture.store,&pending,&source; Construction c) { bodies++; },windows::STALE_WINDOW_SCOPE) &&
+        !bodies && source.number==3 && pending.id()!!.equals(id),"Expired insertion origins reject before caller reservation or candidate changes");
+    uint thread=fixture.app.thread; fixture.app.thread++;
+    check(@fault_is(facade::@insert_entity{Value}(&fixture.app,&fixture.store,&pending,&source; Construction c) { bodies++; },gpui::WRONG_THREAD) && !bodies,
+        "Common insertion retains optimized thread guards"); fixture.app.thread=thread;
+    check(@fault_is(facade::@insert_entity{Value}(&fixture.app,&fixture.store,null,&source; Construction c) { bodies++; },gpui::INVALID_ENTITY_STATE) &&
+        @fault_is(facade::@insert_entity{Value}(&fixture.app,&fixture.store,&pending,null; Construction c) { bodies++; },gpui::INVALID_ENTITY_STATE) && !bodies,
+        "Null reservation and source reject before dereference and body");
+    gpui::App foreign; foreign.init()!!; Store other; other.init(&foreign)!!; Reservation foreign_pending=other.reserve()!!;
+    check(@fault_is(facade::@insert_entity{Value}(&foreign,&fixture.store,&pending,&source; Construction c) { bodies++; },gpui::WRONG_APP) &&
+        @fault_is(facade::@insert_entity{Value}(&fixture.app,&fixture.store,&foreign_pending,&source; Construction c) { bodies++; },gpui::WRONG_APP) &&
+        !bodies && source.number==3 && pending.id()!!.equals(id),"Foreign Store and reservation reject without consuming caller state");
+    foreign_pending.cancel()!!; other.close()!!; foreign.close()!!;
+    gpui::ScopeToken[gpui::LIMIT] scopes;
+    for (uint i=0;i<gpui::LIMIT;i++) scopes[i]=gpui::begin_scope(&fixture.app,{},false)!!;
+    check(@fault_is(facade::@insert_entity{Value}(&fixture.app,&fixture.store,&pending,&source; Construction c) { bodies++; },gpui::CAPACITY) &&
+        !bodies && pending.id()!!.equals(id) && source.number==3,"Construction scope capacity rejects before builder and leaves caller reservation retryable");
+    for (uint i=gpui::LIMIT;i>0;i--) gpui::end_scope(scopes[i-1]);
+    pending.cancel()!!;
+    check(@fault_is(facade::@insert_entity{Value}(&fixture.app,&fixture.store,&pending,&source; Construction c) { bodies++; },gpui::WRONG_APP) && !bodies,
+        "Cleared reservation is rejected before construction");
+    fixture.close(); mem::free(fixture);
+}
+fn void reserved_ownership()
+{
+    gpui::App app; app.init()!!; OwnedStore store; store.init(&app)!!; owned=drops=0;
+    entity::Reservation{Owned} pending=store.reserve()!!; gpui::EntityId id=pending.id()!!;
+    Owned candidate=make_owned(1); OwnedConstruction saved;
+    check(@fault_is(failed_insert(&app,&store,&pending,&candidate,&saved),EXPECTED_FAULT) && candidate.live && candidate.number==17 &&
+        pending.id()!!.equals(id) && !app.active_scopes && !drops,"Builder fault preserves caller reservation and edited owned candidate");
+    early_insert(&app,&store,&pending,&candidate)!!;
+    check(candidate.live && candidate.number==19 && pending.id()!!.equals(id) && !app.active_scopes && !drops,
+        "Ordinary callback return restores caller reservation without cancelling it or disposing candidate");
+    check(@fault_is(saved.app(),gpui::STALE_CONTEXT),"Failed insertion construction authority expires");
+    OwnedEntity result=facade::@insert_entity{Owned}(&app,&store,&pending,&candidate; OwnedConstruction context) { candidate.number++; }!!;
+    check(!candidate.live && !pending.store && result.id(&app)!!.equals(id) && owned==1 && !drops,"Retry publishes same reservation and transfers owned input once");
+    result.release()!!; check(!owned && drops==1 && !app.live_entities,"Successful insertion retires exactly one owned payload");
+    store.close()!!; app.close()!!;
+}
+fn void reserved_publication_capacity()
+{
+    WindowFixture* fixture=mem::new(WindowFixture); fixture.init();
+    Store[] stores=mem::new_array(Store,4); Entity[] owners=mem::new_array(Entity,256);
+    foreach (&store : stores) store.init(&fixture.app)!!;
+    fixture.a.@update(&fixture.app; windows::Context window)
+    { for (uint i=0;i<256;i++) owners[i]=stores[i/64].new({i})!!; }!!;
+    Reservation pending=fixture.store.reserve()!!; gpui::EntityId id=pending.id()!!; Value source={1}; bodies=0;
+    fixture.b.@update(&fixture.app; windows::Context origin)
+    {
+        check(@fault_is(facade::@insert_entity{Value}(origin,&fixture.store,&pending,&source; Construction context) { bodies++; source.number=9; },gpui::CAPACITY) &&
+            bodies==1 && source.number==9 && pending.id()!!.equals(id),"Route publication capacity may fail after builder while preserving edited candidate and caller reservation");
+    }!!;
+    check(!fixture.app.active_scopes && !fixture.app.current_windows.depth,"Late publication fault releases construction and active window route guards");
+    owners[0].release()!!;
+    fixture.b.@update(&fixture.app; windows::Context origin)
+    {
+        Entity made=facade::@insert_entity{Value}(origin,&fixture.store,&pending,&source; Construction context) { bodies++; }!!;
+        check(made.id(&fixture.app)!!.equals(id) && made.read(&fixture.app)!!.number==9 && !source.number,"Free route capacity permits caller reservation retry"); made.release()!!;
+    }!!;
+    for (uint i=1;i<256;i++) owners[i].release()!!;
+    foreach (&store : stores) store.close()!!;
+    mem::free(owners); mem::free(stores); fixture.close(); mem::free(fixture);
+}
 fn void run()
 {
     forwarding(); provenance(); construction(); scoped_failure_and_capacity(); window_origin();
     window_targets_origins(); window_targets_cleanup(); window_targets_identity(); window_targets_dependencies();
+    reserved_origins(); reserved_ownership(); reserved_publication_capacity();
     io::printn("AppContext V172 checks passed: checked shared origins, one-shot construction, explicit ownership, provenance, scope/fault/capacity cleanup");
     io::printn("Common window target facade V177 passed: five origins, expression/provenance/type/nesting guards, dependency capture and explicit cleanup");
+    io::printn("Common reserved insertion V184 passed: five origins, identity, retry, ownership and fault/return/scope/publication cleanup");
 }
