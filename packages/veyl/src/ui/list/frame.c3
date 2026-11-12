@@ -38,6 +38,7 @@ fn void? capture_width(Capture* capture, float width, bool unconstrained) @priva
 fn void? capture_measure(Capture* capture, uint index, Size size, bool ready=true) @private
 {
     if (!valid_size(size)) return INVALID_SIZE~;
+    bool predicate=measurement_ready(capture,index)!;ready=ready && predicate;
     if (capture.provisional_rows[index] != !ready)
     {
         if (ready) { capture.provisional_count--; }

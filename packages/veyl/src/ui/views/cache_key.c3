@@ -1,12 +1,15 @@
 module ui::views;
-import ui::elements @public,ui::dynamic @public,gpui @public,ui,gpu;
+import ui::elements @public,ui::dynamic @public,gpui @public,ui,gpu,input::listeners @public,ui::accessibility @public;
 alias el=module ui::elements;
 alias dynamic=module ui::dynamic;
 fn bool same_cache_bytes(void* a,void* b,sz size) @private
 {char* left=a;char* right=b;for(sz i=0;i<size;i++)if(left[i]!=right[i])return false;return true;}
-fn bool same_cache_description(dynamic::Description* a,dynamic::Description* b) @private
+fn bool? same_cache_description(dynamic::Description* a,dynamic::Description* b) @private
 {
     el::Element left=a.value;el::Element right=b.value;ui::BoxShadow[] ls=left.shadow_styles;ui::BoxShadow[] rs=right.shadow_styles;
+    if(!input::listeners::same_cache_listeners(&left.event_listeners,&right.event_listeners)!)return false;
+    if(!ui::accessibility::same_cache_semantics(a.semantic,b.semantic)!)return false;
+    left.event_listeners={};right.event_listeners={};left.semantic_description={};right.semantic_description={};
     left.text="";right.text="";left.run_styles={};right.run_styles={};left.styled_runs={};right.styled_runs={};left.shadow_styles={};right.shadow_styles={};
     if(!same_cache_bytes(&left,&right,el::Element::size) || ls.len!=rs.len)return false;
     foreach(i,shadow : ls)if(!same_cache_bytes(&shadow,&rs[i],ui::BoxShadow::size))return false;

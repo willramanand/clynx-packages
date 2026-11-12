@@ -14,7 +14,8 @@ fn Data*? edit(Data* previous) @private
 fn Data*? write_access(State state) @private
 {
     Data* result=access(state)!;
-    if (lease::access{Resource}(state.token)!.captured) return FRAME_BUSY~;
+    Resource* resource=lease::access{Resource}(state.token)!;
+    if (resource.captured || resource.delivering) return FRAME_BUSY~;
     return result;
 }
 fn void? publish(State state, Data* candidate) @private

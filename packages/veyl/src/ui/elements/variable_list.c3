@@ -147,11 +147,13 @@ fn void? plan_variable(Frame frame, Node list) @private
     node.tracker_revision=scroll.request != ScrollRequest.NONE ? scroll.revision : 0;
     node.tracker_keep=false; fault cleared; node.tracker_error=cleared;
     uint index=scroll.index; bool target_row=false;
-    switch (scroll.request)
+    switch (list_request(node,scroll))
     {
         case ScrollRequest.OFFSET: plan.offset={clamp_scroll(scroll.requested.x,0,node.scroll_max_x),clamp_scroll(scroll.requested.y,0,node.scroll_max)};
         case ScrollRequest.TOP: plan.offset.y=0;
         case ScrollRequest.BOTTOM: plan.offset.y=node.scroll_max;
+        case ScrollRequest.LIST_POSITION:
+            plan.offset.y=index>=model.count ? node.scroll_max:clamp_scroll(variable_prefix(model,index)+(double)scroll.requested.y,0,node.scroll_max);
         case ScrollRequest.UNIFORM_ITEM: node.tracker_error=NOT_UNIFORM_LIST;
         case ScrollRequest.INDEX:
         case ScrollRequest.ANCHOR: target_row=true;

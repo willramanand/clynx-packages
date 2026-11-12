@@ -1090,12 +1090,12 @@
     {
       "date": "2026-11-11",
       "earned": 53,
-      "note": "T156–T159 add retained styled single/multiline WindowTextSystem services, exact shaping-boundary paint keys, pooled fragment wrapping/truncation and source-backed Windows prewarm dispatch. Four627-input native/portable O1 modes, styled16-frame and forced133-frame GPU checks in both modes and all64 compiler rejections pass. Tooling substring collision fixed; final58 tooling checks plus seven unchanged wave checks pass, as do eight API inventory checks. Selected ledger47 reviewed/45 scoped adapted/two reporting partial; not global API coverage. Full reporting/paint/platform qualification keeps TEXT-08 unearned. Fixed53/100 overall and53/90 Windows (59% rounded), Kit excluded."
+      "note": "T156\u2013T159 add retained styled single/multiline WindowTextSystem services, exact shaping-boundary paint keys, pooled fragment wrapping/truncation and source-backed Windows prewarm dispatch. Four627-input native/portable O1 modes, styled16-frame and forced133-frame GPU checks in both modes and all64 compiler rejections pass. Tooling substring collision fixed; final58 tooling checks plus seven unchanged wave checks pass, as do eight API inventory checks. Selected ledger47 reviewed/45 scoped adapted/two reporting partial; not global API coverage. Full reporting/paint/platform qualification keeps TEXT-08 unearned. Fixed53/100 overall and53/90 Windows (59% rounded), Kit excluded."
     },
     {
       "date": "2026-11-11",
       "earned": 54,
-      "note": "T160–T162 implement exact captured-glyph queries, generation-scoped reporting transport/receiver/reset and fractional Element/editor sizing. Four642-input native/portable O1 modes, all65 compiler rejections,58 relevant tooling and eight API tests pass. Source review closes original TEXT-08 metrics/cache/fallback facade criterion within bounded Windows C3 policy: exact dual maps/frame hooks/provider/source/scalar caches. Caller-driven Frame/Window integration, App delivery/full paint/cursor remain TEXT-09; raster/qualification remain TEXT-07/TEXT-10. Criterion/denominators unchanged. Fixed54/100 overall and54/90 Windows (60%), Kit excluded;51 selected scoped-adapted records are not global API coverage."
+      "note": "T160\u2013T162 implement exact captured-glyph queries, generation-scoped reporting transport/receiver/reset and fractional Element/editor sizing. Four642-input native/portable O1 modes, all65 compiler rejections,58 relevant tooling and eight API tests pass. Source review closes original TEXT-08 metrics/cache/fallback facade criterion within bounded Windows C3 policy: exact dual maps/frame hooks/provider/source/scalar caches. Caller-driven Frame/Window integration, App delivery/full paint/cursor remain TEXT-09; raster/qualification remain TEXT-07/TEXT-10. Criterion/denominators unchanged. Fixed54/100 overall and54/90 Windows (60%), Kit excluded;51 selected scoped-adapted records are not global API coverage."
     },
     {
       "date": "2026-11-11",
@@ -1126,6 +1126,11 @@
       "date": "2026-11-12",
       "earned": 58,
       "note": "T198 actual production hidden NativeWindow+AccessKit provider and own-subtree MTA UIA client pass optimized opt-in protocol smoke with bounded child cleanup, no shown/active/focused window after client AutoSetFocus correction. Actual placeholder/demand/publish/properties/Invoke queue/incarnation/retirement/stale-wake executed. Original A11Y-03 native-provider milestone earned; full native focus/selection/value and broad AT qualification remain separate/unearned. Fixed58/100 overall,58/90 Windows(64%rounded), Kit excluded; API/hours coverage unset."
+    },
+    {
+      "date": "2026-11-12",
+      "earned": 58,
+      "note": "T196/T197/T199 focus/preferences/typography pass964input four O1 modes93CF67tools; Kit-free prototype100frames. T201/T202 rich clipboard and current cache metadata pass1000input B four O1 modes;101CF67tools pass preceding A, with only list admission/oracle changes afterward. T200 list callback/query/drag/readiness integrated; exact source oversized-row reveal remains open. No original full criterion awarded:58/100 overall,58/90Windows64%rounded; live/other-platform/IME/AT/performance/release qualification and API/hours denominator remain unearned."
     }
   ]
 }

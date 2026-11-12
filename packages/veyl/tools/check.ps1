@@ -30,6 +30,14 @@ $uiSources = Get-ProjectSources $root $sourceConfig $sourceConfig.targets.$Targe
 $appSources = $uiSources
 $testingSources = $uiSources + @(Get-ChildItem "$root/src/testing" -Filter *.c3 -Recurse | Sort-Object FullName | ForEach-Object FullName)
 $fixtures = @(
+    @{ File = 'list_callback_registry_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
+    @{ File = 'list_state_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
+    @{ File = 'list_registry_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
+    @{ File = 'list_scroll_handler_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit adopt or typed resource operations' },
+    @{ File = 'list_readiness_handler_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit adopt or typed resource operations' },
+    @{ File = 'list_scroll_handle_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit adopt or typed resource operations' },
+    @{ File = 'list_capture_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable list capture requires clone_owned' },
+    @{ File = 'list_capture_bind.c3'; Sources = $uiSources; Diagnostic = 'Disposable list captures require explicit adopt or bind_clone' },
     @{ File = 'focus_observer_capture_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable focus capture requires adopt or clone' },
     @{ File = 'focus_observer_capture_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable lifecycle capture requires clone_owned' },
     @{ File = 'element_semantic_registry_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },

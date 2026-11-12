@@ -272,3 +272,5 @@ T129 selected native font-set aggregation follows the pinned GPUI Windows
 collection-loading pattern, copyright Zed Industries, Apache-2.0. Explicit C3
 collection/source ownership and the original bold TrueType fixture are project
 work. No external font or new native runtime dependency is incorporated.
+
+T201 rich clipboard hashing adapts SeaHash4.1.0 streaming rounds, with exact GPUI string framing independently checked. The verified package declares MIT and authors ticki and Tom Almeida; package checksum, VCS identity and preserved declaration/terms provenance are recorded in [SeaHash attribution](../third_party/seahash/README.md). No runtime Rust dependency is introduced. ClipboardItem and Windows clipboard behavior follow the already pinned Apache-2.0 GPUI source; source headers retain attribution.

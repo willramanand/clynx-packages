@@ -2,6 +2,7 @@
 // Zed f0d896f2c18a543335eb155f729d36b624695591, elements/list.rs,
 // blob 070d4b081eadd13fde1726792b01d557f1964653. No Rust text copied.
 module ui::elements;
+import ui::list @public;
 
 fn void? Frame.variable_row_ready(self, Node row, bool ready)
 {
@@ -14,6 +15,7 @@ fn void? Frame.variable_row_ready(self, Node row, bool ready)
     else
     {
         if (!node.variable_row_owner || !state.nodes[node.variable_row_owner-1].variable_measured_builder) return WRONG_PHASE~;
+        ready=ready && ui::list::measurement_ready(state.nodes[node.variable_row_owner-1].variable_capture,node.variable_index)!;
     }
     node.variable_ready_declared=true; node.variable_ready_value=ready;
 }

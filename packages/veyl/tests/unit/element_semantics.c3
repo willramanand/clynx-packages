@@ -287,8 +287,8 @@ fn void handler_faults_and_cache() @noinline
         for(uint pass=0;pass<2;pass++)tree.@frame({0,0,180,100},root();el::Frame frame){
             (void)cached.mount(frame,frame.root()!!,el::box((el::Key)2,100).width(el::px(180)).column(0,0))!!;frame.finish()!!;
         }!!;
-        check(cached.info()!!.skip==ui::views::CacheSkip.UNSUPPORTED && !cached.info()!!.hits && cached.info()!!.renders==2,"Semantic/handler-bearing cached view falls back to real composition with compatible cloned ownership");
-        tree.copy_accessibility_snapshot(snapshot)!!;check(named(snapshot,"editor")!=a11y::ROOT,"Uncached fallback projects actual retained editor semantics");
+        check(cached.info()!!.skip==ui::views::CacheSkip.NONE && cached.info()!!.hits==1 && cached.info()!!.renders==1,"Semantic/handler-bearing cached view reuses real pixels/layout with fresh cloned semantic metadata");
+        tree.copy_accessibility_snapshot(snapshot)!!;check(named(snapshot,"editor")!=a11y::ROOT,"Cache hit rebuilds actual retained editor semantic projection");
         tree.close()!!;cached.release()!!;caches.close()!!;source.release()!!;
     }!!;
     f.close();mem::free(snapshot);mem::free(f);

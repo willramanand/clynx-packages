@@ -1,7 +1,8 @@
 // Original C3 behavioral adaptation of GPUI ListItem/summary/cache operations.
 // Zed f0d896f2c18a543335eb155f729d36b624695591, elements/list.rs,
 // blob 070d4b081eadd13fde1726792b01d557f1964653. No Rust source copied.
-// Index foundation only: no variable-row layout or ListState facade parity.
+// Measurement index. Checked viewport authoring/query services live alongside
+// variable lists; the bounded C3 owner/commit adaptations are in README.md.
 module ui::list;
 import std::math;
 

@@ -57,8 +57,10 @@ after painting changes public pending focus and invalidates the next frame; it
 does not rewrite the current immutable semantic focus. Disabled/stale candidate
 ids are filtered out before publication. Relations use explicit copied full
 key paths. Invalid/unresolved relations and bounded data overflow reject the
-whole candidate. Handler-bearing/described cached views fall back to normal
-rendering until their cache contract supports these owners.
+whole candidate. Cached listener/semantic descendants replay pixel/layout work
+while rebuilding current listener, focus, and semantic metadata from owned
+descriptions on hits. Nested caches, deferred/anchored subtrees, lists, and
+named-context cases retain their explicit unsupported fallback.
 
 Create `ui::accessibility::Registry` on the owning App thread.
 `capture::adopt{Model,Payload}` adopts payload state and a checked weak target;

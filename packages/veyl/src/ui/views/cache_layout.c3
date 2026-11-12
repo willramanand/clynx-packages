@@ -50,7 +50,7 @@ fn void? resolve_cache_roots(el::Frame frame) @private
         el::CacheRecord* record=&state.nodes[root].cache;if(!record.data || record.resolved)continue;
         CacheData* data=record.data;(void)data.view.validate()!;
         record.key=cache_key(state,root);record.unsupported=!cache_ancestors_supported(state,root);
-        bool hit=!data.dirty && !data.saturated && !data.options.volatile_view && !record.unsupported && data.snapshot && same_cache_key(&record.key,&data.snapshot.key) && same_cache_description(record.description,data.snapshot.nodes[0].description);
+        bool hit=!data.dirty && !data.saturated && !data.options.volatile_view && !record.unsupported && data.snapshot && same_cache_key(&record.key,&data.snapshot.key) && same_cache_description(record.description,data.snapshot.nodes[0].description)!;
         if(hit)
         {
             gpui::restore_dependencies(frame.tree.app,&data.snapshot.reads)!;

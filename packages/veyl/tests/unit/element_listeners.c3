@@ -286,7 +286,7 @@ fn void retained_view_route() @noinline
     test.clear_windows()!!;root_view.release()!!;listener.dispose();registry.close()!!;model.release()!!;store.close()!!;test.close()!!;
     mem::free(registry);mem::free(store);mem::free(test);
 }
-fn void cached_fallback_and_ancestry() @noinline
+fn void cached_reuse_and_ancestry() @noinline
 {
     Fixture* f=mem::new(Fixture);f.init();entity::Store{ViewModel}* models=mem::new(entity::Store{ViewModel});models.init(&f.app)!!;
     entity::Entity{ViewModel} model=models.new({})!!;
@@ -298,15 +298,17 @@ fn void cached_fallback_and_ancestry() @noinline
     for(uint pass=0;pass<2;pass++)f.tree.@frame({0,0,100,100},root();el::Frame builder){
         (void)cached.mount(builder,builder.root()!!,el::box((el::Key)20,60).width(el::px(90)).column(0,0))!!;builder.finish()!!;
     }!!;
-    check(cached.info()!!.skip==ui::views::CacheSkip.UNSUPPORTED && !cached.info()!!.hits && cached.info()!!.renders==2,"Listener-bearing cached subtree takes the normal render path with explicit frame/description owner pins");
+    check(cached.info()!!.skip==ui::views::CacheSkip.NONE && cached.info()!!.hits==1 && cached.info()!!.renders==1 && cached.info()!!.layouts==1,"Listener-bearing cached subtree replays real paint/layout while rebuilding current input owner pins");
+    listener.dispose();
+    check(@fault_is(f.listeners.close(),ownership::OWNERS_REMAIN),"Cached descriptors and committed bank retain independent listener leases after caller release");
     (void)f.tree.dispatch(mouse(input::Kind.PRESS))!!;
-    check(model.read(&f.app)!!.callbacks==1,"Uncached fallback executes the real typed listener");
+    check(model.read(&f.app)!!.callbacks==1,"Cache-hit input invokes the real typed listener after caller lease release");
     model.@update(&f.app;entity::Context{ViewModel} context){context.set((ViewModel){})!!;}!!;
-    ls::Listener ancestor=make(f,ls::key_down(),99);
+    ls::Listener ancestor=make(f,ls::key_down(),99);ulong prior_hits=cached.info()!!.hits;
     for(uint pass=0;pass<2;pass++)f.tree.@frame({0,0,100,100},root().listen(ancestor)!!;el::Frame builder){
         (void)cached.mount(builder,builder.root()!!,el::box((el::Key)20,60).width(el::px(90)).column(0,0))!!;builder.finish()!!;
     }!!;
-    check(cached.info()!!.hits==1,"A plain subtree remains cacheable beneath an ancestor listener");
+    check(cached.info()!!.hits==prior_hits+1,"A plain subtree adds a genuine cache hit beneath an ancestor listener");
     f.tree.focus(f.tree.find({(el::Key)1,(el::Key)20,(el::Key)10})!!)!!;
     (void)f.tree.dispatch({.kind=input::Kind.KEY_DOWN,.key=input::Key.A})!!;
     check(read(f).count==1 && read(f).log[0]==99,"Cached focused descendants retain committed paths for live ancestor key handlers");
@@ -315,6 +317,6 @@ fn void cached_fallback_and_ancestry() @noinline
 }
 fn void run()
 {
-    ordering_defaults();click_source_state();ownership_failure_reentry();editor_tokens();hit_order_keys_and_groups();staged_owners_and_weak_targets();retained_view_route();cached_fallback_and_ancestry();
+    ordering_defaults();click_source_state();ownership_failure_reentry();editor_tokens();hit_order_keys_and_groups();staged_owners_and_weak_targets();retained_view_route();cached_reuse_and_ancestry();
     io::printn("Element listeners V222: real capture/bubble/default/click state/ownership checks passed; portable typed routing, no OS input");
 }

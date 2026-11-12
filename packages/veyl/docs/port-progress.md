@@ -184,3 +184,5 @@ focus/text-action qualification remain unearned. Fixed58%overall/64%Windows;
 see [focused evidence](validation-hidden-provider.md).
 
 T196/T197/T199 are integrated: committed focus observations, explicit system preferences and typography authoring. Four964-input O1 runtime modes,93 compiler rejections and67 tooling tests pass. Fixed58%overall/64%Windows; see [evidence](validation-focus-preferences-typography.md).
+
+T201/T202 rich clipboard and interactive/accessibility cache reuse are integrated. T200 list callbacks/query/drag/readiness execute; exact source reveal policy still open. Four1000-input runtime modes pass;101 rejection/67 tooling checks on preceding A inputs. Fixed58%overall/64%Windows; [evidence](validation-list-clipboard-cache.md).

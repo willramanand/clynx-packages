@@ -25,10 +25,13 @@ fn VariableGoal? variable_goal(Frame frame, Node list) @private
     if(variable_end_intent(node,scroll)){result.anchor={data.count,0};result.end=true;result.retained=false;}
     result.proportional=node.variable_behavior.proportional;result.fraction=node.variable_behavior.fraction;
     uint index=scroll.index;
-    switch (scroll.request)
+    switch (list_request(node,scroll))
     {
         case ScrollRequest.TOP: result.anchor={0,0}; result.end=false; result.retained=false; return result;
         case ScrollRequest.BOTTOM: result.anchor={data.count,0}; result.end=true; result.retained=false; return result;
+        case ScrollRequest.LIST_POSITION:
+            result.anchor={math::min(index,data.count),index>=data.count ? 0:(double)scroll.requested.y};
+            result.end=index>=data.count;result.retained=false;result.explicit_anchor=!result.end;return result;
         case ScrollRequest.OFFSET: result.pixel=true; result.end=false; result.retained=false; result.pixels=math::max(0.0,(double)scroll.requested.y); return result;
         case ScrollRequest.ANCHOR:
         {

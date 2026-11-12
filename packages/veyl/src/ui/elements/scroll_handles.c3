@@ -13,7 +13,7 @@ struct ScrollSnapshot
     bool estimated;
     fault error;
 }
-enum ScrollRequest @private { NONE, OFFSET, TOP, BOTTOM, INDEX, KEY, ANCHOR, UNIFORM_ITEM }
+enum ScrollRequest @private { NONE, OFFSET, TOP, BOTTOM, INDEX, KEY, ANCHOR, UNIFORM_ITEM, LIST_POSITION }
 struct ScrollChild @private { ElementId id; ui::Rect bounds; }
 struct ScrollData @private
 {
@@ -34,6 +34,12 @@ struct ScrollData @private
     bool geometry_stale;
     bool variable;
     ui::list::Data* variable_data;
+    ui::list::Weak variable_model;
+    ui::Rect list_bounds;float list_padding;
+    bool list_dragging,list_callback_busy;
+    double list_drag_height;ulong list_drag_reset,list_drag_identity;
+    ListAlignment list_alignment;
+    bool list_source_request;ulong list_request_identity,list_request_reset;
     VariableListInfo variable_info;
     VariablePending variable_pending;
     VariableBehavior variable_behavior;
@@ -85,9 +91,11 @@ fn ScrollHandle? ScrollRegistry.create(&self)
     ScrollResource source={mem::new(ScrollData)}; defer catch source.dispose();
     return {self,self.leases.new(source)!};
 }
+fn void ScrollRegistry.dispose(&self){if(self.anchor && !self.closed)self.close()!!;}
 fn ScrollHandle? ScrollHandle.clone(self) { (void)scroll_data(self)!; return {self.registry,self.token.clone()!}; }
 fn ScrollHandle ScrollHandle.take(&self) { ScrollHandle result=*self; *self={}; return result; }
 fn void? ScrollHandle.release(&self) { (void)scroll_data(*self)!; self.token.release()!; *self={}; }
+fn void ScrollHandle.dispose(&self){if(self.registry)self.release()!!;}
 fn WeakScrollHandle? ScrollHandle.downgrade(self) { (void)scroll_data(self)!; return {self.registry,self.token.downgrade()!}; }
 fn ScrollHandle? WeakScrollHandle.upgrade(self)
 {
@@ -127,6 +135,7 @@ fn ui::Rect? ScrollHandle.child_bounds(self, uint index)
 fn bool valid_reveal(RevealOptions value) @private => value.x >= RevealAlign.NEAREST && value.x <= RevealAlign.END && value.y >= RevealAlign.NEAREST && value.y <= RevealAlign.END;
 fn void? request_room(ScrollData* data) @private
 {
+    if(data.list_callback_busy)return ui::list::callbacks::HANDLER_BUSY~;
     if (data.staging_tree || (data.bound_tree && validate_tree(data.bound_tree)!.active)) return FRAME_BUSY~;
     if (data.revision == ulong::max) return GENERATION_EXHAUSTED~;
 }
@@ -136,6 +145,7 @@ fn void? queue_scroll(ScrollHandle handle, ScrollRequest kind, ScrollDelta value
     if (!math::is_finite(value.x) || !math::is_finite(value.y) || !valid_reveal(alignment)) return INVALID_ELEMENT~;
     variable_explicit_scroll(data,kind);
     data.revision++; data.request=kind; data.requested=value; data.index=index; data.target=target; data.alignment=alignment;
+    data.list_source_request=false;
     fault cleared; data.snapshot.error=cleared; handle.registry.app.invalidate()!;
 }
 fn void? ScrollHandle.set_offset(self, ScrollDelta value) { queue_scroll(self,ScrollRequest.OFFSET,value)!; }
@@ -229,6 +239,8 @@ fn void? apply_scroll_requests(Tree* tree) @private
     {
         if (!node.tracker.registry) continue;
         ScrollData* data=scroll_data(node.tracker)!;
+        if(data.list_source_request && data.request!=ScrollRequest.NONE && !node.variable)
+        {node.tracker_revision=data.revision;node.tracker_error=NOT_VARIABLE_LIST;}
         if (node.uniform || node.variable)
         {
             Slot* slot=&state.candidate[node.id.slot-1];
@@ -256,6 +268,7 @@ fn void? apply_scroll_requests(Tree* tree) @private
         if (data.request == ScrollRequest.NONE) continue;
         node.tracker_revision=data.revision;
         Slot* slot=&state.candidate[node.id.slot-1];
+        if(data.list_source_request && !node.variable){node.tracker_error=NOT_VARIABLE_LIST;continue;}
         if (data.request == ScrollRequest.UNIFORM_ITEM) { node.tracker_error=NOT_UNIFORM_LIST; continue; }
         if (data.request == ScrollRequest.OFFSET)
         {
@@ -320,6 +333,13 @@ fn void publish_scrolls(Tree* tree) @private
         data.bound_tree=tree; data.binding=node.id; data.staging_tree=null; data.staging_epoch=0;
         data.geometry_stale=false;
         data.variable=node.variable;
+        if(node.variable)
+        {
+            data.variable_model=node.variable_capture.owner.downgrade()!!;
+            data.list_bounds=node.bounds;data.list_padding=node.layout_padding;data.list_alignment=node.variable_options.alignment;
+            if(data.list_drag_identity!=node.variable_capture.data.identity || data.list_drag_reset!=node.variable_capture.data.reset_revision)data.list_dragging=false;
+        }
+        else {data.variable_model={};data.list_dragging=false;}
         mem::free(data.variable_data); data.variable_data=node.variable_snapshot; node.variable_snapshot=null;
         data.variable_info=node.variable ? (VariableListInfo){node.variable_capture.data.count,node.variable_plan.first,node.variable_plan.end,node.variable_width,node.variable_capture.data.revision,
             node.variable_capture.data.tree[1].summary.unknown,node.variable_capture.data.tree[1].summary.height,node.variable_capture.provisional,node.variable_pending} : (VariableListInfo){};

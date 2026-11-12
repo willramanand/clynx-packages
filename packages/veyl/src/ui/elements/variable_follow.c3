@@ -43,12 +43,13 @@ fn void? ScrollHandle.pause_following_tail(self)
 fn void variable_explicit_scroll(ScrollData* data,ScrollRequest request) @private
 {
     if(request==ScrollRequest.BOTTOM)return;
-    if(request==ScrollRequest.TOP || request==ScrollRequest.OFFSET || request==ScrollRequest.INDEX || request==ScrollRequest.KEY)
+    if(request==ScrollRequest.TOP || request==ScrollRequest.OFFSET || request==ScrollRequest.INDEX || request==ScrollRequest.KEY || request==ScrollRequest.LIST_POSITION)
     {data.variable_behavior.following=false;data.variable_behavior.bottom_anchor=false;data.variable_behavior.proportional=false;}
 }
 fn bool variable_end_intent(NodeData* node,ScrollData* scroll) @private
 {
-    if(scroll.request!=ScrollRequest.NONE && !(scroll.request==ScrollRequest.ANCHOR && scroll.anchor_axis==ScrollAxis.HORIZONTAL))return scroll.request==ScrollRequest.BOTTOM;
+    ScrollRequest request=list_request(node,scroll);
+    if(request!=ScrollRequest.NONE && !(request==ScrollRequest.ANCHOR && scroll.anchor_axis==ScrollAxis.HORIZONTAL))return request==ScrollRequest.BOTTOM || (request==ScrollRequest.LIST_POSITION && scroll.index>=node.variable_capture.data.count);
     if(node.variable_behavior.mode==ListFollowMode.TAIL && node.variable_behavior.following)return true;
     if(node.variable_options.alignment!=ListAlignment.BOTTOM)return false;
     ui::list::Data* data=node.variable_capture.data;

@@ -8,6 +8,7 @@ fn bool? begin_cache_paint(State* state,uint index) @private
     if(!record.hit)return false;
     if(record.replay.len>state.staging.quads.len-state.staging.count)return ui::SCENE_FULL~;
     foreach(quad : record.replay){state.staging.quads[state.staging.count]=quad;state.staging.device_quads[state.staging.count++]=true;}
+    replay_cache_metadata(state,index);
     record.last=(uint)state.staging.count;return true;
 }
 fn void end_cache_paint(State* state,uint index) @private

@@ -1,9 +1,10 @@
 // App-thread lifetime and explicit C3 ownership for the variable-height index.
 module ui::list;
 import gpui @public, ownership, ownership::lease @public;
+import ui::list::callbacks @public;
 
-struct Resource @private { Data* data; bool captured; }
-fn void Resource.dispose(&self) { mem::free(self.data); *self={}; }
+struct Resource @private { Data* data; bool captured,delivering;ui::list::callbacks::ScrollHandler scroll;ui::list::callbacks::ReadinessHandler readiness; }
+fn void Resource.dispose(&self) { self.scroll.dispose();self.readiness.dispose();mem::free(self.data); *self={}; }
 alias Leases=lease::Registry{Resource};
 alias Owner=lease::Owner{Resource};
 alias WeakToken=lease::Weak{Resource};
@@ -36,6 +37,7 @@ fn void? Registry.close(&self)
     registry_ok(self)!; self.leases.close()!;
     self.closed=true; gpui::detach_resource(self.app);
 }
+fn void Registry.dispose(&self){if(self.anchor && !self.closed)self.close()!!;}
 fn State? Registry.create(&self, uint count)
 {
     registry_ok(self)!;
@@ -45,13 +47,14 @@ fn State? Registry.create(&self, uint count)
     data.count=count; data.revision=1; data.reset_revision=1; data.identity=next_model_identity;
     for (uint i=0;i<count;i++) { data.serial++; data.items[i].id={(ulong)data.serial}; }
     rebuild(data)!;
-    Owner token=self.leases.new((Resource){data,false})!;
+    Owner token=self.leases.new((Resource){.data=data})!;
     next_model_identity++;
     return {self,token};
 }
 fn State? State.clone(self) { (void)access(self)!; return {self.registry,self.token.clone()!}; }
 fn State State.take(&self) { State value=*self; *self={}; return value; }
 fn void? State.release(&self) { (void)access(*self)!; self.token.release()!; *self={}; }
+fn void State.dispose(&self){if(self.registry)self.release()!!;}
 fn Weak? State.downgrade(self) { (void)access(self)!; return {self.registry,self.token.downgrade()!}; }
 fn State? Weak.upgrade(self)
 {

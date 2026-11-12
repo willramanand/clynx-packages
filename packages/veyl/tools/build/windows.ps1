@@ -41,13 +41,20 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
             & "$Output/$($packet.Name)-check.exe" | Out-Host
             if ($LASTEXITCODE) { throw "Native packet checks failed: $($packet.Name)" }
         }
-        foreach ($chromeTest in @('window_chrome_packets','window_chrome_adapter','window_modal_packets','window_modal_adapter','window_drop_packets','window_drop_adapter','preferences_packets','preferences_adapter')) {
+        foreach ($chromeTest in @('window_chrome_packets','window_chrome_adapter','window_modal_packets','window_modal_adapter','window_drop_packets','window_drop_adapter','preferences_packets','preferences_adapter','clipboard_images_packets')) {
             $chromeSource=Join-Path $ProjectSourceRoot "tests/platform/windows/$chromeTest.c"
             if (!(Test-Path -LiteralPath $chromeSource)) { continue }
-            & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/$chromeTest.obj" "/Fe$Output/$chromeTest.exe" $chromeSource /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib | Out-Host
+            & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/$chromeTest.obj" "/Fe$Output/$chromeTest.exe" $chromeSource /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib windowscodecs.lib | Out-Host
             if ($LASTEXITCODE) { throw "Window SDK adapter compilation failed: $chromeTest" }
             & "$Output/$chromeTest.exe" | Out-Host
             if ($LASTEXITCODE) { throw "Window SDK adapter checks failed: $chromeTest" }
+        }
+        $clipboardSdk=Join-Path $ProjectSourceRoot 'tests/platform/windows/clipboard_items_sdk.cpp'
+        if (Test-Path -LiteralPath $clipboardSdk) {
+            & $cl.FullName /nologo /std:c++17 /W4 /WX /O2 /MD "/Fo$Output/clipboard-sdk.obj" "/Fe$Output/clipboard-sdk.exe" $clipboardSdk "$Output/clipboard_images.obj" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" ole32.lib windowscodecs.lib uuid.lib shell32.lib
+            if ($LASTEXITCODE) { throw 'Clipboard memory SDK compilation failed.' }
+            & "$Output/clipboard-sdk.exe" | Out-Host
+            if ($LASTEXITCODE) { throw 'Clipboard memory SDK checks failed.' }
         }
         $preferencesSdk=Join-Path $ProjectSourceRoot 'tests/platform/windows/preferences_sdk.cpp'
         if (Test-Path -LiteralPath $preferencesSdk) {
@@ -58,7 +65,7 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         }
         $accessibilityPacket=Join-Path $ProjectSourceRoot 'tests/platform/windows/accessibility_packets.c'
         if (Test-Path -LiteralPath $accessibilityPacket) {
-            & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/accessibility-window-check.obj" "/Fe$Output/accessibility-window-check.exe" $accessibilityPacket /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib | Out-Host
+            & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/accessibility-window-check.obj" "/Fe$Output/accessibility-window-check.exe" $accessibilityPacket /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib windowscodecs.lib | Out-Host
             if ($LASTEXITCODE) { throw 'Native accessibility window packet compilation failed.' }
             & "$Output/accessibility-window-check.exe" | Out-Host
             if ($LASTEXITCODE) { throw 'Native accessibility window packet checks failed.' }
@@ -68,15 +75,15 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         if ($LASTEXITCODE) { throw 'Native path packet check compilation failed.' }
         & "$Output/path-packet-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native path packet ABI/version checks failed.' }
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/pointer-check.obj" "/Fe$Output/pointer-check.exe" "$ProjectSourceRoot/tests/platform/windows/pointer_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/pointer-check.obj" "/Fe$Output/pointer-check.exe" "$ProjectSourceRoot/tests/platform/windows/pointer_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib windowscodecs.lib | Out-Host
         if ($LASTEXITCODE) { throw 'Native pointer check compilation failed.' }
         & "$Output/pointer-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native pointer fake API checks failed.' }
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-controls-check.obj" "/Fe$Output/window-controls-check.exe" "$ProjectSourceRoot/tests/platform/windows/window_controls_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-controls-check.obj" "/Fe$Output/window-controls-check.exe" "$ProjectSourceRoot/tests/platform/windows/window_controls_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib windowscodecs.lib | Out-Host
         if ($LASTEXITCODE) { throw 'Native window-control check compilation failed.' }
         & "$Output/window-controls-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native window-control fake API checks failed.' }
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/multi-window-check.obj" "/Fe$Output/multi-window-check.exe" "$ProjectSourceRoot/tests/platform/windows/multi_window_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/multi-window-check.obj" "/Fe$Output/multi-window-check.exe" "$ProjectSourceRoot/tests/platform/windows/multi_window_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib windowscodecs.lib | Out-Host
         if ($LASTEXITCODE) { throw 'Native multi-window packet compilation failed.' }
         & "$Output/multi-window-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native multi-window packet check failed.' }
@@ -121,7 +128,7 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         }
     }
     if ($CheckWindow) {
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-input-check.obj" "/Fe$Output/window-input-check.exe" "$ProjectSourceRoot/tests/platform/windows/window_input.c" "$Output/window.obj" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/window-input-check.obj" "/Fe$Output/window-input-check.exe" "$ProjectSourceRoot/tests/platform/windows/window_input.c" "$Output/window.obj" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib windowscodecs.lib | Out-Host
         if ($LASTEXITCODE) { throw 'Native input check compilation failed.' }
         & "$Output/window-input-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native input check failed.' }

@@ -29,6 +29,7 @@ fn ScrollResult2D? Tree.scroll_by(&self, float x, float y, ScrollDelta delta)
 {
     State* state=validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
+    if(list_callbacks_busy(self)!)return ui::list::callbacks::HANDLER_BUSY~;
     if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(delta.x) || !math::is_finite(delta.y)) return INVALID_ELEMENT~;
     if (state.layout_dirty) return STALE_LAYOUT~;
     if (state.scroll_count > LIMIT) return INVALID_ELEMENT~;
@@ -42,6 +43,9 @@ fn ScrollResult2D? Tree.scroll_by(&self, float x, float y, ScrollDelta delta)
     double remaining_x=delta.x; double remaining_y=delta.y;
     double consumed_x=0; double consumed_y=0;
     float[LIMIT] offsets_x; float[LIMIT] offsets_y; bool[LIMIT] changed;
+    uint callback_guard=64;
+    defer {if(callback_guard<64)leave_listener_tree(callback_guard);}
+    ListWheelBatch* callbacks=mem::new(ListWheelBatch);defer {callbacks.dispose();mem::free(callbacks);}
     while (target && (remaining_x || remaining_y))
     {
         if (target > state.scroll_count) return INVALID_ELEMENT~;
@@ -60,10 +64,14 @@ fn ScrollResult2D? Tree.scroll_by(&self, float x, float y, ScrollDelta delta)
         if (slot.scrollable && remaining_y)
         {
             double moved=scroll_step(slot.offset,slot.scroll_min,slot.scroll_max,remaining_y,&offsets_y[index]);
+            bool permitted=true;list_wheel_plan(callbacks,self,region,remaining_y,offsets_y[index],&permitted)!;
+            if(!permitted){offsets_y[index]=slot.offset;moved=0;}
             consumed_y+=moved; remaining_y-=moved;
         }
         target=region.parent;
     }
+    if(callbacks.count && !listener_tree_busy(self))callback_guard=enter_listener_tree(self)!;
+    if(consumed_x || consumed_y || callbacks.count)self.app.invalidate()!;
     if (consumed_x || consumed_y)
     {
         if (consumed_y) cancel_variable_pending(self,changed[..],offsets_y[..])!;
@@ -74,8 +82,8 @@ fn ScrollResult2D? Tree.scroll_by(&self, float x, float y, ScrollDelta delta)
         }
         retire_chords(state); state.layout_dirty=true;
         state.armed={}; state.armed_action=(ui::Action)0; state.key_arm={};
-        self.app.invalidate()!;
     }
+    list_wheel_deliver(callbacks)!;
     return {{(float)consumed_x,(float)consumed_y},{(float)remaining_x,(float)remaining_y}};
 }
 fn ScrollResult? Tree.scroll(&self, float x, float y, float delta)

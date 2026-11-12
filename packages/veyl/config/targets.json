@@ -10,7 +10,8 @@
     "src/runtime",
     "src/platform/services",
     "src/platform/application",
-    "src/accessibility"
+    "src/accessibility",
+    "src/platform/clipboard_items"
   ],
   "commonFiles": [
     "src/platform/contracts.c3",
@@ -46,7 +47,8 @@
         "src/platform/windows/native/window.c",
         "src/platform/windows/native/signal.c",
         "src/platform/windows/services/native/services_prompt.c",
-        "src/platform/windows/native/preferences.c"
+        "src/platform/windows/native/preferences.c",
+        "src/platform/windows/native/clipboard_images.c"
       ],
       "verificationSources": [
         "tests/abi/generated_wgpu.c",
@@ -96,7 +98,8 @@
     "src/platform/services",
     "src/platform/application",
     "src/accessibility",
-    "src/testing"
+    "src/testing",
+    "src/platform/clipboard_items"
   ],
   "portableCheckFiles": [
     "src/platform/contracts.c3",
@@ -143,6 +146,7 @@
     "tests/support/window_chrome.c3",
     "src/platform/window_drop.c3",
     "src/platform/preferences.c3",
-    "tests/support/preferences.c3"
+    "tests/support/preferences.c3",
+    "tests/support/clipboard_items.c3"
   ]
 }
