@@ -1,4 +1,5 @@
 module gpui;
+import platform::preferences;
 fn FrameState*? frame_state(App* app,bool create=true) @private
 {
     validate_app(app)!;
@@ -24,6 +25,7 @@ fn bool? FrameScheduler.reduce_motion(self)
 fn void? FrameScheduler.set_reduce_motion(self,bool value)
 {
     App* app=frame_scheduler_app(self)!; FrameState* state=frame_state(app)!;
+    state.manual_reduce_motion=value;state.motion_policy=platform::preferences::FollowPolicy.MANUAL;
     if (state.reduce_motion==value) return;
     state.reduce_motion=value; app.invalidate()!;
 }

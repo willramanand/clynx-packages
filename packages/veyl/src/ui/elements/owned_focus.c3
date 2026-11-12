@@ -9,6 +9,7 @@ fn State*? owned_focus_tree(gpui::FocusHandle owner,Tree* tree) @private
 fn void? gpui::FocusHandle.focus(self,Tree* tree)
 {
     State* state=owned_focus_tree(self,tree)!;
+    if(state.focus_disabled)return;
     gpui::WeakFocusHandle weak=self.downgrade()!; ElementId binding=focus_binding(state,weak);
     ElementId target=focus_entry(state.focus_entries[:state.focus_count],binding).id;
     if (state.focus_trap_count && !focus_allowed(state,target)) return FOCUS_TRAPPED~;

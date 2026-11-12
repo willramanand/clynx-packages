@@ -11,7 +11,7 @@ struct RoutedBatch { windows::AnyWindowHandle window; input::Batch input; }
 // Keep registry tombstones in the address-stable Host through close; copied
 // window handles may still perform checked failure while Host storage lives.
 struct Host { Host* anchor; State* state; windows::Registry windows; bool closed; }
-struct State @private { windows::Registry* windows; backend::Driver driver; backend::WindowServices services; input::Batch scratch; uint cursor; bool busy,pending_poll,pending_dpi_valid; DpiSnapshot pending_dpi; windows::AnyWindowHandle pending_window; }
+struct State @private { windows::Registry* windows; backend::Driver driver; backend::WindowServices services; input::Batch scratch; uint cursor; bool busy,pending_poll,pending_dpi_valid,preferences_dirty; DpiSnapshot pending_dpi; windows::AnyWindowHandle pending_window; }
 fn State*? host_state(Host* host) @private
 {
     if (!host || !host.anchor || host.closed) return HOST_CLOSED~;
@@ -123,11 +123,12 @@ fn Step? consume_pending_poll(State* state,RoutedBatch* output) @private
     validate_logical_batch(&state.scratch,geometry)!;
     prepare_accessibility_demand(state,handle)!;
     (void)prepare_dpi_layout(state,handle,geometry,true)!;
+    if(record.remove_requested)return consume_pending_poll(state,output);
     publish_committed_accessibility(state,handle)!;
     input::KeyTicket pending;
     foreach(event : state.scratch.events()!)if(event.key_ticket.present())pending=event.key_ticket;
     record.desktop.pending=pending;
-    if(state.scratch.dirty)record.desktop.needs_present=true;
+    if(state.scratch.dirty)record.desktop.needs_present=true;mark_preferences(state,&state.scratch);
     state.pending_poll=false;state.pending_dpi_valid=false;state.pending_window={};
     if(!state.scratch.count && !state.scratch.dirty)return Step.IDLE;
     // Copy directly into caller storage; a second large aggregate temporary
@@ -199,19 +200,23 @@ fn uint? Host.draw(&self)
     State* state=host_state(self)!; state.busy=true; defer state.busy=false;
     gpui::App* app=state.windows.app;
     if (app.active_scopes || app.flushing || app.global_mutating) return gpui::BORROW_CONFLICT~;
-    (void)app.take_redraw()!; defer catch app.dirty=true;
+    defer catch app.dirty=true;
+    apply_pending_preferences(state)!;
+    (void)app.take_redraw()!;
     uint presented=0;
     for (uint index=0;index < 64;index++)
     {
         windows::Record* record=state.windows.slots[index].record;
         if (!record || !record.desktop.target) continue;
+        windows::AnyWindowHandle handle=handle_for(state,index);
+        if(record.remove_requested){handle.remove()!;continue;}
         // An explicit logical pause must not be revived by the last native
         // extent. A consumed native batch or nonempty set_bounds resumes it.
         if(!record.bounds.width || !record.bounds.height)continue;
-        windows::AnyWindowHandle handle=handle_for(state,index);
         DpiSnapshot geometry=current_dpi(state,handle,record.desktop_size)!;
         prepare_accessibility_demand(state,handle)!;
         (void)prepare_dpi_layout(state,handle,geometry,true)!;
+        if(record.remove_requested){handle.remove()!;continue;}
         publish_committed_accessibility(state,handle)!;
         if(!geometry.device.width || !geometry.device.height)continue;
         record.desktop_busy=true; defer record.desktop_busy=false;

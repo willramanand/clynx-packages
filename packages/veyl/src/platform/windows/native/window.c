@@ -17,6 +17,7 @@
 #include "input_pointer.h"
 #include "window_modal.h"
 #include "window_drop.h"
+#include "window_preferences.h"
 
 struct NativeWindow {
     HWND window;
@@ -105,6 +106,7 @@ static uint32_t modifiers(void) {
 static void enqueue(NativeWindow* app, InputEvent event) {
     app->input.dirty = 1;
     if (app->input.overflow) return;
+    if(app->input.count&&event.kind==INPUT_PREFERENCES_CHANGED&&app->input.events[app->input.count-1].kind==INPUT_PREFERENCES_CHANGED)return;
     if(app->input.count&&event.kind==INPUT_FILE_PENDING){InputEvent* previous=&app->input.events[app->input.count-1];if(previous->kind==INPUT_FILE_PENDING&&previous->file_window==event.file_window&&previous->file_session==event.file_session){*previous=event;return;}}
     if (app->input.count && input_pointer_coalesces(&app->input.events[app->input.count-1],&event)) {
         app->input.events[app->input.count-1]=event; return;
@@ -156,6 +158,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     if (!app) return DefWindowProcW(window, msg, wp, lp);
     if(msg==WM_DESTROY||msg==WM_NCDESTROY)(void)window_drop_disable(&app->file_drop);
     if(msg==WM_CLOSE||msg==WM_DESTROY||msg==WM_NCDESTROY){WindowModalApi api=modal_api();(void)window_modal_end(&api,&app->modal,window);}
+    if(!app->closed&&window_preferences_message(msg,wp,lp))simple_event(app,INPUT_PREFERENCES_CHANGED);
     if (accessibility_wake(app,window,msg,wp,lp)) return 0;
     if (app->a11y_provider && app->a11y_message) {
         intptr_t result=0;
@@ -690,7 +693,7 @@ uint32_t platform_input_fact(uint32_t index) {
         INPUT_KEY_OEM_1, INPUT_KEY_OEM_PLUS, INPUT_KEY_OEM_COMMA, INPUT_KEY_OEM_MINUS, INPUT_KEY_OEM_PERIOD, INPUT_KEY_OEM_2, INPUT_KEY_OEM_3, INPUT_KEY_OEM_4, INPUT_KEY_OEM_5, INPUT_KEY_OEM_6, INPUT_KEY_OEM_7, INPUT_KEY_OEM_8, INPUT_KEY_OEM_102, INPUT_KEY_NUMPAD_0, INPUT_KEY_NUMPAD_1, INPUT_KEY_NUMPAD_2, INPUT_KEY_NUMPAD_3, INPUT_KEY_NUMPAD_4, INPUT_KEY_NUMPAD_5, INPUT_KEY_NUMPAD_6, INPUT_KEY_NUMPAD_7, INPUT_KEY_NUMPAD_8, INPUT_KEY_NUMPAD_9, INPUT_KEY_NUMPAD_MULTIPLY, INPUT_KEY_NUMPAD_ADD, INPUT_KEY_NUMPAD_SEPARATOR, INPUT_KEY_NUMPAD_SUBTRACT, INPUT_KEY_NUMPAD_DECIMAL, INPUT_KEY_NUMPAD_DIVIDE, INPUT_KEY_NUMPAD_ENTER, INPUT_KEY_MODIFIER_SHIFT, INPUT_KEY_MODIFIER_CONTROL, INPUT_KEY_MODIFIER_ALT, INPUT_KEY_MODIFIER_SUPER, INPUT_KEY_MODIFIER_FUNCTION, INPUT_KEY_CONTEXT_MENU, INPUT_FUNCTION, INPUT_KEY_ABNT_C1, INPUT_KEYBOARD_LAYOUT, INPUT_MODIFIERS_CHANGED, INPUT_MODIFIERS_SYNC, INPUT_WHEEL_HORIZONTAL, offsetof(InputEvent,button), offsetof(InputEvent,pressed_button), offsetof(InputEvent,click_count), INPUT_LEAVE, INPUT_BUTTON_NONE, INPUT_BUTTON_LEFT, INPUT_BUTTON_RIGHT, INPUT_BUTTON_MIDDLE, INPUT_BUTTON_BACK, INPUT_BUTTON_FORWARD,
         offsetof(InputEvent,file_window),offsetof(InputEvent,file_session),offsetof(InputEvent,file_first),offsetof(InputEvent,file_count),
         offsetof(Input,file_count),offsetof(Input,file_spans),offsetof(Input,file_bytes),32,65536,4096,
-        INPUT_FILE_ENTER,INPUT_FILE_PENDING,INPUT_FILE_SUBMIT,INPUT_FILE_EXIT
+        INPUT_FILE_ENTER,INPUT_FILE_PENDING,INPUT_FILE_SUBMIT,INPUT_FILE_EXIT,INPUT_PREFERENCES_CHANGED
     };
     return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

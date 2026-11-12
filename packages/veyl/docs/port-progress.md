@@ -182,3 +182,5 @@ T198 earns the original native Windows provider milestone through an actual
 hidden production window/provider/client protocol smoke. Broader AT and native
 focus/text-action qualification remain unearned. Fixed58%overall/64%Windows;
 see [focused evidence](validation-hidden-provider.md).
+
+T196/T197/T199 are integrated: committed focus observations, explicit system preferences and typography authoring. Four964-input O1 runtime modes,93 compiler rejections and67 tooling tests pass. Fixed58%overall/64%Windows; see [evidence](validation-focus-preferences-typography.md).

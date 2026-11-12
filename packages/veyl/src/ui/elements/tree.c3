@@ -2,6 +2,7 @@
 // Reference: Zed f0d896f2c18a543335eb155f729d36b624695591, crates/gpui/src/element.rs.
 // Built-in elements use the checked Taffy bridge; Rust trait/API parity is incomplete.
 module ui::elements;
+import ui::typography @public;
 import ui, gpu, gpui @public, std::math, input, input::bindings, text, text::editing, text::grapheme;
 import image;
 import ui::list @public;
@@ -75,6 +76,7 @@ struct Element
     uint max_text_lines,color_palette;
     text::FontRun[] run_styles; // borrowed until Frame/owned-description admission
     text::TextRun[] styled_runs;
+    ui::typography::TextPaint* typography_paint; // borrowed optional authored paint, copied at admission
     bool rich,wrap_text,hard_text,colored_text; // hard_text is recomputed from copied source at admission
     editing::Selection selection;
     editing::Range marked_range;
@@ -305,6 +307,8 @@ struct State @private
     TrackedFocus[LIMIT] tracked_focus;
     uint tracked_focus_count;
     gpui::WeakFocusHandle logical_focus;
+    gpui::FocusSnapshot committed_focus_snapshot,staged_focus_snapshot;
+    bool focus_disabled;
     ElementId[LIMIT] focus_scopes,candidate_focus_scopes;
     uint focus_scope_count,candidate_focus_scope_count;
     FocusTrapEntry[DEPTH] focus_traps;
@@ -392,7 +396,7 @@ fn bool valid_element(Element e) @private =>
     e.color_palette<=65535 && (!e.colored_text || (e.shaped && !e.editable)) &&
     (!(e.overflow.enabled || e.max_text_lines) || (e.shaped && !e.editable)) &&
     (!e.composing || e.editable) && (!e.run_styles.len || (e.shaped && !e.editable)) &&
-    (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) && e.event_listeners.valid() && e.semantic_description.valid() &&
+    valid_typography_paint(e.typography_paint,e.shaped,e.editable) && (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) && e.event_listeners.valid() && e.semantic_description.valid() &&
     (!(e.scrolls || e.scrolls_x) || e.is_container) &&
     (!e.has_tracker || e.scrolls || e.scrolls_x) && (!e.has_focus_scope || e.is_container) &&
     ui::valid_shadows(e.shadow_styles) && (!e.has_gradient || e.gradient_fill.valid()) && finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color) && finite_color(e.border_color);
@@ -489,6 +493,7 @@ fn void copy_description(State* state, NodeData* node, Element element, image::R
     node.style.text = "";
     node.style.run_styles={}; node.font_runs=runs;
     node.style.styled_runs={}; node.styled_runs=styled;
+    node.style.typography_paint=null;
     node.style.image_source = {}; node.image_run = image_run;
     node.style.tracker={};
     node.style.focus_tracker={};
@@ -519,6 +524,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     if (root.run_styles.len) runs=root.hard_text ? text::paragraph_runs(root.text,root.run_styles)! : text::font_runs(root.text,root.run_styles)!;
     text::TextRuns styled;
     if (root.rich) styled=root.hard_text ? text::paragraph_styles(root.text,root.styled_runs)! : text::text_runs(root.text,root.styled_runs)!;
+    normalize_typography(&root,&runs,&styled)!;
     if (root.text.len > state.text.len) return CAPACITY~;
     if (state.epoch == ulong::max) return GENERATION_EXHAUSTED~;
     state.staging.images.reset()!;
@@ -608,6 +614,7 @@ fn Node? Frame.add(self, Node parent, Element element)
     if (element.run_styles.len) runs=element.hard_text ? text::paragraph_runs(element.text,element.run_styles)! : text::font_runs(element.text,element.run_styles)!;
     text::TextRuns styled;
     if (element.rich) styled=element.hard_text ? text::paragraph_styles(element.text,element.styled_runs)! : text::text_runs(element.text,element.styled_runs)!;
+    normalize_typography(&element,&runs,&styled)!;
     for (uint child = owner.first_child; child; child = state.nodes[child - 1].next_sibling)
     {
         if (state.nodes[child - 1].style.key == element.key) return DUPLICATE_KEY~;
@@ -847,6 +854,7 @@ fn void? Frame.commit(self)
     if(state.listeners || state.semantics)listener_guard=enter_listener_tree(self.tree)!;
     defer {if(listener_guard<64)leave_listener_tree(listener_guard);}
     prepare_semantics(state)!;
+    stage_focus_snapshot(state);
     drop_customs(state);
     state.namespaces=state.namespace_candidates;
     foreach (index, slot : state.candidate)
@@ -880,6 +888,7 @@ fn void? Frame.commit(self)
     state.active = false;
     state.layout_dirty = false;
     publish_semantics(state);
+    state.committed_focus_snapshot=state.staged_focus_snapshot;
     if (!chord_context_retained(state)) retire_chords(state);
     bool eligible = false;
     foreach (hit : state.hits[:state.hit_count])

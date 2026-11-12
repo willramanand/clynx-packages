@@ -42,3 +42,9 @@ Kit excluded. API-symbol and engineering-hours percentages remain unset.
 
 Run contract and primary API/source attribution:
 [hidden provider smoke](../tests/native-smoke/README.md).
+
+A subsequent include-search correction keeps future verification freezes valid.
+The unchanged hidden protocol passes again against the combined930-input wave.
+Updated captured harness SHA256: `eaefa09288d0e069e70ec45f7117ed48008fb5c56a0c987aae41a53adc049886`;
+updated executable SHA256: `3eb73cedbec296833c092fef919a27af3181b802787925c3b39e0cbee7674fee`.
+The runner hash is unchanged.

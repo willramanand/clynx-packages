@@ -23,6 +23,7 @@ fn void? Tree.focus(&self, ElementId id)
         (void)resolve(self, id)!;
         if (!focus_entry(state.focus_entries[:state.focus_count], id).id.slot) return NOT_FOCUSABLE~;
     }
+    if(state.focus_disabled)return;
     if (!focus_allowed(state,id)) return FOCUS_TRAPPED~;
     gpui::WeakFocusHandle owner=tracked_focus(state,id);
     if (!state.focused.equals(id) || !gpui::same_focus_weak(state.logical_focus,owner))
@@ -149,7 +150,7 @@ fn ui::Action? dispatch_default(Tree* self, input::Event event) @private
         case input::Kind.FOCUS_IN: self.window_focus(true)!;
         case input::Kind.FOCUS_OUT: self.window_focus(false)!;
         case input::Kind.RESIZE: self.invalidate_layout()!;
-        case input::Kind.MODIFIERS_CHANGED: case input::Kind.MODIFIERS_SYNC: return (ui::Action)0;
+        case input::Kind.MODIFIERS_CHANGED: case input::Kind.MODIFIERS_SYNC: case input::Kind.PREFERENCES_CHANGED: return (ui::Action)0;
         case input::Kind.TEXT: return (ui::Action)0; // Editing belongs to the focused model/controller.
         case input::Kind.TEXT_BOUNDARY:
             retire_chords(state); state.key_arm = {}; self.app.invalidate()!; return (ui::Action)0;

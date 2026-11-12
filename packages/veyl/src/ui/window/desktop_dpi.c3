@@ -107,6 +107,7 @@ fn bool? Host.sync_text_input(&self,windows::AnyWindowHandle handle,bool composi
     state.busy=true;defer state.busy=false;
     DpiSnapshot snapshot=current_dpi(state,handle,record.desktop_size)!;
     (void)prepare_dpi_layout(state,handle,snapshot,true)!;
+    if(record.remove_requested){handle.remove()!;return false;}
     input::TextInput settings;
     if(snapshot.device.width && snapshot.device.height && record.bounds.width && record.bounds.height)settings=record.tree.text_input(composing)!;
     record.desktop_busy=true;defer record.desktop_busy=false;

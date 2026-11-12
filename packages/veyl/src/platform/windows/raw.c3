@@ -165,7 +165,7 @@ const uint[] INPUT_FACTS = {
     (uint)input::Key.OEM_1, (uint)input::Key.OEM_PLUS, (uint)input::Key.OEM_COMMA, (uint)input::Key.OEM_MINUS, (uint)input::Key.OEM_PERIOD, (uint)input::Key.OEM_2, (uint)input::Key.OEM_3, (uint)input::Key.OEM_4, (uint)input::Key.OEM_5, (uint)input::Key.OEM_6, (uint)input::Key.OEM_7, (uint)input::Key.OEM_8, (uint)input::Key.OEM_102, (uint)input::Key.NUMPAD_0, (uint)input::Key.NUMPAD_1, (uint)input::Key.NUMPAD_2, (uint)input::Key.NUMPAD_3, (uint)input::Key.NUMPAD_4, (uint)input::Key.NUMPAD_5, (uint)input::Key.NUMPAD_6, (uint)input::Key.NUMPAD_7, (uint)input::Key.NUMPAD_8, (uint)input::Key.NUMPAD_9, (uint)input::Key.NUMPAD_MULTIPLY, (uint)input::Key.NUMPAD_ADD, (uint)input::Key.NUMPAD_SEPARATOR, (uint)input::Key.NUMPAD_SUBTRACT, (uint)input::Key.NUMPAD_DECIMAL, (uint)input::Key.NUMPAD_DIVIDE, (uint)input::Key.NUMPAD_ENTER, (uint)input::Key.MODIFIER_SHIFT, (uint)input::Key.MODIFIER_CONTROL, (uint)input::Key.MODIFIER_ALT, (uint)input::Key.MODIFIER_SUPER, (uint)input::Key.MODIFIER_FUNCTION, (uint)input::Key.CONTEXT_MENU, (uint)input::FUNCTION, (uint)input::Key.ABNT_C1, (uint)input::Kind.KEYBOARD_LAYOUT, (uint)input::Kind.MODIFIERS_CHANGED, (uint)input::Kind.MODIFIERS_SYNC, (uint)input::Kind.WHEEL_HORIZONTAL, (uint)$reflect(Event.button).offset, (uint)$reflect(Event.pressed_button).offset, (uint)$reflect(Event.click_count).offset, (uint)input::Kind.LEAVE, (uint)input::MouseButton.NONE, (uint)input::MouseButton.LEFT, (uint)input::MouseButton.RIGHT, (uint)input::MouseButton.MIDDLE, (uint)input::MouseButton.BACK, (uint)input::MouseButton.FORWARD,
     (uint)$reflect(Event.file_window).offset,(uint)$reflect(Event.file_session).offset,(uint)$reflect(Event.file_first).offset,(uint)$reflect(Event.file_count).offset,
     (uint)$reflect(Input.file_count).offset,(uint)$reflect(Input.file_spans).offset,(uint)$reflect(Input.file_bytes).offset,input::FILE_PATH_COUNT,input::FILE_BYTES,input::FILE_PATH_LIMIT,
-    (uint)input::Kind.FILE_ENTER,(uint)input::Kind.FILE_PENDING,(uint)input::Kind.FILE_SUBMIT,(uint)input::Kind.FILE_EXIT
+    (uint)input::Kind.FILE_ENTER,(uint)input::Kind.FILE_PENDING,(uint)input::Kind.FILE_SUBMIT,(uint)input::Kind.FILE_EXIT,(uint)input::Kind.PREFERENCES_CHANGED
 };
 fn bool verify_input_abi()
 {
@@ -174,7 +174,7 @@ fn bool verify_input_abi()
 }
 fn input::Event? decode(Event raw)
 {
-    if (raw.kind < 1 || raw.kind > (uint)input::Kind.FILE_EXIT || raw.key > (uint)input::LAST_KEY || raw.repeat > 1 || raw.button>5 || raw.pressed_button>5 ||
+    if (raw.kind < 1 || raw.kind > (uint)input::Kind.PREFERENCES_CHANGED || raw.key > (uint)input::LAST_KEY || raw.repeat > 1 || raw.button>5 || raw.pressed_button>5 ||
         raw.key_text.mode > (uint)input::KeyTextMode.PREFER_CHARACTER ||
         (raw.modifiers & ~(uint)input::ALL_MODIFIERS)) return input::INVALID_EVENT~;
     bool modifier = raw.kind == (uint)input::Kind.MODIFIERS_CHANGED || raw.kind == (uint)input::Kind.MODIFIERS_SYNC;

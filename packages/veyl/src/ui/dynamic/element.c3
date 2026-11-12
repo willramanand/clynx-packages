@@ -82,12 +82,14 @@ fn Description*? description(Registry* registry, el::Element source) @private
         if (source.editable) { text::valid(source.text,source.font_size)!; }
         else { text::valid_paragraph(source.text,source.font_size)!; }
         source.hard_text=!source.editable && text::has_hard_lines(source.text);
+        source.font_face=source.font_face.canonical()!;source.text_options=source.text_options.canonical()!;
         source.overflow=source.overflow.canonical()!;
     }
     text::FontRuns runs;
     if (source.run_styles.len) runs=source.hard_text ? text::paragraph_runs(source.text,source.run_styles)! : text::font_runs(source.text,source.run_styles)!;
     text::TextRuns styled;
     if (source.rich) styled=source.hard_text ? text::paragraph_styles(source.text,source.styled_runs)! : text::text_runs(source.text,source.styled_runs)!;
+    el::normalize_typography(&source,&runs,&styled)!;
     Description* result=mem::new(Description);
     result.value=source; result.value.image_source={}; result.value.tracker={}; result.value.focus_tracker={}; result.value.shadow_styles={};result.value.event_listeners={};
     result.value.semantic_description={};

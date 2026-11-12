@@ -27,5 +27,5 @@ fn modal_desktop::ModalResult? poll_modal_signal(RendererOwner owner,input::Batc
     ModalInvocation invocation={.state=state,.repaint=repaint,.context=context};
     modal_desktop::ModalResult result=modal_window::poll_modal(state.window,output,wait,timeout,signal,&modal_tick,&invocation)!;
     if(invocation.error)result.repaint_error=invocation.error;
-    if(result.captured)state.input=output.size;return result;
+    if(result.captured){state.input=output.size;mark_preferences(state,output);}return result;
 }

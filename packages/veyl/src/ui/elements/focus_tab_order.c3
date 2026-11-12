@@ -7,6 +7,7 @@ fn gpui::FocusInfo tab_info(State* state,ElementId id) @private
 }
 fn void tab_scope_focus(State* state,bool reverse) @private
 {
+    if(state.focus_disabled)return;
     ElementId[LIMIT] choices; int[LIMIT] indices; bool[LIMIT] stops; uint count=0;
     foreach (entry : state.focus_entries[:state.focus_count])
     {

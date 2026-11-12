@@ -21,7 +21,8 @@
     "src/platform/displays.c3",
     "src/platform/windowing.c3",
     "src/platform/window_chrome.c3",
-    "src/platform/window_drop.c3"
+    "src/platform/window_drop.c3",
+    "src/platform/preferences.c3"
   ],
   "testDirectories": [
     "tests/unit",
@@ -44,7 +45,8 @@
       "nativeSources": [
         "src/platform/windows/native/window.c",
         "src/platform/windows/native/signal.c",
-        "src/platform/windows/services/native/services_prompt.c"
+        "src/platform/windows/services/native/services_prompt.c",
+        "src/platform/windows/native/preferences.c"
       ],
       "verificationSources": [
         "tests/abi/generated_wgpu.c",
@@ -139,6 +141,8 @@
     "src/platform/windowing.c3",
     "src/platform/window_chrome.c3",
     "tests/support/window_chrome.c3",
-    "src/platform/window_drop.c3"
+    "src/platform/window_drop.c3",
+    "src/platform/preferences.c3",
+    "tests/support/preferences.c3"
   ]
 }

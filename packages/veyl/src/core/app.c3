@@ -49,6 +49,7 @@ struct ObserverSlot
     typeid global_type, event_type;
     EventDeliverFn event_deliver;
     ReleaseDeliver release_deliver;WindowNoticeDeliver window_deliver;
+    FocusDeliver focus_deliver;FocusChangeKind focus_kind;WeakFocusHandle focus_watch;
     WindowNoticeKind lifecycle_kind;WindowRoute lifecycle_route;
     CreationDeliver creation_deliver;
     typeid creation_type;
@@ -321,7 +322,7 @@ fn Subscription? subscribe(App* app, EntityId subject, EntityId target,
     ObserverSlot* slot=&app.observers[index];slot.generation++;
     slot.subject=subject;slot.target=target;slot.state=state;slot.deliver=deliver;slot.drop=drop;
     slot.active=!pending;slot.pending=pending;slot.running=false;slot.kind=EffectKind.ENTITY;
-    slot.payload=null;slot.value_type={};slot.order=++app.observer_order;slot.event_deliver=null;
+    slot.payload=null;slot.value_type={};slot.order=++app.observer_order;slot.event_deliver=null;slot.focus_deliver=null;slot.focus_watch={};slot.focus_kind=FocusChangeKind.FOCUS;
     volatile_dependency_reads(app);
     if(pending)queue_observer_activation(app,index,slot.generation);
     return {app,app.identity,slot.generation,index+1};

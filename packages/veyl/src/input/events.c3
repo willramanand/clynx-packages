@@ -3,7 +3,7 @@ module input;
 import std::math, text::unicode;
 excuse { OVERFLOW, INVALID_EVENT, PLATFORM_ERROR, KEY_PENDING, STALE_KEY }
 const CAPACITY = 128;
-enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END, TEXT_BOUNDARY, KEYBOARD_LAYOUT, MODIFIERS_CHANGED, MODIFIERS_SYNC, WHEEL_HORIZONTAL, LEAVE, FILE_ENTER, FILE_PENDING, FILE_SUBMIT, FILE_EXIT }
+enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END, TEXT_BOUNDARY, KEYBOARD_LAYOUT, MODIFIERS_CHANGED, MODIFIERS_SYNC, WHEEL_HORIZONTAL, LEAVE, FILE_ENTER, FILE_PENDING, FILE_SUBMIT, FILE_EXIT, PREFERENCES_CHANGED }
 enum MouseButton : uint { NONE, LEFT, RIGHT, MIDDLE, BACK, FORWARD }
 typedef Scalar = uint;
 fn bool valid_scalar(Scalar value) => (uint)value <= 0x10ffff && ((uint)value < 0xd800 || (uint)value > 0xdfff);
@@ -99,7 +99,7 @@ fn bool Event.valid(self)
         case Kind.CANCEL: case Kind.FOCUS_IN: case Kind.FOCUS_OUT: return true;
         case Kind.COMPOSITION_START: case Kind.COMPOSITION_END: return self.key == Key.NONE;
         case Kind.TEXT_BOUNDARY: case Kind.KEYBOARD_LAYOUT: return self.key == Key.NONE;
-        case Kind.MODIFIERS_CHANGED: case Kind.MODIFIERS_SYNC: return self.key == Key.NONE && !self.repeat;
+        case Kind.MODIFIERS_CHANGED: case Kind.MODIFIERS_SYNC: case Kind.PREFERENCES_CHANGED: return self.key == Key.NONE && !self.repeat;
         default: return false;
     }
 }

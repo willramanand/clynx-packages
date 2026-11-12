@@ -21,7 +21,7 @@ fn void end_context(Context context) @private
 {
     Record* record=context_data(context)!!;
     gpui::pop_window_route(record.route_scope); record.route_scope={}; record.access=Access.NONE;
-    if (record.remove_requested && !record.desktop_busy) context.handle.remove()!!;
+    if (record.remove_requested && !record.desktop_busy && !record.focus_dispatching) context.handle.remove()!!;
 }
 macro void? AnyWindowHandle.@update(self, gpui::App* app; @body(Context window))
 {
@@ -33,7 +33,7 @@ fn gpui::App*? Context.app(self) { (void)context_data(self)!; return self.handle
 fn views::AnyView? Context.root_clone(self) => context_data(self)!.root.clone();
 fn void? Context.refresh(self) { (void)context_data(self)!; self.handle.refresh()!; }
 fn void? Context.remove_window(self) { context_data(self)!.remove_requested=true; }
-fn bool? render_window(AnyWindowHandle self,ModalAccess* permit=null) @private
+fn bool? render_window_body(AnyWindowHandle self,ModalAccess* permit=null) @private
 {
     Record* record=access(self)!; gpui::App* app=self.registry.app;
     if (record.access != Access.NONE || (record.desktop_busy && !valid_modal_access(permit,self)) || self.registry.mutating || app.capture.active) return WINDOW_BUSY~;
@@ -60,6 +60,18 @@ fn bool? render_window(AnyWindowHandle self,ModalAccess* permit=null) @private
     gpui::publish_render_window_routes(app,routes);
     record.dependencies=app.capture.reads;
     record.dirty=record.dirty || app.capture.changed;
+    return true;
+}
+fn bool? render_window(AnyWindowHandle self,ModalAccess* permit=null) @private
+{
+    Record* record=access(self)!;if(record.focus_dispatching)return WINDOW_BUSY~;
+    gpui::FocusSnapshot previous=record.tree.state.committed_focus_snapshot;
+    bool rendered=render_window_body(self,permit)!;if(!rendered)return false;
+    // A callback fault is postcommit. Preserve actual Scene/pending presentation.
+    record.desktop.needs_present=true;
+    fault callback_error;if(catch error=deliver_committed_focus(self,previous))callback_error=error;
+    if(record.remove_requested&&!record.desktop.target&&!record.desktop_busy)self.remove()!;
+    if(callback_error)return callback_error~;
     return true;
 }
 fn bool? AnyWindowHandle.render(self)=>render_window(self);

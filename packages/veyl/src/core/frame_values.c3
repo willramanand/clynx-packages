@@ -3,6 +3,7 @@
 // This C3 facade is App-global, timer-paced and explicitly after presentation;
 // it is not a native/per-window display link. App storage outlives its handles.
 module gpui;
+import platform::preferences;
 excuse { STALE_FRAME, STALE_FRAME_SCOPE, FRAME_BUSY, INVALID_FRAME_CLOCK }
 const FRAME_LIMIT=64;
 const DEFAULT_FRAME_INTERVAL_MS=16;
@@ -26,7 +27,8 @@ struct FrameState @private
 {
     FrameSlot[FRAME_LIMIT] slots;
     ulong epoch_ms,order,number,last_ms;
-    bool delivering,reduce_motion,has_presented;
+    bool delivering,reduce_motion,has_presented,manual_reduce_motion;
+    preferences::FollowPolicy motion_policy;
 }
 struct FrameAdmission @private
 {

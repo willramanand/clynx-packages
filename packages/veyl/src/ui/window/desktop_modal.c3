@@ -34,6 +34,7 @@ fn modal_driver::ModalPaint? host_modal_repaint(void* value,ModalTick tick) @pri
         if(!geometry.device.width||!geometry.device.height)continue;
         if(current&&tick.native_dirty)record.desktop.needs_present=true;
         bool rendered=current ? modal_windows::render_modal(permit)! : handle.render()!;
+        if(record.remove_requested){if(current)return{.stop=true};handle.remove()!;continue;}
         if(rendered)record.desktop.needs_present=true;
         if(record.desktop.needs_present){
             bool busy=record.desktop_busy;record.desktop_busy=true;defer record.desktop_busy=busy;

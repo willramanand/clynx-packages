@@ -37,6 +37,7 @@ fn ElementId first_scope_focus(State* state) @private
 }
 fn void focus_boundary(State* state,ElementId target) @private
 {
+    if(state.focus_disabled)return;
     listener_focus_boundary(state);
     retire_chords(state); cancel_held(state); select_element_focus(state,target);
 }
@@ -65,6 +66,7 @@ fn void? Tree.pop_focus_trap(&self,FocusTrap token)
 }
 fn void restore_focus_target(State* state,ElementId saved,gpui::WeakFocusHandle owner) @private
 {
+    if(state.focus_disabled)return;
     if (gpui::focus_weak_alive(owner))
     {
         ElementId binding=focus_binding(state,owner);
@@ -81,6 +83,7 @@ fn void restore_focus_target(State* state,ElementId saved,gpui::WeakFocusHandle 
 // never visits this path and cannot alter the committed trap stack or focus.
 fn void commit_focus_scopes(State* state) @private
 {
+    if(state.focus_disabled)return;
     bool boundary=false; ElementId saved=state.focused; gpui::WeakFocusHandle owner=state.logical_focus;
     for (uint i=0;i<state.focus_trap_count;i++)
     {

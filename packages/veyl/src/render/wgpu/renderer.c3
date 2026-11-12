@@ -5,7 +5,7 @@ import wgpu::raw @public, platform::window @public, gpu::surface @public, platfo
 import ownership::lease @public;
 import platform::wake @public;
 import platform::windowing;
-import accessibility,gpui::desktop;
+import accessibility,gpui::desktop,platform::preferences @public;
 import std::atomic, std::io, std::math, libc, input, text, render::color, image;
 
 const char[*] SHADER = $embed("shaders/quad.wgsl");
@@ -38,7 +38,7 @@ struct State @private
     w::WGPUBindGroup atlas_group;
     w::WGPUSurfaceConfiguration config;
     Atomic{uint} errors;
-    bool configured,modal_polling;
+    bool configured,modal_polling;platform::preferences::FrameBinding frame_preferences;
     uint retries;
     bool adapter_callback_seen;
     bool device_callback_seen;
@@ -345,7 +345,7 @@ fn bool? poll(RendererOwner owner, Input* input, bool wait = true, uint timeout_
     if (!input) return INVALID_SCENE~;
     if(state.modal_polling)return gpui::desktop::MODAL_BUSY~;
     bool alive = win::poll(state.window, input, wait, timeout_ms)!;
-    state.input = input.size;
+    state.input = input.size;mark_preferences(state,input);
     return alive;
 }
 fn void? key_decision(RendererOwner owner, input::KeyTicket ticket, bool consumed)
@@ -359,7 +359,7 @@ fn bool? poll_signal(RendererOwner owner, Input* input, bool wait, uint timeout_
     if (!input) return INVALID_SCENE~;
     if(state.modal_polling)return gpui::desktop::MODAL_BUSY~;
     bool alive = win::poll_signal(state.window, input, wait, timeout_ms, signal)!;
-    state.input = input.size; return alive;
+    state.input = input.size;mark_preferences(state,input); return alive;
 }
 
 // Shared production path for surface drawing and explicit offscreen diagnostics.
@@ -431,6 +431,10 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] imag
     uint width = actual.width;
     uint height = actual.height;
     if (!width || !height) return false;
+    RendererOwner preference_pin;
+    if(state.frame_preferences.policy==platform::preferences::FollowPolicy.FOLLOW_SYSTEM&&state.frame_preferences.dirty)preference_pin=owner.clone()!;
+    defer if(preference_pin.registry)preference_pin.release()!!;
+    refresh_frame_preferences(state)!;
     if (state.config.width != width || state.config.height != height)
     {
         state.config.width = width;

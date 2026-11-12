@@ -1,5 +1,5 @@
 module gpui::desktop;
-import ui::windows @public,platform::windowing;
+import ui::windows @public,platform::windowing,platform::preferences @public;
 alias ch=module platform::windowing;
 fn void? Host.set_window_chrome(&self,ui::windows::AnyWindowHandle handle,ch::ChromeLayout layout)
 {
@@ -23,7 +23,7 @@ fn ch::FrameAccepted? Host.set_frame_appearance(&self,ui::windows::AnyWindowHand
     State* state;ui::windows::Record* record=control_target(self,handle,&state)!;appearance=appearance.canonical()!;
     if(!state.services.frame_set)return ch::UNAVAILABLE~;
     state.busy=true;defer state.busy=false;record.desktop_busy=true;defer record.desktop_busy=false;
-    ch::FrameAccepted result=state.services.frame_set(state.driver.user,record.desktop.target,appearance)!;record.desktop.needs_present=true;return result;
+    ch::FrameAccepted result=state.services.frame_set(state.driver.user,record.desktop.target,appearance)!;record.frame_preferences.policy=preferences::FollowPolicy.MANUAL;record.frame_preferences.manual=appearance;record.frame_preferences.dirty=false;record.desktop.needs_present=true;return result;
 }
 fn ch::FrameAppearanceStatus? Host.frame_appearance(&self,ui::windows::AnyWindowHandle handle)
 {

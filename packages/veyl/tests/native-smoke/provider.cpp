@@ -20,7 +20,7 @@
 #include <thread>
 #include <string>
 extern "C" {
-#include "window.h"
+#include <window.h> // Captured project header supplied by the runner include path.
 }
 using Microsoft::WRL::ComPtr;
 
