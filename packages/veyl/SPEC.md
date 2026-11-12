@@ -520,6 +520,8 @@ V264: staged memory observation ! checked current-process SDK snapshot before/af
 
 V265: GPU backend pixel matrix ! private explicit offscreen backend/factory value per suite, no mutable process override or public raw ABI. Preserve default offscreen constructor; reject adapter mismatch and retain diagnostic ownership/thread/capacity guards. Same unchanged CPU/SDK/authored pixel oracles and tolerances execute general renderer, all background clears/premultiplied alpha, color glyph and retained styled glyph suites under Auto, DX12-only and Vulkan-only. Reset counters per case; reject any mismatch. No window/surface/compositor/visible qualification or default-policy promotion implied.
 
+V266: native auxiliary queue ! bounded front-of-thread auxiliary dispatch before waiting, handling thread/helper-window messages without taking another registered GPUI window message or translating its key. Inspect globally then remove by inspected target/type; HWND-1 restricts thread-message removal. Preserve WM_QUIT, closed/error/overflow guards, pending-key gate and own-window packet order. Return after auxiliary work so caller can process effects; check close before any NULL window-filter pump. SDK fake ownership/race/budget/error checks plus real hidden owned-thread seed red/green; no user input or visible idle causation claim.
+
 ## §T
 
 id|status|task|cites
@@ -796,6 +798,8 @@ T219|x|connect scoped Window key consumer to Host native acknowledgement and ret
 T220|~|investigate and reduce reported prototype idle CPU and memory with actual wake/work/allocation evidence|V175,V198,V206,V224,V263,V264,I.check,I.run
 
 T221|x|qualify explicit offscreen GPU backend selection through four existing independent pixel suites|V265,V264,V175,I.gpu,I.check
+
+T222|x|prevent idle spin from undrained auxiliary thread/helper messages while preserving owned-window key gates|V266,V175,V224,I.input,I.check
 
 ## §B
 
@@ -1364,3 +1368,5 @@ B560|2026-11-12|diagnostic constructor factory alias initially lacked private vi
 B561|2026-11-12|pixel matrix runner used C-style void cast in PowerShell path admission|use PowerShell void cast before focused source validation; V265 unchanged, runner syntax diagnostic
 B562|2026-11-12|pixel runner appended absolute helper path to native builder contract that joins workspace-relative paths|reuse Get-VerificationRelativePath for live/frozen native helper; V175/V265
 B563|2026-11-12|matrix draft used statement-level global C3 conditional and ignored method privacy annotation|use declaration @if for standalone mains and genuinely private nonmethod offscreen opener; V265
+B564|2026-11-12|QS_ALLINPUT/MWMO_INPUTAVAILABLE wait woke on a thread message that HWND-filtered pump never removed|bounded auxiliary-front dispatch with owned-window isolation; real hidden seed38k polls/313ms red, V266
+B565|2026-11-12|native idle runner used sdk output mode rejected by frozen-wave checked/unchecked schema; reconstructed old-source fixture omitted referenced accessibility header|use checked output lane while reporting SDK/O2 scope, copy and hash transitive header before baseline build; V175 unchanged

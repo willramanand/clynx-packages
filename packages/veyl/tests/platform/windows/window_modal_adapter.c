@@ -27,6 +27,7 @@ static UINT_PTR WINAPI modal_set_timer(HWND window,UINT_PTR id,UINT interval,TIM
 static BOOL WINAPI modal_kill_timer(HWND window,UINT_PTR id){require(window!=NULL&&id==WINDOW_MODAL_TIMER,102);timers_stopped++;return TRUE;}
 static BOOL WINAPI modal_post(HWND window,UINT kind,WPARAM wp,LPARAM lp){require(window!=NULL&&kind==WM_CANCELMODE&&!wp&&!lp,103);cancel_posts++;return TRUE;}
 static BOOL WINAPI modal_peek(LPMSG output,HWND window,UINT first,UINT last,UINT remove){
+ if(!window&&remove==PM_NOREMOVE)return FALSE;
  (void)first;(void)last;require(window==subject->window&&remove==PM_REMOVE,104);
  if(!script)return FALSE;*output=(MSG){.hwnd=window,.message=WM_APP+123};script=0;return TRUE;
 }

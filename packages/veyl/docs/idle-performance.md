@@ -88,3 +88,14 @@ The [backend pixel matrix](validation-backend-pixels.md) now exercises both
 restricted-instance candidates against the same offscreen oracles as automatic
 selection. This reduces rendering uncertainty; it does not reproduce visible
 idle CPU, qualify native composition/fallback or ship a memory reduction.
+
+## Confirmed auxiliary-message busy-spin condition
+
+T222 fixes a reproduced thread-queue condition: a message that the old HWND-only
+pump never removed caused almost a full core of polling. In a controlled hidden
+native probe, the old source records46,458 polls/313ms with the message still
+queued; the fixed frozen source records7 polls/359ms and removes it. The latter
+CPU counter does not advance within its resolution. See [fix evidence](validation-auxiliary-idle.md).
+This ships a source fix for that condition. It has not yet established the cause
+of the visible-user observation, and it does not reduce the measured GPU memory
+footprint. T220 remains active.

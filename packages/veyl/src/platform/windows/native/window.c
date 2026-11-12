@@ -508,6 +508,33 @@ int platform_window_poll(NativeWindow* app, int wait, Input* input) {
 int platform_window_poll_timeout(NativeWindow* app, int wait, uint32_t timeout_ms, Input* input) {
     return platform_window_poll_wake(app, wait, timeout_ms, NULL, input);
 }
+/* A HWND-filtered pump leaves thread/SDK-helper messages in QS_ALLINPUT. With
+ * MWMO_INPUTAVAILABLE these can wake every poll forever. Service only auxiliary
+ * messages at the queue front; another GPUI HWND keeps its own key decision. */
+static int queued_owned_window(HWND handle) {
+    /* A closed-but-not-destroyed HWND still belongs to its C3 owner. */
+    for(NativeWindow* current=owned_windows;current;current=current->next_owned)
+        if(current->window==handle && on_thread(current))return 1;
+    return 0;
+}
+static int drain_auxiliary_messages(NativeWindow* app) {
+    int worked=0;
+    for(unsigned n=0;n<64;n++) {
+        MSG next, message;
+        if(!PeekMessageW(&next,NULL,0,0,PM_NOREMOVE))break;
+        if(app->closed||app->input_error||app->input.overflow)break;
+        if(next.hwnd==app->window || (next.hwnd && queued_owned_window(next.hwnd)))break;
+        /* Select the inspected target/type rather than removing an arbitrary
+         * new front message after Peek dispatches nonqueued sent messages. */
+        HWND filter=next.hwnd?next.hwnd:(HWND)-1;
+        if(!PeekMessageW(&message,filter,next.message,next.message,PM_REMOVE))break;
+        worked=1;
+        if(message.message==WM_QUIT){thread_quit_requested=1;break;}
+        TranslateMessage(&message);DispatchMessageW(&message);
+        if(app->closed||app->input_error||app->input.overflow)break;
+    }
+    return worked;
+}
 static int window_poll_body(NativeWindow* app, int wait, uint32_t timeout_ms, void* signal, Input* input) {
     const InputKeyTextApi key_text_api = {&GetKeyboardState, &GetKeyboardLayout, &ToUnicodeEx};
     if (!on_thread(app) || !input) return -2;
@@ -515,9 +542,13 @@ static int window_poll_body(NativeWindow* app, int wait, uint32_t timeout_ms, vo
     if (app->input_error) return -2;
     if (app->closed || thread_quit_requested) return 0;
     if (app->pending_key) return -3;
+    int auxiliary=drain_auxiliary_messages(app);
+    if(app->input.overflow)return -1;
+    if(app->input_error)return -2;
+    if(app->closed||thread_quit_requested)return 0;
     int waited = signal
-        ? input_wait_wake(&MsgWaitForMultipleObjectsEx, wait, app->input.dirty, app->input.count, timeout_ms, (HANDLE)signal)
-        : input_wait(&MsgWaitForMultipleObjectsEx, wait, app->input.dirty, app->input.count, timeout_ms);
+        ? input_wait_wake(&MsgWaitForMultipleObjectsEx, wait&&!auxiliary, app->input.dirty, app->input.count, timeout_ms, (HANDLE)signal)
+        : input_wait(&MsgWaitForMultipleObjectsEx, wait&&!auxiliary, app->input.dirty, app->input.count, timeout_ms);
     if (!waited) return -2;
     MSG msg;
     // A thread queue contains messages for every native window. Taking a

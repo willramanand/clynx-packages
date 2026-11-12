@@ -221,3 +221,8 @@ T221 qualifies three explicit offscreen backends in checked/unchecked O1:570
 frames and16,224,768 channel comparisons, no mismatches. Complete native and
 portable suites plus67 tooling tests pass. Native surface/default policy remains
 unchanged; planning stays61% overall /68% Windows, with T220 still active.
+
+T222 fixes the controlled native auxiliary-message busy spin and updates the
+checked core-only prototype executable. Full native/portable suites,67 tooling
+tests, actual hidden seed regression and prototype headless checks pass. Visible
+user causation and memory work remain open; planning stays61% overall /68% Windows.

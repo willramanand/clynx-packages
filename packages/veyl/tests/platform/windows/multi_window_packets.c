@@ -5,14 +5,28 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
-static MSG queue[32];
-static unsigned test_queue_count, translated_keys;
+static MSG queue[256];
+static unsigned test_queue_count, translated_keys,wait_calls,auxiliary_calls;
+#define AUX_WINDOW ((HWND)(uintptr_t)0x87654)
+static HWND inject_before_remove;
+static void* auxiliary_target;
+static void* close_on_global_peek;
+static void fake_close_from_peek(void*);
 static BOOL WINAPI fake_peek(LPMSG output, HWND window, UINT first, UINT last, UINT flags) {
-    (void)first; (void)last;
+    if(!window && flags==PM_NOREMOVE && close_on_global_peek) {
+        void* target=close_on_global_peek;close_on_global_peek=NULL;fake_close_from_peek(target);
+    }
     for (unsigned i = 0; i < test_queue_count; i++) {
-        if (window && queue[i].hwnd != window && queue[i].message != WM_QUIT) continue;
+        if(queue[i].message!=WM_QUIT) {
+            if(window==(HWND)-1 ? queue[i].hwnd!=NULL : (window && queue[i].hwnd!=window))continue;
+            if((first||last) && (queue[i].message<first||queue[i].message>last))continue;
+        }
         *output = queue[i];
         if (flags & PM_REMOVE) { for (unsigned j = i + 1; j < test_queue_count; j++) queue[j-1] = queue[j]; test_queue_count--; }
+        if(!window && flags==PM_NOREMOVE && inject_before_remove) {
+            for(unsigned j=test_queue_count;j>0;j--)queue[j]=queue[j-1];
+            queue[0]=(MSG){.hwnd=inject_before_remove,.message=WM_KEYDOWN,.wParam=VK_F6,.lParam=1};test_queue_count++;inject_before_remove=NULL;
+        }
         return TRUE;
     }
     return FALSE;
@@ -28,7 +42,7 @@ static int WINAPI fake_unicode(UINT key, UINT scan, const BYTE* state, LPWSTR te
     (void)key; (void)scan; (void)state; (void)text; (void)count; (void)flags; (void)layout; return 0;
 }
 static DWORD WINAPI fake_wait(DWORD count, const HANDLE* handles, DWORD timeout, DWORD mask, DWORD flags) {
-    (void)count; (void)handles; (void)timeout; (void)mask; (void)flags; return WAIT_TIMEOUT;
+    (void)count; (void)handles; (void)timeout; (void)mask; (void)flags;wait_calls++;return test_queue_count?WAIT_OBJECT_0:WAIT_TIMEOUT;
 }
 #define PeekMessageW fake_peek
 #define TranslateMessage fake_translate
@@ -38,7 +52,16 @@ static DWORD WINAPI fake_wait(DWORD count, const HANDLE* handles, DWORD timeout,
 #define ToUnicodeEx fake_unicode
 #define MsgWaitForMultipleObjectsEx fake_wait
 #include "../../../src/platform/windows/native/window.c"
+static void fake_close_from_peek(void* value) {NativeWindow* window=value;window->closed=1;window->window=NULL;}
 static LRESULT WINAPI fake_dispatch(const MSG* message) {
+    if(!message->hwnd || message->hwnd==AUX_WINDOW) {
+        auxiliary_calls++;NativeWindow* target=auxiliary_target;
+        if(target && message->message==WM_APP+1){target->closed=1;target->window=NULL;}
+        if(target && message->message==WM_APP+2)target->input_error=1;
+        if(target && message->message==WM_APP+3)target->input.overflow=1;
+        if(target && message->message==WM_APP+4)enqueue(target,(InputEvent){.kind=INPUT_TEXT,.scalar='w'});
+        return 0;
+    }
     NativeWindow* window = (NativeWindow*)message->hwnd;
     if (!window) return 0;
     InputEvent event = {0};
@@ -59,10 +82,15 @@ static void require(int value, int code) {
 static NativeWindow* make_window(uint64_t identity) {
     NativeWindow* window = calloc(1, sizeof(*window)); require(window != NULL, 1);
     window->window = (HWND)window; window->identity = identity; window->thread = GetCurrentThreadId();
+    window->next_owned=owned_windows;owned_windows=window;
     return window;
 }
+static void free_window(NativeWindow* window) {
+    NativeWindow** cursor=&owned_windows;while(*cursor && *cursor!=window)cursor=&(*cursor)->next_owned;
+    if(*cursor)*cursor=window->next_owned;free(window);
+}
 static void post(NativeWindow* window, UINT kind, WPARAM value) {
-    require(test_queue_count < 32, 2); queue[test_queue_count++] = (MSG){.hwnd=(HWND)window,.message=kind,.wParam=value,.lParam=1};
+    require(test_queue_count < 256, 2); queue[test_queue_count++] = (MSG){.hwnd=(HWND)window,.message=kind,.wParam=value,.lParam=1};
 }
 int main(void) {
     NativeWindow* a = make_window(1); NativeWindow* b = make_window(2);
@@ -85,10 +113,10 @@ int main(void) {
     post(c, WM_DESTROY, 0); post(a, WM_CHAR, 'A');
     require(platform_window_poll_timeout(c, 0, 0, input) == 0 && test_queue_count == 1 && !a->input.count, 15);
     require(platform_window_poll_timeout(a, 0, 0, input) == 1 && input->count == 1 && input->events[0].scalar == 'A', 16);
-    free(c);
+    free_window(c);
     post(NULL, WM_QUIT, 0);
     require(platform_window_poll_timeout(a, 0, 0, input) == 0 && thread_quit_requested, 14);
-    free(a); free(b); free(input);
+    free_window(a); free_window(b); free(input);
     puts("Native multi-window packet checks passed with fake queue: window isolation, ordered key decisions, independent input/close and no foreign translation");
     return 0;
 }
