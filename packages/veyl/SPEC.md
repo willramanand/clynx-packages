@@ -524,6 +524,10 @@ V266: native auxiliary queue ! bounded front-of-thread auxiliary dispatch before
 
 V267: stored logical line length ! with_len creates an independently checked owner with overridden logical byte length only; keep physical UTF8 source, original/forced glyph positions, width, fonts and decoration spans. Share root raster cache and immutable mask identities across length views, including lazy first fill. No native reopen or shaping; explicit root pin protects borrowed native/forced geometry, flatten length-view chains, release exactly once and roll back publication/lease exhaustion. Source stored-glyph fallback uses logical length without clamping existing glyph indices. Physical caret/copy bounds remain original; cursor/split not implemented by this contract. Native authored-font and portable lifetime/capacity checks plus unchanged independent styled-paint oracle.
 
+V268: stored split ! preserve captured glyph IDs/order/fonts, source per-run partition_point, x_for_index boundary advance, rebased suffix positions/UTF8 indices and exact signed widths; split text/styles/decorations incl zero runs, no reshaping. Independent owners pin physical root and shared raster cache; nested fragments/with_len preserve selected glyphs. Validate physical+logical bounds before publication; two-output failure rolls back all owners. Native paragraph-only snapshot/caret/wrap/bitmap APIs return explicit unavailable for stored fragments, never pass substring to original native layout. Source glyph-query/Scene paint path works.
+
+V269: forward styled cursor ! original logical len equals physical UTF8 length; monotonic scalar boundaries, repeated boundary allowed. Ordered traversal advances captured runs/glyphs/decorations once with source zero-run/end-width rules; reordered runs fall back to sequential splits and report original x_for_index. Explicit checked cursor owner pins source, cloned cursor shares progress, wrong-thread/stale/closed guards remain optimized. Stage output before committing cursor progress; object/lease exhaustion leaves retry unchanged. Native/portable source fixtures and independent SDK-mask fragment rendering proof, no broader qualification.
+
 ## §T
 
 id|status|task|cites
@@ -804,6 +808,9 @@ T221|x|qualify explicit offscreen GPU backend selection through four existing in
 T222|x|prevent idle spin from undrained auxiliary thread/helper messages while preserving owned-window key gates|V266,V175,V224,I.input,I.check
 
 T223|x|port stored logical with_len views without reshaping, preserving explicit line/style owners and glyph queries|V267,V175,I.text,I.check
+
+T224|x|port stored glyph-preserving raw/styled split_at with root ownership, styles and signed source geometry|V268,V267,V175,I.text,I.check
+T225|x|port source forward styled-line cursors with ordered traversal, visual-order fallback and atomic checked lifetime|V269,V268,V175,I.text,I.check
 
 ## §B
 
@@ -1377,3 +1384,4 @@ B565|2026-11-12|native idle runner used sdk output mode rejected by frozen-wave 
 B566|2026-11-12|length-view native fixture expected terminal midpoint fallback at an existing forced glyph origin, bypassing pinned stored-glyph search|assert actual glyph3 at24 and fallback1 just beyond24; production query correct, V267 unchanged
 B567|2026-11-12|length-only views allocated independent glyph raster caches and duplicated Atlas entries for identical source glyphs|stage and commit immutable masks at explicitly pinned root; existing integer-translation oracle red then green, V267
 B568|2026-11-12|native view-lifetime fixture assumed four8px glyph origins imply32px caret end, while existing projection preserves original final12px cluster advance|compare retained original caret before/after source release and font reset; physical geometry unchanged, V267
+B569|2026-11-12|live portable all-absolute compiler arguments crossed Windows command-line ceiling as project grew; initial PowerShell diagnostic misreported stdout encoding setup|project-relative live source paths plus explicit compiler working directory, matching frozen-wave convention; actual draft/full checks verify execution, V175

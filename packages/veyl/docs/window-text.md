@@ -64,4 +64,7 @@ valid. Length-only views share root raster masks and immutable Atlas keys,
 including when a view fills the cache before the original owner. Every view
 needs explicit release and consumes bounded line registry capacity; native geometry and font pins release only with the final root owner.
 Styled views preserve full original styles/decorations and return the adjusted
-layout through `layout()`. Cursor/split remain separate work.
+layout through `layout()`. Stored `split_at` and forward styled cursors now
+preserve captured glyphs and root raster identity; see
+[stored transforms](stored-line-transforms.md) for lifecycle, source boundary
+rules and explicit limits of native paragraph-only C3 extras.

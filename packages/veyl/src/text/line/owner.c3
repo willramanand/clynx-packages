@@ -14,7 +14,8 @@ struct TextLineData @private
     LineForceWidth force_option; ForceLineData* forced; LineRasterCache* rasters;
     // Length-only views borrow native/forced geometry through an explicit root
     // owner. Physical source bytes and glyph indices remain unchanged.
-    TextLine source; bool adjusted_length; uint reported_length;
+    TextLine source; bool adjusted_length,length_view; uint reported_length;
+    StoredLineData* stored; bool borrowed_stored;
 }
 struct LineResource @private { TextLineData* data; }
 fn void LineResource.dispose(&self)
@@ -22,6 +23,7 @@ fn void LineResource.dispose(&self)
     if (self.data)
     {
         close_line_rasters(self.data);
+        if (self.data.stored && !self.data.borrowed_stored) self.data.stored.dispose();
         if (self.data.source.system) { self.data.source.dispose(); }
         else
         {
@@ -57,7 +59,7 @@ fn TextLine? TextLine.clone(self)
 fn TextLine? TextLine.with_len(self,uint length)
 {
     TextLineData* data=line_resource(self)!;
-    TextLine root=data.source.system ? data.source : self;
+    TextLine root=data.length_view ? data.source : self;
     data=line_resource(root)!;
     LineResource resource={mem::new(TextLineData)}; bool published=false;
     defer { if (!published) resource.dispose(); }
@@ -67,7 +69,8 @@ fn TextLine? TextLine.with_len(self,uint length)
     view.storage=data.storage; view.length=data.length; view.size=data.size;
     view.primary=data.primary; view.fonts=data.fonts; view.options=data.options;
     view.boundaries=data.boundaries; view.snapshot=data.snapshot;
-    view.adjusted_length=true; view.reported_length=length;
+    view.stored=data.stored; view.borrowed_stored=data.stored!=null;
+    view.adjusted_length=true; view.length_view=true; view.reported_length=length;
     LineOwner token=self.system.state.lines.new(resource)!; published=true;
     return {self.system,token};
 }

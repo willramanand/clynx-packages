@@ -2597,6 +2597,171 @@
           "detail": "Scoped native/portable lifetime, geometry, capacity and independent styled-paint checks."
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::split_at",
+      "status": "adapted",
+      "reason": "T224/T225 V268/V269 preserve stored glyph/run partition, rebased source advances/UTF8 indices, zero decorations and ordered versus visual-order cursor fallback without reshaping. Explicit checked C3 owners/root pins, bounded uint/storage and optional faults replace implicit Arc/borrows/panics; cursor clones share forward progress. Native paragraph-only C3 extras are unavailable for fragments; source glyph-query and Scene paint path are supported. Transforms preserve current C3 glyph fields; wider emoji/glyph-format metadata remains TEXT-07.",
+      "implementation": [
+        {
+          "path": "src/text/line/stored_split.c3",
+          "detail": "Per-run source partition and two-owner raw/styled publication."
+        },
+        {
+          "path": "src/text/line/stored_values.c3",
+          "detail": "Physical root ownership and independent stored fragments."
+        },
+        {
+          "path": "src/text/line/cursor.c3",
+          "detail": "Ordered progression and sequential visual-order split fallback with commit-after-publication."
+        },
+        {
+          "path": "src/text/line/cursor_owner.c3",
+          "detail": "Checked source-pinned cursor/weak leases and original length precondition."
+        },
+        {
+          "path": "src/text/line/glyphs.c3",
+          "detail": "Validated stored glyph copies retaining actual native font domain."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-stored-line-transforms.md",
+          "detail": "Authored synthetic, native-font and independent SDK-mask fragment reassembly checks."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::cursor",
+      "status": "adapted",
+      "reason": "T224/T225 V268/V269 preserve stored glyph/run partition, rebased source advances/UTF8 indices, zero decorations and ordered versus visual-order cursor fallback without reshaping. Explicit checked C3 owners/root pins, bounded uint/storage and optional faults replace implicit Arc/borrows/panics; cursor clones share forward progress. Native paragraph-only C3 extras are unavailable for fragments; source glyph-query and Scene paint path are supported. Transforms preserve current C3 glyph fields; wider emoji/glyph-format metadata remains TEXT-07.",
+      "implementation": [
+        {
+          "path": "src/text/line/stored_split.c3",
+          "detail": "Per-run source partition and two-owner raw/styled publication."
+        },
+        {
+          "path": "src/text/line/stored_values.c3",
+          "detail": "Physical root ownership and independent stored fragments."
+        },
+        {
+          "path": "src/text/line/cursor.c3",
+          "detail": "Ordered progression and sequential visual-order split fallback with commit-after-publication."
+        },
+        {
+          "path": "src/text/line/cursor_owner.c3",
+          "detail": "Checked source-pinned cursor/weak leases and original length precondition."
+        },
+        {
+          "path": "src/text/line/glyphs.c3",
+          "detail": "Validated stored glyph copies retaining actual native font domain."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-stored-line-transforms.md",
+          "detail": "Authored synthetic, native-font and independent SDK-mask fragment reassembly checks."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line.rs::ShapedLineCursor::method::take_until",
+      "status": "adapted",
+      "reason": "T224/T225 V268/V269 preserve stored glyph/run partition, rebased source advances/UTF8 indices, zero decorations and ordered versus visual-order cursor fallback without reshaping. Explicit checked C3 owners/root pins, bounded uint/storage and optional faults replace implicit Arc/borrows/panics; cursor clones share forward progress. Native paragraph-only C3 extras are unavailable for fragments; source glyph-query and Scene paint path are supported. Transforms preserve current C3 glyph fields; wider emoji/glyph-format metadata remains TEXT-07.",
+      "implementation": [
+        {
+          "path": "src/text/line/stored_split.c3",
+          "detail": "Per-run source partition and two-owner raw/styled publication."
+        },
+        {
+          "path": "src/text/line/stored_values.c3",
+          "detail": "Physical root ownership and independent stored fragments."
+        },
+        {
+          "path": "src/text/line/cursor.c3",
+          "detail": "Ordered progression and sequential visual-order split fallback with commit-after-publication."
+        },
+        {
+          "path": "src/text/line/cursor_owner.c3",
+          "detail": "Checked source-pinned cursor/weak leases and original length precondition."
+        },
+        {
+          "path": "src/text/line/glyphs.c3",
+          "detail": "Validated stored glyph copies retaining actual native font domain."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-stored-line-transforms.md",
+          "detail": "Authored synthetic, native-font and independent SDK-mask fragment reassembly checks."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line.rs::ShapedLineCursor::method::x_offset",
+      "status": "adapted",
+      "reason": "T224/T225 V268/V269 preserve stored glyph/run partition, rebased source advances/UTF8 indices, zero decorations and ordered versus visual-order cursor fallback without reshaping. Explicit checked C3 owners/root pins, bounded uint/storage and optional faults replace implicit Arc/borrows/panics; cursor clones share forward progress. Native paragraph-only C3 extras are unavailable for fragments; source glyph-query and Scene paint path are supported. Transforms preserve current C3 glyph fields; wider emoji/glyph-format metadata remains TEXT-07.",
+      "implementation": [
+        {
+          "path": "src/text/line/stored_split.c3",
+          "detail": "Per-run source partition and two-owner raw/styled publication."
+        },
+        {
+          "path": "src/text/line/stored_values.c3",
+          "detail": "Physical root ownership and independent stored fragments."
+        },
+        {
+          "path": "src/text/line/cursor.c3",
+          "detail": "Ordered progression and sequential visual-order split fallback with commit-after-publication."
+        },
+        {
+          "path": "src/text/line/cursor_owner.c3",
+          "detail": "Checked source-pinned cursor/weak leases and original length precondition."
+        },
+        {
+          "path": "src/text/line/glyphs.c3",
+          "detail": "Validated stored glyph copies retaining actual native font domain."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-stored-line-transforms.md",
+          "detail": "Authored synthetic, native-font and independent SDK-mask fragment reassembly checks."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_layout.rs::LineLayout::method::split_at",
+      "status": "adapted",
+      "reason": "T224/T225 V268/V269 preserve stored glyph/run partition, rebased source advances/UTF8 indices, zero decorations and ordered versus visual-order cursor fallback without reshaping. Explicit checked C3 owners/root pins, bounded uint/storage and optional faults replace implicit Arc/borrows/panics; cursor clones share forward progress. Native paragraph-only C3 extras are unavailable for fragments; source glyph-query and Scene paint path are supported. Transforms preserve current C3 glyph fields; wider emoji/glyph-format metadata remains TEXT-07.",
+      "implementation": [
+        {
+          "path": "src/text/line/stored_split.c3",
+          "detail": "Per-run source partition and two-owner raw/styled publication."
+        },
+        {
+          "path": "src/text/line/stored_values.c3",
+          "detail": "Physical root ownership and independent stored fragments."
+        },
+        {
+          "path": "src/text/line/cursor.c3",
+          "detail": "Ordered progression and sequential visual-order split fallback with commit-after-publication."
+        },
+        {
+          "path": "src/text/line/cursor_owner.c3",
+          "detail": "Checked source-pinned cursor/weak leases and original length precondition."
+        },
+        {
+          "path": "src/text/line/glyphs.c3",
+          "detail": "Validated stored glyph copies retaining actual native font domain."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-stored-line-transforms.md",
+          "detail": "Authored synthetic, native-font and independent SDK-mask fragment reassembly checks."
+        }
+      ]
     }
   ]
 }

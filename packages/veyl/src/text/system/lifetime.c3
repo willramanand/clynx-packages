@@ -23,6 +23,7 @@ struct TextSystemState @private
     WrappedLineLeases wrapped_lines;
     StyledTextLineLeases styled_lines;
     StyledWrappedLineLeases styled_wrapped_lines;
+    StyledLineCursorLeases cursors;
     LineWrapperPool wrappers;
     MissingGlyphReporting* reporting;
     FontSet provider;
@@ -65,7 +66,7 @@ fn void? TextSystem.clear(&self)
 fn void? TextSystem.close(&self)
 {
     text_system_ok(self)!; missing_reporting_close_preflight(self)!;
-    self.state.styled_wrapped_lines.close()!; self.state.styled_lines.close()!; self.state.wrapped_lines.close()!; self.state.lines.close()!;
+    self.state.cursors.close()!; self.state.styled_wrapped_lines.close()!; self.state.styled_lines.close()!; self.state.wrapped_lines.close()!; self.state.lines.close()!;
     close_line_wrappers(self)!;
     missing_reporting_close(self);
     discard_fonts(self); self.state.primary.dispose(); self.state.provider.dispose();

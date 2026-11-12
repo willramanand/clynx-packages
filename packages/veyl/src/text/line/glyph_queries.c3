@@ -15,7 +15,7 @@ fn void? glyph_query_data(TextLine line,GlyphQueryData* work) @private
 {
     TextLineData* data=line_resource(line)!;
     work.width=data.layout.metrics.trailing_width; work.length=line.length()!;
-    if (!math::is_finite(work.width) || work.width<0) return TEXT_FAILED~;
+    if (!math::is_finite(work.width) || (!data.stored && work.width<0)) return TEXT_FAILED~;
     work.counts=line.shaped_counts()!;
     // Existing copies validate physical faces, glyph ranges, full nonoverlapping
     // run coverage, scalar-leading source indices and original positions.

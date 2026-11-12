@@ -35,7 +35,7 @@ fn uint? stage_line_raster(TextLineData* data,LineRasterWork* work,LineRasterKey
 {
     // Length-only views retain exactly the same physical glyphs. Keep raster
     // identity and mask ownership at their pinned root, including lazy fills.
-    if (data.source.system) data=line_resource(data.source)!;
+    data=physical_line_data(data)!;
     foreach (i,existing : work.keys[:work.used]) if (same_raster_key(existing,key)) return (uint)i;
     if (work.used==64) return TEXT_FULL~;
     if (!key.options.valid()) return INVALID_TEXT~;

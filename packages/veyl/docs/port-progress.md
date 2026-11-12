@@ -231,3 +231,10 @@ T223 ports logical line-length overrides with independent checked owners,
 unchanged stored geometry/decorations and shared root raster identities. Full
 native/portable suites,67tools and12GPUframes/368,640channels pass. Cursor/split
 remain; planning stays61%overall/68%Windows, API semantic coverage unset.
+
+T224/T225 deliver stored raw/styled split_at and forward cursors, preserving
+glyphs/fonts/zero decorations, signed source advances and atomic checked owners.
+Full1104-input native checked/portable unchecked O1,67tools and18GPUframes/
+552,960channels pass; source/font owners retire before copied fragment paint.
+TEXT-09 application/service integration and wider glyph metadata/qualification
+remain; fixed61%overall/68%Windows. See docs/validation-stored-line-transforms.md.

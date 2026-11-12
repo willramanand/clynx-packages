@@ -465,11 +465,70 @@ fn void? capture_case(gpu::Offscreen* device,uint sample,uint variant) @noinline
     device.capture(scene.paint(),bytes,scene.atlas.data(),{},(color::Linear){0,0,0,0})!;
     compare(bytes,expected,sample,phase,scale); frames++;
 }
+// Whole-line SDK masks remain the independent oracle. Reassemble preserved
+// source glyphs from direct splits or a forward cursor at their source advances.
+struct FragmentPaint @private
+{
+    ui::StyledGlyphInstance[8] instances; ui::StyledGlyphOp[24] operations;
+    ui::StyledGlyphLineInfo info;
+}
+fn void? capture_fragments(gpu::Offscreen* device,uint sample,bool incremental) @noinline
+{
+    uint baseline=dw::live_objects;
+    text::FontRegistry fonts; fonts.init()!;
+    char[] bytes_font=sample==0 ? (char[])font_fixture::NARROW[..] : sample==1 ? (char[])font_fixture::LIGATURE[..] : (char[])font_fixture::COLOR[..];
+    text::FontFile file=text::font_bytes(&fonts,bytes_font)!;
+    text::Font font=file.select(sample==0 ? "GPUI-C3-TestFont" : sample==1 ? "GPUI-C3-LigatureFont" : "GPUI-C3-ColorFont")!;
+    text::TextSystem system; system.init()!; text::WindowTextSystem service; service.init(&system)!;
+    float size=sample==0 ? 15.5f : 20; float scale=sample==0 ? 1.25f : 1.5f;
+    float x=11.0625f/scale; float y=6.0625f/scale; float height=22.5f;
+    text::TextRun[1] styles={{.length=4,.font=font,.color={0.2f,0.5f,0.07f,0.65f}}};
+    text::StyledTextLine source=service.shape_line("ABAB",size,styles[..])!;
+    text::TextLine original=source.layout()!;
+    Source* positions=mem::new(Source); defer mem::free(positions); positions.value="ABAB"; original_positions(original,positions);
+    text::ShapedRun[16] runs; uint count=original.copy_shaped_runs(0,runs[..])!;
+    text::GlyphRasterMode mode=sample==2 ? text::GlyphRasterMode.PREFER_COLR : text::GlyphRasterMode.OUTLINE;
+    Interval[] expected=mem::new_array(Interval,W*H); defer mem::free(expected);
+    foreground(expected,positions,styles[..],x,y,height,0,scale,0.65f,false,original,runs[:count],mode,0,size,false);
+    ui::Scene* scene=mem::new(ui::Scene); defer mem::free(scene); scene.reset_text()!;
+    FragmentPaint whole; whole.info=scene.prepare_styled_line_glyphs(source,whole.instances[..],whole.operations[..],x,y,height,scale,text::TextAlignment.START,{},mode,0,ui::GlyphLinePaintPass.FOREGROUND)!;
+    uint uploads=scene.atlas.glyphs.count;
+    FragmentPaint[4] pieces; uint used=0;
+    if (incremental)
+    {
+        text::StyledLineCursor cursor=source.cursor()!;
+        for (uint at=1;at<=4;at++)
+        {
+            float origin=cursor.x_offset()!;
+            text::StyledTextLine piece=cursor.take_until(at)!;
+            FragmentPaint* paint=&pieces[used++];
+            paint.info=scene.prepare_styled_line_glyphs(piece,paint.instances[..],paint.operations[..],x+origin,y,height,scale,text::TextAlignment.START,{},mode,0,ui::GlyphLinePaintPass.FOREGROUND)!;
+            piece.release()!;
+        }
+        cursor.release()!;
+    }
+    else
+    {
+        text::StyledTextLineSplit split=source.split_at(1)!;
+        float offset=split.prefix.measurements()!.width;
+        pieces[0].info=scene.prepare_styled_line_glyphs(split.prefix,pieces[0].instances[..],pieces[0].operations[..],x,y,height,scale,text::TextAlignment.START,{},mode,0,ui::GlyphLinePaintPass.FOREGROUND)!;
+        pieces[1].info=scene.prepare_styled_line_glyphs(split.suffix,pieces[1].instances[..],pieces[1].operations[..],x+offset,y,height,scale,text::TextAlignment.START,{},mode,0,ui::GlyphLinePaintPass.FOREGROUND)!;
+        used=2; split.dispose();
+    }
+    check(scene.atlas.glyphs.count==uploads,"Stored fragments reuse exact original physical raster/Atlas identities");
+    original.release()!; source.release()!; service.close()!; system.close()!; file.release()!; fonts.close()!;
+    check(dw::live_objects==baseline,"All original/fragment/cursor native owners retire before prepared fragment GPU use");
+    foreach (&paint : pieces[:used]) scene.styled_glyph_line(paint.instances[:paint.info.instances],paint.operations[:paint.info.operations],0.65f)!;
+    char[] bytes=mem::new_array(char,W*H*4); defer mem::free(bytes);
+    device.capture(scene.paint(),bytes,scene.atlas.data(),{},(color::Linear){0,0,0,0})!;
+    compare(bytes,expected,6+sample,incremental ? 1 : 0,scale); frames++;
+}
 fn void? run(gpu::PixelBackend selected={})
 {
     comparisons=0;mismatches=0;maximum_error=0;frames=0;maximum_interval_span=0;
     gpu::Offscreen device; gpu::open_offscreen_backend(&device,W,H,selected)!; defer device.close()!!;
     for (uint sample=0;sample<6;sample++) for (uint variant=0;variant<2;variant++) capture_case(&device,sample,variant)!;
+    for (uint sample=0;sample<3;sample++) { capture_fragments(&device,sample,false)!; capture_fragments(&device,sample,true)!; }
     io::printfn("Actual styled-glyph GPU: %d representative frames, %d channel comparisons, %d mismatches, max ideal error%d/255, max propagated interval span%d; independent SDK origins/masks, authored styles/source endpoint formulas; fractional/forced/features/fallback/COLR/combining, allalignments/zero+narrow widths, BG-only reset/recolor/translation/clip after source closure. Exhaustive phase/scale/platform matrix deferred; no window",frames,comparisons,mismatches,maximum_error,maximum_interval_span);
 }
 fn int main() @if(!$defined(gpu::BACKEND_PIXEL_MATRIX))

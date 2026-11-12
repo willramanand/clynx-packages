@@ -4,6 +4,7 @@ module text;
 import text::backend @public, text::unicode, std::math;
 fn ShapedCounts? line_shaped_counts(TextLineData* data) @private
 {
+    if (data.stored) return {data.stored.fonts,(uint)data.stored.runs.len,(uint)data.stored.glyphs.len};
     ShapedCounts result;
     backend::ShapeResult status=data.layout.shaped_counts((String)data.storage[:data.length],&result);
     if (status==backend::ShapeResult.FULL) return TEXT_FULL~;
@@ -23,7 +24,7 @@ fn uint? TextLine.copy_shaped_runs(self,uint start,ShapedRun[] output)
     TextLineData* data=line_resource(self)!; ShapedCounts counts=line_shaped_counts(data)!;
     if (start>counts.runs) return INVALID_TEXT~;
     uint count=(uint)math::min(output.len,(sz)(counts.runs-start));
-    backend::ShapeRun[] source=data.layout.shaped_runs();
+    backend::ShapeRun[] source=data.stored ? data.stored.runs : data.layout.shaped_runs();
     if (source.len!=counts.runs) return TEXT_FAILED~;
     if (!count) return 0;
     foreach (run : source[start:count]) if (!valid_shape_run(run,counts)) return TEXT_FAILED~;
@@ -36,7 +37,7 @@ fn uint? copy_line_original_glyphs(TextLineData* data,uint start,ShapedGlyph[] o
     ShapedCounts counts=line_shaped_counts(data)!;
     if (start>counts.glyphs) return INVALID_TEXT~;
     uint count=(uint)math::min(output.len,(sz)(counts.glyphs-start));
-    ShapedGlyph[] source=data.layout.shaped_glyphs();
+    ShapedGlyph[] source=data.stored ? data.stored.glyphs : data.layout.shaped_glyphs();
     if (source.len!=counts.glyphs) return TEXT_FAILED~;
     if (!count) return 0;
     foreach (glyph : source[start:count])
@@ -44,7 +45,7 @@ fn uint? copy_line_original_glyphs(TextLineData* data,uint start,ShapedGlyph[] o
         if (!math::is_finite(glyph.position.x) || !math::is_finite(glyph.position.y) || glyph.index>=data.length) return TEXT_FAILED~;
         if ((data.storage[glyph.index]&0xc0)==0x80) return TEXT_FAILED~;
     }
-    backend::ShapeRun[] runs=data.layout.shaped_runs();
+    backend::ShapeRun[] runs=data.stored ? data.stored.runs : data.layout.shaped_runs();
     if (runs.len!=counts.runs) return TEXT_FAILED~;
     uint[SHAPED_FONT_LIMIT] glyph_limits;
     bool[SHAPED_GLYPH_LIMIT] covered;
@@ -67,7 +68,7 @@ fn uint? copy_line_original_glyphs(TextLineData* data,uint start,ShapedGlyph[] o
 }
 // Original retained physical origins, unaffected by a force-width overlay.
 fn uint? TextLine.copy_original_shaped_glyphs(self,uint start,ShapedGlyph[] output)
-{ return copy_line_original_glyphs(line_resource(self)!,start,output); }
+{ TextLineData* data=line_resource(self)!; if (data.stored) return STORED_LINE_GEOMETRY_UNAVAILABLE~; return copy_line_original_glyphs(data,start,output); }
 // Effective origins. The native capture itself is never rewritten.
 fn uint? TextLine.copy_shaped_glyphs(self,uint start,ShapedGlyph[] output)
 {

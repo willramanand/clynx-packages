@@ -133,6 +133,7 @@
     "tests/support/force_width.c3",
     "tests/support/fractional_text.c3",
     "tests/support/window_text.c3",
+    "tests/support/stored_lines.c3",
     "tests/support/window_text_paragraph.c3",
     "tests/support/line_wrapper.c3",
     "tests/support/prewarm_fonts.c3",

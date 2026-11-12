@@ -1,6 +1,7 @@
 // Native stored-glyph queries over authored font fixtures; CPU/offscreen only.
 module native_glyph_query_checks;
 import text @public, fractional_text_checks, platform::windows::dwrite @public, platform::windows::dwrite::slots @public, font_fixture, ownership, std::io;
+import native_stored_line_checks;
 alias checks=module fractional_text_checks;
 alias dw=module platform::windows::dwrite;
 fn bool family_is(text::TextLine line,text::ShapedFontId font,String expected)
@@ -113,6 +114,6 @@ fn void length_views() @noinline
 }
 fn void run()
 {
-    exact_geometry(); physical_font_lifetime(); capture_failures(); length_views();
+    exact_geometry(); physical_font_lifetime(); capture_failures(); length_views(); native_stored_line_checks::run();
     io::printn("Stored glyph V194 native checks passed: fractional source order, midpoint/ligature/forced/empty edges and actual primary/fallback weak-font lifetimes");
 }

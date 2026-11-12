@@ -11,7 +11,7 @@ import context_background_checks, force_width_checks, force_width_probe_checks;
 import creation_observation_checks;
 import window_app_context_checks;
 import fractional_text_checks, fractional_probe_checks;
-import window_text_checks, window_text_probe_checks;
+import window_text_checks, window_text_probe_checks, stored_line_probe_checks;
 import window_text_paragraph_checks, window_paragraph_probe_checks;
 import line_wrapper_checks, line_wrapper_probe_checks;
 import prewarm_font_checks, prewarm_font_probe_checks;
@@ -152,7 +152,7 @@ fn int main()
     creation_observation_checks::run();
     window_app_context_checks::run();
     fractional_text_checks::run(); fractional_probe_checks::run();
-    window_text_checks::run(); window_text_probe_checks::run();
+    window_text_checks::run(); window_text_probe_checks::run(); stored_line_probe_checks::run();
     window_text_paragraph_checks::run(); window_paragraph_probe_checks::run();
     line_wrapper_checks::run(); line_wrapper_probe_checks::run();
     prewarm_font_checks::values(); prewarm_font_probe_checks::run();

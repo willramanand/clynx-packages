@@ -43,7 +43,7 @@ fn LineForceWidth? TextLine.force_width(self) => line_resource(self)!.force_opti
 // This projected cluster value keeps the original source width. It is an
 // advance-geometry extension; snapshot() remains the raw native cluster value.
 fn ShapedLine? TextLine.positioned_snapshot(self)
-{ TextLineData* data=line_resource(self)!; return data.forced ? data.forced.projected : data.snapshot; }
+{ TextLineData* data=line_resource(self)!; if (data.stored) return STORED_LINE_GEOMETRY_UNAVAILABLE~; return data.forced ? data.forced.projected : data.snapshot; }
 fn text::geometry::Rect advance_bounds(ShapedLine* snapshot) @private
 {
     if (!snapshot.count) return {0,0,0,snapshot.height};
@@ -53,7 +53,7 @@ fn text::geometry::Rect advance_bounds(ShapedLine* snapshot) @private
     return {left,0,right-left,snapshot.height};
 }
 fn text::geometry::Rect? TextLine.positioned_bounds(self)
-{ TextLineData* data=line_resource(self)!; return data.forced ? data.forced.bounds : advance_bounds(&data.snapshot); }
+{ TextLineData* data=line_resource(self)!; if (data.stored) return STORED_LINE_GEOMETRY_UNAVAILABLE~; return data.forced ? data.forced.bounds : advance_bounds(&data.snapshot); }
 fn Caret? force_source_caret(TextLineData* data,ShapedCluster cluster,uint offset,float delta) @private
 {
     Caret result;

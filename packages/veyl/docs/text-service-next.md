@@ -15,11 +15,11 @@ The remaining coherent packages are:
    layout. The channel, history and font-reset lifecycle are implemented. The
    pinned Windows backend still inherits an empty sink hook; transport does not
    imply Windows detection. C3 App currently needs an explicit TextSystem binding.
-2. Stored-line transformations and application integration. The four source
-   captured-glyph queries are delivered. Logical with_len views preserve stored
-   geometry and explicit root ownership. Cursor/splitting still require separate
-   ownership and byte-range semantics. Cache frame hooks exist but are
-   caller-driven; UI Frame/Window does not automatically invoke them.
+2. Application integration after stored-line transformations. Captured-glyph
+   queries, logical with_len, stored split_at and forward cursors are delivered
+   through checked owners and GlyphScene painting. See stored-line-transforms.md
+   for native paragraph-only C3 extras unavailable on fragments. Cache frame
+   hooks remain caller-driven; UI Frame/Window does not automatically invoke them.
 3. Retained styled wrapping and wider painting integration. Single-line
    GlyphScene painting has independent SDK-origin/mask and authored-decoration
    pixel checks, including forced positions, alignment and logical length views.

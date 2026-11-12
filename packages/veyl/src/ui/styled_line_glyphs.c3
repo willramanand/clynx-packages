@@ -20,15 +20,17 @@ fn StyledGlyphLineInfo? Scene.prepare_styled_line_glyphs(&self,text::StyledTextL
     defer { work.base.rasters.close(); mem::free(work); }
     work.metrics=line.measurements()!; work.x=x; work.y=y; work.height=line_height; work.scale=scale; work.font_size=original.size;
     float[5] metrics={work.metrics.width,work.metrics.height,work.metrics.baseline,work.metrics.ascent,work.metrics.descent};
-    foreach (value : metrics) if (!math::is_finite(value) || value<0) return text::TEXT_FAILED~;
+    foreach (i,value : metrics) if (!math::is_finite(value) || (value<0 && (i!=0 || !original.stored))) return text::TEXT_FAILED~;
     float width=align_width.enabled ? align_width.width : work.metrics.width;
-    work.aligned=x+text::row_alignment_offset(work.metrics.width,width,alignment)!;
+    if (original.stored)
+    { work.aligned=x+(alignment==text::TextAlignment.START ? 0 : (width-work.metrics.width)/(alignment==text::TextAlignment.CENTER ? 2.0f : 1.0f)); }
+    else { work.aligned=x+text::row_alignment_offset(work.metrics.width,width,alignment)!; }
     work.baseline=(line_height-work.metrics.ascent-work.metrics.descent)/2+work.metrics.ascent;
     work.underline_y=y+work.baseline+work.metrics.descent*0.618f;
     work.strike_y=y+((work.metrics.ascent*0.5f+work.baseline)*0.5f);
-    float left=x; float right=x+work.metrics.width;
+    float left=math::min(x,x+work.metrics.width); float right=math::max(x,x+work.metrics.width);
     if (alignment!=text::TextAlignment.START && original.length)
-    { left=math::min(left,work.aligned); right=math::max(right,work.aligned+work.metrics.width); }
+    { left=math::min(left,math::min(work.aligned,work.aligned+work.metrics.width)); right=math::max(right,math::max(work.aligned,work.aligned+work.metrics.width)); }
     Rect bounds={math::floor(left*scale),math::floor(y*scale),math::ceil(right*scale)-math::floor(left*scale),math::ceil((y+line_height)*scale)-math::floor(y*scale)};
     if (!prepared_styled_rect(bounds)) return text::INVALID_TEXT~;
     bool backgrounds=false;

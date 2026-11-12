@@ -133,6 +133,7 @@ fn StyledLine? Atlas.prepare_styled_line(&self,StyledTextLine line) @noinline
 {
     StyledTextLineData* styled=styled_text_line_resource(line)!;
     TextLineData* original=line_resource(styled.original)!;
+    if (original.stored) return STORED_LINE_GEOMETRY_UNAVAILABLE~;
     if (original.force_option.enabled) return FORCE_WIDTH_UNSUPPORTED~;
     return prepare_styled_layout(self,(String)original.storage[:original.length],original.size,
         styled.styles.entries[:styled.styles.count],original.options,&original.layout,&original.snapshot);
