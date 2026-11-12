@@ -351,3 +351,14 @@ fn bindings::PendingStatus? Tree.chord_status(&self, ulong now)
     reconcile_timeout_owner(state, now)!;
     return state.chords.resolver.status(now);
 }
+fn void? Tree.pending_input(&self, ulong now, bindings::PendingInputSnapshot* output)
+{
+    if (!output) return bindings::INVALID_RESOLVER~;
+    State* state = chord_tree(self, now)!;
+    bindings::Resolver* stage = mem::new(bindings::Resolver); defer mem::free(stage);
+    *stage = state.chords.resolver;
+    bool resumed = refresh_paused_resolver(state, stage, now)!;
+    stage.pending_input(now, output)!;
+    if (resumed) state.chords.resolver = *stage;
+    if (!state.chords.resolver.paused) clear_timeout_owner(state);
+}
