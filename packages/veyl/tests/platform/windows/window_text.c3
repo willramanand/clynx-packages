@@ -113,7 +113,7 @@ fn void capacity() @noinline
     text::Font font=file.select("GPUI-C3-TestFont")!!;
     text::TextSystem system; system.init()!!; text::WindowTextSystem service; service.init(&system)!!;
     text::TextRun[1] style={{.length=1,.font=font,.color=ui::rgb(0xffffff)}};
-    text::StyledTextLine[64] owners;
+    text::StyledTextLine[text::LINE_OBJECT_CAPACITY] owners;
     foreach (&owner : owners) *owner=service.shape_line("A",20,style[..])!!;
     service.finish_frame()!!;
     uint before=dw::live_objects;
@@ -122,9 +122,9 @@ fn void capacity() @noinline
     owners[0].release()!!;
     text::StyledTextLine retry=service.shape_line("A",20,style[..])!!;
     checks::check(service.cache.state.current.count==1 && retry.measurements()!!.width==12,"Explicit retry after release publishes one raw promotion and styled owner");
-    retry.release()!!; for (uint i=1;i<64;i++) owners[i].release()!!;
+    retry.release()!!; for (uint i=1;i<owners.len;i++) owners[i].release()!!;
     text::StyledTextLine root=service.shape_line("A",20,style[..])!!;
-    text::StyledTextLine[255] clones; foreach (&clone : clones) *clone=root.clone()!!;
+    text::StyledTextLine[] clones=mem::new_array(text::StyledTextLine,text::LINE_LEASE_CAPACITY-1); defer mem::free(clones); foreach (&clone : clones) *clone=root.clone()!!;
     before=dw::live_objects;
     checks::check(checks::@fault_is(service.shape_line("A",22,style[..]),ownership::CAPACITY) && service.cache.state.current.count==1 && dw::live_objects==before,"Styled lease exhaustion rolls back the newly shaped raw entry");
     foreach (&clone : clones) clone.release()!!;

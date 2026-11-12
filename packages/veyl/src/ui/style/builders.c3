@@ -50,6 +50,7 @@ fn Refinement Refinement.with_line_height(self,float value) { self.values.line_h
 fn Refinement Refinement.with_letter_spacing(self,float value) { self.values.letter_spacing=value; self.fields|=1UL<<44; return self; }
 fn Refinement Refinement.with_text_wrap(self,bool value) { self.values.text_wrap=value; self.fields|=1UL<<45; return self; }
 fn Refinement Refinement.with_text_align(self,el::TextAlign value) { self.values.text_align=value; self.fields|=1UL<<46; return self; }
+fn Refinement Refinement.with_text_rendering(self,ui::GlyphTextRenderingMode value) {self.values.text_rendering=value;self.fields|=1UL<<59;return self;}
 fn Refinement Refinement.with_text_overflow(self,text::TextOverflow value) { self.values.text_overflow=value; self.fields|=1UL<<47; return self; }
 fn Refinement Refinement.with_line_clamp(self,uint value) { self.values.line_clamp=value; self.fields|=1UL<<48; return self; }
 fn Refinement Refinement.with_color_glyphs(self,ColorGlyphs value) { self.values.color_glyphs=value; self.fields|=1UL<<49; return self; }

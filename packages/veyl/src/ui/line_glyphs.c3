@@ -15,16 +15,16 @@ struct GlyphLineWork @private
     text::LineRasterWork rasters;
     text::GlyphAtlasBatch atlas;
 }
-fn GlyphLineInfo? Scene.prepare_line_glyphs(&self,text::TextLine line,GlyphInstance[] output,float x,float y,float scale=1,text::GlyphRasterMode mode=text::GlyphRasterMode.OUTLINE,uint palette=0) @noinline
+fn GlyphLineInfo? Scene.prepare_line_glyphs(&self,text::TextLine line,GlyphInstance[] output,float x,float y,float scale=1,text::GlyphRasterMode mode=text::GlyphRasterMode.OUTLINE,uint palette=0,bool prefer_emoji=false) @noinline
 {
     text::TextLineData* data=text::line_resource(line)!;
     text::glyph_atlas_ok(&self.atlas)!;
     // Validate even an empty line; conversion also rejects overflowing scale.
     (void)glyph_placement(x,y,scale)!;
-    if ((uint)mode>1 || palette>65535) return text::INVALID_TEXT~;
+    if ((uint)mode>2 || palette>65535) return text::INVALID_TEXT~;
     text::ShapedCounts counts=line.shaped_counts()!;
     if (output.len<counts.glyphs) return text::TEXT_FULL~;
-    GlyphLineWork* work=mem::new(GlyphLineWork); defer { work.rasters.close(); mem::free(work); }
+    GlyphLineWork* work=mem::new(GlyphLineWork); defer { work.rasters.close(); work.atlas.close(); mem::free(work); }
     (void)line.copy_shaped_glyphs(0,work.glyphs[:counts.glyphs])!;
     (void)line.copy_shaped_runs(0,work.runs[:counts.runs])!;
     text::LineMeasurements metrics=line.measurements()!;
@@ -37,13 +37,13 @@ fn GlyphLineInfo? Scene.prepare_line_glyphs(&self,text::TextLine line,GlyphInsta
             text::ShapedGlyph glyph=work.glyphs[i];
             GlyphPlacement placement=glyph_placement(x+glyph.position.x,y+metrics.baseline+glyph.position.y,scale)!;
             text::GlyphRasterOptions options=text::glyph_raster_options(run.font_size,scale);
-            options.phase=placement.phase; options.mode=mode; options.palette=palette;
+            options.phase=placement.phase; options.mode=(prefer_emoji || mode==text::GlyphRasterMode.SUBPIXEL) && glyph.is_emoji ? text::GlyphRasterMode.PREFER_COLR : mode; options.palette=palette;
             work.placements[i]=placement;
             work.resources[i]=text::stage_line_raster(data,&work.rasters,{run.font.index,glyph.id.value,options})!;
         }
     }
     foreach (present : work.covered[:counts.glyphs]) if (!present) return text::TEXT_FAILED~;
-    text::stage_glyph_batch(&self.atlas,work.rasters.sources[:work.rasters.used],&work.atlas)!;
+    text::stage_glyph_batch(&self.atlas,work.rasters.sources[:work.rasters.used],&work.atlas,&self.images)!;
     // Every native extraction/key/phase/shelf/capacity check has completed.
     // There is no callback or fallible operation in this publication sequence.
     text::commit_glyph_batch(&self.atlas,&work.atlas);
@@ -55,14 +55,14 @@ fn GlyphLineInfo? Scene.prepare_line_glyphs(&self,text::TextLine line,GlyphInsta
     }
     return {metrics,counts.glyphs};
 }
-fn void? Scene.glyph_line(&self,GlyphInstance[] instances,Color foreground,float opacity=1) @noinline
+fn void? Scene.glyph_line(&self,GlyphInstance[] instances,Color foreground,float opacity=1,text::SubpixelSettings settings={.contrast=1}) @noinline
 {
     if (instances.len>text::SHAPED_GLYPH_LIMIT) return text::TEXT_FULL~;
     if (self.count<0 || self.count>self.quads.len) return SCENE_FULL~;
     if (!foreground.bounded() || !math::is_finite(opacity) || opacity<0 || opacity>1) return INVALID_RECT~;
     gpu::Quad[] staged=mem::new_array(gpu::Quad,self.quads.len-self.count); defer mem::free(staged);
     sz count=0;
-    foreach (instance : instances) stage_glyph_sprite(self,instance.sprite,instance.placement,foreground,opacity,staged,&count)!;
+    foreach (instance : instances) stage_glyph_sprite(self,instance.sprite,instance.placement,foreground,opacity,staged,&count,settings)!;
     foreach (i,quad : staged[:count]) { self.quads[self.count+i]=quad; self.device_quads[self.count+i]=true; }
     self.count+=count;
 }

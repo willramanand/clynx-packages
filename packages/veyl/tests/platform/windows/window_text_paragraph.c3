@@ -107,7 +107,7 @@ fn void rollback() @noinline
     text::Font font=file.select("GPUI-C3-TestFont")!!;
     text::TextSystem system; system.init()!!; text::WindowTextSystem service; service.init(&system)!!;
     text::TextRun[1] one={{.length=1,.font=font,.color=ui::rgb(0xffffff)}};
-    text::StyledWrappedLine[63] owners;
+    text::StyledWrappedLine[text::LINE_OBJECT_CAPACITY-1] owners;
     foreach (&owner : owners) { text::StyledWrappedLines value=service.shape_text("A",20,one[..])!!; *owner=value.lines[0].take(); value.dispose(); }
     service.finish_frame()!!;
     text::TextRun[1] both={{.length=3,.font=font,.color=ui::rgb(0xffffff)}};
@@ -117,7 +117,7 @@ fn void rollback() @noinline
     owners[0].release()!!;
     text::StyledWrappedLines retry=service.shape_text("A\nB",20,both[..])!!;
     checks::check(retry.count==2 && service.cache.state.current.count==1 && service.cache.state.current.wrapped_count==2 && service.cache.state.previous.lines[0].system && !service.cache.state.previous.wrapped[0].system,"Retry atomically promotes the previous wrapped owner and admits the new physical layout");
-    retry.dispose(); for (uint i=1;i<63;i++) owners[i].release()!!;
+    retry.dispose(); for (uint i=1;i<owners.len;i++) owners[i].release()!!;
     // A wrapped cache hit promotes no base raw entry. Exercise a raw-only
     // previous-frame promotion separately before another late failure.
     text::TextLine raw_only=service.layout_line("AB",20,(text::TextRun[1]){{.length=2,.font=font,.color=ui::rgb(0xffffff)}}[..])!!; raw_only.release()!!;
@@ -128,7 +128,7 @@ fn void rollback() @noinline
     foreach (&owner : owners) owner.release()!!;
     text::StyledWrappedLines single=service.shape_text("A",20,one[..])!!;
     text::StyledWrappedLine root=single.lines[0].take(); single.dispose();
-    text::StyledWrappedLine[255] clones; foreach (&clone : clones) *clone=root.clone()!!;
+    text::StyledWrappedLine[] clones=mem::new_array(text::StyledWrappedLine,text::LINE_LEASE_CAPACITY-1); defer mem::free(clones); foreach (&clone : clones) *clone=root.clone()!!;
     uint current=service.cache.state.current.count; before=dw::live_objects;
     checks::check(checks::@fault_is(service.shape_text("B",20,one[..]),ownership::CAPACITY) && service.cache.state.current.count==current && dw::live_objects==before,"Styled lease exhaustion rolls back a newly staged raw/wrapped request");
     foreach (&clone : clones) clone.release()!!; root.release()!!;

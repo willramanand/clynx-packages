@@ -8,6 +8,7 @@
 // the integer anchor and does not stretch the masks.
 module ui;
 import text @public, gpu, std::math;
+import image @public;
 struct GlyphPlacement { int device_x,device_y; text::GlyphRasterPhase phase; float scale; }
 fn double glyph_round(double value) @private
 { double rounded=math::ceil(math::abs(value)-0.5); return value<0 ? -rounded : rounded; }
@@ -19,7 +20,7 @@ fn GlyphPlacement? glyph_placement(float logical_x,float logical_y,float scale=1
     double quarters=glyph_round(x*4); double integer=math::floor(quarters/4);
     return {(int)integer,(int)glyph_round(y),{(uint)(quarters-integer*4),0},scale};
 }
-fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity,gpu::Quad[] staged,sz* used) @private
+fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity,gpu::Quad[] staged,sz* used,text::SubpixelSettings settings={.contrast=1}) @private
 {
     text::GlyphAtlasEntry* entry=text::glyph_sprite_resource(&self.atlas,sprite)!;
     if (!foreground.bounded() || !math::is_finite(opacity) || opacity<0 || opacity>1 ||
@@ -28,12 +29,20 @@ fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement 
         math::abs((long)placement.device_x)>1000000 || math::abs((long)placement.device_y)>1000000) return INVALID_RECT~;
     if (self.count<0 || self.count>self.quads.len) return SCENE_FULL~;
     if (entry.info.raster.layers>text::GLYPH_RASTER_LAYER_LIMIT) return text::INVALID_TEXT~;
+    bool subpixel=entry.info.raster.kind==text::GlyphRasterKind.SUBPIXEL;
+    if (subpixel)
+    {
+        if (!settings.valid()) return INVALID_RECT~;
+        image::validate_glyph_tile(&self.images,entry.image_tile)!;
+    }
+    uint atlas_width=subpixel ? image::WIDTH : text::WIDTH;
+    uint atlas_height=subpixel ? image::HEIGHT : text::HEIGHT;
     sz count=*used;
-    foreach (tile : entry.layers[:entry.info.raster.layers])
+    foreach (tile : text::glyph_sprite_layers(&self.atlas,sprite)!)
     {
         text::GlyphRasterLayer layer=tile.raster;
-        if (!layer.color.bounded() || tile.x>text::WIDTH || tile.y>text::HEIGHT ||
-            layer.bounds.width>text::WIDTH-tile.x || layer.bounds.height>text::HEIGHT-tile.y) return text::INVALID_TEXT~;
+        if (!layer.color.bounded() || tile.x>atlas_width || tile.y>atlas_height ||
+            layer.bounds.width>atlas_width-tile.x || layer.bounds.height>atlas_height-tile.y) return text::INVALID_TEXT~;
         long left=(long)placement.device_x+(long)layer.bounds.x;
         long top=(long)placement.device_y+(long)layer.bounds.y;
         long right=left+(long)layer.bounds.width; long bottom=top+(long)layer.bounds.height;
@@ -43,17 +52,23 @@ fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement 
         if (!bounds.width || !bounds.height) continue;
         if (count==staged.len) return SCENE_FULL~;
         Color ink=layer.foreground ? foreground : layer.color; ink.a*=opacity;
-        staged[count++]={.x=bounds.x,.y=bounds.y,.width=bounds.width,.height=bounds.height,
+        gpu::Quad quad={.x=bounds.x,.y=bounds.y,.width=bounds.width,.height=bounds.height,
             .r=ink.r,.g=ink.g,.b=ink.b,.a=ink.a,
             .u=(float)tile.x+bounds.x-original.x,.v=(float)tile.y+bounds.y-original.y,.uw=bounds.width,.vh=bounds.height};
+        if (subpixel)
+        {
+            quad.image_mode=7; quad.color1_r=settings.gamma_ratios[0]; quad.color1_g=settings.gamma_ratios[1]; quad.color1_b=settings.gamma_ratios[2]; quad.color1_a=settings.gamma_ratios[3];
+            quad.gradient_x=settings.contrast; quad.gradient_y=settings.bgr ? 1 : 0;
+        }
+        staged[count++]=quad;
     }
     *used=count;
 }
-fn void? Scene.glyph_sprite(&self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity=1)
+fn void? Scene.glyph_sprite(&self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity=1,text::SubpixelSettings settings={.contrast=1})
 {
     if (self.count<0 || self.count>self.quads.len) return SCENE_FULL~;
     gpu::Quad[] staged=mem::new_array(gpu::Quad,(sz)math::min((sz)text::GLYPH_RASTER_LAYER_LIMIT,self.quads.len-self.count)); defer mem::free(staged);
-    sz count=0; stage_glyph_sprite(self,sprite,placement,foreground,opacity,staged,&count)!;
+    sz count=0; stage_glyph_sprite(self,sprite,placement,foreground,opacity,staged,&count,settings)!;
     foreach (i,quad : staged[:count]) { self.quads[self.count+i]=quad; self.device_quads[self.count+i]=true; }
     self.count+=count;
 }

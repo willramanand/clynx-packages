@@ -86,7 +86,8 @@ fn void ligature_and_color() @noinline
     ui::StyledGlyphLineInfo info=scene.prepare_styled_line_glyphs(joined,instances[..],ops[..],10,10,24,1,text::TextAlignment.START,{},text::GlyphRasterMode.PREFER_COLR)!!;
     check(info.instances==1 && info.operations==2 && ops[0].kind==ui::StyledGlyphOpKind.BACKGROUND && near(ops[0].bounds.width,14) && ops[0].color.r==1,"Background-only partial ligature style is skipped at original leading byte index");
     text::GlyphAtlasEntry* entry=text::glyph_sprite_resource(&scene.atlas,instances[0].instance.sprite)!!;
-    check(entry.info.raster.kind==text::GlyphRasterKind.COLR && entry.info.raster.layers==3 && !entry.layers[0].raster.foreground && !entry.layers[1].raster.foreground && entry.layers[2].raster.foreground,"Flat COLR preserves two intrinsic palette layers and trailing foreground role");
+    text::GlyphAtlasLayer[] tiles=text::glyph_sprite_layers(&scene.atlas,instances[0].instance.sprite)!!;
+    check(entry.info.raster.kind==text::GlyphRasterKind.COLR && entry.info.raster.layers==3 && !tiles[0].raster.foreground && !tiles[1].raster.foreground && tiles[2].raster.foreground,"Flat COLR preserves two intrinsic palette layers and trailing foreground role");
     uint count=scene.atlas.glyphs.count;
     (void)scene.prepare_styled_line_glyphs(joined,instances[..],ops[..],10,10,24,1,text::TextAlignment.START,{},text::GlyphRasterMode.PREFER_COLR,1)!!;
     check(scene.atlas.glyphs.count==count+1,"COLR palette selection has distinct cached sprite identity");

@@ -66,12 +66,14 @@ fn Element apply_style_values(Element self,style::Refinement patch) @private
     if(patch.fields&(1UL<<56))self.grid_justify_self=value.grid_justify_self;
     if(patch.fields&(1UL<<57)){self.paint_opacity=value.opacity;self.has_opacity=true;}
     if(patch.fields&(1UL<<58))self.mouse_cursor=value.mouse_cursor;
+    if(patch.fields&(1UL<<59)){self.text_rendering_mode=value.text_rendering;self.has_text_rendering_mode=true;}
     return self;
 }
 fn void? validate_style_refinement(style::Refinement patch) @private
 {
     if (patch.fields&~style::ALL_FIELDS) return style::INVALID_REFINEMENT~;
     style::Style value=patch.values;
+    if((patch.fields&(1UL<<59)) && (uint)value.text_rendering>2)return style::INVALID_REFINEMENT~;
     if ((patch.fields&(1UL<<(uint)style::Field.CONTAINER)) && (uint)value.container>4) return style::INVALID_REFINEMENT~;
     if ((patch.fields&(1UL<<(uint)style::Field.WRAP)) && (uint)value.wrap>2) return style::INVALID_REFINEMENT~;
     if ((patch.fields&(1UL<<(uint)style::Field.FILL)) && (uint)value.fill.kind>2) return style::INVALID_REFINEMENT~;
@@ -140,6 +142,7 @@ fn style::Style? Element.style_values(self)
     value.letter_spacing=self.text_options.tracking;
     value.text_wrap=self.wrap_text;
     value.text_align=self.text_alignment;
+    value.text_rendering=self.text_rendering_mode;
     value.text_overflow=self.overflow;
     value.line_clamp=self.max_text_lines;
     value.color_glyphs={self.colored_text,self.color_palette};

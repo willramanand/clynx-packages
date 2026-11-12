@@ -74,6 +74,8 @@ struct Element
     float font_size;
     text::Font font_face;
     text::LineOptions text_options;
+    ui::GlyphTextRenderingMode text_rendering_mode;
+    bool has_text_rendering_mode;
     text::TextOverflow overflow;
     uint max_text_lines,color_palette;
     text::FontRun[] run_styles; // borrowed until Frame/owned-description admission
@@ -168,6 +170,7 @@ fn Element Element.shaped_label(self, String value, float pixels, ui::Color colo
     self.text = value; self.font_size = pixels; self.foreground = color; self.shaped = true; self.editable = false; self.composing = false; self.run_styles={}; self.styled_runs={}; self.rich=false; return self;
 }
 fn Element Element.line_height(self,float height) { self.text_options.height=height; return self; }
+fn Element Element.text_rendering(self,ui::GlyphTextRenderingMode mode) { self.text_rendering_mode=mode;self.has_text_rendering_mode=true;return self; }
 fn Element Element.letter_spacing(self,float tracking) { self.text_options.tracking=tracking; return self; }
 fn Element Element.text_wrap(self,bool enabled=true) { self.wrap_text=enabled; return self; }
 fn Element Element.text_overflow(self,text::TextOverflow options) { self.overflow=options; return self; }
@@ -268,6 +271,7 @@ struct State @private
 {
     text::WindowTextSystem window_text; text::WindowTextTransaction text_transaction;
     text::TextSystem* text_parent; ulong text_binding; bool text_bound;
+    ui::GlyphRenderContext glyph_context; text::SubpixelSettings glyph_settings; bool glyph_context_enabled;
     TextLayoutUse[TEXT_USE_LIMIT] text_uses; uint text_use_count;
     text::LineLayoutIndex[LIMIT] callback_text_start; bool[LIMIT] callback_text_active;
     ui::drag::Point drag_preview_position;
@@ -397,7 +401,7 @@ fn bool valid_element(Element e) @private =>
     e.alignment >= Align.STRETCH && e.alignment <= Align.FLEX_END &&
     e.line_alignment >= LineAlign.FLEX_START && e.line_alignment <= LineAlign.END &&
     (!e.has_self_alignment || (e.self_alignment >= Align.STRETCH && e.self_alignment <= Align.FLEX_END)) &&
-    e.text_alignment >= TextAlign.START && e.text_alignment <= TextAlign.END &&
+    (uint)e.text_rendering_mode<=2 && e.text_alignment >= TextAlign.START && e.text_alignment <= TextAlign.END &&
     (!e.editable || e.text_alignment == TextAlign.START) &&
     e.justification >= Justify.START && e.justification <= Justify.SPACE_BETWEEN &&
     math::is_finite(e.scale) && (e.shaped ? (e.font_size > 0 && e.font_size <= 128) : (!e.text.len || e.scale > 0)) &&

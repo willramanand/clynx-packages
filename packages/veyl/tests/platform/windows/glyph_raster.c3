@@ -17,6 +17,9 @@ alias SdkRecommend=fn int(dw::Object*,float,float,float,dw::Matrix*,int,uint,uin
 alias SdkAnalyse=fn int(dw::Object*,OracleRun*,dw::Matrix*,uint,uint,uint,uint,float,float,dw::Object**);
 alias SdkTranslate=fn int(dw::Object*,OraclePoint,OracleRun*,void*,uint,uint,dw::Matrix*,uint,dw::Object**);
 alias SdkCurrent=fn int(dw::Object*,OracleColorRun1**);
+alias SdkCreateParams=fn int(dw::Object*,dw::Object**);
+alias SdkParamsFloat=fn float(dw::Object*);
+alias SdkParamsGeometry=fn uint(dw::Object*);
 dw::Guid sdk_factory3={0x9a1b41c3,0xd3bb,0x466a,{0x87,0xfc,0xfe,0x67,0x55,0x6a,0x3b,0x65}};
 dw::Guid sdk_factory4={0x4b0b5bd3,0x0797,0x4549,{0x8a,0xc5,0xfe,0x91,0x5c,0xc5,0x38,0x56}};
 struct Oracle
@@ -34,18 +37,28 @@ fn bool info_equal(text::GlyphRasterInfo a,text::GlyphRasterInfo b)
 { return bounds_equal(a.bounds,b.bounds) && a.layers==b.layers && a.mask_bytes==b.mask_bytes && a.kind==b.kind; }
 fn bool color_equal(color::Linear a,color::Linear b)
 { return close(a.r,b.r) && close(a.g,b.g) && close(a.b,b.b) && close(a.a,b.a); }
-fn void oracle_layer(Oracle* result,dw::Object* factory,OracleRun* run,float x,float y,uint mode,uint fit,color::Linear ink,bool foreground)
+fn void oracle_layer(Oracle* result,dw::Object* factory,OracleRun* run,float x,float y,uint mode,uint fit,color::Linear ink,bool foreground,bool subpixel=false)
 {
     dw::Object* analysis; defer dw::release(&analysis);
-    int status=((SdkAnalyse)factory.table[31])(factory,run,null,mode,0,fit,1,x,y,&analysis);
+    int status=((SdkAnalyse)factory.table[31])(factory,run,null,mode,0,fit,subpixel ? 0 : 1,x,y,&analysis);
     checks::check(dw::acquired(status,analysis),"Independent Factory3 SDK grayscale analysis opens on the retained physical glyph");
     dw::Rect rect;
-    checks::check(((dw::AlphaBounds)analysis.table[3])(analysis,0,&rect)>=0 && rect.right>=rect.left && rect.bottom>=rect.top,"Independent SDK A8 bounds are ordered signed device coordinates");
+    checks::check(((dw::AlphaBounds)analysis.table[3])(analysis,subpixel ? 1 : 0,&rect)>=0 && rect.right>=rect.left && rect.bottom>=rect.top,"Independent SDK selected texture bounds are ordered signed device coordinates");
     if (rect.right==rect.left || rect.bottom==rect.top) return;
     uint width=(uint)(rect.right-rect.left); uint height=(uint)(rect.bottom-rect.top);
-    uint length=width*height; uint offset=result.info.mask_bytes;
+    uint area=width*height; uint length=area*(subpixel ? 4 : 1); uint offset=result.info.mask_bytes;
     checks::check(result.info.layers<64 && length<=result.masks.len-offset,"Independent authored-fixture masks fit the oracle's explicit bound");
-    checks::check(((dw::Alpha)analysis.table[4])(analysis,0,&rect,&result.masks[offset],length)>=0,"Independent SDK supplies raw single-channel grayscale coverage");
+    if (subpixel)
+    {
+        char[] raw=mem::new_array(char,(sz)area*3); defer mem::free(raw);
+        checks::check(((dw::Alpha)analysis.table[4])(analysis,1,&rect,raw.ptr,area*3)>=0,"Independent SDK supplies three distinct ClearType channels");
+        for (uint pixel=0;pixel<area;pixel++)
+        {
+            for (uint channel=0;channel<3;channel++) result.masks[offset+pixel*4+channel]=raw[pixel*3+channel];
+            result.masks[offset+pixel*4+3]=0;
+        }
+    }
+    else { checks::check(((dw::Alpha)analysis.table[4])(analysis,0,&rect,&result.masks[offset],length)>=0,"Independent SDK supplies raw single-channel grayscale coverage"); }
     text::GlyphRasterBounds bounds={rect.left,rect.top,width,height};
     result.layers[result.info.layers++]={bounds,offset,length,ink,foreground}; result.info.mask_bytes+=length;
     // Compute the union from all signed native rectangles independently.
@@ -71,10 +84,11 @@ fn void oracle(text::TextLine line,text::ShapedFontId font,ushort glyph,text::Gl
     if (mode==6) mode=5; // Chosen raster policy: outline recommendation -> symmetric natural bitmap.
     float advance=0; OracleOffset offset;
     OracleRun run={face,em,1,&glyph,&advance,&offset,0,0}; float phase=(float)options.phase.x*0.25f;
-    if (options.mode==text::GlyphRasterMode.OUTLINE)
+    if (options.mode!=text::GlyphRasterMode.PREFER_COLR)
     {
-        result.info.kind=text::GlyphRasterKind.OUTLINE;
-        oracle_layer(result,factory,&run,phase,0,mode,fit,{1,1,1,1},true);
+        bool subpixel=options.mode==text::GlyphRasterMode.SUBPIXEL;
+        result.info.kind=subpixel ? text::GlyphRasterKind.SUBPIXEL : text::GlyphRasterKind.OUTLINE;
+        oracle_layer(result,factory,&run,phase,0,mode,fit,{1,1,1,1},true,subpixel);
     }
     else
     {
@@ -127,7 +141,11 @@ fn void agree(text::TextLine line,text::ShapedFontId font,ushort glyph,text::Gly
         text::GlyphRasterLayer actual=layers[i]; text::GlyphRasterLayer reference=expected.layers[i];
         checks::check(bounds_equal(actual.bounds,reference.bounds) && actual.offset==reference.offset && actual.length==reference.length && actual.foreground==reference.foreground && color_equal(actual.color,reference.color),"Each copied ordered layer matches independent native rectangle, packed offset, foreground role and linear palette color");
     }
-    for (uint i=0;i<info.mask_bytes;i++) checks::check(masks[i]==expected.masks[i],"Every copied A8 byte matches independent Factory3 grayscale alpha at the requested phase and scaled em");
+    for (uint i=0;i<info.mask_bytes;i++) checks::check(masks[i]==expected.masks[i],"Every copied selected-format byte matches independent Factory3 coverage at the requested phase and scaled em");
+    if (info.kind==text::GlyphRasterKind.SUBPIXEL)
+    {
+        for (uint i=3;i<info.mask_bytes;i+=4) checks::check(!masks[i],"RGB0 reserved alpha remains zero for every copied pixel");
+    }
     foreach (byte : masks[info.mask_bytes:8]) checks::check(byte==0xa5,"Fill preserves caller byte capacity beyond the exact mask payload");
     checks::check(layers[info.layers].bounds.x==777 && layers[info.layers].offset==991,"Fill preserves caller layer capacity beyond its exact output");
     if (info.layers)
@@ -145,6 +163,7 @@ enum Failure { NONE, UNAVAILABLE, QUERY_REF, RECOMMEND, BAD_RECOMMEND, ANALYSIS_
 Failure failure;
 dw::GlyphRasterApi saved_api;
 uint queries,recommendations,analyses,bounds_calls,alphas,next_calls,current_calls,draws;
+bool expect_subpixel;
 dw::NativeColorRun1 synthetic;
 dw::Object* selected_face;
 ushort synthetic_index=5;
@@ -168,15 +187,15 @@ fn int recommend(dw::Object* face,float em,float xdpi,float ydpi,dw::Matrix* tra
 }
 fn int analyse(dw::Object* factory,dw::GlyphRun* run,dw::Matrix* transform,uint mode,uint measuring,uint fit,uint antialias,float x,float y,dw::Object** output)
 {
-    analyses++; checks::check(!transform && !measuring && antialias==1,"Production singleton/layer analyses use grayscale, natural measuring and no caller transform");
+    analyses++; checks::check(!transform && !measuring && antialias==(expect_subpixel ? 0U : 1U),"Production analyses use selected grayscale/ClearType antialias, natural measuring and no caller transform");
     int status=saved_api.analyse(factory,run,transform,mode,measuring,fit,antialias,x,y,output);
-    return failure==Failure.ANALYSIS_REF && analyses==2 ? -2147467259 : status;
+    return failure==Failure.ANALYSIS_REF && analyses==(expect_subpixel ? 1U : 2U) ? -2147467259 : status;
 }
 fn int bounds(dw::Object* analysis,uint kind,dw::Rect* output)
 {
-    bounds_calls++; checks::check(!kind,"Production raster requests one-byte A8 texture bounds only");
+    bounds_calls++; checks::check(kind==(expect_subpixel ? 1U : 0U),"Production raster requests selected A8/ClearType texture bounds");
     int status=saved_api.bounds(analysis,kind,output);
-    if (failure==Failure.SECOND_BOUNDS && bounds_calls==2) return -2147467259;
+    if (failure==Failure.SECOND_BOUNDS && bounds_calls==(expect_subpixel ? 1U : 2U)) return -2147467259;
     if (failure==Failure.BAD_BOUNDS) output.right=output.left-1;
     if (failure==Failure.HUGE_BOUNDS) { output.right=output.left+2049; output.bottom=output.top+1; }
     if (failure==Failure.UNION_BOUNDS && bounds_calls==2) { *output={3000,0,3010,10}; }
@@ -184,9 +203,9 @@ fn int bounds(dw::Object* analysis,uint kind,dw::Rect* output)
 }
 fn int alpha(dw::Object* analysis,uint kind,dw::Rect* rect,char* output,uint length)
 {
-    alphas++; checks::check(!kind && length==(uint)(rect.right-rect.left)*(uint)(rect.bottom-rect.top),"Production alpha extraction uses exact single-channel rectangle area");
+    alphas++; checks::check(kind==(expect_subpixel ? 1U : 0U) && length==(uint)(rect.right-rect.left)*(uint)(rect.bottom-rect.top)*(expect_subpixel ? 3U : 1U),"Production alpha extraction requests exact native A8 or three-channel byte length");
     int status=saved_api.alpha(analysis,kind,rect,output,length);
-    return failure==Failure.SECOND_ALPHA && alphas==2 ? -2147467259 : status;
+    return failure==Failure.SECOND_ALPHA && alphas==(expect_subpixel ? 1U : 2U) ? -2147467259 : status;
 }
 fn int next(dw::Object* enumerator,int* output)
 {
@@ -247,6 +266,88 @@ fn void failures(text::TextLine line,text::ShapedFontId font)
     (void)line.rasterize_shaped_glyph(font,{2},options,masks[..],layers[..])!!;
     checks::check(!draws && native.color_factory==original_colors && dw::live_objects==live,"Successful retry uses retained physical face without another layout Draw or retained color-factory mutation");
 }
+fn void subpixel_failures(text::TextLine line,text::ShapedFontId font)
+{
+    dw::Layout* native=text::line_resource(line)!!.layout.state; selected_face=native.shaped.faces[font.index].face;
+    saved_api=dw::glyph_raster_api; expect_subpixel=true;
+    defer { dw::glyph_raster_api=saved_api; failure=Failure.NONE; selected_face=null; expect_subpixel=false; }
+    dw::glyph_raster_api={&query,&recommend,&analyse,saved_api.translate,&next,&current,&bounds,&alpha};
+    text::GlyphRasterOptions options=text::glyph_raster_options(20); options.mode=text::GlyphRasterMode.SUBPIXEL;
+    char[16384] masks; text::GlyphRasterLayer[1] layers; uint live=dw::live_objects;
+    Failure[9] probes={Failure.UNAVAILABLE,Failure.QUERY_REF,Failure.RECOMMEND,Failure.BAD_RECOMMEND,Failure.ANALYSIS_REF,Failure.SECOND_BOUNDS,Failure.BAD_BOUNDS,Failure.HUGE_BOUNDS,Failure.SECOND_ALPHA};
+    foreach (probe : probes)
+    {
+        failure=probe; reset_counts(); foreach (&byte : masks) *byte=0xa5; layers[0].offset=991;
+        fault expected=probe==Failure.UNAVAILABLE ? text::GLYPH_RASTER_UNAVAILABLE : probe==Failure.HUGE_BOUNDS ? text::TEXT_FULL : text::TEXT_FAILED;
+        checks::check(checks::@fault_is(line.rasterize_shaped_glyph(font,{2},options,masks[..],layers[..]),expected),"Injected ClearType query/analysis/bounds/extraction faults return checked errors");
+        checks::check(layers[0].offset==991 && dw::live_objects==live,"ClearType failure preserves caller metadata and releases partial returned interfaces");
+        foreach (byte : masks) checks::check(byte==0xa5,"ClearType extraction failure publishes no partially expanded RGB0 pixels");
+    }
+    failure=Failure.NONE; reset_counts();
+    text::GlyphRasterInfo info=line.shaped_glyph_raster_info(font,{2},options)!!;
+    checks::check(info.kind==text::GlyphRasterKind.SUBPIXEL && !alphas && analyses==1 && bounds_calls==1,"ClearType size query performs one texture1 bounds query without requesting pixels");
+    agree(line,font,2,options);
+}
+int policy_query_result=1;
+uint policy_query_value=2;
+fn int policy_query(uint action,uint size,void* output,uint flags)
+{
+    checks::check(action==0x200a && !size && output && !flags,"System text policy queries only SPI_GETFONTSMOOTHINGTYPE with source flags");
+    *(uint*)output=policy_query_value; return policy_query_result;
+}
+dw::SubpixelSettingsApi saved_settings_api;
+uint settings_failure;
+fn int settings_factory(uint kind,dw::Guid* guid,dw::Object** output)
+{
+    int status=saved_settings_api.factory(kind,guid,output);
+    return settings_failure==1 ? -2147467259 : status;
+}
+fn int settings_parameters(dw::Object* factory,dw::Object** output)
+{
+    int status=saved_settings_api.parameters(factory,output);
+    return settings_failure==2 ? -2147467259 : status;
+}
+fn float settings_gamma(dw::Object* parameters)
+{ return settings_failure==3 ? bitcast(0x7fc00000U,float) : settings_failure==4 ? 0 : saved_settings_api.gamma(parameters); }
+fn float settings_contrast(dw::Object* parameters)
+{ return settings_failure==5 ? -1 : saved_settings_api.contrast(parameters); }
+fn uint settings_geometry(dw::Object* parameters)
+{ return settings_failure==6 ? 3 : saved_settings_api.geometry(parameters); }
+fn void settings()
+{
+    uint baseline=dw::live_objects;
+    dw::Object* factory; dw::Object* parameters; defer { dw::release(&parameters); dw::release(&factory); }
+    int status=dw::create_factory(0,&dw::factory_guid,&factory);
+    checks::check(dw::acquired(status,factory),"Independent SDK settings creates scoped DirectWrite factory");
+    status=((SdkCreateParams)factory.table[10])(factory,&parameters);
+    checks::check(dw::acquired(status,parameters),"Independent SDK creates scoped native rendering parameters");
+    float gamma=((SdkParamsFloat)parameters.table[3])(parameters);
+    float contrast=((SdkParamsFloat)parameters.table[4])(parameters);
+    uint geometry=((SdkParamsGeometry)parameters.table[6])(parameters);
+    text::SubpixelSettings actual=text::system_subpixel_settings()!!;
+    text::SubpixelSettings expected=text::subpixel_settings(gamma,contrast,geometry==2);
+    checks::check(actual.valid() && actual.contrast==contrast && actual.bgr==(geometry==2) && dw::live_objects==baseline+2,"Public copied settings match independent native contrast/BGR and retire their temporary objects");
+    for (uint i=0;i<4;i++) checks::check(actual.gamma_ratios[i]==expected.gamma_ratios[i],"System gamma is converted using the pinned gamma ratio table");
+    text::SubpixelSettings identity=text::subpixel_settings(1,0,true);
+    checks::check(identity.valid() && identity.bgr && !identity.contrast && !identity.gamma_ratios[0] && !identity.gamma_ratios[1] && !identity.gamma_ratios[2] && !identity.gamma_ratios[3],"Gamma1 and contrast0 explicitly disable correction while retaining BGR selection");
+    expected=text::subpixel_settings(1.8f);
+    checks::check(close(expected.gamma_ratios[0],0.14805487f) && close(expected.gamma_ratios[1],-0.89459449f) && close(expected.gamma_ratios[2],1.4759088f) && close(expected.gamma_ratios[3],-0.32466823f),"Gamma1.8 follows independently calculated pinned coefficients");
+    checks::check(!text::subpixel_settings(bitcast(0x7fc00000U,float)).valid() && !text::subpixel_settings(1.8f,-1).valid(),"Malformed gamma/contrast stay invalid copied values");
+    dw::SubpixelSystemQuery saved=dw::subpixel_system_query; dw::subpixel_system_query=&policy_query; defer dw::subpixel_system_query=saved;
+    policy_query_result=1; policy_query_value=2; checks::check(text::system_subpixel_rendering(),"Successful ClearType SPI selects source subpixel preference");
+    policy_query_value=1; checks::check(!text::system_subpixel_rendering(),"Successful standard smoothing SPI selects source grayscale preference");
+    policy_query_result=0; checks::check(text::system_subpixel_rendering(),"SPI failure follows source intentional true fallback");
+    saved_settings_api=dw::subpixel_settings_api;
+    dw::subpixel_settings_api={&settings_factory,&settings_parameters,&settings_gamma,&settings_contrast,&settings_geometry};
+    defer { dw::subpixel_settings_api=saved_settings_api; settings_failure=0; }
+    for (uint probe=1;probe<=6;probe++)
+    {
+        settings_failure=probe;
+        fault expected_fault=probe==1 ? text::GLYPH_RASTER_UNAVAILABLE : text::TEXT_FAILED;
+        checks::check(checks::@fault_is(text::system_subpixel_settings(),expected_fault) && dw::live_objects==baseline+2,
+            "Native settings failure/partial returned references/nonfinite gamma/zero gamma/contrast/geometry reject and release all temporary objects");
+    }
+}
 fn text::ShapedFontId first_font(text::TextLine line)
 { text::ShapedRun[1] runs; checks::check(line.copy_shaped_runs(0,runs[..])!!==1,"Fixture line exposes its original physical run"); return runs[0].font; }
 fn void run() @noinline
@@ -260,7 +361,9 @@ fn void run() @noinline
     for (uint phase=0;phase<4;phase++)
     {
         text::GlyphRasterOptions options=text::glyph_raster_options(15.5f,1.375f); options.phase.x=phase;
-        agree(line,font,2,options); options.mode=text::GlyphRasterMode.PREFER_COLR;
+        agree(line,font,2,options); options.mode=text::GlyphRasterMode.SUBPIXEL;
+        agree(line,font,2,options); agree(line,font,1,options); agree(line,font,0,options);
+        options.mode=text::GlyphRasterMode.PREFER_COLR;
         for (uint palette=0;palette<2;palette++) { options.palette=palette; agree(line,font,2,options); }
         agree(line,font,3,options); agree(line,font,1,options); agree(line,font,0,options);
     }
@@ -271,6 +374,7 @@ fn void run() @noinline
     foreach (byte : palette.masks[translucent.offset:translucent.length]) maximum=math::max(maximum,(uint)byte);
     checks::check(maximum>200,"A8 coverage remains independent of palette alpha rather than baking premultiplied color into the mask");
     failures(line,font);
+    subpixel_failures(line,font); settings();
     text::TextLine ligature=system.layout_line("AB",20,system.font_id(selected)!!)!!;
     text::ShapedFontId ligature_font=first_font(ligature); text::ShapedGlyph[1] glyphs;
     checks::check(ligature.copy_shaped_glyphs(0,glyphs[..])!!==1 && glyphs[0].id.value==4,"Original AB fixture shapes to physical ligature4 before singleton raster");
@@ -291,5 +395,5 @@ fn void run() @noinline
     text::GlyphRasterInfo copy=clone.rasterize_shaped_glyph(font,{2},options,copied[..],copied_layers[..])!!; char first=copied[0];
     clone.release()!!; ligature.release()!!; bearing_line.release()!!; fallback.release()!!; system.close()!!; registry.close()!!;
     checks::check(copy.layers==3 && copied[0]==first && copied_layers[2].foreground && dw::live_objects==baseline,"Copied mask/color layers survive source/line closure and all native owners return to the actual entry baseline");
-    io::printn("Native glyph raster V179 passed: independent SDK per-layer A8/bounds/color oracle, authored COLR/ligature/mono/space/notdef/fallback/bearing, phases/scales, atomic capacities/late failures and retained lifetimes");
+    io::printn("Native glyph raster V179/V279 passed: independent SDK A8/COLR/ClearType RGB0 channels/bounds, phases/scales, native settings/SPI policy, atomic capacity/native failures and retained lifetimes");
 }

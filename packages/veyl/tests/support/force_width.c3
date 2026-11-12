@@ -2,6 +2,15 @@ module force_width_probe_checks;
 import text @public, text::backend @public, ui, force_width_checks, glyph_snapshot_checks, glyph_raster_probe_checks, std::io;
 alias checks=module glyph_snapshot_checks;
 alias backend=module text::backend;
+fn void distinct_packets(text::TextLine line)
+{
+    (void)line.shaped_counts()!!;
+    backend::RichProbe* probe=text::line_resource(line)!!.layout.state;
+    // The fake adapter uses identical mask bytes for A/B. Distinct actual-em
+    // run options keep the second shelf reservation meaningful after exact
+    // copied-content reuse, without mutating any published packet.
+    for (uint i=0;i<probe.shape_counts.runs;i++) if (i%2) probe.shape_runs[i].font_size=21;
+}
 fn void depth(ui::Scene* scene,text::TextLine line,uint remaining) @noinline
 {
     if (remaining) { depth(scene,line,remaining-1); return; }
@@ -15,7 +24,7 @@ fn void run() @noinline
     text::TextSystem system; system.init()!!; text::FontId id=system.font_id(text::font("GPUI-C3-WrapProbe")!!)!!;
     text::TextLine plain=system.layout_line("ABAB",20,id)!!; force_width_checks::disabled(plain); plain.release()!!;
     force_width_checks::cache(&system,id);
-    text::TextLine line=system.layout_line("ABAB",20,id,{},text::line_force_width(8)!!)!!; force_width_checks::geometry(line);
+    text::TextLine line=system.layout_line("ABAB",20,id,{},text::line_force_width(8)!!)!!; force_width_checks::geometry(line); distinct_packets(line);
     ui::Scene* scene=mem::new(ui::Scene); defer mem::free(scene); scene.reset_text()!!;
     ui::GlyphInstance[5] instances; instances[0].placement.device_x=777; instances[4].placement.device_x=991;
     uint calls=backend::raster_calls; ulong identity=text::next_glyph_snapshot_identity;
@@ -45,14 +54,15 @@ fn void run() @noinline
     ui::GlyphInstance last=instances[3]; instances[3].sprite.atlas++; scene.reset(); scene.quads[0].x=777;
     checks::check(checks::@fault_is(scene.glyph_line(instances[:4],{1,1,1,1}),text::STALE_GLYPH_SPRITE) && !scene.count && scene.quads[0].x==777,"Late foreign instance validates before publishing earlier glyph quads"); instances[3]=last;
     line.release()!!;
-    // Explicit bounded raster-key cache has no eviction hidden in failure.
+    // Successful cold variants replace retained masks within the same bound.
     text::TextLine single=system.layout_line("A",20,system.font_id(text::font("GPUI-C3-MetricsProbe")!!)!!)!!; scene.atlas.reset()!!;
     for (uint palette=0;palette<64;palette++) (void)scene.prepare_line_glyphs(single,instances[..],10,10,1,text::GlyphRasterMode.OUTLINE,palette)!!;
     calls=backend::raster_calls; identity=text::next_glyph_snapshot_identity;
-    checks::check(checks::@fault_is(scene.prepare_line_glyphs(single,instances[..],10,10,1,text::GlyphRasterMode.OUTLINE,64),text::TEXT_FULL) && text::line_resource(single)!!.rasters.count==64 && backend::raster_calls==calls && text::next_glyph_snapshot_identity==identity,"Exactly64 stable raster keys fit; next miss neither evicts old entries nor captures/publishes a packet");
+    (void)scene.prepare_line_glyphs(single,instances[..],10,10,1,text::GlyphRasterMode.OUTLINE,64)!!;
+    checks::check(text::line_resource(single)!!.rasters.count==64 && backend::raster_calls==calls+1 && text::next_glyph_snapshot_identity==identity+1,"Cold65th variant commits a replacement while retaining exactly64 owned raster packets");
     single.release()!!;
     // Recover original independent instances before closing the source system.
-    line=system.layout_line("ABAB",20,id,{},text::line_force_width(8)!!)!!; scene.atlas.reset()!!;
+    line=system.layout_line("ABAB",20,id,{},text::line_force_width(8)!!)!!; distinct_packets(line); scene.atlas.reset()!!;
     (void)scene.prepare_line_glyphs(line,instances[..],20,10)!!; line.release()!!; system.close()!!; scene.reset(); scene.glyph_line(instances[:4],{0.1f,0.2f,0.3f,0.4f})!!;
     checks::check(scene.count==4 && scene.quads[0].a==0.4f,"Copied line instances remain paintable after source line, raster cache and system close");
     scene.atlas.reset()!!;

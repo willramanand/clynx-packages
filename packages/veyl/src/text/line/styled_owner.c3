@@ -1,7 +1,7 @@
 // Retained ShapedLine decoration ownership adapts pinned GPUI line.rs,
 // Zed Industries, Apache-2.0. Checked C3 registries replace implicit Arc/Drop.
 module text;
-import ownership, ownership::lease @public, render::color, std::math;
+import ownership, ownership::bounded_lease @public, render::color, std::math;
 struct DecorationRun
 {
     uint length; color::Linear color,background;
@@ -12,9 +12,9 @@ struct StyledTextLineData @private { TextLine original; TextRuns styles; Decorat
 struct StyledTextLineResource @private { StyledTextLineData* data; }
 fn void StyledTextLineResource.dispose(&self)
 { if (self.data) { self.data.original.dispose(); mem::free(self.data); } *self={}; }
-alias StyledTextLineLeases=lease::Registry{StyledTextLineResource};
-alias StyledTextLineOwner=lease::Owner{StyledTextLineResource};
-alias StyledTextLineToken=lease::Weak{StyledTextLineResource};
+alias StyledTextLineLeases=bounded_lease::Registry{StyledTextLineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY};
+alias StyledTextLineOwner=bounded_lease::Owner{StyledTextLineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY};
+alias StyledTextLineToken=bounded_lease::Weak{StyledTextLineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY};
 struct StyledTextLine { TextSystem* system; StyledTextLineOwner token; }
 struct WeakStyledTextLine { TextSystem* system; StyledTextLineToken token; }
 fn StyledTextLineData*? styled_text_line_resource(StyledTextLine value) @private
@@ -22,7 +22,7 @@ fn StyledTextLineData*? styled_text_line_resource(StyledTextLine value) @private
     if (!value.system) return ownership::STALE_HANDLE~;
     text_system_ok(value.system)!;
     if (value.token.registry!=&value.system.state.styled_lines) return ownership::STALE_HANDLE~;
-    StyledTextLineResource* resource=lease::access{StyledTextLineResource}(value.token)!;
+    StyledTextLineResource* resource=bounded_lease::access{StyledTextLineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY}(value.token)!;
     if (!resource.data || resource.data.decorations.count>FONT_RUN_LIMIT) return INVALID_TEXT~;
     (void)line_resource(resource.data.original)!;
     return resource.data;

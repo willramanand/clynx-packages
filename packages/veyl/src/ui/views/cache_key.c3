@@ -1,5 +1,5 @@
 module ui::views;
-import ui::elements @public,ui::dynamic @public,gpui @public,ui,gpu,input::listeners @public,ui::accessibility @public;
+import ui::elements @public,ui::dynamic @public,gpui @public,ui,gpu,input::listeners @public,ui::accessibility @public,text;
 alias el=module ui::elements;
 alias dynamic=module ui::dynamic;
 fn bool same_cache_bytes(void* a,void* b,sz size) @private
@@ -18,16 +18,18 @@ fn bool? same_cache_description(dynamic::Description* a,dynamic::Description* b)
 fn CacheKey cache_key(el::State* state,uint root) @private
 {
     CacheKey key={.bounds=state.nodes[root].layout_bounds,.viewport=state.nodes[0].layout_bounds,.scale=state.device_scale,.path=state.nodes[root].path};
+    key.glyph_context=state.glyph_context;key.glyph_settings=state.glyph_settings;key.glyph_context_enabled=state.glyph_context_enabled;
     foreach(&node : state.nodes[:state.node_count])
     {
         if(!el::path_ancestor(node.path,key.path))continue;
-        key.ancestors[key.count++]={node.layout_bounds,node.layout_padding,node.style.clips,node.style.scrolls_x,node.style.scrolls,node.style.has_opacity ? node.style.paint_opacity:1};
+        key.ancestors[key.count++]={node.layout_bounds,node.layout_padding,node.style.clips,node.style.scrolls_x,node.style.scrolls,node.style.has_opacity ? node.style.paint_opacity:1,node.style.text_rendering_mode,node.style.has_text_rendering_mode};
     }
     return key;
 }
 fn bool same_cache_key(CacheKey* a,CacheKey* b) @private
 {
     if(!el::path_equals(a.path,b.path) || a.scale!=b.scale || a.count!=b.count)return false;
+    if(a.glyph_context_enabled!=b.glyph_context_enabled || !same_cache_bytes(&a.glyph_context,&b.glyph_context,ui::GlyphRenderContext::size) || !same_cache_bytes(&a.glyph_settings,&b.glyph_settings,text::SubpixelSettings::size))return false;
     if(!same_cache_bytes(&a.bounds,&b.bounds,ui::Rect::size) || !same_cache_bytes(&a.viewport,&b.viewport,ui::Rect::size))return false;
     for(uint i=0;i<a.count;i++)if(!same_cache_bytes(&a.ancestors[i],&b.ancestors[i],CacheAncestor::size))return false;
     return true;

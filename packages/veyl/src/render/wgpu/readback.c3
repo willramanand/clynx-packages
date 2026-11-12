@@ -17,7 +17,7 @@ struct Offscreen @private
     uint thread, width, height, captures;
     bool closed;
 }
-struct PixelBackend @private {w::WGPUBackendType backend;InstanceFactory factory;}
+struct PixelBackend @private {w::WGPUBackendType backend;InstanceFactory factory;bool disable_subpixel;}
 fn void mapped_pixels(w::WGPUMapAsyncStatus status,w::WGPUStringView message,void* data,void* unused) @private
 {
     MapMailbox* mailbox=data;
@@ -34,7 +34,7 @@ fn void? open_offscreen_backend(Offscreen* self,uint width,uint height,PixelBack
 {
     if (self.anchor || !width || !height || width>512 || height>512) return INVALID_SCENE~;
     self.anchor=self; self.thread=platform::thread_id(); self.width=width; self.height=height;
-    self.state=mem::new(State); self.state.thread=self.thread;
+    self.state=mem::new(State); self.state.thread=self.thread;self.state.force_no_subpixel=selected.disable_subpixel;
     defer catch { destroy(self.state); self.state=null; self.closed=true; }
     self.state.instance=selected.factory?selected.factory():w::wgpuCreateInstance(null);
     if (!self.state.instance) return INITIALIZATION_FAILED~;
@@ -50,6 +50,7 @@ fn void? open_offscreen_backend(Offscreen* self,uint width,uint height,PixelBack
     self.state.config.format=w::TEXTURE_FORMAT_RGBA8_UNORM_SRGB;
     create_pipeline(self.state)!;
 }
+fn bool? Offscreen.supports_subpixel(&self) {self.validate()!;return self.state.subpixel_enabled;}
 fn void? Offscreen.close(&self)
 {
     if (self.anchor != self) return INVALID_SCENE~;
@@ -74,6 +75,7 @@ fn void? Offscreen.capture(&self,Quad[] quads,char[] output,char[] pixels={},cha
     if (output.len != (sz)self.width*self.height*4 || !clear.bounded() || self.captures==64) return INVALID_SCENE~;
     validate_scene(quads,pixels,image_pixels)!;
     State* state=self.state;
+    validate_subpixel_support(state,quads)!;
     if (state.errors.load()) return RENDER_FAILED~;
     Frame frame;
     defer close_frame(&frame);

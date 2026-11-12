@@ -18,15 +18,17 @@ struct TextStyle
     text::Font font_face;ui::Color color;TextSize size;LineHeight line_height;
     TextPaint paint;WhiteSpace white_space;text::TextOverflow overflow;
     ui::elements::TextAlign alignment;LineClamp clamp;
+    ui::GlyphTextRenderingMode rendering;
     bool clip; // Styled combinator integration; not an inherited TextStyle property.
 }
 struct ResolvedTextStyle
 {
     text::Font font_face;ui::Color color;float size,height;TextPaint paint;
     WhiteSpace white_space;text::TextOverflow overflow;ui::elements::TextAlign alignment;LineClamp clamp;bool clip;
+    ui::GlyphTextRenderingMode rendering;
 }
-enum TextField : uint { COLOR,FONT,FAMILY,WEIGHT,SLANT,FEATURES,FALLBACKS,SIZE,HEIGHT,BACKGROUND,UNDERLINE,STRIKETHROUGH,WHITE_SPACE,OVERFLOW,ALIGN,CLAMP,CLIP }
-const TEXT_FIELD_COUNT=17;
+enum TextField : uint { COLOR,FONT,FAMILY,WEIGHT,SLANT,FEATURES,FALLBACKS,SIZE,HEIGHT,BACKGROUND,UNDERLINE,STRIKETHROUGH,WHITE_SPACE,OVERFLOW,ALIGN,CLAMP,CLIP,RENDERING }
+const TEXT_FIELD_COUNT=18;
 const ALL_TEXT_FIELDS=(1U<<TEXT_FIELD_COUNT)-1;
 struct TextRefinement {TextStyle values;uint fields;}
 fn TextStyle text_style()=>{.color={0,0,0,1},.size={1,SizeUnit.REMS},.line_height={1.618034f,HeightUnit.RELATIVE}};

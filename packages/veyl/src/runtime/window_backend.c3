@@ -79,5 +79,7 @@ fn windowing::BackgroundStatus? background_set_target(void* user,void* value,win
 {Target* target=value;return gpu::set_background_appearance(target.renderer,appearance);}
 fn windowing::BackgroundStatus? background_query_target(void* user,void* value) @private
 {Target* target=value;return gpu::background_appearance(target.renderer);}
+fn TextRenderingCapabilities? text_rendering_target(void* user,void* value) @private
+{Target* target=value;return {gpu::supports_subpixel(target.renderer)!,gpu::background_appearance(target.renderer)!.requested==windowing::BackgroundAppearance.OPAQUE};}
 fn WindowServices system_window_services() => {&open_options_target,&query_target,&command_target,&title_target,&resize_target,&close_decision_target,&cursor_target,&cursor_query_target,
-    &a11y_publish_target,&a11y_status_target,&a11y_clear_target,&a11y_drain_target,&a11y_install_target,&chrome_set_target,&chrome_query_target,&frame_set_target,&frame_query_target,&file_drop_target,&file_drop_query_target,&background_set_target,&background_query_target};
+    &a11y_publish_target,&a11y_status_target,&a11y_clear_target,&a11y_drain_target,&a11y_install_target,&chrome_set_target,&chrome_query_target,&frame_set_target,&frame_query_target,&file_drop_target,&file_drop_query_target,&background_set_target,&background_query_target,&text_rendering_target};

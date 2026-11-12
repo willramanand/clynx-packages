@@ -1,6 +1,6 @@
 module waypoint;
 import gpui @public, gpui::desktop, gpui::entity, gpui::tasks, gpui::background, gpu, ui, ui::elements, ui::text_input;
-import image, input, text::composition, text::editing, platform, platform::clipboard, platform::windowing, platform::services, std::io, std::math, libc;
+import image, input, text, text::composition, text::editing, platform, platform::clipboard, platform::windowing, platform::services, std::io, std::math, libc;
 alias el=module ui::elements;
 alias edit=module text::editing;
 struct Session
@@ -9,7 +9,10 @@ struct Session
     image::Registry images; image::Owner art; ui::text_input::Controller* controller;
     tasks::Task{uint} job; uint chunk; input::Size size;
     float scale; // Monitor density; size is device pixels, UI is logical.
-    bool app_ready,store_ready,tree_ready,images_ready,headless;
+    text::TextSystem text_system;
+    ui::GlyphRenderContext glyph_context;
+    text::SubpixelSettings glyph_settings;
+    bool app_ready,text_ready,text_bound,store_ready,tree_ready,images_ready,headless;
     gpu::RendererOwner renderer; // Borrowed alias; run_native releases it.
     platform::services::Path folder,export_path; // Copied app-owned dialog values.
     bool maximized,fullscreen,quit;
@@ -40,12 +43,22 @@ fn void Session.dispose(&self)
     if(self.art.registry)self.art.release()!!;
     if(self.images_ready){self.images.close()!!;self.images_ready=false;}
     mem::free(self.controller);self.controller=null;
+    if(self.text_bound){self.app.unbind_text_system()!!;self.text_bound=false;}
     if(self.app_ready){self.app.close()!!;self.app_ready=false;}
+    if(self.text_ready){self.text_system.close()!!;self.text_ready=false;}
 }
 fn void? Session.init(&self,bool headless)
 {
     self.headless=headless;self.size={1160,780};self.scale=1;
     self.app.init(headless?&deterministic_clock:&platform::ticks)!;self.app_ready=true;defer catch self.dispose();
+    self.text_system.init()!;self.text_ready=true;
+    self.app.bind_text_system(&self.text_system)!;self.text_bound=true;
+    // Match the service's process-native policy sampling: copied once per
+    // session, while renderer support remains current at each rebuild.
+    self.glyph_context={.opaque=true,.system_recommended=text::system_subpixel_rendering()};
+    self.glyph_settings={.contrast=1};
+    text::SubpixelSettings? sampled=text::system_subpixel_settings();
+    if(try value=sampled){self.glyph_settings=value;self.glyph_context.settings_available=true;}
     self.store=mem::new(ModelStore);self.store.init(&self.app)!;self.store_ready=true;
     self.model=self.store.new(initial_model()!)!;
     self.motion.init(self.model.read(&self.app)!);
@@ -136,6 +149,11 @@ fn void? Session.action(&self,ui::Action action)
 }
 fn bool? Session.refresh(&self,bool force=false)
 {
+    // This sample presents directly, so it supplies the same copied policy as
+    // Host before rebuilding. A headless session has no renderer capability.
+    ui::GlyphRenderContext context=self.glyph_context;
+    if(self.renderer.registry)context.supported=gpu::supports_subpixel(self.renderer)!;
+    self.tree.set_glyph_render_context(context,self.glyph_settings)!;
     (void)self.app.flush()!;self.poll_job()!;(void)self.app.flush()!;
     bool redraw=self.app.take_redraw()!;
     if(!redraw && !force)return false;
@@ -219,6 +237,9 @@ fn void? headless()
     io::printn("Headless DPI awareness: PerMonitorV2 (no windows created).");
     Session* session=mem::new(Session);defer mem::free(session);session.init(true)!;defer session.dispose();
     (void)session.refresh()!;
+    ensure(session.text_bound && session.tree.state.text_bound && session.tree.state.glyph_context_enabled,"Production Tree uses the bound retained text service and glyph scene");
+    ensure(!session.tree.state.glyph_context.supported && session.tree.state.glyph_context.raster_mode()! == text::GlyphRasterMode.OUTLINE,"No headless renderer means the actual grayscale glyph fallback");
+    io::printn("Headless text rendering: retained glyph scene / grayscale fallback (renderer unsupported).");
     check_native_modal(session)!;
     bool consumed;
     (void)session.handle({.kind=input::Kind.RESIZE,.size={0,0}},&consumed)!;

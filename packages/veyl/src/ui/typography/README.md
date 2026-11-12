@@ -1,6 +1,6 @@
 # Typography authoring
 
-`ui::typography` adapts the selected `TextStyle`, `TextStyleRefinement`, and `Styled` typography helpers from GPUI f0d896f2c18a543335eb155f729d36b624695591 (Zed Industries, Apache-2.0). The existing 58-field `ui::style` mask is unchanged; typography has its own 17-field mask.
+`ui::typography` adapts the selected `TextStyle`, `TextStyleRefinement`, and `Styled` typography helpers from GPUI f0d896f2c18a543335eb155f729d36b624695591 (Zed Industries, Apache-2.0). The `ui::style` mask has 60 fields; typography has its own 18-field mask. Text rendering mode is appended without changing earlier field indices.
 
 ```c3
 alias typo=module ui::typography;
@@ -12,7 +12,7 @@ el::Element label=el::box((el::Key)2,40)
     .typography(&heading,16)!;
 ```
 
-`TextRefinement.merge` gives later selected fields precedence; `inherit` applies the caller-supplied parent before local text fields. Generic clipping does not inherit. `TextStyle.refine`, `font`, `line_height_in_pixels`, `resolve`, and `to_run` expose copied results. Font family, weight, slant, features, and fallbacks refine independently; replacing a whole font replaces its components. There is no implicit Tree cascade or global rem preference. Default text size is one rem; default line height is relative 1.618034. Rem conversion uses the explicit caller basis, and line height rounds after conversion.
+`TextRefinement.merge` gives later selected fields precedence; `inherit` applies the caller-supplied parent before local text fields. Generic clipping does not inherit. `TextStyle.refine`, `font`, `line_height_in_pixels`, `resolve`, and `to_run` expose copied results. Font family, weight, slant, features, and fallbacks refine independently; replacing a whole font replaces its components. Text rendering mode inherits through Tree ancestors; an explicit `PLATFORM_DEFAULT` resets it to system policy. Other typography scalars keep explicit application/inheritance; there is no global rem preference. Default text size is one rem; default line height is relative 1.618034. Rem conversion uses the explicit caller basis, and line height rounds after conversion.
 
 `Element.typography` applies scalars immediately to static shaped labels. Later existing Element/font/Style scalar calls retain their normal precedence. Letter spacing and non-text metadata are preserved. Complete explicit TextRun spans keep their own fonts/colors/background/decorations; FontRun labels gain common typography paint while retaining their per-run fonts. Normal whitespace enables soft wrapping; neither mode collapses spaces, removes LF, nor rewrites source bytes. `truncate` includes clipping, nowrap, and end ellipsis; `line_clamp` includes clipping. `clear_line_clamp` selects unlimited lines explicitly.
 

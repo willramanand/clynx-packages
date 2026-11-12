@@ -1,14 +1,14 @@
 // Retained WrappedLine ownership/decorations adapt pinned GPUI line.rs,
 // Zed Industries, Apache-2.0. C3 leases replace implicit Arc/Drop.
 module text;
-import ownership, ownership::lease @public, text::geometry, std::math;
+import ownership, ownership::bounded_lease @public, text::geometry, std::math;
 struct StyledWrappedLineData @private { WrappedLine original; TextRuns styles; DecorationRuns decorations; }
 struct StyledWrappedLineResource @private { StyledWrappedLineData* data; }
 fn void StyledWrappedLineResource.dispose(&self)
 { if (self.data) { self.data.original.dispose(); mem::free(self.data); } *self={}; }
-alias StyledWrappedLineLeases=lease::Registry{StyledWrappedLineResource};
-alias StyledWrappedLineOwner=lease::Owner{StyledWrappedLineResource};
-alias StyledWrappedLineToken=lease::Weak{StyledWrappedLineResource};
+alias StyledWrappedLineLeases=bounded_lease::Registry{StyledWrappedLineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY};
+alias StyledWrappedLineOwner=bounded_lease::Owner{StyledWrappedLineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY};
+alias StyledWrappedLineToken=bounded_lease::Weak{StyledWrappedLineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY};
 struct StyledWrappedLine { TextSystem* system; StyledWrappedLineOwner token; }
 struct WeakStyledWrappedLine { TextSystem* system; StyledWrappedLineToken token; }
 fn StyledWrappedLineData*? styled_wrapped_line_resource(StyledWrappedLine value) @private
@@ -16,7 +16,7 @@ fn StyledWrappedLineData*? styled_wrapped_line_resource(StyledWrappedLine value)
     if (!value.system) return ownership::STALE_HANDLE~;
     text_system_ok(value.system)!;
     if (value.token.registry!=&value.system.state.styled_wrapped_lines) return ownership::STALE_HANDLE~;
-    StyledWrappedLineResource* resource=lease::access{StyledWrappedLineResource}(value.token)!;
+    StyledWrappedLineResource* resource=bounded_lease::access{StyledWrappedLineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY}(value.token)!;
     if (!resource.data || resource.data.styles.count>FONT_RUN_LIMIT || resource.data.decorations.count>FONT_RUN_LIMIT) return INVALID_TEXT~;
     (void)wrapped_line_resource(resource.data.original)!;
     return resource.data;

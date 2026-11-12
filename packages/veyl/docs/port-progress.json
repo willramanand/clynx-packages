@@ -1176,6 +1176,11 @@
       "date": "2026-11-12",
       "earned": 61,
       "note": "T233/T234 retained wrapped paint-width overrides and shared native row-origin precision pass1126-input frozen fullnativechecked/portableunchecked O1, checked+unchecked independentSDKGPU36frames1105920channels0mismatch. Oracle caught453channels from laterrowfloatcancellation at1.25density; sourcefix retains separate origins until widenedcallback; oracleintervals unchanged. No newwholecriterion:61overall/68Windows, Kitexcluded, broaderphase/script/platformqualification remains open. Sourceaudit: pinnedWindows itself onlyCOLR+mono fallback, embeddedSVG/bitmap areextensions; actualClearTypeRGBcoverage+dual-sourceGPUtransport remains."
+    },
+    {
+      "date": "2026-11-12",
+      "earned": 61,
+      "note": "T235-T243 deliver copied Windows ClearType RGB0, optional true dual-source GPU blending, renderer-aware plain/styled/Tree/Host text and real prototype capacity integration. Frozen1155-input nativechecked O1 plus corrected1156-input portableunchecked O1 pass; only portable synthetic fixture differences, all native/GPU/CF scopes identical and staged index matches selected inputs after standard newline normalization.114 canonical rejections/72 tooling tests pass. Auto(actualVulkan)/DX12 synthetic checked+unchecked pass; actualSDKglyph+Tree checked+unchecked72frames1474560channels0mismatch. Actual prototype100frames O0/O1 checked passes separately hashed inputs, normal1MiBstack. Source emoji fallback/grayscale correction and broader platform/native/IME/AT/performance qualification remain; no new full criterion earned. Fixed61overall/68Windows, Kitexcluded, APIcoverageunset."
     }
   ]
 }

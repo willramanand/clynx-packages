@@ -12,7 +12,7 @@ fn void fade_quads(Scene* scene,sz first,float opacity) @private
     {
         scene.quads[i].a*=opacity;
         // color1_a is geometry in inset-shadow mode; only gradients store alpha.
-        if(scene.quads[i].paint_mode)scene.quads[i].color1_a*=opacity;
+        if(scene.quads[i].paint_mode && scene.quads[i].image_mode!=7)scene.quads[i].color1_a*=opacity;
     }
 }
 macro void? Scene.@opacity(&self,float opacity; @body())

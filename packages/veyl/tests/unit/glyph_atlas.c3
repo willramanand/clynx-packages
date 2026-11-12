@@ -21,8 +21,8 @@ fn void run() @noinline
     text::GlyphRasterSnapshot snapshot=colored(&registry);
     text::GlyphSprite sprite=scene.atlas.prepare_glyph(snapshot)!!;
     checks::check(scene.atlas.glyph_sprite_info(sprite)!!.raster.layers==3 && scene.atlas.glyph_sprite_info(sprite)!!.options.phase.x==3,"Typed atlas sprite carries exact immutable metadata/options");
-    text::GlyphAtlasEntry* entry=text::glyph_sprite_resource(&scene.atlas,sprite)!!;
-    foreach (i,tile : entry.layers[:3])
+    text::GlyphAtlasLayer[] tiles=text::glyph_sprite_layers(&scene.atlas,sprite)!!;
+    foreach (i,tile : tiles[:3])
     {
         uint base=tile.y*text::WIDTH+tile.x;
         checks::check(scene.atlas.pixels[base]==(char)(10+i*40) && scene.atlas.pixels[base+1]==(char)(20+i*40) &&
@@ -33,7 +33,7 @@ fn void run() @noinline
     text::GlyphSprite hit=scene.atlas.prepare_glyph(clone)!!;
     checks::check(hit.index==sprite.index && hit.atlas==sprite.atlas && scene.atlas.x==x && scene.atlas.y==y && scene.atlas.shelf_height==shelf && text::next_glyph_atlas_identity==next,"Clones hit immutable identity without uploads or cursor/identity mutation");
     text::GlyphRasterSnapshot fresh=colored(&registry); text::GlyphSprite distinct=scene.atlas.prepare_glyph(fresh)!!;
-    checks::check(distinct.index!=sprite.index,"Fresh immutable snapshots never alias the cache through caller keys"); fresh.release()!!;
+    checks::check(distinct.index==sprite.index,"Fresh immutable snapshots share a sprite only after exact copied content comparison"); fresh.release()!!;
     snapshot.release()!!; clone.release()!!; registry.close()!!;
     ui::GlyphPlacement placement={20,20,{3,0},1.25f}; ui::Color foreground={0.1f,0.2f,0.3f,0.4f};
     scene.glyph_sprite(sprite,placement,foreground,0.5f)!!;
@@ -41,7 +41,7 @@ fn void run() @noinline
         scene.quads[2].r==foreground.r && scene.quads[2].a==0.2f,"Sprites survive source registry closure, preserve layer order and bind foreground/opacity at paint time");
     scene.reset();
     scene.@clip({20,19,1,1}) { scene.glyph_sprite(sprite,placement,foreground)!!; }!!;
-    checks::check(scene.count==3 && scene.quads[0].x==20 && scene.quads[0].y==19 && scene.quads[0].width==1 && scene.quads[0].u==(float)entry.layers[0].x+1 && scene.quads[0].v==(float)entry.layers[0].y+1,"Clipping shifts A8 UV at one texel per device pixel without stretching");
+    checks::check(scene.count==3 && scene.quads[0].x==20 && scene.quads[0].y==19 && scene.quads[0].width==1 && scene.quads[0].u==(float)tiles[0].x+1 && scene.quads[0].v==(float)tiles[0].y+1,"Clipping shifts A8 UV at one texel per device pixel without stretching");
     scene.count=scene.quads.len-2; scene.quads[scene.count].x=777;
     checks::check(checks::@fault_is(scene.glyph_sprite(sprite,placement,foreground),ui::SCENE_FULL) && scene.count==scene.quads.len-2 && scene.quads[scene.count].x==777,"Late third-layer capacity failure writes no earlier staged quads");
     scene.reset(); scene.quads[0].x=777;
@@ -51,9 +51,9 @@ fn void run() @noinline
     checks::check(checks::@fault_is(scene.glyph_sprite(sprite,bad,foreground),ui::INVALID_RECT),"Scale disagreement cannot stretch a cached glyph");
     ui::Color invalid=foreground; invalid.a=bitcast(0x7fc00000U,float);
     checks::check(checks::@fault_is(scene.glyph_sprite(sprite,placement,invalid),ui::INVALID_RECT) && checks::@fault_is(scene.glyph_sprite(sprite,placement,foreground,-1),ui::INVALID_RECT),"Late foreground and opacity validate before any Scene mutation");
-    int saved_left=entry.layers[2].raster.bounds.x; entry.layers[2].raster.bounds.x=int::max;
+    int saved_left=tiles[2].raster.bounds.x; tiles[2].raster.bounds.x=int::max;
     checks::check(checks::@fault_is(scene.glyph_sprite(sprite,placement,foreground),ui::INVALID_RECT) && !scene.count && scene.quads[0].x==777,"Late third-layer derived coordinate overflow publishes no earlier staged quad");
-    entry.layers[2].raster.bounds.x=saved_left;
+    tiles[2].raster.bounds.x=saved_left;
     bad=placement; bad.device_x=int::max;
     checks::check(checks::@fault_is(scene.glyph_sprite(sprite,bad,foreground),ui::INVALID_RECT),"Device coordinate overflow rejects before conversion to renderer floats");
     // Both independent reset epochs are preflighted before either changes.
@@ -90,12 +90,15 @@ fn void run() @noinline
     next=text::next_glyph_atlas_identity; text::next_glyph_atlas_identity=ulong::max;
     checks::check(checks::@fault_is(moved.atlas.prepare_glyph(empty),text::GLYPH_IDENTITY_EXHAUSTED) && !moved.atlas.glyphs.anchor && !moved.atlas.glyphs.count && moved.atlas.x==1 && moved.atlas.pixels[0]==255,"First atlas identity exhaustion preserves unbound metadata/pixels/cursors"); text::next_glyph_atlas_identity=next;
     moved.atlas.reset()!!;
-    for (uint i=0;i<64;i++)
+    for (uint i=0;i<text::GLYPH_ATLAS_ENTRY_LIMIT;i++)
     {
-        text::GlyphRasterSnapshot item=text::glyph_raster_snapshot(&other,text::glyph_raster_options(20),{},{},{})!!;
+        char[2] pixels={(char)(i&255),(char)(i>>8)};
+        text::GlyphRasterLayer[1] layers={{{0,0,2,1},0,2,{1,1,1,1},true}};
+        text::GlyphRasterSnapshot item=text::glyph_raster_snapshot(&other,text::glyph_raster_options(20),{{0,0,2,1},1,2,text::GlyphRasterKind.OUTLINE},pixels[..],layers[..])!!;
         (void)moved.atlas.prepare_glyph(item)!!; item.release()!!;
     }
-    checks::check(checks::@fault_is(moved.atlas.prepare_glyph(empty),text::TEXT_FULL) && moved.atlas.glyphs.count==64 && moved.atlas.x==1,"Exactly64 unique immutable glyph resources fit;65th admission changes no cache or shelf");
+    uint filled_x=moved.atlas.x;
+    checks::check(checks::@fault_is(moved.atlas.prepare_glyph(empty),text::TEXT_FULL) && moved.atlas.glyphs.count==text::GLYPH_ATLAS_ENTRY_LIMIT && moved.atlas.x==filled_x,"Named global entry capacity fits distinct raster contents; next admission changes no cache or shelf");
     uint thread=moved.atlas.thread; moved.atlas.thread++;
     checks::check(checks::@fault_is(moved.atlas.glyph_sprite_info({moved.atlas.glyphs.identity,moved.atlas.glyphs.epoch,0}),text::WRONG_THREAD),"Atlas sprite validation retains thread checks in optimized code"); moved.atlas.thread=thread;
     empty.release()!!; other.close()!!;

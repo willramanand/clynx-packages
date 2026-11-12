@@ -87,3 +87,8 @@ Retained wrapped painting accepts a checked optional paint width after its
 alignment and phase arguments, without rewrapping or changing measurements.
 Shared native row transport preserves fractional X phase while rebasing later
 rows. See [API and validation](wrapped-paint-width.md).
+
+Bound Tree text now supports copied ClearType RGB0 coverage, optional renderer
+capability and inherited text-rendering modes. Host selects native policy before
+preparation and uses grayscale on unsupported or transparent targets. See
+[subpixel text and capacity limits](cleartype-text.md).

@@ -1139,6 +1139,7 @@ extern fn void wgpuAdapterRelease(WGPUAdapter adapter) @cname("wgpuAdapterReleas
 extern fn WGPUQueue wgpuDeviceGetQueue(WGPUDevice device) @cname("wgpuDeviceGetQueue");
 extern fn WGPUStatus wgpuAdapterGetInfo(WGPUAdapter adapter, WGPUAdapterInfo* info) @cname("wgpuAdapterGetInfo");
 extern fn void wgpuAdapterInfoFreeMembers(WGPUAdapterInfo adapterInfo) @cname("wgpuAdapterInfoFreeMembers");
+extern fn WGPUBool wgpuAdapterHasFeature(WGPUAdapter adapter, WGPUFeatureName feature) @cname("wgpuAdapterHasFeature");
 extern fn WGPUShaderModule wgpuDeviceCreateShaderModule(WGPUDevice device, WGPUShaderModuleDescriptor* descriptor) @cname("wgpuDeviceCreateShaderModule");
 extern fn WGPURenderPipeline wgpuDeviceCreateRenderPipeline(WGPUDevice device, WGPURenderPipelineDescriptor* descriptor) @cname("wgpuDeviceCreateRenderPipeline");
 extern fn WGPUBuffer wgpuDeviceCreateBuffer(WGPUDevice device, WGPUBufferDescriptor* descriptor) @cname("wgpuDeviceCreateBuffer");

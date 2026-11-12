@@ -12,6 +12,11 @@ These actions do not install or launch external applications.
 Use Tab/Shift+Tab and Enter/Space, Ctrl+F to search, Ctrl+1–4 to navigate, and F6 to
 switch between the Glacier and Copper palettes. Escape closes the native app.
 The app uses installed Windows fonts and generated original artwork, without Kit.
+The session explicitly owns its text service and binds it before creating the
+Tree. Built-in labels use retained glyph painting. The session samples Windows
+text-rendering settings once and refreshes renderer capability before rebuilding;
+unsupported renderers use grayscale glyphs. Headless mode has no renderer and
+exercises that same grayscale fallback without creating a window.
 The toolbar uses native minimize, maximize/restore and fullscreen controls.
 Reduced motion replaces the changing progress-bar width with a static track;
 background verification and its numeric progress continue.

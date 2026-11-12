@@ -113,6 +113,8 @@ $fixtures = @(
     @{ File = 'list_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Owned resources require their typed resource API' },
     @{ File = 'scroll_resource_copy.c3'; Sources = $uiSources; Diagnostic = 'Owned resources require their typed resource API' },
     @{ File = 'resource_copy.c3'; Sources = @("$root/src/core/ownership.c3"); Diagnostic = 'Owned resources require their typed resource API' },
+    @{ File = 'bounded_resource_read.c3'; Sources = @("$root/src/core/ownership.c3","$root/src/core/bounded_ownership.c3"); Diagnostic = 'Owned resources require their typed resource API' },
+    @{ File = 'bounded_resource_write.c3'; Sources = @("$root/src/core/ownership.c3","$root/src/core/bounded_ownership.c3"); Diagnostic = 'Resource payload replacement needs an explicit resource API' },
     @{ File = 'entity_resource.c3'; Sources = $appSources; Diagnostic = 'Disposable entity state requires explicit adopt or typed resource operations' },
     @{ File = 'entity_resource_read.c3'; Sources = $appSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'entity_resource_set.c3'; Sources = $appSources; Diagnostic = 'Disposable entity state requires explicit adopt or typed resource operations' },

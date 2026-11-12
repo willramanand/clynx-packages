@@ -1,7 +1,7 @@
-// Retained physical glyph grayscale/flat-COLR raster plan. Selected GPUI
+// Retained physical glyph grayscale/ClearType/flat-COLR raster plan. Selected GPUI
 // direct_write.rs633–912 contracts, Zed f0d896f2c18a543335eb155f729d36b624695591,
-// Apache-2.0. Original bounded staging; linear color layers match the C3
-// renderer contract, rather than source BGRA/system gamma corrections.
+// Apache-2.0. Original bounded staging; flat COLR colors remain linear,
+// ClearType extracts native three-channel coverage into copied RGB0 pixels.
 module platform::windows::dwrite @private;
 import text @public, text::backend @public, platform::windows::dwrite::slots @public, render::color, std::math;
 alias RasterResult=text::backend::GlyphRasterResult;
@@ -29,7 +29,7 @@ struct GlyphRasterPlan
 {
     text::backend::GlyphRasterData data;
     Object*[text::GLYPH_RASTER_LAYER_LIMIT] analyses;
-    uint count,mode,fit;
+    uint count,mode,fit,texture;
     Object* factory;
 }
 fn void GlyphRasterPlan.close(&self)
@@ -41,15 +41,15 @@ fn RasterResult GlyphRasterPlan.append(&self,GlyphRun* run,float x,float y,color
 {
     if (!valid_color_run(run) || run.sideways || !math::is_finite(x) || !math::is_finite(y) || !ink.bounded()) return RasterResult.FAILED;
     Object* analysis; defer release(&analysis);
-    int status=glyph_raster_api.analyse(self.factory,run,null,self.mode,0,self.fit,1,x,y,&analysis);
+    int status=glyph_raster_api.analyse(self.factory,run,null,self.mode,0,self.fit,self.texture ? 0 : 1,x,y,&analysis);
     if (!acquired(status,analysis)) return RasterResult.FAILED;
     Rect native={int::max,int::max,int::min,int::min};
-    if (glyph_raster_api.bounds(analysis,0,&native)<0 || native.right<native.left || native.bottom<native.top) return RasterResult.FAILED;
+    if (glyph_raster_api.bounds(analysis,self.texture,&native)<0 || native.right<native.left || native.bottom<native.top) return RasterResult.FAILED;
     long width=(long)native.right-(long)native.left;
     long height=(long)native.bottom-(long)native.top;
     if (!width || !height) return RasterResult.OK;
     if (width>text::GLYPH_RASTER_WIDTH || height>text::GLYPH_RASTER_HEIGHT || self.count==text::GLYPH_RASTER_LAYER_LIMIT) return RasterResult.FULL;
-    ulong area=(ulong)width*(ulong)height;
+    ulong area=(ulong)width*(ulong)height*(self.texture ? 4UL : 1UL);
     if (area>(ulong)(text::GLYPH_RASTER_BYTES-self.data.info.mask_bytes)) return RasterResult.FULL;
     text::GlyphRasterBounds bounds={native.left,native.top,(uint)width,(uint)height};
     if (self.count)
@@ -126,6 +126,7 @@ fn RasterResult Layout.raster_glyph(&self,uint font,uint glyph,text::GlyphRaster
     if (result!=RasterResult.OK) return result;
     GlyphRasterPlan* plan=mem::new(GlyphRasterPlan); defer { plan.close(); mem::free(plan); }
     plan.factory=factory;
+    plan.texture=options.mode==text::GlyphRasterMode.SUBPIXEL ? 1 : 0;
     Object* face=self.shaped.faces[font].face;
     float em=(float)((double)options.font_size*(double)options.scale);
     plan.mode=uint::max; plan.fit=uint::max;
@@ -143,7 +144,7 @@ fn RasterResult Layout.raster_glyph(&self,uint font,uint glyph,text::GlyphRaster
     }
     else
     {
-        plan.data.info.kind=text::GlyphRasterKind.OUTLINE;
+        plan.data.info.kind=plan.texture ? text::GlyphRasterKind.SUBPIXEL : text::GlyphRasterKind.OUTLINE;
         result=plan.append(&run,x,0,{1,1,1,1},true);
     }
     if (result!=RasterResult.OK) return result;
@@ -154,7 +155,19 @@ fn RasterResult Layout.raster_glyph(&self,uint font,uint glyph,text::GlyphRaster
         foreach (i,layer : plan.data.layers[:plan.count])
         {
             Rect rect={layer.bounds.x,layer.bounds.y,(int)((long)layer.bounds.x+layer.bounds.width),(int)((long)layer.bounds.y+layer.bounds.height)};
-            if (glyph_raster_api.alpha(plan.analyses[i],0,&rect,plan.data.masks.ptr+layer.offset,layer.length)<0) return RasterResult.FAILED;
+            if (plan.texture)
+            {
+                uint count=layer.length/4;
+                char[] rgb=mem::new_array(char,(sz)count*3); defer mem::free(rgb);
+                if (glyph_raster_api.alpha(plan.analyses[i],1,&rect,rgb.ptr,count*3)<0) return RasterResult.FAILED;
+                for (uint pixel=0;pixel<count;pixel++)
+                {
+                    uint at=layer.offset+pixel*4;
+                    plan.data.masks[at]=rgb[pixel*3]; plan.data.masks[at+1]=rgb[pixel*3+1];
+                    plan.data.masks[at+2]=rgb[pixel*3+2]; plan.data.masks[at+3]=0;
+                }
+            }
+            else if (glyph_raster_api.alpha(plan.analyses[i],0,&rect,plan.data.masks.ptr+layer.offset,layer.length)<0) return RasterResult.FAILED;
         }
     }
     *output=plan.data; plan.data={}; return RasterResult.OK;

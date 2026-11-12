@@ -128,6 +128,8 @@
     "src/platform/displays.c3",
     "tests/support/displays.c3",
     "tests/support/glyph_images.c3",
+    "tests/support/subpixel.c3",
+    "tests/support/subpixel_scene.c3",
     "tests/support/glyph_raster.c3",
     "tests/support/glyph_snapshot.c3",
     "tests/support/force_width.c3",
@@ -154,6 +156,8 @@
     "tests/support/clipboard_items.c3",
     "src/platform/cursor.c3",
     "tests/support/cursor_visibility.c3",
-    "src/platform/window_background.c3"
+    "src/platform/window_background.c3",
+    "tests/support/glyph_raster_cache_eviction.c3",
+    "tests/support/glyph_line_admission.c3"
   ]
 }

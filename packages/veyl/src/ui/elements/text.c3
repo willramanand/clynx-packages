@@ -50,6 +50,16 @@ fn void? paint_text(State* state, NodeData* node) @private
     if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(x + width)) return INVALID_ELEMENT~;
     if (!node.style.editable)
     {
+        if(node.style.shaped && glyph_text(state))
+        {
+            if(limited_text(node.style))
+            {
+                state.staging.@clip(node.clip_bounds.intersection(content_bounds(node))!)
+                {paint_service_glyphs(state,node,x,y)!;}!;
+            }
+            else {paint_service_glyphs(state,node,x,y)!;}
+            return;
+        }
         if (limited_text(node.style))
         {
             state.staging.@clip(node.clip_bounds.intersection(content_bounds(node))!)
@@ -79,6 +89,9 @@ fn void? paint_text(State* state, NodeData* node) @private
         }
         if (node.text_length)
         {
+            if(glyph_text(state)){paint_service_glyphs(state,node,x,y)!;}
+            else
+            {
             ui::Rect area = content_bounds(node);
             uint start = (uint)math::floor(state.candidate[node.id.slot - 1].text_scroll);
             float end = (float)start + area.width + 1;
@@ -92,6 +105,7 @@ fn void? paint_text(State* state, NodeData* node) @private
                     state.staging.shaped_run(tile, x, y, node.style.foreground)!;
                 }!;
                 start += tile.span;
+            }
             }
         }
         if (active && node.style.composing && node.style.marked_range.start != node.style.marked_range.end)

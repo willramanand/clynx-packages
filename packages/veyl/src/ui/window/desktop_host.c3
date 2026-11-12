@@ -1,6 +1,6 @@
 // Desktop lifecycle over the retained window registry and a private driver.
 module gpui::desktop;
-import gpui @public, ui::windows @public, ui::views, ui, input, platform::desktop @public, platform::wake @public, text::unicode;
+import gpui @public, ui::windows @public, ui::views, ui, input, platform::desktop @public, platform::wake @public, text::unicode,text;
 alias windows=module ui::windows;
 alias backend=module platform::desktop;
 excuse { HOST_CLOSED, HOST_MOVED, HOST_BUSY, INVALID_OPTIONS }
@@ -11,7 +11,8 @@ struct RoutedBatch { windows::AnyWindowHandle window; input::Batch input; }
 // Keep registry tombstones in the address-stable Host through close; copied
 // window handles may still perform checked failure while Host storage lives.
 struct Host { Host* anchor; State* state; windows::Registry windows; bool closed; }
-struct State @private { windows::Registry* windows; backend::Driver driver; backend::WindowServices services; input::Batch scratch; uint cursor; bool busy,pending_poll,pending_dpi_valid,preferences_dirty; DpiSnapshot pending_dpi; windows::AnyWindowHandle pending_window; }
+struct State @private { windows::Registry* windows; backend::Driver driver; backend::WindowServices services; input::Batch scratch; uint cursor; bool busy,pending_poll,pending_dpi_valid,preferences_dirty; DpiSnapshot pending_dpi; windows::AnyWindowHandle pending_window;
+    text::SubpixelSettings text_settings;bool text_settings_sampled,text_settings_available; }
 fn State*? host_state(Host* host) @private
 {
     if (!host || !host.anchor || host.closed) return HOST_CLOSED~;

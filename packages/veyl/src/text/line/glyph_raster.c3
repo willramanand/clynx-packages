@@ -1,4 +1,5 @@
-// Copied physical glyph rasters. Selected GPUI RenderGlyphParams/grayscale
+// Copied physical glyph rasters. Selected GPUI RenderGlyphParams/grayscale,
+// ClearType RGB0,
 // and flat COLR contracts: Zed Industries, Apache-2.0. C3 stages independent
 // caller-owned masks and linear colors; no native image pointers escape.
 module text;
@@ -8,10 +9,12 @@ const GLYPH_RASTER_WIDTH=2048;
 const GLYPH_RASTER_HEIGHT=1024;
 const GLYPH_RASTER_BYTES=8*1024*1024;
 struct GlyphRasterPhase { uint x,y; }
-enum GlyphRasterMode : uint { OUTLINE, PREFER_COLR }
+enum GlyphRasterMode : uint { OUTLINE, PREFER_COLR, SUBPIXEL }
 struct GlyphRasterOptions { float font_size,scale; GlyphRasterPhase phase; uint palette; GlyphRasterMode mode; }
 struct GlyphRasterBounds { int x,y; uint width,height; }
-enum GlyphRasterKind : uint { EMPTY, OUTLINE, COLR }
+enum GlyphRasterKind : uint { EMPTY, OUTLINE, COLR, SUBPIXEL }
+// OUTLINE/COLR layer lengths count A8 bytes. SUBPIXEL has one foreground
+// layer containing four bytes per pixel in R,G,B,0 order; alpha is reserved.
 struct GlyphRasterLayer { GlyphRasterBounds bounds; uint offset,length; color::Linear color; bool foreground; }
 struct GlyphRasterInfo { GlyphRasterBounds bounds; uint layers,mask_bytes; GlyphRasterKind kind; }
 excuse { GLYPH_RASTER_UNAVAILABLE, GLYPH_RASTER_UNSUPPORTED }
@@ -20,7 +23,7 @@ fn GlyphRasterOptions glyph_raster_options(float actual_em_size,float scale=1)
 fn bool GlyphRasterOptions.valid(self)
 {
     if (!math::is_finite(self.font_size) || !math::is_finite(self.scale) || self.font_size<=0 || self.scale<=0 ||
-        self.phase.x>=4 || self.phase.y || self.palette>65535 || (uint)self.mode>1) return false;
+        self.phase.x>=4 || self.phase.y || self.palette>65535 || (uint)self.mode>2) return false;
     double em=(double)self.font_size*(double)self.scale;
     return math::is_finite(em) && em>0 && em<=1000000 && (float)em>0;
 }
@@ -35,9 +38,11 @@ fn bool valid_glyph_raster(backend::GlyphRasterData* data,bool pixels) @private
 {
     return valid_glyph_raster_values(data.info,data.layers[:data.info.layers<=GLYPH_RASTER_LAYER_LIMIT ? data.info.layers : 0],data.masks,pixels);
 }
+fn bool glyph_raster_mode_matches(GlyphRasterMode mode,GlyphRasterKind kind) @private
+    => kind==GlyphRasterKind.EMPTY || (mode==GlyphRasterMode.SUBPIXEL)==(kind==GlyphRasterKind.SUBPIXEL);
 fn bool valid_glyph_raster_values(GlyphRasterInfo info,GlyphRasterLayer[] layers,char[] masks,bool pixels) @private
 {
-    if (info.layers>GLYPH_RASTER_LAYER_LIMIT || info.mask_bytes>GLYPH_RASTER_BYTES || (uint)info.kind>2) return false;
+    if (info.layers>GLYPH_RASTER_LAYER_LIMIT || info.mask_bytes>GLYPH_RASTER_BYTES || (uint)info.kind>3) return false;
     if (layers.len!=info.layers) return false;
     if (!info.layers)
     {
@@ -45,16 +50,16 @@ fn bool valid_glyph_raster_values(GlyphRasterInfo info,GlyphRasterLayer[] layers
             !info.bounds.width && !info.bounds.height && !masks.len;
     }
     if (info.kind==GlyphRasterKind.EMPTY || !glyph_raster_bounds_valid(info.bounds) ||
-        (info.kind==GlyphRasterKind.OUTLINE && info.layers!=1)) return false;
+        ((info.kind==GlyphRasterKind.OUTLINE || info.kind==GlyphRasterKind.SUBPIXEL) && info.layers!=1)) return false;
     uint bytes=0; GlyphRasterBounds bounds;
     for (uint i=0;i<info.layers;i++)
     {
         GlyphRasterLayer layer=layers[i];
         if (!glyph_raster_bounds_valid(layer.bounds) || !layer.color.bounded() || layer.offset!=bytes) return false;
-        ulong area=(ulong)layer.bounds.width*(ulong)layer.bounds.height;
+        ulong area=(ulong)layer.bounds.width*(ulong)layer.bounds.height*(info.kind==GlyphRasterKind.SUBPIXEL ? 4UL : 1UL);
         if (area!=layer.length || area>(ulong)(GLYPH_RASTER_BYTES-bytes)) return false;
         if (layer.foreground && (layer.color.r!=1 || layer.color.g!=1 || layer.color.b!=1 || layer.color.a!=1)) return false;
-        if (info.kind==GlyphRasterKind.OUTLINE && !layer.foreground) return false;
+        if ((info.kind==GlyphRasterKind.OUTLINE || info.kind==GlyphRasterKind.SUBPIXEL) && !layer.foreground) return false;
         bytes+=(uint)area;
         if (!i) { bounds=layer.bounds; }
         else
@@ -67,8 +72,13 @@ fn bool valid_glyph_raster_values(GlyphRasterInfo info,GlyphRasterLayer[] layers
             bounds={(int)left,(int)top,(uint)(right-left),(uint)(bottom-top)};
         }
     }
-    return bytes==info.mask_bytes && same_glyph_raster_bounds(bounds,info.bounds) &&
-        (pixels ? masks.len==bytes : !masks.len);
+    if (bytes!=info.mask_bytes || !same_glyph_raster_bounds(bounds,info.bounds) ||
+        (pixels ? masks.len!=bytes : masks.len!=0)) return false;
+    if (pixels && info.kind==GlyphRasterKind.SUBPIXEL)
+    {
+        for (uint i=3;i<bytes;i+=4) if (masks[i]) return false;
+    }
+    return true;
 }
 fn void? glyph_raster_status(backend::GlyphRasterResult status) @private
 {
@@ -95,7 +105,7 @@ fn GlyphRasterInfo? TextLine.shaped_glyph_raster_info(self,ShapedFontId font,Sha
     backend::GlyphRasterData* staged=mem::new(backend::GlyphRasterData);
     defer { staged.close(); mem::free(staged); }
     glyph_raster_status(data.layout.shaped_glyph_raster(font.index,glyph.value,options,false,staged))!;
-    if (!valid_glyph_raster(staged,false)) return TEXT_FAILED~;
+    if (!valid_glyph_raster(staged,false) || !glyph_raster_mode_matches(options.mode,staged.info.kind)) return TEXT_FAILED~;
     return staged.info;
 }
 fn GlyphRasterInfo? TextLine.rasterize_shaped_glyph(self,ShapedFontId font,ShapedGlyphId glyph,GlyphRasterOptions options,char[] mask_output,GlyphRasterLayer[] layers_output)
@@ -104,7 +114,7 @@ fn GlyphRasterInfo? TextLine.rasterize_shaped_glyph(self,ShapedFontId font,Shape
     backend::GlyphRasterData* staged=mem::new(backend::GlyphRasterData);
     defer { staged.close(); mem::free(staged); }
     glyph_raster_status(data.layout.shaped_glyph_raster(font.index,glyph.value,options,true,staged))!;
-    if (!valid_glyph_raster(staged,true)) return TEXT_FAILED~;
+    if (!valid_glyph_raster(staged,true) || !glyph_raster_mode_matches(options.mode,staged.info.kind)) return TEXT_FAILED~;
     if (mask_output.len<staged.info.mask_bytes || layers_output.len<staged.info.layers) return TEXT_FULL~;
     foreach (i,byte : staged.masks) mask_output[i]=byte;
     foreach (i,layer : staged.layers[:staged.info.layers]) layers_output[i]=layer;

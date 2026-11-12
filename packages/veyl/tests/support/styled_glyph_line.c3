@@ -8,6 +8,9 @@ fn ui::StyledGlyphLineInfo? prepare(ui::Scene* scene,text::StyledTextLine line,u
 fn void cache_and_failures() @noinline
 {
     glyph_raster_probe_checks::reset();
+    // Different glyph IDs alone no longer force separate tiles: the atlas
+    // correctly reuses byte-identical rasters. Author genuinely distinct masks.
+    backend::raster_distinct_glyphs=true;defer backend::raster_distinct_glyphs=false;
     text::TextSystem system; system.init()!!; text::WindowTextSystem service; service.init(&system)!!;
     text::Font font=text::font("GPUI-C3-WrapProbe")!!;
     text::TextRun[2] runs={{.length=2,.font=font,.color={1,0,0,0.8f},.background={0.1f,0.2f,0.3f,0.5f},.underline=text::decoration()!!,.has_background=true},

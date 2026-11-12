@@ -3,8 +3,12 @@
 // replace source growing maps and Arc ownership.
 module text;
 import platform;
-const LINE_CACHE_FRAME_LIMIT=32;
-const LINE_CACHE_USE_LIMIT=128;
+const LINE_CACHE_FRAME_LIMIT=128;
+const LINE_CACHE_USE_LIMIT=1024;
+// Two full cache generations, retained views and staged transactions share these
+// text-only pools. Other resource registries retain their original bounds.
+const LINE_OBJECT_CAPACITY=512;
+const LINE_LEASE_CAPACITY=4096;
 excuse { LINE_CACHE_CLOSED, LINE_CACHE_MOVED, LINE_CACHE_INITIALIZED, STALE_LAYOUT_INDEX, LINE_CACHE_IDENTITY_EXHAUSTED, TEXT_TRANSACTION_ACTIVE, TEXT_TRANSACTION_CLOSED, TEXT_TRANSACTION_MOVED }
 struct LineLayoutIndex { ulong cache,font_epoch,frame; uint position,wrapped_position; }
 struct LineFrame @private

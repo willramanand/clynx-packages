@@ -8,6 +8,7 @@ import platform::windowing;
 import accessibility,gpui::desktop,platform::preferences @public;
 import std::atomic, std::io, std::math, libc, input, text, render::color, image;
 
+const char[*] SUBPIXEL_SHADER = $embed("shaders/subpixel.wgsl");
 const char[*] SHADER = $embed("shaders/quad.wgsl");
 fn w::WGPUCompositeAlphaMode? surface_alpha(w::WGPUCompositeAlphaMode[] modes) @private
 {if(!modes.len)return INITIALIZATION_FAILED~;foreach(mode:modes)if(mode==w::COMPOSITE_ALPHA_MODE_PREMULTIPLIED)return mode;return modes[0];}
@@ -31,12 +32,13 @@ struct State @private
     w::WGPUAdapter adapter;
     w::WGPUDevice device;
     w::WGPUQueue queue;
-    w::WGPURenderPipeline pipeline;
+    w::WGPURenderPipeline pipeline, subpixel_pipeline;
+    bool subpixel_enabled, force_no_subpixel;
     w::WGPUBuffer buffer;
     w::WGPUTexture atlas;
     w::WGPUTextureView atlas_view;
     w::WGPUTexture image_atlas;
-    w::WGPUTextureView image_view;
+    w::WGPUTextureView image_view, coverage_view;
     w::WGPUBindGroup atlas_group;
     w::WGPUSurfaceConfiguration config;
     Atomic{uint} errors;
@@ -84,7 +86,9 @@ fn void destroy(State* state) @private
     if (state.device) (void)w::wgpuDevicePoll(state.device, 1, null);
     if (state.buffer) w::wgpuBufferRelease(state.buffer);
     if (state.pipeline) w::wgpuRenderPipelineRelease(state.pipeline);
+    if (state.subpixel_pipeline) w::wgpuRenderPipelineRelease(state.subpixel_pipeline);
     if (state.atlas_group) w::wgpuBindGroupRelease(state.atlas_group);
+    if (state.coverage_view) w::wgpuTextureViewRelease(state.coverage_view);
     if (state.image_view) w::wgpuTextureViewRelease(state.image_view);
     if (state.image_atlas) w::wgpuTextureRelease(state.image_atlas);
     if (state.atlas_view) w::wgpuTextureViewRelease(state.atlas_view);
@@ -209,11 +213,17 @@ fn void? create_pipeline(State* state) @private
     if (!state.atlas_view) return INITIALIZATION_FAILED~;
     texture_desc.size = {image::WIDTH, image::HEIGHT, 1};
     texture_desc.format = w::TEXTURE_FORMAT_RGBA8_UNORM_SRGB;
+    w::WGPUTextureFormat linear_format=w::TEXTURE_FORMAT_RGBA8_UNORM;
+    texture_desc.viewFormatCount=1; texture_desc.viewFormats=&linear_format;
     state.image_atlas = w::wgpuDeviceCreateTexture(state.device, &texture_desc);
     if (!state.image_atlas) return INITIALIZATION_FAILED~;
     state.image_view = w::wgpuTextureCreateView(state.image_atlas, null);
     if (!state.image_view) return INITIALIZATION_FAILED~;
-    w::WGPUBindGroupLayoutEntry[2] entries;
+    w::WGPUTextureViewDescriptor coverage_desc=w::init_texture_view_descriptor();
+    coverage_desc.format=w::TEXTURE_FORMAT_RGBA8_UNORM;
+    state.coverage_view=w::wgpuTextureCreateView(state.image_atlas,&coverage_desc);
+    if (!state.coverage_view) return INITIALIZATION_FAILED~;
+    w::WGPUBindGroupLayoutEntry[3] entries;
     foreach (index, &entry : entries)
     {
         *entry = w::init_bind_group_layout_entry();
@@ -223,7 +233,7 @@ fn void? create_pipeline(State* state) @private
         entry.texture.viewDimension = w::TEXTURE_VIEW_DIMENSION_2_D;
     }
     w::WGPUBindGroupLayoutDescriptor group_desc = w::init_bind_group_layout_descriptor();
-    group_desc.entryCount = 2; group_desc.entries = &entries[0];
+    group_desc.entryCount = 3; group_desc.entries = &entries[0];
     w::WGPUBindGroupLayout group = w::wgpuDeviceCreateBindGroupLayout(state.device, &group_desc);
     if (!group) return INITIALIZATION_FAILED~;
     defer w::wgpuBindGroupLayoutRelease(group);
@@ -234,19 +244,33 @@ fn void? create_pipeline(State* state) @private
     if (!pipeline_layout) return INITIALIZATION_FAILED~;
     defer w::wgpuPipelineLayoutRelease(pipeline_layout);
     desc.layout = pipeline_layout;
-    w::WGPUBindGroupEntry[2] bindings;
+    w::WGPUBindGroupEntry[3] bindings;
     foreach (index, &binding : bindings)
     {
         *binding = w::init_bind_group_entry();
         binding.binding = (uint)index;
-        binding.textureView = index ? state.image_view : state.atlas_view;
+        binding.textureView = index==2 ? state.coverage_view : (index ? state.image_view : state.atlas_view);
     }
     w::WGPUBindGroupDescriptor binding_desc = w::init_bind_group_descriptor();
-    binding_desc.layout = group; binding_desc.entryCount = 2; binding_desc.entries = &bindings[0];
+    binding_desc.layout = group; binding_desc.entryCount = 3; binding_desc.entries = &bindings[0];
     state.atlas_group = w::wgpuDeviceCreateBindGroup(state.device, &binding_desc);
     if (!state.atlas_group) return INITIALIZATION_FAILED~;
     state.pipeline = w::wgpuDeviceCreateRenderPipeline(state.device, &desc);
     if (!state.pipeline || state.errors.load()) return INITIALIZATION_FAILED~;
+    if (state.subpixel_enabled)
+    {
+        // Separate shader: unsupported devices never parse dual-source WGSL.
+        source.code=string_view((String)SUBPIXEL_SHADER);
+        w::WGPUShaderModule subpixel_shader=w::wgpuDeviceCreateShaderModule(state.device,&shader_desc);
+        if (!subpixel_shader) return INITIALIZATION_FAILED~;
+        defer w::wgpuShaderModuleRelease(subpixel_shader);
+        desc.vertex.module_=subpixel_shader; fragment.module_=subpixel_shader;
+        blend.color.srcFactor=w::BLEND_FACTOR_SRC1;
+        blend.color.dstFactor=w::BLEND_FACTOR_ONE_MINUS_SRC1;
+        target.writeMask=w::COLOR_WRITE_MASK_RED | w::COLOR_WRITE_MASK_GREEN | w::COLOR_WRITE_MASK_BLUE;
+        state.subpixel_pipeline=w::wgpuDeviceCreateRenderPipeline(state.device,&desc);
+        if (!state.subpixel_pipeline || state.errors.load()) return INITIALIZATION_FAILED~;
+    }
 
     w::WGPUBufferDescriptor buffer = w::init_buffer_descriptor();
     buffer.usage = w::BUFFER_USAGE_VERTEX | w::BUFFER_USAGE_COPY_DST;
@@ -274,6 +298,9 @@ fn void? initialize_device(State* state,w::WGPUBackendType backend=w::BACKEND_TY
     observe_init(observer,"adapter_selected")!;
 
     w::WGPUDeviceDescriptor device = w::init_device_descriptor();
+    w::WGPUFeatureName dual_source=w::FEATURE_NAME_DUAL_SOURCE_BLENDING;
+    state.subpixel_enabled=!state.force_no_subpixel && w::wgpuAdapterHasFeature(state.adapter,dual_source)!=0;
+    if (state.subpixel_enabled) { device.requiredFeatureCount=1; device.requiredFeatures=&dual_source; }
     device.uncapturedErrorCallbackInfo.callback = &gpu_error;
     device.uncapturedErrorCallbackInfo.userdata1 = state;
     device.deviceLostCallbackInfo.callback = &device_lost;
@@ -344,6 +371,16 @@ fn RendererOwner? open_backend_with_options(RendererRegistry* registry,windowing
     defer catch destroy(state);
     initialize(state,options,backend,factory,observer)!;
     return registry.new({state});
+}
+// Checked policy: per-channel text requires enabled hardware support and an opaque window.
+fn bool? supports_subpixel(RendererOwner owner)
+{
+    State* state=state_for(owner)!;
+    return state.subpixel_enabled && background_appearance(owner)!.requested==windowing::BackgroundAppearance.OPAQUE;
+}
+fn void? validate_subpixel_support(State* state,Quad[] quads,bool opaque=true) @private
+{
+    foreach (quad:quads) if (quad.image_mode==7 && (!state.subpixel_enabled || !opaque)) return INVALID_SCENE~;
 }
 fn windowing::State? window_state(RendererOwner owner) => win::query(state_for(owner)!.window);
 fn windowing::WindowBounds? window_bounds(RendererOwner owner) => win::window_bounds(state_for(owner)!.window);
@@ -432,7 +469,17 @@ fn void? encode_pass(State* state,Frame* frame,Quad[] quads,render::color::Linea
     w::wgpuRenderPassEncoderSetPipeline(frame.pass, state.pipeline);
     w::wgpuRenderPassEncoderSetBindGroup(frame.pass, 0, state.atlas_group, 0, null);
     w::wgpuRenderPassEncoderSetVertexBuffer(frame.pass, 0, state.buffer, 0, (ulong)(quads.len ? quads.len : 1) * Quad::size);
-    if (quads.len) w::wgpuRenderPassEncoderDraw(frame.pass, 6, (uint)quads.len, 0, 0);
+    // Preserve authored order while switching only at contiguous batch boundaries.
+    uint first=0;
+    while (first<(uint)quads.len)
+    {
+        bool subpixel=quads[first].image_mode==7;
+        uint end=first+1;
+        while (end<(uint)quads.len && (quads[end].image_mode==7)==subpixel) end++;
+        w::wgpuRenderPassEncoderSetPipeline(frame.pass,subpixel ? state.subpixel_pipeline : state.pipeline);
+        w::wgpuRenderPassEncoderDraw(frame.pass,6,end-first,0,first);
+        first=end;
+    }
     w::wgpuRenderPassEncoderEnd(frame.pass);
     frame.pass_open = false;
 }
@@ -447,6 +494,7 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] imag
 {
     State* state = state_for(owner)!;
     validate_scene(quads, pixels, image_pixels)!;
+    validate_subpixel_support(state,quads,state.background.requested==windowing::BackgroundAppearance.OPAQUE)!;
     input::Size actual=refresh_surface_extent(state)!;
     uint width = actual.width;
     uint height = actual.height;

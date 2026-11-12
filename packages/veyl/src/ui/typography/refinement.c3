@@ -21,6 +21,7 @@ fn TextStyle overwrite_text(TextStyle base,TextRefinement patch) @private
     if(fields&(1U<<14))base.alignment=value.alignment;
     if(fields&(1U<<15))base.clamp=value.clamp;
     if(fields&(1U<<16))base.clip=value.clip;
+    if(fields&(1U<<17))base.rendering=value.rendering;
     return base;
 }
 fn void? TextRefinement.validate(self)

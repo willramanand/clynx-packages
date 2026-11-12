@@ -385,24 +385,24 @@ fn void wrapped_cache() @noinline
     cache.close()!!;
     checks::check(first.size()!!.width==10 && checks::@fault_is(system.close(),ownership::OWNERS_REMAIN),"Independent wrapped result survives both cache frame closures"); first.release()!!;
     cache={}; cache.init(&system)!!;
-    for (uint i=0;i<32;i++)
+    for (uint i=0;i<text::LINE_CACHE_FRAME_LIMIT;i++)
     { other=cache.layout_wrapped_line("m",20,id,text::line_wrap((float)i)!!)!!; other.release()!!; }
     uint attempts=text::backend::face_layout_opened;
-    checks::check(checks::@fault_is(cache.layout_wrapped_line("m",20,id,text::line_wrap(40)!!),text::TEXT_FULL) && text::backend::face_layout_opened==attempts,"Wrapped map limit rejects before changing the base cache");
+    checks::check(checks::@fault_is(cache.layout_wrapped_line("m",20,id,text::line_wrap((float)text::LINE_CACHE_FRAME_LIMIT)!!),text::TEXT_FULL) && text::backend::face_layout_opened==attempts,"Wrapped map limit rejects before changing the base cache");
     cache.finish_frame()!!;
-    for (uint i=32;i<64;i++)
+    for (uint i=text::LINE_CACHE_FRAME_LIMIT;i<2*text::LINE_CACHE_FRAME_LIMIT;i++)
     { other=cache.layout_wrapped_line("m",20,id,text::line_wrap((float)i)!!)!!; other.release()!!; }
-    checks::check(cache.state.current.wrapped_count==32 && cache.state.previous.wrapped_count==32 && cache.state.current.count==1 && text::backend::face_layout_opened==attempts,"Both wrapped maps reach 32 entries while retaining one native original"); cache.close()!!;
+    checks::check(cache.state.current.wrapped_count==text::LINE_CACHE_FRAME_LIMIT && cache.state.previous.wrapped_count==text::LINE_CACHE_FRAME_LIMIT && cache.state.current.count==1 && text::backend::face_layout_opened==attempts,"Both wrapped maps reach128 entries while retaining one native original"); cache.close()!!;
     cache={}; cache.init(&system)!!;
     start=cache.layout_index()!!; other=cache.layout_wrapped_line("m",20,id)!!; other.release()!!; end=cache.layout_index()!!;
     cache.finish_frame()!!;
-    for (uint i=0;i<128;i++) cache.reuse_layouts(start,end)!!;
-    checks::check(cache.layout_index()!!.position==128 && cache.layout_index()!!.wrapped_position==128 && checks::@fault_is(cache.reuse_layouts(start,end),text::TEXT_FULL),"Dual usage logs reach inclusive capacity without partial range publication");
+    for (uint i=0;i<text::LINE_CACHE_USE_LIMIT;i++) cache.reuse_layouts(start,end)!!;
+    checks::check(cache.layout_index()!!.position==text::LINE_CACHE_USE_LIMIT && cache.layout_index()!!.wrapped_position==text::LINE_CACHE_USE_LIMIT && checks::@fault_is(cache.reuse_layouts(start,end),text::TEXT_FULL),"Dual usage logs reach inclusive capacity without partial range publication");
     other=cache.layout_wrapped_line("m",20,id)!!; other.release()!!;
     cache.close()!!;
     cache={}; cache.init(&system)!!;
     first=cache.layout_wrapped_line("m",20,id,text::line_wrap(10)!!)!!; cache.finish_frame()!!;
-    text::WrappedLine[254] clones; foreach (&entry : clones) *entry=first.clone()!!;
+    text::WrappedLine[] clones=mem::new_array(text::WrappedLine,text::LINE_LEASE_CAPACITY-2); defer mem::free(clones); foreach (&entry : clones) *entry=first.clone()!!;
     checks::check(checks::@fault_is(cache.layout_wrapped_line("m",20,id,text::line_wrap(10)!!),ownership::CAPACITY) && !cache.state.current.wrapped_count && !cache.state.current.count,"Wrapped previous-hit return clone failure preserves both maps");
     checks::check(checks::@fault_is(cache.layout_wrapped_line("m",20,id,text::line_wrap(20)!!),ownership::CAPACITY) && !cache.state.current.count && !cache.state.current.wrapped_count && !cache.state.current.used && !cache.state.current.wrapped_used && cache.state.previous.lines[0].system,"Wrapper registry exhaustion does not publish a staged base promotion");
     attempts=text::backend::face_layout_opened;
@@ -453,15 +453,15 @@ fn void wrapped_owners() @noinline
     checks::check(checks::@fault_is(borrowed.width(),text::TEXT_SYSTEM_MOVED),"Copied parent rejects wrapped ownership access");
     none.release()!!; wrapped.release()!!;
     checks::check(checks::@fault_is(weak.upgrade(),ownership::STALE_HANDLE),"Final wrapper owner release expires its weak token without retiring original line");
-    text::WrappedLine[64] wrappers;
+    text::WrappedLine[text::LINE_OBJECT_CAPACITY] wrappers;
     foreach (&entry : wrappers) *entry=original.wrap(text::line_wrap(10)!!)!!;
     checks::check(checks::@fault_is(original.wrap(),ownership::CAPACITY) && original.measurements()!!.width==20,"Wrapper object capacity rolls back staged child clone and preserves original layout");
     foreach (&entry : wrappers) entry.release()!!;
     wrapped=original.wrap()!!;
-    text::WrappedLine[255] clones; foreach (&entry : clones) *entry=wrapped.clone()!!;
+    text::WrappedLine[] clones=mem::new_array(text::WrappedLine,text::LINE_LEASE_CAPACITY-1); defer mem::free(clones); foreach (&entry : clones) *entry=wrapped.clone()!!;
     checks::check(checks::@fault_is(wrapped.clone(),ownership::CAPACITY) && checks::@fault_is(original.wrap(),ownership::CAPACITY),"Wrapper lease exhaustion rejects both clone and new wrapper admission with child cleanup");
     foreach (&entry : clones) entry.release()!!;
-    text::TextLine[254] line_clones; foreach (&entry : line_clones) *entry=original.clone()!!;
+    text::TextLine[] line_clones=mem::new_array(text::TextLine,text::LINE_LEASE_CAPACITY-2); defer mem::free(line_clones); foreach (&entry : line_clones) *entry=original.clone()!!;
     checks::check(checks::@fault_is(original.wrap(),ownership::CAPACITY) && checks::@fault_is(wrapped.unwrapped(),ownership::CAPACITY),"Child-line lease exhaustion rolls back wrapper staging and unwrapped clone query");
     cloned=wrapped.clone()!!; cloned.release()!!;
     foreach (&entry : line_clones) entry.release()!!;
@@ -507,10 +507,10 @@ fn void frame_cache() @noinline
     cache={}; cache.init(&system)!!;
     start=cache.layout_index()!!; m=cache.layout_line("m",20,id)!!; m.release()!!; end=cache.layout_index()!!;
     cache.finish_frame()!!;
-    for (uint i=0;i<128;i++) cache.reuse_layouts(start,end)!!;
-    checks::check(checks::@fault_is(cache.reuse_layouts(start,end),text::TEXT_FULL) && cache.layout_index()!!.position==128 && cache.state.current.count==1,"Usage-capacity rejection preflights the entire range before mutation");
+    for (uint i=0;i<text::LINE_CACHE_USE_LIMIT;i++) cache.reuse_layouts(start,end)!!;
+    checks::check(checks::@fault_is(cache.reuse_layouts(start,end),text::TEXT_FULL) && cache.layout_index()!!.position==text::LINE_CACHE_USE_LIMIT && cache.state.current.count==1,"Usage-capacity rejection preflights the entire range before mutation");
     m=cache.layout_line("m",20,id)!!;
-    checks::check(cache.layout_index()!!.position==128,"Current cache hit remains available when usage log is full"); m.release()!!;
+    checks::check(cache.layout_index()!!.position==text::LINE_CACHE_USE_LIMIT,"Current cache hit remains available when usage log is full"); m.release()!!;
     text::LineLayoutIndex foreign=start; foreign.cache++;
     checks::check(checks::@fault_is(cache.reuse_layouts(foreign,end),text::STALE_LAYOUT_INDEX),"Foreign cache indices reject before range access");
     uint thread=cache.thread; cache.thread++;
@@ -524,19 +524,19 @@ fn void frame_cache() @noinline
     m.release()!!; cache.close()!!;
     id=system.font_id(text::font("GPUI-C3-MetricsProbe")!!)!!;
     cache={}; cache.init(&system)!!;
-    for (uint i=0;i<32;i++)
+    for (uint i=0;i<text::LINE_CACHE_FRAME_LIMIT;i++)
     { m=cache.layout_line("m",20,id,text::line_options(0,(float)i/10)!!)!!; m.release()!!; }
     uint attempts=text::backend::face_layout_opened;
-    checks::check(checks::@fault_is(cache.layout_line("0",20,id),text::TEXT_FULL) && text::backend::face_layout_opened==attempts && cache.state.current.count==32,"Frame-entry capacity rejects before native staging");
+    checks::check(checks::@fault_is(cache.layout_line("0",20,id),text::TEXT_FULL) && text::backend::face_layout_opened==attempts && cache.state.current.count==text::LINE_CACHE_FRAME_LIMIT,"Frame-entry capacity rejects before native staging");
     cache.finish_frame()!!;
-    for (uint i=32;i<64;i++)
+    for (uint i=text::LINE_CACHE_FRAME_LIMIT;i<2*text::LINE_CACHE_FRAME_LIMIT;i++)
     { m=cache.layout_line("m",20,id,text::line_options(0,(float)i/10)!!)!!; m.release()!!; }
-    checks::check(cache.state.current.count==32 && cache.state.previous.count==32,"Both frame maps can own their inclusive 32-entry capacities"); cache.close()!!;
+    checks::check(cache.state.current.count==text::LINE_CACHE_FRAME_LIMIT && cache.state.previous.count==text::LINE_CACHE_FRAME_LIMIT,"Both frame maps can own their inclusive128-entry capacities"); cache.close()!!;
     cache={}; cache.init(&system)!!;
     text::backend::face_fail_configure=true;
     checks::check(checks::@fault_is(cache.layout_line("m",20,id),text::TEXT_FAILED) && !cache.state.current.count && !cache.state.current.used,"Failed native construction publishes no frame entry or usage"); text::backend::face_fail_configure=false;
     m=cache.layout_line("m",20,id)!!; cache.finish_frame()!!;
-    text::TextLine[254] clones; foreach (&entry : clones) *entry=m.clone()!!;
+    text::TextLine[] clones=mem::new_array(text::TextLine,text::LINE_LEASE_CAPACITY-2); defer mem::free(clones); foreach (&entry : clones) *entry=m.clone()!!;
     checks::check(checks::@fault_is(cache.layout_line("m",20,id),ownership::CAPACITY) && !cache.state.current.count && cache.state.previous.lines[0].system && !cache.state.current.used,"Previous promotion clone failure leaves maps and log unchanged");
     clones[0].release()!!; attempts=text::backend::face_layout_opened;
     checks::check(checks::@fault_is(cache.layout_line("0",20,id),ownership::CAPACITY) && text::backend::face_layout_opened==attempts+1 && !cache.state.current.count && !cache.state.current.used,"New layout owner succeeds but return-clone exhaustion rolls back staged cache publication");
@@ -589,12 +589,12 @@ fn void retained_lines() @noinline
     checks::check(checks::@fault_is(system.layout_line("m",20,id),text::TEXT_FAILED),"Retained configure failure closes staged native layout without owner"); text::backend::face_fail_configure=false;
     text::backend::face_fail_clusters=true;
     checks::check(checks::@fault_is(system.layout_line("m",20,id),text::TEXT_FAILED),"Later cluster failure closes staged layout without resource publication"); text::backend::face_fail_clusters=false;
-    text::TextLine[64] lines;
+    text::TextLine[text::LINE_OBJECT_CAPACITY] lines;
     foreach (&entry : lines) *entry=system.layout_line("m",20,id)!!;
     checks::check(checks::@fault_is(system.layout_line("m",20,id),ownership::CAPACITY) && lines[0].measurements()!!.width==20,"Line object capacity rolls back the staged layout and preserves existing owners");
     foreach (&entry : lines) entry.release()!!;
     line=system.layout_line("m",20,id)!!;
-    text::TextLine[255] owners; foreach (&entry : owners) *entry=line.clone()!!;
+    text::TextLine[] owners=mem::new_array(text::TextLine,text::LINE_LEASE_CAPACITY-1); defer mem::free(owners); foreach (&entry : owners) *entry=line.clone()!!;
     checks::check(checks::@fault_is(line.clone(),ownership::CAPACITY) && checks::@fault_is(system.layout_line("m",20,id),ownership::CAPACITY),"Line lease exhaustion rejects clone and staged new-layout owner publication");
     owners[0].release()!!; upgraded=line.clone()!!; upgraded.release()!!;
     for (uint i=1;i<owners.len;i++) owners[i].release()!!;
@@ -701,10 +701,10 @@ fn void length_views() @noinline
     checks::check(checks::@fault_is(root_weak.upgrade(),ownership::STALE_HANDLE),"Final view releases the last original layout owner");
     id=system.font_id(text::font("GPUI-C3-MetricsProbe")!!)!!;
     original=system.layout_line("m",20,id)!!;
-    text::TextLine[63] views; foreach (i,&entry : views) *entry=original.with_len((uint)i)!!;
+    text::TextLine[text::LINE_OBJECT_CAPACITY-1] views; foreach (i,&entry : views) *entry=original.with_len((uint)i)!!;
     checks::check(checks::@fault_is(original.with_len(2),ownership::CAPACITY) && original.length()!!==1,"View object exhaustion rolls back staged root pin without disturbing original");
     foreach (&entry : views) entry.release()!!;
-    text::TextLine[255] clones; foreach (&entry : clones) *entry=original.clone()!!;
+    text::TextLine[] clones=mem::new_array(text::TextLine,text::LINE_LEASE_CAPACITY-1); defer mem::free(clones); foreach (&entry : clones) *entry=original.clone()!!;
     checks::check(checks::@fault_is(original.with_len(2),ownership::CAPACITY),"View root-clone lease exhaustion leaves ownership unchanged");
     clones[0].release()!!;
     checks::check(checks::@fault_is(original.with_len(2),ownership::CAPACITY),"Publication exhaustion rolls back the one available staged root lease");

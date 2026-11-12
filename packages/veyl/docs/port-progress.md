@@ -258,3 +258,14 @@ rejections pass; both focused modes pass. Windows reports are injected, not
 detection evidence. Automatic UI text-cache integration remains; fixed61%overall/
 68%Windows. Fresh bounded agents capped at3 plus orchestrator, lighter models
 for suitable tasks; see AGENTS.md and docs/validation-app-missing-glyphs.md.
+
+T235–T243 integrate copied Windows ClearType coverage, optional dual-source GPU
+blending and renderer-aware default Tree/Host text. Real prototype screens now
+survive longer text and density transitions using compact glyph metadata, exact
+content reuse, bounded cache replacement and explicit text-pool/line-work limits.
+Full optimized native checked/portable unchecked suites,114 compiler rejections
+and72 tooling tests pass. Both Auto/Vulkan and DX12 synthetic GPU modes pass;
+actual glyph+Tree checks total72frames/1,474,560channels/zero mismatches. The
+prototype passes100headless frames in checked O0/O1 with normal1MiB stack.
+Emoji fallback/grayscale correction and broad qualification remain open; fixed
+61%overall/68%Windows, Kit excluded. See docs/validation-cleartype-text.md.

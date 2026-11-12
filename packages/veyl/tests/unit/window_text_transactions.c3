@@ -65,7 +65,7 @@ fn void clone_capacity() @noinline
     checks::check(checks::@fault_is(rejected.init(&system),text::TEXT_FULL) && !rejected.cache.anchor,"Attachment overflow rejects before publishing a cache");
     system.state.window_services=attachments;
     text::TextLine first=line(&system); text::TextLine second=line(&system);
-    text::TextLine[253] held;
+    text::TextLine[] held=mem::new_array(text::TextLine,text::LINE_LEASE_CAPACITY-3); defer mem::free(held);
     foreach (&entry : held) *entry=first.clone()!!;
     service.cache.state.current.lines[0]=first.take(); service.cache.state.current.count=1;
     service.cache.state.previous.lines[0]=second.take(); service.cache.state.previous.count=1;

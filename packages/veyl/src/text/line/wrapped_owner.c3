@@ -2,7 +2,7 @@
 // line_layout.rs, Zed Industries, Apache-2.0. Explicit C3 child/lease lifetimes
 // and copied cluster plans are original integration policy.
 module text;
-import ownership, ownership::lease @public;
+import ownership, ownership::bounded_lease @public;
 struct WrappedLineData @private { TextLine original; LineWrapOptions options; WrapPlan plan; float width; }
 struct WrappedLineResource @private { WrappedLineData* data; }
 fn void WrappedLineResource.dispose(&self)
@@ -10,9 +10,9 @@ fn void WrappedLineResource.dispose(&self)
     if (self.data) { self.data.original.dispose(); mem::free(self.data); }
     *self={};
 }
-alias WrappedLineLeases=lease::Registry{WrappedLineResource};
-alias WrappedLineOwner=lease::Owner{WrappedLineResource};
-alias WrappedLineToken=lease::Weak{WrappedLineResource};
+alias WrappedLineLeases=bounded_lease::Registry{WrappedLineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY};
+alias WrappedLineOwner=bounded_lease::Owner{WrappedLineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY};
+alias WrappedLineToken=bounded_lease::Weak{WrappedLineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY};
 struct WrappedLine { TextSystem* system; WrappedLineOwner token; }
 struct WeakWrappedLine { TextSystem* system; WrappedLineToken token; }
 fn WrappedLineData*? wrapped_line_resource(WrappedLine value) @private
@@ -20,7 +20,7 @@ fn WrappedLineData*? wrapped_line_resource(WrappedLine value) @private
     if (!value.system) return ownership::STALE_HANDLE~;
     text_system_ok(value.system)!;
     if (value.token.registry!=&value.system.state.wrapped_lines) return ownership::STALE_HANDLE~;
-    return lease::access{WrappedLineResource}(value.token)!.data;
+    return bounded_lease::access{WrappedLineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY}(value.token)!.data;
 }
 fn WrappedLine? TextLine.wrap(self,LineWrapOptions options={}) @noinline
 {

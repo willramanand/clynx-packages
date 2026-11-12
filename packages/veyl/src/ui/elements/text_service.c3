@@ -73,6 +73,7 @@ fn text::TextRuns service_styles(NodeData* node,text::FontRuns fonts,text::TextR
 }
 fn text::Run? service_line(State* state,NodeData* node,bool paint) @noinline @private
 {
+    paint=paint && !glyph_text(state);
     String value=(String)state.text[node.text_offset:node.text_length];
     text::TextRuns styles=service_styles(node,node.font_runs,node.styled_runs,value);
     text::LineLayoutIndex start=text_use_start(state)!;
@@ -117,6 +118,7 @@ fn text::Run? service_line_region(State* state,NodeData* node,uint region_start,
 }
 fn text::Run? service_paragraph(State* state,NodeData* node,String value,float width,text::FontRuns fonts,text::TextRuns styles,bool paint,bool wrap,text::TextAlignment alignment,uint max_lines=0,text::Font base={}) @noinline @private
 {
+    paint=paint && !glyph_text(state);
     text::LineLayoutIndex start=text_use_start(state)!;
     text::Run result;
     if(node.style.rich)
@@ -134,6 +136,7 @@ fn text::Run? service_paragraph(State* state,NodeData* node,String value,float w
 }
 fn text::Run? service_colored(State* state,NodeData* node,String value,float width,text::TextRuns styles,bool paint,bool wrap,text::TextAlignment alignment,uint max_lines,text::Font base) @noinline @private
 {
+    paint=paint && !glyph_text(state);
     text::LineLayoutIndex start=text_use_start(state)!;
     text::ColorRun result=state.staging.atlas.cached_colored(&state.window_text,value,node.style.font_size,width,styles.entries[:styles.count],node.style.text_options,wrap,alignment,max_lines,node.style.color_palette,base,paint)!;
     if(paint)node.color_run=result;

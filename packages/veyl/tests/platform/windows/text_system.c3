@@ -699,7 +699,7 @@ fn void retained_lines() @noinline
     checks::check(checks::@fault_is(unicode.caret(2),text::INVALID_TEXT) && unicode.caret(5)!!.height>0 && unicode.selection_regions(1,5)!!.count>0,"Native retained layout preserves supplementary UTF8 boundaries and rejects a split scalar"); unicode.release()!!;
     text::FontIdRun[1] invalid={{2,id}};
     checks::check(checks::@fault_is(system.layout_line_runs("A",20,invalid[..]),text::INVALID_TEXT) && checks::@fault_is(system.layout_line("A\nB",20,id),text::INVALID_TEXT),"Invalid typed-run coverage and hard lines reject before native owner admission");
-    text::TextLine[255] clones; foreach (&entry : clones) *entry=line.clone()!!;
+    text::TextLine[] clones=mem::new_array(text::TextLine,text::LINE_LEASE_CAPACITY-1); defer mem::free(clones); foreach (&entry : clones) *entry=line.clone()!!;
     held=dw::live_objects;
     checks::check(checks::@fault_is(system.layout_line("m",20,id),ownership::CAPACITY) && dw::live_objects==held && line.measurements()!!.width==measurement.width,"Actual successful native staging followed by line lease exhaustion rolls back every tracked owner");
     foreach (&entry : clones) entry.release()!!;

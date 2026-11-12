@@ -1,7 +1,7 @@
 // Selected retained line behavior follows pinned GPUI text_system/line_layout,
 // Zed Industries, Apache-2.0. Explicit C3 lease/lifetime rules are original.
 module text;
-import ownership, ownership::lease @public, text::backend @public;
+import ownership, ownership::bounded_lease @public, text::backend @public;
 struct LineFontPin @private { SourcePin file; FontFallbacks policy; }
 struct TextLineData @private
 {
@@ -36,9 +36,9 @@ fn void LineResource.dispose(&self)
     }
     *self={};
 }
-alias LineLeases=lease::Registry{LineResource};
-alias LineOwner=lease::Owner{LineResource};
-alias LineToken=lease::Weak{LineResource};
+alias LineLeases=bounded_lease::Registry{LineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY};
+alias LineOwner=bounded_lease::Owner{LineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY};
+alias LineToken=bounded_lease::Weak{LineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY};
 struct TextLine { TextSystem* system; LineOwner token; }
 struct WeakTextLine { TextSystem* system; LineToken token; }
 struct FontIdRun { uint length; FontId font; }
@@ -48,7 +48,7 @@ fn TextLineData*? line_resource(TextLine value) @private
     if (!value.system) return ownership::STALE_HANDLE~;
     text_system_ok(value.system)!;
     if (value.token.registry!=&value.system.state.lines) return ownership::STALE_HANDLE~;
-    LineResource* resource=lease::access{LineResource}(value.token)!;
+    LineResource* resource=bounded_lease::access{LineResource,LINE_OBJECT_CAPACITY,LINE_LEASE_CAPACITY}(value.token)!;
     if (!resource.data) return ownership::STALE_HANDLE~;
     return resource.data;
 }

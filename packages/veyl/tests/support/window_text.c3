@@ -20,11 +20,11 @@ fn void run()
     text::WeakStyledTextLine adjusted_weak=adjusted.downgrade()!!;
     text::StyledTextLine adjusted_copy=adjusted.clone()!!; adjusted.release()!!;
     checks::check(line.decoration_count()!!==2 && service.cache.state.current.count==1,"Checked retry publishes the raw layout and immutable decorations");
-    text::StyledTextLine[62] full;
+    text::StyledTextLine[text::LINE_OBJECT_CAPACITY-2] full;
     foreach (&entry : full) *entry=service.shape_line("AB",20,spans[..])!!;
     checks::check(checks::@fault_is(line.with_len(7),ownership::CAPACITY) && line.length()!!==2,"Styled object publication failure retires its staged adjusted raw owner");
     foreach (&entry : full) entry.release()!!;
-    text::StyledTextLine[254] leases;
+    text::StyledTextLine[] leases=mem::new_array(text::StyledTextLine,text::LINE_LEASE_CAPACITY-2); defer mem::free(leases);
     foreach (&entry : leases) *entry=line.clone()!!;
     checks::check(checks::@fault_is(line.with_len(7),ownership::CAPACITY),"Styled lease exhaustion rolls back adjusted raw publication");
     foreach (&entry : leases) entry.release()!!;

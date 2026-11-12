@@ -17,6 +17,7 @@ fn Element? Element.typography(self,typo::TextStyle* style,float rem_size=16)
     result.font_face=resolved.font_face;result.foreground=resolved.color;result.font_size=resolved.size;result.text_options.height=resolved.height;
     result.wrap_text=resolved.white_space==typo::WhiteSpace.NORMAL;result.text_alignment=resolved.alignment;result.overflow=resolved.overflow;
     result.max_text_lines=resolved.clamp.present?resolved.clamp.lines:0;
+    result.text_rendering_mode=resolved.rendering;result.has_text_rendering_mode=true;
     result.clips=result.clips||resolved.clip;
     result.typography_paint=resolved.paint.visible()?&style.paint:null;
     if(!valid_element(result))return INVALID_ELEMENT~;return result;

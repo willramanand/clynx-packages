@@ -4,6 +4,7 @@ module ui::typography;
 import ui,text,std::math;
 fn TextStyle? TextStyle.canonical(self)
 {
+    if((uint)self.rendering>2)return INVALID_TYPOGRAPHY~;
     if(!self.color.bounded()||!self.size.valid()||!self.line_height.valid()||(uint)self.white_space>1||(uint)self.alignment>2||(self.clamp.present&&self.clamp.lines>text::WRAP_ROW_LIMIT))return INVALID_TYPOGRAPHY~;
     self.font_face=self.font_face.canonical()!;self.paint=self.paint.canonical()!;self.overflow=self.overflow.canonical()!;if(!self.clamp.present)self.clamp={};return self;
 }
@@ -21,7 +22,7 @@ fn ResolvedTextStyle? TextStyle.resolve(self,float rem_size=16)
 {
     self=self.canonical()!;float size=self.size.to_pixels(rem_size)!;float height=self.line_height_in_pixels(rem_size)!;
     if(size<=0||size>128||height>1024)return INVALID_TYPOGRAPHY~;
-    return {self.font_face,self.color,size,height,self.paint,self.white_space,self.overflow,self.alignment,self.clamp,self.clip};
+    return {self.font_face,self.color,size,height,self.paint,self.white_space,self.overflow,self.alignment,self.clamp,self.clip,self.rendering};
 }
 fn text::TextRun? TextStyle.to_run(self,uint length)
 {

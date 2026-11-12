@@ -20,6 +20,7 @@ fn TextRefinement TextRefinement.whitespace_normal(self){self.values.white_space
 fn TextRefinement TextRefinement.whitespace_nowrap(self){self.values.white_space=WhiteSpace.NOWRAP;self.fields|=1U<<12;return self;}
 fn TextRefinement TextRefinement.text_overflow(self,text::TextOverflow overflow){self.values.overflow=overflow;self.fields|=1U<<13;return self;}
 fn TextRefinement TextRefinement.text_align(self,ui::elements::TextAlign align){self.values.alignment=align;self.fields|=1U<<14;return self;}
+fn TextRefinement TextRefinement.text_rendering(self,ui::GlyphTextRenderingMode mode){self.values.rendering=mode;self.fields|=1U<<17;return self;}
 fn TextRefinement TextRefinement.with_line_clamp(self,LineClamp clamp){self.values.clamp=clamp;self.fields|=1U<<15;return self;}
 fn TextRefinement TextRefinement.with_clip(self,bool clip){self.values.clip=clip;self.fields|=1U<<16;return self;}
 fn TextRefinement TextRefinement.italic(self)=>self.font_style(text::Slant.ITALIC);

@@ -3,7 +3,7 @@
 // f0d896f2c18a543335eb155f729d36b624695591, Apache-2.0. Native creation/state
 // stays in caller Win32 coordinates. Optional query absence is explicitly1x.
 module gpui::desktop;
-import gpui @public,ui::windows @public,ui::elements @public,ui,input,platform::windowing @public,std::math;
+import gpui @public,ui::windows @public,ui::elements @public,ui,input,platform::windowing @public,platform::desktop @public,text,std::math;
 alias windows=module ui::windows;alias el=module ui::elements;alias controls=module platform::windowing;
 excuse { INVALID_DPI }
 struct DpiSnapshot @private {input::Size device;float scale;bool native_query;}
@@ -70,6 +70,25 @@ fn bool? prepare_dpi_layout(State* state,windows::AnyWindowHandle handle,DpiSnap
 {
     (void)apply_dpi(state,handle,snapshot)!;
     windows::Record* record=target(state,handle)!;
+    if(state.services.text_rendering)
+    {
+        bool busy=record.desktop_busy;record.desktop_busy=true;
+        platform::desktop::TextRenderingCapabilities capabilities;
+        {defer record.desktop_busy=busy;capabilities=state.services.text_rendering(state.driver.user,record.desktop.target)!;}
+        ui::GlyphRenderContext context={.supported=capabilities.subpixel,.opaque=capabilities.opaque,
+            .system_recommended=text::system_subpixel_rendering()};
+        // The pinned native settings are initialized once. Keep copied values
+        // per Host instead of creating a DirectWrite factory on every draw.
+        if(!state.text_settings_sampled)
+        {
+            state.text_settings={.contrast=1};text::SubpixelSettings? sampled=text::system_subpixel_settings();
+            if(try value=sampled){state.text_settings=value;state.text_settings_available=true;}
+            state.text_settings_sampled=true;
+        }
+        context.settings_available=state.text_settings_available;
+        record.tree.set_glyph_render_context(context,state.text_settings)!;
+        if(record.tree.state.layout_dirty)record.dirty=true;
+    }
     if(!require_layout || !snapshot.device.width || !snapshot.device.height || !record.bounds.width || !record.bounds.height)return false;
     if(!record.dirty && !record.tree.state.layout_dirty && record.tree.state.committed_epoch)return false;
     bool rendered=handle.render()!;if(rendered)record.desktop.needs_present=true;return rendered;

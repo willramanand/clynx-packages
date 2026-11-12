@@ -1,4 +1,4 @@
-// Immutable copied grayscale/COLR packets; explicit main-thread leases. Selected
+// Immutable copied grayscale/COLR/RGB0 packets; explicit main-thread leases. Selected
 // GPUI glyph raster concepts: Zed Industries, Apache-2.0. Assignment aliases a
 // lease; only clone retains. Registries must remain address-stable and outlive
 // every owner/weak value, including after close. No native references are kept.
@@ -64,7 +64,7 @@ fn GlyphRasterSnapshot? publish_glyph_snapshot(GlyphRasterRegistry* registry,Gly
 fn GlyphRasterSnapshot? glyph_raster_snapshot(GlyphRasterRegistry* registry,GlyphRasterOptions options,GlyphRasterInfo info,char[] masks,GlyphRasterLayer[] layers)
 {
     glyph_registry_ok(registry)!;
-    if (!options.valid() || !valid_glyph_raster_values(info,layers,masks,true)) return INVALID_TEXT~;
+    if (!options.valid() || !valid_glyph_raster_values(info,layers,masks,true) || !glyph_raster_mode_matches(options.mode,info.kind)) return INVALID_TEXT~;
     backend::GlyphRasterData* staged=mem::new(backend::GlyphRasterData);
     defer { staged.close(); mem::free(staged); }
     staged.info=info; foreach (i,layer : layers) staged.layers[i]=layer;
@@ -79,7 +79,7 @@ fn GlyphRasterSnapshot? TextLine.snapshot_shaped_glyph(self,GlyphRasterRegistry*
     backend::GlyphRasterData* staged=mem::new(backend::GlyphRasterData);
     defer { staged.close(); mem::free(staged); }
     glyph_raster_status(data.layout.shaped_glyph_raster(font.index,glyph.value,options,true,staged))!;
-    if (!valid_glyph_raster(staged,true)) return TEXT_FAILED~;
+    if (!valid_glyph_raster(staged,true) || !glyph_raster_mode_matches(options.mode,staged.info.kind)) return TEXT_FAILED~;
     return publish_glyph_snapshot(registry,options,staged);
 }
 fn GlyphRasterInfo? GlyphRasterSnapshot.info(self) => glyph_snapshot_resource(self)!.info;

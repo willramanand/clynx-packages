@@ -28,8 +28,11 @@ Current status and remaining packages:
    row-rebasing phase bug. Broader phase/scale/script/platform qualification
    remains separate. Packet caching is a C3 optimization opportunity, rather
    than a requirement of the pinned paint method itself.
-4. Wider raster formats and integration. Windows source parity still needs
-   ClearType three-channel coverage rather than only grayscale/A8. Pinned Windows
+4. Wider raster formats and integration. T235–T243 add copied ClearType RGB0,
+   optional dual-source GPU blending, source-default Window/Tree mode policy,
+   checked grayscale fallback and real prototype integration. See
+   [subpixel text](cleartype-text.md). Source grayscale correction and emoji
+   no-COLR fallback behavior still require closure. Pinned Windows
    direct_write.rs719–741 explicitly rasterizes COLR only;834–849 falls back to
    monochrome black RGBA. Embedded SVG/bitmap glyphs and COLR paint trees are
    extensions beyond that pinned Windows raster path, rather than Windows parity

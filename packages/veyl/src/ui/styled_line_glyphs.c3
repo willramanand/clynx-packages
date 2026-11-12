@@ -6,18 +6,18 @@ import text @public, std::math;
 fn StyledGlyphLineInfo? Scene.prepare_styled_line_glyphs(&self,text::StyledTextLine styled,
     StyledGlyphInstance[] instances,StyledGlyphOp[] operations,float x,float y,float line_height,float scale=1,
     text::TextAlignment alignment=text::TextAlignment.START,GlyphAlignWidth align_width={},
-    text::GlyphRasterMode mode=text::GlyphRasterMode.OUTLINE,uint palette=0,GlyphLinePaintPass pass=GlyphLinePaintPass.BOTH) @noinline
+    text::GlyphRasterMode mode=text::GlyphRasterMode.OUTLINE,uint palette=0,GlyphLinePaintPass pass=GlyphLinePaintPass.BOTH,bool prefer_emoji=false) @noinline
 {
     text::StyledTextLineData* decorated=text::styled_text_line_resource(styled)!;
     text::TextLine line=decorated.original; text::TextLineData* original=text::line_resource(line)!;
     if (!math::is_finite(line_height) || line_height<0 || line_height>1024 ||
         !math::is_finite(align_width.width) || align_width.width<0 || align_width.width>1000000 ||
-        (!align_width.enabled && align_width.width!=0) || (uint)alignment>2 || (uint)mode>1 || palette>65535 || (uint)pass>2) return text::INVALID_TEXT~;
+        (!align_width.enabled && align_width.width!=0) || (uint)alignment>2 || (uint)mode>2 || palette>65535 || (uint)pass>2) return text::INVALID_TEXT~;
     (void)glyph_placement(x,y,scale)!;
     bool foreground=pass!=GlyphLinePaintPass.BACKGROUND;
     if (foreground) text::glyph_atlas_ok(&self.atlas)!;
     PreparedStyledWork* work=mem::new(PreparedStyledWork);
-    defer { work.base.rasters.close(); mem::free(work); }
+    defer { work.base.rasters.close(); work.base.atlas.close(); mem::free(work); }
     work.metrics=line.measurements()!; work.x=x; work.y=y; work.height=line_height; work.scale=scale; work.font_size=original.size;
     float[5] metrics={work.metrics.width,work.metrics.height,work.metrics.baseline,work.metrics.ascent,work.metrics.descent};
     foreach (i,value : metrics) if (!math::is_finite(value) || (value<0 && (i!=0 || !original.stored))) return text::TEXT_FAILED~;
@@ -58,11 +58,11 @@ fn StyledGlyphLineInfo? Scene.prepare_styled_line_glyphs(&self,text::StyledTextL
                 text::ShapedGlyph glyph=work.base.glyphs[i];
                 GlyphPlacement placement=work.base.placements[ordinal];
                 text::GlyphRasterOptions options=text::glyph_raster_options(run.font_size,scale);
-                options.phase=placement.phase; options.mode=mode; options.palette=palette;
+                options.phase=placement.phase; options.mode=(prefer_emoji || mode==text::GlyphRasterMode.SUBPIXEL) && glyph.is_emoji ? text::GlyphRasterMode.PREFER_COLR : mode; options.palette=palette;
                 work.base.resources[ordinal++]=text::stage_line_raster(original,&work.base.rasters,{run.font.index,glyph.id.value,options})!;
             }
         }
-        text::stage_glyph_batch(&self.atlas,work.base.rasters.sources[:work.base.rasters.used],&work.base.atlas)!;
+        text::stage_glyph_batch(&self.atlas,work.base.rasters.sources[:work.base.rasters.used],&work.base.atlas,&self.images)!;
         // All geometry, bounded output, native extraction and placement checks
         // succeeded. No callback or fallible operation follows publication.
         text::commit_glyph_batch(&self.atlas,&work.base.atlas);

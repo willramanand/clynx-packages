@@ -6,6 +6,9 @@ excuse { INITIALIZATION_FAILED, RENDER_FAILED, INVALID_SCENE, WRONG_THREAD }
 // radius/stroke/modes, color1, gradient direction/stops and corner radii.
 // Triangle mode (2) uses shape.xy/zw and radius/stroke
 // for its three client-pixel points; rect is its clipped bounding rectangle.
+// Subpixel mode (7): RGB0 coverage in the shared image atlas (linear view);
+// color0 is linear foreground/opacity, color1 is gamma ratios, gradient.xy
+// carries contrast/BGR. Other shape, paint and stop fields remain zero.
 // Shape coordinates remain in client pixels when rect
 // coordinates are converted to clip space by the renderer.
 struct Quad
@@ -63,6 +66,11 @@ fn bool valid_shape(Quad q) @private
     if (!math::is_finite(q.shape_x) || !math::is_finite(q.shape_y) ||
         !math::is_finite(q.shape_width) || !math::is_finite(q.shape_height) ||
         !math::is_finite(q.radius) || !math::is_finite(q.stroke) || !valid_corners(q)) return false;
+    if (q.image_mode == 7)
+    {
+        text::SubpixelSettings settings={{q.color1_r,q.color1_g,q.color1_b,q.color1_a},q.gradient_x,q.gradient_y==1};
+        return settings.valid() && (q.gradient_y==0 || q.gradient_y==1) && !q.paint_mode && !q.shape_x && !q.shape_y && !q.shape_width && !q.shape_height && !q.radius && !q.stroke && !q.stop0 && !q.stop1 && !has_corners(q) && q.r>=0 && q.r<=1 && q.g>=0 && q.g<=1 && q.b>=0 && q.b<=1 && q.a>=0 && q.a<=1;
+    }
     if (q.image_mode == 3 || q.image_mode == 4) return valid_shadow(q);
     if (q.image_mode == 6)
     {
@@ -123,7 +131,7 @@ fn void? validate_scene(Quad[] quads, char[] pixels = {}, char[] image_pixels = 
     if (image_pixels.len && image_pixels.len != image::WIDTH * image::HEIGHT * image::CHANNELS) return INVALID_SCENE~;
     foreach (quad : quads)
     {
-        if (!valid_quad(quad) || (quad.image_mode == 1 && !image_pixels.len) ||
+        if (!valid_quad(quad) || ((quad.image_mode == 1 || quad.image_mode == 7) && !image_pixels.len) ||
             (!quad.image_mode && !pixels.len && (quad.u || quad.v || quad.uw || quad.vh))) return INVALID_SCENE~;
     }
 }

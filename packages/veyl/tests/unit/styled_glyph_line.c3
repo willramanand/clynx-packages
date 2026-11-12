@@ -72,8 +72,8 @@ fn void packets() @noinline
         scene.quads[7].r==0.7f && scene.quads[7].a==0.4f && scene.quads[8].r==0.6f,
         "Operation stream preserves background/glyph/deco interleaving, intrinsic COLR layers and per-glyph foreground/opacity");
     scene.reset(); scene.@clip({20,19,1,1}) { scene.styled_glyph_line(instances[:1],ops[1:1])!!; }!!;
-    text::GlyphAtlasEntry* entry=text::glyph_sprite_resource(&scene.atlas,sprite)!!;
-    check(scene.count==3 && scene.quads[0].x==20 && scene.quads[0].u==(float)entry.layers[0].x+1 && scene.quads[0].v==(float)entry.layers[0].y+1,"Glyph clipping preserves existing device-pixel A8 UV placement");
+    text::GlyphAtlasLayer[] tiles=text::glyph_sprite_layers(&scene.atlas,sprite)!!;
+    check(scene.count==3 && scene.quads[0].x==20 && scene.quads[0].u==(float)tiles[0].x+1 && scene.quads[0].v==(float)tiles[0].y+1,"Glyph clipping preserves existing device-pixel A8 UV placement");
     scene.reset(); scene.quads[0].x=777;
     ui::StyledGlyphInstance saved=instances[1]; instances[1].instance.sprite.atlas++;
     check(@fault_is(scene.styled_glyph_line(instances[..],ops[..],0),text::STALE_GLYPH_SPRITE) && !scene.count && scene.quads[0].x==777,"Transparent late foreign instance cannot publish preceding operations");

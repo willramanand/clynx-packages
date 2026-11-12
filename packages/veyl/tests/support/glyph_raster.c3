@@ -5,7 +5,7 @@ uint raster_calls,raster_queries,raster_fills;
 text::GlyphRasterOptions raster_last_options;
 GlyphRasterResult raster_status;
 uint raster_bad;
-bool raster_empty,raster_max_bytes,raster_max_layers;
+bool raster_empty,raster_max_bytes,raster_max_layers,raster_distinct_glyphs;
 fn GlyphRasterResult Layout.shaped_glyph_raster(&self,uint font,uint glyph,text::GlyphRasterOptions options,bool pixels,GlyphRasterData* output)
 {
     raster_calls++; if (pixels) { raster_fills++; } else { raster_queries++; }
@@ -17,8 +17,9 @@ fn GlyphRasterResult Layout.shaped_glyph_raster(&self,uint font,uint glyph,text:
         if (raster_bad) output.info.mask_bytes=1;
         return raster_status;
     }
-    uint count=raster_max_bytes ? 4 : raster_max_layers ? 64 : options.mode==text::GlyphRasterMode.OUTLINE ? 1 : 3;
-    output.info.kind=count==1 ? text::GlyphRasterKind.OUTLINE : text::GlyphRasterKind.COLR;
+    bool subpixel=options.mode==text::GlyphRasterMode.SUBPIXEL;
+    uint count=raster_max_bytes ? 4 : raster_max_layers ? 64 : options.mode!=text::GlyphRasterMode.PREFER_COLR ? 1 : 3;
+    output.info.kind=subpixel ? text::GlyphRasterKind.SUBPIXEL : count==1 ? text::GlyphRasterKind.OUTLINE : text::GlyphRasterKind.COLR;
     output.info.layers=count;
     uint bytes=0;
     for (uint i=0;i<count;i++)
@@ -27,7 +28,7 @@ fn GlyphRasterResult Layout.shaped_glyph_raster(&self,uint font,uint glyph,text:
         if (raster_max_bytes) { layer.bounds={0,0,2048,1024}; }
         else if (raster_max_layers) { layer.bounds={0,0,1,1}; }
         else { layer.bounds={-2+(int)i,-8+(int)i,4-i,6-i}; }
-        layer.offset=bytes; layer.length=layer.bounds.width*layer.bounds.height; bytes+=layer.length;
+        layer.offset=bytes; layer.length=layer.bounds.width*layer.bounds.height*(subpixel ? 4 : 1); bytes+=layer.length;
         layer.foreground=i+1==count;
         layer.color=layer.foreground ? (render::color::Linear){1,1,1,1} : i==0 ? (render::color::Linear){1,0,0,1} : (render::color::Linear){0,1,0,0.5f};
         output.layers[i]=layer;
@@ -36,7 +37,7 @@ fn GlyphRasterResult Layout.shaped_glyph_raster(&self,uint font,uint glyph,text:
     if (pixels)
     {
         output.masks=mem::new_array(char,bytes);
-        for (uint i=0;i<bytes;i++) output.masks[i]=(char)(17+i%211);
+        for (uint i=0;i<bytes;i++) output.masks[i]=subpixel && i%4==3 ? 0 : (char)((17+i%211+(raster_distinct_glyphs ? glyph%199 : 0))%256);
     }
     switch (raster_bad)
     {
@@ -51,6 +52,7 @@ fn GlyphRasterResult Layout.shaped_glyph_raster(&self,uint font,uint glyph,text:
         case 9: output.info.mask_bytes=text::GLYPH_RASTER_BYTES+1; break;
         case 10: output.layers[count-1].bounds.width=2049; break;
         case 11: return bitcast((uint)9,GlyphRasterResult);
+        case 12: if (pixels && subpixel) output.masks[3]=1; break;
         default: break;
     }
     return raster_status;
@@ -63,7 +65,7 @@ alias backend=module text::backend;
 fn void reset()
 {
     backend::raster_status=backend::GlyphRasterResult.OK; backend::raster_bad=0;
-    backend::raster_empty=false; backend::raster_max_bytes=false; backend::raster_max_layers=false;
+    backend::raster_empty=false; backend::raster_max_bytes=false; backend::raster_max_layers=false; backend::raster_distinct_glyphs=false;
 }
 fn void depth(text::TextLine line,text::ShapedFontId font,uint remaining) @noinline
 {
