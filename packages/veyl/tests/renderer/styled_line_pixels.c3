@@ -461,13 +461,14 @@ fn void? capture_case(gpu::Offscreen* device,uint sample,uint variant) @noinline
     device.capture(scene.paint(),bytes,scene.atlas.data(),{},(color::Linear){0,0,0,0})!;
     compare(bytes,expected,sample,phase,scale); frames++;
 }
-fn void? run()
+fn void? run(gpu::PixelBackend selected={})
 {
-    gpu::Offscreen device; device.open(W,H)!; defer device.close()!!;
+    comparisons=0;mismatches=0;maximum_error=0;frames=0;maximum_interval_span=0;
+    gpu::Offscreen device; gpu::open_offscreen_backend(&device,W,H,selected)!; defer device.close()!!;
     for (uint sample=0;sample<6;sample++) for (uint variant=0;variant<2;variant++) capture_case(&device,sample,variant)!;
     io::printfn("Actual styled-glyph GPU: %d representative frames, %d channel comparisons, %d mismatches, max ideal error%d/255, max propagated interval span%d; independent SDK origins/masks, authored styles/source endpoint formulas; fractional/forced/features/fallback/COLR/combining, allalignments/zero+narrow widths, BG-only reset/recolor/translation/clip after source closure. Exhaustive phase/scale/platform matrix deferred; no window",frames,comparisons,mismatches,maximum_error,maximum_interval_span);
 }
-fn int main()
+fn int main() @if(!$defined(gpu::BACKEND_PIXEL_MATRIX))
 {
     if (catch err=run()) { io::eprintfn("Styled-line GPU failed: %s",err); return 1; }
     return mismatches ? 1 : 0;

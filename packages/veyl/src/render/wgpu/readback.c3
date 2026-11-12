@@ -17,6 +17,7 @@ struct Offscreen @private
     uint thread, width, height, captures;
     bool closed;
 }
+struct PixelBackend @private {w::WGPUBackendType backend;InstanceFactory factory;}
 fn void mapped_pixels(w::WGPUMapAsyncStatus status,w::WGPUStringView message,void* data,void* unused) @private
 {
     MapMailbox* mailbox=data;
@@ -28,17 +29,20 @@ fn void? Offscreen.validate(&self)
     if (self.thread != platform::thread_id()) return WRONG_THREAD~;
 }
 fn void? Offscreen.open(&self,uint width,uint height)
+{open_offscreen_backend(self,width,height)!;}
+fn void? open_offscreen_backend(Offscreen* self,uint width,uint height,PixelBackend selected={}) @private
 {
     if (self.anchor || !width || !height || width>512 || height>512) return INVALID_SCENE~;
     self.anchor=self; self.thread=platform::thread_id(); self.width=width; self.height=height;
     self.state=mem::new(State); self.state.thread=self.thread;
     defer catch { destroy(self.state); self.state=null; self.closed=true; }
-    self.state.instance=w::wgpuCreateInstance(null);
+    self.state.instance=selected.factory?selected.factory():w::wgpuCreateInstance(null);
     if (!self.state.instance) return INITIALIZATION_FAILED~;
-    initialize_device(self.state)!;
+    initialize_device(self.state,selected.backend)!;
     w::WGPUAdapterInfo info=w::init_adapter_info();
     if (w::wgpuAdapterGetInfo(self.state.adapter,&info) != w::STATUS_SUCCESS) return INITIALIZATION_FAILED~;
     defer w::wgpuAdapterInfoFreeMembers(info);
+    if(selected.backend!=w::BACKEND_TYPE_UNDEFINED && info.backendType!=selected.backend)return INITIALIZATION_FAILED~;
     if (info.device.length>4096 || info.description.length>4096) return INITIALIZATION_FAILED~;
     String device=info.device.data ? (String)info.device.data[:(sz)info.device.length] : "";
     String description=info.description.data ? (String)info.description.data[:(sz)info.description.length] : "";

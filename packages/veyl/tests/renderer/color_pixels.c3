@@ -198,9 +198,10 @@ fn void? capture_case(gpu::Offscreen* device,text::Font font,text::Font ordinary
     }
     reference_pixels(expected,selected,font,ordinary)!; compare(bytes,expected,selected,index); frames++;
 }
-fn void? run()
+fn void? run(gpu::PixelBackend selected={})
 {
-    gpu::Offscreen device; device.open(W,H)!; defer device.close()!!;
+    comparisons=0;mismatches=0;maximum_error=0;frames=0;
+    gpu::Offscreen device; gpu::open_offscreen_backend(&device,W,H,selected)!; defer device.close()!!;
     text::FontRegistry registry; registry.init()!; defer registry.close()!!;
     text::FontFile file=text::font_bytes(&registry,font_fixture::COLOR[..])!; defer file.release()!!;
     text::Font font=file.select("GPUI-C3-ColorFont")!;
@@ -211,7 +212,7 @@ fn void? run()
     if (dw::live_objects!=baseline) return text::TEXT_FAILED~;
     io::printfn("Actual color GPU: %d frames, %d channel comparisons, %d mismatches, max ideal error %d/255; independent authored components/palettes, current foreground, mixed monochrome, clipping/alignment/wrap/LF/clamp/overflow/rich paint/opacity; no window",frames,comparisons,mismatches,maximum_error);
 }
-fn int main()
+fn int main() @if(!$defined(gpu::BACKEND_PIXEL_MATRIX))
 {
     if (catch err=run()) { io::eprintfn("Color GPU failed: %s",err); return 1; }
     return mismatches ? 1 : 0;

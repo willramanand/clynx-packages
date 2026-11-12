@@ -84,3 +84,8 @@ The constructor observer/factory aliases are private; B560 records the draft
 visibility correction before promotion. B559 records exclusion of teardown
 CPU from the idle sample. Source helper and runner defaults are not promoted
 into public GPU or platform ABI. T220 remains active.
+
+
+T221 adds [explicit backend pixel evidence](validation-backend-pixels.md) over
+the same instance factories. That subsequent qualification is offscreen only;
+the measured memory cases above and unchanged-default scope remain historical.

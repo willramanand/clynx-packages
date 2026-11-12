@@ -68,10 +68,11 @@ fn void? capture(gpu::Offscreen* device,ui::Scene* scene,char[] bytes,bool masks
     char[] sprites=images ? scene.images.data()! : (char[]){};
     device.capture(scene.paint(),bytes,mask,sprites,clear)!; frames++;
 }
-fn void? run()
+fn void? run(gpu::PixelBackend selected={})
 {
+    comparisons=0;mismatches=0;maximum_error=0;frames=0;
     gpu::Offscreen device;
-    device.open(W,H)!; defer device.close()!!;
+    gpu::open_offscreen_backend(&device,W,H,selected)!; defer device.close()!!;
     ui::Scene* scene=mem::new(ui::Scene); defer mem::free(scene);
     char[] bytes=mem::new_array(char,W*H*4); defer mem::free(bytes);
     color::Linear black={0,0,0,1};
@@ -492,7 +493,7 @@ fn void? run()
     if (try device.capture({},bytes)) return gpu::RENDER_FAILED~;
     io::printfn("Actual offscreen GPU: %d frames, %d channel comparisons, %d mismatches, max error %d/255; %d fractional glyph pixels",frames,comparisons,mismatches,maximum_error,partial);
 }
-fn int main()
+fn int main() @if(!$defined(gpu::BACKEND_PIXEL_MATRIX))
 {
     if (catch err=run()) { io::eprintfn("Offscreen GPU check failed: %s",err); return 1; }
     return mismatches ? 1 : 0;

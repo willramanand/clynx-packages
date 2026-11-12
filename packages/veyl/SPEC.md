@@ -518,6 +518,8 @@ V263: idle diagnostics ! bounded hidden/nonactivating owned Window, real prototy
 
 V264: staged memory observation ! checked current-process SDK snapshot before/after Session, GPU open, compose/present, settled idle and explicit renderer/Session release; exact numeric adapter backend/device identity and independent process samples. Optional private constructor observers split Window/instance/surface/adapter/device/configuration/pipeline; diagnostic backend/factory selection keeps automatic public default unchanged and opaque wgpu types private. Stage deltas indicate enclosing operations, not exclusive allocator/driver ownership or leak proof. Query failure rejects diagnostic; helper stays test-only/private. T220 remains active until actual footprint reduction and visible idle qualification.
 
+V265: GPU backend pixel matrix ! private explicit offscreen backend/factory value per suite, no mutable process override or public raw ABI. Preserve default offscreen constructor; reject adapter mismatch and retain diagnostic ownership/thread/capacity guards. Same unchanged CPU/SDK/authored pixel oracles and tolerances execute general renderer, all background clears/premultiplied alpha, color glyph and retained styled glyph suites under Auto, DX12-only and Vulkan-only. Reset counters per case; reject any mismatch. No window/surface/compositor/visible qualification or default-policy promotion implied.
+
 ## §T
 
 id|status|task|cites
@@ -792,6 +794,8 @@ T218|x|source-correct raw capture after stopped keystroke interception|V261,V252
 T219|x|connect scoped Window key consumer to Host native acknowledgement and retry lifecycle|V262,V261,V252,V253,I.desktop_keys,I.elements,I.input,I.check
 
 T220|~|investigate and reduce reported prototype idle CPU and memory with actual wake/work/allocation evidence|V175,V198,V206,V224,V263,V264,I.check,I.run
+
+T221|x|qualify explicit offscreen GPU backend selection through four existing independent pixel suites|V265,V264,V175,I.gpu,I.check
 
 ## §B
 
@@ -1357,3 +1361,6 @@ B557|2026-11-12|idle sampler opened child stdout with sharing that excluded exis
 B558|2026-11-12|PowerShell Measure-Object property lookup over ordered dictionary samples produced null memory peaks despite valid samples|aggregate explicit numeric dictionary values and reject missing/nonpositive counters before report; V263
 B559|2026-11-12|staged cleanup extended child lifetime beyond idle result, allowing teardown CPU into external idle samples|stop sampling when IDLE_RESULT appears, retain separate teardown stage snapshots; V263/V264
 B560|2026-11-12|diagnostic constructor factory alias initially lacked private visibility during draft comparison|mark raw instance factory/observer aliases private before promotion; public renderer entrypoints retain original C3-only signature and automatic policy, V264
+B561|2026-11-12|pixel matrix runner used C-style void cast in PowerShell path admission|use PowerShell void cast before focused source validation; V265 unchanged, runner syntax diagnostic
+B562|2026-11-12|pixel runner appended absolute helper path to native builder contract that joins workspace-relative paths|reuse Get-VerificationRelativePath for live/frozen native helper; V175/V265
+B563|2026-11-12|matrix draft used statement-level global C3 conditional and ignored method privacy annotation|use declaration @if for standalone mains and genuinely private nonmethod offscreen opener; V265

@@ -942,3 +942,8 @@ measured reductions remain active.
 T220 staged observations locate the main footprint increase at GPU adapter/device
 setup. Single-backend experiments are measured without changing automatic
 production selection; visible qualification and shipped reductions remain open.
+
+T221 runs the existing independent renderer/background/color/styled pixel
+oracles under explicit Auto/DX12-only/Vulkan-only values. This advances backend
+qualification without changing public constructors or the shipped default;
+native surface/compositor and fallback qualification remain separate.

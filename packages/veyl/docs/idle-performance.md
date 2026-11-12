@@ -83,3 +83,8 @@ GPU setup. Selecting DX12 on an unrestricted instance does not lower the measure
 footprint. A DX12-only instance experiment reduces peak private bytes by roughly
 12% in this hidden sample, with different working-set tradeoffs. The default
 remains automatic, and no shipped reduction or visible qualification is claimed.
+
+The [backend pixel matrix](validation-backend-pixels.md) now exercises both
+restricted-instance candidates against the same offscreen oracles as automatic
+selection. This reduces rendering uncertainty; it does not reproduce visible
+idle CPU, qualify native composition/fallback or ship a memory reduction.
