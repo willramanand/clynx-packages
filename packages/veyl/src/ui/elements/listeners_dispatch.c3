@@ -153,6 +153,24 @@ fn void? route_listener_event(State* state,input::Event event,listeners::Routing
                     }
                 }
             }
+        case input::Kind.MODIFIERS_CHANGED:case input::Kind.MODIFIERS_SYNC:
+            if(!state.window_active)return;
+            ElementId origin=captured_origin.slot?captured_origin:(state.focused.slot?state.focused:state.action_root);
+            Path target;
+            foreach(node:bank.nodes)if(node.id.equals(origin)){target=node.path;break;}
+            for(uint depth=target.depth;depth>0;depth--)
+            {
+                foreach(&node:bank.nodes)
+                {
+                    if(!node.enabled || node.path.depth!=depth || (!path_equals(node.path,target) && !path_ancestor(node.path,target)))continue;
+                    foreach(listener:node.owners.items[:node.owners.count])
+                    {
+                        if(listener.spec()!.kind!=listeners::Kind.MODIFIERS_CHANGED)continue;
+                        (void)listeners::invoke(listener,route,listener_event(node,event,listeners::Kind.MODIFIERS_CHANGED,listeners::Phase.BUBBLE))!;
+                        if(!route.propagate)return;
+                    }
+                }
+            }
         case input::Kind.FOCUS_OUT:case input::Kind.CANCEL:case input::Kind.KEYBOARD_LAYOUT:case input::Kind.RESIZE:
             cancel_listener_pending(state);
         default:
@@ -178,7 +196,7 @@ fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_ap
         return {.action=action,.propagate=true,.consumed=(bool)action};
     }
     if(self.app.global_mutating)return gpui::GLOBAL_BUSY~;
-    if(state.layout_dirty && (event.kind==input::Kind.PRESS || event.kind==input::Kind.RELEASE || event.kind==input::Kind.MOVE || event.kind==input::Kind.WHEEL || event.kind==input::Kind.WHEEL_HORIZONTAL || event.kind==input::Kind.KEY_DOWN || event.kind==input::Kind.KEY_UP))return STALE_LAYOUT~;
+    if(state.layout_dirty && (event.kind==input::Kind.PRESS || event.kind==input::Kind.RELEASE || event.kind==input::Kind.MOVE || event.kind==input::Kind.WHEEL || event.kind==input::Kind.WHEEL_HORIZONTAL || event.kind==input::Kind.KEY_DOWN || event.kind==input::Kind.KEY_UP || event.kind==input::Kind.MODIFIERS_CHANGED || event.kind==input::Kind.MODIFIERS_SYNC))return STALE_LAYOUT~;
     ListenerTree* runtime=state.listeners;
     if(runtime.serial==ulong::max)return GENERATION_EXHAUSTED~;
     uint guard=enter_listener_tree(self)!;defer leave_listener_tree(guard);

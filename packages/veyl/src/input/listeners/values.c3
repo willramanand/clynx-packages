@@ -4,7 +4,7 @@ module input::listeners;
 import input,gpui,ownership::lease @public,ui::drag @public;
 excuse { REGISTRY_CLOSED, LISTENER_BUSY, INVALID_LISTENER, STALE_LISTENER_SCOPE,
          STALE_DEFAULT_TOKEN, MISSING_DEFAULT_TOKEN }
-enum Kind : uint { MOUSE_DOWN, MOUSE_UP, MOUSE_MOVE, SCROLL, KEY_DOWN, KEY_UP, CLICK, AUX_CLICK, FILE_DROP, FILE_OVER, FILE_EXIT, DRAG_START, DRAG_MOVE, DROP }
+enum Kind : uint { MOUSE_DOWN, MOUSE_UP, MOUSE_MOVE, SCROLL, KEY_DOWN, KEY_UP, CLICK, AUX_CLICK, FILE_DROP, FILE_OVER, FILE_EXIT, DRAG_START, DRAG_MOVE, DROP, MODIFIERS_CHANGED }
 enum Phase : uint { CAPTURE, BUBBLE }
 enum ClickSource : uint { MOUSE, KEYBOARD }
 struct Spec { Kind kind; Phase phase; input::MouseButton button; bool any_button; }
@@ -16,6 +16,7 @@ fn Spec mouse_move(Phase phase=Phase.BUBBLE) => {.kind=Kind.MOUSE_MOVE,.phase=ph
 fn Spec scroll(Phase phase=Phase.BUBBLE) => {.kind=Kind.SCROLL,.phase=phase};
 fn Spec key_down(Phase phase=Phase.BUBBLE) => {.kind=Kind.KEY_DOWN,.phase=phase};
 fn Spec key_up(Phase phase=Phase.BUBBLE) => {.kind=Kind.KEY_UP,.phase=phase};
+fn Spec modifiers_changed() => {.kind=Kind.MODIFIERS_CHANGED,.phase=Phase.BUBBLE};
 fn Spec click() => {.kind=Kind.CLICK,.phase=Phase.BUBBLE};
 fn Spec aux_click() => {.kind=Kind.AUX_CLICK,.phase=Phase.BUBBLE};
 fn Spec file_drop()=>{.kind=Kind.FILE_DROP,.phase=Phase.BUBBLE};
@@ -23,7 +24,8 @@ fn Spec file_drag_over()=>{.kind=Kind.FILE_OVER,.phase=Phase.BUBBLE};
 fn Spec file_drag_exit()=>{.kind=Kind.FILE_EXIT,.phase=Phase.BUBBLE};
 fn bool Spec.valid(self)
 {
-    if((uint)self.kind>13 || (uint)self.phase>1 || (uint)self.button>5)return false;
+    if((uint)self.kind>(uint)Kind.MODIFIERS_CHANGED || (uint)self.phase>1 || (uint)self.button>5)return false;
+    if(self.kind==Kind.MODIFIERS_CHANGED)return self.phase==Phase.BUBBLE&&!self.any_button&&self.button==input::MouseButton.NONE;
     if(self.kind==Kind.DRAG_MOVE)return self.phase==Phase.CAPTURE&&!self.any_button&&self.button==input::MouseButton.NONE;
     if(self.kind==Kind.DRAG_START||self.kind==Kind.DROP)return self.phase==Phase.BUBBLE&&!self.any_button&&self.button==input::MouseButton.NONE;
     if(self.kind==Kind.MOUSE_DOWN || self.kind==Kind.MOUSE_UP)return self.any_button ? self.button==input::MouseButton.NONE : self.button!=input::MouseButton.NONE;

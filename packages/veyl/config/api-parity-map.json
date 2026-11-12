@@ -2,7 +2,7 @@
   "schema": 1,
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
-  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete. Two selected pending-input Window/Context methods have behavior-reviewed copied/deferred C3 mappings. Selected Context.observe_keystrokes is now reviewed as a bounded deferred typed adaptation; App-only observation and registered interception now have explicit typed-capture adaptations; broader Window routing/API closure remains open.",
+  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete. Two selected pending-input Window/Context methods have behavior-reviewed copied/deferred C3 mappings. Selected Context.observe_keystrokes is now reviewed as a bounded deferred typed adaptation; App-only observation and registered interception now have explicit typed-capture adaptations; broader Window routing/API closure remains open. Selected InteractiveElement.on_modifiers_changed now has a typed bubbling C3 listener adaptation; this does not infer all Window listener APIs complete.",
   "mappings": [
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::as_mut",
@@ -2235,6 +2235,39 @@
         {
           "path": "docs/validation-captured-key-route.md",
           "detail": "Reproduced focus rerouting and replay-release faults; executed captured-path, named predicate, preference and raw-route regressions."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::InteractiveElement::method::on_modifiers_changed",
+      "status": "adapted",
+      "reason": "V257 Element.listen with typed modifiers_changed Spec owns explicit capture/weak target and committed/cache listener pins. Actual CHANGED/SYNC state bubbles leaf-to-root in per-node registration order with no-focus root fallback, scoped callback/control and stop/fault/layout guards. Accepted modifier bindings precede raw notification; unbound release uses captured pre-interceptor origin. Copied C3 baseline-sync packets, explicit ownership and bounded metadata are adaptations; interceptor-stop policy and broader Window API/native qualification remain open.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Typed bubbling-only modifier specification and copied packet values."
+        },
+        {
+          "path": "src/input/listeners/registry.c3",
+          "detail": "Checked capture admission bounded to actual drag kinds."
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "Committed captured-path modifier bubbling through real listener scopes."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-modifier-listeners.md",
+          "detail": "Executed ordering/state/scopes/fault/ownership/cache and real consumer binding/interception/report cases."
+        },
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "V257 typed callback and retained bank/cache regressions."
+        },
+        {
+          "path": "tests/unit/key_interception.c3",
+          "detail": "V257 actual consumer modifier and interception paths."
         }
       ]
     }

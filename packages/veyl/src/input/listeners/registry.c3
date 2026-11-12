@@ -55,7 +55,7 @@ fn void? admit(Registry* registry,Spec spec,void* source) @private
 fn Listener? publish(Registry* registry,Spec spec,void* capture,void* payload,typeid value_type,DeliverFn deliver,DropFn drop,typeid drag_type={},ui::drag::Item drag_item={}) @private
 {
     Data* data=mem::new(Data);defer catch mem::free(data);
-    if((spec.kind>=Kind.DRAG_START)!=(bool)drag_type)return INVALID_LISTENER~;
+    if((spec.kind>=Kind.DRAG_START && spec.kind<=Kind.DROP)!=(bool)drag_type)return INVALID_LISTENER~;
     *data={registry,capture,payload,value_type,deliver,drop,spec,drag_type,drag_item};
     Owner token=registry.leases.new((Resource){data})!;return {registry,token};
 }

@@ -8,7 +8,7 @@ excuse { CALLBACK_FAILURE,RENDER_FAILURE }
 fn void check(bool value,String message){if(!value){io::eprintfn("ELEMENT LISTENERS FAILED: %s",message);libc::exit(1);}}
 macro bool @fault_is(#expression,fault expected){if(catch error=#expression)return error==expected;return false;}
 enum Mode { LOG,STOP,PREVENT,UNDO_STOP,FAIL,REENTER,FOCUS_ABA }
-struct Model {uint[128] log;uint count,clicks,aux;ls::Click last;}
+struct Model {uint[128] log;uint count,clicks,aux;ls::Click last;input::Modifiers modifiers;input::Kind input_kind;}
 struct Payload {uint tag;Mode mode;uint* drops;el::Tree* tree;el::ElementId alternate;ui::windows::AnyWindowHandle window;}
 fn void Payload.dispose(&self){if(self.drops)(*self.drops)++;*self={};}
 alias CaptureView=lc::View{Model,Payload};
@@ -22,6 +22,7 @@ fn void? callback(CaptureView capture,entity::Context{Model} context,ls::Control
     Model model=context.read()!;model.log[model.count++]=payload.tag;
     if(event.kind==ls::Kind.CLICK){model.clicks++;model.last=event.click;}
     if(event.kind==ls::Kind.AUX_CLICK){model.aux++;model.last=event.click;}
+    if(event.input.kind==input::Kind.MODIFIERS_CHANGED || event.input.kind==input::Kind.MODIFIERS_SYNC){model.modifiers=event.input.modifiers;model.input_kind=event.input.kind;}
     context.set(model)!;saved_capture=capture;saved_control=control;
     switch(payload.mode)
     {
@@ -304,6 +305,15 @@ fn void cached_reuse_and_ancestry() @noinline
     check(@fault_is(f.listeners.close(),ownership::OWNERS_REMAIN),"Cached descriptors and committed bank retain independent listener leases after caller release");
     (void)f.tree.dispatch(mouse(input::Kind.PRESS))!!;
     check(model.read(&f.app)!!.callbacks==1,"Cache-hit input invokes the real typed listener after caller lease release");
+    ls::Listener modifier=lc::bind{ViewModel,uint}(&f.listeners,ls::modifiers_changed(),model.downgrade()!!,1,&view_callback)!!;
+    model.@update(&f.app;entity::Context{ViewModel} context){ViewModel value=context.read()!!;value.borrowed=modifier;context.set(value)!!;}!!;
+    ulong modifier_hits=cached.info()!!.hits;
+    for(uint pass=0;pass<2;pass++)f.tree.@frame({0,0,100,100},root();el::Frame builder){
+        (void)cached.mount(builder,builder.root()!!,el::box((el::Key)20,60).width(el::px(90)).column(0,0))!!;builder.finish()!!;
+    }!!;modifier.dispose();
+    f.tree.focus(f.tree.find({(el::Key)1,(el::Key)20,(el::Key)10})!!)!!;
+    (void)f.tree.dispatch_event({.kind=input::Kind.MODIFIERS_CHANGED,.modifiers=input::CONTROL})!!;
+    check(cached.info()!!.hits==modifier_hits+1 && model.read(&f.app)!!.callbacks==2,"V257 cached subtree rebuilds fresh modifier listener ownership and committed ancestry on real paint reuse");
     model.@update(&f.app;entity::Context{ViewModel} context){context.set((ViewModel){})!!;}!!;
     ls::Listener ancestor=make(f,ls::key_down(),99);ulong prior_hits=cached.info()!!.hits;
     for(uint pass=0;pass<2;pass++)f.tree.@frame({0,0,100,100},root().listen(ancestor)!!;el::Frame builder){
@@ -316,8 +326,37 @@ fn void cached_reuse_and_ancestry() @noinline
     f.tree.close()!!;ancestor.dispose();listener.dispose();cached.release()!!;caches.close()!!;erased.release()!!;views.close()!!;
     model.release()!!;models.close()!!;mem::free(models);f.listeners.close()!!;f.model.release()!!;f.store.close()!!;f.app.close()!!;mem::free(f);
 }
+fn void v257_modifiers_changed() @noinline
+{
+    ls::Spec spec=ls::modifiers_changed();
+    check(spec.valid(),"V257 modifiers-changed listener admits typed bubbling notification without drag payload");
+    ls::Spec invalid=spec;invalid.phase=ls::Phase.CAPTURE;check(!invalid.valid(),"V257 modifiers notification has no capture-phase facade");
+    invalid=spec;invalid.any_button=true;check(!invalid.valid(),"V257 modifiers notification rejects mouse-only filters");
+    Fixture* f=mem::new(Fixture);f.init();
+    ls::Listener root_a=make(f,spec,1);ls::Listener root_b=make(f,spec,2);
+    ls::Listener leaf_a=make(f,spec,3);ls::Listener leaf_b=make(f,spec,4);
+    frame(f,root().listen(root_a)!!.listen(root_b)!!,child().listen(leaf_a)!!.listen(leaf_b)!!);
+    root_a.dispose();root_b.dispose();leaf_a.dispose();leaf_b.dispose();
+    f.tree.focus(f.tree.find({(el::Key)1,(el::Key)2})!!)!!;
+    el::EventResult result=f.tree.dispatch_event({.kind=input::Kind.MODIFIERS_CHANGED,.modifiers=input::CONTROL|input::SHIFT})!!;
+    Model model=read(f);
+    check(model.count==4 && model.log[0]==3 && model.log[1]==4 && model.log[2]==1 && model.log[3]==2 && model.modifiers==(input::CONTROL|input::SHIFT) && result.propagate && !result.action,"V257 modifiers bubble leaf to root in registration order with copied actual state");
+    check(@fault_is(saved_capture.clone_owned(),ls::STALE_LISTENER_SCOPE) && @fault_is(saved_control.propagate(),ls::STALE_LISTENER_SCOPE),"V257 modifier callback capture and control expire");
+    clear_log(f);f.tree.focus({})!!;(void)f.tree.dispatch_event({.kind=input::Kind.MODIFIERS_SYNC,.modifiers=input::ALT})!!;model=read(f);
+    check(model.count==2 && model.log[0]==1 && model.log[1]==2 && model.input_kind==input::Kind.MODIFIERS_SYNC && model.modifiers==input::ALT,"V257 no-focus synchronization reaches root listeners without inventing a key");
+    clear_log(f);ls::Listener stop=make(f,spec,5,Mode.STOP);ls::Listener after=make(f,spec,6);
+    frame(f,root().listen(after)!!,child().listen(stop)!!);stop.dispose();after.dispose();f.tree.focus(f.tree.find({(el::Key)1,(el::Key)2})!!)!!;
+    result=f.tree.dispatch_event({.kind=input::Kind.MODIFIERS_CHANGED})!!;
+    check(read(f).count==1 && read(f).log[0]==5 && !result.propagate && result.consumed,"V257 modifier stop prevents remaining ancestors");
+    clear_log(f);f.tree.invalidate_layout()!!;
+    check(@fault_is(f.tree.dispatch_event({.kind=input::Kind.MODIFIERS_CHANGED}),el::STALE_LAYOUT) && !read(f).count,"V257 stale modifier path rejects before callback delivery");
+    ls::Listener failure=make(f,spec,7,Mode.FAIL);frame(f,root(),child().listen(failure)!!);failure.dispose();clear_log(f);
+    check(@fault_is(f.tree.dispatch_event({.kind=input::Kind.MODIFIERS_CHANGED}),CALLBACK_FAILURE),"V257 modifier callback faults propagate and unwind routing");
+    frame(f,root(),child());(void)f.tree.dispatch_event({.kind=input::Kind.MODIFIERS_CHANGED})!!;
+    f.close();check(f.drops==7,"V257 committed, replaced and faulting modifier captures dispose exactly once");mem::free(f);
+}
 fn void run()
 {
-    ordering_defaults();click_source_state();ownership_failure_reentry();editor_tokens();hit_order_keys_and_groups();staged_owners_and_weak_targets();retained_view_route();cached_reuse_and_ancestry();
+    ordering_defaults();click_source_state();ownership_failure_reentry();editor_tokens();hit_order_keys_and_groups();staged_owners_and_weak_targets();retained_view_route();cached_reuse_and_ancestry();v257_modifiers_changed();
     io::printn("Element listeners V222: real capture/bubble/default/click state/ownership checks passed; portable typed routing, no OS input");
 }

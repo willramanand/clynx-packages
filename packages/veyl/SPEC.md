@@ -499,6 +499,8 @@ V255: key dispatch route ! capture committed origin/scopes before registered or 
 
 V256: ordered resolved Keymap consumption ! numeric and named adapters iterate actual evidence/context/repeat-filtered candidate order; propagated action tries next candidate before raw fallback. Accepted later action publishes one real completion; all propagated candidates replay original packets once. Preserve legacy unordered single-match behavior and captured-origin validation.
 
+V257: modifiers-changed Element listeners ! typed bubbling-only Spec, explicit checked captures and frame/cache owner pins; native-independent CHANGED/SYNC packets carry actual modifiers/caps state, no synthetic key callback. Leaf-to-root path and per-node registration order; no-focus root fallback, stop/fault/scope expiry and stale-layout guards. Consumer accepted standalone-modifier binding suppresses raw notification; unbound release retains captured pre-interceptor path, raw stop suppresses completed report. Drag-payload validation bounded to actual drag kinds; appending unrelated listener kinds never requires drag metadata. Optimized checked/unchecked default1MiB; native/live qualification deferred.
+
 ## §T
 
 id|status|task|cites
@@ -760,7 +762,7 @@ T207|x|copied named-key contexts and ordinary anchored descendants on genuine ca
 T208|x|typed copied Window visibility/appearance/display/button-layout observation and query services|V241,V230,I.elements,I.window_controls,I.check
 T209|x|disjoint deferred cached paint ranges and fresh overlay queue/metadata replay|V242,V240,V238,I.elements,I.check
 T210|x|typed scroll delta/events and source-correct Windows wheel preferences/Shift routing|V243,V237,I.elements,I.window_controls,I.check
-T211|~|real scoped key-consumption completion with pending-input and App-global keystroke observation|V246,V241,V239,V252,V253,V254,V255,V256,I.elements,I.check
+T211|~|real scoped key-consumption completion with pending-input and App-global keystroke observation|V246,V241,V239,V252,V253,V254,V255,V256,V257,I.elements,I.check
 T212|x|scoped cached uniform-list materialization and unchanged-list geometry/input replay|V244,V242,V240,I.elements,I.check
 T213|x|owned typed internal drag callbacks/session and terminal retained AnyView preview|V245,V237,I.elements,I.check
 T214|x|scoped cached uniform-decoration preparation and snapshot-local group/owner replay|V247,V244,V242,I.elements,I.check
@@ -1302,3 +1304,5 @@ B530|2026-11-12|per-callback consumer scopes deferred mutable-target conflict de
 B531|2026-11-12|consumer recaptured focused binding/raw path after interception, rerouting same arriving key to new sibling|private captured-origin binding/conditional/listener paths without focus mutation; red then green numeric/named/raw/report/clear-focus/lexical/preference regressions, V255
 B532|2026-11-12|buffered replay releases routed to focus selected by an earlier replayed Tab instead of group arrival path|capture replay-group raw origin before delivery; down/up regression red then green, preserve focus-aware defaults and original fresh-key binding route, V255
 B533|2026-11-12|numeric consumer staged one candidate even for ordered Keymap produced by NamedKeymap.resolve|collect actual candidates at matched captured origin for ordered maps; later-accept regression red then green plus all-propagate single-replay check, V256
+B534|2026-11-12|listener admission treated every future kind after DRAG_START as a drag callback, rejecting new modifier captures|bound drag-type requirement to DRAG_START..DROP; modifier registration red then green, V257
+B535|2026-11-12|declared modifiers listener had no committed notification dispatch pass|separate bubbling CHANGED/SYNC route with root fallback and captured consumer origin; routing regression red then green, ownership/fault/cache/stop/shortcut checks, V257

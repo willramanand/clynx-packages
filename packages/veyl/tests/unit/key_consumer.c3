@@ -8,8 +8,15 @@ enum Mode {NORMAL,PROPAGATE,STOP_INTERCEPT,STOP_RAW,PREVENT,FAULT,RETIRE,EDIT,RE
 struct Trace {uint intercepts,actions,raw;ui::Action[128] seen;input::Key[128] action_keys;ui::text_input::Controller* editor;text::editing::Buffer* buffer;}
 windows::KeyControl escaped;excuse {EXPECTED_KEY_FAULT}
 struct RawPayload {uint delta;}
+struct ModifierPayload {uint delta;bool stop;}
 fn void? same_model_raw(capture::View{fakes::TargetState,RawPayload} capture,entity::Context{fakes::TargetState} model,listeners::Control control,listeners::Event event)
 {fakes::TargetState value=model.read()!;value.last+=capture.read()!.delta;model.set(value)!;}
+fn void? modifier_raw(capture::View{fakes::TargetState,ModifierPayload} capture,entity::Context{fakes::TargetState} model,listeners::Control control,listeners::Event event)
+{
+    check(event.kind==listeners::Kind.MODIFIERS_CHANGED && event.phase==listeners::Phase.BUBBLE && (event.input.kind==input::Kind.MODIFIERS_CHANGED || event.input.kind==input::Kind.MODIFIERS_SYNC),"V257 raw modifier callback receives copied notification rather than synthetic key");
+    ModifierPayload payload=capture.read()!;fakes::TargetState value=model.read()!;value.last+=payload.delta;value.notifications++;model.set(value)!;
+    if(payload.stop)control.stop_propagation()!;
+}
 fn void check(bool value,String message){if(!value){io::eprintfn("KEY CONSUMER FAILED: %s",message);libc::exit(1);}}
 macro bool @fault_is(#expression,fault expected){if(catch error=#expression)return error==expected;return false;}
 fn fakes::Fixture* fixture()

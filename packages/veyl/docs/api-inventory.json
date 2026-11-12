@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "c607944f523125afac799dee5e7d6246165a25152e4ea0ac453f8a3b916409f8",
+  "parity_map_digest": "ffa544113ac64c69120a07ac23e974a8cd3366b13bc878b641c5b9dbd039dc2e",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -23441,7 +23441,38 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/div.rs::InteractiveElement::method::on_modifiers_changed",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "V257 Element.listen with typed modifiers_changed Spec owns explicit capture/weak target and committed/cache listener pins. Actual CHANGED/SYNC state bubbles leaf-to-root in per-node registration order with no-focus root fallback, scoped callback/control and stop/fault/layout guards. Accepted modifier bindings precede raw notification; unbound release uses captured pre-interceptor origin. Copied C3 baseline-sync packets, explicit ownership and bounded metadata are adaptations; interceptor-stop policy and broader Window API/native qualification remain open.",
+        "implementation": [
+          {
+            "path": "src/input/listeners/values.c3",
+            "detail": "Typed bubbling-only modifier specification and copied packet values."
+          },
+          {
+            "path": "src/input/listeners/registry.c3",
+            "detail": "Checked capture admission bounded to actual drag kinds."
+          },
+          {
+            "path": "src/ui/elements/listeners_dispatch.c3",
+            "detail": "Committed captured-path modifier bubbling through real listener scopes."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-modifier-listeners.md",
+            "detail": "Executed ordering/state/scopes/fault/ownership/cache and real consumer binding/interception/report cases."
+          },
+          {
+            "path": "tests/unit/element_listeners.c3",
+            "detail": "V257 typed callback and retained bank/cache regressions."
+          },
+          {
+            "path": "tests/unit/key_interception.c3",
+            "detail": "V257 actual consumer modifier and interception paths."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -151210,10 +151241,10 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 66,
+    "reviewed_items": 67,
     "statuses": {
-      "adapted": 66,
-      "unreviewed": 5111
+      "adapted": 67,
+      "unreviewed": 5110
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

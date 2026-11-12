@@ -190,4 +190,37 @@ fn void v255_current_input_preference()
     check(trace.info.preference==windows::InputPreference.KEY_BINDINGS && !result.commands && result.raw_steps==1 && tree.focused()!!.equals(field),"V255 reevaluated editable preference suppresses original-path binding without restoring focus");
     current.cancel()!!;f.close();mem::free(f);
 }
-fn void run(){app_owned_without_entity();order_stop_and_reports();registration_retirement_and_ownership();modifiers_faults_and_reentry();v255_captured_focus_route();v255_current_input_preference();io::printn("Registered App keystroke interception checks passed");}
+fn void v257_modifier_consumer()
+{
+    fakes::Fixture* f=consumer::fixture();input::listeners::Registry registry;registry.init(&f.app)!!;
+    consumer::ModifierPayload payload={.delta=1};input::listeners::Listener root=capture::adopt{fakes::TargetState,consumer::ModifierPayload}(&registry,input::listeners::modifiers_changed(),f.target.downgrade()!!,&payload,&consumer::modifier_raw)!!;
+    payload={.delta=10};input::listeners::Listener first=capture::adopt{fakes::TargetState,consumer::ModifierPayload}(&registry,input::listeners::modifiers_changed(),f.target.downgrade()!!,&payload,&consumer::modifier_raw)!!;
+    payload={.delta=100};input::listeners::Listener second=capture::adopt{fakes::TargetState,consumer::ModifierPayload}(&registry,input::listeners::modifiers_changed(),f.target.downgrade()!!,&payload,&consumer::modifier_raw)!!;
+    ui::elements::Tree* tree=&windows::access(f.a)!!.tree;
+    tree.@frame({0,0,100,70},ui::elements::box((ui::elements::Key)1,0).column(0,0).on_action((ui::Action)1).listen(root)!!;ui::elements::Frame frame)
+    {
+        (void)frame.add(frame.root()!!,ui::elements::box((ui::elements::Key)2,30).on_click((ui::Action)1).listen(first)!!)!!;
+        (void)frame.add(frame.root()!!,ui::elements::box((ui::elements::Key)3,30).on_click((ui::Action)2).listen(second)!!)!!;frame.finish()!!;
+    }!!;root.dispose();first.dispose();second.dispose();
+    tree.focus(tree_chord_checks::target(tree,(ui::elements::Key)2))!!;consumer::Trace body;input::bindings::Keymap map;
+    windows::KeyDispatchResult result=consumer::dispatch(f,&map,{.kind=input::Kind.MODIFIERS_SYNC},0,&body)!!;
+    check(result.raw_steps==1 && !body.intercepts && f.target.read(&f.app)!!.notifications==2 && f.target.read(&f.app)!!.last==11,"V257 synchronization reaches modifier listeners without keystroke interception");
+    (void)map.bind({input::Key.MODIFIER_SHIFT,(input::Modifiers)0},(ui::Action)1)!!;
+    (void)consumer::dispatch(f,&map,{.kind=input::Kind.MODIFIERS_CHANGED,.modifiers=input::SHIFT},1,&body)!!;uint before=f.target.read(&f.app)!!.notifications;
+    result=consumer::dispatch(f,&map,{.kind=input::Kind.MODIFIERS_CHANGED},2,&body)!!;
+    check(result.commands==1 && !result.raw_steps && f.target.read(&f.app)!!.notifications==before,"V257 accepted clean-release binding suppresses later modifier notifications");
+    map={};Trace* trace=mem::new(Trace);defer mem::free(trace);trace.focus_target=tree_chord_checks::target(tree,(ui::elements::Key)3);current=watch(f,trace,1,Mode.FOCUS);
+    (void)consumer::dispatch(f,&map,{.kind=input::Kind.MODIFIERS_CHANGED,.modifiers=input::SHIFT},3,&body)!!;uint prior=f.target.read(&f.app)!!.last;
+    result=consumer::dispatch(f,&map,{.kind=input::Kind.MODIFIERS_CHANGED},4,&body)!!;
+    check(trace.calls==1 && result.raw_steps==1 && f.target.read(&f.app)!!.last==prior+11 && tree.focused()!!.equals(trace.focus_target),"V257 unbound clean release uses pre-interceptor modifier path without reverting focus");
+    current.cancel()!!;payload={.delta=10,.stop=true};first=capture::adopt{fakes::TargetState,consumer::ModifierPayload}(&registry,input::listeners::modifiers_changed(),f.target.downgrade()!!,&payload,&consumer::modifier_raw)!!;
+    tree.@frame({0,0,100,70},ui::elements::box((ui::elements::Key)1,0).column(0,0);ui::elements::Frame frame)
+    {(void)frame.add(frame.root()!!,ui::elements::box((ui::elements::Key)2,30).on_click((ui::Action)1).listen(first)!!)!!;frame.finish()!!;}!!;first.dispose();tree.focus(tree_chord_checks::target(tree,(ui::elements::Key)2))!!;
+    app_keystroke_checks::Trace* reports=mem::new(app_keystroke_checks::Trace);defer mem::free(reports);
+    gpui::Subscription observer=app_keystroke_observation::observe{app_keystroke_checks::Payload}(&f.app,{reports,1},&app_keystroke_checks::reported)!!;
+    (void)consumer::dispatch(f,&map,{.kind=input::Kind.MODIFIERS_CHANGED,.modifiers=input::SHIFT},5,&body)!!;
+    result=consumer::dispatch(f,&map,{.kind=input::Kind.MODIFIERS_CHANGED},6,&body)!!;
+    check(result.consumed && result.raw_steps==1 && !f.app.flush()!! && !reports.calls,"V257 raw modifier stop consumes input and suppresses completed-keystroke report");
+    observer.cancel()!!;f.a.remove()!!;registry.close()!!;f.close();mem::free(f);
+}
+fn void run(){app_owned_without_entity();order_stop_and_reports();registration_retirement_and_ownership();modifiers_faults_and_reentry();v255_captured_focus_route();v255_current_input_preference();v257_modifier_consumer();io::printn("Registered App keystroke interception checks passed");}

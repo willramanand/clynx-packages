@@ -47,6 +47,10 @@ consumption. Inspect pending input through the checked Window context; use
 `control.contexts(output)` for the captured scope path and `input_preference`
 for the current text-versus-binding preference.
 
+The raw phase also routes [modifier-change listeners](keyboard-modifiers.md).
+An accepted standalone-modifier binding suppresses that raw notification;
+unbound releases retain the captured arrival path.
+
 Controls expire at each stage and at model/Window scope exit. Raw listeners can
 update the same target in their own sequential scopes. The body can change
 focus, but cannot rebuild/free or recursively dispatch the same Tree. Explicit

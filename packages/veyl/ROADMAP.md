@@ -22,7 +22,9 @@ T211 now has a scoped numeric/named binding/action/raw/editor consumer and
 App-global resolved-key delivery with protected reservations, standalone App
 captures and registered synchronous interceptors. Captured binding/raw routes
 now survive interceptor and replay focus changes, with current text preference.
-Remaining API closure stays open. Detailed remaining API audits and
+Typed modifier-change listeners now bubble on that captured path, with owned
+captures and cached-view replay. Interceptor-stop/API closure stays open.
+Detailed remaining API audits and
 polish follow functional breadth; full GPUI core/parity remains the goal. See
 [remaining text work](docs/text-service-next.md) and the fixed
 [progress ledger](docs/port-progress.md): 60% overall / 67% Windows, excluding Kit.
