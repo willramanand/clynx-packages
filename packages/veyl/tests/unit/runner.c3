@@ -123,6 +123,7 @@ import pending_input_checks;
 import pending_observation_checks;
 import key_default_checks;
 import key_consumer_checks;
+import keystroke_observation_checks;
 import global_checks;
 import emitted_event_checks;
 import entity_resource_checks;
@@ -244,6 +245,7 @@ fn void run()
     pending_observation_checks::run();
     key_default_checks::run();
     key_consumer_checks::run();
+    keystroke_observation_checks::run();
     global_checks::run();
     emitted_event_checks::run();
     entity_resource_checks::run();

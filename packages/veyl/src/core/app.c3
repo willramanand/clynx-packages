@@ -49,6 +49,7 @@ struct ObserverSlot
     typeid global_type, event_type;
     EventDeliverFn event_deliver;
     ReleaseDeliver release_deliver;WindowNoticeDeliver window_deliver;
+    KeyReportDeliver key_deliver;
     FocusDeliver focus_deliver;FocusChangeKind focus_kind;WeakFocusHandle focus_watch;
     WindowNoticeKind lifecycle_kind;WindowRoute lifecycle_route;
     CreationDeliver creation_deliver;
@@ -169,7 +170,7 @@ fn void? App.close(&self)
     self.discard_events()!;
     self.discard_created()!;
     for (uint i = 0; i < LIMIT; i++) cancel_slot(self, i);
-    self.discard_releases()!;self.discard_window_notices()!;
+    self.discard_releases()!;self.discard_window_notices()!;self.discard_keystrokes()!;
     self.clear_globals(false)!;
     foreach (&watch : self.release_watches) watch.active = false;
     self.pending_globals_count = 0;
@@ -368,6 +369,8 @@ fn uint? App.flush(&self)
     defer drop_release_batch(self,&released[0]);
     WindowNotice[LIFECYCLE_LIMIT] window_notices;take_window_notice_batch(self,&window_notices[0]);
     defer drop_window_notice_batch(self,&window_notices[0]);
+    KeyReportPacket*[KEY_REPORT_LIMIT] key_notices;take_key_report_batch(self,&key_notices[0]);
+    defer drop_key_report_batch(self,&key_notices[0]);
     CreatedPacket[LIMIT] created;
     take_created_batch(self, &created[0]);
     defer finish_created_batch(self, &created[0]);
@@ -390,6 +393,12 @@ fn uint? App.flush(&self)
     fault first_error;
     foreach (effect : effects[:count])
     {
+        if(effect.kind==EffectKind.KEYSTROKE)
+        {
+            uint? processed=deliver_key_report(self,key_notices[effect.index]);
+            if(catch error=processed){if(!first_error)first_error=error;}else{delivered+=processed;}
+            continue;
+        }
         if(effect.kind==EffectKind.RELEASED)
         {
             uint? processed=deliver_released(self,&released[effect.index]);

@@ -7,6 +7,10 @@ macro windows::KeyDispatchResult? @consume(windows::AnyWindowHandle handle,Targe
     (void)windows::access(handle)!;gpui::App* key_app=handle.registry.app;(void)target.id(key_app)!;
     Target key_owner=target.clone()!;defer key_owner.release()!!;
     windows::Context key_window=windows::begin_context(handle,key_app)!;defer windows::end_context(key_window);
+    {
+        ModelContext key_admission=entity::begin{TargetType}(key_owner,key_app,true)!;
+        defer entity::finish{TargetType}(&key_admission)!!;
+    }
     windows::KeyDispatchState* key_work=windows::begin_key_dispatch(key_window,key_owner.id(key_app)!,map,named,event,now,expiry,composing)!;
     defer windows::close_key_dispatch(key_work);
     while(windows::next_key_step(key_work)!)

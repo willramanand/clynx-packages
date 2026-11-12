@@ -2,7 +2,7 @@
   "schema": 1,
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
-  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete. Two selected pending-input Window/Context methods now have behavior-reviewed copied/deferred C3 mappings; App-global resolved-keystroke consumption remains open.",
+  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete. Two selected pending-input Window/Context methods have behavior-reviewed copied/deferred C3 mappings. Selected Context.observe_keystrokes is now reviewed as a bounded deferred typed adaptation; App.observe_keystrokes remains partial because the direct App-only capture facade is absent. Interception and global API closure remain unreviewed/open.",
   "mappings": [
     {
       "id": "crates/gpui/src/gpui.rs::AppContext::method::as_mut",
@@ -2160,6 +2160,52 @@
         {
           "path": "tests/unit/pending_observation.c3",
           "detail": "Real resolver paths and checked callback scopes."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_keystrokes",
+      "status": "adapted",
+      "reason": "V253 immediate App-global weak-target typed registration takes no Window; actual scoped consumer completion publishes received keys, preference, accepted Action or none, and copied context paths. Deferred App.flush uses the event Window regardless of target association, respects publication cutoff, and cleans queued/in-flight retirement and faults. Explicit adopt/clone/cancel, finite reservations, captured-layout admission and scoped copied views are C3 adaptations. Interceptor policy/API closure remains T211.",
+      "implementation": [
+        {
+          "path": "src/core/keystroke_observation.c3",
+          "detail": "Typed capture ownership and event-Window callback scopes without registration Window."
+        },
+        {
+          "path": "src/core/keystroke_reports.c3",
+          "detail": "Reserved packet/effect/serial transport, order/cutoff and cleanup."
+        },
+        {
+          "path": "src/ui/window/key_consumer.c3",
+          "detail": "Only actual completed binding/raw stages publish observations."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-keystroke-observation.md",
+          "detail": "Executed real consumer completion, cross-Window, fault/ownership, pressure, retirement and scope regressions."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::observe_keystrokes",
+      "status": "partial",
+      "reason": "App-global event-Window report transport is implemented and tested through the typed weak-target registration. The C3 entrypoint currently requires an explicit typed entity owner; a direct App-only capture facade equivalent to the standalone Rust callback is not supplied. Global interception remains separate unfinished API work; no source API parity is inferred from the transport alone.",
+      "implementation": [
+        {
+          "path": "src/core/keystroke_reports.c3",
+          "detail": "App-owned post-resolution transport and independent subscriptions."
+        },
+        {
+          "path": "src/core/keystroke_observation.c3",
+          "detail": "Available explicit typed-owner facade."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-keystroke-observation.md",
+          "detail": "Executed scoped/report transport scope and remaining facade limitation."
         }
       ]
     }

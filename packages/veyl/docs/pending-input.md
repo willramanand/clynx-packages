@@ -55,6 +55,7 @@ callback fault releases its delivered packet and preserves still-pending input.
 Self cancellation keeps the callback capture alive until its scope exits.
 
 These are explicit bounded C3 and deferred-timing adaptations of pinned GPUI
-pending-input observation. They do not report key handling. T211 still requires
-App-global resolved-key observation and the scoped consumer that drives real
-binding/action/raw/editor routing.
+pending-input observation. They do not report key handling. Use the
+[scoped consumer](key-consumer.md) for real binding/action/raw/editor routing and
+[global observation](keystroke-observation.md) for completed-key reports. Remaining
+interceptor policy/API closure stays open under T211.

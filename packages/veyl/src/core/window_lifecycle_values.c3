@@ -27,6 +27,7 @@ struct WindowLifecycleState @private
     DyingScope* dying;uint property_packets;
     PendingInputSource*[LIFECYCLE_LIMIT] pending_sources;
     bool[LIFECYCLE_LIMIT] promised_notices;uint pending_reserved,pending_packets;
+    KeyReportState* keys;
 }
 fn WindowLifecycleState* lifecycle_state(App* app) @private
 {if(!app.window_lifecycle)app.window_lifecycle=mem::new(WindowLifecycleState);return app.window_lifecycle;}

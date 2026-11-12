@@ -23,7 +23,7 @@ The [JSON inventory](api-inventory.json) retains every item, source identity, sk
 |---|---:|
 | lexical items | 5177 |
 | review eligible candidates | 4166 |
-| reviewed items | 63 |
+| reviewed items | 65 |
 | skipped records | 1579 |
 | unresolved records | 2156 |
 
@@ -35,7 +35,7 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 |---|---:|---:|
 | `gpui::platform` | 333 | 663 |
 | `gpui::window` | 254 | 499 |
-| `gpui::app` | 188 | 331 |
+| `gpui::app` | 187 | 331 |
 | `gpui::elements::div` | 160 | 310 |
 | `gpui::styled` | 116 | 118 |
 | `gpui::geometry` | 103 | 180 |
@@ -43,7 +43,7 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::app::test_app` | 48 | 50 |
 | `gpui::profiler` | 44 | 179 |
 | `gpui::randomized_element_tree` | 44 | 105 |
-| `gpui::app::context` | 42 | 45 |
+| `gpui::app::context` | 41 | 45 |
 | `gpui::executor` | 38 | 44 |
 | `gpui::platform::keystroke` | 35 | 53 |
 | `gpui::app::visual_test_context` | 32 | 36 |
@@ -109,6 +109,8 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 
 | Item | State | Mapping and remaining work |
 |---|---|---|
+| `App::observe_keystrokes` | partial | App-global event-Window report transport is implemented and tested through the typed weak-target registration. The C3 entrypoint currently requires an explicit typed entity owner; a direct App-only capture facade equivalent to the standalone Rust callback is not supplied. Global interception remains separate unfinished API work; no source API parity is inferred from the transport alone. [src/core/keystroke_reports.c3](../src/core/keystroke_reports.c3), [src/core/keystroke_observation.c3](../src/core/keystroke_observation.c3), [docs/validation-keystroke-observation.md](../docs/validation-keystroke-observation.md) |
+| `Context::observe_keystrokes` | adapted | V253 immediate App-global weak-target typed registration takes no Window; actual scoped consumer completion publishes received keys, preference, accepted Action or none, and copied context paths. Deferred App.flush uses the event Window regardless of target association, respects publication cutoff, and cleans queued/in-flight retirement and faults. Explicit adopt/clone/cancel, finite reservations, captured-layout admission and scoped copied views are C3 adaptations. Interceptor policy/API closure remains T211. [src/core/keystroke_observation.c3](../src/core/keystroke_observation.c3), [src/core/keystroke_reports.c3](../src/core/keystroke_reports.c3), [src/ui/window/key_consumer.c3](../src/ui/window/key_consumer.c3), [docs/validation-keystroke-observation.md](../docs/validation-keystroke-observation.md) |
 | `Context::observe_pending_input` | adapted | V250 fixed-Window weak-target subscriptions are immediately active without a fabricated initial callback; real resolver/focus/timeout transitions enqueue independent snapshots with registration cutoff and expiring capture/Window/model scopes. Heap cancellation packet, notice/effect capacity and serial budget are reserved before nonempty publication. Explicit adopt/clone/cancel, bounded capacity and App.flush timing are C3 adaptations; App-global resolved-keystroke observation and scoped consumption remain T211 gaps. [src/core/window_pending_observation.c3](../src/core/window_pending_observation.c3), [src/core/window_pending_packets.c3](../src/core/window_pending_packets.c3), [src/ui/elements/timeout.c3](../src/ui/elements/timeout.c3), [docs/validation-pending-observation.md](../docs/validation-pending-observation.md), [tests/unit/pending_observation.c3](../tests/unit/pending_observation.c3) |
 | `AppContext::as_mut` | adapted | T150 checked non-owning MutableBorrow reserves exit notification authority before mutable access and always increments revision/notifies once at exit, including unchanged/fault/ordinary return. Explicit App.flush, finite capacities and scoped value/resource operations are deliberate C3 adaptations; no escaping Rust borrow or implicit destructor. [src/core/entity_borrow.c3](../src/core/entity_borrow.c3), [src/core/notification_reservation.c3](../src/core/notification_reservation.c3), [src/core/context_borrow.c3](../src/core/context_borrow.c3), [docs/validation-t150.md](../docs/validation-t150.md), [tests/unit/entity_borrow.c3](../tests/unit/entity_borrow.c3) |
 | `AppContext::background_spawn` | adapted | Common-origin spawn/adopt and spawn_future/adopt_future validate the origin before transfer, forward to the real worker executor and return typed Task results with priority/wake/cancel/disposal behavior. The origin is not captured. Copy routes reject disposable input. Explicit C3 callback/poll state and ownership replace Rust Future/Send/moves; arbitrary captured values are not proven thread safe. [src/core/background_values.c3](../src/core/background_values.c3), [src/core/background_values.c3](../src/core/background_values.c3), [src/core/task_values.c3](../src/core/task_values.c3), [src/core/future.c3](../src/core/future.c3), [src/core/context_origin.c3](../src/core/context_origin.c3), [src/core/context_background.c3](../src/core/context_background.c3), [docs/context-parity-review.md](../docs/context-parity-review.md), [tests/unit/background.c3](../tests/unit/background.c3), [tests/unit/background_futures.c3](../tests/unit/background_futures.c3), [docs/validation-t58.md](../docs/validation-t58.md), [docs/validation-t59.md](../docs/validation-t59.md), [docs/validation-t151.md](../docs/validation-t151.md), [tests/unit/context_background.c3](../tests/unit/context_background.c3) |
@@ -333,7 +335,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/app.rs:2646](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app.rs#L2646) | `App::observe_new` | unconditional lexical declaration |
 | [crates/gpui/src/app.rs:2667](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app.rs#L2667) | `App::observe_release` | unconditional lexical declaration |
 | [crates/gpui/src/app.rs:2686](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app.rs#L2686) | `App::observe_release_in` | unconditional lexical declaration |
-| [crates/gpui/src/app.rs:2705](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app.rs#L2705) | `App::observe_keystrokes` | unconditional lexical declaration |
 | [crates/gpui/src/app.rs:2720](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app.rs#L2720) | `App::intercept_keystrokes` | unconditional lexical declaration |
 | [crates/gpui/src/app.rs:2732](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app.rs#L2732) | `App::bind_keys` | unconditional lexical declaration |
 | [crates/gpui/src/app.rs:2738](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app.rs#L2738) | `App::clear_key_bindings` | unconditional lexical declaration |
@@ -456,7 +457,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/app/context.rs:441](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/context.rs#L441) | `Context::observe_window_appearance` | unconditional lexical declaration |
 | [crates/gpui/src/app/context.rs:458](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/context.rs#L458) | `Context::observe_window_display` | unconditional lexical declaration |
 | [crates/gpui/src/app/context.rs:471](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/context.rs#L471) | `Context::observe_button_layout_changed` | unconditional lexical declaration |
-| [crates/gpui/src/app/context.rs:486](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/context.rs#L486) | `Context::observe_keystrokes` | unconditional lexical declaration |
 | [crates/gpui/src/app/context.rs:519](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/context.rs#L519) | `Context::on_focus` | unconditional lexical declaration |
 | [crates/gpui/src/app/context.rs:545](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/context.rs#L545) | `Context::on_focus_in` | unconditional lexical declaration |
 | [crates/gpui/src/app/context.rs:568](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/context.rs#L568) | `Context::on_blur` | unconditional lexical declaration |

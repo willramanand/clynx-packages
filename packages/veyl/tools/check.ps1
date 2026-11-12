@@ -34,6 +34,7 @@ $fixtures = @(
     @{ File = 'drag_scope_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable drag value requires clone_owned' },
     @{ File = 'pending_capture_plain.c3'; Sources = $uiSources; Diagnostic = 'Disposable pending capture requires adopt or clone' },
     @{ File = 'pending_capture_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable lifecycle capture requires clone_owned' },
+    @{ File = 'keystroke_capture_plain.c3'; Sources = $uiSources; Diagnostic = 'Disposable keystroke capture requires adopt or clone' },
     @{ File = 'list_callback_registry_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'list_state_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'list_registry_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },

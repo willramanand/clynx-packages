@@ -3,7 +3,7 @@
 module gpui;
 excuse { INVALID_EFFECT, STALE_EVENT }
 const EFFECT_LIMIT = LIMIT * 6;
-enum EffectKind : uint { ENTITY, GLOBAL, EVENT, DEFERRED, TASK, CREATED, ACTIVATE, RELEASED, WINDOW_LIFECYCLE, WINDOW_FOCUS }
+enum EffectKind : uint { ENTITY, GLOBAL, EVENT, DEFERRED, TASK, CREATED, ACTIVATE, RELEASED, WINDOW_LIFECYCLE, WINDOW_FOCUS, KEYSTROKE }
 struct Effect { EffectKind kind; uint index; }
 alias EventDeliverFn = fn void?(void* state, App* app, EventToken token);
 struct QueuedEvent
@@ -24,6 +24,7 @@ fn void? effect_room(App* app,uint extra=1) @private
     if(app.reserved_creations>room)return CAPACITY~;room-=app.reserved_creations;
     uint releases=release_reservations(app);if(releases>room)return CAPACITY~;room-=releases;
     uint pending=pending_input_reservations(app);if(pending>room)return CAPACITY~;room-=pending;
+    uint keys=key_report_reservations(app);if(keys>room)return CAPACITY~;room-=keys;
     if(extra>room)return CAPACITY~;
 }
 fn void append_effect(App* app, EffectKind kind, uint index) @private
@@ -48,18 +49,25 @@ fn void? validate_effects(App* app) @private
     }
     if (reserved != app.reserved_notifications) return INVALID_EFFECT~;
     validate_lifecycle(app)!;
+    validate_key_reports(app)!;
     if(release_reservations(app)>EFFECT_LIMIT-app.effect_count-app.reserved_notifications-app.reserved_creations)return INVALID_EFFECT~;
     if(pending_input_reservations(app)>EFFECT_LIMIT-app.effect_count-app.reserved_notifications-app.reserved_creations-release_reservations(app))return INVALID_EFFECT~;
     uint release_count=app.window_lifecycle ? app.window_lifecycle.release_count : 0;
     uint notice_count=app.window_lifecycle ? app.window_lifecycle.notice_count : 0;
+    uint key_count=app.window_lifecycle && app.window_lifecycle.keys ? app.window_lifecycle.keys.queued:0;
+    effect_room(app,0)!;
     uint created_count = validate_creations(app)!;
-    if (app.effect_count != app.pending_count + app.pending_globals_count + app.pending_events_count + app.pending_deferred_count + app.pending_tasks_count + created_count + app.pending_activations_count + release_count + notice_count) return INVALID_EFFECT~;
+    if (app.effect_count != app.pending_count + app.pending_globals_count + app.pending_events_count + app.pending_deferred_count + app.pending_tasks_count + created_count + app.pending_activations_count + release_count + notice_count + key_count) return INVALID_EFFECT~;
     bool[LIMIT] entities, globals, events, deferred, tasks, created;
     bool[EFFECT_LIMIT] activations;bool[LIFECYCLE_LIMIT] releases,notices;
+    bool[KEY_REPORT_LIMIT] keys;
     foreach (effect : app.effects[:app.effect_count])
     {
         switch (effect.kind)
         {
+            case KEYSTROKE:
+                if(!app.window_lifecycle || !app.window_lifecycle.keys || effect.index>=KEY_REPORT_LIMIT || keys[effect.index] || !app.window_lifecycle.keys.slots[effect.index].ready)return INVALID_EFFECT~;
+                keys[effect.index]=true;
             case ENTITY:
                 if (effect.index >= app.pending_count || entities[effect.index]) return INVALID_EFFECT~;
                 entities[effect.index] = true;

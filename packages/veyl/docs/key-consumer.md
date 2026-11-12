@@ -44,6 +44,6 @@ and completes after scopes exit.
 
 This is an opt-in retained C3 adapter. Legacy raw primitives retain their own
 explicit contracts; the adapter does not automatically replace Host input
-acknowledgement or alter native clocks. App-global resolved-key transport,
-reservation and the remaining interceptor policy audit are still open under
-T211. No keystroke observer reports are emitted by this milestone.
+acknowledgement or alter native clocks. Completed stages now feed the
+[App-global report transport](keystroke-observation.md). Remaining interceptor
+policy/API closure stays open under T211.

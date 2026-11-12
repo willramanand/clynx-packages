@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "211f219b9986b1adc6064861911f7d72ed8b42a8da599e6b547f37dd0aa28fad",
+  "parity_map_digest": "8fae4b9a0557d2a3f5e4e20db345c066c6eed24e29e8c30b941dbbde867a21e0",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -4378,7 +4378,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::observe_keystrokes",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "App-global event-Window report transport is implemented and tested through the typed weak-target registration. The C3 entrypoint currently requires an explicit typed entity owner; a direct App-only capture facade equivalent to the standalone Rust callback is not supplied. Global interception remains separate unfinished API work; no source API parity is inferred from the transport alone.",
+        "implementation": [
+          {
+            "path": "src/core/keystroke_reports.c3",
+            "detail": "App-owned post-resolution transport and independent subscriptions."
+          },
+          {
+            "path": "src/core/keystroke_observation.c3",
+            "detail": "Available explicit typed-owner facade."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-keystroke-observation.md",
+            "detail": "Executed scoped/report transport scope and remaining facade limitation."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -10058,7 +10077,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app/context.rs::Context::method::observe_keystrokes",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "V253 immediate App-global weak-target typed registration takes no Window; actual scoped consumer completion publishes received keys, preference, accepted Action or none, and copied context paths. Deferred App.flush uses the event Window regardless of target association, respects publication cutoff, and cleans queued/in-flight retirement and faults. Explicit adopt/clone/cancel, finite reservations, captured-layout admission and scoped copied views are C3 adaptations. Interceptor policy/API closure remains T211.",
+        "implementation": [
+          {
+            "path": "src/core/keystroke_observation.c3",
+            "detail": "Typed capture ownership and event-Window callback scopes without registration Window."
+          },
+          {
+            "path": "src/core/keystroke_reports.c3",
+            "detail": "Reserved packet/effect/serial transport, order/cutoff and cleanup."
+          },
+          {
+            "path": "src/ui/window/key_consumer.c3",
+            "detail": "Only actual completed binding/raw stages publish observations."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-keystroke-observation.md",
+            "detail": "Executed real consumer completion, cross-Window, fault/ownership, pressure, retirement and scope regressions."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -151141,10 +151183,11 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 63,
+    "reviewed_items": 65,
     "statuses": {
-      "adapted": 63,
-      "unreviewed": 5114
+      "adapted": 64,
+      "partial": 1,
+      "unreviewed": 5112
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

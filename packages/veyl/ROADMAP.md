@@ -18,9 +18,9 @@ modal redraw and multiplicative paint opacity. T191/T193/T194 deliver list follo
 semantics and copied external file drops. Subsequent verified work adds focus
 subscriptions, read-only preferences, hidden-provider checks, cached list/decorations,
 typed internal drag, copied pending-key inspection and fixed-Window observation.
-T211 now has a scoped numeric/named binding/action/raw/editor consumer; global
-resolved-key delivery/reservations and remaining interceptor-policy review stay
-open. Detailed remaining API audits and
+T211 now has a scoped numeric/named binding/action/raw/editor consumer and
+App-global resolved-key delivery with protected reservations. Remaining
+interceptor-policy/API closure stays open. Detailed remaining API audits and
 polish follow functional breadth; full GPUI core/parity remains the goal. See
 [remaining text work](docs/text-service-next.md) and the fixed
 [progress ledger](docs/port-progress.md): 60% overall / 67% Windows, excluding Kit.

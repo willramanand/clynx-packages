@@ -49,7 +49,7 @@ fn uint? deliver_window_notice(App* app,WindowNotice notice) @private
     if(first)return first~;return delivered;
 }
 fn void retire_window_lifecycle(App* app,WindowRoute route) @private
-{for(uint i=0;i<LIMIT;i++)if(app.observers[i].state && app.observers[i].kind==EffectKind.WINDOW_LIFECYCLE && same_window_route(app.observers[i].lifecycle_route,route))cancel_slot(app,i);retire_window_property_packets(app,route);retire_pending_packets(app,route);}
+{for(uint i=0;i<LIMIT;i++)if(app.observers[i].state && app.observers[i].kind==EffectKind.WINDOW_LIFECYCLE && same_window_route(app.observers[i].lifecycle_route,route))cancel_slot(app,i);retire_window_property_packets(app,route);retire_pending_packets(app,route);retire_key_reports(app,route);}
 fn void? App.discard_window_notices(&self)
 {
     validate_app(self)!;if(self.global_mutating)return GLOBAL_BUSY~;
@@ -96,4 +96,4 @@ fn void? validate_lifecycle(App* app) @private
     if(state.reserved!=reserved || state.release_count!=released || state.notice_count!=notices)return INVALID_EFFECT~;
 }
 fn void close_lifecycle(App* app) @private
-{if(app.window_lifecycle){drop_window_notice_batch(app,&app.window_lifecycle.notices[0]);mem::free(app.window_lifecycle);app.window_lifecycle=null;}}
+{if(app.window_lifecycle){drop_window_notice_batch(app,&app.window_lifecycle.notices[0]);close_key_reports(app);mem::free(app.window_lifecycle);app.window_lifecycle=null;}}

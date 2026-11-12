@@ -491,6 +491,8 @@ V251: key defaults ! actual Tree keyboard branches return handled/action separat
 
 V252: scoped key consumer ! pinned typed target and checked Window/model/step scopes drive real numeric/named chords, ordered action capture/bubble/candidate propagation, original packet fallback/replay before fresh-key retry, raw/default/editor authority and explicit expiry. No public handled submission. Same Tree rebuild/free/public dispatch rejects during consumption; focus changes remain available for replay. Faults unwind control/Window/model/default authority; requested Window retirement skips remaining defaults before deferred removal. Heap maps/results/context paths and normal1MiB guards; global reports/interceptor policy audit remain open under T211.
 
+V253: App-global keystroke observation ! registration captures weak typed target/payload, no Window; completed scoped binding/raw stages publish actual key/preference/optional accepted Action with copied context path. Deferred event-Window routing, publication cutoff, expiring report/capture views and exactly-once cleanup. Reserve bounded report packets/effects/serial budget before observable processing or in-flight registration admission; preserve unused capacity against other producers. No subscribers incurs no report allocation; late subscriber admission preflights remaining batch before adoption. Raw/interceptor stops and incomplete stages emit none; completed earlier work survives later fault. Window retirement drops queued/marks in-flight reports before Registry header disposal without cancelling global subscriptions. Borrowed target rejects before expiry mutation; normal1MiB guards. Interceptor policy/API closure still T211.
+
 ## §T
 
 id|status|task|cites
@@ -752,7 +754,7 @@ T207|x|copied named-key contexts and ordinary anchored descendants on genuine ca
 T208|x|typed copied Window visibility/appearance/display/button-layout observation and query services|V241,V230,I.elements,I.window_controls,I.check
 T209|x|disjoint deferred cached paint ranges and fresh overlay queue/metadata replay|V242,V240,V238,I.elements,I.check
 T210|x|typed scroll delta/events and source-correct Windows wheel preferences/Shift routing|V243,V237,I.elements,I.window_controls,I.check
-T211|~|real scoped key-consumption completion with pending-input and App-global keystroke observation|V246,V241,V239,I.elements,I.check
+T211|~|real scoped key-consumption completion with pending-input and App-global keystroke observation|V246,V241,V239,V252,V253,I.elements,I.check
 T212|x|scoped cached uniform-list materialization and unchanged-list geometry/input replay|V244,V242,V240,I.elements,I.check
 T213|x|owned typed internal drag callbacks/session and terminal retained AnyView preview|V245,V237,I.elements,I.check
 T214|x|scoped cached uniform-decoration preparation and snapshot-local group/owner replay|V247,V244,V242,I.elements,I.check
@@ -1289,3 +1291,5 @@ B525|2026-11-12|stopped key interceptor skipped native modifier evidence and cou
 B526|2026-11-12|consumer held a mutable target scope across actual raw listener callbacks, conflicting when both legitimately update same model|pin entity throughout but enter mutable model scope only around each lexical stage body; same-model listener regression red then green, V252
 B527|2026-11-12|retirement preserved accepted action count but omitted its actual current-input consumption flag|share accepted-action completion bookkeeping before retirement or continuation; real action-retirement regression red then green, V252
 B528|2026-11-12|fallback action step exposed the fresh retried input as cause instead of buffered command evidence|copy actual final command stroke/evidence and preserve actual raw default activation event; ambiguous-prefix fallback cause regression red then green, V252
+B529|2026-11-12|global-report draft used unbraced C3 if/else around completion callback|brace branch before executing focused integration; V253 unchanged, mechanical syntax
+B530|2026-11-12|per-callback consumer scopes deferred mutable-target conflict detection until after expiry consumed resolver authority|short admission scope before work begins, then independent raw/body scopes as before; borrowed-target expiry regression red then green, V252/V253
