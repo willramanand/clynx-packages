@@ -104,4 +104,4 @@ alias AccessibilityInstallFn=fn accessibility::ProviderStatus?(void* user,void* 
 alias AccessibilityClearFn=fn void?(void* user,void* target);
 alias AccessibilityDrainFn=fn uint?(void* user,void* target,accessibility::ActionRequest[] output);
 struct WindowServices { OpenOptionsFn open; WindowQueryFn query; WindowCommandFn command; WindowTitleFn title; WindowResizeFn resize; WindowCloseFn close; WindowCursorFn cursor; WindowCursorQueryFn cursor_query;
-    AccessibilityPublishFn a11y_publish; AccessibilityStatusFn a11y_status; AccessibilityClearFn a11y_clear; AccessibilityDrainFn a11y_drain; AccessibilityInstallFn a11y_install; WindowChromeSetFn chrome_set; WindowChromeQueryFn chrome_query; WindowFrameSetFn frame_set; WindowFrameQueryFn frame_query; }
+    AccessibilityPublishFn a11y_publish; AccessibilityStatusFn a11y_status; AccessibilityClearFn a11y_clear; AccessibilityDrainFn a11y_drain; AccessibilityInstallFn a11y_install; WindowChromeSetFn chrome_set; WindowChromeQueryFn chrome_query; WindowFrameSetFn frame_set; WindowFrameQueryFn frame_query; WindowFileDropFn file_drop; WindowFileDropQueryFn file_drop_query; }

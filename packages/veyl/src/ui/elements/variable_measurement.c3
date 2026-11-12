@@ -35,6 +35,7 @@ macro void? Frame.@measured_variable_rows(self, Node list; @body(Frame frame, ui
     node.variable_started=true; node.variable_measured_builder=true;
     bool all=node.variable_options.measuring == ListMeasuring.ALL;
     VariableGoal goal=variable_goal(self,list)!;
+    uint focused=node.variable_behavior.focused_index;
     bool[ui::list::ITEM_LIMIT] sampled; float previous_width=-1; uint samples=0;
     uint budget=all ? ui::list::ITEM_LIMIT*2 : LIMIT;
     for (uint pass=0;pass<=budget;pass++)
@@ -43,6 +44,14 @@ macro void? Frame.@measured_variable_rows(self, Node list; @body(Frame frame, ui
         float width=node.variable_width; bool unconstrained=node.variable_options.horizontal == ListWidth.UNCONSTRAINED;
         if (width != previous_width) { sampled={}; previous_width=width; }
         ui::list::capture_width(node.variable_capture,width,unconstrained)!;
+        if(!all && focused<node.variable_capture.data.count && !sampled[focused] &&
+            (focused<node.variable_plan.first || focused>=node.variable_plan.end || !node.variable_capture.data.items[focused].size.height))
+        {
+            if(samples++==budget)return CAPACITY~;
+            sampled[focused]=true;
+            @sample_variable(self,list,focused,width;Frame frame,uint index,Node row){@body(frame,index,row);}!;
+            relayout_measure_source(self)!;continue;
+        }
         if (all)
         {
             bool work=false;

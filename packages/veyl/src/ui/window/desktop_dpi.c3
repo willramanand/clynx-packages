@@ -74,9 +74,10 @@ fn bool? prepare_dpi_layout(State* state,windows::AnyWindowHandle handle,DpiSnap
     bool rendered=handle.render()!;if(rendered)record.desktop.needs_present=true;return rendered;
 }
 fn bool pointer_coordinates(input::Kind kind) @private
-{return kind==input::Kind.MOVE || kind==input::Kind.PRESS || kind==input::Kind.RELEASE || kind==input::Kind.WHEEL || kind==input::Kind.WHEEL_HORIZONTAL || kind==input::Kind.LEAVE;}
+{return kind==input::Kind.MOVE || kind==input::Kind.PRESS || kind==input::Kind.RELEASE || kind==input::Kind.WHEEL || kind==input::Kind.WHEEL_HORIZONTAL || kind==input::Kind.LEAVE || kind==input::Kind.FILE_ENTER || kind==input::Kind.FILE_PENDING || kind==input::Kind.FILE_SUBMIT;}
 fn void? validate_logical_batch(input::Batch* raw,DpiSnapshot snapshot) @private
 {
+    raw.validate_file_paths()!;
     if(!math::is_finite(raw.mouse_x/snapshot.scale) || !math::is_finite(raw.mouse_y/snapshot.scale))return input::INVALID_EVENT~;
     foreach(event : raw.events()!)
     {

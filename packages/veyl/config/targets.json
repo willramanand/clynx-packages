@@ -20,7 +20,8 @@
     "src/platform/desktop.c3",
     "src/platform/displays.c3",
     "src/platform/windowing.c3",
-    "src/platform/window_chrome.c3"
+    "src/platform/window_chrome.c3",
+    "src/platform/window_drop.c3"
   ],
   "testDirectories": [
     "tests/unit",
@@ -137,6 +138,7 @@
     "tests/support/accessibility.c3",
     "src/platform/windowing.c3",
     "src/platform/window_chrome.c3",
-    "tests/support/window_chrome.c3"
+    "tests/support/window_chrome.c3",
+    "src/platform/window_drop.c3"
   ]
 }

@@ -3,7 +3,7 @@ module input;
 import std::math, text::unicode;
 excuse { OVERFLOW, INVALID_EVENT, PLATFORM_ERROR, KEY_PENDING, STALE_KEY }
 const CAPACITY = 128;
-enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END, TEXT_BOUNDARY, KEYBOARD_LAYOUT, MODIFIERS_CHANGED, MODIFIERS_SYNC, WHEEL_HORIZONTAL, LEAVE }
+enum Kind : uint { NONE, MOVE, PRESS, RELEASE, WHEEL, CANCEL, KEY_DOWN, KEY_UP, FOCUS_IN, FOCUS_OUT, RESIZE, TEXT, COMPOSITION_START, COMPOSITION_UPDATE, COMPOSITION_COMMIT, COMPOSITION_END, TEXT_BOUNDARY, KEYBOARD_LAYOUT, MODIFIERS_CHANGED, MODIFIERS_SYNC, WHEEL_HORIZONTAL, LEAVE, FILE_ENTER, FILE_PENDING, FILE_SUBMIT, FILE_EXIT }
 enum MouseButton : uint { NONE, LEFT, RIGHT, MIDDLE, BACK, FORWARD }
 typedef Scalar = uint;
 fn bool valid_scalar(Scalar value) => (uint)value <= 0x10ffff && ((uint)value < 0xd800 || (uint)value > 0xdfff);
@@ -56,6 +56,7 @@ struct Event
     bool caps_lock;
     MouseButton button, pressed_button;
     ulong click_count;
+    ulong file_window,file_session; uint file_first,file_count;
 }
 // Zero metadata preserves authored primary events from the original facade.
 fn bool Event.primary(self) => self.button==MouseButton.NONE || self.button==MouseButton.LEFT;
@@ -66,9 +67,12 @@ struct Batch
     bool down, dirty, focused;
     uint count;
     Event[CAPACITY] storage;
+    FilePaths files;
 }
 fn bool Event.valid(self)
 {
+    if(file_kind(self.kind)){if(!self.file_window||!self.file_session||self.file_count>FILE_PATH_COUNT||self.file_first>FILE_PATH_COUNT||self.file_count>FILE_PATH_COUNT-self.file_first)return false;if(self.kind==Kind.FILE_ENTER ? !self.file_count : (bool)(self.file_first||self.file_count))return false;}
+    else if(self.file_window||self.file_session||self.file_first||self.file_count){return false;}
     if ((uint)self.button>5 || (uint)self.pressed_button>5) return false;
     if (self.kind!=Kind.PRESS && self.kind!=Kind.RELEASE && (self.button!=MouseButton.NONE || self.click_count)) return false;
     if (self.kind!=Kind.MOVE && self.pressed_button!=MouseButton.NONE) return false;
@@ -87,7 +91,7 @@ fn bool Event.valid(self)
     if (self.composition.length || self.composition.anchor || self.composition.caret) return false;
     switch (self.kind)
     {
-        case Kind.MOVE: case Kind.PRESS: case Kind.RELEASE: case Kind.WHEEL: case Kind.WHEEL_HORIZONTAL: case Kind.LEAVE:
+        case Kind.MOVE: case Kind.PRESS: case Kind.RELEASE: case Kind.WHEEL: case Kind.WHEEL_HORIZONTAL: case Kind.LEAVE: case Kind.FILE_ENTER: case Kind.FILE_PENDING: case Kind.FILE_SUBMIT: case Kind.FILE_EXIT:
             return math::is_finite(self.x) && math::is_finite(self.y) && math::is_finite(self.delta);
         case Kind.KEY_DOWN: case Kind.KEY_UP: return self.key != Key.NONE;
         case Kind.TEXT: return valid_scalar(self.scalar) && self.key == Key.NONE;

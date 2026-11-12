@@ -9,7 +9,8 @@ struct VariableGoal @private
     VariableAnchor anchor;
     VariableAnchor fallback;
     RevealAlign alignment;
-    bool aligned, anchor_end, end, pixel, nearest, retained, explicit_anchor;
+    bool aligned, anchor_end, end, pixel, nearest, retained, explicit_anchor,proportional;
+    double fraction;
     double pixels;
 }
 fn VariableGoal? variable_goal(Frame frame, Node list) @private
@@ -21,6 +22,8 @@ fn VariableGoal? variable_goal(Frame frame, Node list) @private
     if (scroll.variable_pending.end && scroll.variable_data && scroll.variable_data.identity == data.identity &&
         scroll.variable_data.reset_revision == data.reset_revision && current == scroll.snapshot.offset.y)
     { result.anchor={data.count,0}; result.end=true; }
+    if(variable_end_intent(node,scroll)){result.anchor={data.count,0};result.end=true;result.retained=false;}
+    result.proportional=node.variable_behavior.proportional;result.fraction=node.variable_behavior.fraction;
     uint index=scroll.index;
     switch (scroll.request)
     {
@@ -89,6 +92,7 @@ fn uint discovery_next(NodeData* node, VariableGoal goal, bool[] sampled, bool b
     }
     if (index < data.count && (goal.aligned || goal.anchor_end) && discovery_needs(data,index,sampled)) return index;
     double item_height=index < data.count ? data.items[index].size.height : 0;
+    if(goal.proportional && index<data.count && data.items[index].measured)within=item_height*goal.fraction;
     bool aligned=goal.aligned;
     if (goal.nearest)
     {
@@ -126,7 +130,7 @@ fn uint discovery_next(NodeData* node, VariableGoal goal, bool[] sampled, bool b
         if (provisional && index < data.count) return hold_variable(node,index,preserved,desired);
         before+=data.items[--first].size.height;
     }
-    if (!first && within < -before)
+    if (!first && within < -before && node.variable_options.alignment!=ListAlignment.BOTTOM)
     {
         within=-before;
         while (end < data.count && after-within < trailing)

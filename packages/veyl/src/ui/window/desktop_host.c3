@@ -121,7 +121,9 @@ fn Step? consume_pending_poll(State* state,RoutedBatch* output) @private
     // queue-admission or frame fault. No input/ticket publishes before reflow.
     DpiSnapshot geometry=current_dpi(state,handle,state.scratch.size)!;
     validate_logical_batch(&state.scratch,geometry)!;
+    prepare_accessibility_demand(state,handle)!;
     (void)prepare_dpi_layout(state,handle,geometry,true)!;
+    publish_committed_accessibility(state,handle)!;
     input::KeyTicket pending;
     foreach(event : state.scratch.events()!)if(event.key_ticket.present())pending=event.key_ticket;
     record.desktop.pending=pending;
@@ -208,7 +210,9 @@ fn uint? Host.draw(&self)
         if(!record.bounds.width || !record.bounds.height)continue;
         windows::AnyWindowHandle handle=handle_for(state,index);
         DpiSnapshot geometry=current_dpi(state,handle,record.desktop_size)!;
+        prepare_accessibility_demand(state,handle)!;
         (void)prepare_dpi_layout(state,handle,geometry,true)!;
+        publish_committed_accessibility(state,handle)!;
         if(!geometry.device.width || !geometry.device.height)continue;
         record.desktop_busy=true; defer record.desktop_busy=false;
         if (record.desktop.needs_present)

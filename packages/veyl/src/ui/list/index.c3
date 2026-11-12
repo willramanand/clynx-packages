@@ -18,6 +18,7 @@ struct Entry @private { Summary summary; double minimum_quantum; }
 struct Data @private
 {
     Item[ITEM_LIMIT] items;
+    RowBehavior[ITEM_LIMIT] behavior;
     Entry[ITEM_LIMIT*2] tree;
     uint count;
     ulong serial, revision, identity, reset_revision;

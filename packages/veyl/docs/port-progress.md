@@ -2,8 +2,8 @@
 
 Baseline 1, 2026-11-12. Kit excluded.
 
-**Overall estimate: 57%** (57/100 capability milestones).
-**Windows-core estimate: 63%** (57/90 milestones).
+**Overall estimate: 58%** (58/100 capability milestones).
+**Windows-core estimate: 64%** (58/90 milestones).
 
 These are planning estimates from a fixed scope-grouped checklist, not audited
 exported-symbol coverage, engineering-hours completion or release readiness.
@@ -26,7 +26,7 @@ separately and does not inflate this GPUI-port percentage.
 | Windows native lifecycle/services | 2 / 5 |
 | macOS native adapter | 0 / 5 |
 | Linux native adapter | 0 / 5 |
-| Accessibility | 1 / 5 |
+| Accessibility | 2 / 5 |
 | Inspection, closure and release | 2 / 5 |
 
 Live multi-window/DPI/IME/clipboard, accessibility, performance/release and non-Windows execution remain unqualified; focused evidence does not imply broad qualification.
@@ -171,3 +171,14 @@ rejections, both4,096-channel opacity GPU checks and the100-frame native
 prototype headless run pass. Explicit-zero pause and normal-stack text regressions
 are fixed. Full facade/qualification work keeps the fixed estimate57%overall /
 63%Windows. See [interaction evidence](validation-windows-interaction.md).
+
+T191/T193/T194 add list follow/proportional/bottom/offscreen-focus behavior,
+transactional compact Element semantics and external file drops. Four930-input
+O1 modes,91ownership rejections and67tooling checks pass. Native provider/AT and
+live drag qualification stay separate; unchanged fixed57%overall/63%Windows.
+See [combined evidence](validation-list-semantics-drops.md).
+
+T198 earns the original native Windows provider milestone through an actual
+hidden production window/provider/client protocol smoke. Broader AT and native
+focus/text-action qualification remain unearned. Fixed58%overall/64%Windows;
+see [focused evidence](validation-hidden-provider.md).

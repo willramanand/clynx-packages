@@ -96,5 +96,7 @@ fn void? cancel_variable_pending(Tree* tree, bool[] changed, float[] y) @private
         ScrollData* data=scroll_data(tracked.owner)!!;
         if (data.variable_pending_revision && data.revision == data.variable_pending_revision) data.request=ScrollRequest.NONE;
         data.variable_pending={}; data.variable_pending_revision=0;
+        data.variable_behavior.proportional=false;
+        if(y[slot]<state.slots[slot].offset){data.variable_behavior.following=false;data.variable_behavior.bottom_anchor=false;}
     }
 }

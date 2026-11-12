@@ -5,7 +5,7 @@ module ui::elements;
 import ui, gpui, ui::list @public, std::math;
 
 enum ListMeasuring { VISIBLE, ALL }
-struct VariableListOptions { float overdraw; ListWidth horizontal; float content_width; ListSizing sizing; ListMeasuring measuring; }
+struct VariableListOptions { float overdraw; ListWidth horizontal; float content_width; ListSizing sizing; ListMeasuring measuring; ListAlignment alignment; }
 struct VariablePending { bool anchor, end; uint index; double offset; }
 struct VariableListInfo { uint count, first, end; float content_width; ulong revision; uint unknown; double known_height; bool provisional; VariablePending pending; }
 struct VariableAnchor @private { uint index; double within; }
@@ -43,7 +43,7 @@ fn Node? Frame.variable_list(self, Node parent, Element description, ui::list::S
 {
     State* state=require_phase(self,Phase.BUILD)!;
     if (state.measurement || !math::is_finite(options.overdraw) || options.overdraw < 0 ||
-        options.measuring < ListMeasuring.VISIBLE || options.measuring > ListMeasuring.ALL ||
+        options.measuring < ListMeasuring.VISIBLE || options.measuring > ListMeasuring.ALL || (uint)options.alignment>1 ||
         !valid_uniform_options({options.horizontal,options.content_width,options.sizing}) ||
         description.text.len || description.has_image || description.has_tracker || description.editable) return INVALID_ELEMENT~;
     ui::list::Capture* capture=ui::list::capture(model,self.tree.app)!;
@@ -52,7 +52,10 @@ fn Node? Frame.variable_list(self, Node parent, Element description, ui::list::S
     description.scrolls_x=options.horizontal == ListWidth.UNCONSTRAINED;
     Node result=self.add(parent,description)!;
     NodeData* node=&state.nodes[result.index];
-    node.variable=true; node.variable_options=options; node.variable_capture=capture; capture=null;
+    node.variable=true;node.variable_options=options;node.variable_capture=capture;capture=null;
+    node.variable_behavior=scroll_data(handle)!.variable_behavior;
+    node.variable_behavior.extra_focus=false;
+    node.variable_behavior.focused_index=variable_focused_index(self.tree,node.variable_capture.data);
     bool previous=state.uniform_wrapper; state.uniform_wrapper=true; defer state.uniform_wrapper=previous;
     // A model identity namespace prevents equal local row IDs in another model
     // from reusing the old list's element authority at the same description key.
@@ -71,6 +74,7 @@ fn void? layout_variable(State* state, uint index, ui::Rect area) @private
         if (data.items[i].size.height > 0 && step > data.items[i].size.height) return INVALID_ELEMENT~;
     }
     parent.scroll_min=0; parent.scroll_max=variable_limit(parent,height,area.height);
+    parent.variable_behavior.bottom_shift=parent.variable_options.alignment==ListAlignment.BOTTOM && height<area.height ? (float)((double)area.height-height):0;
     parent.variable_width=variable_row_width(parent,area);
     parent.scroll_min_x=0; parent.scroll_max_x=uniform_max((double)parent.variable_width-area.width);
     if ((area.height > 0 && (double)parent.scroll_max.nexthigher()-(double)parent.scroll_max > area.height) ||
@@ -80,7 +84,8 @@ fn void? layout_variable(State* state, uint index, ui::Rect area) @private
     for (uint child=group.first_child;child;child=state.nodes[child-1].next_sibling)
     {
         NodeData* row=&state.nodes[child-1];
-        double y=(variable_prefix(data,row.variable_index)-parent.variable_plan.base)+(double)area.y;
+        double y=(variable_prefix(data,row.variable_index)-parent.variable_plan.base)+(double)area.y+parent.variable_behavior.bottom_shift;
+        if(parent.variable_behavior.extra_focus && row.variable_index==parent.variable_behavior.focused_index)y=(double)area.y+area.height+parent.variable_plan.offset.y-parent.variable_plan.base+data.items[row.variable_index].size.height+1;
         if (!math::is_finite(y) || y > (double)math::FLOAT_MAX || y < -(double)math::FLOAT_MAX) return INVALID_ELEMENT~;
         row.bounds={area.x,(float)y,parent.variable_width,data.items[row.variable_index].size.height}; row.layout_bounds=row.bounds;
         layout_children(state,child-1)!;
@@ -101,6 +106,7 @@ fn VariableAnchor variable_logical_seed(NodeData* node, ScrollData* scroll, floa
     uint anchor=held ? scroll.variable_pending.index : variable_at(old,current);
     if (anchor == old.count) return {0,0};
     double within=held ? scroll.variable_pending.offset : (double)current-variable_prefix(old,anchor);
+    double original_within=within;
     uint index=variable_find(fresh,old.items[anchor].id.value);
     if (index == fresh.count)
     {
@@ -120,6 +126,8 @@ fn VariableAnchor variable_logical_seed(NodeData* node, ScrollData* scroll, floa
         }
         else { within=math::min(within,(double)fresh.items[index].size.height); }
     }
+    variable_remeasurement(node,scroll,anchor,index,original_within);
+    within=variable_anchor_within(node,index,within);
     return {index,within};
 }
 fn float variable_seed(NodeData* node, ScrollData* scroll, float current) @private
@@ -187,6 +195,7 @@ fn void? plan_variable(Frame frame, Node list) @private
             }
         }
     }
+    if(variable_end_intent(node,scroll))plan.offset.y=node.scroll_max;
     double start=math::max(0.0,(double)plan.offset.y-node.variable_options.overdraw);
     double height=(double)plan.viewport.height+node.variable_options.overdraw+(double)plan.offset.y-start;
     if (plan.viewport.width > 0 && plan.viewport.height > 0) variable_range(model,start,height,&plan.first,&plan.end);
@@ -199,7 +208,8 @@ fn void? plan_variable(Frame frame, Node list) @private
 macro void? @build_variable_rows(Frame self, Node list; @body(uint index, Node row)) @private
 {
     State* state=validate_frame(self)!; NodeData* node=&state.nodes[list.index]; ui::list::Data* data=node.variable_capture.data;
-    uint rows=0;
+    uint extra=variable_extra_focus(node);
+    uint rows=extra<data.count ? 1:0;
     for (uint i=node.variable_plan.first;i<node.variable_plan.end;i++) if (data.items[i].size.height > 0) rows++;
     if (rows > LIMIT-state.node_count) return CAPACITY~;
     state.uniform_build=true; state.phase=Phase.BUILD;
@@ -208,9 +218,11 @@ macro void? @build_variable_rows(Frame self, Node list; @body(uint index, Node r
         state.uniform_build=false; state.uniform_wrapper=false;
         if (state.active && state.epoch == self.epoch && state.phase == Phase.BUILD) state.phase=Phase.LAYOUT;
     }
-    for (uint index=node.variable_plan.first;index<node.variable_plan.end;index++)
+    uint normal=node.variable_plan.end-node.variable_plan.first;
+    for(uint ordinal=0;ordinal<normal+(extra<data.count ? 1:0);ordinal++)
     {
-        ui::list::Item item=data.items[index]; if (!item.size.height) continue;
+        uint index=ordinal<normal ? node.variable_plan.first+ordinal:extra;
+        ui::list::Item item=data.items[index];if(!item.size.height && ordinal<normal)continue;
         state.uniform_wrapper=true;
         Node row=self.add({self,node.variable_group_index-1},box((Key)item.id.value,item.size.height).column(0,0).absolute().clip())!;
         state.uniform_wrapper=false; state.uniform_row=row.index; state.nodes[row.index].variable_index=index;

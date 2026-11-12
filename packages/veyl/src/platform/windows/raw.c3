@@ -13,6 +13,7 @@ struct Event
     input::KeyTicket key_ticket;
     uint button,pressed_button;
     ulong click_count;
+    ulong file_window,file_session;uint file_first,file_count;
 }
 struct Input
 {
@@ -20,6 +21,7 @@ struct Input
     float mouse_x, mouse_y;
     uint down, dirty, count, overflow, focused;
     Event[128] events;
+    uint file_count,file_used;input::FilePathSpan[32] file_spans;char[65536] file_bytes;
 }
 struct WindowHandles { void* instance; void* window; }
 struct TextTarget { ulong tree, generation; uint slot; }
@@ -160,7 +162,10 @@ const uint[] INPUT_FACTS = {
     (uint)input::KeyTextMode.NONE, (uint)input::KeyTextMode.PREVIEW, (uint)input::KeyTextMode.PREFER_CHARACTER, (uint)input::KeyTextMode.REPLAY,
     (uint)input::KeyTicket::size, (uint)$reflect(input::KeyTicket.sequence).offset,
     (uint)$reflect(Event.key_text).offset, (uint)$reflect(Event.key_ticket).offset, (uint)input::Kind.TEXT_BOUNDARY,
-    (uint)input::Key.OEM_1, (uint)input::Key.OEM_PLUS, (uint)input::Key.OEM_COMMA, (uint)input::Key.OEM_MINUS, (uint)input::Key.OEM_PERIOD, (uint)input::Key.OEM_2, (uint)input::Key.OEM_3, (uint)input::Key.OEM_4, (uint)input::Key.OEM_5, (uint)input::Key.OEM_6, (uint)input::Key.OEM_7, (uint)input::Key.OEM_8, (uint)input::Key.OEM_102, (uint)input::Key.NUMPAD_0, (uint)input::Key.NUMPAD_1, (uint)input::Key.NUMPAD_2, (uint)input::Key.NUMPAD_3, (uint)input::Key.NUMPAD_4, (uint)input::Key.NUMPAD_5, (uint)input::Key.NUMPAD_6, (uint)input::Key.NUMPAD_7, (uint)input::Key.NUMPAD_8, (uint)input::Key.NUMPAD_9, (uint)input::Key.NUMPAD_MULTIPLY, (uint)input::Key.NUMPAD_ADD, (uint)input::Key.NUMPAD_SEPARATOR, (uint)input::Key.NUMPAD_SUBTRACT, (uint)input::Key.NUMPAD_DECIMAL, (uint)input::Key.NUMPAD_DIVIDE, (uint)input::Key.NUMPAD_ENTER, (uint)input::Key.MODIFIER_SHIFT, (uint)input::Key.MODIFIER_CONTROL, (uint)input::Key.MODIFIER_ALT, (uint)input::Key.MODIFIER_SUPER, (uint)input::Key.MODIFIER_FUNCTION, (uint)input::Key.CONTEXT_MENU, (uint)input::FUNCTION, (uint)input::Key.ABNT_C1, (uint)input::Kind.KEYBOARD_LAYOUT, (uint)input::Kind.MODIFIERS_CHANGED, (uint)input::Kind.MODIFIERS_SYNC, (uint)input::Kind.WHEEL_HORIZONTAL, (uint)$reflect(Event.button).offset, (uint)$reflect(Event.pressed_button).offset, (uint)$reflect(Event.click_count).offset, (uint)input::Kind.LEAVE, (uint)input::MouseButton.NONE, (uint)input::MouseButton.LEFT, (uint)input::MouseButton.RIGHT, (uint)input::MouseButton.MIDDLE, (uint)input::MouseButton.BACK, (uint)input::MouseButton.FORWARD
+    (uint)input::Key.OEM_1, (uint)input::Key.OEM_PLUS, (uint)input::Key.OEM_COMMA, (uint)input::Key.OEM_MINUS, (uint)input::Key.OEM_PERIOD, (uint)input::Key.OEM_2, (uint)input::Key.OEM_3, (uint)input::Key.OEM_4, (uint)input::Key.OEM_5, (uint)input::Key.OEM_6, (uint)input::Key.OEM_7, (uint)input::Key.OEM_8, (uint)input::Key.OEM_102, (uint)input::Key.NUMPAD_0, (uint)input::Key.NUMPAD_1, (uint)input::Key.NUMPAD_2, (uint)input::Key.NUMPAD_3, (uint)input::Key.NUMPAD_4, (uint)input::Key.NUMPAD_5, (uint)input::Key.NUMPAD_6, (uint)input::Key.NUMPAD_7, (uint)input::Key.NUMPAD_8, (uint)input::Key.NUMPAD_9, (uint)input::Key.NUMPAD_MULTIPLY, (uint)input::Key.NUMPAD_ADD, (uint)input::Key.NUMPAD_SEPARATOR, (uint)input::Key.NUMPAD_SUBTRACT, (uint)input::Key.NUMPAD_DECIMAL, (uint)input::Key.NUMPAD_DIVIDE, (uint)input::Key.NUMPAD_ENTER, (uint)input::Key.MODIFIER_SHIFT, (uint)input::Key.MODIFIER_CONTROL, (uint)input::Key.MODIFIER_ALT, (uint)input::Key.MODIFIER_SUPER, (uint)input::Key.MODIFIER_FUNCTION, (uint)input::Key.CONTEXT_MENU, (uint)input::FUNCTION, (uint)input::Key.ABNT_C1, (uint)input::Kind.KEYBOARD_LAYOUT, (uint)input::Kind.MODIFIERS_CHANGED, (uint)input::Kind.MODIFIERS_SYNC, (uint)input::Kind.WHEEL_HORIZONTAL, (uint)$reflect(Event.button).offset, (uint)$reflect(Event.pressed_button).offset, (uint)$reflect(Event.click_count).offset, (uint)input::Kind.LEAVE, (uint)input::MouseButton.NONE, (uint)input::MouseButton.LEFT, (uint)input::MouseButton.RIGHT, (uint)input::MouseButton.MIDDLE, (uint)input::MouseButton.BACK, (uint)input::MouseButton.FORWARD,
+    (uint)$reflect(Event.file_window).offset,(uint)$reflect(Event.file_session).offset,(uint)$reflect(Event.file_first).offset,(uint)$reflect(Event.file_count).offset,
+    (uint)$reflect(Input.file_count).offset,(uint)$reflect(Input.file_spans).offset,(uint)$reflect(Input.file_bytes).offset,input::FILE_PATH_COUNT,input::FILE_BYTES,input::FILE_PATH_LIMIT,
+    (uint)input::Kind.FILE_ENTER,(uint)input::Kind.FILE_PENDING,(uint)input::Kind.FILE_SUBMIT,(uint)input::Kind.FILE_EXIT
 };
 fn bool verify_input_abi()
 {
@@ -169,7 +174,7 @@ fn bool verify_input_abi()
 }
 fn input::Event? decode(Event raw)
 {
-    if (raw.kind < 1 || raw.kind > (uint)input::Kind.LEAVE || raw.key > (uint)input::LAST_KEY || raw.repeat > 1 || raw.button>5 || raw.pressed_button>5 ||
+    if (raw.kind < 1 || raw.kind > (uint)input::Kind.FILE_EXIT || raw.key > (uint)input::LAST_KEY || raw.repeat > 1 || raw.button>5 || raw.pressed_button>5 ||
         raw.key_text.mode > (uint)input::KeyTextMode.PREFER_CHARACTER ||
         (raw.modifiers & ~(uint)input::ALL_MODIFIERS)) return input::INVALID_EVENT~;
     bool modifier = raw.kind == (uint)input::Kind.MODIFIERS_CHANGED || raw.kind == (uint)input::Kind.MODIFIERS_SYNC;
@@ -178,7 +183,7 @@ fn input::Event? decode(Event raw)
         (input::Key)raw.key, (input::Modifiers)raw.modifiers, (bool)raw.repeat, {raw.width, raw.height}, modifier ? (input::Scalar)0 : (input::Scalar)raw.scalar,
         {raw.composition.length, raw.composition.anchor, raw.composition.caret, raw.composition.storage},
         {(input::KeyTextMode)raw.key_text.mode, raw.key_text.length, raw.key_text.storage}, raw.key_ticket, modifier && raw.scalar != 0,
-        (input::MouseButton)raw.button,(input::MouseButton)raw.pressed_button,raw.click_count};
+        (input::MouseButton)raw.button,(input::MouseButton)raw.pressed_button,raw.click_count,raw.file_window,raw.file_session,raw.file_first,raw.file_count};
     if (!result.valid()) return input::INVALID_EVENT~;
     return result;
 }
@@ -192,8 +197,10 @@ fn void? normalize(Input* raw, input::Batch* output)
     defer mem::free(result);
     result.size = {raw.width, raw.height}; result.mouse_x = raw.mouse_x; result.mouse_y = raw.mouse_y;
     result.down = (bool)raw.down; result.dirty = (bool)raw.dirty; result.focused = (bool)raw.focused; result.count = raw.count;
-    for (uint i = 0; i < raw.count; i++) result.storage[i] = decode(raw.events[i])!;
-    *output = *result;
+    result.files.count=raw.file_count;result.files.used=raw.file_used;result.files.spans=raw.file_spans;result.files.bytes=raw.file_bytes;
+    if(!result.files.valid())return input::INVALID_EVENT~;
+    for (uint i = 0; i < raw.count; i++){result.storage[i]=decode(raw.events[i])!;input::Event* event=&result.storage[i];if(event.kind==input::Kind.FILE_ENTER&&(event.file_first>result.files.count||event.file_count>result.files.count-event.file_first))return input::INVALID_EVENT~;}
+    mem::copy(output,result,input::Batch::size);
 }
 fn bool? poll_input(NativeWindow* window, bool wait, input::Batch* output, uint timeout_ms = uint::max, void* signal = null)
 {

@@ -65,15 +65,19 @@ fn bool listeners_valid(Draft* draft) @private
     }
     return true;
 }
-fn bool? Frame.commit(&self)
+// Private two-phase publication for a retained visual/semantic transaction.
+// Public mutation is sealed once prepared; the owning main-thread Tree holds
+// the frame and its publication authority until scene commit or abort.
+fn bool? prepare_frame_commit(Frame frame) @private
 {
-    Draft* draft=frame_state(*self,true)!; State* state=self.store.state;
+    Draft* draft=frame_state(frame,true,true)!; State* state=frame.store.state;
     if (draft.error) return draft.error~;
+    if(draft.prepared)return draft.publish;
     if (draft.depth!=1) return poison(draft,UNBALANCED_FRAME)~;
     if (!data_valid(&draft.snapshot.data,false) || !listeners_valid(draft)) return poison(draft,INVALID_SNAPSHOT)~;
     // Source samples activation at frame start AND end. A halfway activation
     // waits for a new full frame; a halfway deactivation discards this update.
-    if (!draft.active || !active(state)) { dispose_draft(state); *self={}; return false; }
+    if (!draft.active || !active(state)) {draft.prepared=true;return false;}
     if (state.revision==ulong::max) return poison(draft,GENERATION_EXHAUSTED)~;
     uint fresh=0;
     foreach (i,node : draft.snapshot.data.nodes[:draft.snapshot.data.count])
@@ -86,16 +90,25 @@ fn bool? Frame.commit(&self)
         node.incarnation=old ? state.current.data.nodes[old-1].incarnation : i ? ++incarnation : 1;
     }
     draft.snapshot.revision=state.revision+1;
+    draft.prepared_incarnation=incarnation;draft.prepared=true;draft.publish=true;return true;
+}
+fn bool? publish_prepared_frame(Frame* frame) @private
+{
+    Draft* draft=frame_state(*frame,true,true)!;State* state=frame.store.state;
+    if(!draft.prepared)return BUSY~;
+    if(!draft.publish || !active(state)){dispose_draft(state);*frame={};return false;}
     Snapshot* old_snapshot=state.current; Listeners* old_listeners=state.listeners;
     state.current=draft.snapshot; state.listeners=draft.listeners;
-    state.revision=draft.snapshot.revision; state.incarnation=incarnation; state.needs_initial=false;
+    state.revision=draft.snapshot.revision; state.incarnation=draft.prepared_incarnation; state.needs_initial=false;
     draft.snapshot=null; draft.listeners=null; state.draft=null;
-    mem::free(draft); *self={};
+    mem::free(draft); *frame={};
     // Old resources retire only after complete publication. Main-thread callers
     // and independent copied snapshots never observe a partial new model.
     state.dropping=true; drop_listeners(old_listeners); if (old_snapshot) mem::free(old_snapshot); state.dropping=false;
     return true;
 }
+fn bool? Frame.commit(&self)
+{(void)prepare_frame_commit(*self)!;return publish_prepared_frame(self);}
 macro bool? Store.@frame(&self,String title; @body(Frame frame))
 {
     Frame frame=self.begin_frame(title)!; defer frame.dispose();

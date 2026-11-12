@@ -103,7 +103,7 @@ struct Draft @private
 {
     Snapshot* snapshot; Listeners* listeners;
     NodeId[DEPTH_LIMIT] stack; uint depth;
-    ulong serial; bool active; fault error;
+    ulong serial,prepared_incarnation; bool active,prepared,publish; fault error;
 }
 struct State @private
 {

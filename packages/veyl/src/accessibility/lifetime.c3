@@ -59,17 +59,18 @@ fn void? Store.close(&self)
     self.app.live_resources--; mem::free(state); self.state=null; self.closed=true;
 }
 fn void Store.dispose(&self) { if (self.anchor && !self.closed) self.close()!!; }
-fn Draft*? frame_state(Frame frame,bool allow_failed=false) @private
+fn Draft*? frame_state(Frame frame,bool allow_failed=false,bool allow_prepared=false) @private
 {
     State* state=store_state(frame.store)!;
     if (frame.identity!=frame.store.identity || !frame.serial || !state.draft || state.draft.serial!=frame.serial) return STALE_FRAME~;
     if (!allow_failed && state.draft.error) return state.draft.error~;
+    if(state.draft.prepared && !allow_prepared)return BUSY~;
     return state.draft;
 }
 fn fault poison(Draft* draft,fault error) @private
 { if (!draft.error) draft.error=error; return error; }
 fn void? Frame.abort(&self)
-{ (void)frame_state(*self,true)!; dispose_draft(self.store.state); *self={}; }
+{ (void)frame_state(*self,true,true)!; dispose_draft(self.store.state); *self={}; }
 fn void Frame.dispose(&self) { if (self.store) self.abort()!!; }
 fn bool? Frame.active(self) => frame_state(self)!.active;
 fn bool NodeStamp.same_node(self,NodeStamp other) => self.tree && self.incarnation && self.tree==other.tree && self.id==other.id && self.incarnation==other.incarnation;

@@ -803,8 +803,11 @@
         {
           "id": "A11Y-03",
           "criterion": "Windows native accessibility provider",
-          "earned": false,
-          "evidence": []
+          "earned": true,
+          "evidence": [
+            "docs/validation-hidden-provider.md",
+            "docs/validation-list-semantics-drops.md"
+          ]
         },
         {
           "id": "A11Y-04",
@@ -1113,6 +1116,16 @@
       "date": "2026-11-12",
       "earned": 57,
       "note": "T188-T190/T192/T195 connect density-normalized retained Host input/caret, generic Element listeners/default tokens, scoped modal repaint, primitive opacity and native prototype modal preparation. Complete886-input native/portable O1 four modes and87compiler rejections pass;67tooling pass. Both4096-channel authored opacity GPU modes pass maxidealbyteerror1;100-frame versioned prototype headless passes using same corrected886base. Explicit-zero pause regression and second normal-stack rich-text boundary fixed without stack increase/test weakening. List/committed semantics/external drops/focus/preferences continue separately. No new fixed criterion earned:57/100 overall and57/90 Windows(63%rounded); Kit excluded; API/hours coverage unset."
+    },
+    {
+      "date": "2026-11-12",
+      "earned": 57,
+      "note": "T191/T193/T194 add list tail/proportional/bottom/offscreen-focus behavior, transactional compact Element semantics+real editor actions+Host demand/publication, and inbound copied file drops with native COM reentry/OLE cleanup hardening. Complete930-input four O1 runtime modes,91compiler rejections and67tooling pass.7strictSDK/fake native probes and final focused1MiB-stack modes pass. Native retained Snapshot encoding/RustABI executed; real provider/AT/live drag not in this batch. Full list/native accessibility qualification and remaining facades keep fixed57/100 overall,57/90 Windows(63%rounded), Kit excluded; API/hours coverage unset."
+    },
+    {
+      "date": "2026-11-12",
+      "earned": 58,
+      "note": "T198 actual production hidden NativeWindow+AccessKit provider and own-subtree MTA UIA client pass optimized opt-in protocol smoke with bounded child cleanup, no shown/active/focused window after client AutoSetFocus correction. Actual placeholder/demand/publish/properties/Invoke queue/incarnation/retirement/stale-wake executed. Original A11Y-03 native-provider milestone earned; full native focus/selection/value and broad AT qualification remain separate/unearned. Fixed58/100 overall,58/90 Windows(64%rounded), Kit excluded; API/hours coverage unset."
     }
   ]
 }

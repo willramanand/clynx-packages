@@ -1,6 +1,7 @@
 // Copied provider boundaries. No Store/App pointer is retained by the backend.
 module gpui::desktop;
 import gpui @public, ui::windows @public, accessibility, libc;
+import ui::elements @public;
 alias windows=module ui::windows;
 fn accessibility::ProviderStatus? Host.install_accessibility(&self,windows::AnyWindowHandle handle)
 {
@@ -31,8 +32,15 @@ fn void? Host.clear_accessibility(&self,windows::AnyWindowHandle handle)
 {
     State* state;windows::Record* record=control_target(self,handle,&state)!;
     if(!state.services.a11y_clear)return accessibility::PROVIDER_UNAVAILABLE~;
+    clear_semantics_admission(record)!;
     state.busy=true;defer state.busy=false;record.desktop_busy=true;defer record.desktop_busy=false;
-    state.services.a11y_clear(state.driver.user,record.desktop.target)!;
+    {
+        uint guard=64;
+        if(record.tree.state.semantics && record.tree.state.semantics.host_enabled)guard=ui::elements::enter_listener_tree(&record.tree)!;
+        defer {if(guard<64)ui::elements::leave_listener_tree(guard);}
+        state.services.a11y_clear(state.driver.user,record.desktop.target)!;
+    }
+    record=target(state,handle)!;disable_host_semantics(record);
 }
 fn uint? Host.drain_accessibility_actions(&self,windows::AnyWindowHandle handle,accessibility::ActionRequest[] output)
 {

@@ -10,7 +10,7 @@ typedef int (*WindowModalCall)(void*,const WindowModalTick*);
 enum { INPUT_CAPACITY = 128 };
 enum { INPUT_MOVE = 1, INPUT_PRESS, INPUT_RELEASE, INPUT_WHEEL, INPUT_CANCEL,
        INPUT_KEY_DOWN, INPUT_KEY_UP, INPUT_FOCUS_IN, INPUT_FOCUS_OUT, INPUT_RESIZE, INPUT_TEXT,
-       INPUT_COMPOSITION_START, INPUT_COMPOSITION_UPDATE, INPUT_COMPOSITION_COMMIT, INPUT_COMPOSITION_END, INPUT_TEXT_BOUNDARY, INPUT_KEYBOARD_LAYOUT, INPUT_MODIFIERS_CHANGED, INPUT_MODIFIERS_SYNC, INPUT_WHEEL_HORIZONTAL, INPUT_LEAVE };
+       INPUT_COMPOSITION_START, INPUT_COMPOSITION_UPDATE, INPUT_COMPOSITION_COMMIT, INPUT_COMPOSITION_END, INPUT_TEXT_BOUNDARY, INPUT_KEYBOARD_LAYOUT, INPUT_MODIFIERS_CHANGED, INPUT_MODIFIERS_SYNC, INPUT_WHEEL_HORIZONTAL, INPUT_LEAVE, INPUT_FILE_ENTER, INPUT_FILE_PENDING, INPUT_FILE_SUBMIT, INPUT_FILE_EXIT };
 enum { INPUT_BUTTON_NONE, INPUT_BUTTON_LEFT, INPUT_BUTTON_RIGHT, INPUT_BUTTON_MIDDLE, INPUT_BUTTON_BACK, INPUT_BUTTON_FORWARD };
 enum { INPUT_KEY_NONE, INPUT_KEY_TAB, INPUT_KEY_ENTER, INPUT_KEY_SPACE, INPUT_KEY_ESCAPE,
        INPUT_KEY_LEFT, INPUT_KEY_RIGHT, INPUT_KEY_HOME, INPUT_KEY_END, INPUT_KEY_BACKSPACE,
@@ -43,12 +43,15 @@ typedef struct {
     KeyTicket key_ticket;
     uint32_t button,pressed_button;
     uint64_t click_count;
+    uint64_t file_window,file_session; uint32_t file_first,file_count;
 } InputEvent;
 typedef struct {
     uint32_t width, height;
     float mouse_x, mouse_y;
     uint32_t down, dirty, count, overflow, focused;
     InputEvent events[INPUT_CAPACITY];
+    uint32_t file_count,file_used;
+    struct {uint32_t offset,length;} file_spans[32];char file_bytes[65536];
 } Input;
 typedef struct { void* instance; void* window; } WindowHandles;
 typedef struct { uint64_t tree, generation; uint32_t slot; } TextTarget;
@@ -75,3 +78,8 @@ uint32_t platform_input_fact(uint32_t index);
 int platform_window_accessibility_get(NativeWindow*,const void**,A11yTarget*,uint64_t*,int);
 int platform_window_accessibility_attach(NativeWindow*,uint64_t,const void*,A11yMessage,A11yRelease);
 int platform_window_accessibility_clear(NativeWindow*);
+
+typedef struct {uint32_t abi,enabled;uint64_t window,session;uint32_t error,reserved;} WindowFileDropStatus;
+int platform_window_file_drop_enable(NativeWindow*,uint32_t,WindowFileDropStatus*);
+int platform_window_file_drop_status(NativeWindow*,WindowFileDropStatus*);
+uint32_t platform_window_file_drop_fact(uint32_t);

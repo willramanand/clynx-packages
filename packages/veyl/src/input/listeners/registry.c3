@@ -1,5 +1,5 @@
 module input::listeners;
-import gpui @public,ownership,ownership::lease @public;
+import gpui @public,ownership,ownership::lease @public,input,platform::services;
 fn void? registry_ok(Registry* registry) @private
 {
     if(!registry || !registry.anchor || registry.closed)return REGISTRY_CLOSED~;
@@ -88,3 +88,6 @@ fn bool? invoke(Listener listener,Routing* routing,Event event) @private
     defer {registry.running=null;registry.routing=null;}
     return data.deliver(data.capture,registry.app,{registry,registry.serial},event);
 }
+
+fn uint? Control.copy_file_paths(self,platform::services::Path[] output)
+{Registry* registry=scope_registry(self.scope)!;input::FilePaths* files=registry.routing.files;if(!files)return input::INVALID_EVENT~;return files.copy(0,files.count,output);}

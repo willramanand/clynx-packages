@@ -7,6 +7,7 @@ import image;
 import ui::list @public;
 import input::context;
 import input::listeners;
+import ui::accessibility @public;
 import ui::layout,ui::views @public,ui::dynamic @public;
 
 excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
@@ -38,6 +39,7 @@ fn bool ElementId.equals(self, ElementId other) =>
 
 struct Element
 {
+    ui::accessibility::SemanticRef semantic_description;
     listeners::Set event_listeners; // borrowed until checked frame/description admission
     Key key;
     float paint_opacity; bool has_opacity;
@@ -238,6 +240,7 @@ struct NodeData
     bool variable_measured_builder, variable_row, variable_sample, variable_ready_declared, variable_ready_value;
     uint variable_row_owner;
     VariablePending variable_pending;
+    VariableBehavior variable_behavior;
     double variable_hold;
     ui::list::Capture* variable_capture;
     ui::list::Data* variable_snapshot;
@@ -259,7 +262,9 @@ struct NodeData
 }
 struct State @private
 {
+    SemanticTree* semantics;
     ListenerTree* listeners;
+    FileSession* file_drop;
     Tree* owner;
     bool custom_busy, custom_failed;
     ulong custom_serial;
@@ -387,7 +392,7 @@ fn bool valid_element(Element e) @private =>
     e.color_palette<=65535 && (!e.colored_text || (e.shaped && !e.editable)) &&
     (!(e.overflow.enabled || e.max_text_lines) || (e.shaped && !e.editable)) &&
     (!e.composing || e.editable) && (!e.run_styles.len || (e.shaped && !e.editable)) &&
-    (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) && e.event_listeners.valid() &&
+    (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) && e.event_listeners.valid() && e.semantic_description.valid() &&
     (!(e.scrolls || e.scrolls_x) || e.is_container) &&
     (!e.has_tracker || e.scrolls || e.scrolls_x) && (!e.has_focus_scope || e.is_container) &&
     ui::valid_shadows(e.shadow_styles) && (!e.has_gradient || e.gradient_fill.valid()) && finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color) && finite_color(e.border_color);
@@ -425,7 +430,9 @@ fn void? Tree.close(&self)
 {
     State* state = validate_tree(self)!;
     if (state.active || listener_tree_busy(self)) return FRAME_BUSY~;
+    close_semantics(state)!;
     close_listeners(state)!;
+    close_file_drop(state);
     clear_timeout_owner(state);
     unbind_scrolls(self);
     drop_focus_bindings(state);
@@ -477,6 +484,7 @@ fn bool path_keys_equal(Path a, Path b) @private
 fn void copy_description(State* state, NodeData* node, Element element, image::Run image_run = {},text::FontRuns runs={},text::TextRuns styled={}) @private
 {
     node.style = element;
+    node.style.semantic_description={};
     node.style.event_listeners={};
     node.style.text = "";
     node.style.run_styles={}; node.font_runs=runs;
@@ -530,6 +538,8 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     defer catch focus_tracker.dispose();
     listeners::Set listeners=clone_listeners(root.event_listeners,tree.app)!;
     defer drop_listeners(&listeners);
+    begin_semantics(state,root.semantic_description)!;
+    defer catch abort_semantics(state);
     reset_listener_draft(state,&listeners)!;
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
     state.custom_failed=false;
@@ -553,6 +563,7 @@ fn void abort(Frame frame) @private
     State* state = validate_tree(frame.tree)!!;
     if (state.epoch == frame.epoch)
     {
+        abort_semantics(state);
         abort_listeners(state);
         drop_customs(state);
         finish_cache_frames(state,false);
@@ -617,7 +628,10 @@ fn Node? Frame.add(self, Node parent, Element element)
     ui::dynamic::Description* cache_description=capture_cache_description(self,parent,element)!;
     defer catch {if(cache_description)ui::dynamic::drop_description(cache_description);}
     listeners::Set listeners=clone_listeners(element.event_listeners,self.tree.app)!;
+    defer drop_listeners(&listeners);
+    ui::accessibility::Owned* semantic=capture_semantics(state,element.semantic_description)!;
     uint index = state.node_count++;
+    admit_semantics(state,index,semantic);
     publish_listener_node(state,index,&listeners);
     NodeData* node = &state.nodes[index];
     *node = {};
@@ -657,6 +671,8 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
                 node.text_offset, node.text_length, node.style.font_size, node.style.selection.caret,node.style.font_face,node.style.text_options};
         }
     }
+    else if(!node.style.disabled && variable_retained_focus_node(state,node))
+    {retain_variable_focus_region(state,node,hit);}
     ui::Rect child_clip = node.clip_bounds;
     ScrollDelta child_shift = shift;
     if (node.style.scrolls || node.style.scrolls_x)
@@ -828,8 +844,9 @@ fn void? Frame.commit(self)
 {
     State* state = require_phase(self, Phase.PAINTED)!;
     uint listener_guard=64;
-    if(state.listeners)listener_guard=enter_listener_tree(self.tree)!;
+    if(state.listeners || state.semantics)listener_guard=enter_listener_tree(self.tree)!;
     defer {if(listener_guard<64)leave_listener_tree(listener_guard);}
+    prepare_semantics(state)!;
     drop_customs(state);
     state.namespaces=state.namespace_candidates;
     foreach (index, slot : state.candidate)
@@ -862,6 +879,7 @@ fn void? Frame.commit(self)
     ui::Scene* prior = state.scene; state.scene = state.staging; state.staging = prior;
     state.active = false;
     state.layout_dirty = false;
+    publish_semantics(state);
     if (!chord_context_retained(state)) retire_chords(state);
     bool eligible = false;
     foreach (hit : state.hits[:state.hit_count])

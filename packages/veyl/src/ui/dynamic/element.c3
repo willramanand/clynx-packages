@@ -3,12 +3,13 @@
 module ui::dynamic;
 import gpui @public, ownership, ownership::lease @public, text,ui;
 import ui::elements @public;
+import ui::accessibility @public;
 alias el=module ui::elements;
 excuse { REGISTRY_CLOSED, TYPE_MISMATCH, ELEMENT_BUSY, ELEMENT_EMPTY, IMMUTABLE_ELEMENT, STALE_ELEMENT_SCOPE }
 enum ElementState { PREPARED, ATTACHED, FAILED }
 enum Operation @private { NONE, BORROW, ATTACH }
 struct Info { typeid value_type; ElementState state; bool has_value, busy; }
-struct Description @private { el::Element value; char[4096] text; text::FontRuns runs; text::TextRuns styled; }
+struct Description @private { el::Element value; char[4096] text; text::FontRuns runs; text::TextRuns styled;ui::accessibility::Owned* semantic; }
 alias AttachFn @private = fn el::Node?(Data* data, el::Frame frame, el::Node parent);
 alias ValueFn @private = fn void*(void* payload);
 alias DropFn @private = fn void(void* payload);
@@ -31,6 +32,7 @@ struct AnyElement { Registry* registry; Owner token; }
 struct Borrow @private { Registry* registry; Owner pin; ulong serial; }
 fn void drop_description(Description* description) @private
 {
+    ui::accessibility::drop_description(description.semantic);
     el::drop_listeners(&description.value.event_listeners);
     if (description.value.image_source.registry) description.value.image_source.release()!!;
     if (description.value.tracker.registry) description.value.tracker.release()!!;
@@ -88,9 +90,12 @@ fn Description*? description(Registry* registry, el::Element source) @private
     if (source.rich) styled=source.hard_text ? text::paragraph_styles(source.text,source.styled_runs)! : text::text_runs(source.text,source.styled_runs)!;
     Description* result=mem::new(Description);
     result.value=source; result.value.image_source={}; result.value.tracker={}; result.value.focus_tracker={}; result.value.shadow_styles={};result.value.event_listeners={};
+    result.value.semantic_description={};
     result.runs=runs; result.value.run_styles=result.runs.entries[:runs.count];
     result.styled=styled; result.value.styled_runs=result.styled.entries[:styled.count];
     defer catch drop_description(result);
+    result.semantic=ui::accessibility::copy_description(source.semantic_description,registry.app)!;
+    if(result.semantic)result.value.semantic_description={.source=&result.semantic.value};
     result.value.event_listeners=el::clone_listeners(source.event_listeners,registry.app)!;
     if (source.shadow_styles.len)
     {

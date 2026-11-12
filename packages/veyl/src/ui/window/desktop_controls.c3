@@ -1,6 +1,7 @@
 // Checked Host window controls over optional private native service hooks.
 module gpui::desktop;
 import gpui @public, ui::windows @public, ui::views, platform::windowing @public;
+import ui::elements @public;
 alias windows=module ui::windows;
 alias controls=module platform::windowing;
 fn windows::AnyWindowHandle? Host.open_options(&self,ui::views::AnyView* root,controls::Options options)
@@ -66,8 +67,16 @@ fn void? Host.set_window_title(&self,windows::AnyWindowHandle handle,String titl
 {
     State* state; windows::Record* record=control_target(self,handle,&state)!; (void)controls::options(title,1,1)!;
     if (!state.services.title) return controls::UNAVAILABLE~;
+    bool semantic=record.tree.state.semantics!=null;
+    if(semantic)(void)ui::elements::semantic_title_admission(&record.tree,title)!;
     state.busy=true; defer state.busy=false; record.desktop_busy=true; defer record.desktop_busy=false;
-    state.services.title(state.driver.user,record.desktop.target,title)!;
+    {
+        uint guard=64;if(semantic)guard=ui::elements::enter_listener_tree(&record.tree)!;
+        defer {if(guard<64)ui::elements::leave_listener_tree(guard);}
+        state.services.title(state.driver.user,record.desktop.target,title)!;
+    }
+    record=target(state,handle)!;
+    if(record.tree.state.semantics)record.tree.set_accessibility_title(title)!;
 }
 fn void? Host.resize_window(&self,windows::AnyWindowHandle handle,uint width,uint height)
 {

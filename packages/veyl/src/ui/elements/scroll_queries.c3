@@ -85,4 +85,5 @@ fn void? ScrollHandle.restore_anchor(self, ScrollAnchor anchor, ScrollAxis axis=
     if (!valid_scroll_axis(axis) || !valid_scroll_edge(edge) || !math::is_finite(anchor.offset)) return INVALID_ELEMENT~;
     queue_scroll(self,ScrollRequest.ANCHOR,{anchor.offset,0},anchor.index)!;
     data.anchor_axis=axis; data.anchor_edge=edge;
+    if(axis==ScrollAxis.VERTICAL){data.variable_behavior.following=false;data.variable_behavior.bottom_anchor=false;data.variable_behavior.proportional=false;}
 }

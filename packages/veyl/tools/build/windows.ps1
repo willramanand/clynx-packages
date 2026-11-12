@@ -41,7 +41,7 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
             & "$Output/$($packet.Name)-check.exe" | Out-Host
             if ($LASTEXITCODE) { throw "Native packet checks failed: $($packet.Name)" }
         }
-        foreach ($chromeTest in @('window_chrome_packets','window_chrome_adapter','window_modal_packets','window_modal_adapter')) {
+        foreach ($chromeTest in @('window_chrome_packets','window_chrome_adapter','window_modal_packets','window_modal_adapter','window_drop_packets','window_drop_adapter')) {
             $chromeSource=Join-Path $ProjectSourceRoot "tests/platform/windows/$chromeTest.c"
             if (!(Test-Path -LiteralPath $chromeSource)) { continue }
             & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/$chromeTest.obj" "/Fe$Output/$chromeTest.exe" $chromeSource /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib | Out-Host

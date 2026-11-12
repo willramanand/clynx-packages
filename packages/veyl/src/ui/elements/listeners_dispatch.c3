@@ -162,7 +162,7 @@ fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_ap
     State* state=validate_tree(self)!;
     if(state.active || listener_tree_busy(self))return FRAME_BUSY~;
     if(state.listeners){state.listeners.token={};state.listeners.token_used=true;}
-    if(!event.valid())return input::INVALID_EVENT~;
+    if(!event.valid()||input::file_kind(event.kind))return input::INVALID_EVENT~;
     if(!has_event_listeners(state))
     {
         ui::Action action;

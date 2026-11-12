@@ -16,6 +16,7 @@
 #include "input_wheel.h"
 #include "input_pointer.h"
 #include "window_modal.h"
+#include "window_drop.h"
 
 struct NativeWindow {
     HWND window;
@@ -45,11 +46,12 @@ struct NativeWindow {
     WindowChromeLayout chrome_layout;WindowFrameStatus frame_appearance;
     uint32_t chrome_hover,chrome_pressed;int chrome_ready;
     WindowModal modal;
+    WindowDrop* file_drop;uint64_t file_drop_sequence;uint32_t file_drop_error;
     const void* a11y_provider; A11yMessage a11y_message; A11yRelease a11y_release;
     uint64_t a11y_generation,a11y_serial;
 };
-_Static_assert(sizeof(InputEvent) == 2400, "C3 event ABI");
-_Static_assert(sizeof(Input) == 307240, "C3 Input ABI");
+_Static_assert(sizeof(InputEvent) == 2424, "C3 event ABI");
+_Static_assert(sizeof(Input) == 376112, "C3 Input ABI");
 _Static_assert(sizeof(WindowHandles) == 16, "C3 handles ABI");
 
 static int on_thread(NativeWindow* app) {
@@ -103,6 +105,7 @@ static uint32_t modifiers(void) {
 static void enqueue(NativeWindow* app, InputEvent event) {
     app->input.dirty = 1;
     if (app->input.overflow) return;
+    if(app->input.count&&event.kind==INPUT_FILE_PENDING){InputEvent* previous=&app->input.events[app->input.count-1];if(previous->kind==INPUT_FILE_PENDING&&previous->file_window==event.file_window&&previous->file_session==event.file_session){*previous=event;return;}}
     if (app->input.count && input_pointer_coalesces(&app->input.events[app->input.count-1],&event)) {
         app->input.events[app->input.count-1]=event; return;
     }
@@ -151,6 +154,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         SetWindowLongPtrW(window, GWLP_USERDATA, (LONG_PTR)app);
     }
     if (!app) return DefWindowProcW(window, msg, wp, lp);
+    if(msg==WM_DESTROY||msg==WM_NCDESTROY)(void)window_drop_disable(&app->file_drop);
     if(msg==WM_CLOSE||msg==WM_DESTROY||msg==WM_NCDESTROY){WindowModalApi api=modal_api();(void)window_modal_end(&api,&app->modal,window);}
     if (accessibility_wake(app,window,msg,wp,lp)) return 0;
     if (app->a11y_provider && app->a11y_message) {
@@ -462,6 +466,7 @@ fail:
 void platform_window_close(NativeWindow* app) {
     if (!on_thread(app)) return;
     WindowModalApi api=modal_api();(void)window_modal_end(&api,&app->modal,app->window);
+    (void)window_drop_disable(&app->file_drop);
     // Retire parent authority before DestroyWindow can synchronously destroy
     // owned dialogs and invoke their parent-restoration cleanup.
     app->closed=1;
@@ -521,7 +526,7 @@ static int window_poll_body(NativeWindow* app, int wait, uint32_t timeout_ms, vo
         if (app->closed) break; // WM_DESTROY clears HWND; never resume with NULL filter.
     }
     *input = app->input;
-    app->input.count = app->input.dirty = 0;
+    app->input.count = app->input.dirty = 0;app->input.file_count=app->input.file_used=0;
     return !app->closed;
 }
 int platform_window_poll_wake(NativeWindow* app,int wait,uint32_t timeout_ms,void* signal,Input* input){
@@ -682,7 +687,42 @@ uint32_t platform_input_fact(uint32_t index) {
         sizeof(KeyText), offsetof(KeyText, storage), INPUT_KEY_TEXT_LIMIT,
         INPUT_KEY_TEXT_NONE, INPUT_KEY_TEXT_PREVIEW, INPUT_KEY_TEXT_PREFER_CHARACTER, INPUT_KEY_TEXT_REPLAY,
         sizeof(KeyTicket), offsetof(KeyTicket, sequence), offsetof(InputEvent, key_text), offsetof(InputEvent, key_ticket), INPUT_TEXT_BOUNDARY,
-        INPUT_KEY_OEM_1, INPUT_KEY_OEM_PLUS, INPUT_KEY_OEM_COMMA, INPUT_KEY_OEM_MINUS, INPUT_KEY_OEM_PERIOD, INPUT_KEY_OEM_2, INPUT_KEY_OEM_3, INPUT_KEY_OEM_4, INPUT_KEY_OEM_5, INPUT_KEY_OEM_6, INPUT_KEY_OEM_7, INPUT_KEY_OEM_8, INPUT_KEY_OEM_102, INPUT_KEY_NUMPAD_0, INPUT_KEY_NUMPAD_1, INPUT_KEY_NUMPAD_2, INPUT_KEY_NUMPAD_3, INPUT_KEY_NUMPAD_4, INPUT_KEY_NUMPAD_5, INPUT_KEY_NUMPAD_6, INPUT_KEY_NUMPAD_7, INPUT_KEY_NUMPAD_8, INPUT_KEY_NUMPAD_9, INPUT_KEY_NUMPAD_MULTIPLY, INPUT_KEY_NUMPAD_ADD, INPUT_KEY_NUMPAD_SEPARATOR, INPUT_KEY_NUMPAD_SUBTRACT, INPUT_KEY_NUMPAD_DECIMAL, INPUT_KEY_NUMPAD_DIVIDE, INPUT_KEY_NUMPAD_ENTER, INPUT_KEY_MODIFIER_SHIFT, INPUT_KEY_MODIFIER_CONTROL, INPUT_KEY_MODIFIER_ALT, INPUT_KEY_MODIFIER_SUPER, INPUT_KEY_MODIFIER_FUNCTION, INPUT_KEY_CONTEXT_MENU, INPUT_FUNCTION, INPUT_KEY_ABNT_C1, INPUT_KEYBOARD_LAYOUT, INPUT_MODIFIERS_CHANGED, INPUT_MODIFIERS_SYNC, INPUT_WHEEL_HORIZONTAL, offsetof(InputEvent,button), offsetof(InputEvent,pressed_button), offsetof(InputEvent,click_count), INPUT_LEAVE, INPUT_BUTTON_NONE, INPUT_BUTTON_LEFT, INPUT_BUTTON_RIGHT, INPUT_BUTTON_MIDDLE, INPUT_BUTTON_BACK, INPUT_BUTTON_FORWARD
+        INPUT_KEY_OEM_1, INPUT_KEY_OEM_PLUS, INPUT_KEY_OEM_COMMA, INPUT_KEY_OEM_MINUS, INPUT_KEY_OEM_PERIOD, INPUT_KEY_OEM_2, INPUT_KEY_OEM_3, INPUT_KEY_OEM_4, INPUT_KEY_OEM_5, INPUT_KEY_OEM_6, INPUT_KEY_OEM_7, INPUT_KEY_OEM_8, INPUT_KEY_OEM_102, INPUT_KEY_NUMPAD_0, INPUT_KEY_NUMPAD_1, INPUT_KEY_NUMPAD_2, INPUT_KEY_NUMPAD_3, INPUT_KEY_NUMPAD_4, INPUT_KEY_NUMPAD_5, INPUT_KEY_NUMPAD_6, INPUT_KEY_NUMPAD_7, INPUT_KEY_NUMPAD_8, INPUT_KEY_NUMPAD_9, INPUT_KEY_NUMPAD_MULTIPLY, INPUT_KEY_NUMPAD_ADD, INPUT_KEY_NUMPAD_SEPARATOR, INPUT_KEY_NUMPAD_SUBTRACT, INPUT_KEY_NUMPAD_DECIMAL, INPUT_KEY_NUMPAD_DIVIDE, INPUT_KEY_NUMPAD_ENTER, INPUT_KEY_MODIFIER_SHIFT, INPUT_KEY_MODIFIER_CONTROL, INPUT_KEY_MODIFIER_ALT, INPUT_KEY_MODIFIER_SUPER, INPUT_KEY_MODIFIER_FUNCTION, INPUT_KEY_CONTEXT_MENU, INPUT_FUNCTION, INPUT_KEY_ABNT_C1, INPUT_KEYBOARD_LAYOUT, INPUT_MODIFIERS_CHANGED, INPUT_MODIFIERS_SYNC, INPUT_WHEEL_HORIZONTAL, offsetof(InputEvent,button), offsetof(InputEvent,pressed_button), offsetof(InputEvent,click_count), INPUT_LEAVE, INPUT_BUTTON_NONE, INPUT_BUTTON_LEFT, INPUT_BUTTON_RIGHT, INPUT_BUTTON_MIDDLE, INPUT_BUTTON_BACK, INPUT_BUTTON_FORWARD,
+        offsetof(InputEvent,file_window),offsetof(InputEvent,file_session),offsetof(InputEvent,file_first),offsetof(InputEvent,file_count),
+        offsetof(Input,file_count),offsetof(Input,file_spans),offsetof(Input,file_bytes),32,65536,4096,
+        INPUT_FILE_ENTER,INPUT_FILE_PENDING,INPUT_FILE_SUBMIT,INPUT_FILE_EXIT
     };
     return index < sizeof(facts) / sizeof(facts[0]) ? facts[index] : UINT32_MAX;
+}
+static int file_drop_admit(void* context,uint32_t kind,float x,float y,uint64_t session,const WindowFilePaths* paths){
+ NativeWindow* app=(NativeWindow*)context;if(!on_thread(app)||app->closed||!app->window||!session)return 0;
+ if(kind<INPUT_FILE_ENTER||kind>INPUT_FILE_EXIT)return 0;
+ int replace=app->input.count&&kind==INPUT_FILE_PENDING&&app->input.events[app->input.count-1].kind==INPUT_FILE_PENDING&&app->input.events[app->input.count-1].file_session==session;
+ if(app->input.overflow||(!replace&&app->input.count==INPUT_CAPACITY)){app->input.overflow=app->input.dirty=1;return 0;}
+ if(kind==INPUT_FILE_ENTER){
+  if(!paths||!paths->count||paths->count>32||paths->used>65536||paths->count>32-app->input.file_count||paths->used>65536-app->input.file_used||app->file_drop_sequence==UINT64_MAX||session!=app->file_drop_sequence+1)return 0;
+ }else if(paths||session!=app->file_drop_sequence)return 0;
+ InputEvent event={.kind=kind,.x=x,.y=y,.file_window=app->identity,.file_session=session};
+ if(paths){
+  event.file_first=app->input.file_count;event.file_count=paths->count;
+  for(uint32_t i=0;i<paths->count;i++){app->input.file_spans[app->input.file_count+i].offset=app->input.file_used+paths->spans[i].offset;app->input.file_spans[app->input.file_count+i].length=paths->spans[i].length;}
+  memcpy(app->input.file_bytes+app->input.file_used,paths->bytes,paths->used);app->input.file_count+=paths->count;app->input.file_used+=paths->used;app->file_drop_sequence=session;
+ }
+ enqueue(app,event);return 1;
+}
+static WindowDropApi file_drop_api(void){WindowDropApi api={OleInitialize,OleUninitialize,RegisterDragDrop,RevokeDragDrop,ReleaseStgMedium,DragQueryFileW,ScreenToClient,WideCharToMultiByte};return api;}
+int platform_window_file_drop_status(NativeWindow* app,WindowFileDropStatus* output){
+ if(!on_thread(app)||!app->window||app->closed||!output)return 0;
+ WindowFileDropStatus value={1,app->file_drop!=NULL,app->identity,app->file_drop_sequence,app->file_drop?app->file_drop->error:app->file_drop_error,0};*output=value;return 1;
+}
+int platform_window_file_drop_enable(NativeWindow* app,uint32_t enabled,WindowFileDropStatus* output){
+ if(!on_thread(app)||!app->window||app->closed||!output||enabled>1)return 0;
+ WindowDropApi api=file_drop_api();int result;
+ if(enabled){result=window_drop_enable(&app->file_drop,&api,app->window,app->identity,app->file_drop_sequence,app,&file_drop_admit);}
+ else {if(app->file_drop)app->file_drop_error=app->file_drop->error;result=window_drop_disable(&app->file_drop);if(result<0)app->file_drop_error=4;}
+ if(result!=1)return result;return platform_window_file_drop_status(app,output);
+}
+uint32_t platform_window_file_drop_fact(uint32_t field){
+ static const uint32_t facts[]={1,sizeof(WindowFileDropStatus),offsetof(WindowFileDropStatus,window),offsetof(WindowFileDropStatus,error),sizeof(WindowFilePaths),sizeof(WindowFileSpan),4096,32,65536};
+ return field<sizeof(facts)/sizeof(facts[0])?facts[field]:UINT32_MAX;
 }

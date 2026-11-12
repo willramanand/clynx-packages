@@ -36,6 +36,7 @@ struct ScrollData @private
     ui::list::Data* variable_data;
     VariableListInfo variable_info;
     VariablePending variable_pending;
+    VariableBehavior variable_behavior;
     ulong variable_pending_revision;
     bool uniform;
     bool uniform_history, last_uniform_flipped;
@@ -133,6 +134,7 @@ fn void? queue_scroll(ScrollHandle handle, ScrollRequest kind, ScrollDelta value
 {
     ScrollData* data=scroll_data(handle)!; request_room(data)!;
     if (!math::is_finite(value.x) || !math::is_finite(value.y) || !valid_reveal(alignment)) return INVALID_ELEMENT~;
+    variable_explicit_scroll(data,kind);
     data.revision++; data.request=kind; data.requested=value; data.index=index; data.target=target; data.alignment=alignment;
     fault cleared; data.snapshot.error=cleared; handle.registry.app.invalidate()!;
 }
@@ -322,6 +324,7 @@ fn void publish_scrolls(Tree* tree) @private
         data.variable_info=node.variable ? (VariableListInfo){node.variable_capture.data.count,node.variable_plan.first,node.variable_plan.end,node.variable_width,node.variable_capture.data.revision,
             node.variable_capture.data.tree[1].summary.unknown,node.variable_capture.data.tree[1].summary.height,node.variable_capture.provisional,node.variable_pending} : (VariableListInfo){};
         data.variable_pending=node.variable_pending;
+        if(node.variable)variable_commit_behavior(node,data,&slot);
         data.variable_pending_revision=node.variable && (node.variable_pending.anchor || node.variable_pending.end) && node.tracker_keep ? node.tracker_revision : 0;
         data.uniform=node.uniform;
         if (node.uniform)
