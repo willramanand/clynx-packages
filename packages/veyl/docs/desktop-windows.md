@@ -73,3 +73,8 @@ Each window has an independent clickable model. Escape closes the current window
 These commands open native windows; neither ran during headless T94 work.
 Complete Window/AppContext services, DPI, per-view caches, accessibility, broad
 input/IME and GPU qualification remain. See [T94 validation](validation-t94.md).
+
+The [scoped key consumer adapter](desktop-key-consumer.md) now connects numeric
+and named bindings, raw/default/editor completion and chord expiry to native
+Host key decisions, with saved acknowledgement retry. Manual key_decision remains
+available for existing applications.

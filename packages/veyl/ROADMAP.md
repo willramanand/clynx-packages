@@ -31,6 +31,10 @@ polish follow functional breadth; full GPUI core/parity remains the goal. See
 [progress ledger](docs/port-progress.md): 61% overall / 68% Windows, excluding Kit.
 The implementation notes below retain their historical milestone sequence.
 
+T219 connects scoped Window key consumption to Host native decisions, with saved
+acknowledgement retry and acknowledgement-before-retirement ordering. Existing
+standalone/prototype dispatch remains explicit; broader T211 closure stays open.
+
 T215 adds the Windows custom-chrome movable option with independent control and
 resize behavior. Visible Windows composition remains unqualified;
 live qualification remains separate.
@@ -924,3 +928,8 @@ T212/T214 complete uniform-list and decoration cached replay. Combined1042-input
 T213 internal typed drag/session/terminal AnyView preview passes1055-input native checked/portable unchecked integration, focused native/portable O1 drag suites and103ownership rejections. External file routing separation has real red/green proof. Fixed60%overall/67%Windows; broader input/gesture/native qualification remains. See docs/validation-internal-drag.md.
 
 T211 editor prerequisite adds actual handled/default outcomes without changing legacy Change returns. Native/portable O1 editing/controller/listener suites pass; pending/global observers and real key-consumption adapter remain incomplete. Fixed60%overall/67%Windows. See docs/validation-editor-dispatch-outcome.md.
+
+T220 prioritizes the reported roughly3% idle CPU/100MB prototype footprint.
+Track wake/redraw causes and memory categories before claiming improvement; see
+[idle performance investigation](docs/idle-performance.md). No process baseline
+or broad performance qualification has been established.

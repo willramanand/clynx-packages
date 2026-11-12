@@ -79,7 +79,7 @@ import custom_element_checks;
 import custom_children_checks;
 import dynamic_element_checks;
 import window_checks;
-import desktop_checks;
+import desktop_checks,desktop_key_checks;
 import path_checks, gradient_checks, shadow_checks, corner_checks, border_dash_checks;
 import font_checks, font_file_checks, font_metric_checks;
 import composition_checks_ui;
@@ -196,7 +196,7 @@ fn int main()
     custom_children_checks::run();
     dynamic_element_checks::run();
     window_checks::run();
-    desktop_checks::run();
+    desktop_checks::run();desktop_key_checks::run();
     path_checks::run();
     svg_checks::run(); svg_cache_checks::run(); asset_checks::run();
     svg_frame_checks::run(); gradient_checks::run(); shadow_checks::run(); corner_checks::run(); border_dash_checks::run();

@@ -183,10 +183,30 @@ fn void? Host.key_decision(&self, windows::AnyWindowHandle handle, input::KeyTic
 {
     State* state=host_state(self)!; windows::Record* record=target(state,handle)!;
     if (!ticket.present() || record.desktop.pending.window != ticket.window || record.desktop.pending.sequence != ticket.sequence) return input::STALE_KEY~;
+    if(record.desktop.decision_ready && record.desktop.decision_consumed!=consumed)return input::INVALID_EVENT~;
     state.busy=true; defer state.busy=false;
     record.desktop_busy=true; defer record.desktop_busy=false;
+    send_key_decision(record,ticket,consumed)!;
+}
+fn void? send_key_decision(windows::Record* record,input::KeyTicket ticket,bool consumed) @private
+{
     record.desktop.driver.key(record.desktop.driver.user,record.desktop.target,ticket,consumed)!;
-    record.desktop.pending={};
+    record.desktop.pending={};record.desktop.decision_ready=false;record.desktop.decision_consumed=false;
+}
+fn void settle_failed_key(windows::Record* record,input::KeyTicket ticket) @private
+{
+    record.desktop.decision_ready=true;record.desktop.decision_consumed=true;
+    // Preserve the original callback fault. A failed send leaves this exact
+    // conservative decision available to Host.retry_key_decision.
+    if(catch ignored=send_key_decision(record,ticket,true)){}
+}
+// Retry a scoped consumer's saved result without repeating application callbacks.
+fn void? Host.retry_key_decision(&self,windows::AnyWindowHandle handle)
+{
+    State* state=host_state(self)!;windows::Record* record=target(state,handle)!;
+    if(!record.desktop.decision_ready || !record.desktop.pending.present())return input::STALE_KEY~;
+    state.busy=true;defer state.busy=false;record.desktop_busy=true;defer record.desktop_busy=false;
+    send_key_decision(record,record.desktop.pending,record.desktop.decision_consumed)!;
 }
 // settings already uses DEVICE client pixels (for example Tree.text_input).
 fn bool? Host.text_input(&self, windows::AnyWindowHandle handle, input::TextInput settings)

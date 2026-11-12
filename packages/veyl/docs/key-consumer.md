@@ -81,3 +81,7 @@ chords remain untouched by intercepted input, including ordinary restored raw
 completion; explicit focus changes, Escape and other cancellation still apply.
 `raw_steps` counts entering raw routing even when no user callback executes.
 See [executed regression evidence](validation-stopped-key-capture.md).
+
+For automatic native key acknowledgement under Host ownership, use the
+[scoped desktop adapter](desktop-key-consumer.md). Standalone APIs keep their
+existing explicit transport boundary.

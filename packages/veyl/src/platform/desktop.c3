@@ -9,4 +9,4 @@ alias DrawFn=fn bool?(void* user, void* target, gpu::Quad[] quads, char[] text, 
 alias KeyFn=fn void?(void* user, void* target, input::KeyTicket ticket, bool consumed);
 alias TextFn=fn bool?(void* user, void* target, input::TextInput settings);
 struct Driver { void* user; OpenFn open; CloseFn close; PollFn poll; DrawFn draw; KeyFn key; TextFn text; PollRepaintFn poll_repaint; }
-struct Attachment { Driver driver; void* target; input::KeyTicket pending; bool needs_present; }
+struct Attachment { Driver driver; void* target; input::KeyTicket pending; bool needs_present,decision_ready,decision_consumed; }

@@ -159,6 +159,8 @@ optional QuickJS, precise VeryaOS/Lumen and Vortex/Ember & Ash proofs.
 
 - I.fonts: copied C3 Font family/weight/slant/stretch selector, canonical default + exact atlas identity, optional Font argument on shaping/measurement/caret/hit/selection APIs and Element.font; selected DirectWrite primary family lookup rejects unavailable families before formatting, native format selection matches metrics/raster/edit geometry; FontRegistry/FontFile add immutable copied in-memory font collections with explicit clone/take/release/weak upgrades, family enumeration and borrowed source selectors; raw objects private; Atlas.font_metrics returns copied design values with checked at_size scaling/baseline/underline helpers, character_metrics returns primary ideal glyph bounds/advance and explicit missing diagnostics; retained text service/cache/fallback and richer typography remain.
 
+- I.desktop_keys: gpui::desktop::keys<Target> scoped @dispatch/@dispatch_when over Host RoutedBatch entry + @expire/@expire_when over checked Window; actual consumer result sends native key decision, Host.retry_key_decision retries saved boolean without callback replay. Private driver/attachment, no raw OS handles.
+
 ## §V
 
 V1: every completion claim ! executed evidence; bootstrap ≠ full port.
@@ -510,6 +512,8 @@ V260: initial Windows placement ! copied OpenState/WindowBounds normal restore r
 
 V261: stopped key interception ! commit native modifier evidence then enter original captured raw path with propagation false, bypass resolver and lexical intercept after registered stop. First painted key wrapper checks propagation even when phase/type mismatch; focused keyboard-click precedes down wrappers then up wrappers. Matching first capture may restore raw/default/report propagation without binding resolution; absent restoration consumes input. Modifier finish cannot bypass stopped key pass. Pending chords unchanged except explicit defaults/focus cancellation; scoped fault/retirement/ownership guards retained. Headless native/portable checks only; T211 broader API/native integration remains open.
 
+V262: scoped desktop key consumption ! actual Window consumer result acknowledges matching Host native ticket before requested retirement. Pre-admission failure leaves ticket untouched; post-admission fault conservatively consumes native key and preserves original fault. Failed send stores immutable decision; repeat consumer rejects before callbacks, retry sends same decision without replay. Scoped Host/Window/target pins guard driver/application reentry and unwind before deferred close. Numeric/named dispatch and explicit expiry share consumer; no native ticket invented for replay/expiry. Driver-fake and full optimized native/portable checks; no live input qualification.
+
 ## §T
 
 id|status|task|cites
@@ -780,6 +784,10 @@ T216|x|native Windows background requests with source version gates, renderer al
 T217|x|typed WindowBounds and initial Windows windowed/maximized/fullscreen creation with hidden first-show/restore behavior|V260,V258,V199,I.window_controls,I.check
 
 T218|x|source-correct raw capture after stopped keystroke interception|V261,V252,V253,V254,V255,V257,I.elements,I.check
+
+T219|x|connect scoped Window key consumer to Host native acknowledgement and retry lifecycle|V262,V261,V252,V253,I.desktop_keys,I.elements,I.input,I.check
+
+T220|.|investigate and reduce reported prototype idle CPU and memory with actual wake/work/allocation evidence|V175,V198,V206,V224,I.check,I.run
 
 ## §B
 
@@ -1332,3 +1340,10 @@ B544|2026-11-12|restored raw default after stopped interception called ordinary 
 B545|2026-11-12|raw routing checked stopped flag after every path node even without a registered key wrapper|check only after painted wrapper; descendant capture and wrong-type ancestor regressions, V261
 B546|2026-11-12|live focused O1 compile overlapped source formatting; hash guard rejected changed input before execution|discard that attempt and run immutable key-stop verification wave; V175 drift guard worked
 B547|2026-11-12|API review regeneration referenced new validation document before it was created|create review evidence document then regenerate/check; no product behavior change, V175 unchanged
+B548|2026-11-12|Host macro draft nested assignment inside catch declaration, rejected by C3 parser|stage optional consumer outcome then inspect fault and value; V262 unchanged, syntax diagnostic
+B549|2026-11-12|Host fixture draft used nonexistent View read type and adopted sole target owner into root|use established entity/ComposeContext render contract and explicit root clone; V262 unchanged, fixture correction
+B550|2026-11-12|generic Host wrapper initially could not access private shared consumer macro across modules|adjust internal macro visibility/placement while retaining scoped checks; V262 unchanged, compiler admission diagnostic
+B551|2026-11-12|Host fixture bound action on child but dispatched with root arrival origin, so no accepting handler existed|focus actual committed clickable child before consumer checks; existing captured-path routing correct, V262 unchanged
+B552|2026-11-12|lexical callback return bypassed optional Host outcome branch and left native key pending|deferred conservative fault acknowledgement runs after consumer cleanup before Window close; send failure retains retry decision, V262
+B553|2026-11-12|Host fixture retained explicit target owner through Store.close after releasing root clone|release independent target lease before Store teardown; runtime OWNERS_REMAIN guard worked, V262 unchanged
+B554|2026-11-12|Host expiry fixture advanced clock to1000 then reused native ticket sequence2 as dispatch clock|keep fixture dispatch time monotonic after expiry; INVALID_CLOCK guard worked, V262 unchanged

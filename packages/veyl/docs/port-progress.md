@@ -202,3 +202,8 @@ T217 initial placement and restore queries close the three scoped Windows option
 T218 corrects stopped-interceptor raw capture, wrapper ordering and pending-prefix
 preservation; complete native checked/portable unchecked O1 and 67 tooling tests
 pass. No additional fixed-baseline criterion earned: 61% overall / 68% Windows.
+
+T219 connects actual scoped key completion to Host native decisions/retry and
+retirement ordering. Complete native checked/portable unchecked O1 and 67 tooling
+tests pass. Fixed-baseline planning remains61% overall /68% Windows; T220 tracks
+reported idle CPU/memory without claiming a measured baseline or improvement.
