@@ -39,6 +39,11 @@ fn void run() @noinline
         "Emoji successful palette colors and palette alpha remain while current-color layers ignore text foreground");
     scene.reset(); scene.glyph_sprite(mono_sprite,{20,20,{},1},foreground,0.5f)!!;
     checks::check(scene.count==1 && scene.quads[0].r==1 && scene.quads[0].a==0.1f,"Explicit raw PREFER_COLR sprite keeps its existing foreground behavior");
+    text::SubpixelSettings correction=text::subpixel_settings(1.8f,0.25f,false,0.625f);
+    scene.reset(); scene.glyph_line(instances[..],foreground,0.5f,correction)!!;
+    checks::check(scene.quads[0].image_mode==8 && scene.quads[0].gradient_x==0.625f && !scene.quads[1].image_mode,"Ordinary grayscale corrects but emoji OUTLINE remains raw black coverage");
+    scene.reset(); scene.glyph_line(palette[..],foreground,0.5f,correction)!!;
+    checks::check(scene.quads[0].image_mode==8 && scene.quads[1].image_mode==8 && scene.quads[0].a==0.5f && scene.quads[1].a==0.375f,"Both successful COLR current-color and palette planes preserve resolved ink alpha and grayscale settings");
     scene.reset();
     text::GlyphAtlasLayer[] tiles=text::glyph_sprite_layers(&scene.atlas,mono_sprite)!!;
     scene.@clip({24,19,1,1}) { scene.glyph_line(instances[1:1],{0,1,0,0},0.5f)!!; }!!;

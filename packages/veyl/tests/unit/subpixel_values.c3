@@ -18,6 +18,10 @@ fn void run()
     foreach(ratio:low.gamma_ratios)check(ratio==0,"Finite gamma below source table clamps to1");
     text::SubpixelSettings bad=source;bad.gamma_ratios[0]=bitcast((uint)0x7fc00000,float);
     check(!bad.valid(),"Nonfinite correction settings reject before transport");
+    check(!source.grayscale_contrast,"Factory keeps manual grayscale contrast identity default");
+    bad=source;bad.grayscale_contrast=bitcast((uint)0x7fc00000,float);check(!bad.valid(),"Nonfinite grayscale contrast rejects");
+    bad=source;bad.grayscale_contrast=-1;check(!bad.valid(),"Negative grayscale contrast rejects");
+    bad=source;bad.grayscale_contrast=11;check(!bad.valid(),"Out-of-range grayscale contrast rejects");
     bad=source;bad.contrast=-1;check(!bad.valid(),"Negative contrast is invalid");
 
     text::GlyphRasterRegistry registry;registry.init()!!;

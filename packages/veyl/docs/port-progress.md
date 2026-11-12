@@ -279,3 +279,14 @@ pass; App/observer sizes stay unchanged. Source mappings now86, explicitlypartia
 for these methods. No-window actions, grayscale/COLR correction and bitmap group
 opacity remain; fixed61%overall/68%Windows, Kit excluded. See
 docs/validation-emoji-actions.md and docs/app-global-actions.md.
+
+T246–T249 add distinct native grayscale contrast and glyph-only correction,
+App-only scoped action callbacks, typed persistent Window consumers and deferred
+captured-focus delivery. Full1183-input optimized native/portable suites pass;
+Vulkan/DX12 checked+unchecked grayscale oracles total128frames/2,621,440channels,
+zero mismatches. All73tooling andfournewstaticguards pass. A64-path verification
+probe improves372.091ms→35.2707ms without removing ancestor/link/hash checks.
+Native-activeAppselection, RGBhelperinput andemojierrorrecovery remain nextwork;
+COLRbitmap/groupopacity andbroaderqualification stayopen. Fixed61%overall/
+68%Windows;89reviewedmappings, semanticAPIcoverageunset, Kitexcluded. See
+docs/validation-grayscale-actions.md.

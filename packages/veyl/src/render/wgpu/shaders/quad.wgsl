@@ -239,7 +239,21 @@ fn underline_mask(in: Out) -> f32 {
     let distance = (st.y - sine) / sqrt(1.0 + derivative * derivative) * height;
     return clamp(0.5 - (abs(distance) - in.style.y * 0.5), 0.0, 1.0);
 }
+// GPUI alpha_correction.hlsl / Microsoft Terminal dwrite.cpp, Apache-2.0 / MIT.
+// Copyright Zed Industries and Microsoft Corporation; see third-party notices.
+// Encode only brightness input; C3 ink RGB and attachment blending stay linear.
+fn grayscale_glyph(in: Out) -> vec4f {
+    let encoded = select(1.055 * pow(in.color.rgb, vec3f(1.0 / 2.4)) - vec3f(0.055),
+                         in.color.rgb * 12.92, in.color.rgb <= vec3f(0.0031308));
+    let brightness = dot(encoded, vec3f(0.30, 0.59, 0.11));
+    let k = in.gradient.x * clamp(4.0 * (0.75 - brightness), 0.0, 1.0);
+    let raw = textureLoad(atlas, vec2i(floor(in.uv)), 0).r;
+    let x = raw * (k + 1.0) / (raw * k + 1.0);
+    let y = x + x * (1.0 - x) * ((in.color1.x * brightness + in.color1.y) * x + in.color1.z * brightness + in.color1.w);
+    return vec4f(in.color.rgb, clamp(y * in.color.a, 0.0, 1.0));
+}
 @fragment fn fs(in: Out) -> @location(0) vec4f {
+    if (in.style.z == 8) { return grayscale_glyph(in); }
     if (in.style.z == 6) { return vec4f(in.color.rgb, in.color.a * underline_mask(in)); }
     if (in.style.z == 3 || in.style.z == 4) { return vec4f(in.color.rgb, in.color.a * shadow_mask(in)); }
     if (in.style.z == 5) { return vec4f(in.color.rgb, in.color.a * border_mask(in)); }

@@ -310,13 +310,17 @@ fn int settings_parameters(dw::Object* factory,dw::Object** output)
 fn float settings_gamma(dw::Object* parameters)
 { return settings_failure==3 ? bitcast(0x7fc00000U,float) : settings_failure==4 ? 0 : saved_settings_api.gamma(parameters); }
 fn float settings_contrast(dw::Object* parameters)
-{ return settings_failure==5 ? -1 : saved_settings_api.contrast(parameters); }
+{ return settings_failure==5 ? -1 : settings_failure==11 ? 1.75f : saved_settings_api.contrast(parameters); }
 fn uint settings_geometry(dw::Object* parameters)
 { return settings_failure==6 ? 3 : saved_settings_api.geometry(parameters); }
+fn int settings_params1(dw::Object* params,dw::Guid* guid,dw::Object** output)
+{ int status=saved_settings_api.params1(params,guid,output); return settings_failure==7 ? -2147467259 : status; }
+fn float settings_grayscale(dw::Object* params)
+{ return settings_failure==8 ? bitcast(0x7fc00000U,float) : settings_failure==9 ? -1 : settings_failure==10 ? 11 : settings_failure==11 ? 0.625f : saved_settings_api.grayscale_contrast(params); }
 fn void settings()
 {
     uint baseline=dw::live_objects;
-    dw::Object* factory; dw::Object* parameters; defer { dw::release(&parameters); dw::release(&factory); }
+    dw::Object* factory; dw::Object* parameters; dw::Object* extended; defer { dw::release(&extended); dw::release(&parameters); dw::release(&factory); }
     int status=dw::create_factory(0,&dw::factory_guid,&factory);
     checks::check(dw::acquired(status,factory),"Independent SDK settings creates scoped DirectWrite factory");
     status=((SdkCreateParams)factory.table[10])(factory,&parameters);
@@ -324,9 +328,12 @@ fn void settings()
     float gamma=((SdkParamsFloat)parameters.table[3])(parameters);
     float contrast=((SdkParamsFloat)parameters.table[4])(parameters);
     uint geometry=((SdkParamsGeometry)parameters.table[6])(parameters);
+    dw::Guid sdk_params1={0x94413cf4,0xa6fc,0x4248,{0x8b,0x50,0x66,0x74,0x34,0x8f,0xca,0xd3}};
+    checks::check(dw::acquired(((dw::QueryObject)parameters.table[0])(parameters,&sdk_params1,&extended),extended),"Independent SDK RenderingParams1 interface opens");
+    float grayscale=((SdkParamsFloat)extended.table[8])(extended);
     text::SubpixelSettings actual=text::system_subpixel_settings()!!;
-    text::SubpixelSettings expected=text::subpixel_settings(gamma,contrast,geometry==2);
-    checks::check(actual.valid() && actual.contrast==contrast && actual.bgr==(geometry==2) && dw::live_objects==baseline+2,"Public copied settings match independent native contrast/BGR and retire their temporary objects");
+    text::SubpixelSettings expected=text::subpixel_settings(gamma,contrast,geometry==2,grayscale);
+    checks::check(actual.valid() && actual.grayscale_contrast==grayscale && actual.contrast==contrast && actual.bgr==(geometry==2) && dw::live_objects==baseline+3,"Public copied settings match independent native contrast/BGR and retire their temporary objects");
     for (uint i=0;i<4;i++) checks::check(actual.gamma_ratios[i]==expected.gamma_ratios[i],"System gamma is converted using the pinned gamma ratio table");
     text::SubpixelSettings identity=text::subpixel_settings(1,0,true);
     checks::check(identity.valid() && identity.bgr && !identity.contrast && !identity.gamma_ratios[0] && !identity.gamma_ratios[1] && !identity.gamma_ratios[2] && !identity.gamma_ratios[3],"Gamma1 and contrast0 explicitly disable correction while retaining BGR selection");
@@ -338,15 +345,19 @@ fn void settings()
     policy_query_value=1; checks::check(!text::system_subpixel_rendering(),"Successful standard smoothing SPI selects source grayscale preference");
     policy_query_result=0; checks::check(text::system_subpixel_rendering(),"SPI failure follows source intentional true fallback");
     saved_settings_api=dw::subpixel_settings_api;
-    dw::subpixel_settings_api={&settings_factory,&settings_parameters,&settings_gamma,&settings_contrast,&settings_geometry};
+    dw::subpixel_settings_api={&settings_factory,&settings_parameters,&settings_gamma,&settings_contrast,&settings_geometry,&settings_params1,&settings_grayscale};
     defer { dw::subpixel_settings_api=saved_settings_api; settings_failure=0; }
-    for (uint probe=1;probe<=6;probe++)
+    for (uint probe=1;probe<=10;probe++)
     {
         settings_failure=probe;
-        fault expected_fault=probe==1 ? text::GLYPH_RASTER_UNAVAILABLE : text::TEXT_FAILED;
-        checks::check(checks::@fault_is(text::system_subpixel_settings(),expected_fault) && dw::live_objects==baseline+2,
+        fault expected_fault=(probe==1 || probe==7) ? text::GLYPH_RASTER_UNAVAILABLE : text::TEXT_FAILED;
+        checks::check(checks::@fault_is(text::system_subpixel_settings(),expected_fault) && dw::live_objects==baseline+3,
             "Native settings failure/partial returned references/nonfinite gamma/zero gamma/contrast/geometry reject and release all temporary objects");
     }
+    settings_failure=11; actual=text::system_subpixel_settings()!!;
+    checks::check(actual.grayscale_contrast==0.625f && actual.contrast==1.75f && dw::live_objects==baseline+3,"Independent grayscale contrast getter never substitutes the subpixel contrast");
+    dw::subpixel_settings_api.params1=null;
+    checks::check(checks::@fault_is(text::system_subpixel_settings(),text::GLYPH_RASTER_UNAVAILABLE) && dw::live_objects==baseline+3,"Missing extended getter interface rejects without temporary acquisitions");
 }
 fn text::ShapedFontId first_font(text::TextLine line)
 { text::ShapedRun[1] runs; checks::check(line.copy_shaped_runs(0,runs[..])!!==1,"Fixture line exposes its original physical run"); return runs[0].font; }

@@ -1186,6 +1186,11 @@
       "date": "2026-11-12",
       "earned": 61,
       "note": "T244/T245 source renderer-selected emoji whole-device origins/phase0, foreground-independent black no-COLR fallback and App-global keyboard bubble callbacks pass1166-input frozen fullWindowschecked/portableunchecked O1. Both actualSDKglyphGPU modes total80frames1638400channels0mismatch/maxerror1; sourceownersclosebeforeupload.3new disposablecapture staticguards pass, canonical117; prior114rejections/72tooling scope remains4be43fe. App/ObserverSlot sizes unchanged, normal1MiBstack. Explicitpartial App.on_action/Window.paint_emoji source mappings raise reviewed mappings84to86;96sources5177lexicalitems, semanticcoverageunset. No newwholecriterion, fixed61overall/68Windows. No-windowdispatch/availability, grayscale/COLR correction/groupopacity and broadqualification remain open."
+    },
+    {
+      "date": "2026-11-12",
+      "earned": 61,
+      "note": "T246-T249 independent Params1 grayscale contrast/glyph-only source correction, App-only action scopes, persistent typed Window delivery/deferred focus identity and verification path efficiency pass1183-input frozen nativechecked/portableunchecked O1. FourVulkan/DX12 checked/unchecked grayscaleGPUruns total128frames2621440channels0mismatch/maxerror1, independentSDKslot8andcoverage proof.73tooling/fournewcapture-authority guards pass, canonical121; prior117staticchecks scopedearlier. Verification64pathprobe372.091ms->35.2707ms(10.55x), noUIperformanceclaim.89partial/auditedmappings, globalAPIcoverageunset. Native-activeAppfacade/RGBencodedhelperinput/emojierrorrecovery advanceasnextdraft; bitmapgroupopacity, legacyrawroutes andbroadqualification remain. Fixed61overall/68Windows, Kitexcluded."
     }
   ]
 }

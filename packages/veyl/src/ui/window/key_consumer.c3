@@ -315,6 +315,14 @@ fn bool? next_key_step(KeyDispatchState* work) @private
                 if(action.present)
                 {
                     work.propagate=action.entry.phase==elements::ActionPhase.CAPTURE;
+                    if(record.action_consumer)
+                    {
+                        work.propagate=deliver_element_action(work.window,action.entry)!;
+                        if(!work.propagate){accepted_key_action(work);work.stage=work.action_resume;}
+                        else {work.route.propagate();}
+                        if(record.remove_requested){work.result.retired=true;work.stage=KeyStage.FINISHED;}
+                        continue;
+                    }
                     return yield_key_step(work,KeyPhase.ACTION,work.action_event,action.entry,work.action_binding);
                 }
                 // After the complete Element bubble, visit matching App-owned

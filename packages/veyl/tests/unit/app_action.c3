@@ -1,5 +1,5 @@
 module app_action_checks;
-import gpui @public,gpui::app_action,gpui::app_action_capture,gpui::app_action_values;
+import gpui @public,gpui::app_action,gpui::app_action_capture,gpui::app_action_values,app_action_scope_checks;
 import gpui::app_keystroke_observation,app_keystroke_checks @public;
 import desktop_key_checks @public;
 import ui,ui::windows @public,input,input::bindings,key_consumer_checks @public,window_observation_checks @public,tree_chord_checks,std::io,libc;
@@ -9,21 +9,20 @@ struct Trace {uint calls,drops,clones,owners;uint[64] tags;bool registered;fakes
 struct Payload {Trace* trace;uint tag;Mode mode;}
 struct Owned {Trace* trace;bool live;}
 alias Capture=app_action_capture::View{Payload};
-Capture escaped;app_action_values::View escaped_event;windows::KeyControl escaped_control;
+Capture escaped;app_action_values::View escaped_event;gpui::AppActionControl escaped_control;
 gpui::Subscription current,late,older;excuse {EXPECTED_APP_ACTION_FAULT}
 fn void check(bool value,String message){if(!value){io::eprintfn("APP ACTION FAILED: %s",message);libc::exit(1);}}
 macro bool @fault_is(#expression,fault expected){if(catch error=#expression)return error==expected;return false;}
 fn void Owned.dispose(&self){if(self.live){self.trace.drops++;self.trace.owners--;*self={};}}
 fn Owned? Owned.clone(self){self.trace.clones++;self.trace.owners++;return self;}
-fn void? callback(Capture capture,app_action_values::View event,windows::KeyControl control,gpui::App* app,windows::Context window)
+fn void? callback(Capture capture,app_action_values::View event,gpui::AppActionControl control,gpui::App* app)
 {
     Payload payload=capture.read()!;Trace* trace=payload.trace;trace.tags[trace.calls++]=payload.tag;
     check(event.action()! != (ui::Action)0,"Global callback sees current candidate identity");
     if(escaped_control.observer.app && escaped_control.observer.slot!=control.observer.slot)
     {check(@fault_is(escaped_control.propagate(),gpui::STALE_APP_ACTION) || @fault_is(escaped_control.propagate(),gpui::STALE_SUBSCRIPTION),"Control from preceding handler cannot alter current handler");}
     escaped=capture;escaped_event=event;escaped_control=control;
-    check(@fault_is(control.prevent_default(),windows::INVALID_KEY_CONSUMER),"Global action control cannot spend raw default authority");
-    check(@fault_is(app.flush(),gpui::BORROW_CONFLICT),"Global callback retains active Window scope");
+    check(@fault_is(app.flush(),gpui::APP_ACTION_BUSY),"Global callback retains active Window scope");
     capture.set(payload)!;
     switch(payload.mode)
     {
@@ -39,11 +38,11 @@ fn void? callback(Capture capture,app_action_values::View event,windows::KeyCont
         case Mode.REENTER:
             windows::AnyWindowHandle saved=trace.fixture.a;trace.fixture.a=trace.fixture.b;defer trace.fixture.a=saved;consumer::Trace body;
             check(@fault_is(consumer::dispatch(trace.fixture,trace.map,consumer::down(input::Key.F8),50,&body),gpui::APP_ACTION_BUSY) && !body.intercepts,"Cross-window nested consumer rejects before input callbacks");
-        case Mode.RETIRE:window.remove_window()!;
+        case Mode.RETIRE:event.window()!.remove_window()!;
         default:
     }
 }
-fn void? owned_callback(app_action_capture::View{Owned} capture,app_action_values::View event,windows::KeyControl control,gpui::App* app,windows::Context window)
+fn void? owned_callback(app_action_capture::View{Owned} capture,app_action_values::View event,gpui::AppActionControl control,gpui::App* app)
 {Owned value=capture.clone_owned()!;value.trace.calls++;value.dispose();(void)event.action()!;}
 fn gpui::Subscription watch(fakes::Fixture* f,Trace* trace,uint tag,Mode mode,ui::Action action=(ui::Action)99)
 {return app_action::on_action{Payload}(&f.app,action,{trace,tag,mode},&callback)!!;}
@@ -87,12 +86,12 @@ fn void candidates_mutation_and_faults()
     current=watch(f,trace,4,Mode.CANCEL);result=consumer::dispatch(f,&map,consumer::down(input::Key.F8),3,&body)!!;
     check(!current.app && !result.commands && @fault_is(escaped.read(),gpui::STALE_APP_ACTION),"Self cancellation keeps capture valid through return then disposes it");
     current=watch(f,trace,5,Mode.FAIL);
-    check(@fault_is(consumer::dispatch(f,&map,consumer::down(input::Key.F8),4,&body),EXPECTED_APP_ACTION_FAULT) && !f.app.window_lifecycle.keys.action_frame && !windows::access(f.a)!!.key_dispatch && !current.status()!!.running,"Callback fault unwinds frame running flag and key consumer");current.cancel()!!;
+    check(@fault_is(consumer::dispatch(f,&map,consumer::down(input::Key.F8),4,&body),EXPECTED_APP_ACTION_FAULT) && !f.app.action_state.frame && !windows::access(f.a)!!.key_dispatch && !current.status()!!.running,"Callback fault unwinds frame running flag and key consumer");current.cancel()!!;
     trace.fixture=f;trace.map=&map;tree_chord_checks::build(&windows::access(f.b)!!.tree);current=watch(f,trace,6,Mode.REENTER);
     result=consumer::dispatch(f,&map,consumer::down(input::Key.F8),5,&body)!!;check(result.commands==1,"Rejected nested consumer leaves outer acceptance usable");current.cancel()!!;
-    current=watch(f,trace,12,Mode.ACCEPT);ulong serial=f.app.window_lifecycle.keys.action_serial;f.app.window_lifecycle.keys.action_serial=ulong::max;
-    check(@fault_is(consumer::dispatch(f,&map,consumer::down(input::Key.F8),5,&body),gpui::GENERATION_EXHAUSTED) && !f.app.window_lifecycle.keys.action_frame && !current.status()!!.running,"Global action serial exhaustion rejects without exposing callback scopes");
-    f.app.window_lifecycle.keys.action_serial=serial;current.cancel()!!;
+    current=watch(f,trace,12,Mode.ACCEPT);ulong serial=f.app.action_state.serial;f.app.action_state.serial=ulong::max;
+    check(@fault_is(consumer::dispatch(f,&map,consumer::down(input::Key.F8),5,&body),gpui::GENERATION_EXHAUSTED) && !f.app.action_state.frame && !current.status()!!.running,"Global action serial exhaustion rejects without exposing callback scopes");
+    f.app.action_state.serial=serial;current.cancel()!!;
     input::bindings::NamedKeymap* named=mem::new(input::bindings::NamedKeymap);defer mem::free(named);input::bindings::Stroke[1] stroke={{input::Key.F8,(input::Modifiers)0}};
     (void)named.add_binding(stroke[..],{.action=(ui::Action)98})!!;(void)named.add_binding(stroke[..],{.action=(ui::Action)99})!!;
     older=watch(f,trace,7,Mode.ACCEPT,(ui::Action)98);current=watch(f,trace,8,Mode.PROPAGATE);
@@ -108,12 +107,14 @@ fn void ownership()
     gpui::App* app=mem::new(gpui::App);app.init()!!;Trace* trace=mem::new(Trace);defer mem::free(trace);trace.owners=1;Owned value={trace,true};
     check(@fault_is(app_action::adopt{Owned}(app,(ui::Action)0,&value,&owned_callback),gpui::INVALID_CALLBACK) && value.live,"Rejected adoption preserves owned source");
     gpui::Subscription token=app_action::adopt{Owned}(app,(ui::Action)99,&value,&owned_callback)!!;
-    check(!value.live && !app.live_entities && !app.live_stores,"App capture needs no entity or registration Window");app.close()!!;mem::free(app);
-    check(trace.drops==1 && !trace.owners,"App close releases adopted action capture exactly once");
+    check(!value.live && !app.live_entities && !app.live_stores,"App capture needs no entity or registration Window");
+    check(!app.dispatch_global_action((ui::Action)99)!! && trace.calls==1 && trace.clones==1 && trace.drops==1 && trace.owners==1 && !app.window_lifecycle,"App-only callback can explicitly clone its owned capture without key report allocation");
+    app.close()!!;mem::free(app);
+    check(trace.drops==2 && !trace.owners,"App close releases adopted action capture exactly once after callback clone disposal");
     fakes::Fixture* f=consumer::fixture();input::bindings::Keymap map;consumer::Trace body;(void)map.bind({input::Key.F8,(input::Modifiers)0},(ui::Action)99)!!;
     value={trace,true};trace.owners=1;token=app_action::clone{Owned}(&f.app,(ui::Action)99,value,&owned_callback)!!;
     windows::KeyDispatchResult result=consumer::dispatch(f,&map,consumer::down(input::Key.F8),0,&body)!!;token.cancel()!!;value.dispose();
-    check(result.commands==1 && trace.clones==2 && trace.drops==4 && !trace.owners,"Explicit registration and scoped capture clones balance all owned drops");f.close();mem::free(f);
+    check(result.commands==1 && trace.clones==3 && trace.drops==5 && !trace.owners,"Explicit registration and scoped capture clones balance all owned drops");f.close();mem::free(f);
 }
 fn void host_completion()
 {
@@ -135,5 +136,5 @@ fn void host_completion()
 fn void run()
 {
     check(gpui::App::size<=65536,"Bounded App remains suitable for ordinary caller locals");
-    ownership();order_completion_and_elements();candidates_mutation_and_faults();host_completion();io::printn("App global action checks passed.");
+    app_action_scope_checks::run();ownership();order_completion_and_elements();candidates_mutation_and_faults();host_completion();io::printn("App global action checks passed.");
 }

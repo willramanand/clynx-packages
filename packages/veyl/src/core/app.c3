@@ -109,6 +109,7 @@ struct App
     DependencyCapture capture;
     DependencyReadObserver* dependency_reads;
     WindowLifecycleState* window_lifecycle;
+    AppActionState* action_state;
     InvalidationSink[LIMIT] window_sinks;
 }
 
@@ -155,6 +156,7 @@ fn void? close_preflight(App* self,uint allowed_owned_resources=0) @private
     validate_app(self)!;
     if (self.global_mutating) return GLOBAL_BUSY~;
     if (self.dependency_reads) return BORROW_CONFLICT~;
+    if (app_action_running(self)) return APP_ACTION_BUSY~;
     frame_close_preflight(self)!;
     if (self.active_scopes || self.reserved_creations || self.flushing || self.live_entities || self.live_stores || self.live_resources>allowed_owned_resources || (self.current_windows && self.current_windows.depth) || (self.tasks && self.tasks.live_leases) ||
         (self.background && (self.background.live_dedicated_leases || has_sender_owners(self.background))))
@@ -186,6 +188,7 @@ fn void? App.close(&self)
     if (self.current_windows) { mem::free(self.current_windows); self.current_windows=null; }
     if (self.creations) { mem::free(self.creations); self.creations=null; }
     close_lifecycle(self);
+    if(self.action_state){mem::free(self.action_state);self.action_state=null;}
     self.closed = true;
 }
 
@@ -358,6 +361,7 @@ fn uint? App.flush(&self)
 {
     validate_app(self)!;
     if (self.flushing) return REENTRANT_FLUSH~;
+    if (app_action_running(self)) return APP_ACTION_BUSY~;
     if (self.global_mutating) return GLOBAL_BUSY~;
     if (self.active_scopes || self.reserved_creations || (self.current_windows && self.current_windows.depth)) return BORROW_CONFLICT~;
     validate_effects(self)!;

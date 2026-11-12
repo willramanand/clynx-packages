@@ -46,6 +46,13 @@ fn void cached_replay() @noinline
     check(f.renders[0]==2 && f.renders[1]==2,"Settings change invalidates both nested snapshots before packet restore");
     context.opaque=false;f.trees[0].set_glyph_render_context(context,settings)!!;frame_text_cache_checks::draw(f)!!;
     check(f.renders[0]==3 && !modes(&f.trees[0],7),"Opacity capability change invalidates retained RGB packets");
+    check(modes(&f.trees[0],8)>0,"Transparent context retains corrected A8 glyphs");
+    uint renders=f.renders[0]; settings.grayscale_contrast=0.625f;
+    f.trees[0].set_glyph_render_context(context,settings)!!;frame_text_cache_checks::draw(f)!!;
+    check(f.renders[0]==renders+1,"Grayscale contrast alone invalidates cached packets");
+    frame_text_cache_checks::draw(f)!!;
+    check(f.renders[0]==renders+1 && modes(&f.trees[0],8)>0,"Corrected A8 cache hit restores glyph packets");
+    foreach(q:f.trees[0].quads()!!)if(q.image_mode==8)check(q.gradient_x==0.625f && q.color1_a==settings.gamma_ratios[3],"A8 cache replay preserves independent contrast and gamma ratios");
     f.close();mem::free(f);
 }
 platform::desktop::TextRenderingCapabilities host_capabilities={true,true};uint capability_queries;
@@ -111,7 +118,7 @@ fn void run() @noinline
     check(tree.state.committed_epoch==committed && tree.state.window_text.cache.frame==frame && modes(&tree,7)>0,"Abort retains committed RGB scene and text-cache frame");
     check(tree.state.scene.atlas.glyphs.count==fills,"Abort leaves committed glyph shelf authority unchanged");
     context.supported=false;tree.set_glyph_render_context(context,settings)!!;draw(&tree,label)!!;
-    check(!modes(&tree,7) && modes(&tree,0)>0,"Unsupported device selects actual grayscale glyph raster");
+    check(!modes(&tree,7) && modes(&tree,8)>0,"Unsupported device selects corrected grayscale glyph raster");
     context.supported=true;context.system_recommended=false;tree.set_glyph_render_context(context,settings)!!;draw(&tree,label)!!;
     check(!modes(&tree,7),"Platform default honors system grayscale");
     draw(&tree,label.text_rendering(ui::GlyphTextRenderingMode.SUBPIXEL))!!;
@@ -127,7 +134,7 @@ fn void run() @noinline
     draw(&tree,label.text_rendering(ui::GlyphTextRenderingMode.SUBPIXEL))!!;
     check(!modes(&tree,7),"Explicit element mode still requires opaque target");
     context.opaque=true;context.settings_available=false;tree.set_glyph_render_context(context,settings)!!;draw(&tree,label)!!;
-    check(!modes(&tree,7),"Settings failure falls back to grayscale");
+    check(!modes(&tree,7) && !modes(&tree,8) && modes(&tree,0)>0,"Settings failure falls back to raw grayscale coverage");
     context.settings_available=true;context.system_recommended=true;tree.set_glyph_render_context(context,settings)!!;
     ui::style::Refinement rendering=ui::style::refinement().with_text_rendering(ui::GlyphTextRenderingMode.GRAYSCALE);
     draw(&tree,label.refine(rendering)!!)!!;check(!modes(&tree,7),"Style refinement forwards explicit grayscale to built-in paint");
@@ -145,6 +152,11 @@ fn void run() @noinline
     check(modes(&tree,7)>0,"Explicit child platform-default resets inherited grayscale to system policy");
     draw(&tree,label.opacity(0.5f))!!;
     foreach(q:tree.quads()!!)if(q.image_mode==7)check(q.a==0.5f && q.color1_a==settings.gamma_ratios[3],"Element opacity fades RGB text ink while preserving gamma coefficients");
+    context.mode=ui::GlyphTextRenderingMode.GRAYSCALE;tree.set_glyph_render_context(context,settings)!!;
+    draw(&tree,label.opacity(0.5f))!!;
+    check(modes(&tree,8)>0,"Explicit grayscale Tree emits corrected glyphs under element opacity");
+    foreach(q:tree.quads()!!)if(q.image_mode==8)check(q.a==0.5f && q.color1_a==settings.gamma_ratios[3],"Scoped element opacity changes A8 ink alpha without scaling gamma payload");
+    context.mode=ui::GlyphTextRenderingMode.PLATFORM_DEFAULT;tree.set_glyph_render_context(context,settings)!!;
     scaled_alignment(&tree,label,font,settings);
     if(platform::capabilities().shaped_text)
     {

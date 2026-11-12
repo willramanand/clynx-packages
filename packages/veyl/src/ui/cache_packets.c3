@@ -23,7 +23,7 @@ fn CacheSkip? capture_cache_ranges(ui::Scene* scene,CacheRange[] ranges,CachePac
     for (uint index=0;index<count;index++)
     {
         gpu::Quad quad=scene.quads[source_indices[index]];
-        if (quad.image_mode!=0 && quad.image_mode!=1 && quad.image_mode!=7) continue;
+        if (quad.image_mode!=0 && quad.image_mode!=1 && quad.image_mode!=7 && quad.image_mode!=8) continue;
         if (quad.image_mode==0 && quad.u==0 && quad.v==0 && ((!quad.uw && !quad.vh) || (quad.uw==1 && quad.vh==1))) continue;
         bool rgba=quad.image_mode==1 || quad.image_mode==7;
         uint width=rgba ? image::WIDTH : text::WIDTH; uint height=rgba ? image::HEIGHT : text::HEIGHT;

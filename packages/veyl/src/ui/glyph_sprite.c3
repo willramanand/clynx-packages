@@ -37,10 +37,14 @@ fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement 
         math::abs((long)placement.device_x)>1000000 || math::abs((long)placement.device_y)>1000000) return INVALID_RECT~;
     if (self.count<0 || self.count>self.quads.len) return SCENE_FULL~;
     if (entry.info.raster.layers>text::GLYPH_RASTER_LAYER_LIMIT) return text::INVALID_TEXT~;
+    if (!settings.valid()) return INVALID_RECT~;
     bool subpixel=entry.info.raster.kind==text::GlyphRasterKind.SUBPIXEL;
+    // Pinned emoji OUTLINE/NOCOLOR wraps raw black RGBA, bypassing correction.
+    // Successful COLR planes still receive correction for their resolved ink.
+    bool grayscale=!(paint==GlyphPaintPolicy.EMOJI && entry.info.raster.kind==text::GlyphRasterKind.OUTLINE) &&
+        (settings.grayscale_contrast || settings.gamma_ratios[0] || settings.gamma_ratios[1] || settings.gamma_ratios[2] || settings.gamma_ratios[3]);
     if (subpixel)
     {
-        if (!settings.valid()) return INVALID_RECT~;
         image::validate_glyph_tile(&self.images,entry.image_tile)!;
     }
     uint atlas_width=subpixel ? image::WIDTH : text::WIDTH;
@@ -68,6 +72,11 @@ fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement 
         {
             quad.image_mode=7; quad.color1_r=settings.gamma_ratios[0]; quad.color1_g=settings.gamma_ratios[1]; quad.color1_b=settings.gamma_ratios[2]; quad.color1_a=settings.gamma_ratios[3];
             quad.gradient_x=settings.contrast; quad.gradient_y=settings.bgr ? 1 : 0;
+        }
+        else if (grayscale)
+        {
+            quad.image_mode=8; quad.color1_r=settings.gamma_ratios[0]; quad.color1_g=settings.gamma_ratios[1]; quad.color1_b=settings.gamma_ratios[2]; quad.color1_a=settings.gamma_ratios[3];
+            quad.gradient_x=settings.grayscale_contrast;
         }
         staged[count++]=quad;
     }

@@ -14,7 +14,9 @@ $backend=Get-VerificationBackend $root $waveState $config.targets.'windows-x64'
 $mode=if($Unchecked){'unchecked'}else{'checked'}
 $optimization=if($Fast){'-O0'}else{'-O1'}
 $name=[IO.Path]::GetFileNameWithoutExtension($Entry)
-$output=Get-VerificationOutput $root $waveState "focused-$name" "$mode-$($optimization.TrimStart('-'))" "build/focused-$name/$mode-$($optimization.TrimStart('-'))"
+$case="focused-$name"
+if($waveState){$case+='-'+$optimization.TrimStart('-').ToLowerInvariant()}
+$output=Get-VerificationOutput $root $waveState $case $mode "build/focused-$name/$mode-$($optimization.TrimStart('-'))"
 New-Item -ItemType Directory -Path $output -Force|Out-Null
 $inputRoot=if($waveState){$waveState.InputRoot}else{$root}
 $focused=@(foreach($path in @($Include)+@($Entry)){

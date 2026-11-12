@@ -33,8 +33,9 @@ Current status and remaining packages:
    checked grayscale fallback and real prototype integration. See
    [subpixel text](cleartype-text.md). T244 adds source whole-pixel emoji origins
    and foreground-independent black no-COLR fallback; see [emoji paint](emoji-text.md).
-   Source grayscale correction, native color-error recovery and COLR bitmap/group
-   opacity behavior still require closure. Pinned Windows
+   T246 adds [retained grayscale correction](grayscale-text.md). Legacy whole-line
+   raw routes, RGB correction input domain, native color-error recovery and COLR
+   bitmap/group opacity still require closure. Pinned Windows
    direct_write.rs719–741 explicitly rasterizes COLR only;834–849 falls back to
    monochrome black RGBA. Embedded SVG/bitmap glyphs and COLR paint trees are
    extensions beyond that pinned Windows raster path, rather than Windows parity

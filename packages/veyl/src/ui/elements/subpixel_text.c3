@@ -13,7 +13,7 @@ fn void? Tree.set_glyph_render_context(&self,ui::GlyphRenderContext context,text
     bool changed=!state.glyph_context_enabled || state.glyph_context.supported!=context.supported ||
         state.glyph_context.opaque!=context.opaque || state.glyph_context.mode!=context.mode ||
         state.glyph_context.system_recommended!=context.system_recommended || state.glyph_context.settings_available!=context.settings_available ||
-        state.glyph_settings.contrast!=settings.contrast || state.glyph_settings.bgr!=settings.bgr;
+        state.glyph_settings.grayscale_contrast!=settings.grayscale_contrast || state.glyph_settings.contrast!=settings.contrast || state.glyph_settings.bgr!=settings.bgr;
     for(uint i=0;i<4;i++)changed=changed || state.glyph_settings.gamma_ratios[i]!=settings.gamma_ratios[i];
     state.glyph_context=context;state.glyph_settings=settings;state.glyph_context_enabled=true;
     if(changed){state.layout_dirty=true;self.app.dirty=true;}
@@ -44,7 +44,8 @@ fn void? paint_retained_glyph_line(State* state,NodeData* node,text::StyledTextL
     }
     ui::StyledGlyphLineInfo info=state.staging.prepare_styled_line_glyphs_for_renderer(context,line,
         work.instances,work.operations,x,y,height,state.device_scale,text::TextAlignment.START,{},node.style.color_palette)!;
-    state.staging.styled_glyph_line(work.instances[:info.instances],work.operations[:info.operations],1,state.glyph_settings)!;
+    text::SubpixelSettings settings=context.settings_available ? state.glyph_settings : (text::SubpixelSettings){.contrast=1};
+    state.staging.styled_glyph_line(work.instances[:info.instances],work.operations[:info.operations],1,settings)!;
 }
 fn void? paint_service_glyphs(State* state,NodeData* node,float x,float y) @noinline @private
 {

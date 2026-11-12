@@ -149,6 +149,16 @@ class VerificationWave(unittest.TestCase):
         result = self.helper('Get-VerificationWave $root $env:WAVE_TEST_MANIFEST | Out-Null', success=False)
         self.assertIn('source membership hash drift', result.stderr)
 
+    @unittest.skipUnless(os.name == 'nt', 'NTFS junction behavior requires Windows')
+    def test_new_junction_is_rejected_after_an_earlier_valid_call(self):
+        result = self.helper(
+            'Resolve-VerificationWorkspacePath $root "src/common/core.c3" -MustExist | Out-Null; '
+            'New-Item -ItemType Junction -Path (Join-Path $root "linked") '
+            '-Target (Join-Path $root "src/common") | Out-Null; '
+            'Resolve-VerificationWorkspacePath $root "linked/core.c3" -MustExist | Out-Null',
+            success=False)
+        self.assertIn('cannot traverse a link', result.stderr)
+
     def test_live_edits_and_new_files_do_not_change_config_or_membership(self):
         self.freeze()
         frozen = json.loads(self.manifest.read_text(encoding='utf-8'))

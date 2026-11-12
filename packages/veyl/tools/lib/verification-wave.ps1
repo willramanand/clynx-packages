@@ -7,14 +7,17 @@ function Resolve-VerificationWorkspacePath($Root, [string]$Path, [switch]$MustEx
     if ($resolved -ne $workspace -and !$resolved.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw "Verification path escapes workspace: $Path" }
     $ancestor=$resolved
     while ($ancestor -and $ancestor.Length -ge $workspace.Length) {
-        if (Test-Path -LiteralPath $ancestor) {
-            $item=Get-Item -LiteralPath $ancestor -Force
-            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Verification paths cannot traverse a link: $ancestor" }
-        }
+        # Native attribute reads keep the same per-call ancestor checks without
+        # repeatedly constructing PowerShell filesystem objects for every input.
+        # Do not cache ancestors: a later call must notice a newly created link.
+        try { $attributes=[IO.File]::GetAttributes($ancestor) }
+        catch [IO.FileNotFoundException] { $attributes=0 }
+        catch [IO.DirectoryNotFoundException] { $attributes=0 }
+        if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Verification paths cannot traverse a link: $ancestor" }
         if ($ancestor -eq $workspace) { break }
-        $ancestor=Split-Path $ancestor -Parent
+        $ancestor=[IO.Path]::GetDirectoryName($ancestor)
     }
-    if ($MustExist -and !(Test-Path -LiteralPath $resolved -PathType Leaf)) { throw "Missing verification input: $Path" }
+    if ($MustExist -and ![IO.File]::Exists($resolved)) { throw "Missing verification input: $Path" }
     return $resolved
 }
 

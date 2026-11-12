@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "dd950dc6bc2d66a3f4df4722314e48ccaf8136d36dd5a03acfb3d6447470240e",
+  "parity_map_digest": "f4e02e45b52d960eb4b764b708da3e0691ab83fd9f45f7ad5adebd17b6db1779",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -4510,7 +4510,7 @@
       "id": "crates/gpui/src/app.rs::App::method::on_action",
       "status": "partial",
       "review": {
-        "reason": "T245/V288 implements matching App-owned keyboard bubble handlers after Element propagation, newest-first default consumption, explicit typed capture cancellation/clone and accepted command/report/Host completion. Callback currently carries a checked Window context; no-window App dispatch and general availability remain open. C3 Action IDs/owned subscriptions replace Rust dynamic action types/permanent Rc closures.",
+        "reason": "T245/T247 V288/V290 provide checked App-owned global captures with keyboard Window bubble default consumption and App-only newest-first delivery default propagation. App-scoped controls, optional Window accessor, effect/FIFO dispatch, cancellation and owned cleanup execute. Explicit subscriptions/Action IDs/bounded C3 owners adapt Rust closures. Native-active App dispatch facade and arbitrary typed action payload/catalog integration remain separate at this milestone.",
         "implementation": [
           {
             "path": "src/core/app_action.c3",
@@ -4523,8 +4523,8 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-emoji-actions.md",
-            "detail": "Executed focused native/portable order, propagation, fault, ownership and Host completion checks; combined frozen scope tracked separately."
+            "path": "docs/validation-grayscale-actions.md",
+            "detail": "Frozen App-only and Window keyboard/Host regressions, including deferred-effect invocation and absence of raw default authority."
           }
         ]
       }
@@ -103110,7 +103110,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::dispatch_action",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T248/V291 supplies a persistent typed Window consumer and committed Element/global routes. Deferred requests capture Window generation and weak logical focus, resolve current binding at FIFO delivery and fall back to root; availability reads committed paths without callbacks. Actual model mutations, Host completion, cancellation and report/chord isolation execute. Explicit C3 consumer binding, copied Action IDs, bounded state and checked faults adapt callback ownership. Arbitrary per-dispatch typed action payloads/dynamic action catalog and wider Window facade remain open.",
+        "implementation": [
+          {
+            "path": "src/ui/window/actions.c3",
+            "detail": "Checked consumer/propagation and current/explicit-focus availability."
+          },
+          {
+            "path": "src/ui/window/actions_typed.c3",
+            "detail": "Owned capture, weak model upgrade and fresh callback scopes."
+          },
+          {
+            "path": "src/ui/window/programmatic_actions.c3",
+            "detail": "Deferred captured-focus delivery via shared App FIFO."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-grayscale-actions.md",
+            "detail": "Complete frozen native/portable runtime and focused model/Host/deferred lifecycle regressions; full API coverage remains unset."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -103902,7 +103925,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::is_action_available",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T248/V291 supplies a persistent typed Window consumer and committed Element/global routes. Deferred requests capture Window generation and weak logical focus, resolve current binding at FIFO delivery and fall back to root; availability reads committed paths without callbacks. Actual model mutations, Host completion, cancellation and report/chord isolation execute. Explicit C3 consumer binding, copied Action IDs, bounded state and checked faults adapt callback ownership. Arbitrary per-dispatch typed action payloads/dynamic action catalog and wider Window facade remain open.",
+        "implementation": [
+          {
+            "path": "src/ui/window/actions.c3",
+            "detail": "Checked consumer/propagation and current/explicit-focus availability."
+          },
+          {
+            "path": "src/ui/window/actions_typed.c3",
+            "detail": "Owned capture, weak model upgrade and fresh callback scopes."
+          },
+          {
+            "path": "src/ui/window/programmatic_actions.c3",
+            "detail": "Deferred captured-focus delivery via shared App FIFO."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-grayscale-actions.md",
+            "detail": "Complete frozen native/portable runtime and focused model/Host/deferred lifecycle regressions; full API coverage remains unset."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -103922,7 +103968,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::is_action_available_in",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T248/V291 supplies a persistent typed Window consumer and committed Element/global routes. Deferred requests capture Window generation and weak logical focus, resolve current binding at FIFO delivery and fall back to root; availability reads committed paths without callbacks. Actual model mutations, Host completion, cancellation and report/chord isolation execute. Explicit C3 consumer binding, copied Action IDs, bounded state and checked faults adapt callback ownership. Arbitrary per-dispatch typed action payloads/dynamic action catalog and wider Window facade remain open.",
+        "implementation": [
+          {
+            "path": "src/ui/window/actions.c3",
+            "detail": "Checked consumer/propagation and current/explicit-focus availability."
+          },
+          {
+            "path": "src/ui/window/actions_typed.c3",
+            "detail": "Owned capture, weak model upgrade and fresh callback scopes."
+          },
+          {
+            "path": "src/ui/window/programmatic_actions.c3",
+            "detail": "Deferred captured-focus delivery via shared App FIFO."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-grayscale-actions.md",
+            "detail": "Complete frozen native/portable runtime and focused model/Host/deferred lifecycle regressions; full API coverage remains unset."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -151822,11 +151891,11 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 86,
+    "reviewed_items": 89,
     "statuses": {
       "adapted": 78,
-      "partial": 8,
-      "unreviewed": 5091
+      "partial": 11,
+      "unreviewed": 5088
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

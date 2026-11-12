@@ -63,6 +63,13 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
             & "$Output/preferences-sdk.exe" | Out-Host
             if ($LASTEXITCODE) { throw 'Preferences readonly SDK checks failed.' }
         }
+        $grayscaleSdk=Join-Path $ProjectSourceRoot 'tests/platform/windows/grayscale_params_sdk.cpp'
+        if (Test-Path -LiteralPath $grayscaleSdk) {
+            & $cl.FullName /nologo /std:c++17 /W4 /WX /O2 /MD "/Fo$Output/grayscale-sdk.obj" "/Fe$Output/grayscale-sdk.exe" $grayscaleSdk /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" | Out-Host
+            if ($LASTEXITCODE) { throw 'Grayscale rendering parameters SDK compilation failed.' }
+            & "$Output/grayscale-sdk.exe" | Out-Host
+            if ($LASTEXITCODE) { throw 'Grayscale rendering parameters SDK checks failed.' }
+        }
         $accessibilityPacket=Join-Path $ProjectSourceRoot 'tests/platform/windows/accessibility_packets.c'
         if (Test-Path -LiteralPath $accessibilityPacket) {
             & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/accessibility-window-check.obj" "/Fe$Output/accessibility-window-check.exe" $accessibilityPacket /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib windowscodecs.lib | Out-Host
