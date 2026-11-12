@@ -142,3 +142,11 @@ Caller-driven cache frame hooks do not imply automatic UI Frame/Window integrati
 The denominator is unchanged: **54% overall /60% Windows**, Kit excluded. All51
 selected reviewed records are scoped adapted; thousands of other lexical items
 remain unreviewed, so audited global API coverage stays unset.
+
+T163 adds retained styled/forced glyph packets, foreground and intrinsic COLR
+colors, backgrounds and decorations. All four650-input native/portable O1 modes,
+both12-frame GPU comparisons and58 relevant tooling checks pass, plus the changed
+verification-entrypoint check. [Evidence](validation-t163.md) preserves remaining
+wrap/callback/qualification limits. The next delivery prioritizes broad core-only
+Windows app/platform/service integration. Fixed progress stays **54% overall /
+60% Windows**, Kit excluded; no global API percentage is inferred.

@@ -18,6 +18,7 @@ import prewarm_font_checks, prewarm_font_probe_checks;
 import glyph_query_checks, glyph_query_probe_checks;
 import missing_glyph_checks, missing_glyph_probe_checks;
 import fractional_element_checks;
+import styled_glyph_line_checks, styled_glyph_line_probe_checks;
 import text_system_checks, text_system_probe_checks;
 import fallback_checks, fallback_probe_checks;
 import text_wrap_plan_checks;
@@ -126,6 +127,7 @@ fn int main()
     glyph_query_checks::run(); glyph_query_probe_checks::run();
     missing_glyph_checks::run(); missing_glyph_probe_checks::run();
     fractional_element_checks::run();
+    styled_glyph_line_checks::run(); styled_glyph_line_probe_checks::run();
     owned_focus_checks::run(); tracked_focus_checks::run();
     glyph_image_checks::run(); glyph_image_probe_checks::run();
     glyph_raster_checks::run(); glyph_raster_probe_checks::run();

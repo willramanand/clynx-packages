@@ -1085,6 +1085,11 @@
       "date": "2026-11-11",
       "earned": 54,
       "note": "T160–T162 implement exact captured-glyph queries, generation-scoped reporting transport/receiver/reset and fractional Element/editor sizing. Four642-input native/portable O1 modes, all65 compiler rejections,58 relevant tooling and eight API tests pass. Source review closes original TEXT-08 metrics/cache/fallback facade criterion within bounded Windows C3 policy: exact dual maps/frame hooks/provider/source/scalar caches. Caller-driven Frame/Window integration, App delivery/full paint/cursor remain TEXT-09; raster/qualification remain TEXT-07/TEXT-10. Criterion/denominators unchanged. Fixed54/100 overall and54/90 Windows (60%), Kit excluded;51 selected scoped-adapted records are not global API coverage."
+    },
+    {
+      "date": "2026-11-11",
+      "earned": 54,
+      "note": "T163 adds retained styled/forced glyph operation packets with background/decor/flat-COLR integration and staged raster/Atlas/Scene publication. All four650-input O1 suites, both12-frame independent GPU modes and58 relevant tooling checks plus entrypoint tooling pass. Broader Windows prototype app/options/services now run in parallel; detailed API audits/polish deferred behind functional breadth. Fixed54/100 overall and54/90 Windows (60%), Kit excluded; global API coverage unset."
     }
   ]
 }

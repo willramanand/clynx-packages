@@ -38,3 +38,12 @@ See [CPU/GPU evidence](validation-t149.md) and the opt-in headless
 `tools/check-glyph-pixels.ps1 [-Unchecked] [-Wave manifest]` runner. Force-width,
 Window DPI integration, source BGRA/gamma and broad GPU/font/platform qualification
 are separate work.
+
+T163 adds `Scene.prepare_styled_line_glyphs` and `Scene.styled_glyph_line`:
+copied instance/operation slices preserve foregrounds, backgrounds, solid/wavy
+underline, strike and flat-COLR colors with original or forced glyph positions.
+Paint-time height and alignment are independent of layout. Output geometry uses
+device pixels; original measurements remain logical. Background-only preparation
+does not raster/upload. Source endpoint/empty-background quirks remain explicit.
+See [combined verification](validation-t163.md) and
+`tools/check-styled-line-pixels.ps1 [-Unchecked] [-Wave manifest]`.

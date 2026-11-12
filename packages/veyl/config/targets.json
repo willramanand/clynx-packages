@@ -115,6 +115,7 @@
     "tests/support/line_wrapper.c3",
     "tests/support/prewarm_fonts.c3",
     "tests/support/glyph_queries.c3",
-    "tests/support/missing_glyphs.c3"
+    "tests/support/missing_glyphs.c3",
+    "tests/support/styled_glyph_line.c3"
   ]
 }

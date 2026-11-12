@@ -4,6 +4,12 @@ This run applies the six acceleration changes authorized on 2026-11-11. GPUI Kit
 remains excluded and the existing explicit C3 ownership/private ABI rules apply.
 No GSD workflow is introduced.
 
+The later user steering makes a broad runnable Windows prototype the next
+delivery. Reuse working engines, parallelize major app/platform/service batches
+and verify them together. Keep detailed method-by-method audit and polish off
+that delivery's critical path. Full GPUI implementation/API parity remains the
+final objective; prototype breadth is reported separately from the fixed score.
+
 1. **Method-level inventory.** Pin source bytes and Git identities, inventory
    declarations/methods/reexports, and map reviewed behavior to C3 implementation
    and evidence. Keep unreviewed, conditional, macro and external reachability

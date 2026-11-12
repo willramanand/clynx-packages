@@ -8,8 +8,11 @@ fallback, and add forced glyph lines. T155–T159 add fractional retained/Atlas 
 retained styled single/multiline services, pooled fragment wrapping/truncation and
 prewarm dispatch. T160–T162 add stored-glyph queries, reporting transport and
 fractional Element/editor sizing, closing the font-metrics/cache/fallback facade
-milestone. Current priorities are App reporting delivery, complete styled/color
-painting and remaining stored-line services, then the core/platform breadth. See
+milestone. T163 connects retained styled/forced glyph rendering with native color
+layers. The next delivery is a broad core-only Windows prototype: composed app
+screens, window options/controls/lifecycle and native desktop services run in
+parallel. Detailed remaining API audits and polish follow functional breadth;
+the complete GPUI core/parity objective remains unchanged. See
 [remaining text work](docs/text-service-next.md) and the fixed
 [progress ledger](docs/port-progress.md): 54% overall / 60% Windows, excluding Kit.
 The implementation notes below retain their historical milestone sequence.
