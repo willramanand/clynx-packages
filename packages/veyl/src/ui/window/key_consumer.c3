@@ -1,0 +1,252 @@
+// Selected GPUI window.rs dispatch/replay/action behavior, Zed
+// f0d896f2c18a543335eb155f729d36b624695591, Apache-2.0.
+// Explicit checked C3 scopes and heap staging; no caller-authored handled report.
+module ui::windows;
+import gpui @public,input,input::bindings @public,input::listeners,ui,ui::elements @public;
+import ui::text_input,text::editing,platform::clipboard;
+alias kb=module input::bindings;alias elements=module ui::elements;
+excuse {INVALID_KEY_CONSUMER,STALE_KEY_CONTROL,KEY_CONSUMER_BUSY}
+enum InputPreference : uint {CHARACTER_INPUT,KEY_BINDINGS}
+enum KeyPhase : uint {INTERCEPT,ACTION,RAW}
+struct KeyStep {KeyPhase phase;input::Event event;elements::ActionEntry action;bool binding,default_prevented;InputPreference preference;}
+struct KeyDispatchResult {bool consumed,pending,retired;uint commands,raw_steps;}
+struct KeyControl {Context window;gpui::ScopeToken model;ulong step;}
+enum KeyStage @private {INTERCEPT,RESOLVE,ITEM,ACTION,FALLBACK,RAW,RAW_DONE,FINISHED}
+struct KeyDispatchState @private
+{
+    Context window;gpui::ScopeToken model;gpui::EntityId owner;Record* record;
+    kb::Keymap map;kb::NamedKeymap named;bool conditional,expiry,composing;
+    input::Event original,raw,action_event;ulong now,step_serial;
+    elements::ChordResult batch;uint item,fallback,retries;
+    elements::KeyMatch match;elements::ActionRoute route;kb::Candidates candidates;uint candidate;
+    kb::ScopePath scopes;
+    KeyStage stage,raw_resume,action_resume;KeyStep step;KeyDispatchResult result;
+    bool yielding,propagate,prevented,editor_called,editor_handled,token_spent,raw_current,action_binding,raw_open;
+    input::listeners::DefaultToken token;
+}
+fn bool consumer_event(input::Kind kind) @private
+{
+    return kind==input::Kind.KEY_DOWN || kind==input::Kind.KEY_UP || kind==input::Kind.MODIFIERS_CHANGED || kind==input::Kind.MODIFIERS_SYNC ||
+        kind==input::Kind.TEXT || kind==input::Kind.TEXT_BOUNDARY || kind==input::Kind.COMPOSITION_START || kind==input::Kind.COMPOSITION_UPDATE ||
+        kind==input::Kind.COMPOSITION_COMMIT || kind==input::Kind.COMPOSITION_END;
+}
+fn InputPreference key_preference(KeyDispatchState* work,input::Event event) @private
+{
+    elements::State* state=work.record.tree.state;
+    bool editable=elements::focus_entry(state.focus_entries[:state.focus_count],state.focused).editable;
+    return event.key_text.mode==input::KeyTextMode.PREFER_CHARACTER && editable ? InputPreference.CHARACTER_INPUT:InputPreference.KEY_BINDINGS;
+}
+fn KeyDispatchState*? key_control(KeyControl control) @private
+{
+    gpui::ScopeRecord* scope=gpui::validate_scope(control.model,true)!;Record* record=context_data(control.window)!;
+    KeyDispatchState* work=record.key_dispatch;
+    if(!work || !work.yielding || work.model.app!=control.model.app || work.model.generation!=control.model.generation ||
+        work.model.slot!=control.model.slot || !scope.entity.equals(work.owner) || work.step_serial!=control.step)return STALE_KEY_CONTROL~;
+    return work;
+}
+fn void? KeyControl.propagate(self){key_control(self)!.propagate=true;}
+fn void? KeyControl.stop_propagation(self){key_control(self)!.propagate=false;}
+fn void? KeyControl.prevent_default(self)
+{KeyDispatchState* work=key_control(self)!;if(work.step.phase!=KeyPhase.RAW)return INVALID_KEY_CONSUMER~;work.prevented=true;}
+fn InputPreference? KeyControl.input_preference(self){KeyDispatchState* work=key_control(self)!;return key_preference(work,work.step.event);}
+fn void? KeyControl.contexts(self,kb::ScopePath* output)
+{KeyDispatchState* work=key_control(self)!;if(!output)return INVALID_KEY_CONSUMER~;*output=work.scopes;}
+fn text::editing::DispatchOutcome? KeyControl.edit(self,ui::text_input::Controller* controller,elements::ElementId target,text::editing::Buffer* buffer,platform::clipboard::Service clipboard={})
+{
+    KeyDispatchState* work=key_control(self)!;
+    if(work.step.phase!=KeyPhase.RAW || work.editor_called || !controller || !buffer)return INVALID_KEY_CONSUMER~;
+    if(work.prevented || !work.propagate)return {};
+    if(!work.record.tree.focused()!.equals(target) || !work.record.tree.edit_action()!)return {};
+    text::editing::DispatchOutcome outcome=controller.dispatch_outcome(&work.record.tree,target,buffer,work.raw,clipboard,work.token)!;
+    work.editor_called=true;work.token_spent=true;work.editor_handled=outcome.handled;return outcome;
+}
+fn void? key_scopes(KeyDispatchState* work) @private
+{
+    elements::State* state=work.record.tree.state;
+    elements::ElementId origin=state.focused.slot?state.focused:state.action_root;
+    work.record.tree.key_scopes(origin,&work.scopes)!;
+}
+fn KeyDispatchState*? begin_key_dispatch(Context window,gpui::EntityId owner,kb::Keymap* map,kb::NamedKeymap* named,input::Event event,ulong now,bool expiry,bool composing) @private
+{
+    Record* record=context_data(window)!;
+    if(window.handle.registry.app.global_mutating)return gpui::GLOBAL_BUSY~;
+    if(record.key_dispatch || record.tree.state.key_consumer)return KEY_CONSUMER_BUSY~;
+    if(!expiry && (!event.valid() || !consumer_event(event.kind)))return input::INVALID_EVENT~;
+    if((map==null)==(named==null) || (map && !map.valid()) || (named && !named.valid()))return kb::INVALID_MAP~;
+    (void)elements::chord_tree(&record.tree,now)!;
+    KeyDispatchState* work=mem::new(KeyDispatchState);defer catch mem::free(work);
+    work.window=window;work.owner=owner;work.record=record;work.now=now;work.expiry=expiry;work.composing=composing;
+    work.original=event;work.conditional=named!=null;if(map)work.map=*map;if(named)work.named=*named;
+    work.stage=expiry?KeyStage.RESOLVE:KeyStage.INTERCEPT;key_scopes(work)!;
+    record.key_dispatch=work;record.tree.state.key_consumer=true;return work;
+}
+fn void close_key_dispatch(KeyDispatchState* work) @private
+{
+    if(!work)return;Record* record=work.record;
+    if(work.raw_open && !work.token_spent){if(catch ignored=record.tree.cancel_default(work.token)){};}
+    record.tree.state.key_consumer_access=false;record.tree.state.key_consumer=false;record.key_dispatch=null;
+    record.dirty=true;work.window.handle.registry.app.dirty=true;mem::free(work);
+}
+fn bool yield_key_step(KeyDispatchState* work,KeyPhase phase,input::Event event,elements::ActionEntry action={},bool binding=false) @private
+{
+    work.step_serial++;work.yielding=true;
+    work.step={phase,event,action,binding,work.prevented,key_preference(work,event)};return true;
+}
+fn void start_raw(KeyDispatchState* work,input::Event event,bool current,KeyStage resume) @private
+{work.raw=event;work.raw_current=current;work.raw_resume=resume;work.stage=KeyStage.RAW;}
+fn void? start_command(KeyDispatchState* work,elements::KeyMatch match) @private
+{
+    elements::Tree* tree=&work.record.tree;work.match=match;work.candidate=0;
+    if(!match.keys.valid() || !match.evidence.valid(match.keys))return elements::STALE_ROUTE~;
+    work.action_event=kb::evidence_event(&match.evidence,match.keys,match.keys.count-1);work.action_event.repeat=match.repeat;
+    if(work.conditional)
+    {
+        work.route=tree.binding_route_when(&work.named,match,work.composing)!;
+        elements::ConditionalDispatch* captured=elements::conditional_dispatch(tree,&work.named)!;defer mem::free(captured);
+        work.candidates=captured.resolved.map.candidates(match.keys,captured.resolved.contexts.storage[:captured.resolved.contexts.count],match.repeat,&match.evidence)!;
+    }
+    else
+    {
+        work.route=tree.binding_route(&work.map,match,work.composing)!;
+        work.candidates={.count=1};work.candidates.storage[0]={match.action,match.context,true};
+    }
+    work.action_binding=true;work.action_resume=KeyStage.ITEM;work.stage=KeyStage.ACTION;
+}
+fn void? finish_raw(KeyDispatchState* work) @private
+{
+    elements::Tree* tree=&work.record.tree;bool handled=work.prevented || !work.propagate || work.editor_handled;
+    elements::KeyOutcome outcome;
+    if(!work.prevented && work.propagate && !work.editor_handled && (work.raw.kind==input::Kind.KEY_DOWN || work.raw.kind==input::Kind.KEY_UP))
+    {
+        if(work.token_spent)
+        {
+            if(work.raw.key_text.mode!=input::KeyTextMode.PREFER_CHARACTER)outcome=tree.key_outcome(work.raw.key,work.raw.kind==input::Kind.KEY_DOWN,work.raw.repeat,work.raw.modifiers)!;
+        }
+        else {outcome=elements::complete_key_default(tree,work.raw,work.token)!;work.token_spent=true;}
+        handled|=outcome.handled;
+    }
+    if(!work.token_spent){tree.cancel_default(work.token)!;work.token_spent=true;}
+    work.raw_open=false;if(work.raw_current)work.result.consumed|=handled;
+    work.stage=work.raw_resume;
+    if(outcome.action)
+    {
+        work.route=tree.action_route(outcome.action)!;work.action_event=work.raw;work.action_binding=false;work.action_resume=work.raw_resume;
+        work.candidates={.count=1};work.candidates.storage[0]={.action=outcome.action,.consumed=true};work.candidate=0;work.stage=KeyStage.ACTION;
+    }
+}
+fn void accepted_key_action(KeyDispatchState* work) @private
+{
+    work.result.commands++;
+    if(work.action_binding && !work.batch.retry && !work.expiry)work.result.consumed=true;
+}
+fn bool? next_key_step(KeyDispatchState* work) @private
+{
+    Record* record=context_data(work.window)!;elements::Tree* tree=&record.tree;
+    if(record.key_dispatch!=work)return STALE_KEY_CONTROL~;
+    record.tree.state.key_consumer_access=true;defer record.tree.state.key_consumer_access=false;
+    if(record.remove_requested)
+    {
+        if(work.yielding && work.step.phase==KeyPhase.ACTION && !work.propagate)accepted_key_action(work);
+        if(work.yielding && work.step.phase==KeyPhase.RAW && work.raw_current)work.result.consumed|=work.editor_handled || work.prevented || !work.propagate;
+        work.yielding=false;work.result.retired=true;work.result.pending=false;work.stage=KeyStage.FINISHED;return false;
+    }
+    if(work.yielding)
+    {
+        work.yielding=false;
+        switch(work.step.phase)
+        {
+            case KeyPhase.INTERCEPT:
+                if(!work.propagate)
+                {
+                    // Native modifier evidence precedes interception even when
+                    // the binding/default path is suppressed by this callback.
+                    (void)record.tree.state.modifiers.update(work.original)!;
+                    work.result.consumed=true;work.stage=KeyStage.FINISHED;
+                }
+            case KeyPhase.ACTION:
+                if(!work.propagate)
+                {
+                    accepted_key_action(work);
+                    work.stage=work.action_resume;
+                }
+                else {work.route.propagate();}
+            case KeyPhase.RAW:finish_raw(work)!;
+        }
+        if(record.remove_requested){work.result.retired=true;work.stage=KeyStage.FINISHED;}
+    }
+    while(true)
+    {
+        switch(work.stage)
+        {
+            case KeyStage.INTERCEPT:
+                work.stage=KeyStage.RESOLVE;work.propagate=true;
+                if(work.original.kind==input::Kind.KEY_DOWN)return yield_key_step(work,KeyPhase.INTERCEPT,work.original);
+                if(work.original.kind==input::Kind.MODIFIERS_CHANGED || work.original.kind==input::Kind.MODIFIERS_SYNC)
+                {
+                    input::ModifierState preview=record.tree.state.modifiers;
+                    input::Key recognized=preview.update(work.original)!;
+                    if(recognized!=input::Key.NONE)return yield_key_step(work,KeyPhase.INTERCEPT,{.kind=input::Kind.KEY_DOWN,.key=recognized});
+                }
+            case KeyStage.RESOLVE:
+                input::Event event=work.original;
+                if(event.key_text.mode==input::KeyTextMode.PREFER_CHARACTER && key_preference(work,event)==InputPreference.KEY_BINDINGS)event.key_text.mode=input::KeyTextMode.PREVIEW;
+                key_scopes(work)!;
+                if(work.expiry)
+                {
+                    if(work.conditional){tree.expire_chords_when(&work.named,work.now,&work.batch,work.composing)!;}
+                    else {tree.expire_chords(&work.map,work.now,&work.batch,work.composing)!;}
+                }
+                else
+                {
+                    if(work.conditional){tree.key_chords_when(&work.named,event,work.now,&work.batch,work.composing)!;}
+                    else {tree.key_chords(&work.map,event,work.now,&work.batch,work.composing)!;}
+                }
+                if(!work.batch.retry && work.batch.pending)work.result.consumed=true;
+                work.item=0;work.stage=KeyStage.ITEM;
+            case KeyStage.ITEM:
+                if(work.item<work.batch.count)
+                {
+                    elements::ChordItem item=work.batch.storage[work.item++];
+                    if(item.kind==elements::ChordKind.COMMAND){start_command(work,item.command)!;}
+                    else {start_raw(work,item.key.event(),false,KeyStage.ITEM);}
+                    continue;
+                }
+                if(work.batch.retry)
+                {
+                    if(++work.retries>input::CAPACITY)return INVALID_KEY_CONSUMER~;
+                    if(work.batch.has_retry_input)work.original=work.batch.retry_input;
+                    work.stage=KeyStage.RESOLVE;continue;
+                }
+                if(!work.expiry && !work.batch.consumed){start_raw(work,work.original,true,KeyStage.FINISHED);continue;}
+                work.stage=KeyStage.FINISHED;
+            case KeyStage.ACTION:
+                elements::ActionStep action=tree.next_action(&work.route)!;
+                if(action.present)
+                {
+                    work.propagate=action.entry.phase==elements::ActionPhase.CAPTURE;
+                    return yield_key_step(work,KeyPhase.ACTION,work.action_event,action.entry,work.action_binding);
+                }
+                if(++work.candidate<work.candidates.count)
+                {work.route=tree.action_route(work.candidates.storage[work.candidate].action,work.match.origin)!;continue;}
+                if(work.action_binding){work.fallback=0;work.stage=KeyStage.FALLBACK;}
+                else {work.stage=work.action_resume;}
+            case KeyStage.FALLBACK:
+                if(work.fallback<work.batch.unhandled_count)
+                {
+                    uint index=work.fallback++;bool current=!work.batch.retry && !work.expiry && work.fallback==work.batch.unhandled_count;
+                    start_raw(work,work.batch.unhandled_input[index].event(),current,KeyStage.FALLBACK);continue;
+                }
+                work.stage=KeyStage.ITEM;
+            case KeyStage.RAW:
+                work.editor_called=false;work.editor_handled=false;work.token_spent=false;work.prevented=false;
+                bool keyboard=work.raw.kind==input::Kind.KEY_DOWN || work.raw.kind==input::Kind.KEY_UP;
+                elements::EventResult raw=elements::dispatch_tree_event(tree,work.raw,false,keyboard)!;
+                work.result.raw_steps++;work.token=raw.token;work.raw_open=true;work.propagate=raw.propagate;work.prevented=raw.default_prevented;
+                work.stage=KeyStage.RAW_DONE;
+                if(work.propagate)return yield_key_step(work,KeyPhase.RAW,work.raw);
+            case KeyStage.RAW_DONE:finish_raw(work)!;
+            case KeyStage.FINISHED:
+                work.result.pending=record.tree.state.chords.resolver.buffered.count!=0;return false;
+        }
+    }
+}

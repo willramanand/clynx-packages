@@ -50,6 +50,7 @@ struct KeyOutcome {ui::Action action;bool handled;}
 fn KeyOutcome? Tree.key_outcome(&self, input::Key key, bool down, bool repeat = false, input::Modifiers modifiers = (input::Modifiers)0)
 {
     State* state = validate_tree(self)!;
+    if(state.key_consumer && !state.key_consumer_access)return FRAME_BUSY~;
     if (state.active) return FRAME_BUSY~;
     if (!input::known_key(key) || key == input::Key.NONE || !input::valid_modifiers(modifiers)) return input::INVALID_EVENT~;
     if (state.layout_dirty) return STALE_LAYOUT~;

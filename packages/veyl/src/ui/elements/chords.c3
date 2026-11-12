@@ -26,7 +26,7 @@ struct ChordResult
     ChordItem[CHORD_PACKETS + 1] storage;
     uint count;
     bool consumed, retry, pending, cancelled;
-    // Ordered command delivery may find no handler in any candidate. Preserve
+    // Command delivery may find no handler in any candidate. Preserve
     // its original input for ordinary replay without a second native translation.
     ChordKey[CHORD_PACKETS + 1] unhandled_input;
     uint unhandled_count;
@@ -114,7 +114,7 @@ fn void resolved_packets(ChordResult* result, Tree* tree, State* state, bindings
     foreach (packet : prior.packets[:prior.count])
     {
         if (packet.stroke_index >= first) { result.storage[result.count++] = {.kind = ChordKind.INPUT, .key = packet.key}; }
-        else if (map.ordered) { result.unhandled_input[result.unhandled_count++] = packet.key; }
+        else { result.unhandled_input[result.unhandled_count++] = packet.key; }
     }
 }
 fn void? append_key(ChordState* chords, input::Event event, uint index) @private
@@ -133,9 +133,10 @@ fn bool text_intent(input::Event event) @private =>
 fn bool cancellation_event(input::Kind kind) @private =>
     kind == input::Kind.PRESS || kind == input::Kind.CANCEL || kind == input::Kind.RESIZE || kind == input::Kind.FOCUS_OUT || kind == input::Kind.FOCUS_IN ||
     kind == input::Kind.WHEEL || kind == input::Kind.WHEEL_HORIZONTAL || kind == input::Kind.KEYBOARD_LAYOUT || kind == input::Kind.COMPOSITION_UPDATE || kind == input::Kind.COMPOSITION_COMMIT || kind == input::Kind.COMPOSITION_END;
-fn State*? chord_tree(Tree* tree, ulong now) @private
+fn State*? chord_tree(Tree* tree, ulong now,bool query=false) @private
 {
     State* state = validate_tree(tree)!;
+    if(!query && (listener_tree_busy(tree) || (state.key_consumer && !state.key_consumer_access)))return FRAME_BUSY~;
     if (state.active) return FRAME_BUSY~;
     if (state.layout_dirty) return STALE_LAYOUT~;
     if (state.binding_exhausted || state.issued_generation == ulong::max) return GENERATION_EXHAUSTED~;
@@ -151,7 +152,7 @@ fn bool? Tree.cancel_chords(&self)
 }
 fn uint? Tree.chord_wait(&self, ulong now)
 {
-    State* state = chord_tree(self, now)!;
+    State* state = chord_tree(self, now,true)!;
     reconcile_timeout_owner(state, now)!;
     return state.chords.resolver.wait_ms(now);
 }
@@ -333,7 +334,8 @@ fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, 
             if (delivery.kind == bindings::DeliveryKind.COMMAND)
             {
                 result.storage[result.count++] = {.kind = ChordKind.COMMAND, .command = chord_match(self, state, map, origin, delivery.command, paired_mask)};
-                if (eligible.ordered)
+                // The scoped consumer must also replay numeric commands whose
+                // real action route contains no accepting handler.
                 {
                     foreach (packet : candidate.packets[:candidate.count])
                     {
@@ -351,14 +353,14 @@ fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, 
 
 fn bindings::PendingStatus? Tree.chord_status(&self, ulong now)
 {
-    State* state = chord_tree(self, now)!;
+    State* state = chord_tree(self, now,true)!;
     reconcile_timeout_owner(state, now)!;
     return state.chords.resolver.status(now);
 }
 fn void? Tree.pending_input(&self, ulong now, bindings::PendingInputSnapshot* output)
 {
     if (!output) return bindings::INVALID_RESOLVER~;
-    State* state = chord_tree(self, now)!;
+    State* state = chord_tree(self, now,true)!;
     bindings::Resolver* stage = mem::new(bindings::Resolver); defer mem::free(stage);
     *stage = state.chords.resolver;
     bool resumed = refresh_paused_resolver(state, stage, now)!;

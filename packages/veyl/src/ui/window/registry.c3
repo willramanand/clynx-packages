@@ -24,6 +24,7 @@ struct Record @private
     input::Size desktop_size; bool dpi_known;
     desktop::Attachment desktop;preferences::FrameBinding frame_preferences;
     WindowPropertyStore* properties;
+    KeyDispatchState* key_dispatch;
 }
 struct Slot @private { Record* record; ulong generation, order; }
 struct Registry

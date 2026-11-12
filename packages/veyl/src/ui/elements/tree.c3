@@ -331,6 +331,7 @@ struct State @private
     ChordState chords;
     gpui::ReleaseWatch pause_watch;
     gpui::PendingInputSource* pending_input_source;
+    bool key_consumer,key_consumer_access;
     gpui::EntityId pause_owner;
     input::ModifierState modifiers;
     bindings::NamedKeymap command_map;
@@ -441,7 +442,7 @@ fn void? Tree.init(&self, gpui::App* app)
 fn void? Tree.close(&self)
 {
     State* state = validate_tree(self)!;
-    if (state.active || listener_tree_busy(self)) return FRAME_BUSY~;
+    if (state.active || state.key_consumer || listener_tree_busy(self)) return FRAME_BUSY~;
     if(state.pending_input_source)
     {
         uint guard=enter_listener_tree(self)!;defer leave_listener_tree(guard);
@@ -524,7 +525,7 @@ fn void copy_description(State* state, NodeData* node, Element element, image::R
 fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
 {
     State* state = validate_tree(tree)!;
-    if (state.active || listener_tree_busy(tree)) return FRAME_BUSY~;
+    if (state.active || state.key_consumer || listener_tree_busy(tree)) return FRAME_BUSY~;
     if (!finite_rect(viewport) || !valid_element(root)) return INVALID_ELEMENT~;
     root.hard_text=false;
     if (root.shaped)

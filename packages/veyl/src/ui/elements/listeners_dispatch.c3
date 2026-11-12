@@ -158,7 +158,7 @@ fn void? route_listener_event(State* state,input::Event event,listeners::Routing
     }
 }
 fn EventResult? Tree.dispatch_event(&self,input::Event event)
-{return dispatch_tree_event(self,event);}
+{if(validate_tree(self)!.key_consumer)return FRAME_BUSY~;return dispatch_tree_event(self,event);}
 fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_applied=false,bool key_defaults_deferred=false) @private
 {
     State* state=validate_tree(self)!;
