@@ -896,3 +896,5 @@ T204–T207 retained cursors, nested/named/anchored cache replay and checked ref
 T208/T209/T210 Window property observers, disjoint deferred-cache replay and typed SPI-aware scrolling pass1038-input four O1 modes,101CF and67tools. Fixed60%overall/67%Windows; pending/global keys, cached list closure and internal drag continue. See docs/validation-properties-deferred-wheel.md.
 
 T212/T214 complete uniform-list and decoration cached replay. Combined1042-input native checked/portable unchecked O1 entries and individual four-mode focused suites pass; T212 complete1040-input four modes pass. Fixed60%overall/67%Windows. Variable retention/external wrappers remain; implementation continues solo. See docs/validation-uniform-decoration-cache.md.
+
+T213 internal typed drag/session/terminal AnyView preview passes1055-input native checked/portable unchecked integration, focused native/portable O1 drag suites and103ownership rejections. External file routing separation has real red/green proof. Fixed60%overall/67%Windows; broader input/gesture/native qualification remains. See docs/validation-internal-drag.md.

@@ -100,6 +100,7 @@ struct App
     CreationState* creations;
     CreationBridge creation_bridge;
     FrameState* frames;
+    InternalDragBridge* internal_drag; // borrowed; explicit UI registry is an App resource
     ulong background_identity;
     DependencyCapture capture;
     DependencyReadObserver* dependency_reads;

@@ -1,6 +1,7 @@
 // Behavioral adaptation of GPUI Window dispatch_mouse_event/key_down_up_event
 // and Div's paint-time click state (Zed Apache-2.0, pinned f0d896f2c18a...).
 module ui::elements;
+import ui::drag @public;
 import input::listeners @public,input,ui,gpui;
 alias listeners=module input::listeners;
 fn input::MouseButton listener_button(input::Event event) @private
@@ -35,7 +36,7 @@ fn void? click_group(ListenerNode* node,input::Event event,listeners::Routing* r
 }
 fn void? mouse_click_step(State* state,ListenerNode* node,input::Event event,listeners::Phase phase,listeners::Routing* route) @private
 {
-    if(!node.enabled || (!node.click && !node.aux))return;
+    if(!node.enabled || (!node.click && !node.aux && !node.drag_source))return;
     bool hover=node.hit.contains(event.x,event.y);
     if(event.kind==input::Kind.PRESS && phase==listeners::Phase.BUBBLE)
     {
@@ -64,6 +65,7 @@ fn void? mouse_click_step(State* state,ListenerNode* node,input::Event event,lis
 fn void? mouse_node(State* state,ListenerNode* node,input::Event event,listeners::Phase phase,listeners::Routing* route) @private
 {
     if(!node.enabled)return;
+    drag_node(state,node,event,phase,route)!;if(!route.propagate)return;
     if(phase==listeners::Phase.BUBBLE)
     {
         mouse_click_step(state,node,event,phase,route)!;
@@ -163,6 +165,9 @@ fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_ap
     if(state.active || listener_tree_busy(self))return FRAME_BUSY~;
     if(state.listeners){state.listeners.token={};state.listeners.token_used=true;}
     if(!event.valid()||input::file_kind(event.kind))return input::INVALID_EVENT~;
+    ui::drag::Registry* drag_dispatch;
+    if(event.kind==input::Kind.MOVE||event.kind==input::Kind.PRESS||event.kind==input::Kind.RELEASE)drag_dispatch=ui::drag::begin_dispatch(self.app)!;
+    defer ui::drag::end_dispatch(drag_dispatch,event.kind==input::Kind.RELEASE);
     if(!has_event_listeners(state))
     {
         track_cursor_event(state,event)!;

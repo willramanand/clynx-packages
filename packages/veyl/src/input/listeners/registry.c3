@@ -1,4 +1,5 @@
 module input::listeners;
+import ui::drag @public;
 import gpui @public,ownership,ownership::lease @public,input,platform::services;
 fn void? registry_ok(Registry* registry) @private
 {
@@ -51,10 +52,11 @@ fn void? admit(Registry* registry,Spec spec,void* source) @private
     if(!spec.valid() || !source)return INVALID_LISTENER~;
     foreach(slot:registry.leases.slots)if(slot.alive && slot.value.data.payload==source)return gpui::BORROW_CONFLICT~;
 }
-fn Listener? publish(Registry* registry,Spec spec,void* capture,void* payload,typeid value_type,DeliverFn deliver,DropFn drop) @private
+fn Listener? publish(Registry* registry,Spec spec,void* capture,void* payload,typeid value_type,DeliverFn deliver,DropFn drop,typeid drag_type={},ui::drag::Item drag_item={}) @private
 {
     Data* data=mem::new(Data);defer catch mem::free(data);
-    *data={registry,capture,payload,value_type,deliver,drop,spec};
+    if((spec.kind>=Kind.DRAG_START)!=(bool)drag_type)return INVALID_LISTENER~;
+    *data={registry,capture,payload,value_type,deliver,drop,spec,drag_type,drag_item};
     Owner token=registry.leases.new((Resource){data})!;return {registry,token};
 }
 fn Registry*? scope_registry(Scope scope) @private

@@ -194,3 +194,5 @@ T204/T205/T206/T207 pass1020C four O1 combined modes;101CF/67tools on precedingB
 T208/T209/T210 pass1038-input four O1 integration modes,101ownership rejections and67tooling checks. Window properties/deferred cache/typed scrolling are implemented; original wider criteria remain open. Fixed60%overall/67%Windows; [evidence](validation-properties-deferred-wheel.md).
 
 T212/T214 uniform-list/decoration cache replay passes combined1042-input native checked/portable unchecked integration and individual four-mode focused suites. Fixed60%overall/67%Windows; variable retention remains. [Evidence](validation-uniform-decoration-cache.md).
+
+T213 internal typed drag and preview integration pass;103ownership checks. No full INPUT-07 award: fixed60%overall/67%Windows. [Evidence](validation-internal-drag.md).

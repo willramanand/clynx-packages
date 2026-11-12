@@ -1,7 +1,7 @@
 // Retained frame cursor requests follow GPUI window.rs CursorStyleRequest and
 // Div style.mouse_cursor, Zed Industries Apache-2.0, pinned f0d896f2.
 module ui::elements;
-import platform::cursor @public,platform::windowing,ui,input,std::math;
+import ui::drag @public,platform::cursor @public,platform::windowing,ui,input,std::math;
 alias cursor=module platform::cursor;alias cw=module platform::windowing;
 struct CursorRegion @private {ui::Rect bounds;cw::CursorStyle style;}
 struct CursorTree @private {
@@ -49,7 +49,7 @@ fn cw::CursorStyle? Tree.cursor_at(&self,float x,float y)
     return hit.action?cw::CursorStyle.POINTING_HAND:cw::CursorStyle.ARROW;
 }
 fn cursor::Selection? Tree.current_cursor(&self)
-{State* state=validate_tree(self)!;if(state.active)return FRAME_BUSY~;if(!state.committed_epoch||state.layout_dirty)return STALE_LAYOUT~;CursorTree* tree=state.cursors;if(!tree||!tree.hovered)return{};return{self.cursor_at(tree.x,tree.y)!,true};}
+{State* state=validate_tree(self)!;if(state.active)return FRAME_BUSY~;if(!state.committed_epoch||state.layout_dirty)return STALE_LAYOUT~;CursorTree* tree=state.cursors;if(!tree||!tree.hovered)return{};platform::cursor::Request drag_cursor=ui::drag::active_cursor(self.app)!;return{drag_cursor.enabled?drag_cursor.style:self.cursor_at(tree.x,tree.y)!,true};}
 fn void? track_cursor_event(State* state,input::Event event) @private
 {
     bool point=event.kind==input::Kind.MOVE||event.kind==input::Kind.PRESS||event.kind==input::Kind.RELEASE||event.kind==input::Kind.WHEEL||event.kind==input::Kind.WHEEL_HORIZONTAL;

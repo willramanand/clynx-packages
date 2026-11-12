@@ -25,17 +25,24 @@ fn bool? capture_deferred_region(State* state,uint index,ScrollDelta shift,ui::R
     DeferredRecord* entry=&state.nodes[index].deferred;
     if (!entry.enabled || entry.visiting) return false;
     if (entry.captured) return DEFERRED_CYCLE~;
+    if(state.drag_preview_root==index+1){
+        shift={state.nodes[index].layout_bounds.x-state.drag_preview_position.x,state.nodes[index].layout_bounds.y-state.drag_preview_position.y};scroll_parent=0;
+    }
     entry.shift=shift; entry.scroll_parent=scroll_parent; entry.captured=true; return true;
 }
-fn uint deferred_round(State* state,uint[] output,bool captured_only=true) @private
+fn uint deferred_round(State* state,uint[] output,bool captured_only=true,int layer=-1) @private
 {
     uint count=0;
     foreach (index,node : state.nodes[:state.node_count])
     {
         if (!node.deferred.enabled || (captured_only && (!node.deferred.captured || node.deferred.prepared))) continue;
+        bool terminal=terminal_drag_node(state,(uint)index);if(layer>=0&&terminal!=(bool)layer)continue;
         uint at=count;
-        while (at && state.nodes[output[at-1]].deferred.options.priority>node.deferred.options.priority)
-        { output[at]=output[at-1]; at--; }
+        while(at){
+            bool prior=terminal_drag_node(state,output[at-1]);
+            if(!((prior&&!terminal)||(prior==terminal&&state.nodes[output[at-1]].deferred.options.priority>node.deferred.options.priority)))break;
+            output[at]=output[at-1];at--;
+        }
         output[at]=(uint)index; count++;
     }
     return count;
@@ -43,10 +50,11 @@ fn uint deferred_round(State* state,uint[] output,bool captured_only=true) @priv
 fn void? prepare_deferred_regions(State* state) @private
 {
     uint order=0;
-    for (uint depth=0;depth<DEFERRED_DEPTH_LIMIT;depth++)
-    {
-        uint[LIMIT] pending; uint count=deferred_round(state,pending[..]);
-        if (!count) return;
+    for(int layer=0;layer<2;layer++){
+      for (uint depth=0;depth<DEFERRED_DEPTH_LIMIT;depth++)
+      {
+        uint[LIMIT] pending; uint count=deferred_round(state,pending[..],true,layer);
+        if (!count) break;
         foreach (index : pending[:count])
         {
             DeferredRecord* entry=&state.nodes[index].deferred;
@@ -57,8 +65,9 @@ fn void? prepare_deferred_regions(State* state) @private
             prepare_regions(state,index,entry.shift,clip,entry.scroll_parent)!;
             entry.prepaint_order=++order; entry.prepared=true;
         }
+      }
+      uint[LIMIT] pending;if(deferred_round(state,pending[..],true,layer))return CAPACITY~;
     }
-    uint[LIMIT] pending; if (deferred_round(state,pending[..])) return CAPACITY~;
 }
 fn uint deferred_paint_rank(State* state,ElementId id,uint[] sorted) @private
 {

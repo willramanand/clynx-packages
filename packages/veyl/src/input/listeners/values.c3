@@ -1,10 +1,10 @@
 // Selected GPUI Div/Window listener semantics, Zed Industries Apache-2.0,
 // f0d896f2c18a543335eb155f729d36b624695591. Explicit C3 scopes/ownership.
 module input::listeners;
-import input,gpui,ownership::lease @public;
+import input,gpui,ownership::lease @public,ui::drag @public;
 excuse { REGISTRY_CLOSED, LISTENER_BUSY, INVALID_LISTENER, STALE_LISTENER_SCOPE,
          STALE_DEFAULT_TOKEN, MISSING_DEFAULT_TOKEN }
-enum Kind : uint { MOUSE_DOWN, MOUSE_UP, MOUSE_MOVE, SCROLL, KEY_DOWN, KEY_UP, CLICK, AUX_CLICK, FILE_DROP, FILE_OVER, FILE_EXIT }
+enum Kind : uint { MOUSE_DOWN, MOUSE_UP, MOUSE_MOVE, SCROLL, KEY_DOWN, KEY_UP, CLICK, AUX_CLICK, FILE_DROP, FILE_OVER, FILE_EXIT, DRAG_START, DRAG_MOVE, DROP }
 enum Phase : uint { CAPTURE, BUBBLE }
 enum ClickSource : uint { MOUSE, KEYBOARD }
 struct Spec { Kind kind; Phase phase; input::MouseButton button; bool any_button; }
@@ -23,7 +23,9 @@ fn Spec file_drag_over()=>{.kind=Kind.FILE_OVER,.phase=Phase.BUBBLE};
 fn Spec file_drag_exit()=>{.kind=Kind.FILE_EXIT,.phase=Phase.BUBBLE};
 fn bool Spec.valid(self)
 {
-    if((uint)self.kind>10 || (uint)self.phase>1 || (uint)self.button>5)return false;
+    if((uint)self.kind>13 || (uint)self.phase>1 || (uint)self.button>5)return false;
+    if(self.kind==Kind.DRAG_MOVE)return self.phase==Phase.CAPTURE&&!self.any_button&&self.button==input::MouseButton.NONE;
+    if(self.kind==Kind.DRAG_START||self.kind==Kind.DROP)return self.phase==Phase.BUBBLE&&!self.any_button&&self.button==input::MouseButton.NONE;
     if(self.kind==Kind.MOUSE_DOWN || self.kind==Kind.MOUSE_UP)return self.any_button ? self.button==input::MouseButton.NONE : self.button!=input::MouseButton.NONE;
     return !self.any_button && self.button==input::MouseButton.NONE && ((self.kind!=Kind.CLICK && self.kind!=Kind.AUX_CLICK && self.kind!=Kind.FILE_DROP && self.kind!=Kind.FILE_OVER && self.kind!=Kind.FILE_EXIT) || self.phase==Phase.BUBBLE);
 }
@@ -34,12 +36,12 @@ struct Click { ClickSource source; MouseDown down,up; input::Key key; }
 struct Event { Kind kind; Phase phase; input::Event input; NodeRef current; Bounds bounds; Click click; }
 // Explicit, copied authority; never inferred by matching a later event value.
 struct DefaultToken { ulong tree,epoch,serial; }
-struct Routing @private { bool propagate,default_prevented; input::FilePaths* files; }
+struct Routing @private { bool propagate,default_prevented; input::FilePaths* files;ui::drag::Call* drag; }
 struct Scope @private { Registry* registry; ulong serial; }
 struct Control { Scope scope; }
 alias DeliverFn @private=fn bool?(void* capture,gpui::App* app,Scope scope,Event event);
 alias DropFn @private=fn void(void* capture);
-struct Data @private { Registry* registry; void* capture; void* payload; typeid value_type; DeliverFn deliver; DropFn drop; Spec spec; }
+struct Data @private { Registry* registry; void* capture; void* payload; typeid value_type; DeliverFn deliver; DropFn drop; Spec spec;typeid drag_type;ui::drag::Item drag_item; }
 struct Resource @private { Data* data; }
 alias Leases=lease::Registry{Resource};
 alias Owner=lease::Owner{Resource};

@@ -1,13 +1,15 @@
 // Zed GPUI Div listener lifetime/paint registration concepts, Apache-2.0,
 // f0d896f2c18a543335eb155f729d36b624695591. Explicit bounded C3 owner banks.
 module ui::elements;
+import platform::cursor;
 import input::listeners @public,gpui @public,input,ui;
 alias listeners=module input::listeners;
 struct ListenerNode @private
 {
+    platform::cursor::Request drag_cursor;
     listeners::Set owners; ElementId id; Path path; ui::Rect bounds,hit;
     listeners::MouseDown down,captured; ulong key_generation; input::Key key;
-    bool pending,captured_down,enabled,focusable,click,aux;
+    bool pending,captured_down,enabled,focusable,click,aux,drag_source,drag_spent;
 }
 struct ListenerBank @private { ListenerNode[LIMIT] nodes; uint[LIMIT] order; uint count; bool has_listeners; }
 struct ListenerTree @private
@@ -26,6 +28,7 @@ fn Element? Element.listen(self,listeners::Listener listener)
 fn listeners::Set? clone_listeners(listeners::Set source,gpui::App* app) @private
 {
     if(!source.valid())return INVALID_ELEMENT~;
+    validate_drag_listeners(&source)!;
     listeners::Set result;defer catch drop_listeners(&result);
     foreach(listener:source.items[:source.count])
     {
@@ -89,11 +92,11 @@ fn void prepare_listener_nodes(State* state) @private
         node.hit=source.bounds.intersection(source.clip_bounds)!!;
         node.enabled=!source.style.disabled && node.hit.width>0 && node.hit.height>0;
         foreach(ancestor:state.nodes[:state.node_count])if(ancestor.style.disabled && path_ancestor(ancestor.path,source.path))node.enabled=false;
-        node.focusable=source.style.accepts_focus;node.click=false;node.aux=false;
+        node.drag_cursor=source.style.mouse_cursor;node.focusable=source.style.accepts_focus;node.click=false;node.aux=false;node.drag_source=false;node.drag_spent=false;
         foreach(listener:node.owners.items[:node.owners.count])
         {
             listeners::Spec spec=listener.spec()!!;
-            node.click|=spec.kind==listeners::Kind.CLICK;node.aux|=spec.kind==listeners::Kind.AUX_CLICK;
+            node.click|=spec.kind==listeners::Kind.CLICK;node.aux|=spec.kind==listeners::Kind.AUX_CLICK;node.drag_source|=spec.kind==listeners::Kind.DRAG_START;
         }
     }
 }

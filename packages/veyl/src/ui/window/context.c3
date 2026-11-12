@@ -49,6 +49,7 @@ fn bool? render_window_body(AnyWindowHandle self,ModalAccess* permit=null) @priv
     record.tree.@frame(record.bounds,el::box((el::Key)1,0).column(0,0); el::Frame frame)
     {
         (void)record.root.mount(frame,frame.root()!,el::box((el::Key)2,record.bounds.height).width(el::px(record.bounds.width)).column(0,0))!;
+        (void)frame.mount_drag_preview(frame.root()!,(el::Key)3)!;
         frame.layout()!; frame.prepaint()!; frame.paint()!;
         if (app.capture.failed) return gpui::CAPACITY~;
         // Cleanup is not a rendered read, but changes to captured values during

@@ -2,7 +2,7 @@
 // Reference: Zed f0d896f2c18a543335eb155f729d36b624695591, crates/gpui/src/element.rs.
 // Built-in elements use the checked Taffy bridge; Rust trait/API parity is incomplete.
 module ui::elements;
-import ui::typography @public,platform::cursor @public;
+import ui::typography @public,platform::cursor @public,ui::drag @public;
 import ui, gpu, gpui @public, std::math, input, input::bindings, text, text::editing, text::grapheme;
 import image;
 import ui::list @public;
@@ -266,6 +266,8 @@ struct NodeData
 }
 struct State @private
 {
+    ui::drag::Point drag_preview_position;
+    uint drag_preview_root;ui::drag::Registry* drag_preview_registry;
     CursorTree* cursors;
     SemanticTree* semantics;
     ListenerTree* listeners;
@@ -557,6 +559,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
     state.custom_failed=false;
     state.compose_failed=false; state.compose_depth=0; state.namespace_candidates={};
+    state.drag_preview_root=0;state.drag_preview_registry=null;
     state.node_count = 1; state.text_count = 0; state.shadow_count=0; state.uniform_build = false; state.uniform_wrapper = false;
     state.candidate_started=false; state.reserved_candidates={};
     state.nodes[0] = {};
@@ -588,6 +591,7 @@ fn void abort(Frame frame) @private
             ui::list::drop_capture(&node.variable_capture);
             mem::free(node.variable_snapshot); node.variable_snapshot=null;
         }
+        end_drag_preview(state);
         state.active = false;
     }
 }
@@ -912,6 +916,7 @@ fn void? Frame.commit(self)
     }
     if (!eligible) { state.armed = {}; state.armed_action = (ui::Action)0; }
     finish_cache_frames(state,true);
+    end_drag_preview(state);
 }
 fn void? Frame.finish(self) { self.layout()!; self.prepaint()!; self.paint()!; self.commit()!; }
 fn ui::Rect? Frame.bounds(self, Node node)

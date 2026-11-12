@@ -746,7 +746,7 @@ T209|x|disjoint deferred cached paint ranges and fresh overlay queue/metadata re
 T210|x|typed scroll delta/events and source-correct Windows wheel preferences/Shift routing|V243,V237,I.elements,I.window_controls,I.check
 T211|~|real scoped key-consumption completion with pending-input and App-global keystroke observation|V246,V241,V239,I.elements,I.check
 T212|x|scoped cached uniform-list materialization and unchanged-list geometry/input replay|V244,V242,V240,I.elements,I.check
-T213|~|owned typed internal drag callbacks/session and terminal retained AnyView preview|V245,V237,I.elements,I.check
+T213|x|owned typed internal drag callbacks/session and terminal retained AnyView preview|V245,V237,I.elements,I.check
 T214|x|scoped cached uniform-decoration preparation and snapshot-local group/owner replay|V247,V244,V242,I.elements,I.check
 
 ## §B
@@ -1268,3 +1268,4 @@ B512|2026-11-12|appearance-only observer reused full preference apply, creating 
 B513|2026-11-12|new drag preview mount lacked standard column composition root, rejecting real AnyView child admission as INVALID_ELEMENT|use actual compatible retained composition container; preserved ignored red and meaningful native O0 drag/preview green, V245 unchanged
 B514|2026-11-12|uniform-cache draft had missing C3 helper return type and sample fixture treated absolute Canvas intrinsic height as flow height|supply typed helper and measure actual sampled button flow; all four focused O1 +old uniform/variable/cache/native-stack groups green, V244 unchanged
 B515|2026-11-12|decoration-cache draft fixtures reused one mutable child entity across nested View update, expected one global MOVE callback despite overlapping paint routes, and omitted fixed cache container|use independent child entity, actual3 routed MOVE callbacks and required fixed root; source guards/order unchanged and native/portable O0 green, V247 unchanged
+B516|2026-11-12|external FILE events translated to mouse routing invoked internal typed drag handlers and could consume its independent payload|skip internal drag node routing when copied external file context is present; actual ignored native regression red and corrected native/portable O0 suites green, V245 already separates channels
