@@ -30,6 +30,10 @@ $uiSources = Get-ProjectSources $root $sourceConfig $sourceConfig.targets.$Targe
 $appSources = $uiSources
 $testingSources = $uiSources + @(Get-ChildItem "$root/src/testing" -Filter *.c3 -Recurse | Sort-Object FullName | ForEach-Object FullName)
 $fixtures = @(
+    @{ File = 'element_listener_registry_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
+    @{ File = 'element_listener_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit adopt or typed resource operations' },
+    @{ File = 'element_listener_capture_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable capture requires clone_owned' },
+    @{ File = 'element_listener_bind.c3'; Sources = $uiSources; Diagnostic = 'Disposable listener captures require explicit adopt or bind_clone' },
     @{ File = 'cache_registry_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'cached_view_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },
     @{ File = 'testing_context_copy.c3'; Sources = $testingSources; Diagnostic = 'Disposable entity state requires explicit clone_owned or typed resource operations' },

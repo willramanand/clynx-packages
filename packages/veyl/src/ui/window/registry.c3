@@ -19,6 +19,8 @@ struct Record @private
     Access access;
     bool dirty, remove_requested;
     bool desktop_busy;
+    ulong modal_serial; bool modal_active,modal_updates;
+    input::Size desktop_size; bool dpi_known;
     desktop::Attachment desktop;
 }
 struct Slot @private { Record* record; ulong generation, order; }
@@ -113,7 +115,7 @@ fn Info? AnyWindowHandle.info(self, gpui::App* app=null)
 fn views::AnyView? AnyWindowHandle.root_clone(self, gpui::App* app=null)
 {
     Record* record=access(self,app)!;
-    if (record.access != Access.NONE || record.desktop_busy || self.registry.mutating) return WINDOW_BUSY~;
+    if (record.access != Access.NONE || (record.desktop_busy&&!modal_updates_allowed(record)) || self.registry.mutating) return WINDOW_BUSY~;
     return record.root.clone();
 }
 fn void? AnyWindowHandle.refresh(self)
@@ -131,7 +133,7 @@ fn void? AnyWindowHandle.set_bounds(self, ui::Rect bounds)
 fn AnyWindowHandle? AnyWindowHandle.replace_root(self, views::AnyView* source)
 {
     Record* record=access(self)!;
-    if (record.access != Access.NONE || record.desktop_busy || self.registry.mutating) return WINDOW_BUSY~;
+    if (record.access != Access.NONE || record.desktop_busy || self.registry.mutating || record.tree.state.active || el::listener_tree_busy(&record.tree)) return WINDOW_BUSY~;
     if (!source) return el::INVALID_VIEW~;
     views::Info info=source.info()!;
     if (source.registry.app != self.registry.app) return gpui::WRONG_APP~;
@@ -144,7 +146,7 @@ fn AnyWindowHandle? AnyWindowHandle.replace_root(self, views::AnyView* source)
 fn void? AnyWindowHandle.remove(self)
 {
     Record* record=access(self)!; Registry* registry=self.registry;
-    if (record.access != Access.NONE || record.desktop_busy || registry.mutating) return WINDOW_BUSY~;
+    if (record.access != Access.NONE || record.desktop_busy || registry.mutating || record.tree.state.active || el::listener_tree_busy(&record.tree)) return WINDOW_BUSY~;
     registry.mutating=true; defer registry.mutating=false;
     gpui::retire_window_lifecycle(registry.app,window_route(self));
     gpui::retire_current_window_route(registry.app,window_route(self));
@@ -157,7 +159,7 @@ fn void? Registry.remove_all(&self)
 {
     registry_ok(self)!;
     if (self.mutating) return WINDOW_BUSY~;
-    foreach (slot : self.slots) if (slot.record && (slot.record.access != Access.NONE || slot.record.desktop_busy)) return WINDOW_BUSY~;
+    foreach (slot : self.slots) if (slot.record && (slot.record.access != Access.NONE || slot.record.desktop_busy || slot.record.tree.state.active || el::listener_tree_busy(&slot.record.tree))) return WINDOW_BUSY~;
     while (self.count)
     {
         uint index=64; ulong latest=0;

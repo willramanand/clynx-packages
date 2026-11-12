@@ -18,6 +18,8 @@ fn windows::AnyWindowHandle? Host.open_options(&self,ui::views::AnyView* root,co
     if (!native) return controls::UNAVAILABLE~;
     windows::Record* record=windows::access(handle)!!;
     record.desktop={.driver=state.driver,.target=native,.needs_present=true};
+    DpiSnapshot initial=capture_dpi(state,handle,{options.bounds.width,options.bounds.height})!;
+    (void)prepare_dpi_layout(state,handle,initial,false)!;
     root.release()!; return handle;
 }
 fn windows::Record*? control_target(Host* host,windows::AnyWindowHandle handle,State** state_out) @private

@@ -64,6 +64,7 @@ fn Element apply_style_values(Element self,style::Refinement patch) @private
     if(patch.fields&(1UL<<54))self.grid_justify_items=value.grid_justify_items;
     if(patch.fields&(1UL<<55))self.grid_align_self=value.grid_align_self;
     if(patch.fields&(1UL<<56))self.grid_justify_self=value.grid_justify_self;
+    if(patch.fields&(1UL<<57)){self.paint_opacity=value.opacity;self.has_opacity=true;}
     return self;
 }
 fn void? validate_style_refinement(style::Refinement patch) @private
@@ -144,5 +145,6 @@ fn style::Style? Element.style_values(self)
     value.grid_options=self.grid_options;value.grid_column=self.grid_column;value.grid_row=self.grid_row;
     value.grid_align_items=self.grid_align_items;value.grid_justify_items=self.grid_justify_items;
     value.grid_align_self=self.grid_align_self;value.grid_justify_self=self.grid_justify_self;
+    value.opacity=self.has_opacity ? self.paint_opacity:1;
     value.font=value.font.canonical()!; return value;
 }

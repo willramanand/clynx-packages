@@ -164,3 +164,10 @@ unchanged ELEMENT-07 manual root/layout/offset/phase criterion is now recognized
 as earned by executed T177; remaining manual Window/global-focus work stays
 separate. Fixed57% overall /63% Windows; API coverage remains unset. See
 [combined evidence](validation-t178-t187.md).
+
+T188-T190/T192/T195 deliver retained density normalization, typed Element input,
+scoped modal repaint and paint opacity. Four886-input O1 modes,87ownership
+rejections, both4,096-channel opacity GPU checks and the100-frame native
+prototype headless run pass. Explicit-zero pause and normal-stack text regressions
+are fixed. Full facade/qualification work keeps the fixed estimate57%overall /
+63%Windows. See [interaction evidence](validation-windows-interaction.md).

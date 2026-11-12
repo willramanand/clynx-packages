@@ -12,26 +12,29 @@ struct ParagraphWork @private
     ParagraphPiece[WRAP_ROW_LIMIT] pieces; uint count;
     TextRuns groups; bool[FONT_RUN_LIMIT] active; usz bytes;
     Atlas* scratch;
+    Font font;FontRuns fonts,local_fonts;TextRuns styles,local_styles,local_groups;
+    PhysicalLines physical;StyledParagraph result;WrappedStyledLine local_styled;
+    WrappedRun local_mono;StyledLine staged;
 }
 fn void ParagraphWork.dispose(&self)
 {
     foreach (&piece : self.pieces[:self.count]) mem::free(piece.pixels);
     mem::free(self.scratch);
 }
-fn uint? paragraph_group(TextRuns groups,uint position) @private
+fn uint? paragraph_group(TextRuns* groups,uint position) @private
 {
     uint offset=0;
     foreach (i,group : groups.entries[:groups.count])
     { offset+=group.length; if (position<offset) return (uint)i; }
     return TEXT_FAILED~;
 }
-fn void? paragraph_stage_piece(ParagraphWork* work,ParagraphPiece* piece,TextRuns local_groups,bool rich) @private
+fn void? paragraph_stage_piece(ParagraphWork* work,ParagraphPiece* piece,TextRuns* local_groups,bool rich) @private
 {
     usz bytes=0; uint position=piece.source.start;
     foreach (i,layer : piece.line.layers[:piece.line.count])
     {
         if (layer.run.x>WIDTH || layer.run.y>HEIGHT || layer.run.pixel_width>WIDTH-layer.run.x || layer.run.pixel_height>HEIGHT-layer.run.y) return TEXT_FAILED~;
-        uint group=rich ? paragraph_group(work.groups,position)! : 0;
+        uint group=rich ? paragraph_group(&work.groups,position)! : 0;
         if (group>=FONT_RUN_LIMIT) return TEXT_FAILED~;
         piece.groups[i]=group; work.active[group]=true;
         piece.offsets[i]=bytes;

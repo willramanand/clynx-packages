@@ -15,6 +15,7 @@
 #include "input_modifiers.h"
 #include "input_wheel.h"
 #include "input_pointer.h"
+#include "window_modal.h"
 
 struct NativeWindow {
     HWND window;
@@ -43,6 +44,7 @@ struct NativeWindow {
     uint32_t cursor_style; HCURSOR cursor_handle;
     WindowChromeLayout chrome_layout;WindowFrameStatus frame_appearance;
     uint32_t chrome_hover,chrome_pressed;int chrome_ready;
+    WindowModal modal;
     const void* a11y_provider; A11yMessage a11y_message; A11yRelease a11y_release;
     uint64_t a11y_generation,a11y_serial;
 };
@@ -60,6 +62,10 @@ static int on_thread(NativeWindow* app) {
 static volatile LONG64 window_identity;
 static volatile LONG identity_exhausted;
 static __declspec(thread) int thread_quit_requested;
+static __declspec(thread) WindowModalCoordinator modal_coordinator;
+static WindowModalApi modal_api(void){
+    WindowModalApi api={SetTimer,KillTimer,IsWindowVisible,IsIconic,GetClientRect,GetDpiForWindow,PostMessageW};return api;
+}
 int platform_key_text_supported(void) {
     // Flag 4 is defined from Windows 10 1607. Query the real OS version without
     // relying on an application compatibility manifest or changing any setting.
@@ -145,6 +151,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         SetWindowLongPtrW(window, GWLP_USERDATA, (LONG_PTR)app);
     }
     if (!app) return DefWindowProcW(window, msg, wp, lp);
+    if(msg==WM_CLOSE||msg==WM_DESTROY||msg==WM_NCDESTROY){WindowModalApi api=modal_api();(void)window_modal_end(&api,&app->modal,window);}
     if (accessibility_wake(app,window,msg,wp,lp)) return 0;
     if (app->a11y_provider && app->a11y_message) {
         intptr_t result=0;
@@ -152,6 +159,11 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         if (msg==WM_NCDESTROY) retire_accessibility(app,window);
         if (handled>0) return (LRESULT)result;
         if (handled<0) app->input.dirty=1;
+    }
+    {
+        WindowModalApi api=modal_api();
+        int allowed=!app->closed&&!app->pending_close&&!app->pending_key&&!app->dispatch_key&&!app->input_error&&!app->input.overflow;
+        if(window_modal_message(&api,&app->modal,&modal_coordinator,window,msg,wp,allowed))return 0;
     }
     if(app->options.flags&WINDOW_CLIENT_CHROME){
         LRESULT chrome_result=0;WindowChromeApi chrome_calls=chrome_api();
@@ -449,6 +461,7 @@ fail:
 
 void platform_window_close(NativeWindow* app) {
     if (!on_thread(app)) return;
+    WindowModalApi api=modal_api();(void)window_modal_end(&api,&app->modal,app->window);
     // Retire parent authority before DestroyWindow can synchronously destroy
     // owned dialogs and invoke their parent-restoration cleanup.
     app->closed=1;
@@ -467,7 +480,7 @@ int platform_window_poll(NativeWindow* app, int wait, Input* input) {
 int platform_window_poll_timeout(NativeWindow* app, int wait, uint32_t timeout_ms, Input* input) {
     return platform_window_poll_wake(app, wait, timeout_ms, NULL, input);
 }
-int platform_window_poll_wake(NativeWindow* app, int wait, uint32_t timeout_ms, void* signal, Input* input) {
+static int window_poll_body(NativeWindow* app, int wait, uint32_t timeout_ms, void* signal, Input* input) {
     const InputKeyTextApi key_text_api = {&GetKeyboardState, &GetKeyboardLayout, &ToUnicodeEx};
     if (!on_thread(app) || !input) return -2;
     if (app->input.overflow) return -1;
@@ -511,6 +524,23 @@ int platform_window_poll_wake(NativeWindow* app, int wait, uint32_t timeout_ms, 
     app->input.count = app->input.dirty = 0;
     return !app->closed;
 }
+int platform_window_poll_wake(NativeWindow* app,int wait,uint32_t timeout_ms,void* signal,Input* input){
+    if(!on_thread(app)||!input)return -2;
+    if(app->modal.scope||modal_coordinator.running)return -5;
+    return window_poll_body(app,wait,timeout_ms,signal,input);
+}
+int platform_window_poll_modal(NativeWindow* app,int wait,uint32_t timeout_ms,void* signal,Input* input,WindowModalCall call,void* context,uint32_t* modal_error){
+    if(!on_thread(app)||!input||!modal_error||!call||!context)return -2;
+    *modal_error=0;if(app->closed||!app->window)return 0;
+    WindowModalApi api=modal_api();HWND window=app->window;
+    if(!window_modal_begin(&api,&app->modal,&modal_coordinator,window,call,context))return -5;
+    int result=window_poll_body(app,wait,timeout_ms,signal,input);
+    *modal_error=window_modal_end(&api,&app->modal,window);return result;
+}
+uint32_t platform_window_modal_fact(uint32_t field){
+    static const uint32_t facts[]={1,sizeof(WindowModalTick),offsetof(WindowModalTick,revision),WINDOW_MODAL_INTERVAL};
+    return field<sizeof(facts)/sizeof(facts[0])?facts[field]:UINT32_MAX;
+}
 int platform_window_key_decision(NativeWindow* app, uint64_t identity, uint64_t sequence, int consumed) {
     if (!on_thread(app)) return -2;
     if (app->closed || !sequence || identity != app->identity || sequence != app->pending_key || (consumed != 0 && consumed != 1)) return 0;
@@ -530,6 +560,17 @@ int platform_window_handles(NativeWindow* app, WindowHandles* handles) {
     handles->instance = GetModuleHandleW(NULL);
     handles->window = app->window;
     return 1;
+}
+
+int platform_window_client_extent(NativeWindow* app,uint32_t* width,uint32_t* height) {
+    if(!on_thread(app)||!app->window||app->closed||!width||!height)return 0;
+    uint32_t w=0,h=0;
+    if(!IsIconic(app->window)){
+        RECT client;
+        if(!GetClientRect(app->window,&client)||client.right<0||client.bottom<0||client.right>16384||client.bottom>16384)return -1;
+        w=(uint32_t)client.right;h=(uint32_t)client.bottom;
+    }
+    *width=w;*height=h;return 1;
 }
 
 void platform_window_invalidate(NativeWindow* app) { if (on_thread(app)) app->input.dirty = 1; }

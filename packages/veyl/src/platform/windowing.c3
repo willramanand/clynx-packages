@@ -12,8 +12,9 @@ enum CursorStyle : uint { ARROW, IBEAM, CROSSHAIR, CLOSED_HAND, OPEN_HAND, POINT
     RESIZE_UP_LEFT_DOWN_RIGHT, RESIZE_UP_RIGHT_DOWN_LEFT, RESIZE_COLUMN, RESIZE_ROW,
     IBEAM_VERTICAL, OPERATION_NOT_ALLOWED, DRAG_LINK, DRAG_COPY, CONTEXTUAL_MENU }
 // Bounds describe the client rectangle in the caller's Win32 coordinate space,
-// including OS DPI virtualization when applicable. UI/input/Tree keep these raw
-// pixel values; DPI metadata does not imply logical or device normalization.
+// including OS DPI virtualization when applicable. Native options/state stay raw.
+// Host converts queried client extent/pointers to logical Tree coordinates;
+// standalone clients choose their explicit logical/device conversion.
 struct Bounds { int x,y; uint width,height; }
 struct CloseRequest { ulong window,sequence; }
 struct Options

@@ -6,6 +6,7 @@ import ui, gpu, gpui @public, std::math, input, input::bindings, text, text::edi
 import image;
 import ui::list @public;
 import input::context;
+import input::listeners;
 import ui::layout,ui::views @public,ui::dynamic @public;
 
 excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
@@ -37,7 +38,9 @@ fn bool ElementId.equals(self, ElementId other) =>
 
 struct Element
 {
+    listeners::Set event_listeners; // borrowed until checked frame/description admission
     Key key;
+    float paint_opacity; bool has_opacity;
     ui::layout::GridOptions grid_options;
     ui::layout::GridRange grid_column,grid_row;
     ui::layout::Align grid_align_items,grid_justify_items,grid_align_self,grid_justify_self;
@@ -256,6 +259,7 @@ struct NodeData
 }
 struct State @private
 {
+    ListenerTree* listeners;
     Tree* owner;
     bool custom_busy, custom_failed;
     ulong custom_serial;
@@ -360,7 +364,7 @@ fn bool selection_valid(Element e) @private
     return false;
 }
 fn bool valid_element(Element e) @private =>
-    e.key != (Key)0 && valid_length(e.width_size) && valid_length(e.height_size) && valid_margins(e.margin_edges) &&
+    e.key != (Key)0 && ui::valid_opacity(e.paint_opacity) && valid_length(e.width_size) && valid_length(e.height_size) && valid_margins(e.margin_edges) &&
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
     math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) &&
     (!e.wrap_reverses || e.wraps) && (!e.reverses || e.is_container) &&
@@ -383,7 +387,7 @@ fn bool valid_element(Element e) @private =>
     e.color_palette<=65535 && (!e.colored_text || (e.shaped && !e.editable)) &&
     (!(e.overflow.enabled || e.max_text_lines) || (e.shaped && !e.editable)) &&
     (!e.composing || e.editable) && (!e.run_styles.len || (e.shaped && !e.editable)) &&
-    (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) &&
+    (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) && e.event_listeners.valid() &&
     (!(e.scrolls || e.scrolls_x) || e.is_container) &&
     (!e.has_tracker || e.scrolls || e.scrolls_x) && (!e.has_focus_scope || e.is_container) &&
     ui::valid_shadows(e.shadow_styles) && (!e.has_gradient || e.gradient_fill.valid()) && finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color) && finite_color(e.border_color);
@@ -420,7 +424,8 @@ fn void? Tree.init(&self, gpui::App* app)
 fn void? Tree.close(&self)
 {
     State* state = validate_tree(self)!;
-    if (state.active) return FRAME_BUSY~;
+    if (state.active || listener_tree_busy(self)) return FRAME_BUSY~;
+    close_listeners(state)!;
     clear_timeout_owner(state);
     unbind_scrolls(self);
     drop_focus_bindings(state);
@@ -472,6 +477,7 @@ fn bool path_keys_equal(Path a, Path b) @private
 fn void copy_description(State* state, NodeData* node, Element element, image::Run image_run = {},text::FontRuns runs={},text::TextRuns styled={}) @private
 {
     node.style = element;
+    node.style.event_listeners={};
     node.style.text = "";
     node.style.run_styles={}; node.font_runs=runs;
     node.style.styled_runs={}; node.styled_runs=styled;
@@ -490,7 +496,7 @@ fn void copy_description(State* state, NodeData* node, Element element, image::R
 fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
 {
     State* state = validate_tree(tree)!;
-    if (state.active) return FRAME_BUSY~;
+    if (state.active || listener_tree_busy(tree)) return FRAME_BUSY~;
     if (!finite_rect(viewport) || !valid_element(root)) return INVALID_ELEMENT~;
     root.hard_text=false;
     if (root.shaped)
@@ -521,6 +527,10 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
         validate_focus_tracker(tree,root.focus_tracker)!;
         if (!state.measurement) focus_tracker=root.focus_tracker.clone()!;
     }
+    defer catch focus_tracker.dispose();
+    listeners::Set listeners=clone_listeners(root.event_listeners,tree.app)!;
+    defer drop_listeners(&listeners);
+    reset_listener_draft(state,&listeners)!;
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
     state.custom_failed=false;
     state.compose_failed=false; state.compose_depth=0; state.namespace_candidates={};
@@ -543,6 +553,7 @@ fn void abort(Frame frame) @private
     State* state = validate_tree(frame.tree)!!;
     if (state.epoch == frame.epoch)
     {
+        abort_listeners(state);
         drop_customs(state);
         finish_cache_frames(state,false);
         foreach (&node : state.nodes[:state.node_count])
@@ -604,7 +615,10 @@ fn Node? Frame.add(self, Node parent, Element element)
     image::Run image_run;
     if (element.has_image) image_run = state.staging.images.prepare(element.image_source)!;
     ui::dynamic::Description* cache_description=capture_cache_description(self,parent,element)!;
+    defer catch {if(cache_description)ui::dynamic::drop_description(cache_description);}
+    listeners::Set listeners=clone_listeners(element.event_listeners,self.tree.app)!;
     uint index = state.node_count++;
+    publish_listener_node(state,index,&listeners);
     NodeData* node = &state.nodes[index];
     *node = {};
     node.cache.description=cache_description;
@@ -724,6 +738,8 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
     if (node.deferred.enabled && !node.deferred.painting) return;
     if(begin_cache_paint(state,index)!)return;
     defer end_cache_paint(state,index);
+    float opacity=inherited_opacity(state,index);
+    sz own_first=state.staging.count;
     if (node.shadow_clip_bounds.width && node.shadow_clip_bounds.height)
     {
         state.staging.@clip(node.shadow_clip_bounds)
@@ -736,7 +752,8 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
             }
         }!;
     }
-    if (!node.clip_bounds.width || !node.clip_bounds.height) return;
+    if (!node.clip_bounds.width || !node.clip_bounds.height) { ui::fade_quads(state.staging,own_first,opacity); return; }
+    paint_listeners(state,index);
     state.staging.@clip(node.clip_bounds)
     {
         if (node.style.has_background)
@@ -772,6 +789,7 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
         else if (node.style.border_width) { state.staging.rounded(node.bounds, node.style.border_color, node.style.corner_radius, node.style.border_width)!; }
         paint_text(state, node)!;
         paint_custom(state,index)!;
+        ui::fade_quads(state.staging,own_first,opacity);
         for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
         {
             if (!state.nodes[child-1].uniform_deco_group) paint_node(state,child-1,hovered)!;
@@ -780,7 +798,9 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
         {
             if (state.nodes[child-1].uniform_deco_group) paint_node(state,child-1,hovered)!;
         }
+        sz focus_first=state.staging.count;
         paint_focus(state, node)!;
+        ui::fade_quads(state.staging,focus_first,opacity);
     }!;
 }
 fn void? Frame.paint(self)
@@ -788,6 +808,7 @@ fn void? Frame.paint(self)
     State* state = require_phase(self, Phase.PREPAINT)!;
     foreach (node : state.nodes[:state.node_count]) if (node.uniform_deco_root && !node.uniform_deco_ready) return WRONG_PHASE~;
     state.staging.reset();
+    prepare_listener_nodes(state);
     Hit hovered = hit_at(state.candidate_hits[:state.candidate_hit_count], state.pointer.x, state.pointer.y);
     paint_node(state, 0, hovered.id)!;
     paint_deferred_nodes(state,hovered.id)!;
@@ -806,6 +827,9 @@ fn Slot*? resolve(Tree* tree, ElementId id) @private
 fn void? Frame.commit(self)
 {
     State* state = require_phase(self, Phase.PAINTED)!;
+    uint listener_guard=64;
+    if(state.listeners)listener_guard=enter_listener_tree(self.tree)!;
+    defer {if(listener_guard<64)leave_listener_tree(listener_guard);}
     drop_customs(state);
     state.namespaces=state.namespace_candidates;
     foreach (index, slot : state.candidate)
@@ -829,6 +853,7 @@ fn void? Frame.commit(self)
     state.actions = state.candidate_actions; state.action_count = state.candidate_action_count;
     state.named_contexts = state.candidate_named_contexts;
     state.action_root = state.nodes[0].id; state.committed_epoch = self.epoch;
+    commit_listeners(state);
     state.committed_text = state.text;
     publish_focus_bindings(state);
     commit_focus_scopes(state);

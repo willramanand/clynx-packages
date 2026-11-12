@@ -87,3 +87,23 @@ fn bool same_text_runs(TextRuns a,TextRuns b) @private
     foreach (i,entry : a.entries[:a.count]) if (entry.length != b.entries[i].length || !same_text_run(entry,b.entries[i])) return false;
     return true;
 }
+
+fn bool same_text_runs_ref(TextRuns* a,TextRuns* b) @noinline @private
+{
+    if(a.count!=b.count)return false;
+    foreach(i,&entry:a.entries[:a.count])if(entry.length!=b.entries[i].length || !same_text_run(*entry,b.entries[i]))return false;
+    return true;
+}
+
+// Internal destinations are distinct fresh private staging buffers. Source
+// runs were already canonicalized by the enclosing checked atlas request.
+fn void glyph_groups_into(TextRuns* source,TextRuns* output) @private
+{
+    mem::clear(output,TextRuns::size);
+    foreach(entry:source.entries[:source.count])
+    {
+        entry.has_background=false;entry.background={};
+        if(output.count && same_text_run(output.entries[output.count-1],entry)){output.entries[output.count-1].length+=entry.length;}
+        else {output.entries[output.count++]=entry;}
+    }
+}

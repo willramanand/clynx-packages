@@ -13,7 +13,7 @@ fn AnyWindowHandle current_window_target(gpui::App* app,gpui::WindowRoute route)
     Slot* slot=&registry.slots[route.slot-1];
     if (!slot.record || slot.generation!=route.generation) return {};
     Record* record=slot.record;
-    if (record.access!=Access.NONE || record.desktop_busy || registry.mutating) return {};
+    if (record.access!=Access.NONE || (record.desktop_busy&&!modal_updates_allowed(record)) || registry.mutating) return {};
     if (try root_type=record.root.entity_type()) return {registry,{route.registry,route.generation,route.slot},root_type};
     return {};
 }

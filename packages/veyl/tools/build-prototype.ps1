@@ -32,7 +32,7 @@ function Get-PrototypeNativeInputs([string]$WorkspaceRoot,$NativeSources) {
     }
     foreach($absolute in $seen | Sort-Object){[IO.Path]::GetRelativePath($workspace,$absolute).Replace('\','/')}
 }
-$examples=@('examples/windows-prototype/model.c3','examples/windows-prototype/screens.c3','examples/windows-prototype/app.c3','examples/windows-prototype/services.c3','examples/windows-prototype/motion.c3','examples/windows-prototype/main.c3')
+$examples=@('examples/windows-prototype/model.c3','examples/windows-prototype/screens.c3','examples/windows-prototype/app.c3','examples/windows-prototype/services.c3','examples/windows-prototype/motion.c3','examples/windows-prototype/native_modal.c3','examples/windows-prototype/main.c3')
 $sources=@(Get-ProjectSources $root $config $backend | ForEach-Object { [IO.Path]::GetRelativePath($root,$_).Replace('\','/') } | Where-Object { !$_.StartsWith('src/kit/') })
 $sources+=$examples
 $safety=if($Unchecked){'--safe=no'}else{'--safe=yes'}

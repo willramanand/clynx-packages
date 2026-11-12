@@ -5,11 +5,13 @@ alias windows=module ui::windows;
 alias backend=module platform::desktop;
 excuse { HOST_CLOSED, HOST_MOVED, HOST_BUSY, INVALID_OPTIONS }
 enum Step { IDLE, INPUT, CLOSED, EMPTY }
+// Host event/mouse positions are logical; input.size remains device client extent.
+// Window/Tree dispatch consumes these events directly: do not normalize twice.
 struct RoutedBatch { windows::AnyWindowHandle window; input::Batch input; }
 // Keep registry tombstones in the address-stable Host through close; copied
 // window handles may still perform checked failure while Host storage lives.
 struct Host { Host* anchor; State* state; windows::Registry windows; bool closed; }
-struct State @private { windows::Registry* windows; backend::Driver driver; backend::WindowServices services; input::Batch scratch; uint cursor; bool busy,pending_poll; windows::AnyWindowHandle pending_window; }
+struct State @private { windows::Registry* windows; backend::Driver driver; backend::WindowServices services; input::Batch scratch; uint cursor; bool busy,pending_poll,pending_dpi_valid; DpiSnapshot pending_dpi; windows::AnyWindowHandle pending_window; }
 fn State*? host_state(Host* host) @private
 {
     if (!host || !host.anchor || host.closed) return HOST_CLOSED~;
@@ -37,7 +39,7 @@ fn windows::Record*? target(State* state, windows::AnyWindowHandle handle) @priv
 fn void? Host.close(&self)
 {
     State* state=host_state(self)!; state.busy=true; defer catch state.busy=false;
-    state.windows.remove_all()!;state.pending_poll=false;state.pending_window={}; state.windows.close()!;
+    state.windows.remove_all()!;state.pending_poll=false;state.pending_dpi_valid=false;state.pending_window={}; state.windows.close()!;
     mem::free(state); self.state=null; self.closed=true;
 }
 fn windows::AnyWindowHandle? Host.open(&self, ui::views::AnyView* root, String title="GPUI C3", uint width=960, uint height=640)
@@ -55,6 +57,8 @@ fn windows::AnyWindowHandle? Host.open(&self, ui::views::AnyView* root, String t
     if (!native) return backend::UNAVAILABLE~;
     windows::Record* record=windows::access(handle)!!;
     record.desktop={.driver=state.driver,.target=native,.needs_present=true};
+    DpiSnapshot initial=capture_dpi(state,handle,{width,height})!;
+    (void)prepare_dpi_layout(state,handle,initial,false)!;
     root.release()!;
     return handle;
 }
@@ -68,25 +72,26 @@ fn Step? poll_one(State* state, uint index, RoutedBatch* output, bool wait=false
     platform::wake::Signal signal;
     if (state.windows.app.background) signal=state.windows.app.background.signal;
     state.scratch={};
-    bool alive;
+    ModalResult polled;
     record.desktop_busy=true;
     {
         defer record.desktop_busy=false;
-        alive=record.desktop.driver.poll(record.desktop.driver.user,record.desktop.target,&state.scratch,wait,timeout,signal)!;
+        polled=poll_with_modal(state,handle,&state.scratch,wait,timeout,signal)!;
     }
-    if (!alive)
+    if(polled.captured)
     {
-        handle.remove()!; *output={.window=handle}; return Step.CLOSED;
+        state.pending_poll=true;state.pending_dpi_valid=false;state.pending_window=handle;
     }
-    input::Event[] events=state.scratch.events()!;
-    input::KeyTicket pending;
-    foreach (event : events)
+    if(!polled.alive || record.remove_requested)
     {
-        if (!event.valid()) return input::INVALID_EVENT~;
-        if (event.key_ticket.present())
-        { if (pending.present()) return input::INVALID_EVENT~; pending=event.key_ticket; }
+        // Callback authority is revoked and desktop_busy has unwound. A close
+        // admission fault retries retirement before another native poll.
+        record.remove_requested=true;
+        state.pending_poll=true;state.pending_dpi_valid=false;state.pending_window=handle;
+        return consume_pending_poll(state,output);
     }
-    state.pending_poll=true;state.pending_window=handle;
+    if(polled.repaint_error)return polled.repaint_error~;
+    if(!polled.captured)return Step.IDLE;
     return consume_pending_poll(state,output);
 }
 fn Step? consume_pending_poll(State* state,RoutedBatch* output) @private
@@ -96,22 +101,36 @@ fn Step? consume_pending_poll(State* state,RoutedBatch* output) @private
     if(catch error=found)
     {
         if(error!=windows::STALE_WINDOW)return error~;
-        state.pending_poll=false;state.pending_window={};mem::clear(output,RoutedBatch::size);output.window=handle;return Step.CLOSED;
+        state.pending_poll=false;state.pending_dpi_valid=false;state.pending_window={};mem::clear(output,RoutedBatch::size);output.window=handle;return Step.CLOSED;
     }
     windows::Record* record=found;
-    // The native batch/ticket was consumed already. Keep this single scratch
-    // copy through admission faults and do not poll any native target again.
-    if(record.bounds.width!=(float)state.scratch.size.width || record.bounds.height!=(float)state.scratch.size.height)
-    {handle.set_bounds({0,0,(float)state.scratch.size.width,(float)state.scratch.size.height})!;}
+    if(record.remove_requested)
+    {
+        handle.remove()!;
+        state.pending_poll=false;state.pending_dpi_valid=false;state.pending_window={};
+        mem::clear(output,RoutedBatch::size);output.window=handle;return Step.CLOSED;
+    }
+    input::KeyTicket checked_ticket;
+    foreach(event : state.scratch.events()!)
+    {
+        if(!event.valid())return input::INVALID_EVENT~;
+        if(event.key_ticket.present())
+        {if(checked_ticket.present())return input::INVALID_EVENT~;checked_ticket=event.key_ticket;}
+    }
+    // Keep raw input and its validated geometry snapshot through every query,
+    // queue-admission or frame fault. No input/ticket publishes before reflow.
+    DpiSnapshot geometry=current_dpi(state,handle,state.scratch.size)!;
+    validate_logical_batch(&state.scratch,geometry)!;
+    (void)prepare_dpi_layout(state,handle,geometry,true)!;
     input::KeyTicket pending;
     foreach(event : state.scratch.events()!)if(event.key_ticket.present())pending=event.key_ticket;
     record.desktop.pending=pending;
     if(state.scratch.dirty)record.desktop.needs_present=true;
-    state.pending_poll=false;state.pending_window={};
+    state.pending_poll=false;state.pending_dpi_valid=false;state.pending_window={};
     if(!state.scratch.count && !state.scratch.dirty)return Step.IDLE;
     // Copy directly into caller storage; a second large aggregate temporary
     // here would exhaust the normal stack in the nested next/poll path.
-    output.window=handle;mem::copy(&output.input,&state.scratch,input::Batch::size);return Step.INPUT;
+    output.window=handle;copy_logical_batch(record,&state.scratch,&output.input,geometry);return Step.INPUT;
 }
 fn Step? Host.next(&self, RoutedBatch* output, bool wait=true, uint timeout_ms=uint::max)
 {
@@ -164,6 +183,7 @@ fn void? Host.key_decision(&self, windows::AnyWindowHandle handle, input::KeyTic
     record.desktop.driver.key(record.desktop.driver.user,record.desktop.target,ticket,consumed)!;
     record.desktop.pending={};
 }
+// settings already uses DEVICE client pixels (for example Tree.text_input).
 fn bool? Host.text_input(&self, windows::AnyWindowHandle handle, input::TextInput settings)
 {
     State* state=host_state(self)!; windows::Record* record=target(state,handle)!;
@@ -182,9 +202,14 @@ fn uint? Host.draw(&self)
     for (uint index=0;index < 64;index++)
     {
         windows::Record* record=state.windows.slots[index].record;
-        if (!record || !record.desktop.target || !record.bounds.width || !record.bounds.height) continue;
+        if (!record || !record.desktop.target) continue;
+        // An explicit logical pause must not be revived by the last native
+        // extent. A consumed native batch or nonempty set_bounds resumes it.
+        if(!record.bounds.width || !record.bounds.height)continue;
         windows::AnyWindowHandle handle=handle_for(state,index);
-        if (handle.render()!) record.desktop.needs_present=true;
+        DpiSnapshot geometry=current_dpi(state,handle,record.desktop_size)!;
+        (void)prepare_dpi_layout(state,handle,geometry,true)!;
+        if(!geometry.device.width || !geometry.device.height)continue;
         record.desktop_busy=true; defer record.desktop_busy=false;
         if (record.desktop.needs_present)
         {

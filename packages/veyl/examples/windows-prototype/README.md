@@ -34,6 +34,11 @@ scrolling and hit testing stay in logical pixels. Headless checks include
 96→144→192→96 DPI transitions and the device caret boundary. Initial client size
 is 1160×780 logical pixels; the native minimum remains 440×520 device pixels.
 The manifest belongs to this executable and does not change an embedding host.
+The native loop supplies a scoped scene-preparation callback during window
+move/resize. It applies fresh monitor density/client extent before painting;
+unchanged and minimized preparation stays idle. Headless mode exercises that
+actual preparation path at1x/1.5x/2x and returns to the original layout. The
+16ms modal timer is a fallback; live drag/display smoothness remains unqualified.
 
 This is a runnable framework workbench, not full Windows parity. Network services,
 real package installation, persisted preferences, full accessibility and broader

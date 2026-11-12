@@ -31,6 +31,7 @@ struct AnyElement { Registry* registry; Owner token; }
 struct Borrow @private { Registry* registry; Owner pin; ulong serial; }
 fn void drop_description(Description* description) @private
 {
+    el::drop_listeners(&description.value.event_listeners);
     if (description.value.image_source.registry) description.value.image_source.release()!!;
     if (description.value.tracker.registry) description.value.tracker.release()!!;
     description.value.focus_tracker.dispose();
@@ -86,10 +87,11 @@ fn Description*? description(Registry* registry, el::Element source) @private
     text::TextRuns styled;
     if (source.rich) styled=source.hard_text ? text::paragraph_styles(source.text,source.styled_runs)! : text::text_runs(source.text,source.styled_runs)!;
     Description* result=mem::new(Description);
-    result.value=source; result.value.image_source={}; result.value.tracker={}; result.value.focus_tracker={}; result.value.shadow_styles={};
+    result.value=source; result.value.image_source={}; result.value.tracker={}; result.value.focus_tracker={}; result.value.shadow_styles={};result.value.event_listeners={};
     result.runs=runs; result.value.run_styles=result.runs.entries[:runs.count];
     result.styled=styled; result.value.styled_runs=result.styled.entries[:styled.count];
     defer catch drop_description(result);
+    result.value.event_listeners=el::clone_listeners(source.event_listeners,registry.app)!;
     if (source.shadow_styles.len)
     {
         result.value.shadow_styles=mem::new_array(ui::BoxShadow,source.shadow_styles.len);

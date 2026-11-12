@@ -5,7 +5,7 @@ import wgpu::raw @public, platform::window @public, gpu::surface @public, platfo
 import ownership::lease @public;
 import platform::wake @public;
 import platform::windowing;
-import accessibility;
+import accessibility,gpui::desktop;
 import std::atomic, std::io, std::math, libc, input, text, render::color, image;
 
 const char[*] SHADER = $embed("shaders/quad.wgsl");
@@ -38,7 +38,7 @@ struct State @private
     w::WGPUBindGroup atlas_group;
     w::WGPUSurfaceConfiguration config;
     Atomic{uint} errors;
-    bool configured;
+    bool configured,modal_polling;
     uint retries;
     bool adapter_callback_seen;
     bool device_callback_seen;
@@ -343,6 +343,7 @@ fn bool? poll(RendererOwner owner, Input* input, bool wait = true, uint timeout_
 {
     State* state = state_for(owner)!;
     if (!input) return INVALID_SCENE~;
+    if(state.modal_polling)return gpui::desktop::MODAL_BUSY~;
     bool alive = win::poll(state.window, input, wait, timeout_ms)!;
     state.input = input.size;
     return alive;
@@ -356,6 +357,7 @@ fn bool? poll_signal(RendererOwner owner, Input* input, bool wait, uint timeout_
 {
     State* state = state_for(owner)!;
     if (!input) return INVALID_SCENE~;
+    if(state.modal_polling)return gpui::desktop::MODAL_BUSY~;
     bool alive = win::poll_signal(state.window, input, wait, timeout_ms, signal)!;
     state.input = input.size; return alive;
 }
@@ -425,8 +427,9 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] imag
 {
     State* state = state_for(owner)!;
     validate_scene(quads, pixels, image_pixels)!;
-    uint width = state.input.width;
-    uint height = state.input.height;
+    input::Size actual=refresh_surface_extent(state)!;
+    uint width = actual.width;
+    uint height = actual.height;
     if (!width || !height) return false;
     if (state.config.width != width || state.config.height != height)
     {

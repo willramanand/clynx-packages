@@ -11,7 +11,7 @@ $output=Join-Path $root 'build/prototype-preview'
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $root 'build/windows-prototype') -Force | Out-Null
 $sources=@(Get-ProjectSources $root $config $backend | ForEach-Object {[IO.Path]::GetRelativePath($root,$_).Replace('\','/')} | Where-Object {!$_.StartsWith('src/kit/')})
-$examples=@('examples/windows-prototype/model.c3','examples/windows-prototype/motion.c3','examples/windows-prototype/screens.c3','examples/windows-prototype/app.c3','examples/windows-prototype/services.c3','tests/renderer/prototype_preview.c3')
+$examples=@('examples/windows-prototype/model.c3','examples/windows-prototype/motion.c3','examples/windows-prototype/native_modal.c3','examples/windows-prototype/screens.c3','examples/windows-prototype/app.c3','examples/windows-prototype/services.c3','tests/renderer/prototype_preview.c3')
 $safety=if($Unchecked){'--safe=no'}else{'--safe=yes'}
 $hashed=@($sources)+$examples+@($backend.nativeSources)+@('config/targets.json','tools/check-prototype-preview.ps1','src/render/wgpu/shaders/quad.wgsl','examples/windows-prototype/assets/sample-pack.txt')
 $hashed+=@(Get-ChildItem "$root/src/platform/windows/native" -Filter '*.h' -Recurse | ForEach-Object {[IO.Path]::GetRelativePath($root,$_.FullName).Replace('\','/')})

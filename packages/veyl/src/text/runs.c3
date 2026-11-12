@@ -44,3 +44,12 @@ fn bool same_runs(FontRuns a,FontRuns b) @private
     foreach (i,entry : a.entries[:a.count]) if (entry.length != b.entries[i].length || !same_font(entry.font,b.entries[i].font)) return false;
     return true;
 }
+
+// Cache keys already live in checked private storage; compare through borrowed
+// pointers rather than materializing two complete bounded run arrays.
+fn bool same_runs_ref(FontRuns* a,FontRuns* b) @noinline @private
+{
+    if(a.count!=b.count)return false;
+    foreach(i,&entry:a.entries[:a.count])if(entry.length!=b.entries[i].length || !same_font(entry.font,b.entries[i].font))return false;
+    return true;
+}

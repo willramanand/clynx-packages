@@ -5,7 +5,7 @@ alias el=module ui::elements;
 fn Context? begin_context(AnyWindowHandle handle, gpui::App* app=null) @private
 {
     Record* record=access(handle,app)!;
-    if (record.access != Access.NONE || record.desktop_busy || handle.registry.mutating) return WINDOW_BUSY~;
+    if (record.access != Access.NONE || (record.desktop_busy && !modal_updates_allowed(record)) || handle.registry.mutating) return WINDOW_BUSY~;
     if (record.serial == ulong::max) return gpui::GENERATION_EXHAUSTED~;
     record.route_scope=gpui::push_window_route(handle.registry.app,window_route(handle))!;
     record.access=Access.UPDATE; record.serial++;
@@ -33,10 +33,10 @@ fn gpui::App*? Context.app(self) { (void)context_data(self)!; return self.handle
 fn views::AnyView? Context.root_clone(self) => context_data(self)!.root.clone();
 fn void? Context.refresh(self) { (void)context_data(self)!; self.handle.refresh()!; }
 fn void? Context.remove_window(self) { context_data(self)!.remove_requested=true; }
-fn bool? AnyWindowHandle.render(self)
+fn bool? render_window(AnyWindowHandle self,ModalAccess* permit=null) @private
 {
     Record* record=access(self)!; gpui::App* app=self.registry.app;
-    if (record.access != Access.NONE || record.desktop_busy || self.registry.mutating || app.capture.active) return WINDOW_BUSY~;
+    if (record.access != Access.NONE || (record.desktop_busy && !valid_modal_access(permit,self)) || self.registry.mutating || app.capture.active) return WINDOW_BUSY~;
     if (!record.dirty) return false;
     if (app.global_mutating) return gpui::GLOBAL_BUSY~;
     if (app.active_scopes || app.flushing) return gpui::BORROW_CONFLICT~;
@@ -62,20 +62,26 @@ fn bool? AnyWindowHandle.render(self)
     record.dirty=record.dirty || app.capture.changed;
     return true;
 }
+fn bool? AnyWindowHandle.render(self)=>render_window(self);
 // Borrowed scene data expires at successful render or explicit window removal.
 fn gpu::Quad[]? AnyWindowHandle.quads(self) => access(self)!.tree.quads();
 fn char[]? AnyWindowHandle.text_pixels(self) => access(self)!.tree.text_pixels();
 fn char[]? AnyWindowHandle.image_pixels(self) => access(self)!.tree.image_pixels();
 fn el::ElementId? AnyWindowHandle.find(self, el::Key[] keys) => access(self)!.tree.find(keys);
 fn el::Hit? AnyWindowHandle.hit(self, float x, float y) => access(self)!.tree.hit(x,y);
-fn ui::Action? AnyWindowHandle.dispatch(self, input::Event event)
+fn ui::Action? AnyWindowHandle.dispatch(self,input::Event event) => self.dispatch_event(event)!.action;
+fn el::EventResult? AnyWindowHandle.dispatch_event(self, input::Event event)
 {
-    Record* record=access(self)!;
-    if (record.access != Access.NONE || record.desktop_busy || self.registry.mutating) return WINDOW_BUSY~;
+    Context context=begin_context(self)!;defer end_context(context);
+    Record* record=context_data(context)!;
     gpui::WindowNoticePlan notices;
     if(event.kind==input::Kind.FOCUS_IN || event.kind==input::Kind.FOCUS_OUT)
     {if(!event.valid())return input::INVALID_EVENT~;notices=prepare_activation_notice(self,event.kind==input::Kind.FOCUS_IN)!;}
-    ui::Action result=record.tree.dispatch(event)!;
+    // Host has already applied queried final native geometry and reflowed.
+    // Older queued RESIZE packets still traverse routing, but cannot dirty
+    // that fresh layout before following logical pointer events in the batch.
+    bool resize_applied=event.kind==input::Kind.RESIZE && record.desktop.target && record.dpi_known && !record.tree.state.layout_dirty;
+    el::EventResult result=el::dispatch_tree_event(&record.tree,event,resize_applied)!;
     self.refresh()!;gpui::publish_window_notices(self.registry.app,notices);
     return result;
 }

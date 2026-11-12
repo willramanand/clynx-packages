@@ -219,6 +219,7 @@ fn void? headless()
     io::printn("Headless DPI awareness: PerMonitorV2 (no windows created).");
     Session* session=mem::new(Session);defer mem::free(session);session.init(true)!;defer session.dispose();
     (void)session.refresh()!;
+    check_native_modal(session)!;
     bool consumed;
     (void)session.handle({.kind=input::Kind.RESIZE,.size={0,0}},&consumed)!;
     ensure(session.size.width==1160 && session.size.height==780,"Minimize-sized input preserves the last usable production layout");

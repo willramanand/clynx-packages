@@ -45,3 +45,26 @@ fn Font paragraph_font_at(Font fallback,FontRun[] fonts,TextRun[] styles,uint po
     { selected=entry.font; offset+=entry.length; if (position<offset) return selected; }
     return selected;
 }
+
+// The enclosing request validated complete paragraph spans, including hidden
+// lines. Clipping a contiguous UTF8 slice preserves their canonical styles.
+fn void? paragraph_slice_styles_into(String value,TextRuns* runs,uint start,uint length,TextRuns* output) @private
+{
+    paragraph_slice_admission(value,start,length)!;mem::clear(output,TextRuns::size);uint offset;
+    foreach(&entry:runs.entries[:runs.count])
+    {
+        uint end=offset+entry.length;uint first=math::max(offset,start);uint last=math::min(end,start+length);
+        if(first<last){output.entries[output.count]=*entry;output.entries[output.count++].length=last-first;}
+        offset=end;
+    }
+}
+fn void? paragraph_slice_runs_into(String value,FontRuns* runs,uint start,uint length,FontRuns* output) @private
+{
+    paragraph_slice_admission(value,start,length)!;mem::clear(output,FontRuns::size);uint offset;
+    foreach(&entry:runs.entries[:runs.count])
+    {
+        uint end=offset+entry.length;uint first=math::max(offset,start);uint last=math::min(end,start+length);
+        if(first<last){output.entries[output.count]=*entry;output.entries[output.count++].length=last-first;}
+        offset=end;
+    }
+}

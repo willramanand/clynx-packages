@@ -1,5 +1,5 @@
 module waypoint;
-import libc, gpu, gpui::desktop, platform::windowing, std::io;
+import libc, gpu, gpui::desktop,gpui::desktop::modal, platform::windowing, std::io;
 fn void? run_native()
 {
     Session* session=mem::new(Session);defer mem::free(session);session.init(false)!;defer session.dispose();
@@ -16,10 +16,15 @@ fn void? run_native()
     session.presented(gpu::draw(renderer,session.tree.quads()!,session.tree.text_pixels()!,session.tree.image_pixels()!)!)!;
     gpu::window_command(renderer,platform::windowing::Command.SHOW)!;
     gpu::window_command(renderer,platform::windowing::Command.ACTIVATE)!;
-    while(desktop::poll(&session.app,renderer,batch,true,session.app.wait_ms(uint::max)!)!)
+    while(true)
     {
+        desktop::ModalResult polled=modal::poll{Session}(&session.app,renderer,batch,session,&prepare_native_modal,true,session.app.wait_ms(uint::max)!)!;
+        // Fatal preparation errors follow ordinary app cleanup. No second poll
+        // can overwrite this captured batch or its pending key decision.
+        if(polled.repaint_error)return polled.repaint_error~;
+        if(!polled.alive)break;
         platform::windowing::State state=gpu::window_state(renderer)!;
-        if(session.scale!=state.scale)
+        if(!state.minimized && state.bounds.width && state.bounds.height && session.scale!=state.scale)
         {
             session.monitor_scale(state.scale,{state.bounds.width,state.bounds.height})!;
             // Rebuild before any copied pointer/key in this native batch can

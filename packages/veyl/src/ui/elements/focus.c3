@@ -116,7 +116,8 @@ fn void? paint_focus(State* state, NodeData* node) @private
     state.staging.quad({r.x, r.y, thickness, r.height}, color)!;
     state.staging.quad({r.x + r.width - thickness, r.y, thickness, r.height}, color)!;
 }
-fn ui::Action? Tree.dispatch(&self, input::Event event)
+fn ui::Action? Tree.dispatch(&self,input::Event event) => self.dispatch_event(event)!.action;
+fn ui::Action? dispatch_default(Tree* self, input::Event event) @private
 {
     if (!event.valid()) return input::INVALID_EVENT~;
     State* state = validate_tree(self)!;

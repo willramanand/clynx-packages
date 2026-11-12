@@ -62,6 +62,7 @@ fn Style overwrite(Style base,Refinement next) @private
     if(next.fields&(1UL<<54))base.grid_justify_items=next.values.grid_justify_items;
     if(next.fields&(1UL<<55))base.grid_align_self=next.values.grid_align_self;
     if(next.fields&(1UL<<56))base.grid_justify_self=next.values.grid_justify_self;
+    if(next.fields&(1UL<<57))base.opacity=next.values.opacity;
     return base;
 }
 fn void? Refinement.validate(self) => el::validate_style_refinement(self);

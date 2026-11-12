@@ -37,7 +37,7 @@ struct CacheRegistry
 // The source AnyView is retained explicitly. Font descriptors keep their existing
 // borrowed source lifetime; this facade does not retain an unowned font source.
 struct CachedView { CacheRegistry* registry; CacheOwner token; }
-struct CacheAncestor @private { ui::Rect bounds; float padding; bool clip,scroll_x,scroll_y; }
+struct CacheAncestor @private { ui::Rect bounds; float padding; bool clip,scroll_x,scroll_y; float opacity; }
 struct CacheKey @private
 {
     ui::Rect bounds,viewport; float scale; el::Path path;

@@ -19,10 +19,11 @@ fn ui::Action? dispatch(testing::Visual visual,input::Event event,Handler handle
     ui::window::WindowHandle{Type} window=typed(visual)!;
     state.busy=true;defer state.busy=false;
     if(state.events==ulong::max)return gpui::GENERATION_EXHAUSTED~;
-    ui::Action action;
+    // Generic listeners acquire their own checked target updates. Complete
+    // that route before borrowing the root model for the caller's defaults.
+    ui::Action action=visual.window.dispatch_event(event)!.action;state.events++;
     window.@update(&state.app;entity::Context{Type} model,ui::windows::Context scope){
         el::Tree* tree=&ui::windows::context_data(scope)!.tree;
-        action=tree.dispatch(event)!;state.events++;
         handler(model,tree,event,action)!;scope.refresh()!;
     }!;
     return action;

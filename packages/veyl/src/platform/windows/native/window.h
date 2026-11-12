@@ -2,6 +2,11 @@
 #include <stdint.h>
 
 typedef struct NativeWindow NativeWindow;
+#ifndef WINDOW_MODAL_PACKET_DEFINED
+#define WINDOW_MODAL_PACKET_DEFINED 1
+typedef struct {uint32_t abi,width,height,dpi,flags;uint64_t revision;} WindowModalTick;
+typedef int (*WindowModalCall)(void*,const WindowModalTick*);
+#endif
 enum { INPUT_CAPACITY = 128 };
 enum { INPUT_MOVE = 1, INPUT_PRESS, INPUT_RELEASE, INPUT_WHEEL, INPUT_CANCEL,
        INPUT_KEY_DOWN, INPUT_KEY_UP, INPUT_FOCUS_IN, INPUT_FOCUS_OUT, INPUT_RESIZE, INPUT_TEXT,
@@ -54,9 +59,12 @@ void platform_window_close(NativeWindow* window);
 int platform_window_poll(NativeWindow* window, int wait, Input* input);
 int platform_window_poll_timeout(NativeWindow* window, int wait, uint32_t timeout_ms, Input* input);
 int platform_window_poll_wake(NativeWindow* window, int wait, uint32_t timeout_ms, void* signal, Input* input);
+int platform_window_poll_modal(NativeWindow*,int,uint32_t,void*,Input*,WindowModalCall,void*,uint32_t*);
+uint32_t platform_window_modal_fact(uint32_t);
 int platform_window_key_decision(NativeWindow* window, uint64_t identity, uint64_t sequence, int consumed);
 int platform_key_text_supported(void);
 int platform_window_handles(NativeWindow* window, WindowHandles* handles);
+int platform_window_client_extent(NativeWindow* window,uint32_t* width,uint32_t* height);
 void platform_window_invalidate(NativeWindow* window);
 int platform_window_text_input(NativeWindow* window, const TextInput* settings);
 uint64_t platform_ticks(void);

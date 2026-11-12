@@ -29,6 +29,7 @@ import path_aa_checks, view_cache_checks, grid_element_checks, window_observatio
 import window_lifecycle_checks, test_context_checks, window_chrome_checks;
 import window_chrome_probe_checks;
 import accessibility_host_checks;
+import desktop_dpi_checks,element_listeners_checks,window_modal_checks,opacity_checks;
 import application_checks, application_probe_checks;
 import pointer_checks, pointer_probe_checks;
 import dpi_density_checks;
@@ -148,7 +149,8 @@ fn int main()
     anchored_checks::run(); path_facade_checks::run();
     accessibility_checks::run(); accessibility_action_checks::run(); manual_element_checks::run();
     path_aa_checks::run(); view_cache_checks::run(); grid_element_checks::run(); window_observation_checks::run();
-    window_lifecycle_checks::run(); test_context_checks::run(); window_chrome_checks::run();
+    window_lifecycle_checks::run();
+    desktop_dpi_checks::run();element_listeners_checks::run();window_modal_checks::run();opacity_checks::run(); test_context_checks::run(); window_chrome_checks::run();
     window_chrome_probe_checks::run();
     accessibility_host_checks::run();
     application_checks::run(); application_probe_checks::run();

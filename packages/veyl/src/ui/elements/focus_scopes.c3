@@ -37,6 +37,7 @@ fn ElementId first_scope_focus(State* state) @private
 }
 fn void focus_boundary(State* state,ElementId target) @private
 {
+    listener_focus_boundary(state);
     retire_chords(state); cancel_held(state); select_element_focus(state,target);
 }
 fn FocusTrap? Tree.push_focus_trap(&self,ElementId scope)

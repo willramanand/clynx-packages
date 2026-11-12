@@ -1,5 +1,5 @@
 module ui::text_input;
-import ui::elements, text::editing, text::composition, input, platform::clipboard;
+import ui::elements @public, text::editing, text::composition, input, platform::clipboard,input::listeners;
 alias el = module ui::elements;
 alias edit = module text::editing;
 excuse { STALE_TEXT }
@@ -20,7 +20,7 @@ fn bool Controller.cancel_composition(&self)
     self.composition.cancel(); self.composing = false; return changed;
 }
 fn void Controller.cancel_pointer(&self) { self.drag = {}; }
-fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target, edit::Buffer* buffer, input::Event event, clipboard::Service clipboard = {})
+fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target, edit::Buffer* buffer, input::Event event, clipboard::Service clipboard = {},listeners::DefaultToken default_token={})
 {
     if (!event.valid()) return input::INVALID_EVENT~;
     if (!tree.focused()!.equals(target) || !tree.edit_action()!)
@@ -29,6 +29,7 @@ fn edit::Change? Controller.dispatch(&self, el::Tree* tree, el::ElementId target
         if (self.cancel_composition()) tree.app.invalidate()!;
         return {};
     }
+    if(!el::consume_listener_default(tree,default_token,event.kind)!)return {};
     if (!self.target.equals(target))
     {
         self.history.clear(); self.drag = {}; self.target = target;

@@ -37,7 +37,7 @@ fn ObserverWindowScope? enter_observer_window(gpui::App* app,gpui::EntityId targ
         if(!selected.registry)return {};
     }
     Record* record=access(selected,app)!;
-    if(record.access!=Access.NONE || record.desktop_busy || selected.registry.mutating)return {};
+    if(record.access!=Access.NONE || (record.desktop_busy&&!modal_updates_allowed(record)) || selected.registry.mutating)return {};
     return {begin_context(selected,app)!,true};
 }
 fn void leave_observer_window(ObserverWindowScope* scope) @private

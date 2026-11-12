@@ -1,5 +1,6 @@
 // Actual renderer ownership for desktop Host. Native/wgpu values stay private.
 module platform::desktop;
+import gpui::desktop;
 import gpu @public, input, platform::wake @public;
 import platform::windowing;
 import accessibility;
@@ -30,7 +31,9 @@ fn bool? text_target(void* user, void* value, input::TextInput settings) @privat
 {
     Target* target=value; return gpu::text_input(target.renderer,settings);
 }
-fn Driver system_driver() => {.open=&open_target,.close=&close_target,.poll=&poll_target,.draw=&draw_target,.key=&key_target,.text=&text_target};
+fn gpui::desktop::ModalResult? poll_repaint_target(void* user,void* value,input::Batch* output,bool wait,uint timeout,wake::Signal signal,ModalRepaintFn repaint,void* context) @private
+{Target* target=value;return gpu::poll_modal_signal(target.renderer,output,wait,timeout,signal,repaint,context);}
+fn Driver system_driver() => {.open=&open_target,.close=&close_target,.poll=&poll_target,.draw=&draw_target,.key=&key_target,.text=&text_target,.poll_repaint=&poll_repaint_target};
 fn void*? open_options_target(void* user,windowing::Options options) @private
 {
     Target* target=mem::new(Target); defer catch mem::free(target);

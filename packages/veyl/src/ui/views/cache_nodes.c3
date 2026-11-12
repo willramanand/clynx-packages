@@ -73,6 +73,7 @@ fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot*
     for(uint index=0;index<count;index++)
     {
         NodeData* node=&state.nodes[source[index]];
+        if(has_node_listeners(state,source[index]))return cv::CacheSkip.UNSUPPORTED;
         if(node.uniform || node.variable || node.variable_group || node.uniform_deco_group || node.context_index || node.anchored.enabled || node.deferred.enabled || (index && node.cache.data) || !node.cache.description)return cv::CacheSkip.UNSUPPORTED;
     }
     output.nodes=mem::new_array(cv::CacheSavedNode,count);
