@@ -9,4 +9,8 @@ lifetime checks enabled in optimized builds. Do not claim memory safety or OS
 sandboxing from these conventions. Main-thread ownership first; no Arc claim.
 Fast iteration: build/run + small ownership regression checks; broad platform,
 performance, IME and accessibility qualification deferred, never reported passed.
-No sub-agents. Preserve upstream attribution when adapting source.
+Sub-agents allowed: up to five workers when runtime capacity permits, with the
+primary agent coordinating disjoint ownership, shared contracts and integration.
+Do not exceed the available runtime slots. Workers must preserve others' edits
+and must not spawn additional agents. Preserve upstream attribution when adapting
+source.

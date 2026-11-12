@@ -8,15 +8,16 @@ No GSD workflow is introduced.
    declarations/methods/reexports, and map reviewed behavior to C3 implementation
    and evidence. Keep unreviewed, conditional, macro and external reachability
    visible. Lexical item counts are not API-completion percentages.
-2. **Independent lanes.** The orchestrator assigns disjoint files and integration
-   points. Ready workers rotate into another feature area; they do not create
-   further agents. The user's ceiling is five subagents; the current runtime
-   permits three alongside the orchestrator.
+2. **Independent workers.** The user reinstated delegation and updated AGENTS.md
+   to allow up to five workers when runtime capacity permits. The current session
+   supports three workers alongside the primary agent. Assign disjoint files and
+   shared integration contracts; workers preserve other edits and never spawn
+   additional agents. Independent checks run against frozen inputs.
 3. **Frozen contracts.** Record public values, ownership, scope validation, errors,
-   bounds and acceptance tests in SPEC before parallel implementation. Interface
-   changes are coordinated before dependent code changes.
-4. **Batched verification.** Workers run focused checks. The orchestrator integrates
-   ready changes and freezes a verification wave for full checked/optimized runtime
+   bounds and acceptance tests in SPEC before implementation. Update shared
+   interfaces before dependent code changes.
+4. **Batched verification.** Run focused checks, then integrate ready changes and
+   freeze a verification wave for checked/optimized runtime
    and portable checks. Rendering changes receive appropriate offscreen pixel
    checks. Failures receive cause analysis and regression coverage. Next-lane edits
    cannot change a frozen wave's project code inputs.
@@ -27,7 +28,7 @@ No GSD workflow is introduced.
    observable behavior. Aliases, renamed APIs and implementation counts do not earn
    a full milestone. Retain original/native reference cases and source attribution.
 
-The orchestrator owns shared contracts, runner/config integration, final checks,
+The primary agent owns shared contracts, runner/config integration, final checks,
 reviewed evidence, commits and pushes. Workers preserve other edits and report
 changed files, executed checks and remaining limitations. Only verified milestone
 scope is committed as complete. Fixed planning percentages stay in
