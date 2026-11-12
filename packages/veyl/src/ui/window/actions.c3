@@ -4,23 +4,25 @@
 module ui::windows;
 import gpui @public,ui,ui::elements @public;
 excuse {MISSING_ACTION_CONSUMER,ACTION_CONSUMER_BUSY,STALE_ACTION_BINDING,STALE_ACTION_CONTROL}
-struct ActionBinding {AnyWindowHandle window;ulong generation;}
+struct ActionBinding {AnyWindowHandle window;ulong generation;bool typed;}
 struct ActionControl {Context window;gpui::ScopeToken model;ulong serial;}
 alias ActionDeliver @private=fn void?(void* state,Context window,elements::ActionEntry entry,ActionControl control);
 alias ActionDrop @private=fn void(void* state);
-struct ActionConsumer @private {ActionDeliver deliver;ActionDrop drop;void* payload;typeid payload_type;ulong generation;bool running,retired;}
-struct ActionDispatchState @private {ActionConsumer* consumer;gpui::ScopeToken model;ulong serial;bool propagate;}
-fn void retire_action_consumer(Record* record) @private
+struct ActionConsumer @private {ActionDeliver deliver;ActionDrop drop;void* payload;typeid payload_type;ulong generation;bool running,retired;bool typed;}
+struct ActionDispatchState @private {ActionConsumer* consumer;gpui::ScopeToken model;ulong serial;bool propagate;gpui::ActionOwner action;}
+fn void retire_action_consumer(Record* record,bool typed=false) @private
 {
-    ActionConsumer* consumer=record.action_consumer;if(!consumer)return;record.action_consumer=null;consumer.retired=true;
+    ActionConsumer* consumer=typed ? record.typed_action_consumer : record.action_consumer;if(!consumer)return;
+    if(typed){record.typed_action_consumer=null;}else{record.action_consumer=null;}consumer.retired=true;
     if(!consumer.running)consumer.drop(consumer);
 }
 fn void? ActionBinding.cancel(&self)
 {
     if(!self.window.registry)return;
     Record* record=access(self.window)!;
-    if(!record.action_consumer || record.action_consumer.generation!=self.generation)return STALE_ACTION_BINDING~;
-    retire_action_consumer(record);*self={};
+    ActionConsumer* consumer=self.typed ? record.typed_action_consumer : record.action_consumer;
+    if(!consumer || consumer.generation!=self.generation)return STALE_ACTION_BINDING~;
+    retire_action_consumer(record,self.typed);*self={};
 }
 fn ActionDispatchState*? action_control(ActionControl control) @private
 {
@@ -32,13 +34,13 @@ fn ActionDispatchState*? action_control(ActionControl control) @private
 }
 fn void? ActionControl.propagate(self){action_control(self)!.propagate=true;}
 fn void? ActionControl.stop_propagation(self){action_control(self)!.propagate=false;}
-fn bool? deliver_element_action(Context window,elements::ActionEntry entry) @private
+fn bool? deliver_element_action(Context window,elements::ActionEntry entry,gpui::ActionOwner action={}) @private
 {
-    Record* record=context_data(window)!;ActionConsumer* consumer=record.action_consumer;
-    if(!consumer)return MISSING_ACTION_CONSUMER~;
+    Record* record=context_data(window)!;ActionConsumer* consumer=entry.typed ? record.typed_action_consumer : record.action_consumer;
+    if(!consumer || consumer.typed!=entry.typed)return MISSING_ACTION_CONSUMER~;
     if(record.action_dispatch || consumer.running)return ACTION_CONSUMER_BUSY~;
     if(record.action_serial==ulong::max)return gpui::GENERATION_EXHAUSTED~;
-    ActionDispatchState state={.consumer=consumer,.serial=++record.action_serial,.propagate=entry.phase==elements::ActionPhase.CAPTURE};
+    ActionDispatchState state={.consumer=consumer,.action=action,.serial=++record.action_serial,.propagate=entry.phase==elements::ActionPhase.CAPTURE};
     record.action_dispatch=&state;consumer.running=true;
     defer {record.action_dispatch=null;consumer.running=false;if(consumer.retired)consumer.drop(consumer);}
     consumer.deliver(consumer,window,entry,{window,{},state.serial})!;
@@ -46,7 +48,7 @@ fn bool? deliver_element_action(Context window,elements::ActionEntry entry) @pri
 }
 fn bool app_has_action(gpui::App* app,ui::Action action) @private
 {
-    foreach(slot:app.observers)if(slot.state && slot.active && slot.kind==gpui::EffectKind.APP_ACTION && ((gpui::AppActionEntry*)slot.state).action==action)return true;
+    foreach(slot:app.observers)if(slot.state && slot.active && slot.kind==gpui::EffectKind.APP_ACTION && !((gpui::AppActionEntry*)slot.state).typed && ((gpui::AppActionEntry*)slot.state).action==action)return true;
     return false;
 }
 fn elements::ElementId captured_action_origin(Record* record,gpui::WeakFocusHandle weak) @private

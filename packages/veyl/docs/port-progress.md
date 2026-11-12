@@ -35,6 +35,13 @@ Details and evidence: [ledger](port-progress.json). Latest product scope:
 [product direction](product-direction.md). Baseline changes require an explicit
 version/rescore; completion must not be manufactured by dropping missing work.
 
+T255-T258 pass the1,214-input optimized Windows checked/portable unchecked
+milestone andtwo newtypedcaptureguards. Typedprogrammaticdelivery,ownedbinding
+rematching andmetadatafacades advance; nativekeyboard/named/logical/report
+integration remainsseparate. No additionalwholecriterionearned:62%overall/
+69%Windows;99selectedreviewedmappings, semanticcoverageunset. See
+[validation](validation-typed-actions.md).
+
 T253/T254 pass the1,201-input optimized frozen milestone,16GPUframes/327,680
 channels withzero mismatches,3newstaticguards and73tooling checks. The original
 TEXT-07 criterion is now earned after pinned-Windows source review, retaining

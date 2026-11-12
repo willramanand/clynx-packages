@@ -587,6 +587,10 @@ V295: emoji group opacity ! renderer-selected COLR planes compose once to a copi
 
 V296: action payload foundation ! checked main-thread immutable typed Action owners, explicit adopt/take/release/weak upgrade and checked downcast; public semantic clone clones concrete payload, private lease pin does not substitute. Equality checks concrete type and payload semantics, never raw struct bytes. Registry names/builders/schema/docs/deprecated aliases retain owned metadata and rollback failures; injected strict JSON builders preserve required/default behavior, no silent JSONC/unmarshal equivalence claim. App facade and snapshots checked, live owners block premature close; no implicit retain/compiler moves/Arc claim. Existing numeric IDs remain explicit compatibility; dispatch/keymap payload integration separate until executed.
 
+V297: typed action delivery ! concrete-type listener tags distinct from legacy numeric IDs; both consumer kinds coexist in one Window with independent cancellation. Callback receives checked immutable per-dispatch ActionView independent of persistent capture. Deferred admission owns semantic clone or successful explicit transfer; request-time focus/native-active target remains stable. Cancellation/fault/retirement/reentry release exactly once; escaped views reject. Numeric compatibility remains explicit; typed keymap transport separate until executed.
+
+V298: typed keybindings ! owned concrete action payloads, semantic type+value inspection, explicit map/resolver lifecycle; pending candidates survive source-map replacement/clear through checked ownership. No copied match/binding/report silently retains payload; replay/fallback cleanup and failed admission transactional. Numeric binding compatibility distinct; Window consumer/report integration claimed only after executed.
+
 
 
 ## §T
@@ -904,6 +908,10 @@ T251|x|use encoded ink inputs for source RGB contrast and gamma while retaining 
 T252|x|recover renderer-selected emoji color extraction errors transactionally through original monochrome raster|V294,V287,V281,V175,I.subpixel_text,I.check
 T253|x|compose renderer-selected COLR glyphs as cached polychrome groups with one element-opacity application; frozen1201input nativechecked/portableunchecked O1 and16SDKGPUframes327680channels0mismatch pass|V295,V294,V289,V281,V175,I.subpixel_text,I.check
 T254|x|add checked typed action payload owners and source-reviewed dynamic action catalog foundation; full frozennative/portable O1,3newstaticguards and73tooling pass; typeddispatch/keymap remain separate|V296,V290,V175,I.ownership,I.typed_actions,I.app_actions,I.check
+T255|x|deliver typed action payloads through scoped Element/Window/App callbacks and owned programmatic deferred requests; coexistence, native-active targeting, cross-App/fault/cancel checks pass1214input frozen fullnativechecked/portableunchecked O1 and2newstaticguards|V297,V296,V292,V290,I.app_actions,I.ownership,I.check
+T256|x|add owned typed keybindings, semantic inspection and pending resolver transport across map mutation; frozen fullnative/portable O1 ownership/rematch/deadline/clonefailure checks pass; nativekeyboard remains nextslice|V298,V296,V297,I.ownership,I.check
+T257|x|complete bounded owned App action-schema/deprecated-name/documentation metadata facades; frozen fullnative/portable O1 lifetime/filter/order/capacity checks pass|V296,I.typed_actions,I.app_actions,I.check
+T258|x|preserve explicit empty versus absent action documentation/deprecation metadata through catalog snapshots; red/green regression and fullfrozen O1 native/portable pass|V296,I.typed_actions,I.check
 
 ## §B
 
@@ -1521,3 +1529,9 @@ B609|2026-11-12|encoded RGB oracle positional settings initializers omitted newl
 B610|2026-11-12|renderer-selected COLR planes applied element opacity independently, producing overlapalpha0.4375 instead of group0.375 for two0.5coverage planes at0.5opacity|compose copied color group before opacity with transactional derived cache, V295
 B611|2026-11-12|new action catalog teardown treated a no-schema empty string literal as owned storage|represent absent schema with null storage and test close path, V296
 B612|2026-11-12|explicit catalog close followed by App close freed catalog metadata twice|separate explicit closed-state from App-owned final teardown and cover both orders, V296
+B613|2026-11-12|typed keybinding draft fixtures used initialized multi-declarations and reserved C3 local names|legal declarations before focused checks; mechanical correction, V298 unchanged
+B614|2026-11-12|new action metadata fixture referenced nonexistent fault and omitted appended bool initializer|use declared fault and complete initializer before focused verification; mechanical correction, V296 unchanged
+B615|2026-11-12|explicit-empty metadata fixture used initialized multi-declarations unsupported by C3|split declarations before red/green execution; mechanical correction, V296 unchanged
+B616|2026-11-12|typed delivery draft reused exclusive legacy Window consumer pointer, preventing both action kinds in one Window|independent consumer pointers and tagged cancellation, shared dispatch guard; coexistence regression, V297
+B617|2026-11-12|action descriptor stored absent and explicitly empty documentation/messages identically, omitting source Some-empty map entries|explicit presence flags propagated through owned metadata and canonical filters; red/green regression, V296
+B618|2026-11-12|typed delivery fixture queued action against an Element not committed to its Window tree|commit/render fixture before request, preserve real captured-focus checks; mechanical setup correction, V297 unchanged

@@ -39,8 +39,8 @@ fn windows::ActionBinding? adopt(windows::AnyWindowHandle window,Target target,P
     if(record.action_generation==ulong::max)return gpui::GENERATION_EXHAUSTED~;
     entity::WeakEntity{TargetType} weak=target.downgrade()!;
     Capture* capture=mem::new(Capture);capture.target=weak;capture.value=*payload;capture.callback=callback;capture.app=window.registry.app;
-    capture.header={&deliver,&drop_capture,&capture.value,PayloadType,++record.action_generation,false,false};
-    record.action_consumer=&capture.header;*payload={};return {window,record.action_generation};
+    capture.header={&deliver,&drop_capture,&capture.value,PayloadType,++record.action_generation,false,false,false};
+    record.action_consumer=&capture.header;*payload={};return {window,record.action_generation,false};
 }
 macro windows::ActionBinding? on_action(windows::AnyWindowHandle window,Target target,PayloadType payload,Callback callback)
 {$assert !$defined(PayloadType.dispose):"Disposable action capture requires adopt or clone";return adopt(window,target,&payload,callback);}

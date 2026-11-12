@@ -1,5 +1,6 @@
 module portable_main;
 import emoji_group_checks, action_value_checks, action_registry_checks;
+import action_delivery_checks, typed_binding_checks, action_metadata_checks;
 import context_facade_checks, focus_scope_checks;
 import display_checks, display_probe_checks;
 import glyph_image_checks, glyph_image_probe_checks;
@@ -241,6 +242,7 @@ fn int main()
     key_checks::run();
     action_checks::run();
     action_value_checks::run(); action_registry_checks::run(); emoji_group_checks::run();
+    action_delivery_checks::run(); typed_binding_checks::run(); action_metadata_checks::run();
     binding_checks::run();
     chord_checks::run();
     tree_chord_checks::run();

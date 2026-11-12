@@ -5,12 +5,14 @@ module gpui;
 import ui,ui::windows @public;
 excuse { APP_ACTION_BUSY,STALE_APP_ACTION,APP_ACTION_NO_WINDOW }
 struct AppActionFrame @private
-{App* app;ui::windows::Context window;ui::windows::KeyControl control;ui::Action action;ulong serial;bool propagate;}
+{App* app;ui::windows::Context window;ui::windows::KeyControl control;ui::Action action;ulong serial;bool propagate;bool typed;typeid concrete;ActionOwner value;}
 struct AppActionState @private {ulong serial;AppActionFrame* frame;}
 struct AppActionToken @private {App* app;ulong identity,serial;}
 struct AppActionControl {AppActionToken token;Subscription observer;}
 alias AppActionDeliver @private=fn void?(void* capture,App* app,AppActionToken token);
-struct AppActionEntry @private {AppActionDeliver deliver;ui::Action action;}
+struct AppActionEntry @private {AppActionDeliver deliver;ui::Action action;bool typed;typeid concrete;}
+fn bool app_action_matches(AppActionEntry* entry,AppActionFrame* frame) @private
+{return entry.typed==frame.typed && (frame.typed ? entry.concrete==frame.concrete : entry.action==frame.action);}
 fn bool app_action_running(App* app) @private
 {return app.action_state && app.action_state.frame!=null;}
 fn AppActionState* app_actions(App* app) @private
@@ -22,7 +24,7 @@ fn AppActionFrame*? app_action_frame(AppActionToken token,Subscription observer)
     ObserverSlot* slot=subscription_slot(observer)!;
     if(observer.app!=token.app || token.identity!=token.app.identity || !slot.running || !slot.state || slot.kind!=EffectKind.APP_ACTION)return STALE_APP_ACTION~;
     AppActionFrame* frame=token.app.action_state ? token.app.action_state.frame : null;
-    if(!frame || frame.serial!=token.serial || ((AppActionEntry*)slot.state).action!=frame.action)return STALE_APP_ACTION~;
+    if(!frame || frame.serial!=token.serial || !app_action_matches((AppActionEntry*)slot.state,frame))return STALE_APP_ACTION~;
     if(frame.window.handle.registry)(void)ui::windows::context_data(frame.window)!;return frame;
 }
 fn void? set_app_action_propagation(AppActionControl control,bool propagate) @private
@@ -39,26 +41,26 @@ fn void? validate_app_action_control(ui::windows::KeyControl control) @private
     if(!slot.running || !slot.state || slot.kind!=EffectKind.APP_ACTION || control.model.app)return STALE_APP_ACTION~;
     App* app=control.observer.app;AppActionFrame* frame=app.action_state ? app.action_state.frame : null;
     (void)ui::windows::context_data(control.window)!;
-    if(!frame || ((AppActionEntry*)slot.state).action!=frame.action || frame.control.step!=control.step || frame.window.serial!=control.window.serial ||
+    if(!frame || !app_action_matches((AppActionEntry*)slot.state,frame) || frame.control.step!=control.step || frame.window.serial!=control.window.serial ||
         !same_window_route(ui::windows::window_route(frame.window.handle),ui::windows::window_route(control.window.handle)))return STALE_APP_ACTION~;
 }
 fn bool? App.has_global_action(&self,ui::Action action)
 {
     validate_app(self)!;if(!action)return INVALID_CALLBACK~;
-    foreach(slot:self.observers)if(slot.state && slot.active && slot.kind==EffectKind.APP_ACTION && ((AppActionEntry*)slot.state).action==action)return true;
+    foreach(slot:self.observers)if(slot.state && slot.active && slot.kind==EffectKind.APP_ACTION && !((AppActionEntry*)slot.state).typed && ((AppActionEntry*)slot.state).action==action)return true;
     return false;
 }
 fn bool? dispatch_app_actions(AppActionFrame* frame) @private
 {
     App* app=frame.app;validate_app(app)!;if(app.global_mutating)return GLOBAL_BUSY~;
     if(app_action_running(app))return APP_ACTION_BUSY~;
-    if(!app.has_global_action(frame.action)!)return false;app_action_room(app)!;
+    if(frame.typed ? !app.has_global_typed_action(frame.concrete)! : !app.has_global_action(frame.action)!)return false;app_action_room(app)!;
     AppActionState* state=app_actions(app);frame.serial=++state.serial;state.frame=frame;defer state.frame=null;
     bool has_window=frame.window.handle.registry!=null;frame.propagate=true;
     uint[LIMIT] order;ulong[LIMIT] generations;uint count;ulong cutoff=app.observer_order;
     foreach(i,slot:app.observers)
     {
-        if(!slot.state || !slot.active || slot.kind!=EffectKind.APP_ACTION || ((AppActionEntry*)slot.state).action!=frame.action || slot.order>cutoff)continue;
+        if(!slot.state || !slot.active || slot.kind!=EffectKind.APP_ACTION || !app_action_matches((AppActionEntry*)slot.state,frame) || slot.order>cutoff)continue;
         uint at=count;while(at && app.observers[order[at-1]].order<slot.order){order[at]=order[at-1];at--;}
         order[at]=(uint)i;generations[i]=slot.generation;count++;
     }
@@ -130,7 +132,7 @@ fn void? deliver(void* state,gpui::App* app,gpui::AppActionToken token) @private
 fn gpui::Subscription? adopt(gpui::App* app,ui::Action action,PayloadType* payload,Callback callback)
 {
     gpui::observer_capture_source(app,payload)!;if(!callback || !action)return gpui::INVALID_CALLBACK~;(void)gpui::observer_room(app,false)!;
-    Capture* capture=mem::new(Capture);defer catch mem::free(capture);capture.entry={&deliver,action};capture.value=*payload;capture.callback=callback;
+    Capture* capture=mem::new(Capture);defer catch mem::free(capture);capture.entry={.deliver=&deliver,.action=action};capture.value=*payload;capture.callback=callback;
     gpui::Subscription result=gpui::subscribe(app,{},{},capture,null,&drop_capture,false)!;capture.token=result;
     gpui::ObserverSlot* slot=&app.observers[result.slot-1];slot.kind=gpui::EffectKind.APP_ACTION;slot.payload=&capture.value;slot.value_type=PayloadType;
     *payload={};return result;

@@ -1035,3 +1035,11 @@ earned after pinned-Windows review, retaining explicit C3 color/phase/rawAPI
 adaptations. Fixed62%overall/69%Windows;95reviewedAPI mappings, semanticcoverage
 unset. Typed delivery/keybindings and broader native/platform/IME/AT/idle/perf
 qualification remain separate. See docs/validation-group-actions.md.
+
+T255–T258 add typed programmatic payload delivery, independent numeric/typed
+Window consumers, owned physical typed bindings/current-map rematching and
+checked metadata facades with explicit-empty presence. Full1,214-input optimized
+Windows checked/portable unchecked andtwo newcaptureguards pass; normal1MiBstack.
+Selected mappings99, semanticcoverageunset; fixed62%overall/69%Windows. Native
+keyboard/reports, named/logical/Unbind and broadqualification remain separate.
+See docs/validation-typed-actions.md.

@@ -10,6 +10,8 @@ struct ActionDescriptor
     String[] deprecated_aliases;
     String documentation,deprecation_message,schema_json;
     bool no_json,no_register;
+    // Nonempty values imply presence; flags also represent an explicit empty value.
+    bool has_documentation,has_deprecation_message;
 }
 alias ActionBuildFn @private=fn ActionOwner?(ActionType type,ActionJson json,void* callback);
 struct ActionDeclaration @private
@@ -17,6 +19,7 @@ struct ActionDeclaration @private
     typeid concrete;ActionOps ops;ActionBuildFn build;void* callback;
     String name,documentation,deprecation_message,schema_json;
     bool registered,no_json;
+    bool has_documentation,has_deprecation_message;
 }
 struct ActionName @private {String name;uint type_index;bool is_alias;}
 struct ActionJsonScope @private {ulong generation;bool active;object::Object* root;}
@@ -34,7 +37,7 @@ fn void ActionBuildResult.dispose(&self)
 // Snapshot rows borrow immutable metadata. Keep their explicit snapshot lease
 // alive while using these slices; assignment retains no snapshot lease.
 struct ActionMetadata
-{String name,canonical_name,schema_json,documentation,deprecation_message;typeid concrete;bool is_alias,has_schema;}
+{String name,canonical_name,schema_json,documentation,deprecation_message;typeid concrete;bool is_alias,has_schema;bool has_documentation,has_deprecation_message;}
 struct ActionSnapshotData @private {App* app;ActionMetadata[] rows;}
 alias ActionSnapshotLeases @private=ownership::bounded_lease::Registry{ActionSnapshotData,8,32};
 alias ActionSnapshotLease @private=ownership::bounded_lease::Owner{ActionSnapshotData,8,32};
@@ -102,7 +105,9 @@ fn ActionType? declare_action(App* app,typeid concrete,ActionDescriptor descript
         .name=name.copy(mem),.documentation=descriptor.documentation.copy(mem),
         .deprecation_message=descriptor.deprecation_message.copy(mem),
         .schema_json=descriptor.no_json ? (String){} : descriptor.schema_json.copy(mem),
-        .registered=!descriptor.no_register,.no_json=descriptor.no_json};
+        .registered=!descriptor.no_register,.no_json=descriptor.no_json,
+        .has_documentation=descriptor.has_documentation || descriptor.documentation.len>0,
+        .has_deprecation_message=descriptor.has_deprecation_message || descriptor.deprecation_message.len>0};
     uint index=catalog.type_count;catalog.types[index]=entry;catalog.type_count++;
     if(!descriptor.no_register)
     {
@@ -223,7 +228,10 @@ fn ActionCatalogSnapshot? App.all_action_names(&self)
     foreach(i,name:catalog.names[:catalog.name_count])
     {
         ActionDeclaration entry=catalog.types[name.type_index];
-        rows[i]={name.name,entry.name,entry.schema_json,entry.documentation,entry.deprecation_message,entry.concrete,name.is_alias,entry.schema_json.len>0};
+        rows[i]={.name=name.name,.canonical_name=entry.name,.schema_json=entry.schema_json,
+            .documentation=entry.documentation,.deprecation_message=entry.deprecation_message,
+            .concrete=entry.concrete,.is_alias=name.is_alias,.has_schema=entry.schema_json.len>0,
+            .has_documentation=entry.has_documentation,.has_deprecation_message=entry.has_deprecation_message};
     }
     attach_resource(self)!;defer catch detach_resource(self);
     ActionSnapshotLease lease=catalog.snapshots.new({self,rows})!;return {self,self.identity,lease};

@@ -23,3 +23,7 @@ Port cohesive slices from pinned source; avoid speculative redesign.
 Read narrow file ranges and short logs; reuse verified findings.
 Use focused fast checks while editing, full optimized frozen checks at milestones.
 Batch related API reviews/documentation; keep progress reports brief.
+Use established tools directly: `pwsh` (PowerShell 7),
+`.local/toolchain/c3/c3c.exe`, and
+`C:/Users/willr/AppData/Local/Programs/Python/Python313/python.exe`.
+Avoid repeated tool discovery, global installs and full-history worker context.

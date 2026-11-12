@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "feface731d74223accf7b7f98a097a93fe194a2279c332e2d4a89a36cd0fb827",
+  "parity_map_digest": "87b63e98169a91a6bc381dd6254a61c650146a57d8219dbafce7437cf3785a0f",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -2782,7 +2782,38 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::action_deprecation_messages",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "T257/T258 selected bounded C3 facade: Canonical rows include messages only when present, including explicitly empty messages; nonempty legacy descriptors imply presence. ActionMetadataCatalog owns a checked snapshot lease; entries validate that exact lease and expose allocator-owned name_copy/value_copy strings. Explicit clone/take/release and main-thread identity/generation checks replace borrowed static maps/implicit drop. This review does not close Action/API parity; semantic coverage remains unset.",
+        "implementation": [
+          {
+            "path": "src/core/action_metadata.c3",
+            "detail": "Filtered checked catalog facades and copied entry access."
+          },
+          {
+            "path": "src/core/action_registry.c3",
+            "detail": "Immutable metadata, explicit optional-string presence and bounded snapshots."
+          }
+        ],
+        "evidence": [
+          {
+            "path": ".local/gpui-pinned/crates/gpui/src/app.rs",
+            "detail": "Pinned selected App facade contract, lines 2806-2837."
+          },
+          {
+            "path": ".local/gpui-pinned/crates/gpui/src/action.rs",
+            "detail": "Pinned registry schema/name/alias/message/documentation behavior, lines 369-410."
+          },
+          {
+            "path": "docs/typed-actions.md",
+            "detail": "C3 ownership, schema adaptation, optional empty metadata and captured validation scope."
+          },
+          {
+            "path": "tests/unit/action_metadata.c3",
+            "detail": "Checked lease/entry lifetime, copied strings, filtering and foreign-thread checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -2802,7 +2833,38 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::action_documentation",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "T257/T258 selected bounded C3 facade: Canonical rows include documentation only when present, including explicitly empty documentation; nonempty legacy descriptors imply presence. ActionMetadataCatalog owns a checked snapshot lease; entries validate that exact lease and expose allocator-owned name_copy/value_copy strings. Explicit clone/take/release and main-thread identity/generation checks replace borrowed static maps/implicit drop. This review does not close Action/API parity; semantic coverage remains unset.",
+        "implementation": [
+          {
+            "path": "src/core/action_metadata.c3",
+            "detail": "Filtered checked catalog facades and copied entry access."
+          },
+          {
+            "path": "src/core/action_registry.c3",
+            "detail": "Immutable metadata, explicit optional-string presence and bounded snapshots."
+          }
+        ],
+        "evidence": [
+          {
+            "path": ".local/gpui-pinned/crates/gpui/src/app.rs",
+            "detail": "Pinned selected App facade contract, lines 2806-2837."
+          },
+          {
+            "path": ".local/gpui-pinned/crates/gpui/src/action.rs",
+            "detail": "Pinned registry schema/name/alias/message/documentation behavior, lines 369-410."
+          },
+          {
+            "path": "docs/typed-actions.md",
+            "detail": "C3 ownership, schema adaptation, optional empty metadata and captured validation scope."
+          },
+          {
+            "path": "tests/unit/action_metadata.c3",
+            "detail": "Checked lease/entry lifetime, copied strings, filtering and foreign-thread checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -2861,7 +2923,38 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::action_schemas",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T257/T258 selected bounded C3 facade: Canonical and alias names retain ordering and a schema-present/absent distinction. Explicit caller-supplied schema JSON replaces schemars generation; no generator/derive equivalence is claimed. ActionMetadataCatalog owns a checked snapshot lease; entries validate that exact lease and expose allocator-owned name_copy/value_copy strings. Explicit clone/take/release and main-thread identity/generation checks replace borrowed static maps/implicit drop. This review does not close Action/API parity; semantic coverage remains unset.",
+        "implementation": [
+          {
+            "path": "src/core/action_metadata.c3",
+            "detail": "Filtered checked catalog facades and copied entry access."
+          },
+          {
+            "path": "src/core/action_registry.c3",
+            "detail": "Immutable metadata, explicit optional-string presence and bounded snapshots."
+          }
+        ],
+        "evidence": [
+          {
+            "path": ".local/gpui-pinned/crates/gpui/src/app.rs",
+            "detail": "Pinned selected App facade contract, lines 2806-2837."
+          },
+          {
+            "path": ".local/gpui-pinned/crates/gpui/src/action.rs",
+            "detail": "Pinned registry schema/name/alias/message/documentation behavior, lines 369-410."
+          },
+          {
+            "path": "docs/typed-actions.md",
+            "detail": "C3 ownership, schema adaptation, optional empty metadata and captured validation scope."
+          },
+          {
+            "path": "tests/unit/action_metadata.c3",
+            "detail": "Checked lease/entry lifetime, copied strings, filtering and foreign-thread checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3185,7 +3278,7 @@
       "id": "crates/gpui/src/app.rs::App::method::build_action",
       "status": "partial",
       "review": {
-        "reason": "T254 preserves absent parameters as {}, explicit null, owned requested-name NotFound/BuildError and typed result ownership. Strict JSON DOM and explicit concrete builders/schema replace serde derive; numeric ranges use local signed-64/double parser limits. Bounded App-owned main-thread storage, explicit result disposal and runtime checks are C3 adaptations. Derive-macro/schema generation and keymap/dispatch payload integration remain separate.",
+        "reason": "T254 preserves absent parameters as {}, explicit null, owned requested-name NotFound/BuildError and typed result ownership. Strict JSON DOM and explicit concrete builders/schema replace serde derive; numeric ranges use local signed-64/double parser limits. Bounded App-owned main-thread storage, explicit result disposal and runtime checks are C3 adaptations. Derive-macro/schema generation and full native keyboard/observer integration remain separate; selected additive typed delivery and companion physical keymap are documented without implying API closure.",
         "implementation": [
           {
             "path": "src/core/action_registry.c3",
@@ -3424,7 +3517,38 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::deprecated_actions_to_preferred_actions",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "T257/T258 selected bounded C3 facade: Deprecated alias rows map to canonical names; no_register types stay outside lookup and metadata publication. ActionMetadataCatalog owns a checked snapshot lease; entries validate that exact lease and expose allocator-owned name_copy/value_copy strings. Explicit clone/take/release and main-thread identity/generation checks replace borrowed static maps/implicit drop. This review does not close Action/API parity; semantic coverage remains unset.",
+        "implementation": [
+          {
+            "path": "src/core/action_metadata.c3",
+            "detail": "Filtered checked catalog facades and copied entry access."
+          },
+          {
+            "path": "src/core/action_registry.c3",
+            "detail": "Immutable metadata, explicit optional-string presence and bounded snapshots."
+          }
+        ],
+        "evidence": [
+          {
+            "path": ".local/gpui-pinned/crates/gpui/src/app.rs",
+            "detail": "Pinned selected App facade contract, lines 2806-2837."
+          },
+          {
+            "path": ".local/gpui-pinned/crates/gpui/src/action.rs",
+            "detail": "Pinned registry schema/name/alias/message/documentation behavior, lines 369-410."
+          },
+          {
+            "path": "docs/typed-actions.md",
+            "detail": "C3 ownership, schema adaptation, optional empty metadata and captured validation scope."
+          },
+          {
+            "path": "tests/unit/action_metadata.c3",
+            "detail": "Checked lease/entry lifetime, copied strings, filtering and foreign-thread checks."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3486,7 +3610,7 @@
       "id": "crates/gpui/src/app.rs::App::method::dispatch_action",
       "status": "partial",
       "review": {
-        "reason": "T250/V292 implements checked native-active Host provider selection, request-time Window targeting and App-only fallback only when no Window is active. Selected update/admission failure never redirects globally; availability is active committed path OR globals despite Window failure. Ambient scopes and Tree flags are not native activation. C3 Action IDs/checked handles/explicit providers adapt source ownership; arbitrary typed action payload/catalog integration and other native backends remain separate.",
+        "reason": "T255 adds concrete typed alternatives beside numeric APIs: checked App captures and scoped ActionView delivery, independent numeric/typed Window consumers, semantic clone or successful adoption before deferred Window routing, and native-active request-time selection with no failure redirection. Availability checks the active committed typed route OR typed globals. Explicit main-thread owners, finite resources and runtime checks adapt Rust lifetimes; named/logical keymap, native keyboard and accepted-observer payload integration remain outside the stable capture. Remaining native backends and broader listener/API closure remain open.",
         "implementation": [
           {
             "path": "src/core/active_window.c3",
@@ -3495,12 +3619,28 @@
           {
             "path": "src/ui/window/desktop_actions.c3",
             "detail": "Private owning-thread native State.active projection with Host/record busy preservation."
+          },
+          {
+            "path": "src/core/action_delivery.c3",
+            "detail": "Typed global/App delivery, native-active selection and availability."
+          },
+          {
+            "path": "src/ui/window/action_delivery.c3",
+            "detail": "Deferred semantic clone/adopt, captured focus and generation cancellation."
+          },
+          {
+            "path": "src/ui/window/action_delivery_typed.c3",
+            "detail": "Independent typed model consumer and scoped action views."
           }
         ],
         "evidence": [
           {
             "path": "docs/active-actions-and-emoji.md",
             "detail": "Frozen native/portable suites plus fake-service native-vs-ambient, queued target, failure, provider lifetime and actual typed model mutation regressions; broad visible activation not claimed."
+          },
+          {
+            "path": "docs/typed-action-delivery.md",
+            "detail": "Stable captured typed contract, explicit ownership and remaining keyboard/observer integration."
           }
         ]
       }
@@ -4098,7 +4238,7 @@
       "id": "crates/gpui/src/app.rs::App::method::is_action_available",
       "status": "partial",
       "review": {
-        "reason": "T250/V292 implements checked native-active Host provider selection, request-time Window targeting and App-only fallback only when no Window is active. Selected update/admission failure never redirects globally; availability is active committed path OR globals despite Window failure. Ambient scopes and Tree flags are not native activation. C3 Action IDs/checked handles/explicit providers adapt source ownership; arbitrary typed action payload/catalog integration and other native backends remain separate.",
+        "reason": "T255 adds concrete typed alternatives beside numeric APIs: checked App captures and scoped ActionView delivery, independent numeric/typed Window consumers, semantic clone or successful adoption before deferred Window routing, and native-active request-time selection with no failure redirection. Availability checks the active committed typed route OR typed globals. Explicit main-thread owners, finite resources and runtime checks adapt Rust lifetimes; named/logical keymap, native keyboard and accepted-observer payload integration remain outside the stable capture. Remaining native backends and broader listener/API closure remain open.",
         "implementation": [
           {
             "path": "src/core/active_window.c3",
@@ -4107,12 +4247,28 @@
           {
             "path": "src/ui/window/desktop_actions.c3",
             "detail": "Private owning-thread native State.active projection with Host/record busy preservation."
+          },
+          {
+            "path": "src/core/action_delivery.c3",
+            "detail": "Typed global/App delivery, native-active selection and availability."
+          },
+          {
+            "path": "src/ui/window/action_delivery.c3",
+            "detail": "Deferred semantic clone/adopt, captured focus and generation cancellation."
+          },
+          {
+            "path": "src/ui/window/action_delivery_typed.c3",
+            "detail": "Independent typed model consumer and scoped action views."
           }
         ],
         "evidence": [
           {
             "path": "docs/active-actions-and-emoji.md",
             "detail": "Frozen native/portable suites plus fake-service native-vs-ambient, queued target, failure, provider lifetime and actual typed model mutation regressions; broad visible activation not claimed."
+          },
+          {
+            "path": "docs/typed-action-delivery.md",
+            "detail": "Stable captured typed contract, explicit ownership and remaining keyboard/observer integration."
           }
         ]
       }
@@ -4624,7 +4780,7 @@
       "id": "crates/gpui/src/app.rs::App::method::on_action",
       "status": "partial",
       "review": {
-        "reason": "T245/T247/T250 V288/V290/V292 provide checked App-owned captures with Window bubble default consumption and App-only newest-first default propagation, optional Window access, native-active App dispatch and effect/FIFO support. Explicit subscriptions/Action IDs/bounded owners adapt Rust closures. Actual per-dispatch typed payload transport and dynamic action catalog integration remain separate.",
+        "reason": "T255 adds concrete typed alternatives beside numeric APIs: checked App captures and scoped ActionView delivery, independent numeric/typed Window consumers, semantic clone or successful adoption before deferred Window routing, and native-active request-time selection with no failure redirection. Availability checks the active committed typed route OR typed globals. Explicit main-thread owners, finite resources and runtime checks adapt Rust lifetimes; named/logical keymap, native keyboard and accepted-observer payload integration remain outside the stable capture. Remaining native backends and broader listener/API closure remain open.",
         "implementation": [
           {
             "path": "src/core/app_action.c3",
@@ -4633,12 +4789,28 @@
           {
             "path": "src/ui/window/key_consumer.c3",
             "detail": "Actual binding-candidate global bubble integration."
+          },
+          {
+            "path": "src/core/action_delivery.c3",
+            "detail": "Typed global/App delivery, native-active selection and availability."
+          },
+          {
+            "path": "src/ui/window/action_delivery.c3",
+            "detail": "Deferred semantic clone/adopt, captured focus and generation cancellation."
+          },
+          {
+            "path": "src/ui/window/action_delivery_typed.c3",
+            "detail": "Independent typed model consumer and scoped action views."
           }
         ],
         "evidence": [
           {
             "path": "docs/validation-grayscale-actions.md",
             "detail": "Frozen App-only and Window keyboard/Host regressions, including deferred-effect invocation and absence of raw default authority."
+          },
+          {
+            "path": "docs/typed-action-delivery.md",
+            "detail": "Stable captured typed contract, explicit ownership and remaining keyboard/observer integration."
           }
         ]
       }
@@ -152005,11 +152177,11 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 95,
+    "reviewed_items": 99,
     "statuses": {
-      "adapted": 80,
-      "partial": 15,
-      "unreviewed": 5082
+      "adapted": 83,
+      "partial": 16,
+      "unreviewed": 5078
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

@@ -1,9 +1,10 @@
 # Typed action values and catalog
 
 T254 adds an App-owned, main-thread foundation for immutable typed action
-payloads and dynamic action metadata. Existing Window, Element, Keymap and
-App-global dispatch still carry numeric C3 Action IDs. This foundation does not
-deliver typed payloads through those handlers.
+payloads and dynamic action metadata. T255-T258 add selected typed App/Window delivery, a companion physical keymap and
+checked metadata facades. Numeric Action ID APIs remain available. See
+[typed delivery](typed-action-delivery.md) and [typed keybindings](typed-keybindings.md)
+for the captured transport scope and remaining integration work.
 
 Declare a concrete payload with `gpui::typed_action::declare{Type}` and an
 `ActionDescriptor`. Supply semantic `Type.equals`; a disposable payload must also
@@ -32,7 +33,7 @@ equality and disposal implementations remain responsible for their own semantics
 
 `ActionDescriptor` supplies a canonical name, optional namespace, deprecated
 aliases, documentation, deprecation message and explicit JSON schema text.
-Declaration copies those strings and checks duplicate types/names/aliases,
+`has_documentation` and `has_deprecation_message` distinguish explicitly present empty strings from absent metadata. Nonempty strings imply presence for existing descriptors. These flags are appended to descriptor/metadata values. Declaration copies those strings and checks duplicate types/names/aliases,
 capacity and schema syntax before publication. `no_register` permits direct
 typed construction while excluding name/type catalog lookup; `no_json` rejects
 dynamic JSON construction and omits the schema.
@@ -56,21 +57,42 @@ Snapshot `clone`, `take` and `release` are explicit. `App.action_schema_by_name(
 distinguishes unknown names, known actions without a schema and known schemas;
 release the returned schema handle too.
 
+Four additional App facades return an owned `ActionMetadataCatalog`:
+
+| Facade | Included entries | `value_copy()` |
+|---|---|---|
+| `action_schemas()` | Canonical names and deprecated aliases, including actions without schema | Explicit schema JSON; absent schema reports `ACTION_NOT_FOUND` |
+| `deprecated_actions_to_preferred_actions()` | Deprecated aliases | Canonical name |
+| `action_deprecation_messages()` | Canonical names with present messages | Message, including explicitly empty text |
+| `action_documentation()` | Canonical names with present documentation | Documentation, including explicitly empty text |
+
+Use checked `len`, `get` and `find`; `schema_kind()` distinguishes schema presence
+and rejects other facade kinds. `ActionMetadataEntry.name_copy(allocator)` and
+`value_copy(allocator)` return caller-owned strings. Entries refer to the exact
+originating lease: releasing it invalidates those entries even if another cloned
+catalog lease survives. Use explicit catalog `clone`, `take` and `release`.
+Copied strings survive catalog/App close and must be freed by their caller.
+These facades share the existing bounded snapshot lease pool. Explicit JSON text
+replaces a schemars generator; selected facade mappings do not imply API closure.
+
 The lazy catalog is bounded to 64 types, 192 names, 128 payload records and 512
 payload leases, eight catalog snapshots and 32 snapshot leases. Action-view and
 JSON-builder scopes each have 64 slots. Capacity faults are reported; there is
 no unbounded fallback. These counts do not bound allocations inside user payloads
 or descriptor strings.
 
-Regression coverage is in `tests/unit/action_values.c3` and
-`tests/unit/action_registry.c3`, with focused entry
-`tests/focused/action_payloads.c3` and compile-failure guards for disposable
-payload copying/reading and missing clones. Cases cover semantic clone isolation,
-failed-admission cleanup, stale/foreign-thread access, scoped downcasts/JSON,
-strict field/default/null handling, aliases, metadata lifetimes and transactional
-declaration. Full frozen optimized Windows checked and portable unchecked suites,
-three intended compile rejections and all 73 tooling checks pass; see
-[combined validation](validation-group-actions.md).
+Regression coverage is in `tests/unit/action_values.c3`, `action_registry.c3` and
+`action_metadata.c3`, with focused entries in `tests/focused`. Cases cover semantic clone isolation, transactional admission,
+scoped JSON/downcasts, aliases, metadata presence and checked entry/catalog
+lifetimes. The combined T255-T258 frozen optimized Windows checked and portable
+unchecked suites pass, with two new capture ownership guards. See
+[executed validation](validation-typed-actions.md). Earlier T254 evidence remains
+separately scoped in [foundation validation](validation-group-actions.md).
+
+This update describes the stable source capture at
+`build/verification-waves/typed-actions-20261112a/inputs` (1,214 inputs;
+SHA-256 `51c7502a16bf55892569fa7d088c5c98732ce26477180bc56bf9f1bed0b9de7a`).
+Later worktree keyboard bridge changes are outside this captured contract.
 
 Source: Zed GPUI `action.rs` and selected App catalog helpers at
 `f0d896f2c18a543335eb155f729d36b624695591` (Apache-2.0). Explicit startup
