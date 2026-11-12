@@ -12,7 +12,7 @@ fn Window? open_options(controls::Options options)
         .min_width=options.min_width,.min_height=options.min_height,.display_length=options.display_length};
     native.title=options.title_storage; native.display=options.display_storage;
     native.flags=(options.positioned ? 1U : 0U)|(options.resizable ? 2U : 0U)|(options.minimizable ? 4U : 0U)|
-        (options.show ? 8U : 0U)|(options.focus ? 16U : 0U)|(options.titlebar ? 32U : 0U)|(options.close_requests ? 64U : 0U)|(options.chrome==controls::ChromeMode.CLIENT ? 128U : 0U);
+        (options.show ? 8U : 0U)|(options.focus ? 16U : 0U)|(options.titlebar ? 32U : 0U)|(options.close_requests ? 64U : 0U)|(options.chrome==controls::ChromeMode.CLIENT ? 128U : 0U)|(!options.movable ? 256U : 0U);
     raw::NativeWindow* state=raw::open_options(&native);
     if (!state) return WINDOW_FAILED~;
     return {state,platform::thread_id()};

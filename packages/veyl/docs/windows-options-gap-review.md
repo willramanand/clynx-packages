@@ -6,7 +6,7 @@ Current copied Options/State and services implement normal/dialog/popup kinds, s
 
 Specific remaining source distinctions prevent awarding full WINDOW-03 from those implementations alone:
 
-- Windows consumes `is_movable` when resolving custom drag/minimize/maximize hit regions. C3 Options currently has no corresponding policy. Preserve exact source fallback behavior rather than treating the flag as a blanket OS prohibition.
+- T215 adds copied `Options.movable`, defaulting true through `options()`, and the source-correct custom hit policy. False removes custom drag hits; disabled minimize/maximize controls return nowhere, while enabled controls and resize edges retain their behavior. The private opt-out bit preserves old native option defaults. This item has headless/fake-adapter evidence in [the validation report](validation-windows-movable.md); it is not a blanket OS movement prohibition.
 - `set_background_appearance` has five native modes: opaque, transparent, blurred, Mica and Mica Alt. Current FrameAppearance supplies dark/corner/frame colors only. These native GPUI background requests belong to port scope; the future product's own richer blur/rendering layer remains separate. OS acceptance and visual effect must be reported separately.
 - Source WindowBounds construction/high-level initial maximized/fullscreen placement needs an explicit facade mapping against the existing separate C3 creation/control steps. C3 client-pixel/embedding bounds policy differs deliberately from source logical bounds. This review does not label every cross-platform WindowOptions field as supported on Windows.
 

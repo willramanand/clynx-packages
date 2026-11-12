@@ -8,7 +8,8 @@ macro bool @fault_is(#expression,fault expected)
 fn void run()
 {
     controls::Options options=controls::options("Window café",640,480)!!;
-    check(options.resizable && options.minimizable && options.show && options.focus && options.titlebar && !options.close_requests && options.kind==controls::Kind.NORMAL,"Legacy creation defaults remain normal shown focused native-titlebar windows");
+    check(options.resizable && options.minimizable && options.show && options.focus && options.titlebar && options.movable && !options.close_requests && options.kind==controls::Kind.NORMAL,"Legacy creation defaults remain normal movable shown focused native-titlebar windows");
+    options.movable=false;check(!options.canonical()!!.movable,"V258 copied custom-drag policy survives canonical admission");options.movable=true;
     controls::Options copied=options; options.title_storage[0]='?';
     check(copied.title_storage[0]=='W',"Creation title is a copied value");
     check(@fault_is(controls::options("bad\0title"),controls::INVALID_OPTIONS) && @fault_is(controls::options("",0,1),controls::INVALID_OPTIONS),"Malformed title and empty client sizes reject at value boundary");

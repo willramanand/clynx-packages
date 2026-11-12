@@ -501,6 +501,8 @@ V256: ordered resolved Keymap consumption ! numeric and named adapters iterate a
 
 V257: modifiers-changed Element listeners ! typed bubbling-only Spec, explicit checked captures and frame/cache owner pins; native-independent CHANGED/SYNC packets carry actual modifiers/caps state, no synthetic key callback. Leaf-to-root path and per-node registration order; no-focus root fallback, stop/fault/scope expiry and stale-layout guards. Consumer accepted standalone-modifier binding suppresses raw notification; unbound release retains captured pre-interceptor path, raw stop suppresses completed report. Drag-payload validation bounded to actual drag kinds; appending unrelated listener kinds never requires drag metadata. Optimized checked/unchecked default1MiB; native/live qualification deferred.
 
+V258: Windows custom chrome movable policy ! copied Options.movable defaults true through options(), false survives canonical/Host transport; private opt-out bit preserves legacy native flags and checked ABI fact. Nonmovable Drag falls back to client, disabled Min/Max hit HTNOWHERE; enabled Min/Max/Close and resizable edge hits unchanged. No blanket prohibition on OS/programmatic/window-titlebar movement. SDK fake hit/creation/facts and headless C3/Host checks only; material/initial-placement/live qualification remain open.
+
 ## §T
 
 id|status|task|cites
@@ -766,6 +768,7 @@ T211|~|real scoped key-consumption completion with pending-input and App-global 
 T212|x|scoped cached uniform-list materialization and unchanged-list geometry/input replay|V244,V242,V240,I.elements,I.check
 T213|x|owned typed internal drag callbacks/session and terminal retained AnyView preview|V245,V237,I.elements,I.check
 T214|x|scoped cached uniform-decoration preparation and snapshot-local group/owner replay|V247,V244,V242,I.elements,I.check
+T215|x|source-correct Windows custom chrome movable option and private native hit policy|V258,V199,V222,I.window_controls,I.check
 
 ## §B
 
@@ -1306,3 +1309,4 @@ B532|2026-11-12|buffered replay releases routed to focus selected by an earlier 
 B533|2026-11-12|numeric consumer staged one candidate even for ordered Keymap produced by NamedKeymap.resolve|collect actual candidates at matched captured origin for ordered maps; later-accept regression red then green plus all-propagate single-replay check, V256
 B534|2026-11-12|listener admission treated every future kind after DRAG_START as a drag callback, rejecting new modifier captures|bound drag-type requirement to DRAG_START..DROP; modifier registration red then green, V257
 B535|2026-11-12|declared modifiers listener had no committed notification dispatch pass|separate bubbling CHANGED/SYNC route with root fallback and captured consumer origin; routing regression red then green, ownership/fault/cache/stop/shortcut checks, V257
+B536|2026-11-12|Windows custom drag and disabled minimize/maximize hit regions always fell back to caption regardless of movable policy|copied movable option plus private opt-out flag and source HTCLIENT/HTNOWHERE fallbacks; SDK fake hit regression red then green, V258

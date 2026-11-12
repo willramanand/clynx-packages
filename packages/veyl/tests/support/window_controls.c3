@@ -72,7 +72,7 @@ fn void run() @noinline
     views::AnyView prepared=view::erase{desktop_checks::Model}(&erased,&root)!!;
     host::Host desktop; Harness* h=mem::new(Harness); defer mem::free(h); h.trace.host=&desktop;
     host::init_driver(&desktop,&app,desktop_checks::ops(&h.trace))!!;
-    controls::Options options=controls::options("Configured café",640,480)!!; options.close_requests=true; options.show=false;
+    controls::Options options=controls::options("Configured café",640,480)!!; options.close_requests=true; options.show=false;options.movable=false;
     checks::check(checks::@fault_is(desktop.open_options(&prepared,options),controls::UNAVAILABLE) && prepared.registry && !desktop.windows.count,"Missing optional driver hooks preserve root and legacy driver contract");
     desktop.state.services={.open=&open_options,.query=&query,.command=&command,.title=&title,.resize=&resize,.close=&close_decision};
     h.trace.fail_open=true;
@@ -80,6 +80,7 @@ fn void run() @noinline
     views::AnyView second=prepared.clone()!!;
     windows::AnyWindowHandle a=desktop.open_options(&prepared,options)!!; h.trace.current=a;
     windows::AnyWindowHandle b=desktop.open_options(&second,options)!!;
+    checks::check(!h.options.movable,"V258 Host passes copied custom-drag policy to its private driver without rewriting it");
     controls::State state=desktop.window_state(a)!!;
     checks::check(!prepared.registry && !second.registry && state.title()!!=="Configured café" && !state.visible && h.reentrant,"Configured creation copies options and checked query rejects callback reentry");
     desktop.window_command(a,controls::Command.TOGGLE_FULLSCREEN)!!;

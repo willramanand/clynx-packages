@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "ffa544113ac64c69120a07ac23e974a8cd3366b13bc878b641c5b9dbd039dc2e",
+  "parity_map_digest": "10ef45c1f6f0f055565b1bfea3051e04c88b0f70d4523fc1a98a1375290aa224",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -59328,7 +59328,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::WindowOptions::field::is_movable",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T215/V258 implements the Windows custom hit-test policy through copied Options.movable, default true via options(), preserved by canonical/Host transport. Private native opt-out retains legacy flags; disabled custom drag falls back to client and disabled Min/Max to nowhere, with enabled buttons and resize edges independent. SDK fake and portable Host evidence exists; other platform adapters and live movement/snap qualification are not implemented or claimed.",
+        "implementation": [
+          {
+            "path": "src/platform/windowing.c3",
+            "detail": "Copied explicit movable option and factory default."
+          },
+          {
+            "path": "src/platform/windows/window_controls.c3",
+            "detail": "Private opt-out transport from actual option-based creation."
+          },
+          {
+            "path": "src/platform/windows/native/window_chrome.h",
+            "detail": "Source-correct independent drag/button hit policy."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-windows-movable.md",
+            "detail": "Red/green SDK hit checks, native option/ABI admission and actual copied Host transport tests."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -151241,10 +151264,11 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 67,
+    "reviewed_items": 68,
     "statuses": {
       "adapted": 67,
-      "unreviewed": 5110
+      "partial": 1,
+      "unreviewed": 5109
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

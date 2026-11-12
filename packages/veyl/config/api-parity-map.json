@@ -2270,6 +2270,31 @@
           "detail": "V257 actual consumer modifier and interception paths."
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::WindowOptions::field::is_movable",
+      "status": "partial",
+      "reason": "T215/V258 implements the Windows custom hit-test policy through copied Options.movable, default true via options(), preserved by canonical/Host transport. Private native opt-out retains legacy flags; disabled custom drag falls back to client and disabled Min/Max to nowhere, with enabled buttons and resize edges independent. SDK fake and portable Host evidence exists; other platform adapters and live movement/snap qualification are not implemented or claimed.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "Copied explicit movable option and factory default."
+        },
+        {
+          "path": "src/platform/windows/window_controls.c3",
+          "detail": "Private opt-out transport from actual option-based creation."
+        },
+        {
+          "path": "src/platform/windows/native/window_chrome.h",
+          "detail": "Source-correct independent drag/button hit policy."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/validation-windows-movable.md",
+          "detail": "Red/green SDK hit checks, native option/ABI admission and actual copied Host transport tests."
+        }
+      ]
     }
   ]
 }

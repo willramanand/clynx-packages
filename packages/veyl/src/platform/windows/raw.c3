@@ -67,9 +67,9 @@ extern fn int window_set_cursor(NativeWindow* window,uint style) @cname("platfor
 extern fn int window_cursor(NativeWindow* window,uint* style) @cname("platform_window_cursor");
 fn bool verify_window_control_abi()
 {
-    uint[15] expected={(uint)WindowOptions::size,(uint)WindowState::size,(uint)$reflect(WindowOptions.flags).offset,
+    uint[16] expected={(uint)WindowOptions::size,(uint)WindowState::size,(uint)$reflect(WindowOptions.flags).offset,
         (uint)$reflect(WindowOptions.x).offset,(uint)$reflect(WindowOptions.display).offset,(uint)$reflect(WindowState.dpi).offset,
-        (uint)$reflect(WindowState.identity).offset,(uint)$reflect(WindowState.display).offset,(uint)$reflect(WindowState.title).offset,64,2,6,(uint)$reflect(WindowState.awareness).offset,4,128};
+        (uint)$reflect(WindowState.identity).offset,(uint)$reflect(WindowState.display).offset,(uint)$reflect(WindowState.title).offset,64,2,6,(uint)$reflect(WindowState.awareness).offset,4,128,256};
     foreach (i,value : expected) if (window_control_fact((uint)i)!=value) return false;
     return true;
 }

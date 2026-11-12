@@ -30,6 +30,10 @@ polish follow functional breadth; full GPUI core/parity remains the goal. See
 [progress ledger](docs/port-progress.md): 60% overall / 67% Windows, excluding Kit.
 The implementation notes below retain their historical milestone sequence.
 
+T215 adds the Windows custom-chrome movable option with independent control and
+resize behavior. Native materials and initial placement remain Windows option
+gaps; live qualification remains separate.
+
 Continue the full GPUI core port toward the native C3 framework in
 [product direction](docs/product-direction.md). GPUI Kit is outside current scope
 unless a concrete capability helps the framework or its first proof applications.

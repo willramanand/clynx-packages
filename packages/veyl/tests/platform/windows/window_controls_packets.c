@@ -146,6 +146,9 @@ static WindowOptions options(void) {
 }
 int main(void) {
     WindowOptions opts=options(); require(native_options_valid(&opts),1);
+    WindowOptions fixed=opts;fixed.flags|=WINDOW_NOT_MOVABLE;
+    require(native_options_valid(&fixed)&&platform_window_control_fact(15)==256U,60);
+    fixed.flags|=512U;require(!native_options_valid(&fixed),61);
     require(option_style(&opts)==(WS_SYSMENU|WS_CAPTION|WS_THICKFRAME|WS_MAXIMIZEBOX|WS_MINIMIZEBOX),2);
     NativeWindow* a=platform_window_open_options(&opts); require(a && created==1,3);
     HWND handle=a->window; WindowState state={0};

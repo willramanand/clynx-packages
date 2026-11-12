@@ -117,9 +117,10 @@ static int chrome_message(const WindowChromeApi* api,NativeWindow* app,UINT msg,
    *output=(int64_t)rect.right-rect.left-1-2*(int64_t)fx<=point.x ? HTTOPRIGHT : HTTOP;return 1;
   }
   uint32_t region=chrome_region(api,app,point);
-  if(region==1){*output=HTCAPTION;return 1;}
-  if(region==2){*output=(app->options.flags&WINDOW_MINIMIZABLE)?HTMINBUTTON:HTCAPTION;return 1;}
-  if(region==3){*output=(app->options.flags&WINDOW_RESIZABLE)?HTMAXBUTTON:HTCAPTION;return 1;}
+  int movable=!(app->options.flags&WINDOW_NOT_MOVABLE);
+  if(region==1&&movable){*output=HTCAPTION;return 1;}
+  if(region==2){*output=(app->options.flags&WINDOW_MINIMIZABLE)?HTMINBUTTON:movable?HTCAPTION:HTNOWHERE;return 1;}
+  if(region==3){*output=(app->options.flags&WINDOW_RESIZABLE)?HTMAXBUTTON:movable?HTCAPTION:HTNOWHERE;return 1;}
   if(region==4){*output=HTCLOSE;return 1;}
   if(chrome_current(api,app)&&point.x>=0&&point.y>=0&&(uint32_t)point.x<app->chrome_layout.width&&(uint32_t)point.y<app->chrome_layout.height){*output=HTCLIENT;return 1;}
   break;

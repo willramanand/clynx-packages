@@ -78,6 +78,13 @@ int main(void){
  RECT rect={0,0,640,480};check(chrome_adjust_rect(&api,&app.options,&rect,0,0,96)&&rect.left==-8&&rect.top==0&&rect.right==648&&rect.bottom==488,19);
  app.fullscreen=1;check(!chrome_message(&api,&app,WM_NCHITTEST,0,point(200,20),&result)&&chrome_set(&api,&app,&value)==-3,20);app.fullscreen=0;
  app.options.flags&=~(uint32_t)(WINDOW_RESIZABLE|WINDOW_MINIMIZABLE);check(hit(&app,520,20)==HTCAPTION&&hit(&app,560,20)==HTCAPTION&&hit(&app,200,2)==HTCAPTION,21);app.options.flags|=WINDOW_RESIZABLE|WINDOW_MINIMIZABLE;
+ /* V258: bit256 is a private opt-out so legacy zero/default flags still drag. */
+ app.options.flags|=256U;
+ check(hit(&app,200,20)==HTCLIENT&&hit(&app,520,20)==HTMINBUTTON&&hit(&app,560,20)==HTMAXBUTTON&&hit(&app,600,20)==HTCLOSE,55);
+ check(hit(&app,200,2)==HTTOP,56);
+ app.options.flags&=~(uint32_t)(WINDOW_RESIZABLE|WINDOW_MINIMIZABLE);
+ check(hit(&app,520,20)==HTNOWHERE&&hit(&app,560,20)==HTNOWHERE&&hit(&app,200,20)==HTCLIENT,57);
+ app.options.flags&=~256U;app.options.flags|=WINDOW_RESIZABLE|WINDOW_MINIMIZABLE;
  check(!chrome_message(&api,&app,WM_NCMOUSEMOVE,HTMAXBUTTON,point(560,20),&result)&&app.chrome_hover==3&&tracks==1,22);
  check(chrome_message(&api,&app,WM_NCLBUTTONDOWN,HTMAXBUTTON,point(560,20),&result)&&app.chrome_pressed==3&&shows==0,23);
  app.input.dirty=0;check(chrome_set(&api,&app,&value)==1&&app.chrome_pressed==3&&app.chrome_hover==3&&!app.input.dirty,54);

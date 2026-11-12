@@ -24,6 +24,8 @@ struct Options
     bool positioned,resizable,minimizable,show,focus,titlebar,close_requests;
     char[128] display_storage; uint display_length;
     ChromeMode chrome;
+    // Controls custom drag/button hit regions, not arbitrary OS window moves.
+    bool movable;
 }
 struct State
 {
@@ -57,7 +59,7 @@ fn Options? Options.canonical(self)
 fn Options? options(String title="GPUI C3",uint width=960,uint height=640)
 {
     if (!valid_name(title,255)) return INVALID_OPTIONS~;
-    Options result={.bounds={0,0,width,height},.resizable=true,.minimizable=true,.show=true,.focus=true,.titlebar=true};
+    Options result={.bounds={0,0,width,height},.resizable=true,.minimizable=true,.show=true,.focus=true,.titlebar=true,.movable=true};
     foreach (i,byte : title) result.title_storage[i]=byte; result.title_length=(uint)title.len;
     return result.canonical();
 }

@@ -33,7 +33,7 @@ static int native_title(const char* text,uint32_t length,wchar_t* output,int cap
 }
 static int native_options_valid(const WindowOptions* options) {
     wchar_t title[256],display[128];
-    if (!options || options->kind>WINDOW_POPUP || (options->flags & ~255U) ||
+    if (!options || options->kind>WINDOW_POPUP || (options->flags & ~511U) ||
         !options->width || !options->height || options->width>16384 || options->height>16384 ||
         options->min_width>16384 || options->min_height>16384 || (!options->min_width != !options->min_height) ||
         options->x < -1000000 || options->x>1000000 || options->y < -1000000 || options->y>1000000 ||
@@ -195,6 +195,6 @@ int platform_window_close_decision(NativeWindow* app,uint64_t identity,uint64_t 
     return 1;
 }
 uint32_t platform_window_control_fact(uint32_t index) {
-    static const uint32_t facts[]={sizeof(WindowOptions),sizeof(WindowState),offsetof(WindowOptions,flags),offsetof(WindowOptions,x),offsetof(WindowOptions,display),offsetof(WindowState,dpi),offsetof(WindowState,identity),offsetof(WindowState,display),offsetof(WindowState,title),WINDOW_CLOSE_REQUESTS,WINDOW_POPUP,WINDOW_HIDE,offsetof(WindowState,awareness),4,WINDOW_CLIENT_CHROME};
+    static const uint32_t facts[]={sizeof(WindowOptions),sizeof(WindowState),offsetof(WindowOptions,flags),offsetof(WindowOptions,x),offsetof(WindowOptions,display),offsetof(WindowState,dpi),offsetof(WindowState,identity),offsetof(WindowState,display),offsetof(WindowState,title),WINDOW_CLOSE_REQUESTS,WINDOW_POPUP,WINDOW_HIDE,offsetof(WindowState,awareness),4,WINDOW_CLIENT_CHROME,WINDOW_NOT_MOVABLE};
     return index<sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }
