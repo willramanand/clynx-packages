@@ -80,7 +80,7 @@ fn void run() @noinline
     views::AnyView prepared=view::erase{desktop_checks::Model}(&erased,&root)!!;
     host::Host desktop; Harness* h=mem::new(Harness); defer mem::free(h); h.trace.host=&desktop;
     host::init_driver(&desktop,&app,desktop_checks::ops(&h.trace))!!;
-    controls::Options options=controls::options("Configured café",640,480)!!; options.close_requests=true; options.show=false;options.movable=false;options.background=controls::BackgroundAppearance.BLURRED;
+    controls::Options options=controls::options("Configured café",640,480)!!; options.close_requests=true; options.show=false;options.movable=false;options.background=controls::BackgroundAppearance.BLURRED;options.initial_state=controls::OpenState.FULLSCREEN;
     checks::check(checks::@fault_is(desktop.open_options(&prepared,options),controls::UNAVAILABLE) && prepared.registry && !desktop.windows.count,"Missing optional driver hooks preserve root and legacy driver contract");
     desktop.state.services={.open=&open_options,.query=&query,.command=&command,.title=&title,.resize=&resize,.close=&close_decision};
     h.trace.fail_open=true;
@@ -89,6 +89,7 @@ fn void run() @noinline
     windows::AnyWindowHandle a=desktop.open_options(&prepared,options)!!; h.trace.current=a;
     windows::AnyWindowHandle b=desktop.open_options(&second,options)!!;
     checks::check(!h.options.movable&&h.options.background==controls::BackgroundAppearance.BLURRED,"V258/V259 Host passes copied custom-drag/background policy to its private driver without rewriting it");
+    checks::check(h.options.initial_state==controls::OpenState.FULLSCREEN&&!h.states[0].visible&&!h.states[0].fullscreen,"V260 Host forwards initial placement intent independently of actual hidden-window state");
     checks::check(checks::@fault_is(desktop.background_appearance(a),controls::UNAVAILABLE),"V259 absent background hooks preserve existing Host drivers");
     desktop.state.services.background_set=&background_set;desktop.state.services.background_query=&background_query;
     controls::BackgroundStatus background=desktop.set_background_appearance(a,controls::BackgroundAppearance.BLURRED)!!;
@@ -96,6 +97,7 @@ fn void run() @noinline
     uint background_calls=h.backgrounds_set;checks::check(checks::@fault_is(desktop.set_background_appearance(a,bitcast(99U,controls::BackgroundAppearance)),controls::INVALID_OPTIONS)&&h.backgrounds_set==background_calls,"V259 bad background rejects before driver mutation");
     h.malformed=true;checks::check(checks::@fault_is(desktop.background_appearance(a),controls::INVALID_STATE),"V259 malformed background status cannot escape driver");h.malformed=false;
     controls::State state=desktop.window_state(a)!!;
+    checks::check(desktop.window_bounds(a)!!.state==controls::OpenState.WINDOWED&&desktop.window_bounds(a)!!.restore.width==640,"V260 requested hidden fullscreen is separate from actual native restore snapshot");
     checks::check(!prepared.registry && !second.registry && state.title()!!=="Configured café" && !state.visible && h.reentrant,"Configured creation copies options and checked query rejects callback reentry");
     desktop.window_command(a,controls::Command.TOGGLE_FULLSCREEN)!!;
     desktop.set_window_title(a,"Changed")!!; desktop.resize_window(a,700,500)!!;

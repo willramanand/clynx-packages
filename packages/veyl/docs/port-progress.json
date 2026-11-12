@@ -695,9 +695,14 @@
         {
           "id": "WINDOW-03",
           "criterion": "Native options/chrome/fullscreen/displays/DPI",
-          "earned": false,
+          "earned": true,
           "evidence": [
-            "docs/validation-t139.md"
+            "docs/validation-t139.md",
+            "docs/validation-t167-t169.md",
+            "docs/validation-windows-interaction.md",
+            "docs/validation-windows-movable.md",
+            "docs/validation-window-backgrounds.md",
+            "docs/validation-window-placement.md"
           ]
         },
         {

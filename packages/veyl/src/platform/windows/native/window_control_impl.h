@@ -33,7 +33,7 @@ static int native_title(const char* text,uint32_t length,wchar_t* output,int cap
 }
 static int native_options_valid(const WindowOptions* options) {
     wchar_t title[256],display[128];
-    if (!options || options->kind>WINDOW_POPUP || (options->flags & ~4095U) || ((options->flags>>9)&7U)>4 ||
+    if (!options || options->kind>WINDOW_POPUP || (options->flags & ~16383U) || ((options->flags>>9)&7U)>4 || ((options->flags>>12)&3U)>2 ||
         !options->width || !options->height || options->width>16384 || options->height>16384 ||
         options->min_width>16384 || options->min_height>16384 || (!options->min_width != !options->min_height) ||
         options->x < -1000000 || options->x>1000000 || options->y < -1000000 || options->y>1000000 ||
@@ -163,6 +163,16 @@ static int fullscreen_window(NativeWindow* app) {
         !SetWindowPlacement(app->window,&app->fullscreen_placement) || !SetWindowPos(app->window,NULL,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED)) { app->fullscreen=1;return -1; }
     app->fullscreen=0; return 1;
 }
+static int show_owned_window(NativeWindow* app,int activate) {
+    if(app->initial_pending){
+        if(app->initial_state==2){chrome_invalidate(app);if(fullscreen_window(app)<1)return -1;}
+        app->pending_show=app->initial_state==1?SW_SHOWMAXIMIZED:SW_SHOWNORMAL;
+    }
+    ShowWindow(app->window,app->pending_show==SW_SHOWMAXIMIZED?SW_SHOWMAXIMIZED:activate?SW_SHOW:SW_SHOWNOACTIVATE);
+    app->initial_pending=0;
+    RECT client;if(!GetClientRect(app->window,&client))return -1;
+    app->input.width=(uint32_t)client.right;app->input.height=(uint32_t)client.bottom;app->input.dirty=1;return 1;
+}
 int platform_window_command(NativeWindow* app,uint32_t command) {
     if (!on_thread(app) || !app->window || app->closed) return 0;
     if (command>WINDOW_HIDE) return -1;
@@ -170,18 +180,20 @@ int platform_window_command(NativeWindow* app,uint32_t command) {
     switch (command) {
     case WINDOW_ACTIVATE:
         if (IsIconic(app->window)) ShowWindow(app->window,SW_RESTORE);
-        else if (!IsWindowVisible(app->window)) ShowWindow(app->window,app->pending_show);
+        else if (!IsWindowVisible(app->window)&&show_owned_window(app,1)<1)return -1;
         (void)SetActiveWindow(app->window); (void)SetFocus(app->window);
         // Best effort under OS foreground policy. Unlike the pinned source's
         // workaround, this adapter never synthesizes Alt input to force focus.
         (void)SetForegroundWindow(app->window); break;
-    case WINDOW_MINIMIZE: ShowWindow(app->window,SW_MINIMIZE); break;
-    case WINDOW_MAXIMIZE: app->pending_show=SW_SHOWMAXIMIZED; if (IsWindowVisible(app->window)) ShowWindow(app->window,SW_MAXIMIZE); break;
+    case WINDOW_MINIMIZE: app->initial_pending=0;app->initial_state=0;ShowWindow(app->window,SW_MINIMIZE); break;
+    case WINDOW_MAXIMIZE: app->pending_show=SW_SHOWMAXIMIZED;if(app->initial_pending)app->initial_state=1; if (IsWindowVisible(app->window)) ShowWindow(app->window,SW_MAXIMIZE); break;
     case WINDOW_RESTORE:
         if (app->fullscreen && fullscreen_window(app)<0) return -1;
-        app->pending_show=SW_SHOWNORMAL; if (IsWindowVisible(app->window)) ShowWindow(app->window,SW_RESTORE); break;
-    case WINDOW_FULLSCREEN: return fullscreen_window(app);
-    case WINDOW_SHOW_COMMAND: ShowWindow(app->window,app->pending_show==SW_SHOWMAXIMIZED ? SW_SHOWMAXIMIZED : SW_SHOWNOACTIVATE); break;
+        app->pending_show=SW_SHOWNORMAL;if(app->initial_pending)app->initial_state=0; if (IsWindowVisible(app->window)) ShowWindow(app->window,SW_RESTORE); break;
+    case WINDOW_FULLSCREEN:
+        if(app->initial_pending&&!IsWindowVisible(app->window)){app->initial_state=2;app->pending_show=SW_SHOWNORMAL;app->input.dirty=1;return 1;}
+        return fullscreen_window(app);
+    case WINDOW_SHOW_COMMAND: if(show_owned_window(app,0)<1)return -1;break;
     case WINDOW_HIDE: ShowWindow(app->window,SW_HIDE); break;
     default: return -1;
     }
@@ -195,6 +207,6 @@ int platform_window_close_decision(NativeWindow* app,uint64_t identity,uint64_t 
     return 1;
 }
 uint32_t platform_window_control_fact(uint32_t index) {
-    static const uint32_t facts[]={sizeof(WindowOptions),sizeof(WindowState),offsetof(WindowOptions,flags),offsetof(WindowOptions,x),offsetof(WindowOptions,display),offsetof(WindowState,dpi),offsetof(WindowState,identity),offsetof(WindowState,display),offsetof(WindowState,title),WINDOW_CLOSE_REQUESTS,WINDOW_POPUP,WINDOW_HIDE,offsetof(WindowState,awareness),4,WINDOW_CLIENT_CHROME,WINDOW_NOT_MOVABLE};
+    static const uint32_t facts[]={sizeof(WindowOptions),sizeof(WindowState),offsetof(WindowOptions,flags),offsetof(WindowOptions,x),offsetof(WindowOptions,display),offsetof(WindowState,dpi),offsetof(WindowState,identity),offsetof(WindowState,display),offsetof(WindowState,title),WINDOW_CLOSE_REQUESTS,WINDOW_POPUP,WINDOW_HIDE,offsetof(WindowState,awareness),4,WINDOW_CLIENT_CHROME,WINDOW_NOT_MOVABLE,WINDOW_START_MAXIMIZED,WINDOW_START_FULLSCREEN};
     return index<sizeof(facts)/sizeof(facts[0]) ? facts[index] : UINT32_MAX;
 }

@@ -506,6 +506,8 @@ V258: Windows custom chrome movable policy ! copied Options.movable defaults tru
 
 V259: native backgrounds ! copied OPAQUE/TRANSPARENT/BLURRED/MICA/MICA_ALT option, Window/Renderer/Host set/query and checked status separating configured request, native API availability/acceptance and premultiplied surface support. Source build gates17763/22621, exact accent/DWM payloads, scoped DLL release, hidden option-based creation and invalid/thread/retired guards. Prefer actually supported premultiplied surface mode; opaque backgrounds including initial default clear white, nonopaque clear transparent zero. Renderer setter pins owner through native reentry, validates result before cached policy publication. Real six-frame offscreen clear/blend readback plus fake OS/Host/optimized ownership checks; API acceptance never claims visible material, GPU/headless never claims live compositor/DPI/IME qualification.
 
+V260: initial Windows placement ! copied OpenState/WindowBounds normal restore rectangle, checked get_bounds/with_window_bounds and direct Options.initial_state; native option flags/facts private, invalid tag/combination/geometry rejects before creation. Shown maximized/fullscreen creation applies requested state once; hidden creation preserves actual normal geometry until SHOW/ACTIVATE, with pre-show restore/max/fullscreen intent updates. Fullscreen retains original client restore coordinates/extent; actual post-show client snapshot refreshed even without SIZE message. Deferred failure preserves retry without toggling successful state. Host forwards intent separately from actual hidden state; SDK fake controls/chrome and optimized C3 guards, no live visible-placement/DPI/snap qualification.
+
 ## §T
 
 id|status|task|cites
@@ -773,6 +775,7 @@ T213|x|owned typed internal drag callbacks/session and terminal retained AnyView
 T214|x|scoped cached uniform-decoration preparation and snapshot-local group/owner replay|V247,V244,V242,I.elements,I.check
 T215|x|source-correct Windows custom chrome movable option and private native hit policy|V258,V199,V222,I.window_controls,I.check
 T216|x|native Windows background requests with source version gates, renderer alpha/clear policy and checked Host services|V259,V258,V199,I.window_background,I.window_controls,I.gpu,I.check
+T217|x|typed WindowBounds and initial Windows windowed/maximized/fullscreen creation with hidden first-show/restore behavior|V260,V258,V199,I.window_controls,I.check
 
 ## §B
 
@@ -1316,3 +1319,5 @@ B535|2026-11-12|declared modifiers listener had no committed notification dispat
 B536|2026-11-12|Windows custom drag and disabled minimize/maximize hit regions always fell back to caption regardless of movable policy|copied movable option plus private opt-out flag and source HTCLIENT/HTNOWHERE fallbacks; SDK fake hit regression red then green, V258
 B537|2026-11-12|background GPU draft used Rust-style aggregate syntax and reserved C3 alias variable, then omitted local Window module import in native ownership test|correct test-only declarations/import before execution; V259 unchanged, mechanical compiler diagnostics
 B538|2026-11-12|background draft retained hardcoded legacy dark clear for initial opaque windows, diverging from pinned renderer white clear|shared actual draw clear helper uses background policy even before explicit request; default regression red then green, V259
+B539|2026-11-12|creation had no initial max/fullscreen option protocol, requiring later visible control mutation|copied startup-state/restore bounds plus checked private flags and single-application show path; initial SDK regression red then green, V260
+B540|2026-11-12|fullscreen command on a never-shown hidden window immediately mutated geometry instead of staging first-show intent|defer initial fullscreen and consume only after successful show; update old chrome assumption to assert staged then applied bounds, V260

@@ -40,6 +40,7 @@ fn controls::State? Host.window_state(&self,windows::AnyWindowHandle handle)
     record=target(state,handle)!;remember_property_sample(state,handle,&result,false);
     return result;
 }
+fn controls::WindowBounds? Host.window_bounds(&self,windows::AnyWindowHandle handle)=>self.window_state(handle)!.window_bounds();
 fn void? Host.set_cursor(&self,windows::AnyWindowHandle handle,controls::CursorStyle style)
 {
     State* state; windows::Record* record=control_target(self,handle,&state)!;

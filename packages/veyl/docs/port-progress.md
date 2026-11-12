@@ -2,8 +2,8 @@
 
 Baseline 1, 2026-11-12. Kit excluded.
 
-**Overall estimate: 60%** (60/100 capability milestones).
-**Windows-core estimate: 67%** (60/90 milestones).
+**Overall estimate: 61%** (61/100 capability milestones).
+**Windows-core estimate: 68%** (61/90 milestones).
 
 These are planning estimates from a fixed scope-grouped checklist, not audited
 exported-symbol coverage, engineering-hours completion or release readiness.
@@ -23,7 +23,7 @@ separately and does not inflate this GPUI-port percentage.
 | Rendering, assets and effects | 6 / 10 |
 | Tasks and execution | 7 / 10 |
 | Scrolling and virtualization | 5 / 5 |
-| Windows native lifecycle/services | 2 / 5 |
+| Windows native lifecycle/services | 3 / 5 |
 | macOS native adapter | 0 / 5 |
 | Linux native adapter | 0 / 5 |
 | Accessibility | 2 / 5 |
@@ -196,3 +196,5 @@ T208/T209/T210 pass1038-input four O1 integration modes,101ownership rejections 
 T212/T214 uniform-list/decoration cache replay passes combined1042-input native checked/portable unchecked integration and individual four-mode focused suites. Fixed60%overall/67%Windows; variable retention remains. [Evidence](validation-uniform-decoration-cache.md).
 
 T213 internal typed drag and preview integration pass;103ownership checks. No full INPUT-07 award: fixed60%overall/67%Windows. [Evidence](validation-internal-drag.md).
+
+T217 initial placement and restore queries close the three scoped Windows option gaps. WINDOW-03 earned with combined display/DPI/chrome/control/background evidence; WINDOW-05 live qualification remains open. Fixed61%overall/68%Windows; API coverage unset. [Evidence](validation-window-placement.md).

@@ -38,6 +38,7 @@ struct NativeWindow {
     HWND parent_window;
     uint64_t parent_identity, close_sequence, pending_close;
     int parent_was_enabled,parent_disabled,fullscreen,pending_show;
+    uint32_t initial_state;int initial_pending;
     DWORD fullscreen_style,fullscreen_exstyle;
     WINDOWPLACEMENT fullscreen_placement;
     WindowState fullscreen_client;
@@ -429,6 +430,7 @@ NativeWindow* platform_window_open_options(const WindowOptions* options) {
     app->identity = (uint64_t)identity;
     app->thread = GetCurrentThreadId();
     app->options=*options; app->pending_show=SW_SHOWNORMAL;
+    app->initial_state=(options->flags>>12)&3U;app->initial_pending=1;
     input_pointer_settings(&app->pointer,0);
     input_wheel_settings_update(&app->wheel,&SystemParametersInfoW,0);
     app->cursor_handle=window_stock_cursor(0);
@@ -470,14 +472,14 @@ NativeWindow* platform_window_open_options(const WindowOptions* options) {
             !SetWindowPos(app->window,NULL,options->x+final_bounds.left,options->y+final_bounds.top,
                 final_bounds.right-final_bounds.left,final_bounds.bottom-final_bounds.top,SWP_NOZORDER|SWP_NOACTIVATE)) goto fail;
     } else if (platform_window_resize(app,options->width,options->height)<1) goto fail;
+    if((options->flags>>9)&7U){WindowBackgroundStatus background;if(platform_window_background_set(app,(options->flags>>9)&7U,&background)<1)goto fail;}
+    if((options->flags&WINDOW_SHOW)&&show_owned_window(app,(options->flags&WINDOW_FOCUS)!=0)<1)goto fail;
     // Hidden creation is not required to produce a size message. Seed the raw
     // client snapshot so the first poll cannot erase a valid hidden viewport.
     RECT client;
     if (!GetClientRect(app->window,&client)) goto fail;
     app->input.width=(uint32_t)client.right; app->input.height=(uint32_t)client.bottom;
     app->input.dirty = 1;
-    if((options->flags>>9)&7U){WindowBackgroundStatus background;if(platform_window_background_set(app,(options->flags>>9)&7U,&background)<1)goto fail;}
-    if (options->flags & WINDOW_SHOW) ShowWindow(app->window,(options->flags & WINDOW_FOCUS) ? SW_SHOW : SW_SHOWNOACTIVATE);
     return app;
 fail:
     platform_window_close(app);

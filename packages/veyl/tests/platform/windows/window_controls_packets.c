@@ -18,7 +18,7 @@ typedef struct {
     WINDOWPLACEMENT placement; int visible,minimized,maximized,enabled,alive;
     wchar_t title[256];
 } FakeWindow;
-static FakeWindow windows[16]; static unsigned created,destroyed;
+static FakeWindow windows[64]; static unsigned created,destroyed;
 static HWND fake_active; static int fail_create,fail_adjust,fail_position,fail_monitor;
 static HWND child_to_destroy; static unsigned enable_calls;
 static UINT creation_dpi=96; static int suppress_size;
@@ -148,7 +148,7 @@ int main(void) {
     WindowOptions opts=options(); require(native_options_valid(&opts),1);
     WindowOptions fixed=opts;fixed.flags|=WINDOW_NOT_MOVABLE;
     require(native_options_valid(&fixed)&&platform_window_control_fact(15)==256U,60);
-    fixed.flags|=4096U;require(!native_options_valid(&fixed),61);
+    fixed.flags|=16384U;require(!native_options_valid(&fixed),61);
     fixed=opts;fixed.flags|=4U<<9;require(native_options_valid(&fixed),62);
     fixed=opts;fixed.flags|=5U<<9;require(!native_options_valid(&fixed),63);
     require(option_style(&opts)==(WS_SYSMENU|WS_CAPTION|WS_THICKFRAME|WS_MAXIMIZEBOX|WS_MINIMIZEBOX),2);

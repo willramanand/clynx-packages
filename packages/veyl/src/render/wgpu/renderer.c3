@@ -332,6 +332,7 @@ fn RendererOwner? open_with_options(RendererRegistry* registry,windowing::Option
     return registry.new({state});
 }
 fn windowing::State? window_state(RendererOwner owner) => win::query(state_for(owner)!.window);
+fn windowing::WindowBounds? window_bounds(RendererOwner owner) => win::window_bounds(state_for(owner)!.window);
 fn accessibility::ProviderStatus? install_accessibility(RendererOwner owner) => win::install_accessibility(state_for(owner)!.window);
 fn accessibility::ProviderStatus? publish_accessibility(RendererOwner owner,accessibility::Snapshot* snapshot) => win::publish_accessibility(state_for(owner)!.window,snapshot);
 fn accessibility::ProviderStatus? accessibility_status(RendererOwner owner) => win::accessibility_status(state_for(owner)!.window);

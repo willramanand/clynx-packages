@@ -4,6 +4,7 @@ module platform::windowing;
 import text::unicode, std::math;
 excuse { INVALID_OPTIONS, INVALID_STATE, UNAVAILABLE, STALE_CLOSE_REQUEST, WINDOW_CLOSED }
 enum Kind : uint { NORMAL, DIALOG, POPUP }
+enum OpenState : uint { WINDOWED,MAXIMIZED,FULLSCREEN }
 enum Command : uint { ACTIVATE, MINIMIZE, MAXIMIZE, RESTORE, TOGGLE_FULLSCREEN, SHOW, HIDE }
 enum DpiAwareness : uint { UNAWARE, SYSTEM, PER_MONITOR, PER_MONITOR_V2, UNKNOWN }
 // Requested styles. Windows aliases/fallbacks match pinned GPUI util.rs.
@@ -16,6 +17,13 @@ enum CursorStyle : uint { ARROW, IBEAM, CROSSHAIR, CLOSED_HAND, OPEN_HAND, POINT
 // Host converts queried client extent/pointers to logical Tree coordinates;
 // standalone clients choose their explicit logical/device conversion.
 struct Bounds { int x,y; uint width,height; }
+// Restore geometry stays in the same explicit caller client/screen coordinates.
+struct WindowBounds {OpenState state;Bounds restore;}
+fn bool WindowBounds.valid(self)=>((uint)self.state<=2&&self.restore.valid());
+fn Bounds? WindowBounds.get_bounds(self)
+{if(!self.valid())return INVALID_OPTIONS~;return self.restore;}
+fn WindowBounds? window_bounds(OpenState state,Bounds restore)
+{WindowBounds result={state,restore};if(!result.valid())return INVALID_OPTIONS~;return result;}
 struct CloseRequest { ulong window,sequence; }
 struct Options
 {
@@ -27,6 +35,7 @@ struct Options
     // Controls custom drag/button hit regions, not arbitrary OS window moves.
     bool movable;
     BackgroundAppearance background;
+    OpenState initial_state;
 }
 struct State
 {
@@ -54,7 +63,7 @@ fn Options? Options.canonical(self)
     if (self.title_length>=self.title_storage.len || self.display_length>=self.display_storage.len || (uint)self.kind>2 ||
         !self.bounds.valid() || self.min_width>16384 || self.min_height>16384 || (!self.min_width != !self.min_height) ||
         !valid_name((String)self.title_storage[:self.title_length],255) || !valid_name((String)self.display_storage[:self.display_length],127)) return INVALID_OPTIONS~;
-    if((uint)self.chrome>1 || (uint)self.background>4 || (self.chrome==ChromeMode.CLIENT&&(self.kind==Kind.POPUP||self.titlebar)))return INVALID_OPTIONS~;
+    if((uint)self.chrome>1 || (uint)self.background>4 || (uint)self.initial_state>2 || (self.chrome==ChromeMode.CLIENT&&(self.kind==Kind.POPUP||self.titlebar)))return INVALID_OPTIONS~;
     return self;
 }
 fn Options? options(String title="GPUI C3",uint width=960,uint height=640)
@@ -71,6 +80,8 @@ fn Options? Options.with_title(self,String title)
     foreach (i,byte : title) self.title_storage[i]=byte;
     return self.canonical();
 }
+fn Options? Options.with_window_bounds(self,WindowBounds bounds)
+{if(!bounds.valid())return INVALID_OPTIONS~;self.bounds=bounds.restore;self.positioned=true;self.initial_state=bounds.state;return self.canonical();}
 fn Options? Options.on_display(self,String display)
 {
     if (!valid_name(display,127)) return INVALID_OPTIONS~;
@@ -90,6 +101,8 @@ fn String? State.title(&self)
 fn String? State.display_name(&self)
 { if (!self.valid()) return INVALID_STATE~; return (String)self.display_storage[:self.display_length]; }
 fn bool CloseRequest.present(self) => self.window && self.sequence;
+fn WindowBounds? State.window_bounds(&self)
+{if(!self.valid()||!self.restore_bounds.valid())return INVALID_STATE~;return {.state=self.fullscreen?OpenState.FULLSCREEN:self.maximized?OpenState.MAXIMIZED:OpenState.WINDOWED,.restore=self.restore_bounds};}
 
 module platform::desktop;
 import platform::windowing, accessibility;

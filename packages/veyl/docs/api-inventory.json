@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "eed3d9eb4e543604ac9a2490bc784592361ebd2f50493d879f85265c84530818",
+  "parity_map_digest": "82c10d487bc2d6b3d7444b37b0d837e4e91961e2c6d521c19d09a91dad0b9729",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -56773,7 +56773,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformWindow::method::window_bounds",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T217/V260 Windows Window/Renderer/Host query projects actual checked State into tagged normal restore geometry, independently of pending startup intent. Caller client/screen coordinates are explicit C3 policy; other platforms and broad native qualification remain open.",
+        "implementation": [
+          {
+            "path": "src/platform/windowing.c3",
+            "detail": "Copied placement values, accessors, options and actual-state projection."
+          },
+          {
+            "path": "src/platform/windows/native/window_control_impl.h",
+            "detail": "Deferred one-time startup application and restore/control behavior."
+          },
+          {
+            "path": "src/platform/windows/window_controls.c3",
+            "detail": "Private creation flag transport and actual native query facade."
+          },
+          {
+            "path": "src/ui/window/desktop_controls.c3",
+            "detail": "Checked Host restore-bound query over optional state service."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-window-placement.md",
+            "detail": "Executed SDK fake startup/restore/hidden/retry and portable value/Host cases."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58653,7 +58680,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::WindowBounds::method::get_bounds",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "T217/V260 Checked copied accessor returns original restore geometry for windowed/maximized/fullscreen tags; malformed C3 values fault rather than publishing unchecked geometry.",
+        "implementation": [
+          {
+            "path": "src/platform/windowing.c3",
+            "detail": "Copied placement values, accessors, options and actual-state projection."
+          },
+          {
+            "path": "src/platform/windows/native/window_control_impl.h",
+            "detail": "Deferred one-time startup application and restore/control behavior."
+          },
+          {
+            "path": "src/platform/windows/window_controls.c3",
+            "detail": "Private creation flag transport and actual native query facade."
+          },
+          {
+            "path": "src/ui/window/desktop_controls.c3",
+            "detail": "Checked Host restore-bound query over optional state service."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-window-placement.md",
+            "detail": "Executed SDK fake startup/restore/hidden/retry and portable value/Host cases."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59632,7 +59686,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::WindowOptions::field::window_bounds",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "T217/V260 Windows Options.initial_state/with_window_bounds supports shown and hidden startup, normal restore geometry and one-time first-show application. Factory defaults retain existing unpositioned windowed behavior. Automatic App/display centering, other OS adapters and visible placement qualification remain open.",
+        "implementation": [
+          {
+            "path": "src/platform/windowing.c3",
+            "detail": "Copied placement values, accessors, options and actual-state projection."
+          },
+          {
+            "path": "src/platform/windows/native/window_control_impl.h",
+            "detail": "Deferred one-time startup application and restore/control behavior."
+          },
+          {
+            "path": "src/platform/windows/window_controls.c3",
+            "detail": "Private creation flag transport and actual native query facade."
+          },
+          {
+            "path": "src/ui/window/desktop_controls.c3",
+            "detail": "Checked Host restore-bound query over optional state service."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-window-placement.md",
+            "detail": "Executed SDK fake startup/restore/hidden/retry and portable value/Host cases."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60659,7 +60740,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::gpui::platform::enum::WindowBounds",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "T217/V260 Copied OpenState plus normal restore Bounds represent the three variants. Bounded nonempty caller-client geometry and checked admission are explicit C3 adaptations; no implicit logical/display conversion.",
+        "implementation": [
+          {
+            "path": "src/platform/windowing.c3",
+            "detail": "Copied placement values, accessors, options and actual-state projection."
+          },
+          {
+            "path": "src/platform/windows/native/window_control_impl.h",
+            "detail": "Deferred one-time startup application and restore/control behavior."
+          },
+          {
+            "path": "src/platform/windows/window_controls.c3",
+            "detail": "Private creation flag transport and actual native query facade."
+          },
+          {
+            "path": "src/ui/window/desktop_controls.c3",
+            "detail": "Checked Host restore-bound query over optional state service."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/validation-window-placement.md",
+            "detail": "Executed SDK fake startup/restore/hidden/retry and portable value/Host cases."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -151372,11 +151480,11 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 72,
+    "reviewed_items": 76,
     "statuses": {
-      "adapted": 68,
-      "partial": 4,
-      "unreviewed": 5105
+      "adapted": 70,
+      "partial": 6,
+      "unreviewed": 5101
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

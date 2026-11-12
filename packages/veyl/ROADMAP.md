@@ -27,18 +27,23 @@ captures and cached-view replay. Interceptor-stop/API closure stays open.
 Detailed remaining API audits and
 polish follow functional breadth; full GPUI core/parity remains the goal. See
 [remaining text work](docs/text-service-next.md) and the fixed
-[progress ledger](docs/port-progress.md): 60% overall / 67% Windows, excluding Kit.
+[progress ledger](docs/port-progress.md): 61% overall / 68% Windows, excluding Kit.
 The implementation notes below retain their historical milestone sequence.
 
 T215 adds the Windows custom-chrome movable option with independent control and
-resize behavior. Initial placement and visible Windows composition remain gaps;
+resize behavior. Visible Windows composition remains unqualified;
 live qualification remains separate.
 
 T216 connects all five native background requests through Window/Renderer/Host,
 with explicit API/surface support, source build gates, premultiplied surface
 selection and source-correct white/transparent clears. Fake native and actual
-offscreen GPU checks run headlessly. Initial placement and visible compositor
-qualification remain open.
+offscreen GPU checks run headlessly. Visible compositor qualification remains
+open; initial placement follows in T217.
+
+T217 adds typed startup WindowBounds, maximized/fullscreen creation, hidden
+first-show deferral and actual restore-bound queries. Native API implementation
+and live platform qualification are tracked separately; see the fixed progress
+ledger and [placement evidence](docs/validation-window-placement.md).
 
 Continue the full GPUI core port toward the native C3 framework in
 [product direction](docs/product-direction.md). GPUI Kit is outside current scope

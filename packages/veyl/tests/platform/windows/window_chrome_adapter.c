@@ -42,7 +42,9 @@ int main(void){
  require(platform_window_chrome_set(app,&layout)==1&&app->chrome_ready,66);
  fake(window)->maximized=1;require(platform_window_resize(app,700,400)==1&&platform_window_state(app,&state)==1&&state.width==700&&state.height==400&&!app->chrome_ready,67);fake(window)->maximized=0;
  require(platform_window_resize(app,600,360)==1,68);fake(window)->placement.rcNormalPosition=fake(window)->outer;
- RECT restored=fake(window)->outer;require(platform_window_command(app,WINDOW_FULLSCREEN)==1&&platform_window_state(app,&state)==1&&state.width==1920&&state.height==1080,69);
+ RECT restored=fake(window)->outer;
+ require(platform_window_command(app,WINDOW_FULLSCREEN)==1&&!app->fullscreen&&platform_window_state(app,&state)==1&&state.width==600&&state.height==360,78);
+ require(platform_window_command(app,WINDOW_SHOW_COMMAND)==1&&platform_window_state(app,&state)==1&&state.width==1920&&state.height==1080,69);
  require(platform_window_command(app,WINDOW_RESTORE)==1&&!app->fullscreen&&!memcmp(&fake(window)->outer,&restored,sizeof(RECT))&&platform_window_state(app,&state)==1&&state.width==600&&state.height==360,70);
  for(UINT dpi=96;dpi<=192;dpi+=48){
   layout.width=state.width;layout.height=state.height;layout.dpi=state.dpi;require(platform_window_chrome_set(app,&layout)==1,71);fake(window)->dpi=dpi;
