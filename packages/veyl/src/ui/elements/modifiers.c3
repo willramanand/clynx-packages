@@ -9,7 +9,7 @@ fn input::ModifierState? Tree.modifier_state(&self)
     return state.modifiers;
 }
 fn void? key_chords_impl(Tree* self, bindings::Keymap* map, input::Event event, ulong now, ChordResult* output, bool composing,
-    bindings::ContextPath* path, bindings::ScopePath* scopes, bindings::NamedKeymap* source, bool consume_modifier = false) @private
+    bindings::ContextPath* path, bindings::ScopePath* scopes, bindings::NamedKeymap* source, bool consume_modifier = false, ElementId captured_origin = {}) @private
 {
     if (!output || !event.valid()) return input::INVALID_EVENT~;
     State* state = chord_tree(self, now)!;
@@ -18,7 +18,7 @@ fn void? key_chords_impl(Tree* self, bindings::Keymap* map, input::Event event, 
     if (composing || !state.window_active) { next.cancel(); recognized = input::Key.NONE; }
     input::Event translated = event;
     if (recognized != input::Key.NONE && !consume_modifier) translated = {.kind = input::Kind.KEY_DOWN, .key = recognized};
-    key_chords_step(self, map, translated, now, output, composing, path, scopes, source)!;
+    key_chords_step(self, map, translated, now, output, composing, path, scopes, source, captured_origin)!;
     state.modifiers = next;
     output.recognized_modifier = recognized;
     if (recognized != input::Key.NONE && consume_modifier) output.consumed = true;

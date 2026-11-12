@@ -221,7 +221,7 @@ fn void? Tree.key_chords(&self, bindings::Keymap* map, input::Event event, ulong
     key_chords_impl(self, map, event, now, output, composing, null, null, null, consume_modifier)!;
 }
 fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, ulong now, ChordResult* output, bool composing,
-    bindings::ContextPath* override_path, bindings::ScopePath* named_scopes, bindings::NamedKeymap* named_source) @private
+    bindings::ContextPath* override_path, bindings::ScopePath* named_scopes, bindings::NamedKeymap* named_source, ElementId captured_origin = {}) @private
 {
     if (!output || !event.valid()) return input::INVALID_EVENT~;
     State* state = chord_tree(self, now)!;
@@ -236,7 +236,7 @@ fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, 
     *candidate = state.chords;
     (void)refresh_paused_resolver(state, &candidate.resolver, now)!;
     bool domain_changed = change_domain(candidate, named_source);
-    ElementId origin = state.focused.slot ? state.focused : state.action_root;
+    ElementId origin = captured_origin.slot ? captured_origin : (state.focused.slot ? state.focused : state.action_root);
     bindings::ContextPath path;
     if (override_path) { path = *override_path; }
     else { path = self.key_contexts(origin)!; }

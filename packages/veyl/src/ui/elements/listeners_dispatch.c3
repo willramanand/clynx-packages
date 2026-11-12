@@ -119,7 +119,7 @@ fn void? key_node(State* state,ListenerNode* node,input::Event event,listeners::
         if(!route.propagate)return;
     }
 }
-fn void? route_listener_event(State* state,input::Event event,listeners::Routing* route) @private
+fn void? route_listener_event(State* state,input::Event event,listeners::Routing* route,ElementId captured_origin={}) @private
 {
     ListenerBank* bank=state.listeners.current;
     switch(event.kind)
@@ -135,9 +135,10 @@ fn void? route_listener_event(State* state,input::Event event,listeners::Routing
                 }
             }
         case input::Kind.KEY_DOWN:case input::Kind.KEY_UP:
-            if(!state.window_active || !state.focused.slot)return;
+            ElementId origin=captured_origin.slot?captured_origin:state.focused;
+            if(!state.window_active || !origin.slot)return;
             Path target;
-            foreach(node:bank.nodes)if(node.id.equals(state.focused)){target=node.path;break;}
+            foreach(node:bank.nodes)if(node.id.equals(origin)){target=node.path;break;}
             if(!target.depth)return;
             for(uint phase=0;phase<2;phase++)
             {
@@ -159,7 +160,7 @@ fn void? route_listener_event(State* state,input::Event event,listeners::Routing
 }
 fn EventResult? Tree.dispatch_event(&self,input::Event event)
 {if(validate_tree(self)!.key_consumer)return FRAME_BUSY~;return dispatch_tree_event(self,event);}
-fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_applied=false,bool key_defaults_deferred=false) @private
+fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_applied=false,bool key_defaults_deferred=false,ElementId captured_origin={}) @private
 {
     State* state=validate_tree(self)!;
     if(state.active || listener_tree_busy(self))return FRAME_BUSY~;
@@ -183,7 +184,7 @@ fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_ap
     uint guard=enter_listener_tree(self)!;defer leave_listener_tree(guard);
     defer catch {runtime.token={};runtime.token_used=true;cancel_listener_pending(state);cancel_held(state);}
     track_cursor_event(state,event)!;
-    listeners::Routing route={.propagate=true};route_listener_event(state,event,&route)!;
+    listeners::Routing route={.propagate=true};route_listener_event(state,event,&route,captured_origin)!;
     ui::Action action;
     if(route.propagate && !route.default_prevented && !key_defaults_deferred && !(resize_applied && event.kind==input::Kind.RESIZE))action=dispatch_default(self,event)!;
     runtime.token={self.identity,state.committed_epoch,++runtime.serial};runtime.token_kind=event.kind;

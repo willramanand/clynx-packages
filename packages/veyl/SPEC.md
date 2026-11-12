@@ -495,6 +495,8 @@ V253: App-global keystroke observation ! registration captures weak typed target
 
 V254: App key callbacks ! standalone observation/interception owns explicit capture without dummy entity/store or registration Window. Post views require own running subscription and current report token; pre views/control require running interceptor and current Window/step/invocation. Self cancel retains running values then expires aliases. Registered interceptors run synchronously in captured registration order, including after stop; final propagation gates lexical/binding/raw/report paths. New registrations start next interception. Faults/reentry/retirement/serial exhaustion clean scopes and preserve native modifier evidence; recursive registered interception rejects before input mutation. Four disposable-capture compiler guards and normal1MiB checks; broader routing/API closure still T211.
 
+V255: key dispatch route ! capture committed origin/scopes before registered or lexical interception; numeric/named binding lookup, candidate/action route, fresh raw listeners and reports retain arrival path across focus changes/replay. Reevaluate text preference from actual focus, never temporarily overwrite focus. Replay packet group captures one raw route before its first callback/default; Tab focus changes affect later defaults/editors but not remaining group listener path. Public standalone Tree binding validation retains current-focus checks; private captured-origin helpers preserve epoch/generation/layout checks. Headless checked/unchecked, default1MiB; T211 broader API/native closure open.
+
 ## §T
 
 id|status|task|cites
@@ -756,7 +758,7 @@ T207|x|copied named-key contexts and ordinary anchored descendants on genuine ca
 T208|x|typed copied Window visibility/appearance/display/button-layout observation and query services|V241,V230,I.elements,I.window_controls,I.check
 T209|x|disjoint deferred cached paint ranges and fresh overlay queue/metadata replay|V242,V240,V238,I.elements,I.check
 T210|x|typed scroll delta/events and source-correct Windows wheel preferences/Shift routing|V243,V237,I.elements,I.window_controls,I.check
-T211|~|real scoped key-consumption completion with pending-input and App-global keystroke observation|V246,V241,V239,V252,V253,V254,I.elements,I.check
+T211|~|real scoped key-consumption completion with pending-input and App-global keystroke observation|V246,V241,V239,V252,V253,V254,V255,I.elements,I.check
 T212|x|scoped cached uniform-list materialization and unchanged-list geometry/input replay|V244,V242,V240,I.elements,I.check
 T213|x|owned typed internal drag callbacks/session and terminal retained AnyView preview|V245,V237,I.elements,I.check
 T214|x|scoped cached uniform-decoration preparation and snapshot-local group/owner replay|V247,V244,V242,I.elements,I.check
@@ -1295,3 +1297,5 @@ B527|2026-11-12|retirement preserved accepted action count but omitted its actua
 B528|2026-11-12|fallback action step exposed the fresh retried input as cause instead of buffered command evidence|copy actual final command stroke/evidence and preserve actual raw default activation event; ambiguous-prefix fallback cause regression red then green, V252
 B529|2026-11-12|global-report draft used unbraced C3 if/else around completion callback|brace branch before executing focused integration; V253 unchanged, mechanical syntax
 B530|2026-11-12|per-callback consumer scopes deferred mutable-target conflict detection until after expiry consumed resolver authority|short admission scope before work begins, then independent raw/body scopes as before; borrowed-target expiry regression red then green, V252/V253
+B531|2026-11-12|consumer recaptured focused binding/raw path after interception, rerouting same arriving key to new sibling|private captured-origin binding/conditional/listener paths without focus mutation; red then green numeric/named/raw/report/clear-focus/lexical/preference regressions, V255
+B532|2026-11-12|buffered replay releases routed to focus selected by an earlier replayed Tab instead of group arrival path|capture replay-group raw origin before delivery; down/up regression red then green, preserve focus-aware defaults and original fresh-key binding route, V255

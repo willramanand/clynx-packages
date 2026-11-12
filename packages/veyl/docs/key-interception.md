@@ -32,12 +32,11 @@ also reject before callbacks. These are explicit checked C3 adaptations, without
 implicit retain/move/destructor or memory-safety guarantees.
 
 This opt-in retained consumer does not replace the native Host acknowledgement
-loop or change OS clocks. Broader captured-focus routing policy/API closure is
-still tracked under T211; broad input/IME qualification remains deferred.
+loop or change OS clocks. Broader API closure is still tracked under T211;
+broad input/IME qualification remains deferred.
 
-The next routing check is concrete: pinned Window dispatch captures its node/path
-before invoking interceptors, then reevaluates character-input preference after
-interception/replay. The current C3 consumer resolves its focused path after the
-interceptor stage. Preserve the original route across interceptor-driven focus
-changes, with the new input preference, before claiming that Window behavior
-matches upstream. Registered callback order/stop/ownership is tested separately.
+V255 preserves the committed origin/context path captured before interception,
+matching the pinned Window dispatch policy for binding and fresh raw routing.
+Character-input preference is reevaluated from actual focus. Buffered replay
+captures one raw path before its group runs, while defaults/editors follow actual
+focus. See [executed route regressions](validation-captured-key-route.md).

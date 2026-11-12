@@ -19,7 +19,7 @@ struct KeyDispatchState @private
     input::Event original,raw,action_event;ulong now,step_serial;
     elements::ChordResult batch;uint item,fallback,retries;
     elements::KeyMatch match;elements::ActionRoute route;kb::Candidates candidates;uint candidate;
-    kb::ScopePath scopes;
+    kb::ScopePath scopes;elements::ElementId captured_origin,replay_origin;
     KeyStage stage,raw_resume,action_resume;KeyStep step;KeyDispatchResult result;
     bool yielding,propagate,prevented,editor_called,editor_handled,token_spent,raw_current,action_binding,raw_open;
     input::listeners::DefaultToken token;
@@ -97,8 +97,8 @@ fn text::editing::DispatchOutcome? KeyControl.edit(self,ui::text_input::Controll
 fn void? key_scopes(KeyDispatchState* work) @private
 {
     elements::State* state=work.record.tree.state;
-    elements::ElementId origin=state.focused.slot?state.focused:state.action_root;
-    work.record.tree.key_scopes(origin,&work.scopes)!;
+    work.captured_origin=state.focused.slot?state.focused:state.action_root;
+    work.record.tree.key_scopes(work.captured_origin,&work.scopes)!;
 }
 fn KeyDispatchState*? begin_key_dispatch(Context window,gpui::EntityId owner,kb::Keymap* map,kb::NamedKeymap* named,input::Event event,ulong now,bool expiry,bool composing) @private
 {
@@ -169,13 +169,13 @@ fn void? start_command(KeyDispatchState* work,elements::KeyMatch match) @private
     work.action_preference=key_preference(work,work.action_event);
     if(work.conditional)
     {
-        work.route=tree.binding_route_when(&work.named,match,work.composing)!;
-        elements::ConditionalDispatch* captured=elements::conditional_dispatch(tree,&work.named)!;defer mem::free(captured);
+        work.route=elements::binding_route_when_impl(tree,&work.named,match,work.composing,match.origin)!;
+        elements::ConditionalDispatch* captured=elements::conditional_dispatch(tree,&work.named,match.origin)!;defer mem::free(captured);
         work.candidates=captured.resolved.map.candidates(match.keys,captured.resolved.contexts.storage[:captured.resolved.contexts.count],match.repeat,&match.evidence)!;
     }
     else
     {
-        work.route=tree.binding_route(&work.map,match,work.composing)!;
+        work.route=elements::binding_route_impl(tree,&work.map,match,work.composing,null,false,match.origin)!;
         work.candidates={.count=1};work.candidates.storage[0]={match.action,match.context,true};
     }
     work.action_binding=true;work.action_resume=KeyStage.ITEM;work.stage=KeyStage.ACTION;
@@ -266,7 +266,6 @@ fn bool? next_key_step(KeyDispatchState* work) @private
             case KeyStage.RESOLVE:
                 input::Event event=work.original;
                 if(event.key_text.mode==input::KeyTextMode.PREFER_CHARACTER && key_preference(work,event)==InputPreference.KEY_BINDINGS)event.key_text.mode=input::KeyTextMode.PREVIEW;
-                key_scopes(work)!;
                 if(work.expiry)
                 {
                     if(work.conditional){tree.expire_chords_when(&work.named,work.now,&work.batch,work.composing)!;}
@@ -274,11 +273,12 @@ fn bool? next_key_step(KeyDispatchState* work) @private
                 }
                 else
                 {
-                    if(work.conditional){tree.key_chords_when(&work.named,event,work.now,&work.batch,work.composing)!;}
-                    else {tree.key_chords(&work.map,event,work.now,&work.batch,work.composing)!;}
+                    if(work.conditional){elements::key_chords_when_impl(tree,&work.named,event,work.now,&work.batch,work.composing,false,work.captured_origin)!;}
+                    else {elements::key_chords_impl(tree,&work.map,event,work.now,&work.batch,work.composing,null,null,null,false,work.captured_origin)!;}
                 }
                 if(!work.batch.retry && work.batch.pending)work.result.consumed=true;
                 work.native_evidence_committed=true;
+                work.replay_origin=tree.state.focused.slot?tree.state.focused:tree.state.action_root;
                 work.item=0;work.stage=KeyStage.ITEM;
             case KeyStage.ITEM:
                 if(work.item<work.batch.count)
@@ -305,7 +305,7 @@ fn bool? next_key_step(KeyDispatchState* work) @private
                 }
                 if(++work.candidate<work.candidates.count)
                 {work.route=tree.action_route(work.candidates.storage[work.candidate].action,work.match.origin)!;continue;}
-                if(work.action_binding){work.fallback=0;work.stage=KeyStage.FALLBACK;}
+                if(work.action_binding){work.fallback=0;work.replay_origin=tree.state.focused.slot?tree.state.focused:tree.state.action_root;work.stage=KeyStage.FALLBACK;}
                 else {complete_raw_key_report(work);work.stage=work.action_resume;}
             case KeyStage.FALLBACK:
                 if(work.fallback<work.batch.unhandled_count)
@@ -317,7 +317,7 @@ fn bool? next_key_step(KeyDispatchState* work) @private
             case KeyStage.RAW:
                 work.editor_called=false;work.editor_handled=false;work.token_spent=false;work.prevented=false;
                 bool keyboard=work.raw.kind==input::Kind.KEY_DOWN || work.raw.kind==input::Kind.KEY_UP;
-                elements::EventResult raw=elements::dispatch_tree_event(tree,work.raw,false,keyboard)!;
+                elements::EventResult raw=elements::dispatch_tree_event(tree,work.raw,false,keyboard,work.raw_current?work.captured_origin:work.replay_origin)!;
                 work.result.raw_steps++;work.token=raw.token;work.raw_open=true;work.propagate=raw.propagate;work.prevented=raw.default_prevented;
                 work.stage=KeyStage.RAW_DONE;
                 if(work.propagate)return yield_key_step(work,KeyPhase.RAW,work.raw);

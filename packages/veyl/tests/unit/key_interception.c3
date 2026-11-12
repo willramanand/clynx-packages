@@ -1,10 +1,12 @@
 module key_interception_checks;
 import gpui @public,gpui::keystroke_interception,gpui::key_intercept_capture,gpui::key_intercept_values;
 import gpui::app_keystroke_observation,app_keystroke_checks @public;
+import gpui::entity,ui::window::keys,ui::elements @public,input::listeners,input::listeners::capture,input::context;
+import platform,text;
 import ui,ui::windows @public,input,input::bindings,key_consumer_checks @public,window_observation_checks @public,tree_chord_checks,std::io,libc;
 alias consumer=module key_consumer_checks;alias fakes=module window_observation_checks;alias windows=module ui::windows;
-enum Mode {PASS,STOP,PROPAGATE,FAIL,CANCEL,RETIRE,REGISTER,REENTER}
-struct Trace {uint calls,drops,clones,owners;uint[128] tags;bool registered,retired;windows::KeystrokeInfo info;fakes::Fixture* fixture;input::bindings::Keymap* map;}
+enum Mode {PASS,STOP,PROPAGATE,FAIL,CANCEL,RETIRE,REGISTER,REENTER,FOCUS}
+struct Trace {uint calls,drops,clones,owners;uint[128] tags;bool registered,retired;windows::KeystrokeInfo info;fakes::Fixture* fixture;input::bindings::Keymap* map;ui::elements::ElementId focus_target;}
 struct Payload {Trace* trace;uint tag;Mode mode;}
 struct Owned {Trace* trace;bool live;}
 alias Capture=key_intercept_capture::View{Payload};
@@ -34,6 +36,7 @@ fn void? callback(Capture capture,key_intercept_values::View event,windows::KeyC
             consumer::Trace body;
             check(@fault_is(consumer::dispatch(trace.fixture,trace.map,consumer::down(input::Key.F9),50,&body),gpui::KEY_INTERCEPT_BUSY) && !body.intercepts,"Nested interception rejects before callbacks or input mutation");
             (void)event.info()!;control.propagate()!;
+        case Mode.FOCUS:windows::context_data(window)!.tree.focus(trace.focus_target)!;
         default:
     }
 }
@@ -100,4 +103,91 @@ fn void modifiers_faults_and_reentry()
     check(@fault_is(consumer::dispatch(f,&map,consumer::down(input::Key.F8),6,&body),gpui::GENERATION_EXHAUSTED) && trace.calls==calls,"Interceptor serial exhaustion rejects before callbacks");f.app.window_lifecycle.keys.intercept_serial=serial;
     f.close();mem::free(f);
 }
-fn void run(){app_owned_without_entity();order_stop_and_reports();registration_retirement_and_ownership();modifiers_faults_and_reentry();io::printn("Registered App keystroke interception checks passed");}
+fn void v255_captured_focus_route()
+{
+    fakes::Fixture* f=consumer::fixture();Trace* trace=mem::new(Trace);defer mem::free(trace);
+    input::listeners::Registry registry;registry.init(&f.app)!!;
+    consumer::RawPayload a_payload={1};consumer::RawPayload b_payload={100};
+    input::listeners::Listener a_listener=capture::adopt{fakes::TargetState,consumer::RawPayload}(&registry,input::listeners::key_down(),f.target.downgrade()!!,&a_payload,&consumer::same_model_raw)!!;
+    input::listeners::Listener b_listener=capture::adopt{fakes::TargetState,consumer::RawPayload}(&registry,input::listeners::key_down(),f.target.downgrade()!!,&b_payload,&consumer::same_model_raw)!!;
+    a_payload={10};b_payload={1000};
+    input::listeners::Listener a_up=capture::adopt{fakes::TargetState,consumer::RawPayload}(&registry,input::listeners::key_up(),f.target.downgrade()!!,&a_payload,&consumer::same_model_raw)!!;
+    input::listeners::Listener b_up=capture::adopt{fakes::TargetState,consumer::RawPayload}(&registry,input::listeners::key_up(),f.target.downgrade()!!,&b_payload,&consumer::same_model_raw)!!;
+    ui::elements::Tree* tree=&windows::access(f.a)!!.tree;
+    input::context::KeyContext a_context=input::context::parse_context("OriginA")!!;
+    input::context::KeyContext b_context=input::context::parse_context("OriginB")!!;
+    tree.@frame({0,0,100,70},ui::elements::box((ui::elements::Key)1,0).column(0,0);ui::elements::Frame frame)
+    {
+        ui::elements::Node a_node=frame.add(frame.root()!!,ui::elements::box((ui::elements::Key)2,30).on_click((ui::Action)1).on_action((ui::Action)1).key_context((input::bindings::Context)1).listen(a_listener)!!.listen(a_up)!!)!!;
+        ui::elements::Node b_node=frame.add(frame.root()!!,ui::elements::box((ui::elements::Key)3,30).on_click((ui::Action)2).on_action((ui::Action)2).key_context((input::bindings::Context)2).listen(b_listener)!!.listen(b_up)!!)!!;
+        frame.named_context(a_node,&a_context)!!;frame.named_context(b_node,&b_context)!!;
+        frame.finish()!!;
+    }!!;a_listener.dispose();b_listener.dispose();a_up.dispose();b_up.dispose();
+    ui::elements::ElementId origin=tree_chord_checks::target(tree,(ui::elements::Key)2);trace.focus_target=tree_chord_checks::target(tree,(ui::elements::Key)3);
+    current=watch(f,trace,1,Mode.FOCUS);input::bindings::Keymap map;
+    (void)map.bind({input::Key.F5,input::CONTROL},(ui::Action)1,(input::bindings::Context)1)!!;
+    (void)map.bind({input::Key.F5,input::CONTROL},(ui::Action)2,(input::bindings::Context)2)!!;
+    tree.focus(origin)!!;consumer::Trace body;
+    windows::KeyDispatchResult result=consumer::dispatch(f,&map,consumer::down(input::Key.F5,input::CONTROL),0,&body)!!;
+    check(result.commands==1 && body.seen[0]==(ui::Action)1 && tree.focused()!!.equals(trace.focus_target),"V255 binding uses pre-interceptor context/path while actual focus remains changed");
+    tree.focus(origin)!!;uint prior=f.target.read(&f.app)!!.last;
+    result=consumer::dispatch(f,&map,consumer::down(input::Key.F8),1,&body)!!;
+    check(result.raw_steps==1 && f.target.read(&f.app)!!.last==prior+1,"V255 raw key listeners follow captured path instead of interceptor-selected sibling");
+    input::bindings::NamedKeymap* named=mem::new(input::bindings::NamedKeymap);defer mem::free(named);
+    (void)named.bind_when({input::Key.F5,input::CONTROL},(ui::Action)1,"OriginA")!!;
+    (void)named.bind_when({input::Key.F5,input::CONTROL},(ui::Action)2,"OriginB")!!;
+    tree.focus(origin)!!;body={};result=consumer::dispatch_named(f,named,consumer::down(input::Key.F5,input::CONTROL),2,&body)!!;
+    check(result.commands==1 && body.seen[0]==(ui::Action)1,"V255 conditional-map resolution and route validation use captured origin");
+    app_keystroke_checks::Trace* reports=mem::new(app_keystroke_checks::Trace);defer mem::free(reports);
+    gpui::Subscription observer=app_keystroke_observation::observe{app_keystroke_checks::Payload}(&f.app,{reports,1},&app_keystroke_checks::reported)!!;
+    tree.focus(origin)!!;body={};(void)consumer::dispatch(f,&map,consumer::down(input::Key.F5,input::CONTROL),3,&body)!!;(void)f.app.flush()!!;
+    check(reports.snapshot.contexts.count==1 && reports.snapshot.contexts.storage[0].numeric==(input::bindings::Context)1 && reports.snapshot.info.action==(ui::Action)1,"V255 completion report retains original path contexts after focus changes");
+    observer.cancel()!!;trace.focus_target={};tree.focus(origin)!!;prior=f.target.read(&f.app)!!.last;
+    result=consumer::dispatch(f,&map,consumer::down(input::Key.F8),4,&body)!!;
+    check(!tree.focused()!!.slot && f.target.read(&f.app)!!.last==prior+1,"V255 clearing focus preserves captured raw routing without restoring focus");
+    current.cancel()!!;tree.focus(origin)!!;uint actions;
+    result=keys::@dispatch{fakes::TargetState}(f.a,f.target,&map,consumer::down(input::Key.F5,input::CONTROL),5;windows::KeyStep step,windows::KeyControl control,entity::Context{fakes::TargetState} model,windows::Context window)
+    {
+        if(step.phase==windows::KeyPhase.INTERCEPT)windows::context_data(window)!!.tree.focus(tree_chord_checks::target(tree,(ui::elements::Key)3))!!;
+        if(step.phase==windows::KeyPhase.ACTION){check(step.action.handler.equals(origin),"V255 lexical interceptor retains original action-handler path");actions++;}
+    }!!;
+    check(result.commands==1 && actions==1,"V255 lexical interception uses same captured route as registered interception");
+    tree.focus(origin)!!;map={};input::bindings::Stroke[2] sequence={{input::Key.TAB,(input::Modifiers)0},{input::Key.F5,(input::Modifiers)0}};
+    (void)map.bind_sequence(sequence[..],(ui::Action)1,(input::bindings::Context)1)!!;
+    (void)map.bind({input::Key.F6,input::CONTROL},(ui::Action)1,(input::bindings::Context)1)!!;
+    (void)map.bind({input::Key.F6,input::CONTROL},(ui::Action)2,(input::bindings::Context)2)!!;
+    (void)consumer::dispatch(f,&map,consumer::down(input::Key.TAB),6,&body)!!;
+    (void)consumer::dispatch(f,&map,{.kind=input::Kind.KEY_UP,.key=input::Key.TAB},7,&body)!!;
+    prior=f.target.read(&f.app)!!.last;body={};
+    result=keys::@dispatch{fakes::TargetState}(f.a,f.target,&map,consumer::down(input::Key.F6,input::CONTROL),8;windows::KeyStep step,windows::KeyControl control,entity::Context{fakes::TargetState} model,windows::Context window)
+    {
+        if(step.phase==windows::KeyPhase.ACTION){check(step.action.handler.equals(origin),"V255 fresh binding retains captured path across replay focus change");}
+    }!!;
+    check(result.commands==1 && f.target.read(&f.app)!!.last==prior+11 && tree.focused()!!.equals(tree_chord_checks::target(tree,(ui::elements::Key)3)),"V255 replay group captures one raw route before Tab changes focus, then fresh binding keeps arrival path");
+    f.a.remove()!!;registry.close()!!;f.close();mem::free(f);
+}
+fn void v255_current_input_preference()
+{
+    fakes::Fixture* f=consumer::fixture();Trace* trace=mem::new(Trace);defer mem::free(trace);
+    ui::elements::Tree* tree=&windows::access(f.a)!!.tree;
+    text::Font font=platform::capabilities().shaped_text?(text::Font){}:text::font("GPUI-C3-MetricsProbe")!!;
+    tree.@frame({0,0,100,70},ui::elements::box((ui::elements::Key)1,0).column(0,0);ui::elements::Frame frame)
+    {
+        (void)frame.add(frame.root()!!,ui::elements::box((ui::elements::Key)2,30).text_field((ui::Action)8,"A",16,{0,0},ui::rgb(0xffffff)).font(font).key_context((input::bindings::Context)1).on_action((ui::Action)1))!!;
+        (void)frame.add(frame.root()!!,ui::elements::box((ui::elements::Key)3,30).on_click((ui::Action)2).key_context((input::bindings::Context)2).on_action((ui::Action)2))!!;
+        frame.finish()!!;
+    }!!;
+    ui::elements::ElementId field=tree_chord_checks::target(tree,(ui::elements::Key)2);
+    ui::elements::ElementId button=tree_chord_checks::target(tree,(ui::elements::Key)3);
+    input::bindings::Keymap map;(void)map.bind({input::Key.F5,input::CONTROL},(ui::Action)1,(input::bindings::Context)1)!!;
+    (void)map.bind({input::Key.F5,input::CONTROL},(ui::Action)2,(input::bindings::Context)2)!!;
+    input::Event event=consumer::down(input::Key.F5,input::CONTROL);event.key_text=input::key_text(input::KeyTextMode.PREFER_CHARACTER,"x")!!;event.key_ticket={1,1};
+    trace.focus_target=button;current=watch(f,trace,1,Mode.FOCUS);tree.focus(field)!!;consumer::Trace body;
+    windows::KeyDispatchResult result=consumer::dispatch(f,&map,event,0,&body)!!;
+    check(trace.info.preference==windows::InputPreference.CHARACTER_INPUT && result.commands==1 && body.seen[0]==(ui::Action)1 && tree.focused()!!.equals(button),"V255 reevaluated noneditable preference permits original-path binding");
+    trace.focus_target=field;body={};tree.focus(button)!!;
+    result=consumer::dispatch(f,&map,event,1,&body)!!;
+    check(trace.info.preference==windows::InputPreference.KEY_BINDINGS && !result.commands && result.raw_steps==1 && tree.focused()!!.equals(field),"V255 reevaluated editable preference suppresses original-path binding without restoring focus");
+    current.cancel()!!;f.close();mem::free(f);
+}
+fn void run(){app_owned_without_entity();order_stop_and_reports();registration_retirement_and_ownership();modifiers_faults_and_reentry();v255_captured_focus_route();v255_current_input_preference();io::printn("Registered App keystroke interception checks passed");}

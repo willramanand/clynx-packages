@@ -76,7 +76,7 @@ fn ActionRoute? Tree.binding_route(&self, bindings::Keymap* map, KeyMatch matche
     return binding_route_impl(self, map, matched, composing, null, false);
 }
 fn ActionRoute? binding_route_impl(Tree* self, bindings::Keymap* map, KeyMatch matched, bool composing,
-    bindings::ContextPath* override_path, bool named) @private
+    bindings::ContextPath* override_path, bool named, ElementId captured_origin = {}) @private
 {
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
@@ -85,7 +85,7 @@ fn ActionRoute? binding_route_impl(Tree* self, bindings::Keymap* map, KeyMatch m
     if (!matched.consumed || !matched.action || !matched.stroke.valid()) return INVALID_ACTION~;
     if (named && !matched.keys.count) return INVALID_ACTION~;
     if (matched.named != named || !matched.map_generation || matched.map_generation != state.issued_generation || !state.issued_map.same(map)) return STALE_ROUTE~;
-    ElementId origin = state.focused.slot ? state.focused : state.action_root;
+    ElementId origin = captured_origin.slot ? captured_origin : (state.focused.slot ? state.focused : state.action_root);
     if (composing || (!matched.keys.count && text_stroke(matched.stroke)) || !state.window_active || matched.tree != self.identity || matched.committed_epoch != state.committed_epoch ||
         matched.map_revision != map.revision || !matched.origin.equals(origin) || state.binding_exhausted ||
         matched.input_generation != state.binding_generation) return STALE_ROUTE~;

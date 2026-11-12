@@ -40,7 +40,7 @@ fn void? Tree.key_scopes(&self, ElementId target, bindings::ScopePath* output)
     *output = *stage;
 }
 struct ConditionalDispatch @private { bindings::ScopePath scopes; bindings::ResolvedKeymap resolved; }
-fn ConditionalDispatch*? conditional_dispatch(Tree* tree, bindings::NamedKeymap* map) @private
+fn ConditionalDispatch*? conditional_dispatch(Tree* tree, bindings::NamedKeymap* map, ElementId captured_origin = {}) @private
 {
     State* state = validate_tree(tree)!;
     if (state.active) return FRAME_BUSY~;
@@ -48,7 +48,7 @@ fn ConditionalDispatch*? conditional_dispatch(Tree* tree, bindings::NamedKeymap*
     if (!map || !map.valid()) return bindings::INVALID_MAP~;
     ConditionalDispatch* stage = mem::new(ConditionalDispatch);
     defer catch { mem::free(stage); }
-    ElementId origin = state.focused.slot ? state.focused : state.action_root;
+    ElementId origin = captured_origin.slot ? captured_origin : (state.focused.slot ? state.focused : state.action_root);
     tree.key_scopes(origin, &stage.scopes)!;
     map.resolve(&stage.scopes, &stage.resolved)!;
     return stage;
@@ -65,11 +65,13 @@ fn void mark_named(Tree* tree, bindings::NamedKeymap* map, ChordResult* output) 
     }
 }
 fn void? Tree.key_chords_when(&self, bindings::NamedKeymap* map, input::Event event, ulong now, ChordResult* output, bool composing = false, bool consume_modifier = false)
+{key_chords_when_impl(self,map,event,now,output,composing,consume_modifier)!;}
+fn void? key_chords_when_impl(Tree* self, bindings::NamedKeymap* map, input::Event event, ulong now, ChordResult* output, bool composing, bool consume_modifier, ElementId captured_origin = {}) @private
 {
     if (!output || !event.valid()) return input::INVALID_EVENT~;
-    ConditionalDispatch* stage = conditional_dispatch(self, map)!; defer mem::free(stage);
+    ConditionalDispatch* stage = conditional_dispatch(self, map, captured_origin)!; defer mem::free(stage);
     if (validate_tree(self)!!.command_generation == ulong::max) return GENERATION_EXHAUSTED~;
-    key_chords_impl(self, &stage.resolved.map, event, now, output, composing, &stage.resolved.contexts, &stage.scopes, map, consume_modifier)!;
+    key_chords_impl(self, &stage.resolved.map, event, now, output, composing, &stage.resolved.contexts, &stage.scopes, map, consume_modifier, captured_origin)!;
     mark_named(self, map, output);
 }
 fn void? Tree.expire_chords_when(&self, bindings::NamedKeymap* map, ulong now, ChordResult* output, bool composing = false)
@@ -81,12 +83,14 @@ fn void? Tree.expire_chords_when(&self, bindings::NamedKeymap* map, ulong now, C
     mark_named(self, map, output);
 }
 fn ActionRoute? Tree.binding_route_when(&self, bindings::NamedKeymap* map, KeyMatch match, bool composing = false)
+{return binding_route_when_impl(self,map,match,composing);}
+fn ActionRoute? binding_route_when_impl(Tree* self, bindings::NamedKeymap* map, KeyMatch match, bool composing, ElementId captured_origin = {}) @private
 {
     if (!match.named) return STALE_ROUTE~;
-    ConditionalDispatch* stage = conditional_dispatch(self, map)!; defer mem::free(stage);
+    ConditionalDispatch* stage = conditional_dispatch(self, map, captured_origin)!; defer mem::free(stage);
     State* state = validate_tree(self)!;
     if (!match.named_generation || match.named_generation != state.command_generation || !state.command_map.same(map)) return STALE_ROUTE~;
-    return binding_route_impl(self, &stage.resolved.map, match, composing, &stage.resolved.contexts, true);
+    return binding_route_impl(self, &stage.resolved.map, match, composing, &stage.resolved.contexts, true, captured_origin);
 }
 // Caller asks for another candidate only when dispatch did not handle the
 // previous action (or deliberately propagated). Copies do not grant exclusivity.

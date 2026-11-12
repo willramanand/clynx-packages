@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "772b38485bfe7df9df6d082b57a738e1633ffb1a6555fd7c732201fe92cde57d",
+  "parity_map_digest": "c607944f523125afac799dee5e7d6246165a25152e4ea0ac453f8a3b916409f8",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -3956,7 +3956,7 @@
       "id": "crates/gpui/src/app.rs::App::method::intercept_keystrokes",
       "status": "adapted",
       "review": {
-        "reason": "V254 App-owned registered callbacks run synchronously before local interception, bindings and raw/default/editor processing. All captured callbacks observe in registration order even after stop; final propagation gates the remaining pipeline and reports. Views/control are bound to a running subscriber and current event Window/step/frame, with explicit capture ownership, self-cancel/fault cleanup and modifier evidence. New registrations join next interception; recursive registered interception and serial/layout failure reject before mutation. These checked C3 adaptations do not claim broader captured-focus Window dispatch parity.",
+        "reason": "V254 App-owned registered callbacks run synchronously before local interception, bindings and raw/default/editor processing. All captured callbacks observe in registration order even after stop; final propagation gates the remaining pipeline and reports. Views/control are bound to a running subscriber and current event Window/step/frame, with explicit capture ownership, self-cancel/fault cleanup and modifier evidence. New registrations join next interception; recursive registered interception and serial/layout failure reject before mutation. V255 retains the pre-interceptor committed path for numeric/named bindings, fresh raw listeners and reports while reevaluating preference from current focus; replay packet groups retain one raw route. Broader Window API/native closure remains T211.",
         "implementation": [
           {
             "path": "src/core/keystroke_interception.c3",
@@ -3971,6 +3971,10 @@
           {
             "path": "docs/validation-app-key-interception.md",
             "detail": "Executed ordering/stop/restore, standalone modifier, scopes, capture, failure, reentry and retirement cases."
+          },
+          {
+            "path": "docs/validation-captured-key-route.md",
+            "detail": "Reproduced focus rerouting and replay-release faults; executed captured-path, named predicate, preference and raw-route regressions."
           }
         ]
       }

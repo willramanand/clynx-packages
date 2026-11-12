@@ -22,9 +22,19 @@ the event Window context. It runs at three stages:
 
 The consumer routes activation Actions emitted by Tree defaults as well. A
 binding with no accepting handler falls back to its original input packets.
-Buffered down/up/repeat input runs in order before fresh input is retried, so a
-replayed Tab can change focus before the fresh Enter is matched or armed. The
+Buffered down/up/repeat input runs in order before fresh input is retried. A
+replayed Tab can change the focus used by fresh Enter defaults and editing;
+fresh bindings still use the path captured when that Enter arrived. The
 expiry variants drive actual deadline resolution without inventing a native key.
+
+The consumer captures the committed origin and context path before registered
+or lexical interception. Numeric and named binding resolution, action handlers,
+fresh raw listeners and copied reports retain that path across focus changes.
+Text-input preference and keyboard defaults use the actual current focus.
+Each replay packet group captures its own raw listener path before delivery;
+an earlier replayed Tab does not redirect later releases to another sibling.
+These private routing helpers leave standalone Tree current-focus validation
+intact and preserve ordinary epoch/generation/layout guards.
 
 `KeyDispatchResult` separates current-input consumption, retained pending state,
 requested retirement, accepted actions and delivered raw steps. There is no
