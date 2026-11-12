@@ -39,6 +39,7 @@ import list_state_checks;
 import view_cache_metadata_checks;
 import focus_action_checks,tab_group_checks;
 import view_cache_nested_checks;
+import view_cache_list_checks,view_cache_decoration_checks;
 import view_cache_scope_checks,element_cursor_checks;
 import view_cache_deferred_checks,scroll_value_checks,window_property_checks;
 import native_scroll_input_checks,native_window_property_checks;
@@ -181,6 +182,7 @@ fn void run()
     focus_observation_checks::run();preferences_checks::run();preferences_host_checks::run();
     view_cache_deferred_checks::run();scroll_value_checks::run();window_property_checks::run();native_scroll_input_checks::run();native_window_property_checks::run();
     view_cache_scope_checks::run();element_cursor_checks::run();native_cursor_visibility_checks::run();
+    view_cache_decoration_checks::run();view_cache_list_checks::run();
     view_cache_nested_checks::run();
     focus_action_checks::run();tab_group_checks::run();
     view_cache_metadata_checks::run();

@@ -51,7 +51,11 @@ struct CachePackets @private
     gpu::Quad[] quads; CachePatch[] patches; char[] bytes;
     uint[] patch_for_quad;
 }
-struct CacheSavedNode @private { el::NodeData value; dynamic::Description* description; input::context::KeyContext* named_context; uint parent; }
+struct CacheScrollGuard @private
+{
+    ulong revision;el::ElementId binding;el::ScrollDelta offset,minimum,maximum;ui::Rect viewport;uint children;bool uniform;
+}
+struct CacheSavedNode @private { el::NodeData value; dynamic::Description* description; input::context::KeyContext* named_context; CacheScrollGuard* scroll; uint parent; }
 struct CacheChild @private { CacheRegistry* registry; CacheOwner pin; ulong epoch; }
 struct CacheSnapshot @private
 {

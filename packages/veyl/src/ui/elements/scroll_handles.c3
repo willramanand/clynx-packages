@@ -235,11 +235,12 @@ fn double reveal_delta(double start, double size, double viewport, double extent
     if (start+size > viewport+extent) return start+size-viewport-extent;
     return 0;
 }
-fn void? apply_scroll_requests(Tree* tree) @private
+fn void? apply_scroll_requests(Tree* tree,uint scope_root=LIMIT) @private
 {
     State* state=tree.state;
-    foreach (node : state.nodes[:state.node_count])
+    foreach (index,node : state.nodes[:state.node_count])
     {
+        if(scope_root<LIMIT && !cache_descendant(state,scope_root,(uint)index))continue;
         if (!node.tracker.registry) continue;
         ScrollData* data=scroll_data(node.tracker)!;
         if(data.list_source_request && data.request!=ScrollRequest.NONE && !node.variable)
@@ -260,6 +261,7 @@ fn void? apply_scroll_requests(Tree* tree) @private
     // interleave subtrees. Inner requests must settle before outer projection.
     for (uint i=state.node_count;i>0;i--)
     {
+        if(scope_root<LIMIT && !cache_descendant(state,scope_root,i-1))continue;
         NodeData* node=&state.nodes[i-1]; if (!node.tracker.registry) continue;
         ScrollData* data=scroll_data(node.tracker)!;
         if ((node.uniform || node.variable) && data.request != ScrollRequest.KEY) continue;

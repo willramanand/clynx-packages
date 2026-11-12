@@ -36,22 +36,25 @@ fn void? render_cache_miss(el::Frame frame,uint root) @private
     el::Phase prior=state.phase;state.phase=el::Phase.BUILD;defer state.phase=prior;
     uint start=state.node_count;
     render_into_existing(data.view,frame,{frame,root})!;
+    el::validate_cached_materializations(state,root)!;
     el::prepare_customs(state)!;
     for(uint index=start;index<state.node_count;index++)el::prepare_node_content(state,index)!;
     el::solve_frame_subtree(state,root)!;el::finish_frame_subtree(state,root)!;data.layouts++;
     gpui::merge_dependencies(&record.reads,&observer.reads)!;
     record.volatile_read|=observer.volatile_read;record.changed|=observer.changed || observer.failed;
 }
-fn void? resolve_cache_roots(el::Frame frame) @private
+fn void? resolve_cache_roots(el::Frame frame,uint scope_root=el::LIMIT) @private
 {
     el::State* state=el::validate_frame(frame)!;
     for(uint root=0;root<state.node_count;root++)
     {
+        if(scope_root<el::LIMIT && (root==scope_root || !el::cache_descendant(state,scope_root,root)))continue;
         el::CacheRecord* record=&state.nodes[root].cache;if(!record.data || record.resolved)continue;
         CacheData* data=record.data;(void)data.view.validate()!;
         record.key=cache_key(state,root);record.unsupported=!cache_ancestors_supported(state,root);
         bool hit=!el::missed_cache_ancestor(state,root) && !data.dirty && !data.saturated && !data.options.volatile_view && !record.unsupported && data.snapshot && same_cache_key(&record.key,&data.snapshot.key) && same_cache_description(record.description,data.snapshot.nodes[0].description)!;
         if(hit)hit=cache_children_valid(data.snapshot)!;
+        if(hit)hit=el::cache_scrolls_current(state,data.snapshot)!;
         if(hit && !valid_cache_pieces(data.snapshot))return el::INVALID_ELEMENT~;
         if(hit)
         {
@@ -65,6 +68,7 @@ fn void? resolve_cache_roots(el::Frame frame) @private
             el::Phase prior=state.phase;state.phase=el::Phase.BUILD;
             defer state.phase=prior;
             el::restore_cache_nodes(frame,root,data.snapshot)!;
+            el::validate_cached_materializations(state,root)!;
             record.hit=true;data.hits++;
         }
         else {render_cache_miss(frame,root)!;}

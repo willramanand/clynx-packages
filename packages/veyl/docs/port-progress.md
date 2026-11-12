@@ -192,3 +192,5 @@ T200/T203 final1005-input four O1 integration modes pass. Original LIST-05 earne
 T204/T205/T206/T207 pass1020C four O1 combined modes;101CF/67tools on precedingB, cursor-only compatibility correction afterward. Original INPUT-08 earned: fixed60%overall/67%Windows. Source-general cache/Window/native qualification stays open; [evidence](validation-cursors-cache-focus.md).
 
 T208/T209/T210 pass1038-input four O1 integration modes,101ownership rejections and67tooling checks. Window properties/deferred cache/typed scrolling are implemented; original wider criteria remain open. Fixed60%overall/67%Windows; [evidence](validation-properties-deferred-wheel.md).
+
+T212/T214 uniform-list/decoration cache replay passes combined1042-input native checked/portable unchecked integration and individual four-mode focused suites. Fixed60%overall/67%Windows; variable retention remains. [Evidence](validation-uniform-decoration-cache.md).

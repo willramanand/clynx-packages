@@ -14,7 +14,8 @@ fn void finish_cache_frames(State* state,bool committed) @private
             // A late mismatch on a new candidate discards that candidate only;
             // the visual/semantic frame has already committed at this boundary.
             bool child_changed=committed && ((record.pending && !ui::views::cache_child_epochs_current(record.pending)) || (record.hit && !ui::views::cache_child_epochs_current(data.snapshot)));
-            if(child_changed)
+            bool scroll_changed=committed && ((record.pending && !cache_scrolls_current(state,record.pending)!!) || (record.hit && !cache_scrolls_current(state,data.snapshot)!!));
+            if(child_changed || scroll_changed)
             {
                 record.changed=true;data.skip=ui::views::CacheSkip.CHANGED_DURING_CAPTURE;
                 if(!requested){state.owner.app.invalidate()!!;requested=true;}

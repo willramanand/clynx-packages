@@ -352,7 +352,9 @@ fn bool? measure(State* state, uint index) @private
 fn void? Frame.layout(self)
 {
     State* state=require_phase(self,Phase.BUILD)!;
-    if (state.uniform_build || state.compose_depth) return WRONG_PHASE~;
+    if (state.uniform_build) return WRONG_PHASE~;
+    if (state.compose_depth)
+    {if(layout_cached_composition(self,state)!)return;return WRONG_PHASE~;}
     prepare_customs(state)!;
     prepare_content(state)!;
     layout_children(state,0)!;

@@ -5,8 +5,8 @@ remains excluded and the existing explicit C3 ownership/private ABI rules apply.
 No GSD workflow is introduced.
 
 The later user steering makes a broad runnable Windows prototype the next
-delivery. Reuse working engines, parallelize major app/platform/service batches
-and verify them together. Keep detailed method-by-method audit and polish off
+delivery. Reuse working engines and complete coherent app/platform/service
+batches sequentially, then verify the resulting changes together. Keep detailed method-by-method audit and polish off
 that delivery's critical path. Full GPUI implementation/API parity remains the
 final objective; prototype breadth is reported separately from the fixed score.
 
@@ -14,11 +14,10 @@ final objective; prototype breadth is reported separately from the fixed score.
    declarations/methods/reexports, and map reviewed behavior to C3 implementation
    and evidence. Keep unreviewed, conditional, macro and external reachability
    visible. Lexical item counts are not API-completion percentages.
-2. **Independent workers.** The user reinstated delegation and updated AGENTS.md
-   to allow up to five workers when runtime capacity permits. The current session
-   supports three workers alongside the primary agent. Assign disjoint files and
-   shared integration contracts; workers preserve other edits and never spawn
-   additional agents. Independent checks run against frozen inputs.
+2. **Single-agent implementation.** The user restored the no-subagents rule on
+   2026-11-12 to reduce usage. One agent implements and integrates work sequentially.
+   Preserve unfinished drafts; do not start or resume delegated agents. Prefer
+   focused verification and reuse completed evidence when source and scope match.
 3. **Frozen contracts.** Record public values, ownership, scope validation, errors,
    bounds and acceptance tests in SPEC before implementation. Update shared
    interfaces before dependent code changes.
@@ -34,9 +33,9 @@ final objective; prototype breadth is reported separately from the fixed score.
    observable behavior. Aliases, renamed APIs and implementation counts do not earn
    a full milestone. Retain original/native reference cases and source attribution.
 
-The primary agent owns shared contracts, runner/config integration, final checks,
-reviewed evidence, commits and pushes. Workers preserve other edits and report
-changed files, executed checks and remaining limitations. Only verified milestone
+The agent owns contracts, implementation, runner/config integration, checks,
+reviewed evidence, commits and pushes. Preserve existing edits and distinguish
+executed checks from remaining limitations. Only verified milestone
 scope is committed as complete. Fixed planning percentages stay in
 [the progress tracker](port-progress.md); audited API coverage remains unset until
 the full semantic/reexport scope is resolved.

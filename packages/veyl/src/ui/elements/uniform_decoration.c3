@@ -60,8 +60,12 @@ fn Node? Frame.uniform_decoration(self, Node list, Key key)
 }
 fn UniformDecoration? begin_uniform_decoration(Frame frame, Node root) @private
 {
-    State* state=require_phase(frame,Phase.PREPAINT)!; NodeData* node=validate_node(frame,root)!;
+    State* state=validate_frame(frame)!;
+    if(state.phase!=Phase.LAYOUT && state.phase!=Phase.PREPAINT)return WRONG_PHASE~;
+    NodeData* node=validate_node(frame,root)!;
     if (!node.uniform_deco_root || node.uniform_deco_started || state.uniform_build) return WRONG_PHASE~;
+    if(state.phase==Phase.LAYOUT && cached_composition(state))prepare_cached_decorations(frame,state,root.index)!;
+    state=require_phase(frame,Phase.PREPAINT)!;
     node.uniform_deco_started=true;
     NodeData* owner=&state.nodes[node.uniform_deco_owner-1];
     Slot slot=state.candidate[owner.id.slot-1];

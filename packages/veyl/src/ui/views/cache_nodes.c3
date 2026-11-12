@@ -45,6 +45,10 @@ fn void? restore_cache_nodes(Frame frame,uint root,cv::CacheSnapshot* snapshot) 
         uint index=root;
         if(local)
         {
+            bool wrapper=state.uniform_wrapper;
+            NodeData* parent=&state.nodes[indices[saved.parent]];
+            if(parent.uniform || parent.uniform_deco_group || parent.uniform_deco_root)state.uniform_wrapper=true;
+            defer state.uniform_wrapper=wrapper;
             Node added=frame.add({frame,indices[saved.parent]},saved.description.value)!;index=added.index;indices[local]=index;
         }
         NodeData* node=&state.nodes[index];
@@ -58,6 +62,12 @@ fn void? restore_cache_nodes(Frame frame,uint root,cv::CacheSnapshot* snapshot) 
         node.first_child=first;node.last_child=last;node.next_sibling=next;
         replay_cache_context(frame,{frame,index},saved.named_context)!;
         restore_cache_piece(state,root,index,(uint)local,snapshot)!;
+    }
+    foreach(local,&saved:snapshot.nodes)
+    {
+        NodeData* node=&state.nodes[indices[local]];
+        if(saved.value.uniform_deco_owner)node.uniform_deco_owner=indices[saved.value.uniform_deco_owner-1]+1;
+        if(saved.value.uniform_deco_group_index)node.uniform_deco_group_index=indices[saved.value.uniform_deco_group_index-1]+1;
     }
     foreach(value : snapshot.namespaces)
     {
@@ -75,7 +85,7 @@ fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot*
     for(uint index=0;index<count;index++)
     {
         NodeData* node=&state.nodes[source[index]];
-        if(node.uniform || node.variable || node.variable_group || node.uniform_deco_group || (!index && (node.anchored.enabled || node.deferred.enabled)) || !node.cache.description)return cv::CacheSkip.UNSUPPORTED;
+        if(node.variable || node.variable_group || !cache_scroll_settled(state,node) || (!index && (node.anchored.enabled || node.deferred.enabled)) || !node.cache.description)return cv::CacheSkip.UNSUPPORTED;
     }
     output.nodes=mem::new_array(cv::CacheSavedNode,count);
     for(uint index=0;index<count;index++)
@@ -84,6 +94,12 @@ fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot*
         dyn::Description* description=dyn::description(&state.nodes[root].cache.data.registry.descriptions,node.cache.description.value)!;
         output.nodes[index].value=*node;output.nodes[index].description=description;
         output.nodes[index].named_context=capture_cache_context(state,node)!;
+        output.nodes[index].scroll=capture_cache_scroll(state,node)!;
+        output.nodes[index].value.tracker_revision=0;output.nodes[index].value.tracker_keep=false;
+        fault clear_error;output.nodes[index].value.tracker_error=clear_error;
+        if(node.uniform)output.nodes[index].value.uniform_plan.offset={state.candidate[node.id.slot-1].offset_x,state.candidate[node.id.slot-1].offset};
+        if(node.uniform_deco_owner)output.nodes[index].value.uniform_deco_owner=local[node.uniform_deco_owner-1]+1;
+        if(node.uniform_deco_group_index)output.nodes[index].value.uniform_deco_group_index=local[node.uniform_deco_group_index-1]+1;
         output.nodes[index].value.context_index=0;
         output.nodes[index].value.custom={};output.nodes[index].value.cache={};
         output.nodes[index].value.deferred={.options=node.deferred.options,.enabled=node.deferred.enabled};

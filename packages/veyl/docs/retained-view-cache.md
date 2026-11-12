@@ -112,6 +112,61 @@ Their external queue/clip inputs are not keyed in this facade. Deferred
 **descendants inside a supported cached root** are supported; source-general
 Window arenas and every deferred-wrapper combination are not claimed.
 
+## Uniform list descendants
+
+Fixed-height and representative-measured uniform lists can be authored inside a
+supported fixed cached root. A miss may use `Frame.layout` while that exact cache
+composition is active, then invoke the ordinary scoped row/sample macros. This
+partial layout requests, prepares and solves only that cache subtree; it does
+not finalize unfinished ancestors or siblings. Ordinary nested view layout stays
+rejected. The callback must finish list materialization before returning. Row
+and sample callbacks are miss-only work: no phase borrow or builder closure is
+retained in a snapshot.
+
+A hit reuses the actual materialized row layouts and paint packets. Owned dynamic
+descriptions pin scroll/focus/listener resources; ordinary admission reacquires
+current frame pins and tracker staging. Existing prepaint/commit then rebuild
+current bindings, hit clips, focus, cursor and input metadata. Fixed and measured
+height, overscan, flipped coordinates and unconstrained horizontal content retain
+their existing list semantics. Empty measured lists can retain their explicit
+ready state without a representative sample.
+
+Reuse additionally checks the checked Tree/Element binding, tracker revision,
+settled request, offset/range/viewport, logical child count and uniform kind.
+Pending scroll requests, wheel offsets, model invalidation, geometry or density
+changes force normal current list construction. Capture records the exact final
+committed offset, including descendant reveal corrections beyond coarse row
+planning. Failed row callbacks or partial owner/node admission preserve the old
+snapshot/scene and pending request. Public after-paint scroll changes are blocked
+while the tracker is staged. A final no-fail revision check conservatively keeps
+the committed frame and old snapshot, dirties the cache and requests the next
+frame if an independent late revision nevertheless invalidates capture.
+
+Uniform decorations declared inside the cached render also retain their owned
+output. After layout and row materialization, call the ordinary
+`Frame.@decorate_uniform` scope directly; only this validated active cache
+composition can prepare decorations from LAYOUT. Other callers keep the existing
+model-prepaint requirement. The scope resolves only nested cache descendants,
+prepares current candidate identities, normalizes only the active subtree and
+settles its source scroll requests. It does not run full `Frame.prepaint` or
+publish hit/focus/semantic banks while an ancestor render is incomplete.
+
+Old identities covered by later unresolved sibling caches remain reserved during
+this early step. Final global preparation releases absent paths; obsolete ordinary
+outside slots remain reusable, including replacement of an old full frame.
+Decoration owner/group indexes are stored as snapshot-local links and remapped
+after fresh admission. Current normal prepaint and paint preserve declaration
+order, clipping and deferred piece order independently of builder invocation
+order. Hits skip lexical decoration builders as well as row/sample callbacks,
+while rebuilding current listener, cursor and semantic metadata. Empty lists mark
+declared roots ready without invoking their builder. Exact descendant reveal is
+settled before the compute context is produced. Faulted builders/admissions keep
+the previous scene, cache and pending scroll request.
+
+Variable-list retention remains an explicit fallback scope. This does not save
+arbitrary list callbacks or add independent child reuse while an enclosing cache
+misses.
+
 ## Limits and purity
 
 Each registry has 64 entries. Existing frame depth16/64-node, 512-quad,
@@ -128,7 +183,8 @@ Arbitrary cached callbacks are not rerun just for side effects. In particular,
 imperative `CustomContext.window_cursor` remains unsupported and marks all
 cached ancestors uncacheable; declarative Element cursor metadata is replayable.
 
-Virtual lists, the external wrapper/ancestor cases above and other explicit
+Variable lists, the external wrapper/ancestor cases
+above and other explicit
 unsupported scopes remain fallbacks. This package closes conservative
 nested fixed-size cache reuse, not complete ELEMENT-08/Window-arena parity.
 Tests run headless CPU/fake transport plus native text masks; no benchmark,
@@ -137,5 +193,6 @@ broad desktop/accessibility or performance qualification is claimed.
 Source: Zed Industries, Apache-2.0, commit
 `f0d896f2c18a543335eb155f729d36b624695591`, `crates/gpui/src/view.rs`
 (`request_layout_view`, `prepaint_view`, `paint_view`), `elements/anchored.rs`,
+`elements/uniform_list.rs`,
 Window range/dependency/deferred queue replay and `key_dispatch.rs` subtree
 context restoration. Ownership and bounded snapshot transport are explicit C3 adaptations.

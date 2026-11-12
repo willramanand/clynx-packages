@@ -894,3 +894,5 @@ T200/T203 source list facade closure, immediate scoped focus actions and committ
 T204–T207 retained cursors, nested/named/anchored cache replay and checked reflexive/weak focus identity pass1020C four O1 integration modes. Original INPUT-08 earned:60%overall/67%Windows, Kit excluded. T208 properties/T209 deferred cache/T210 wheel continue. See docs/validation-cursors-cache-focus.md.
 
 T208/T209/T210 Window property observers, disjoint deferred-cache replay and typed SPI-aware scrolling pass1038-input four O1 modes,101CF and67tools. Fixed60%overall/67%Windows; pending/global keys, cached list closure and internal drag continue. See docs/validation-properties-deferred-wheel.md.
+
+T212/T214 complete uniform-list and decoration cached replay. Combined1042-input native checked/portable unchecked O1 entries and individual four-mode focused suites pass; T212 complete1040-input four modes pass. Fixed60%overall/67%Windows. Variable retention/external wrappers remain; implementation continues solo. See docs/validation-uniform-decoration-cache.md.

@@ -61,8 +61,12 @@ whole candidate. Cached listener/semantic descendants replay pixel/layout work
 while rebuilding current listener, focus, and semantic metadata from owned
 descriptions on hits. Ordinary anchored descendants and copied internally authored named contexts
 also replay with fresh current metadata. Deferred descendants replay distinct
-paint pieces through fresh current queues and metadata banks. Lists and external
-anchored/deferred/root-context cases retain explicit unsupported fallback.
+paint pieces through fresh current queues and metadata banks. Settled fixed and
+representative-measured uniform descendants reuse row layout/paint while rebuilding
+current tracker and input metadata. Their uniform decorations retain owned output
+with remapped local links and fresh semantic/listener/cursor banks, skipping lexical
+compute builders on hits. Variable lists and external anchored/deferred/root-context
+cases retain explicit fallback.
 
 Create `ui::accessibility::Registry` on the owning App thread.
 `capture::adopt{Model,Payload}` adopts payload state and a checked weak target;

@@ -23,7 +23,7 @@ fn void drop_cache_snapshot(CacheSnapshot* snapshot) @private
     foreach (&node : snapshot.nodes)
     {
         if (node.description) dynamic::drop_description(node.description);
-        mem::free(node.named_context);
+        mem::free(node.named_context);mem::free(node.scroll);
     }
     foreach(&child:snapshot.children)if(child.pin.registry)child.pin.release()!!;
     mem::free(snapshot.children);mem::free(snapshot.pieces);
