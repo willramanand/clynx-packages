@@ -13,8 +13,9 @@ enum FillRule : uint { EVEN_ODD, NON_ZERO }
 enum Cap : uint { BUTT, SQUARE, ROUND }
 enum Join : uint { MITER, MITER_CLIP, ROUND, BEVEL }
 struct Transform { float m11,m12,m21,m22,dx,dy; }
-struct Options { Style style; FillRule fill_rule; Cap start_cap,end_cap; Join join; float width,tolerance,miter_limit; Transform transform; }
-enum Verb : uint { MOVE, LINE, QUADRATIC, CUBIC, CLOSE }
+struct DashPattern { float[64] values; uint count; }
+struct Options { Style style; FillRule fill_rule; Cap start_cap,end_cap; Join join; float width,tolerance,miter_limit; Transform transform; DashPattern dashes; }
+enum Verb : uint { MOVE, LINE, QUADRATIC, CUBIC, CLOSE, ARC }
 struct Command { Verb verb; Point a,b,c; }
 struct Builder { Command[COMMAND_LIMIT] commands; uint count; Options options; bool active; }
 fn bool point_valid(Point p) @private => math::is_finite(p.x) && math::is_finite(p.y) && math::abs(p.x) <= COORDINATE_LIMIT && math::abs(p.y) <= COORDINATE_LIMIT;
@@ -28,7 +29,7 @@ fn bool valid_options(Options value) @private => value.style >= Style.FILL && va
     math::is_finite(value.tolerance) && value.tolerance >= 0.001 && value.tolerance <= 10000 &&
     math::is_finite(value.miter_limit) && value.miter_limit >= 1 && value.miter_limit <= 1000 &&
     math::is_finite(value.transform.m11) && math::is_finite(value.transform.m12) && math::is_finite(value.transform.m21) &&
-    math::is_finite(value.transform.m22) && math::is_finite(value.transform.dx) && math::is_finite(value.transform.dy);
+    math::is_finite(value.transform.m22) && math::is_finite(value.transform.dx) && math::is_finite(value.transform.dy) && valid_dashes(value.dashes);
 fn void? Builder.set_options(&self,Options options)
 { if (!valid_options(options)) return INVALID_PATH~; self.options=options; }
 fn void? push(Builder* self,Command command) @private

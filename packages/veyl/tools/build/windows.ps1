@@ -26,6 +26,11 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
     }
     $verification = @()
     if ($Checks) {
+        foreach ($runtime in $pathKernel.RuntimeFiles) { Copy-Item -LiteralPath $runtime -Destination $Output }
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/path-packet-check.obj" "/Fe$Output/path-packet-check.exe" "$ProjectSourceRoot/tests/platform/windows/path_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" "$($pathKernel.Output)/release/gpui_c3_path.dll.lib" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native path packet check compilation failed.' }
+        & "$Output/path-packet-check.exe" | Out-Host
+        if ($LASTEXITCODE) { throw 'Native path packet ABI/version checks failed.' }
         & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/pointer-check.obj" "/Fe$Output/pointer-check.exe" "$ProjectSourceRoot/tests/platform/windows/pointer_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib | Out-Host
         if ($LASTEXITCODE) { throw 'Native pointer check compilation failed.' }
         & "$Output/pointer-check.exe" | Out-Host

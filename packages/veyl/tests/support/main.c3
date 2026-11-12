@@ -23,6 +23,7 @@ import window_controls_checks, window_controls_probe_checks;
 import desktop_services_checks, desktop_services_probe_checks;
 import animation_checks, frame_scheduler_checks, frame_scheduler_probe_checks;
 import spring_checks, style_refinement_checks;
+import anchored_checks, path_facade_checks;
 import application_checks, application_probe_checks;
 import pointer_checks, pointer_probe_checks;
 import dpi_density_checks;
@@ -139,6 +140,7 @@ fn int main()
     desktop_services_checks::run(); desktop_services_probe_checks::run();
     animation_checks::run(); frame_scheduler_checks::run(); frame_scheduler_probe_checks::run();
     spring_checks::run(); style_refinement_checks::run();
+    anchored_checks::run(); path_facade_checks::run();
     application_checks::run(); application_probe_checks::run();
     pointer_checks::run(); pointer_probe_checks::run();
     dpi_density_checks::run();

@@ -32,10 +32,12 @@ fn ScrollResult2D? Tree.scroll_by(&self, float x, float y, ScrollDelta delta)
     if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(delta.x) || !math::is_finite(delta.y)) return INVALID_ELEMENT~;
     if (state.layout_dirty) return STALE_LAYOUT~;
     if (state.scroll_count > LIMIT) return INVALID_ELEMENT~;
-    uint target=0;
-    for (uint i=state.scroll_count;i>0;i--)
+    uint target=0; uint paint_order=0;
+    for (uint i=0;i<state.scroll_count;i++)
     {
-        if (state.scroll_regions[i-1].bounds.contains(x,y)) { target=i; break; }
+        ScrollRegion region=state.scroll_regions[i];
+        if (region.bounds.contains(x,y) && (!target || region.paint_order>=paint_order))
+        { target=i+1; paint_order=region.paint_order; }
     }
     double remaining_x=delta.x; double remaining_y=delta.y;
     double consumed_x=0; double consumed_y=0;

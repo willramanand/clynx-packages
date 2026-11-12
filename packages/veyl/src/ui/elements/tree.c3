@@ -195,7 +195,7 @@ struct Hit { ElementId id; ui::Rect bounds; ui::Action action; }
 struct FocusEntry { ElementId id; ui::Rect bounds; ui::Action action; bool editable; }
 struct TextField { ElementId id; ui::Rect clip; float x, y; sz offset, length; float font_size; uint caret; text::Font font; text::LineOptions options; }
 struct KeyArm { ElementId id; ui::Action action; input::Key key; }
-struct ScrollRegion { ElementId id; ui::Rect bounds; uint parent; }
+struct ScrollRegion { ElementId id; ui::Rect bounds; uint parent,paint_order; }
 struct ScrollInfo { float offset, limit, minimum; }
 struct ScrollResult { float consumed, remaining; }
 struct ScrollDelta { float x, y; }
@@ -205,6 +205,7 @@ struct NodeData
 {
     gpui::FocusHandle focus_tracker;
     CustomRecord custom;
+    AnchoredRecord anchored; DeferredRecord deferred;
     Element style; // text slice is cleared after copying into the frame text arena
     Path path;
     ui::Rect bounds, layout_bounds, clip_bounds, shadow_clip_bounds;
@@ -612,9 +613,11 @@ fn Node? Frame.add(self, Node parent, Element element)
 fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect inherited, uint scroll_parent) @private
 {
     NodeData* node = &state.nodes[index];
+    if (capture_deferred_region(state,index,shift,inherited,scroll_parent)!) return;
     node.bounds = node.layout_bounds;
     node.bounds.x -= shift.x; node.bounds.y -= shift.y;
     if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
+    place_anchored_region(state,index,&shift)!;
     node.shadow_clip_bounds=inherited;
     node.clip_bounds = node.style.clips ? inherited.intersection(node.bounds)! : inherited;
     update_text_scroll(state, node)!;
@@ -637,7 +640,7 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
     if (node.style.scrolls || node.style.scrolls_x)
     {
         child_clip = child_clip.intersection(content_bounds(node))!;
-        state.candidate_scroll_regions[state.candidate_scroll_count++] = {node.id, child_clip, scroll_parent};
+        state.candidate_scroll_regions[state.candidate_scroll_count++] = {.id=node.id,.bounds=child_clip,.parent=scroll_parent};
         scroll_parent = state.candidate_scroll_count;
         Slot slot=state.candidate[node.id.slot-1];
         child_shift.x += slot.offset_x;
@@ -696,7 +699,9 @@ fn void? Frame.prepaint(self)
         }
     }
     prepare_regions(state, 0, {}, state.nodes[0].layout_bounds, 0)!;
-    prepaint_customs(state)!;
+    prepare_deferred_regions(state)!;
+    order_deferred_hits(state);
+    prepaint_deferred_customs(state)!;
     state.phase = Phase.PREPAINT;
 }
 fn Hit hit_at(Hit[] hits, float x, float y) @private
@@ -707,6 +712,7 @@ fn Hit hit_at(Hit[] hits, float x, float y) @private
 fn void? paint_node(State* state, uint index, ElementId hovered) @private
 {
     NodeData* node = &state.nodes[index];
+    if (node.deferred.enabled && !node.deferred.painting) return;
     if (node.shadow_clip_bounds.width && node.shadow_clip_bounds.height)
     {
         state.staging.@clip(node.shadow_clip_bounds)
@@ -773,6 +779,7 @@ fn void? Frame.paint(self)
     state.staging.reset();
     Hit hovered = hit_at(state.candidate_hits[:state.candidate_hit_count], state.pointer.x, state.pointer.y);
     paint_node(state, 0, hovered.id)!;
+    paint_deferred_nodes(state,hovered.id)!;
     state.staging.scale_output(state.device_scale)!;
     state.phase = Phase.PAINTED;
 }
