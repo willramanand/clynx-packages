@@ -1,12 +1,15 @@
 # Product direction: a native UI framework
 
-Recorded 2026-11-10 from the user's explicit direction. Finish the GPUI core port,
-then grow it into the fast, lightweight cross-platform framework described in the
-[supplied design](reference/native-ui-framework-design.md). GPUI Kit is outside
-the current port objective. Reuse a Kit behavior only when a concrete requirement
-in the framework or its proof-of-concept screens justifies it; do not expand a
-general Kit catalog by default. Existing Button/theme work remains historical
-implementation, not a reason to adopt Kit's design language.
+Recorded 2026-11-10; priority updated by the user on 2026-11-12. Finish a
+feature-complete Windows GPUI core prototype, then grow it into the fast,
+lightweight framework described in the
+[supplied design](reference/native-ui-framework-design.md). Complete the first
+Windows framework vertical slice before pursuing other OS parity. Preserve
+platform interfaces and the eventual cross-platform backlog throughout.
+Scope is the core engine only, without a separate component catalog or reuse.
+The [Windows completion and framework pivot gate](windows-framework-gate.md)
+defines that sequence; a global upstream API audit is not a substitute for a
+working prototype or a reason to postpone the product layers indefinitely.
 
 The first major proofs are VeryaOS/Lumen and Vortex/Ember & Ash. They must remain
 distinct design systems implemented over shared rendering, layout, input and

@@ -25,6 +25,7 @@ struct Record @private
     desktop::Attachment desktop;preferences::FrameBinding frame_preferences;
     WindowPropertyStore* properties;
     KeyDispatchState* key_dispatch;
+    input::typed_bindings::Keymap* typed_keymap;
     ActionConsumer* action_consumer;ActionConsumer* typed_action_consumer;ActionDispatchState* action_dispatch;ulong action_generation,action_serial;
 }
 struct Slot @private { Record* record; ulong generation, order; }
@@ -159,6 +160,7 @@ fn void? AnyWindowHandle.remove(self)
     desktop::Attachment attachment=record.desktop; record.desktop={};
     if (attachment.target) attachment.driver.close(attachment.driver.user,attachment.target);
     retire_action_consumer(record);retire_action_consumer(record,true);
+    retire_typed_keys(record);record.tree.state.chord_retire=null;record.tree.state.chord_retire_context=null;
     record.tree.close()!!; record.root.release()!!; mem::free(record.properties);mem::free(record); registry.app.dirty=true;
 }
 fn void? Registry.remove_all(&self)

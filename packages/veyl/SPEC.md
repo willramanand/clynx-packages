@@ -4,15 +4,16 @@
 
 Explore idiomatic C3 native UI: wgpu-native binding/ownership layer + incremental
 GPUI architecture/behavior port; small working demos before broad parity.
-Continue through full GPUI core coverage, then native framework target in
-docs/product-direction.md: C API, Svelte-style binary bundles, native store/VM,
-optional QuickJS, precise VeryaOS/Lumen and Vortex/Ember & Ash proofs.
+Continue through Windows GPUI core feature completion, then native framework
+vertical slice in docs/product-direction.md: C API, Svelte-style binary bundles,
+native store/VM, optional QuickJS, precise VeryaOS/Lumen and Vortex/Ember & Ash
+proofs. Other OS parity follows; retain full cross-platform core backlog.
 
 ## §C
 
 - Separate project; Helios/Vortex unchanged.
 - 2026-11-12 user steering ! up to3 concurrent fresh bounded-task subagents plus orchestrator; keep independent useful work active, no reuse for new tasks, lighter models where suitable; narrow context/results and focused editing checks, full frozen milestone validation.
-- 2026-11-10 user direction ! GPUI core continues; GPUI Kit outside current objective except concrete capability reuse justified by framework/POC requirements. Existing Kit slice retained, no catalog expansion by default.
+- 2026-11-12 user direction ! core engine only, no component-library work/reuse or progress-report discussion. Windows feature-complete prototype first, native-framework vertical slice next, other OS parity later. docs/windows-framework-gate.md defines concrete exit evidence; no broad API-percentage substitute.
 - Supplied native-ui-framework-design.md ! ultimate product target; VeryaOS design ZIP + Helios Vortex launcher ! distinct visual/behavior references, not new tool permissions or authorization to migrate Helios. Reference provenance/deviations/priorities: docs/product-direction.md + docs/reference/sources.json.
 - User authorizes fast experimental iteration; broad qualification deferred.
 - Continue autonomously without repeated proceed/approval requests within authorized work; stop only for essential missing input/authority. Progress reports ! GPUI-core percentage excluding Kit, clearly labelled fixed-baseline planning estimate + qualification limits; docs/port-progress.json and tools/report-progress.py, no invented audited API percentage.
@@ -591,7 +592,9 @@ V297: typed action delivery ! concrete-type listener tags distinct from legacy n
 
 V298: typed keybindings ! owned concrete action payloads, semantic type+value inspection, explicit map/resolver lifecycle; pending candidates survive source-map replacement/clear through checked ownership. No copied match/binding/report silently retains payload; replay/fallback cleanup and failed admission transactional. Numeric binding compatibility distinct; Window consumer/report integration claimed only after executed.
 
+V299: typed keyboard bridge ! existing native ticket/order/replay path delivers concrete action values through checked pinned routing authority; private binding slots never escape as legacy callback/report IDs. Pending input rematches current map with original deadlines and packet order; accepted observer payload semantically cloned only when published, survives deferred delivery/discard and expires with checked scope. Legacy numeric behavior retained; failed rematch/report admission publishes no partial owner/output.
 
+V300: typed named bindings ! reuse existing named predicate/depth/precedence engine; resolved ordered map owns payloads explicitly. Canonical-name Unbind matches action name across unequal payloads, distinct from semantic inspection equality. NO_ACTION owns no payload, UNBIND controls reference validated action slots; failed expansion/admission leaves source/result unchanged. Owning map address/identity checked before cleanup; explicit clone/take rebind authority and source identity rejects resolved-map ABA after reinit. Pending native integration and logical layouts claimed only after executed.
 
 ## §T
 
@@ -912,6 +915,13 @@ T255|x|deliver typed action payloads through scoped Element/Window/App callbacks
 T256|x|add owned typed keybindings, semantic inspection and pending resolver transport across map mutation; frozen fullnative/portable O1 ownership/rematch/deadline/clonefailure checks pass; nativekeyboard remains nextslice|V298,V296,V297,I.ownership,I.check
 T257|x|complete bounded owned App action-schema/deprecated-name/documentation metadata facades; frozen fullnative/portable O1 lifetime/filter/order/capacity checks pass|V296,I.typed_actions,I.app_actions,I.check
 T258|x|preserve explicit empty versus absent action documentation/deprecation metadata through catalog snapshots; red/green regression and fullfrozen O1 native/portable pass|V296,I.typed_actions,I.check
+T259|x|connect physical typed binding payloads to Window/Host keyboard dispatch and deferred accepted-action reports; full1222input frozen nativechecked/portableunchecked O1 and focused injectedHost ticket/replay/lifetime regressions pass|V299,V298,V297,V296,I.actions,I.typed_actions,I.check
+T260|x|add owned standalone typed named-context binding resolution and canonical-action-name Unbind; full1222input frozen native/portable O1 and address/identity/rollback/precedence regressions pass; nativeattachment T262|V300,V298,V296,I.key_context,I.typed_actions,I.check
+T261|~|extend isolated hidden Windows UIA protocol from Invoke to copied ValuePattern/TextPattern actions, limits and stale/publication queue behavior; native focus/client-malformed/AT qualification remains separate|V231,V227,V217,V212,I.check
+T262|~|connect typed named-context maps to Window/Host dispatch with full scope/source authority and ordered control rematching; physical-only bridge remains explicit until executed|V300,V299,V298,I.key_context,I.typed_actions,I.check
+T263|~|measure and reduce Windows GPU initialization footprint with typed backend policy, clean fallback and hash-bound hidden prototype evidence; visible qualification remains T220|V263,V264,V175,V1,I.check,I.run
+T264|~|restrict default library/example/validation to core engine and keep progress reports focused on current scope|V33,V175,I.architecture,I.check
+T265|x|draft implementation-ready native framework contract and first bundle/store/CAPI vertical-slice acceptance; provisional choices and unimplemented product layers explicit in docs/framework-contract-draft.md, Windows implementation priority retained|V175,I.architecture
 
 ## §B
 
@@ -1535,3 +1545,12 @@ B615|2026-11-12|explicit-empty metadata fixture used initialized multi-declarati
 B616|2026-11-12|typed delivery draft reused exclusive legacy Window consumer pointer, preventing both action kinds in one Window|independent consumer pointers and tagged cancellation, shared dispatch guard; coexistence regression, V297
 B617|2026-11-12|action descriptor stored absent and explicitly empty documentation/messages identically, omitting source Some-empty map entries|explicit presence flags propagated through owned metadata and canonical filters; red/green regression, V296
 B618|2026-11-12|typed delivery fixture queued action against an Element not committed to its Window tree|commit/render fixture before request, preserve real captured-focus checks; mechanical setup correction, V297 unchanged
+B619|2026-11-12|typed rematch grouped replay by stroke index, reordering interleaved native down/down/up/repeat packets after map clear|preserve original packet sequence while partitioning commands and fallback ranges; reviewer repro, V299
+B620|2026-11-12|map rematch overwrote newly timed fallback with prior untimed prefix deadline_active=false, invalidating rebuilt resolver|preserve existing timer only when present and initialize newly timed fallback coherently; V299
+B621|2026-11-12|changed-map early expiry bypassed pause-owner refresh, retaining a released pause indefinitely|refresh pause authority before rematch early-expiry decisions; V299
+B622|2026-11-12|typed rematch draft placed244KiB ChordResult in a local declaration, blocking peer compilation and risking normal-stack depth|heap-stage large result and publish through caller storage; retain1MiB stack contract, V175,V299
+B623|2026-11-12|Unbind-only named map owned raw name strings without address/identity authority, permitting assigned-alias double-free and resolved-source ABA|checked address anchor/monotonic identity, rebind clone/take destinations and capture source identity; V300
+B624|2026-11-12|raw default action acceptance marked rematched shortcut group accepted despite action_binding=false, suppressing rejected shortcut release/repeat packets|group acceptance only for accepted binding delivery; V299
+B625|2026-11-12|partial rematch emitted consumed-prefix release before unresolved suffix down packet, reordering later raw replay|retain cross-prefix packet order across pending suffix decisions; V299
+B627|2026-11-12|rejected typed-prefix raw default retired retained suffix through key_outcome_impl preserve_pending=false even for Ctrl-K no-op|preserve typed replay suffix during no-op defaults, retain explicit Escape/Tab/focus retirement; V299
+B628|2026-11-12|Window bridge called cross-module private typed map pin helper, rejected by C3 visibility checks|internal transport module exposes checked C3 pin operation without public reexport or raw ABI; V299

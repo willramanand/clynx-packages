@@ -44,14 +44,20 @@ struct BindingInfo { bindings::Sequence keys; bindings::Context context; bool re
 struct Inspection { BindingInfo[bindings::LIMIT] storage; uint count; ulong revision; }
 fn void? Keymap.validate(&self)
 {
-    if(!self || !self.routing.valid() || self.routing.ordered)return bindings::INVALID_MAP~;
+    if(!self || !self.routing.valid())return bindings::INVALID_MAP~;
     bool[bindings::LIMIT] used;
     foreach(binding:self.routing.entries[:self.routing.count])
     {
+        if(binding.kind!=bindings::RuleKind.ACTION)continue;
         uint slot=(uint)binding.action;
         if(!slot || slot>bindings::LIMIT || used[slot-1])return bindings::INVALID_MAP~;
         used[slot-1]=true;self.values[slot-1].validate()!;
     }
+    // Ordered named-map controls borrow routing identity, never payload owners.
+    foreach(binding:self.routing.entries[:self.routing.count])
+        if(binding.kind==bindings::RuleKind.UNBIND &&
+            ((uint)binding.action>bindings::LIMIT+1 ||
+             ((uint)binding.action<=bindings::LIMIT && !used[(uint)binding.action-1])))return bindings::INVALID_MAP~;
     foreach(i,value:self.values)
         if((value.kind!=ValueKind.NONE)!=used[i])return bindings::INVALID_MAP~;
 }
@@ -90,6 +96,7 @@ fn bool? Keymap.same(&self,Keymap* other)
 fn bool? Keymap.bind_sequence(&self,bindings::Stroke[] keys,Value action,bindings::Context context=(bindings::Context)0,bool repeatable=false)
 {
     self.validate()!;action.validate()!;
+    if(self.routing.ordered)return bindings::INVALID_MAP~;
     bindings::Sequence parsed=bindings::sequence(keys)!;
     uint slot=bindings::LIMIT;bool old_repeatable;
     foreach(binding:self.routing.entries[:self.routing.count])
@@ -118,6 +125,7 @@ fn bool? Keymap.bind(&self,bindings::Stroke key,Value value,bindings::Context co
 fn bool? Keymap.unbind_sequence(&self,bindings::Stroke[] keys,bindings::Context context=(bindings::Context)0)
 {
     self.validate()!;bindings::Sequence parsed=bindings::sequence(keys)!;
+    if(self.routing.ordered)return bindings::INVALID_MAP~;
     foreach(binding:self.routing.entries[:self.routing.count])
     {
         if(binding.context!=context || !binding.sequence.equals(parsed))continue;
@@ -138,12 +146,29 @@ fn Inspection? Keymap.bindings_for_action(&self,Value action)
 {
     self.validate()!;action.validate()!;Inspection result={.revision=self.routing.revision};
     foreach(i,binding:self.routing.entries[:self.routing.count])
-        if(self.values[(uint)binding.action-1].equals(action)!)
+        if(binding.kind==bindings::RuleKind.ACTION && self.values[(uint)binding.action-1].equals(action)!)
         {result.storage[result.count++]={binding.sequence,binding.context,binding.repeatable,(uint)i};}
     return result;
 }
 fn Value? Keymap.action_at(&self,uint registration)
 {
     self.validate()!;if(registration>=self.routing.count)return bindings::INVALID_BINDING~;
+    if(self.routing.entries[registration].kind!=bindings::RuleKind.ACTION)return bindings::INVALID_BINDING~;
     return self.values[(uint)self.routing.entries[registration].action-1].clone();
+}
+
+// Internal transport namespace, deliberately absent from public reexports.
+module input::typed_bindings_transport;
+import input::typed_bindings,gpui::action_transport;
+fn typed_bindings::Keymap? pin_map(typed_bindings::Keymap* map)
+{
+    map.validate()!;
+    typed_bindings::Keymap* result=mem::new(typed_bindings::Keymap);defer mem::free(result);
+    defer catch foreach(&value:result.values)if(value.kind!=typed_bindings::ValueKind.NONE)value.release()!!;
+    foreach(i,value:map.values)
+    {
+        if(value.kind==typed_bindings::ValueKind.TYPED)value.typed=action_transport::pin(value.typed)!;
+        result.values[i]=value;
+    }
+    result.routing=map.routing;return result.take();
 }

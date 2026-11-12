@@ -21,7 +21,7 @@ def report():
     windows = [m for d in domains if d['id'] not in ('MAC', 'LINUX') for m in d['milestones']]
     windows_earned = sum(m['earned'] for m in windows)
     lines = ['# GPUI core progress estimate', '',
-             f"Baseline {ledger['baseline_version']}, {ledger['as_of']}. Kit excluded.", '',
+             f"Baseline {ledger['baseline_version']}, {ledger['as_of']}.", '',
              f'**Overall estimate: {earned}%** ({earned}/100 capability milestones).',
              f'**Windows-core estimate: {windows_earned/len(windows)*100:.0f}%** ({windows_earned}/{len(windows)} milestones).', '',
              'These are planning estimates from a fixed scope-grouped checklist, not audited',
@@ -43,4 +43,4 @@ def report():
 
 if __name__ == '__main__':
     overall, earned, total = report()
-    print(f'GPUI core planning estimate: {overall}% overall; {earned/total*100:.0f}% Windows ({earned}/{total}); Kit excluded; qualification pending')
+    print(f'GPUI core planning estimate: {overall}% overall; {earned/total*100:.0f}% Windows ({earned}/{total}); qualification pending')

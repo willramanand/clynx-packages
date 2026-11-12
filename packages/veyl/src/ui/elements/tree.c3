@@ -337,6 +337,7 @@ struct State @private
     input::context::KeyContext[LIMIT] named_contexts, candidate_named_contexts;
     KeyArm key_arm;
     ChordState chords;
+    ChordRetire chord_retire;void* chord_retire_context;
     gpui::ReleaseWatch pause_watch;
     gpui::PendingInputSource* pending_input_source;
     bool key_consumer,key_consumer_access;

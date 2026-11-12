@@ -5,6 +5,7 @@
 module ui::elements;
 import input, input::bindings, ui, gpui @public;
 const CHORD_PACKETS = input::CAPACITY;
+alias ChordRetire @private=fn void(void* context);
 enum ChordKind { COMMAND, INPUT }
 struct ChordKey
 {
@@ -20,10 +21,10 @@ fn input::Event ChordKey.event(self)
     if (self.kind == input::Kind.KEY_DOWN) text.mode = input::KeyTextMode.REPLAY;
     return {.kind = self.kind, .key = self.key, .modifiers = self.modifiers, .repeat = self.repeat, .key_text = text};
 }
-struct ChordItem { ChordKind kind; KeyMatch command; ChordKey key; }
+struct ChordItem { ChordKind kind; KeyMatch command; ChordKey key;uint fallback_start,fallback_count;bool has_fallback;uint command_group;bool conditional_replay; }
 struct ChordResult
 {
-    ChordItem[CHORD_PACKETS + 1] storage;
+    ChordItem[CHORD_PACKETS + bindings::SEQUENCE_LIMIT + 1] storage;
     uint count;
     bool consumed, retry, pending, cancelled;
     // Command delivery may find no handler in any candidate. Preserve
@@ -34,7 +35,7 @@ struct ChordResult
     input::Event retry_input;
     bool has_retry_input;
 }
-struct BufferedKey @private { ChordKey key; uint stroke_index; }
+struct BufferedKey @private { ChordKey key; uint stroke_index;bool replay;uint retired_group; }
 struct ChordState @private
 {
     bindings::Resolver resolver;
@@ -55,6 +56,7 @@ fn void clear_chord_packets(ChordState* chords) @private
 }
 fn void retire_chords(State* state) @private
 {
+    if(state.chord_retire)state.chord_retire(state.chord_retire_context);
     gpui::cancel_pending_input(state.pending_input_source);
     clear_timeout_owner(state);
     state.modifiers.cancel();
@@ -104,6 +106,8 @@ fn void resolved_packets(ChordResult* result, Tree* tree, State* state, bindings
 {
     result.pending = resolved.pending; result.cancelled = resolved.cancelled;
     if (resolved.cancelled) return;
+    if(has_replay_packets(prior))
+    {RematchGroups groups;append_rematch_delivery(&groups,&resolved);rematch_packets(result,tree,state,map,prior,&groups);return;}
     uint first = 0;
     foreach (delivery : resolved.storage[:resolved.count])
     {
@@ -120,7 +124,7 @@ fn void resolved_packets(ChordResult* result, Tree* tree, State* state, bindings
 fn void? append_key(ChordState* chords, input::Event event, uint index) @private
 {
     if (chords.count == CHORD_PACKETS) return input::OVERFLOW~;
-    chords.packets[chords.count++] = {{event.kind, event.key, event.modifiers, event.repeat, event.key_text}, index};
+    chords.packets[chords.count++] = {.key={event.kind, event.key, event.modifiers, event.repeat, event.key_text}, .stroke_index=index};
 }
 fn bool buffered_literal(ChordState* chords) @private
 {
@@ -316,6 +320,7 @@ fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, 
     }
     uint paired_mask = candidate.paired_mask;
     if (paired && (!event.repeat || !pending)) paired_mask |= 1u << candidate.resolver.buffered.count;
+    uint previous_count=candidate.resolver.buffered.count;
     bindings::Resolution resolved = candidate.resolver.step_event(&eligible, event, path.storage[:path.count], now, self.edit_action()! != (ui::Action)0)!;
     result.pending = resolved.pending; result.cancelled = elapsed.cancelled || domain_changed; result.consumed = true;
     if (resolved.count && resolved.storage[0].kind == bindings::DeliveryKind.REPLAY) result.consumed = false;
@@ -326,6 +331,11 @@ fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, 
         candidate.named = named_scopes != null;
         if (named_scopes) candidate.named_scopes = *named_scopes;
         if (named_source) candidate.named_map = *named_source;
+    }
+    else if(has_replay_packets(candidate))
+    {
+        append_key(candidate,event,previous_count)!;candidate.origin=origin;candidate.paired_mask=paired_mask;
+        RematchGroups groups;append_rematch_delivery(&groups,&resolved);rematch_packets(result,self,state,map,candidate,&groups);clear_chord_packets(candidate);
     }
     else
     {

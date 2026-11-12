@@ -6,7 +6,7 @@ import input,input::bindings,ui::windows @public;
 const KEY_REPORT_LIMIT=input::CAPACITY+1;
 alias KeyReportPreflight @private=fn void?(void* state);
 struct KeyReportPacket @private
-{WindowRoute route;ui::windows::KeystrokeSnapshot value;ulong serial,cutoff;bool retired;}
+{WindowRoute route;ui::windows::KeystrokeSnapshot value;ActionOwner action;ulong serial,cutoff;bool retired;}
 struct KeyReportSlot @private {KeyReportPacket* packet;bool ready,reserved;}
 struct KeyReportBatch @private
 {App* app;void* context;KeyReportPreflight preflight;uint[KEY_REPORT_LIMIT] indices;uint budget,count,used;bool allocated;}
@@ -81,17 +81,18 @@ fn void end_key_report_batch(KeyReportBatch* batch) @private
     foreach(&value:state.batches)if(*value==batch){*value=null;break;}
     *batch={};
 }
-fn void publish_key_report(KeyReportBatch* batch,WindowRoute route,ui::windows::KeystrokeInfo info,input::bindings::ScopePath* contexts) @private
+fn void publish_key_report(KeyReportBatch* batch,WindowRoute route,ui::windows::KeystrokeInfo info,input::bindings::ScopePath* contexts,ActionOwner* owned_action=null) @private
 {
     if(!batch.budget)return;batch.budget--;
     if(!has_key_report_listeners(batch.app))return;
     KeyReportState* state=key_reports(batch.app);uint index=batch.indices[batch.used++];KeyReportSlot* slot=&state.slots[index];
     slot.packet.route=route;slot.packet.value.info=info;slot.packet.value.contexts=*contexts;slot.packet.serial=++state.serial;slot.packet.cutoff=batch.app.observer_order;
+    if(owned_action)slot.packet.action=owned_action.take();
     slot.reserved=false;slot.ready=true;state.reserved--;state.queued++;
     batch.app.effects[batch.app.effect_count++]={EffectKind.KEYSTROKE,index};batch.app.dirty=true;
 }
 fn void drop_key_report_packet(App* app,KeyReportPacket* packet) @private
-{if(packet){mem::free(packet);app.window_lifecycle.keys.live--;}}
+{if(packet){if(packet.action.app)packet.action.release()!!;mem::free(packet);app.window_lifecycle.keys.live--;}}
 fn void take_key_report_batch(App* app,KeyReportPacket** output) @private
 {
     if(!app.window_lifecycle || !app.window_lifecycle.keys)return;KeyReportState* state=app.window_lifecycle.keys;
@@ -174,6 +175,6 @@ fn void? App.discard_keystrokes(&self)
 fn void close_key_reports(App* app) @private
 {
     if(!app.window_lifecycle || !app.window_lifecycle.keys)return;
-    foreach(slot:app.window_lifecycle.keys.slots)mem::free(slot.packet);
+    foreach(slot:app.window_lifecycle.keys.slots)if(slot.packet)drop_key_report_packet(app,slot.packet);
     mem::free(app.window_lifecycle.keys);app.window_lifecycle.keys=null;
 }

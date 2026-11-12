@@ -1,15 +1,15 @@
 // Lexical checked target/Window scopes over the real key consumer.
 module ui::window::keys <TargetType>;
-import gpui,gpui::entity @public,ui::windows @public,input,input::bindings;
+import input::typed_bindings,gpui,gpui::entity @public,ui::windows @public,input,input::bindings;
 alias Target=entity::Entity{TargetType};alias ModelContext=entity::Context{TargetType};
-macro windows::KeyDispatchResult? @consume_scoped(windows::Context key_window,Target key_owner,input::bindings::Keymap* map,input::bindings::NamedKeymap* named,input::Event event,ulong now,bool expiry,bool composing,bool* started=null;@body(windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window)) @private
+macro windows::KeyDispatchResult? @consume_scoped(windows::Context key_window,Target key_owner,input::bindings::Keymap* map,input::bindings::NamedKeymap* named,input::Event event,ulong now,bool expiry,bool composing,bool* started=null,input::typed_bindings::Keymap* typed_map=null;@body(windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window)) @private
 {
     (void)windows::context_data(key_window)!;gpui::App* key_app=key_window.handle.registry.app;
     {
         ModelContext key_admission=entity::begin{TargetType}(key_owner,key_app,true)!;
         defer entity::finish{TargetType}(&key_admission)!!;
     }
-    windows::KeyDispatchState* key_work=windows::begin_key_dispatch(key_window,key_owner.id(key_app)!,map,named,event,now,expiry,composing)!;
+    windows::KeyDispatchState* key_work=windows::begin_key_dispatch(key_window,key_owner.id(key_app)!,map,named,event,now,expiry,composing,typed_map)!;
     defer windows::close_key_dispatch(key_work);
     if(started)*started=true;
     while(windows::next_key_step(key_work)!)
@@ -20,12 +20,12 @@ macro windows::KeyDispatchResult? @consume_scoped(windows::Context key_window,Ta
     }
     return key_work.result;
 }
-macro windows::KeyDispatchResult? @consume(windows::AnyWindowHandle handle,Target target,input::bindings::Keymap* map,input::bindings::NamedKeymap* named,input::Event event,ulong now,bool expiry,bool composing;@body(windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window)) @private
+macro windows::KeyDispatchResult? @consume(windows::AnyWindowHandle handle,Target target,input::bindings::Keymap* map,input::bindings::NamedKeymap* named,input::Event event,ulong now,bool expiry,bool composing,input::typed_bindings::Keymap* typed_map=null;@body(windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window)) @private
 {
     (void)windows::access(handle)!;gpui::App* key_app=handle.registry.app;(void)target.id(key_app)!;
     Target key_owner=target.clone()!;defer key_owner.release()!!;
     windows::Context key_window=windows::begin_context(handle,key_app)!;defer windows::end_context(key_window);
-    return @consume_scoped(key_window,key_owner,map,named,event,now,expiry,composing;windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window){@body(step,control,model,window);};
+    return @consume_scoped(key_window,key_owner,map,named,event,now,expiry,composing,null,typed_map;windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window){@body(step,control,model,window);};
 }
 macro windows::KeyDispatchResult? @dispatch(windows::AnyWindowHandle handle,Target target,input::bindings::Keymap* map,input::Event event,ulong now,bool composing=false;@body(windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window))
 {return @consume(handle,target,map,null,event,now,false,composing;windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window){@body(step,control,model,window);};}
@@ -35,3 +35,9 @@ macro windows::KeyDispatchResult? @expire(windows::AnyWindowHandle handle,Target
 {return @consume(handle,target,map,null,(input::Event){},now,true,composing;windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window){@body(step,control,model,window);};}
 macro windows::KeyDispatchResult? @expire_when(windows::AnyWindowHandle handle,Target target,input::bindings::NamedKeymap* map,ulong now,bool composing=false;@body(windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window))
 {return @consume(handle,target,null,map,(input::Event){},now,true,composing;windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window){@body(step,control,model,window);};}
+
+// Physical/numeric-context typed map admission; named/logical typed maps are staged.
+macro windows::KeyDispatchResult? @dispatch_typed(windows::AnyWindowHandle handle,Target target,input::typed_bindings::Keymap* map,input::Event event,ulong now,bool composing=false;@body(windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window))
+{return @consume(handle,target,null,null,event,now,false,composing,map;windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window){@body(step,control,model,window);};}
+macro windows::KeyDispatchResult? @expire_typed(windows::AnyWindowHandle handle,Target target,input::typed_bindings::Keymap* map,ulong now,bool composing=false;@body(windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window))
+{return @consume(handle,target,null,null,(input::Event){},now,true,composing,map;windows::KeyStep step,windows::KeyControl control,ModelContext model,windows::Context window){@body(step,control,model,window);};}

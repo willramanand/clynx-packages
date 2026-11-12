@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "87b63e98169a91a6bc381dd6254a61c650146a57d8219dbafce7437cf3785a0f",
+  "parity_map_digest": "3bca19d0623f31ea19d7adf277d36f0078bf5cb5eec183f0e640438bcd8e4e76",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -630,7 +630,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/action.rs::Action::method::as_any",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Scoped ActionView and typed_action.downcast{Type} validate the App, lease, scope and concrete identity before copied plain reads or explicit disposable clone_owned. Escaped/wrong-type/stale/thread accesses reject at runtime, including optimized builds. This replaces borrowed Any references with checked scoped C3 access, not a Rust lifetime or memory-safety guarantee.",
+        "implementation": [
+          {
+            "path": "src/core/action_typed.c3",
+            "detail": "Checked immutable concrete action values and scoped typed access."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/action_values.c3",
+            "detail": "Semantic clone/equality, resource lifetime, wrong-type and expired/thread scope regressions."
+          },
+          {
+            "path": "docs/validation-typed-actions.md",
+            "detail": "Full frozen 1214-input native checked and portable unchecked optimized runtime evidence; selected adaptation limits."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -650,7 +669,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/action.rs::Action::method::boxed_clone",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ActionOwner.clone pins the source and calls the concrete semantic clone into independent payload storage; private transport pins are separate. Explicit release, finite App-owned capacity and main-thread storage replace Rust boxes/implicit drops; Send/background transfer is not implemented. Checked/unchecked full T254-T258 tests cover concrete clone/drop counts, independent resource strings and transactional clone admission.",
+        "implementation": [
+          {
+            "path": "src/core/action_values.c3",
+            "detail": "Checked immutable concrete action values and scoped typed access."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/action_values.c3",
+            "detail": "Semantic clone/equality, resource lifetime, wrong-type and expired/thread scope regressions."
+          },
+          {
+            "path": "docs/validation-typed-actions.md",
+            "detail": "Full frozen 1214-input native checked and portable unchecked optimized runtime evidence; selected adaptation limits."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -790,7 +828,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/action.rs::Action::method::partial_eq",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ActionOwner.equals pins both inputs, compares concrete C3 type identity then calls concrete semantic equality; no raw-byte comparison or arbitrary numeric ID substitution. Equality callbacks own their semantics. Bounded checked main-thread owners are the documented C3 adaptation; this does not establish Rust Send or full Action closure.",
+        "implementation": [
+          {
+            "path": "src/core/action_values.c3",
+            "detail": "Checked immutable concrete action values and scoped typed access."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/action_values.c3",
+            "detail": "Semantic clone/equality, resource lifetime, wrong-type and expired/thread scope regressions."
+          },
+          {
+            "path": "docs/validation-typed-actions.md",
+            "detail": "Full frozen 1214-input native checked and portable unchecked optimized runtime evidence; selected adaptation limits."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4677,7 +4734,7 @@
       "id": "crates/gpui/src/app.rs::App::method::observe_keystrokes",
       "status": "adapted",
       "review": {
-        "reason": "V254 standalone App-only registration owns typed capture without an entity/store or registration Window. Real scoped completion supplies event-Window copied report views, publication cutoff and exact cleanup. Current running subscription/report tokens guard capture and data views, including self-cancellation. Explicit adopt/clone/cancel, bounded capacity and App.flush timing replace Rust closure/drop lifetimes; broader Window routing closure remains T211.",
+        "reason": "V254 standalone App-only registration owns typed capture without an entity/store or registration Window. Real scoped completion supplies event-Window copied report views, publication cutoff and exact cleanup. Current running subscription/report tokens guard capture and data views, including self-cancellation. Explicit adopt/clone/cancel, bounded capacity and App.flush timing replace Rust closure/drop lifetimes; broader Window routing closure remains T211. T259 accepted typed commands now carry a report-owned semantic payload clone; checked report @with_action and clone_action expose borrowed or explicitly owned payload access. Report authority expires at callback exit; full native/UI qualification remains open.",
         "implementation": [
           {
             "path": "src/core/app_keystroke_observation.c3",
@@ -4696,6 +4753,10 @@
           {
             "path": "docs/validation-app-key-interception.md",
             "detail": "Executed empty-App registration/close, event routing, scopes, ownership and callback failure tests."
+          },
+          {
+            "path": "docs/typed-keyboard.md",
+            "detail": "Typed accepted-payload lifetime contract and explicit pending combined verification/qualification limits."
           }
         ]
       }
@@ -10446,7 +10507,7 @@
       "id": "crates/gpui/src/app/context.rs::Context::method::observe_keystrokes",
       "status": "adapted",
       "review": {
-        "reason": "V253 immediate App-global weak-target typed registration takes no Window; actual scoped consumer completion publishes received keys, preference, accepted Action or none, and copied context paths. Deferred App.flush uses the event Window regardless of target association, respects publication cutoff, and cleans queued/in-flight retirement and faults. Explicit adopt/clone/cancel, finite reservations, captured-layout admission and scoped copied views are C3 adaptations. Interceptor policy/API closure remains T211.",
+        "reason": "V253 immediate App-global weak-target typed registration takes no Window; actual scoped consumer completion publishes received keys, preference, accepted Action or none, and copied context paths. Deferred App.flush uses the event Window regardless of target association, respects publication cutoff, and cleans queued/in-flight retirement and faults. Explicit adopt/clone/cancel, finite reservations, captured-layout admission and scoped copied views are C3 adaptations. Interceptor policy/API closure remains T211. T259 accepted typed commands now carry a report-owned semantic payload clone; checked report @with_action and clone_action expose borrowed or explicitly owned payload access. Report authority expires at callback exit; full native/UI qualification remains open.",
         "implementation": [
           {
             "path": "src/core/keystroke_observation.c3",
@@ -10459,12 +10520,20 @@
           {
             "path": "src/ui/window/key_consumer.c3",
             "detail": "Only actual completed binding/raw stages publish observations."
+          },
+          {
+            "path": "src/core/keystroke_values.c3",
+            "detail": "Checked typed report access and explicit action cloning for entity/App views."
           }
         ],
         "evidence": [
           {
             "path": "docs/validation-keystroke-observation.md",
             "detail": "Executed real consumer completion, cross-Window, fault/ownership, pressure, retirement and scope regressions."
+          },
+          {
+            "path": "docs/typed-keyboard.md",
+            "detail": "Typed accepted-payload lifetime contract and explicit pending combined verification/qualification limits."
           }
         ]
       }
@@ -47198,7 +47267,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap.rs::Keymap::method::bindings_for_action",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Pinned keymap.rs:93-138 compares concrete action type plus semantic payload equality, preserves registration order and hides bindings covered by later matching NoAction/Unbind rules. Typed NamedKeymap.bindings_for_action adapts these selected semantics for bounded physical sequences and named predicates, canonical-name Unbind across payloads and copied lease-free metadata; action_at clones separately. Logical/layout-aware strokes, borrowed upstream iterator/complete KeyBinding metadata and full Keymap closure remain open.",
+        "implementation": [
+          {
+            "path": "src/input/typed_named_bindings.c3",
+            "detail": "Semantic payload inspection and covering canonical-name/NO_ACTION filtering."
+          },
+          {
+            "path": "src/input/typed_bindings.c3",
+            "detail": "Physical typed inspection and explicit action clone lookup."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/typed-named-bindings.md",
+            "detail": "Selected contract, limits and ownership."
+          },
+          {
+            "path": "tests/unit/typed_named_bindings.c3",
+            "detail": "Payload equality, named controls, inspection and ownership regressions."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -47650,7 +47742,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::new",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Pinned binding.rs:33-52 constructs an owned action binding, parses optional named context and static logical keystroke text through the dummy mapper. Typed NamedKeymap.add_binding/BindingSpec adapts owned semantic payload clone plus optional named-context parsing using explicit physical stroke slices and fault returns. It does not implement the static logical keystroke string constructor, layout mapping or the complete upstream KeyBinding value/metadata API; this is explicitly partial.",
+        "implementation": [
+          {
+            "path": "src/input/typed_named_bindings.c3",
+            "detail": "BindingSpec admission, staged payload clone and existing named predicate parser."
+          },
+          {
+            "path": "src/input/typed_bindings.c3",
+            "detail": "Owned typed physical sequence binding primitive."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/typed-named-bindings.md",
+            "detail": "Physical construction boundary and missing logical/layout-aware typed API."
+          },
+          {
+            "path": "tests/unit/typed_named_bindings.c3",
+            "detail": "Named binding admission and clone failure cleanup regressions."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -152177,11 +152292,11 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 99,
+    "reviewed_items": 104,
     "statuses": {
-      "adapted": 83,
-      "partial": 16,
-      "unreviewed": 5078
+      "adapted": 86,
+      "partial": 18,
+      "unreviewed": 5073
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

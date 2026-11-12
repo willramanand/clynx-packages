@@ -1,6 +1,16 @@
 # GPUI C3
 
-## Current product direction — 2026-11-10
+## Current product direction — 2026-11-12
+
+Priority: complete the Windows core feature prototype and measured performance
+gate, then build the native framework vertical slice. Other OS parity follows;
+platform interfaces remain separate now. Current fixed planning estimates are
+62% overall and69% Windows. The framework authoring/runtime layers have their
+own exit criteria and are not represented by those percentages. See
+[Windows and framework gates](docs/windows-framework-gate.md).
+The [framework contract draft](docs/framework-contract-draft.md) now defines
+provisional ABI/store/bundle/VM/reload boundaries and a script-free first slice;
+it is a reviewable design, not an implemented runtime or frozen API.
 
 Latest verified milestones: T151–T154 close the common-context milestone with
 construction/background adapters, queued creation observers and associated-window
@@ -28,7 +38,7 @@ restoration and untouched pending chords. Broader API/native integration stays o
 Detailed remaining API audits and
 polish follow functional breadth; full GPUI core/parity remains the goal. See
 [remaining text work](docs/text-service-next.md) and the fixed
-[progress ledger](docs/port-progress.md): 61% overall / 68% Windows, excluding Kit.
+[progress ledger](docs/port-progress.md): 62% overall / 69% Windows.
 The implementation notes below retain their historical milestone sequence.
 
 T228-T232 add automatic Tree/Frame text-cache transactions and retained built-in
@@ -63,8 +73,7 @@ and live platform qualification are tracked separately; see the fixed progress
 ledger and [placement evidence](docs/validation-window-placement.md).
 
 Continue the full GPUI core port toward the native C3 framework in
-[product direction](docs/product-direction.md). GPUI Kit is outside current scope
-unless a concrete capability helps the framework or its first proof applications.
+[product direction](docs/product-direction.md). Only the core engine is in scope.
 VeryaOS/Lumen and the Vortex launcher/Ember & Ash are distinct design acceptance
 targets, with custom typography, vector assets, materials, states and motion.
 Helios is read-only reference; no launcher migration is authorized here.
@@ -1043,3 +1052,11 @@ Windows checked/portable unchecked andtwo newcaptureguards pass; normal1MiBstack
 Selected mappings99, semanticcoverageunset; fixed62%overall/69%Windows. Native
 keyboard/reports, named/logical/Unbind and broadqualification remain separate.
 See docs/validation-typed-actions.md.
+
+T259/T260 connect physical typed keyboard payloads and owned action reports to
+Window/Host, and add standalone typed named predicates/canonical-name Unbind.
+Full1,222-input optimized Windows checked/portable unchecked andeightAPIinventory
+tests pass. Packet-order/timer/pause/identity regressions are covered; injected
+Host tickets are distinguished from OS input. Native named attachment continues
+separately. Fixed62%overall/69%Windows;104reviewedmappings, globalcoverageunset.
+See docs/validation-typed-keyboard.md.

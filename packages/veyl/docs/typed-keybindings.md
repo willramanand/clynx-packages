@@ -1,9 +1,10 @@
 # Typed physical keybindings
 
 T256 adds `input::typed_bindings`, a companion to the existing bounded physical
-keymap/resolver. This document describes the stable `typed-actions-20261112a`
-source capture identified in [typed actions](typed-actions.md). Native Window
-keyboard integration developed after that capture is outside this contract.
+keymap/resolver. The original `typed-actions-20261112a` source capture is
+identified in [typed actions](typed-actions.md). T259 adds the opt-in
+[Window/Host keyboard bridge](typed-keyboard.md); T260 adds
+[typed named bindings](typed-named-bindings.md).
 
 `Value` explicitly tags a legacy numeric action or an owned typed action.
 `legacy(id)` validates a nonzero numeric ID; `typed(owner)` semantically clones a
@@ -45,9 +46,10 @@ rejected.
 inspection, map clone/disposal, pending rematch, timeout/context behavior and
 failure cleanup. Focused optimized checks and combined frozen optimized Windows
 checked/portable unchecked suites pass; see [validation](validation-typed-actions.md).
-Named/logical/canonical-name Unbind behavior, native
-Window keyboard delivery and accepted-keystroke observer integration are future
-work in this captured slice. No blanket Keymap/API equivalence is claimed.
+Those results describe the original captured slice. New keyboard/named combined
+verification is pending. Canonical-name Unbind and accepted typed keystroke
+observation now have bounded additive contracts in the documents above.
+Logical/layout-aware typed bindings and blanket Keymap/API equivalence remain open.
 
 Adapted selected boxed-clone/equality and pending rematch contracts from Zed
 GPUI `keymap/binding.rs`, `key_dispatch.rs` and `window.rs` at

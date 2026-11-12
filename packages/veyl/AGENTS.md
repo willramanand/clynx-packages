@@ -1,6 +1,9 @@
 # GPUI C3 experiment
 
 Independent of Helios and Vortex. Use SPEC.md and ROADMAP.md directly. No GSD.
+Scope: GPUI core only, without component-library work or reuse. Finish the
+feature-complete Windows prototype first, then the native framework vertical
+slice. Defer other OS parity; retain clean platform interfaces throughout.
 Keep raw platform/wgpu ABI private; public APIs use C3 values, slices, optionals,
 typed handles and scoped macros. C3 has no implicit destructors or copy hooks:
 never claim assignment retains or that moves are compiler-enforced.

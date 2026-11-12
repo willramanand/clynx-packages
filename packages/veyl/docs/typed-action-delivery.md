@@ -3,7 +3,7 @@
 T255 adds selected typed App and Window delivery to the immutable action values
 in [typed actions](typed-actions.md). This document describes the stable
 `typed-actions-20261112a` source capture named there. Subsequent worktree native
-keyboard bridge changes are outside this contract.
+keyboard bridge changes are described in [typed keyboard](typed-keyboard.md).
 
 `gpui::typed_app_action::on_typed_action{CaptureType}` registers a concrete action
 type and checked App-owned capture; disposable captures use `adopt`. App callbacks
@@ -52,12 +52,14 @@ conventions establish neither memory safety nor OS sandboxing.
 callback failure cleanup, request-time native selection, failed admission,
 Window removal, queued close/discard and numeric/typed coexistence. Focused O0/O1
 and combined frozen optimized Windows checked/portable unchecked suites pass;
-see [validation](validation-typed-actions.md). Native keyboard transport is a
-subsequent slice.
+see [validation](validation-typed-actions.md). These results cover the original
+capture. T259 adds opt-in native consumer transport and typed accepted-action
+reports; its combined frozen verification is pending.
 
 Adapted selected contracts: Zed GPUI `app.rs` action dispatch/global listeners and
 `window.rs` deferred focus-captured dispatch at
 `f0d896f2c18a543335eb155f729d36b624695591` (Apache-2.0). Explicit checked owners,
 callbacks and deferred capture replace Rust trait-object and borrow lifetimes.
-Full Action/Keymap API closure, named/logical input, accepted-keystroke observers
-and remaining native backends remain separate work.
+Full Action/Keymap API closure, logical/layout-aware typed input and remaining
+native backends remain separate work. T260's [named bindings](typed-named-bindings.md)
+provide canonical-name controls and owned physical resolution.
