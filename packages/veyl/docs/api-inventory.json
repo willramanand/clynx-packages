@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "b50b6d329cfec884eca1d42e84f9bc95fff0ad58d4520be81bda745187f7a825",
+  "parity_map_digest": "d613c43281139698106da3fab39264ffed0e90a3b035f6bfab9955cb849b1504",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -34561,7 +34561,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/image_cache.rs::ImageCacheProvider::method::provide",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No ImageCacheProvider element hook.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -34581,7 +34591,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/image_cache.rs::RetainAllImageCache::method::clear",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No RetainAllImageCache.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -34601,7 +34621,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/image_cache.rs::RetainAllImageCache::method::is_empty",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No RetainAllImageCache.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -34621,7 +34651,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/image_cache.rs::RetainAllImageCache::method::len",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No RetainAllImageCache.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -34641,7 +34681,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/image_cache.rs::RetainAllImageCache::method::load",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No RetainAllImageCache.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -34661,7 +34711,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/image_cache.rs::RetainAllImageCache::method::new",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No RetainAllImageCache.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -34681,7 +34741,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/image_cache.rs::RetainAllImageCache::method::remove",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No RetainAllImageCache.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -35043,7 +35113,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/img.rs::ImageSource::method::is_asset_cached",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Pinned cfg(any(test, feature = \"test-support\")) only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -35063,7 +35143,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/img.rs::ImageSource::method::remove_asset",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No keyed asset cache to evict from.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -35183,7 +35273,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/img.rs::Img::method::extensions",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No supported-extension list exposed by the codec.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -35203,7 +35303,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/img.rs::Img::method::image_cache",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No per-Img image cache selection.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -35223,7 +35333,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/img.rs::StyledImage::method::grayscale",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.picture_grayscale.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:185 fn Element Element.picture_grayscale(self,bool ena"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:185 fn Element Element.picture_grayscale(self,bool ena"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -35243,7 +35368,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/img.rs::StyledImage::method::image_style",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No ImageStyle accessor; fit/grayscale are Element fields.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -35263,7 +35398,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/img.rs::StyledImage::method::object_fit",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "ImageFit has CONTAIN/STRETCH/COVER only; no ScaleDown or None.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:26 enum ImageFit { CONTAIN, STRETCH, COVER }"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:26 enum ImageFit { CONTAIN, STRETCH, COVER }"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -35283,7 +35433,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/img.rs::StyledImage::method::with_fallback",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No fallback element for failed image load.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -35303,7 +35463,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/img.rs::StyledImage::method::with_loading",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No loading element for pending image.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -35603,7 +35773,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::List::method::with_sizing_behavior",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "VariableListOptions.sizing (ListSizing AUTO/INFER).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_options.c3",
+            "detail": "list_options.c3:4 enum ListSizing { AUTO, INFER }"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_options.c3",
+            "detail": "list_options.c3:4 enum ListSizing { AUTO, INFER }"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -35943,7 +36128,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::bounds_for_item",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.bounds_for_list_item.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:195 fn ListBounds? ScrollHandle.bounds_for_list_item(s"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:195 fn ListBounds? ScrollHandle.bounds_for_list_item(s"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -35963,7 +36163,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::is_following_tail",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.is_following_tail.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/variable_follow.c3",
+            "detail": "variable_follow.c3:15 fn bool? ScrollHandle.is_following_tail(self)=>sel"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/variable_follow.c3",
+            "detail": "variable_follow.c3:15 fn bool? ScrollHandle.is_following_tail(self)=>sel"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -35983,7 +36198,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::is_scrollbar_dragging",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.is_scrollbar_dragging.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:154 fn bool? ScrollHandle.is_scrollbar_dragging(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:154 fn bool? ScrollHandle.is_scrollbar_dragging(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36003,7 +36233,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::is_scrolled_to_end",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.is_scrolled_to_end.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:188 fn ListBool? ScrollHandle.is_scrolled_to_end(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:188 fn ListBool? ScrollHandle.is_scrolled_to_end(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36023,7 +36268,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::item_count",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "list State.summary().count.",
+        "implementation": [
+          {
+            "path": "src/ui/list/index.c3",
+            "detail": "index.c3:80 fn Summary? State.summary(self) => access(self)!.t"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/list/index.c3",
+            "detail": "index.c3:80 fn Summary? State.summary(self) => access(self)!.t"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36043,7 +36303,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::item_is_above_viewport",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.item_is_above_viewport.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:210 fn ListBool? ScrollHandle.item_is_above_viewport(s"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:210 fn ListBool? ScrollHandle.item_is_above_viewport(s"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36063,7 +36338,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::item_is_below_viewport",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.item_is_below_viewport.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:216 fn ListBool? ScrollHandle.item_is_below_viewport(s"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:216 fn ListBool? ScrollHandle.item_is_below_viewport(s"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36083,7 +36373,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::logical_scroll_top",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.list_logical_scroll_top.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:91 fn ui::list::Position? ScrollHandle.list_logical_s"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:91 fn ui::list::Position? ScrollHandle.list_logical_s"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36103,7 +36408,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::max_offset_for_scrollbar",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.max_offset_for_scrollbar.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:156 fn ScrollDelta? ScrollHandle.max_offset_for_scroll"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:156 fn ScrollDelta? ScrollHandle.max_offset_for_scroll"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36123,7 +36443,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::measure_all",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ListMeasuring.ALL option.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/variable_list.c3",
+            "detail": "variable_list.c3:7 enum ListMeasuring { VISIBLE, ALL }"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/variable_list.c3",
+            "detail": "variable_list.c3:7 enum ListMeasuring { VISIBLE, ALL }"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36143,7 +36478,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Registry.create(count) plus VariableListOptions overdraw/alignment.",
+        "implementation": [
+          {
+            "path": "src/ui/list/ownership.c3",
+            "detail": "ownership.c3:41 fn State? Registry.create(&self, uint count)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/list/ownership.c3",
+            "detail": "ownership.c3:41 fn State? Registry.create(&self, uint count)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36163,7 +36513,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::pause_following_tail",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.pause_following_tail.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/variable_follow.c3",
+            "detail": "variable_follow.c3:35 fn void? ScrollHandle.pause_following_tail(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/variable_follow.c3",
+            "detail": "variable_follow.c3:35 fn void? ScrollHandle.pause_following_tail(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36183,7 +36548,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::remeasure",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "State.remeasure.",
+        "implementation": [
+          {
+            "path": "src/ui/list/cache.c3",
+            "detail": "cache.c3:78 fn void? State.remeasure(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/list/cache.c3",
+            "detail": "cache.c3:78 fn void? State.remeasure(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36203,7 +36583,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::remeasure_items",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "State.remeasure_items.",
+        "implementation": [
+          {
+            "path": "src/ui/list/cache.c3",
+            "detail": "cache.c3:76 fn void? State.remeasure_items(self,uint first,uin"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/list/cache.c3",
+            "detail": "cache.c3:76 fn void? State.remeasure_items(self,uint first,uin"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36223,7 +36618,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::reset",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "State.reset.",
+        "implementation": [
+          {
+            "path": "src/ui/list/cache.c3",
+            "detail": "cache.c3:43 fn void? State.reset(self, uint count) => reset(se"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/list/cache.c3",
+            "detail": "cache.c3:43 fn void? State.reset(self, uint count) => reset(se"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36243,7 +36653,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::reset_with_uniform_height",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "State.reset_with_uniform_height.",
+        "implementation": [
+          {
+            "path": "src/ui/list/cache.c3",
+            "detail": "cache.c3:44 fn void? State.reset_with_uniform_height(self, uin"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/list/cache.c3",
+            "detail": "cache.c3:44 fn void? State.reset_with_uniform_height(self, uin"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36263,7 +36688,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::scroll_by",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.list_scroll_by.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:132 fn void? ScrollHandle.list_scroll_by(self,double d"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:132 fn void? ScrollHandle.list_scroll_by(self,double d"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36283,7 +36723,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::scroll_px_offset_for_scrollbar",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.scroll_px_offset_for_scrollbar.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:163 fn ScrollDelta? ScrollHandle.scroll_px_offset_for_"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:163 fn ScrollDelta? ScrollHandle.scroll_px_offset_for_"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36303,7 +36758,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::scroll_to",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.list_scroll_to.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:93 fn void? ScrollHandle.list_scroll_to(self,ui::list"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:93 fn void? ScrollHandle.list_scroll_to(self,ui::list"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36323,7 +36793,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::scroll_to_end",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.list_scroll_to_end.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:111 fn void? ScrollHandle.list_scroll_to_end(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:111 fn void? ScrollHandle.list_scroll_to_end(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36343,7 +36828,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::scroll_to_reveal_item",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.list_scroll_to_reveal_item.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:117 fn void? ScrollHandle.list_scroll_to_reveal_item(s"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:117 fn void? ScrollHandle.list_scroll_to_reveal_item(s"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36363,7 +36863,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::scrollbar_drag_ended",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.scrollbar_drag_ended.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:152 fn void? ScrollHandle.scrollbar_drag_ended(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:152 fn void? ScrollHandle.scrollbar_drag_ended(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36383,7 +36898,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::scrollbar_drag_started",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.scrollbar_drag_started.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:146 fn void? ScrollHandle.scrollbar_drag_started(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:146 fn void? ScrollHandle.scrollbar_drag_started(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36403,7 +36933,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::set_follow_mode",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.set_follow_mode.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/variable_follow.c3",
+            "detail": "variable_follow.c3:16 fn void? ScrollHandle.set_follow_mode(self,ListFol"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/variable_follow.c3",
+            "detail": "variable_follow.c3:16 fn void? ScrollHandle.set_follow_mode(self,ListFol"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36423,7 +36968,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::set_item_measurement_readiness",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "State.set_item_measurement_readiness.",
+        "implementation": [
+          {
+            "path": "src/ui/list/handlers.c3",
+            "detail": "handlers.c3:17 fn void? State.set_item_measurement_readiness(self"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/list/handlers.c3",
+            "detail": "handlers.c3:17 fn void? State.set_item_measurement_readiness(self"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36443,7 +37003,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::set_offset_from_scrollbar",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.set_offset_from_scrollbar.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:171 fn void? ScrollHandle.set_offset_from_scrollbar(se"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:171 fn void? ScrollHandle.set_offset_from_scrollbar(se"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36463,7 +37038,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::set_scroll_handler",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "State.set_scroll_handler takes an owned handler.",
+        "implementation": [
+          {
+            "path": "src/ui/list/handlers.c3",
+            "detail": "handlers.c3:7 fn void? State.set_scroll_handler(self,cb::ScrollH"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/list/handlers.c3",
+            "detail": "handlers.c3:7 fn void? State.set_scroll_handler(self,cb::ScrollH"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36483,7 +37073,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::splice",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "State.splice.",
+        "implementation": [
+          {
+            "path": "src/ui/list/behavior.c3",
+            "detail": "behavior.c3:16 fn void? State.splice(self,uint first,uint end,uin"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/list/behavior.c3",
+            "detail": "behavior.c3:16 fn void? State.splice(self,uint first,uint end,uin"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36503,7 +37108,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::splice_focusable",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "State.splice_focusable.",
+        "implementation": [
+          {
+            "path": "src/ui/list/focus.c3",
+            "detail": "focus.c3:25 fn void? State.splice_focusable(self,uint first,ui"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/list/focus.c3",
+            "detail": "focus.c3:25 fn void? State.splice_focusable(self,uint first,ui"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36523,7 +37143,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::viewport_bounds",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.list_viewport_bounds.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:186 fn ui::Rect? ScrollHandle.list_viewport_bounds(sel"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:186 fn ui::Rect? ScrollHandle.list_viewport_bounds(sel"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -36543,7 +37178,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/list.rs::ListState::method::with_uniform_item_height",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "State.hint_uniform_height.",
+        "implementation": [
+          {
+            "path": "src/ui/list/cache.c3",
+            "detail": "cache.c3:82 fn void? State.hint_uniform_height(self, float hei"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/list/cache.c3",
+            "detail": "cache.c3:82 fn void? State.hint_uniform_height(self, float hei"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37201,7 +37851,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/surface.rs::Surface::method::object_fit",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Pinned Surface is CoreVideo (macOS/iOS) only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37305,7 +37965,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/svg.rs::Svg::method::data",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No Svg element and no inline-bytes source; Scene.svg takes a named cache entry.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37325,7 +37995,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/svg.rs::Svg::method::external_path",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No external-path Svg source.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37345,7 +38025,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/svg.rs::Svg::method::path",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Scene.svg paints by asset name through svg::Cache; no Svg element builder.",
+        "implementation": [
+          {
+            "path": "src/ui/svg_paint.c3",
+            "detail": "svg_paint.c3:7 fn void? Scene.svg(&self,svg::Cache* cache,String "
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/svg_paint.c3",
+            "detail": "svg_paint.c3:7 fn void? Scene.svg(&self,svg::Cache* cache,String "
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37365,7 +38060,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/svg.rs::Svg::method::with_transformation",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Scene.svg accepts a SpriteTransform; no element builder.",
+        "implementation": [
+          {
+            "path": "src/ui/svg_paint.c3",
+            "detail": "svg_paint.c3:7 fn void? Scene.svg(&self,svg::Cache* cache,String "
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/svg_paint.c3",
+            "detail": "svg_paint.c3:7 fn void? Scene.svg(&self,svg::Cache* cache,String "
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37385,7 +38095,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/svg.rs::Transformation::method::rotate",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpriteTransform.rotate.",
+        "implementation": [
+          {
+            "path": "src/ui/sprite_transform.c3",
+            "detail": "sprite_transform.c3:21 fn SpriteTransform SpriteTransform.rotate(self,flo"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/sprite_transform.c3",
+            "detail": "sprite_transform.c3:21 fn SpriteTransform SpriteTransform.rotate(self,flo"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -172208,13 +172933,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 1448,
+    "reviewed_items": 1502,
     "statuses": {
-      "adapted": 708,
-      "missing": 423,
-      "out_of_scope": 129,
-      "partial": 188,
-      "unreviewed": 3729
+      "adapted": 742,
+      "missing": 438,
+      "out_of_scope": 131,
+      "partial": 191,
+      "unreviewed": 3675
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

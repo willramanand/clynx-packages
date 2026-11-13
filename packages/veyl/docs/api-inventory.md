@@ -23,7 +23,7 @@ The [JSON inventory](api-inventory.json) retains every item, source identity, sk
 |---|---:|
 | lexical items | 5177 |
 | review eligible candidates | 4166 |
-| reviewed items | 1448 |
+| reviewed items | 1502 |
 | skipped records | 1579 |
 | unresolved records | 2156 |
 
@@ -41,7 +41,6 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::executor` | 38 | 44 |
 | `gpui::platform::keystroke` | 35 | 53 |
 | `gpui::app::visual_test_context` | 32 | 36 |
-| `gpui::elements::list` | 32 | 67 |
 | `gpui::app::bench_context` | 27 | 42 |
 | `gpui::scene` | 25 | 146 |
 | `gpui::app::entity_map` | 23 | 67 |
@@ -53,16 +52,13 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::style` | 16 | 168 |
 | `gpui::platform::app_menu` | 15 | 49 |
 | `gpui::app::headless_app_context` | 14 | 18 |
-| `gpui::elements::img` | 9 | 31 |
 | `gpui::profiler::actions` | 9 | 18 |
 | `gpui::queue` | 9 | 17 |
 | `gpui::view` | 9 | 17 |
 | `gpui::profiler::hang` | 8 | 48 |
 | `gpui::assets` | 7 | 17 |
-| `gpui::elements::image_cache` | 7 | 21 |
 | `gpui::util` | 6 | 17 |
 | `gpui::colors` | 5 | 20 |
-| `gpui::elements::svg` | 5 | 13 |
 | `gpui::gestures` | 5 | 63 |
 | `gpui::platform::threaded_dispatcher` | 5 | 11 |
 | `gpui` | 4 | 89 |
@@ -75,7 +71,6 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::platform::visual_test` | 2 | 3 |
 | `gpui::asset_cache` | 1 | 17 |
 | `gpui::debug_overlay` | 1 | 13 |
-| `gpui::elements::surface` | 1 | 5 |
 | `gpui::inspector::inspector_reflection` | 1 | 6 |
 | `gpui::platform::platform_info` | 1 | 15 |
 | `gpui::taffy` | 1 | 15 |
@@ -492,6 +487,60 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `ImageCacheItem::get` | missing | No ImageCacheItem; explicit decode only. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
 | `ImageCacheItem::new` | missing | No ImageCacheItem; explicit decode only. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
 | `ImageCacheItem::use_image` | missing | No ImageCacheItem; explicit decode only. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `ImageCacheProvider::provide` | missing | No ImageCacheProvider element hook. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `RetainAllImageCache::clear` | missing | No RetainAllImageCache. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `RetainAllImageCache::is_empty` | missing | No RetainAllImageCache. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `RetainAllImageCache::len` | missing | No RetainAllImageCache. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `RetainAllImageCache::load` | missing | No RetainAllImageCache. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `RetainAllImageCache::new` | missing | No RetainAllImageCache. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `RetainAllImageCache::remove` | missing | No RetainAllImageCache. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `ImageSource::is_asset_cached` | out_of_scope | Pinned cfg(any(test, feature = "test-support")) only. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `ImageSource::remove_asset` | missing | No keyed asset cache to evict from. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `Img::extensions` | missing | No supported-extension list exposed by the codec. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `Img::image_cache` | missing | No per-Img image cache selection. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `StyledImage::grayscale` | adapted | Element.picture_grayscale. [src/ui/elements/tree.c3](../src/ui/elements/tree.c3), [src/ui/elements/tree.c3](../src/ui/elements/tree.c3) |
+| `StyledImage::image_style` | missing | No ImageStyle accessor; fit/grayscale are Element fields. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `StyledImage::object_fit` | partial | ImageFit has CONTAIN/STRETCH/COVER only; no ScaleDown or None. [src/ui/elements/tree.c3](../src/ui/elements/tree.c3), [src/ui/elements/tree.c3](../src/ui/elements/tree.c3) |
+| `StyledImage::with_fallback` | missing | No fallback element for failed image load. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `StyledImage::with_loading` | missing | No loading element for pending image. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `List::with_sizing_behavior` | adapted | VariableListOptions.sizing (ListSizing AUTO/INFER). [src/ui/elements/list_options.c3](../src/ui/elements/list_options.c3), [src/ui/elements/list_options.c3](../src/ui/elements/list_options.c3) |
+| `ListState::bounds_for_item` | adapted | ScrollHandle.bounds_for_list_item. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::is_following_tail` | adapted | ScrollHandle.is_following_tail. [src/ui/elements/variable_follow.c3](../src/ui/elements/variable_follow.c3), [src/ui/elements/variable_follow.c3](../src/ui/elements/variable_follow.c3) |
+| `ListState::is_scrollbar_dragging` | adapted | ScrollHandle.is_scrollbar_dragging. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::is_scrolled_to_end` | adapted | ScrollHandle.is_scrolled_to_end. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::item_count` | adapted | list State.summary().count. [src/ui/list/index.c3](../src/ui/list/index.c3), [src/ui/list/index.c3](../src/ui/list/index.c3) |
+| `ListState::item_is_above_viewport` | adapted | ScrollHandle.item_is_above_viewport. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::item_is_below_viewport` | adapted | ScrollHandle.item_is_below_viewport. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::logical_scroll_top` | adapted | ScrollHandle.list_logical_scroll_top. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::max_offset_for_scrollbar` | adapted | ScrollHandle.max_offset_for_scrollbar. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::measure_all` | adapted | ListMeasuring.ALL option. [src/ui/elements/variable_list.c3](../src/ui/elements/variable_list.c3), [src/ui/elements/variable_list.c3](../src/ui/elements/variable_list.c3) |
+| `ListState::new` | adapted | Registry.create(count) plus VariableListOptions overdraw/alignment. [src/ui/list/ownership.c3](../src/ui/list/ownership.c3), [src/ui/list/ownership.c3](../src/ui/list/ownership.c3) |
+| `ListState::pause_following_tail` | adapted | ScrollHandle.pause_following_tail. [src/ui/elements/variable_follow.c3](../src/ui/elements/variable_follow.c3), [src/ui/elements/variable_follow.c3](../src/ui/elements/variable_follow.c3) |
+| `ListState::remeasure` | adapted | State.remeasure. [src/ui/list/cache.c3](../src/ui/list/cache.c3), [src/ui/list/cache.c3](../src/ui/list/cache.c3) |
+| `ListState::remeasure_items` | adapted | State.remeasure_items. [src/ui/list/cache.c3](../src/ui/list/cache.c3), [src/ui/list/cache.c3](../src/ui/list/cache.c3) |
+| `ListState::reset` | adapted | State.reset. [src/ui/list/cache.c3](../src/ui/list/cache.c3), [src/ui/list/cache.c3](../src/ui/list/cache.c3) |
+| `ListState::reset_with_uniform_height` | adapted | State.reset_with_uniform_height. [src/ui/list/cache.c3](../src/ui/list/cache.c3), [src/ui/list/cache.c3](../src/ui/list/cache.c3) |
+| `ListState::scroll_by` | adapted | ScrollHandle.list_scroll_by. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::scroll_px_offset_for_scrollbar` | adapted | ScrollHandle.scroll_px_offset_for_scrollbar. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::scroll_to` | adapted | ScrollHandle.list_scroll_to. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::scroll_to_end` | adapted | ScrollHandle.list_scroll_to_end. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::scroll_to_reveal_item` | adapted | ScrollHandle.list_scroll_to_reveal_item. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::scrollbar_drag_ended` | adapted | ScrollHandle.scrollbar_drag_ended. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::scrollbar_drag_started` | adapted | ScrollHandle.scrollbar_drag_started. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::set_follow_mode` | adapted | ScrollHandle.set_follow_mode. [src/ui/elements/variable_follow.c3](../src/ui/elements/variable_follow.c3), [src/ui/elements/variable_follow.c3](../src/ui/elements/variable_follow.c3) |
+| `ListState::set_item_measurement_readiness` | adapted | State.set_item_measurement_readiness. [src/ui/list/handlers.c3](../src/ui/list/handlers.c3), [src/ui/list/handlers.c3](../src/ui/list/handlers.c3) |
+| `ListState::set_offset_from_scrollbar` | adapted | ScrollHandle.set_offset_from_scrollbar. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::set_scroll_handler` | adapted | State.set_scroll_handler takes an owned handler. [src/ui/list/handlers.c3](../src/ui/list/handlers.c3), [src/ui/list/handlers.c3](../src/ui/list/handlers.c3) |
+| `ListState::splice` | adapted | State.splice. [src/ui/list/behavior.c3](../src/ui/list/behavior.c3), [src/ui/list/behavior.c3](../src/ui/list/behavior.c3) |
+| `ListState::splice_focusable` | adapted | State.splice_focusable. [src/ui/list/focus.c3](../src/ui/list/focus.c3), [src/ui/list/focus.c3](../src/ui/list/focus.c3) |
+| `ListState::viewport_bounds` | adapted | ScrollHandle.list_viewport_bounds. [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3), [src/ui/elements/list_state.c3](../src/ui/elements/list_state.c3) |
+| `ListState::with_uniform_item_height` | adapted | State.hint_uniform_height. [src/ui/list/cache.c3](../src/ui/list/cache.c3), [src/ui/list/cache.c3](../src/ui/list/cache.c3) |
+| `Surface::object_fit` | out_of_scope | Pinned Surface is CoreVideo (macOS/iOS) only. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `Svg::data` | missing | No Svg element and no inline-bytes source; Scene.svg takes a named cache entry. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `Svg::external_path` | missing | No external-path Svg source. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `Svg::path` | partial | Scene.svg paints by asset name through svg::Cache; no Svg element builder. [src/ui/svg_paint.c3](../src/ui/svg_paint.c3), [src/ui/svg_paint.c3](../src/ui/svg_paint.c3) |
+| `Svg::with_transformation` | partial | Scene.svg accepts a SpriteTransform; no element builder. [src/ui/svg_paint.c3](../src/ui/svg_paint.c3), [src/ui/svg_paint.c3](../src/ui/svg_paint.c3) |
+| `Transformation::rotate` | adapted | SpriteTransform.rotate. [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3), [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3) |
 | `Transformation::scale` | adapted | SpriteTransform.scale. [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3), [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3) |
 | `Transformation::translate` | adapted | SpriteTransform.translate. [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3), [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3) |
 | `Transformation::with_rotation` | adapted | SpriteTransform.rotate composes onto self (with_rotation). [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3), [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3) |
@@ -1870,60 +1919,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/colors.rs:73](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/colors.rs#L73) | `Colors::get_global` | unconditional lexical declaration |
 | [crates/gpui/src/colors.rs:95](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/colors.rs#L95) | `DefaultColors::default_colors` | unconditional lexical declaration |
 | [crates/gpui/src/debug_overlay.rs:22](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/debug_overlay.rs#L22) | `DebugFrameOverlayMode::next` | module gpui::debug_overlay: cfg ( feature = "profiler" ) |
-| [crates/gpui/src/elements/image_cache.rs:204](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L204) | `ImageCacheProvider::provide` | unconditional lexical declaration |
-| [crates/gpui/src/elements/image_cache.rs:226](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L226) | `RetainAllImageCache::new` | unconditional lexical declaration |
-| [crates/gpui/src/elements/image_cache.rs:243](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L243) | `RetainAllImageCache::load` | unconditional lexical declaration |
-| [crates/gpui/src/elements/image_cache.rs:258](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L258) | `RetainAllImageCache::clear` | unconditional lexical declaration |
-| [crates/gpui/src/elements/image_cache.rs:267](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L267) | `RetainAllImageCache::remove` | unconditional lexical declaration |
-| [crates/gpui/src/elements/image_cache.rs:277](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L277) | `RetainAllImageCache::len` | unconditional lexical declaration |
-| [crates/gpui/src/elements/image_cache.rs:282](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L282) | `RetainAllImageCache::is_empty` | unconditional lexical declaration |
-| [crates/gpui/src/elements/img.rs:146](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/img.rs#L146) | `StyledImage::image_style` | unconditional lexical declaration |
-| [crates/gpui/src/elements/img.rs:149](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/img.rs#L149) | `StyledImage::grayscale` | unconditional lexical declaration |
-| [crates/gpui/src/elements/img.rs:155](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/img.rs#L155) | `StyledImage::object_fit` | unconditional lexical declaration |
-| [crates/gpui/src/elements/img.rs:162](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/img.rs#L162) | `StyledImage::with_fallback` | unconditional lexical declaration |
-| [crates/gpui/src/elements/img.rs:169](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/img.rs#L169) | `StyledImage::with_loading` | unconditional lexical declaration |
-| [crates/gpui/src/elements/img.rs:208](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/img.rs#L208) | `Img::extensions` | unconditional lexical declaration |
-| [crates/gpui/src/elements/img.rs:225](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/img.rs#L225) | `Img::image_cache` | unconditional lexical declaration |
-| [crates/gpui/src/elements/img.rs:565](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/img.rs#L565) | `ImageSource::remove_asset` | unconditional lexical declaration |
-| [crates/gpui/src/elements/img.rs:577](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/img.rs#L577) | `ImageSource::is_asset_cached` | cfg ( any ( test , feature = "test-support" ) ) |
-| [crates/gpui/src/elements/list.rs:46](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L46) | `List::with_sizing_behavior` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:314](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L314) | `ListState::new` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:336](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L336) | `ListState::measure_all` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:347](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L347) | `ListState::with_uniform_item_height` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:355](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L355) | `ListState::reset` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:371](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L371) | `ListState::reset_with_uniform_height` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:399](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L399) | `ListState::remeasure` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:411](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L411) | `ListState::remeasure_items` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:465](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L465) | `ListState::item_count` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:471](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L471) | `ListState::is_scrolled_to_end` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:490](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L490) | `ListState::splice` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:498](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L498) | `ListState::splice_focusable` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:542](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L542) | `ListState::set_scroll_handler` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:550](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L550) | `ListState::logical_scroll_top` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:555](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L555) | `ListState::scroll_by` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:592](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L592) | `ListState::scroll_to_end` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:605](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L605) | `ListState::set_follow_mode` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:637](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L637) | `ListState::pause_following_tail` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:650](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L650) | `ListState::set_item_measurement_readiness` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:656](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L656) | `ListState::is_following_tail` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:664](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L664) | `ListState::scroll_to` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:680](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L680) | `ListState::scroll_to_reveal_item` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:713](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L713) | `ListState::bounds_for_item` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:746](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L746) | `ListState::scrollbar_drag_started` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:754](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L754) | `ListState::scrollbar_drag_ended` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:764](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L764) | `ListState::is_scrollbar_dragging` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:769](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L769) | `ListState::set_offset_from_scrollbar` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:775](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L775) | `ListState::max_offset_for_scrollbar` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:784](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L784) | `ListState::scroll_px_offset_for_scrollbar` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:802](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L802) | `ListState::viewport_bounds` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:813](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L813) | `ListState::item_is_above_viewport` | unconditional lexical declaration |
-| [crates/gpui/src/elements/list.rs:832](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/list.rs#L832) | `ListState::item_is_below_viewport` | unconditional lexical declaration |
-| [crates/gpui/src/elements/surface.rs:45](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/surface.rs#L45) | `Surface::object_fit` | unconditional lexical declaration |
-| [crates/gpui/src/elements/svg.rs:40](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/svg.rs#L40) | `Svg::path` | unconditional lexical declaration |
-| [crates/gpui/src/elements/svg.rs:46](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/svg.rs#L46) | `Svg::external_path` | unconditional lexical declaration |
-| [crates/gpui/src/elements/svg.rs:53](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/svg.rs#L53) | `Svg::data` | unconditional lexical declaration |
-| [crates/gpui/src/elements/svg.rs:66](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/svg.rs#L66) | `Svg::with_transformation` | unconditional lexical declaration |
-| [crates/gpui/src/elements/svg.rs:242](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/svg.rs#L242) | `Transformation::rotate` | unconditional lexical declaration |
 | [crates/gpui/src/executor.rs:43](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/executor.rs#L43) | `SendForegroundExecutor::spawn` | unconditional lexical declaration |
 | [crates/gpui/src/executor.rs:57](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/executor.rs#L57) | `TaskExt::detach_and_log_err` | unconditional lexical declaration |
 | [crates/gpui/src/executor.rs:60](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/executor.rs#L60) | `TaskExt::detach_and_log_err_with_backtrace` | unconditional lexical declaration |

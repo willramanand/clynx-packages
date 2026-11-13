@@ -25999,6 +25999,839 @@
           "detail": "values.c3:24 fn LineFragment line_fragment(String value) => {.k"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/elements/image_cache.rs::ImageCacheProvider::method::provide",
+      "status": "missing",
+      "reason": "No ImageCacheProvider element hook.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/image_cache.rs::RetainAllImageCache::method::clear",
+      "status": "missing",
+      "reason": "No RetainAllImageCache.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/image_cache.rs::RetainAllImageCache::method::is_empty",
+      "status": "missing",
+      "reason": "No RetainAllImageCache.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/image_cache.rs::RetainAllImageCache::method::len",
+      "status": "missing",
+      "reason": "No RetainAllImageCache.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/image_cache.rs::RetainAllImageCache::method::load",
+      "status": "missing",
+      "reason": "No RetainAllImageCache.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/image_cache.rs::RetainAllImageCache::method::new",
+      "status": "missing",
+      "reason": "No RetainAllImageCache.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/image_cache.rs::RetainAllImageCache::method::remove",
+      "status": "missing",
+      "reason": "No RetainAllImageCache.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/img.rs::ImageSource::method::is_asset_cached",
+      "status": "out_of_scope",
+      "reason": "Pinned cfg(any(test, feature = \"test-support\")) only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/img.rs::ImageSource::method::remove_asset",
+      "status": "missing",
+      "reason": "No keyed asset cache to evict from.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/img.rs::Img::method::extensions",
+      "status": "missing",
+      "reason": "No supported-extension list exposed by the codec.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/img.rs::Img::method::image_cache",
+      "status": "missing",
+      "reason": "No per-Img image cache selection.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/img.rs::StyledImage::method::grayscale",
+      "status": "adapted",
+      "reason": "Element.picture_grayscale.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:185 fn Element Element.picture_grayscale(self,bool ena"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:185 fn Element Element.picture_grayscale(self,bool ena"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/img.rs::StyledImage::method::image_style",
+      "status": "missing",
+      "reason": "No ImageStyle accessor; fit/grayscale are Element fields.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/img.rs::StyledImage::method::object_fit",
+      "status": "partial",
+      "reason": "ImageFit has CONTAIN/STRETCH/COVER only; no ScaleDown or None.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:26 enum ImageFit { CONTAIN, STRETCH, COVER }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:26 enum ImageFit { CONTAIN, STRETCH, COVER }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/img.rs::StyledImage::method::with_fallback",
+      "status": "missing",
+      "reason": "No fallback element for failed image load.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/img.rs::StyledImage::method::with_loading",
+      "status": "missing",
+      "reason": "No loading element for pending image.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::List::method::with_sizing_behavior",
+      "status": "adapted",
+      "reason": "VariableListOptions.sizing (ListSizing AUTO/INFER).",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_options.c3",
+          "detail": "list_options.c3:4 enum ListSizing { AUTO, INFER }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_options.c3",
+          "detail": "list_options.c3:4 enum ListSizing { AUTO, INFER }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::bounds_for_item",
+      "status": "adapted",
+      "reason": "ScrollHandle.bounds_for_list_item.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:195 fn ListBounds? ScrollHandle.bounds_for_list_item(s"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:195 fn ListBounds? ScrollHandle.bounds_for_list_item(s"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::is_following_tail",
+      "status": "adapted",
+      "reason": "ScrollHandle.is_following_tail.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/variable_follow.c3",
+          "detail": "variable_follow.c3:15 fn bool? ScrollHandle.is_following_tail(self)=>sel"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/variable_follow.c3",
+          "detail": "variable_follow.c3:15 fn bool? ScrollHandle.is_following_tail(self)=>sel"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::is_scrollbar_dragging",
+      "status": "adapted",
+      "reason": "ScrollHandle.is_scrollbar_dragging.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:154 fn bool? ScrollHandle.is_scrollbar_dragging(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:154 fn bool? ScrollHandle.is_scrollbar_dragging(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::is_scrolled_to_end",
+      "status": "adapted",
+      "reason": "ScrollHandle.is_scrolled_to_end.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:188 fn ListBool? ScrollHandle.is_scrolled_to_end(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:188 fn ListBool? ScrollHandle.is_scrolled_to_end(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::item_count",
+      "status": "adapted",
+      "reason": "list State.summary().count.",
+      "implementation": [
+        {
+          "path": "src/ui/list/index.c3",
+          "detail": "index.c3:80 fn Summary? State.summary(self) => access(self)!.t"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/list/index.c3",
+          "detail": "index.c3:80 fn Summary? State.summary(self) => access(self)!.t"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::item_is_above_viewport",
+      "status": "adapted",
+      "reason": "ScrollHandle.item_is_above_viewport.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:210 fn ListBool? ScrollHandle.item_is_above_viewport(s"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:210 fn ListBool? ScrollHandle.item_is_above_viewport(s"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::item_is_below_viewport",
+      "status": "adapted",
+      "reason": "ScrollHandle.item_is_below_viewport.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:216 fn ListBool? ScrollHandle.item_is_below_viewport(s"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:216 fn ListBool? ScrollHandle.item_is_below_viewport(s"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::logical_scroll_top",
+      "status": "adapted",
+      "reason": "ScrollHandle.list_logical_scroll_top.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:91 fn ui::list::Position? ScrollHandle.list_logical_s"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:91 fn ui::list::Position? ScrollHandle.list_logical_s"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::max_offset_for_scrollbar",
+      "status": "adapted",
+      "reason": "ScrollHandle.max_offset_for_scrollbar.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:156 fn ScrollDelta? ScrollHandle.max_offset_for_scroll"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:156 fn ScrollDelta? ScrollHandle.max_offset_for_scroll"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::measure_all",
+      "status": "adapted",
+      "reason": "ListMeasuring.ALL option.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/variable_list.c3",
+          "detail": "variable_list.c3:7 enum ListMeasuring { VISIBLE, ALL }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/variable_list.c3",
+          "detail": "variable_list.c3:7 enum ListMeasuring { VISIBLE, ALL }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::new",
+      "status": "adapted",
+      "reason": "Registry.create(count) plus VariableListOptions overdraw/alignment.",
+      "implementation": [
+        {
+          "path": "src/ui/list/ownership.c3",
+          "detail": "ownership.c3:41 fn State? Registry.create(&self, uint count)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/list/ownership.c3",
+          "detail": "ownership.c3:41 fn State? Registry.create(&self, uint count)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::pause_following_tail",
+      "status": "adapted",
+      "reason": "ScrollHandle.pause_following_tail.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/variable_follow.c3",
+          "detail": "variable_follow.c3:35 fn void? ScrollHandle.pause_following_tail(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/variable_follow.c3",
+          "detail": "variable_follow.c3:35 fn void? ScrollHandle.pause_following_tail(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::remeasure",
+      "status": "adapted",
+      "reason": "State.remeasure.",
+      "implementation": [
+        {
+          "path": "src/ui/list/cache.c3",
+          "detail": "cache.c3:78 fn void? State.remeasure(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/list/cache.c3",
+          "detail": "cache.c3:78 fn void? State.remeasure(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::remeasure_items",
+      "status": "adapted",
+      "reason": "State.remeasure_items.",
+      "implementation": [
+        {
+          "path": "src/ui/list/cache.c3",
+          "detail": "cache.c3:76 fn void? State.remeasure_items(self,uint first,uin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/list/cache.c3",
+          "detail": "cache.c3:76 fn void? State.remeasure_items(self,uint first,uin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::reset",
+      "status": "adapted",
+      "reason": "State.reset.",
+      "implementation": [
+        {
+          "path": "src/ui/list/cache.c3",
+          "detail": "cache.c3:43 fn void? State.reset(self, uint count) => reset(se"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/list/cache.c3",
+          "detail": "cache.c3:43 fn void? State.reset(self, uint count) => reset(se"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::reset_with_uniform_height",
+      "status": "adapted",
+      "reason": "State.reset_with_uniform_height.",
+      "implementation": [
+        {
+          "path": "src/ui/list/cache.c3",
+          "detail": "cache.c3:44 fn void? State.reset_with_uniform_height(self, uin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/list/cache.c3",
+          "detail": "cache.c3:44 fn void? State.reset_with_uniform_height(self, uin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::scroll_by",
+      "status": "adapted",
+      "reason": "ScrollHandle.list_scroll_by.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:132 fn void? ScrollHandle.list_scroll_by(self,double d"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:132 fn void? ScrollHandle.list_scroll_by(self,double d"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::scroll_px_offset_for_scrollbar",
+      "status": "adapted",
+      "reason": "ScrollHandle.scroll_px_offset_for_scrollbar.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:163 fn ScrollDelta? ScrollHandle.scroll_px_offset_for_"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:163 fn ScrollDelta? ScrollHandle.scroll_px_offset_for_"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::scroll_to",
+      "status": "adapted",
+      "reason": "ScrollHandle.list_scroll_to.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:93 fn void? ScrollHandle.list_scroll_to(self,ui::list"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:93 fn void? ScrollHandle.list_scroll_to(self,ui::list"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::scroll_to_end",
+      "status": "adapted",
+      "reason": "ScrollHandle.list_scroll_to_end.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:111 fn void? ScrollHandle.list_scroll_to_end(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:111 fn void? ScrollHandle.list_scroll_to_end(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::scroll_to_reveal_item",
+      "status": "adapted",
+      "reason": "ScrollHandle.list_scroll_to_reveal_item.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:117 fn void? ScrollHandle.list_scroll_to_reveal_item(s"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:117 fn void? ScrollHandle.list_scroll_to_reveal_item(s"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::scrollbar_drag_ended",
+      "status": "adapted",
+      "reason": "ScrollHandle.scrollbar_drag_ended.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:152 fn void? ScrollHandle.scrollbar_drag_ended(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:152 fn void? ScrollHandle.scrollbar_drag_ended(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::scrollbar_drag_started",
+      "status": "adapted",
+      "reason": "ScrollHandle.scrollbar_drag_started.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:146 fn void? ScrollHandle.scrollbar_drag_started(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:146 fn void? ScrollHandle.scrollbar_drag_started(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::set_follow_mode",
+      "status": "adapted",
+      "reason": "ScrollHandle.set_follow_mode.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/variable_follow.c3",
+          "detail": "variable_follow.c3:16 fn void? ScrollHandle.set_follow_mode(self,ListFol"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/variable_follow.c3",
+          "detail": "variable_follow.c3:16 fn void? ScrollHandle.set_follow_mode(self,ListFol"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::set_item_measurement_readiness",
+      "status": "adapted",
+      "reason": "State.set_item_measurement_readiness.",
+      "implementation": [
+        {
+          "path": "src/ui/list/handlers.c3",
+          "detail": "handlers.c3:17 fn void? State.set_item_measurement_readiness(self"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/list/handlers.c3",
+          "detail": "handlers.c3:17 fn void? State.set_item_measurement_readiness(self"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::set_offset_from_scrollbar",
+      "status": "adapted",
+      "reason": "ScrollHandle.set_offset_from_scrollbar.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:171 fn void? ScrollHandle.set_offset_from_scrollbar(se"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:171 fn void? ScrollHandle.set_offset_from_scrollbar(se"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::set_scroll_handler",
+      "status": "adapted",
+      "reason": "State.set_scroll_handler takes an owned handler.",
+      "implementation": [
+        {
+          "path": "src/ui/list/handlers.c3",
+          "detail": "handlers.c3:7 fn void? State.set_scroll_handler(self,cb::ScrollH"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/list/handlers.c3",
+          "detail": "handlers.c3:7 fn void? State.set_scroll_handler(self,cb::ScrollH"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::splice",
+      "status": "adapted",
+      "reason": "State.splice.",
+      "implementation": [
+        {
+          "path": "src/ui/list/behavior.c3",
+          "detail": "behavior.c3:16 fn void? State.splice(self,uint first,uint end,uin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/list/behavior.c3",
+          "detail": "behavior.c3:16 fn void? State.splice(self,uint first,uint end,uin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::splice_focusable",
+      "status": "adapted",
+      "reason": "State.splice_focusable.",
+      "implementation": [
+        {
+          "path": "src/ui/list/focus.c3",
+          "detail": "focus.c3:25 fn void? State.splice_focusable(self,uint first,ui"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/list/focus.c3",
+          "detail": "focus.c3:25 fn void? State.splice_focusable(self,uint first,ui"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::viewport_bounds",
+      "status": "adapted",
+      "reason": "ScrollHandle.list_viewport_bounds.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:186 fn ui::Rect? ScrollHandle.list_viewport_bounds(sel"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/list_state.c3",
+          "detail": "list_state.c3:186 fn ui::Rect? ScrollHandle.list_viewport_bounds(sel"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/list.rs::ListState::method::with_uniform_item_height",
+      "status": "adapted",
+      "reason": "State.hint_uniform_height.",
+      "implementation": [
+        {
+          "path": "src/ui/list/cache.c3",
+          "detail": "cache.c3:82 fn void? State.hint_uniform_height(self, float hei"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/list/cache.c3",
+          "detail": "cache.c3:82 fn void? State.hint_uniform_height(self, float hei"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/surface.rs::Surface::method::object_fit",
+      "status": "out_of_scope",
+      "reason": "Pinned Surface is CoreVideo (macOS/iOS) only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/svg.rs::Svg::method::data",
+      "status": "missing",
+      "reason": "No Svg element and no inline-bytes source; Scene.svg takes a named cache entry.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/svg.rs::Svg::method::external_path",
+      "status": "missing",
+      "reason": "No external-path Svg source.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/svg.rs::Svg::method::path",
+      "status": "partial",
+      "reason": "Scene.svg paints by asset name through svg::Cache; no Svg element builder.",
+      "implementation": [
+        {
+          "path": "src/ui/svg_paint.c3",
+          "detail": "svg_paint.c3:7 fn void? Scene.svg(&self,svg::Cache* cache,String "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/svg_paint.c3",
+          "detail": "svg_paint.c3:7 fn void? Scene.svg(&self,svg::Cache* cache,String "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/svg.rs::Svg::method::with_transformation",
+      "status": "partial",
+      "reason": "Scene.svg accepts a SpriteTransform; no element builder.",
+      "implementation": [
+        {
+          "path": "src/ui/svg_paint.c3",
+          "detail": "svg_paint.c3:7 fn void? Scene.svg(&self,svg::Cache* cache,String "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/svg_paint.c3",
+          "detail": "svg_paint.c3:7 fn void? Scene.svg(&self,svg::Cache* cache,String "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/svg.rs::Transformation::method::rotate",
+      "status": "adapted",
+      "reason": "SpriteTransform.rotate.",
+      "implementation": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:21 fn SpriteTransform SpriteTransform.rotate(self,flo"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:21 fn SpriteTransform SpriteTransform.rotate(self,flo"
+        }
+      ]
     }
   ]
 }
