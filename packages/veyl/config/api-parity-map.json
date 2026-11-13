@@ -10318,6 +10318,1005 @@
           "detail": "ranked row"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::DragMoveEvent::method::drag",
+      "status": "adapted",
+      "reason": "DragMoveEvent.drag(cx) -> &T is the typed item::Ref{DraggedType} passed to ui::drag::move callbacks beside MoveEvent{event,bounds}.",
+      "implementation": [
+        {
+          "path": "src/ui/drag/move.c3",
+          "detail": "Callback(item::Ref{DraggedType}, MoveEvent)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/internal_drag.c3",
+          "detail": "typed payload in move callback"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::DragMoveEvent::method::dragged_item",
+      "status": "partial",
+      "reason": "DragMoveEvent.dragged_item() -> &dyn Any has no dynamic form: payload is delivered only as a typed Ref; Info carries value_type for inspection.",
+      "implementation": [
+        {
+          "path": "src/ui/drag/values.c3",
+          "detail": "Info.value_type"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/internal_drag.c3",
+          "detail": "drag info value type"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::new@413df67d1a86",
+      "status": "adapted",
+      "reason": "No public Interactivity type: the fluent value Element carries style and a11y fields and listener Sets are attached with Element.listen, owned by tree State ListenerBank. A zero-initialised Element is the new() equivalent.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "struct Element default-initialised values"
+        },
+        {
+          "path": "src/ui/elements/listeners_ownership.c3",
+          "detail": "Element.listen attaches listener to the element value"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "builds elements and attaches listeners through frames"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::new@0b1aadaa5005",
+      "status": "adapted",
+      "reason": "No public Interactivity type: the fluent value Element carries style and a11y fields and listener Sets are attached with Element.listen, owned by tree State ListenerBank. A zero-initialised Element is the new() equivalent.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "struct Element default-initialised values"
+        },
+        {
+          "path": "src/ui/elements/listeners_ownership.c3",
+          "detail": "Element.listen attaches listener to the element value"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "builds elements and attaches listeners through frames"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::source_location",
+      "status": "missing",
+      "reason": "No caller-location capture on Element: grep of src/ finds no source_location or per-element debug location; inspector tooling is not ported.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_mouse_down",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec mouse_down/mouse_up(button, BUBBLE) filter by button; listeners run in tree order with propagate/default control.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec mouse_down/mouse_up"
+        },
+        {
+          "path": "src/ui/elements/listeners_ownership.c3",
+          "detail": "Element.listen"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "bubble dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "ordering_defaults: mouse_down capture/bubble order, stop and default control"
+        },
+        {
+          "path": "tests/unit/internal_drag.c3",
+          "detail": "mouse_up listeners during internal drag"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::capture_any_mouse_down",
+      "status": "partial",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec any_mouse_down/any_mouse_up(phase) exist and validate; the any-button down path and the capture-up path are not exercised by a test of their own (mouse_down shares the dispatch).",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec any_mouse_down/any_mouse_up"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "phase dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "shared mouse_down dispatch (any-button constructor itself untested)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_any_mouse_down",
+      "status": "partial",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec any_mouse_down/any_mouse_up(phase) exist and validate; the any-button down path and the capture-up path are not exercised by a test of their own (mouse_down shares the dispatch).",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec any_mouse_down/any_mouse_up"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "phase dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "shared mouse_down dispatch (any-button constructor itself untested)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_mouse_pressure",
+      "status": "missing",
+      "reason": "No pressure (force-touch) event or listener kind: Kind has no MOUSE_PRESSURE and grep of src/ finds no pressure listener; macOS-only source in pinned GPUI.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::capture_mouse_pressure",
+      "status": "missing",
+      "reason": "No pressure (force-touch) event or listener kind: Kind has no MOUSE_PRESSURE and grep of src/ finds no pressure listener; macOS-only source in pinned GPUI.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_mouse_up",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec mouse_down/mouse_up(button, BUBBLE) filter by button; listeners run in tree order with propagate/default control.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec mouse_down/mouse_up"
+        },
+        {
+          "path": "src/ui/elements/listeners_ownership.c3",
+          "detail": "Element.listen"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "bubble dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "ordering_defaults: mouse_down capture/bubble order, stop and default control"
+        },
+        {
+          "path": "tests/unit/internal_drag.c3",
+          "detail": "mouse_up listeners during internal drag"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::capture_any_mouse_up",
+      "status": "partial",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec any_mouse_down/any_mouse_up(phase) exist and validate; the any-button down path and the capture-up path are not exercised by a test of their own (mouse_down shares the dispatch).",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec any_mouse_down/any_mouse_up"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "phase dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "shared mouse_down dispatch (any-button constructor itself untested)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_any_mouse_up",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec any_mouse_up(phase) accepts every button.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec any_mouse_up"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "phase dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/internal_drag.c3",
+          "detail": "any_mouse_up capture listener stops release during internal drag"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_mouse_down_out",
+      "status": "missing",
+      "reason": "No outside-click listener: Kind has no MOUSE_DOWN_OUT/UP_OUT and the tree dispatch does not report presses outside an element to its listeners.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_mouse_up_out",
+      "status": "missing",
+      "reason": "No outside-click listener: Kind has no MOUSE_DOWN_OUT/UP_OUT and the tree dispatch does not report presses outside an element to its listeners.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_mouse_move",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec mouse_move(phase) bubbling/capture on move events.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec mouse_move"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "move dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "hit_order_keys_and_groups: move dispatch shares listener route"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_mouse_exit",
+      "status": "missing",
+      "reason": "No mouse-exit listener kind (input has Kind.LEAVE for the window; Tree keeps hover for cursors only).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_file_drop_exit",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec file_drag_exit() with file-session routing to the ExternalPaths subset.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec file_drag_exit"
+        },
+        {
+          "path": "src/ui/elements/file_drop.c3",
+          "detail": "route_file_listener FILE_EXIT"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/file_drop.c3",
+          "detail": "drag exit routing"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_drag_move",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Typed DRAG_MOVE listener bound to a typed payload via ui::drag::move; capture phase only.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/drag.c3",
+          "detail": "Element.on_drag_move"
+        },
+        {
+          "path": "src/ui/drag/move.c3",
+          "detail": "adopt/deliver typed MoveEvent"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/internal_drag.c3",
+          "detail": "drag move delivery"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_scroll",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec scroll(phase) delivers the scroll event; explicit caller dispatch_scroll with ScrollResult2D reports consumption.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec scroll"
+        },
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Tree.dispatch_scroll"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_input.c3",
+          "detail": "dispatch_scroll with scroll listener veto and residual"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_scroll_wheel",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec scroll(phase) delivers the scroll event; explicit caller dispatch_scroll with ScrollResult2D reports consumption.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec scroll"
+        },
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Tree.dispatch_scroll"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_input.c3",
+          "detail": "dispatch_scroll with scroll listener veto and residual"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_pinch",
+      "status": "missing",
+      "reason": "No pinch or back-gesture event: input::Kind has no PINCH/BACK_GESTURE and Windows host does not translate touch/trackpad pinch.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_back_gesture",
+      "status": "missing",
+      "reason": "No pinch or back-gesture event: input::Kind has no PINCH/BACK_GESTURE and Windows host does not translate touch/trackpad pinch.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::capture_pinch",
+      "status": "missing",
+      "reason": "No pinch or back-gesture event: input::Kind has no PINCH/BACK_GESTURE and Windows host does not translate touch/trackpad pinch.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::capture_action",
+      "status": "adapted",
+      "reason": "Element.capture_action(ui::Action) registers a capture-phase action id routed through Tree.action_route; typed form capture_typed_action.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/actions.c3",
+          "detail": "Element.capture_action / capture_typed_action"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/actions.c3",
+          "detail": "capture phase"
+        },
+        {
+          "path": "tests/unit/focus_actions.c3",
+          "detail": "capture order"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_action",
+      "status": "adapted",
+      "reason": "Element.on_action(ui::Action) registers a bubbling action id; routing is Tree.action_route/next_action stepped by the host (no closure with &A). Typed concrete-action form is Element.on_typed_action.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/actions.c3",
+          "detail": "Element.on_action / on_typed_action"
+        },
+        {
+          "path": "src/core/action_delivery.c3",
+          "detail": "typed delivery"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/actions.c3",
+          "detail": "action routes"
+        },
+        {
+          "path": "tests/unit/action_delivery.c3",
+          "detail": "typed action delivery"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_boxed_action",
+      "status": "partial",
+      "reason": "ui::Action is an id (action::Id); Element.on_action(id) covers the dynamic form but a boxed action value carrying fields is not delivered; payload travels through typed delivery only.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/actions.c3",
+          "detail": "Element.on_action by id"
+        },
+        {
+          "path": "src/core/action_delivery.c3",
+          "detail": "typed payload delivery"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/action_delivery.c3",
+          "detail": "typed delivery"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_key_down",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec key_down/key_up(phase); keyboard dispatch consults focused listeners before default bindings.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec key_down/key_up"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "key dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/key_interception.c3",
+          "detail": "key interception ordering"
+        },
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "key listeners capture/bubble"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::capture_key_down",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec key_down/key_up(phase); keyboard dispatch consults focused listeners before default bindings.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec key_down/key_up"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "key dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/key_interception.c3",
+          "detail": "key interception ordering"
+        },
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "key listeners capture/bubble"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_key_up",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec key_down/key_up(phase); keyboard dispatch consults focused listeners before default bindings.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec key_down/key_up"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "key dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/key_interception.c3",
+          "detail": "key interception ordering"
+        },
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "key listeners capture/bubble"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::capture_key_up",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec key_down/key_up(phase); keyboard dispatch consults focused listeners before default bindings.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec key_down/key_up"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "key dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/key_interception.c3",
+          "detail": "key interception ordering"
+        },
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "key listeners capture/bubble"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_modifiers_changed",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec modifiers_changed() bubbling; MODIFIERS_SYNC events also delivered.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec modifiers_changed"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "modifier dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "modifiers observed"
+        },
+        {
+          "path": "tests/unit/key_interception.c3",
+          "detail": "modifier interception"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_drop",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. ui::drag::drop adopts a typed callback with an optional can_drop predicate; payload released through explicit Item ownership.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/drag.c3",
+          "detail": "Element.on_drop"
+        },
+        {
+          "path": "src/ui/drag/drop.c3",
+          "detail": "adopt with CanDrop"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/internal_drag.c3",
+          "detail": "drop delivery and rejection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::can_drop",
+      "status": "adapted",
+      "reason": "Typed CanDrop callback is passed to ui::drag::drop adopt (not a separate Element builder); a rejection falls through exactly like Rust predicate false.",
+      "implementation": [
+        {
+          "path": "src/ui/drag/drop.c3",
+          "detail": "Capture.can_drop checked before callback"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/internal_drag.c3",
+          "detail": "can_drop rejection"
+        },
+        {
+          "path": "tests/unit/file_drop.c3",
+          "detail": "file-drop can_drop rejection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_click",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec click() delivers Click with down/up MouseDown values and source MOUSE or KEYBOARD; Element.on_click(ui::Action) remains the action form.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec click / Click"
+        },
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.on_click(ui::Action)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "click_source_state"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_aux_click",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec aux_click() fires for non-primary buttons.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec aux_click"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "aux click recorded for non-left buttons"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_drag",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Typed DRAG_START listener carries a payload Item and a Preview view with cursor offset; no closure constructor.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/drag.c3",
+          "detail": "Element.on_drag"
+        },
+        {
+          "path": "src/ui/drag/source.c3",
+          "detail": "start with preview"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/internal_drag.c3",
+          "detail": "drag start, preview and session"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::external_drag_payload",
+      "status": "missing",
+      "reason": "Only ExternalPaths file lists route through on_file_drop; no resolver turning an external platform payload into a typed drag value.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::on_hover",
+      "status": "missing",
+      "reason": "No hover listener or tooltip: grep of src/ finds no on_hover, HoverListenerMode or tooltip builder; hover is only a background colour and a cursor query.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::hover_listener_mode",
+      "status": "missing",
+      "reason": "No hover listener or tooltip: grep of src/ finds no on_hover, HoverListenerMode or tooltip builder; hover is only a background colour and a cursor query.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::tooltip",
+      "status": "missing",
+      "reason": "No hover listener or tooltip: grep of src/ finds no on_hover, HoverListenerMode or tooltip builder; hover is only a background colour and a cursor query.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::hoverable_tooltip",
+      "status": "missing",
+      "reason": "No hover listener or tooltip: grep of src/ finds no on_hover, HoverListenerMode or tooltip builder; hover is only a background colour and a cursor query.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::tooltip_show_delay",
+      "status": "missing",
+      "reason": "No hover listener or tooltip: grep of src/ finds no on_hover, HoverListenerMode or tooltip builder; hover is only a background colour and a cursor query.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::occlude_mouse",
+      "status": "missing",
+      "reason": "No mouse-occlusion hitbox behavior; visibility.c3 notes C3 has no occlusion facade.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::window_control_area",
+      "status": "missing",
+      "reason": "No per-element window-control area; ChromeLayout supplies window-level hit regions instead (batch 1 insert_window_control_hitbox missing).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::block_mouse_except_scroll",
+      "status": "missing",
+      "reason": "No mouse-occlusion hitbox behavior; visibility.c3 notes C3 has no occlusion facade.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::InteractiveElement::method::interactivity",
+      "status": "adapted",
+      "reason": "No separate Interactivity: the Element value is the interactivity carrier, so accessing it needs no method.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element value fields"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "listeners attached directly on Element"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::InteractiveElement::method::group",
+      "status": "missing",
+      "reason": "No named group styling: grep of src/ finds no group() builder or group_hover/active/drag_over style; hover/pressed are element-local colours.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::InteractiveElement::method::id",
+      "status": "missing",
+      "reason": "No author element id/Stateful split: ElementId is tree-assigned (tree,generation,slot) and keys are explicit ui keys; id() creating keyed element state is not available on current master.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::InteractiveElement::method::track_focus",
+      "status": "adapted",
+      "reason": "Element.track_focus(FocusHandle) binds a leased FocusHandle to the element; tracked focus is read in prepaint.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/focus_tracking.c3",
+          "detail": "Element.track_focus"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/focus_actions.c3",
+          "detail": "tracked handle focus"
+        },
+        {
+          "path": "tests/unit/owned_focus.c3",
+          "detail": "handle ownership"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::InteractiveElement::method::tab_stop",
+      "status": "partial",
+      "reason": "No Element.tab_stop/tab_index builders: tab_stop and tab_index live in FocusInfo on the tracked FocusHandle and feed TabOrder; direct Rust-style element chaining is absent.",
+      "implementation": [
+        {
+          "path": "src/core/focus_ownership.c3",
+          "detail": "FocusInfo tab_stop/tab_index"
+        },
+        {
+          "path": "src/ui/elements/focus_tab_groups.c3",
+          "detail": "register_tab_node uses FocusInfo"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/owned_focus.c3",
+          "detail": "tab_stop/tab_index values"
+        },
+        {
+          "path": "tests/unit/tab_groups.c3",
+          "detail": "ordering"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::InteractiveElement::method::tab_index",
+      "status": "partial",
+      "reason": "No Element.tab_stop/tab_index builders: tab_stop and tab_index live in FocusInfo on the tracked FocusHandle and feed TabOrder; direct Rust-style element chaining is absent.",
+      "implementation": [
+        {
+          "path": "src/core/focus_ownership.c3",
+          "detail": "FocusInfo tab_stop/tab_index"
+        },
+        {
+          "path": "src/ui/elements/focus_tab_groups.c3",
+          "detail": "register_tab_node uses FocusInfo"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/owned_focus.c3",
+          "detail": "tab_stop/tab_index values"
+        },
+        {
+          "path": "tests/unit/tab_groups.c3",
+          "detail": "ordering"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::InteractiveElement::method::tab_group",
+      "status": "adapted",
+      "reason": "Element.tab_group(index) opens a tab group; no_tab_group clears it.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/focus_tab_groups.c3",
+          "detail": "Element.tab_group"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/tab_groups.c3",
+          "detail": "group traversal"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::InteractiveElement::method::key_context",
+      "status": "adapted",
+      "reason": "Element.key_context(bindings::Context) stores a typed context tag on the node; Tree.key_contexts builds the path for binding resolution.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/bindings.c3",
+          "detail": "Element.key_context / Tree.key_contexts"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/bindings.c3",
+          "detail": "context matching"
+        },
+        {
+          "path": "tests/unit/conditional_bindings.c3",
+          "detail": "context predicates"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::InteractiveElement::method::hover",
+      "status": "partial",
+      "reason": "Element.hover_bg(Color) paints a hover background; no StyleRefinement closure, so other properties (text, border, opacity) cannot change on hover.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.hover_bg / paint_node hover branch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "hover_bg state"
+        }
+      ]
     }
   ]
 }

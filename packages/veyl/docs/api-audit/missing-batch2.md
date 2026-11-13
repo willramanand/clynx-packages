@@ -1,0 +1,44 @@
+# API audit batch 2: missing and partial items
+
+Scope: gpui::elements::div, gpui::styled, gpui::geometry and gpui::platform methods reviewed in batch 2 (pinned f0d896f2). Source of truth is config/api-parity-map.json; this list is a ranking only. No C3 build or runtime qualification was run for this audit.
+Ranked by importance for a Windows GPUI app, highest first. One line each: status, item, gap. Items of identical shape on several owners (Interactivity, InteractiveElement, StatefulInteractiveElement) are listed once per owner.
+
+## 1. Hover, active and focus-driven styling, tooltips, mouse exit and out events
+Hover cards, tooltips, pressed/focus states and outside-click dismissal are baseline desktop widget behavior; C3 has colour-only hover/pressed/focus.
+
+- [missing] elements::div::InteractiveElement::group: no group() name or group_hover/active/drag_over styling
+- [missing] elements::div::Interactivity::hover_listener_mode: no on_hover listener / tooltip / hover-delay API
+- [missing] elements::div::Interactivity::hoverable_tooltip: no on_hover listener / tooltip / hover-delay API
+- [missing] elements::div::Interactivity::on_hover: no on_hover listener / tooltip / hover-delay API
+- [missing] elements::div::Interactivity::on_mouse_down_out: no click-outside listener (popover/menu dismissal needs it)
+- [missing] elements::div::Interactivity::on_mouse_exit: no per-element mouse-exit listener
+- [missing] elements::div::Interactivity::on_mouse_up_out: no click-outside listener (popover/menu dismissal needs it)
+- [missing] elements::div::Interactivity::tooltip: no on_hover listener / tooltip / hover-delay API
+- [missing] elements::div::Interactivity::tooltip_show_delay: no on_hover listener / tooltip / hover-delay API
+- [partial] elements::div::InteractiveElement::hover: hover is background colour only; no refinement of other style fields
+- [partial] elements::div::Interactivity::capture_any_mouse_down: any-button down/up constructors exist but their own paths are untested
+- [partial] elements::div::Interactivity::capture_any_mouse_up: any-button down/up constructors exist but their own paths are untested
+- [partial] elements::div::Interactivity::on_any_mouse_down: any-button down/up constructors exist but their own paths are untested
+
+## 2. Element identity, groups, tab order, occlusion and debug hooks
+Stateful elements, group styling and mouse occlusion underpin menus, popovers and overlays.
+
+- [missing] elements::div::InteractiveElement::id: no .id() element state key (Stateful split)
+- [missing] elements::div::Interactivity::block_mouse_except_scroll: no hitbox occlusion (overlay input blocking)
+- [missing] elements::div::Interactivity::occlude_mouse: no hitbox occlusion (overlay input blocking)
+- [missing] elements::div::Interactivity::source_location: no element source-location (inspector) facility
+- [partial] elements::div::InteractiveElement::tab_index: tab_stop/tab_index set on FocusHandle, not Element builders
+- [partial] elements::div::InteractiveElement::tab_stop: tab_stop/tab_index set on FocusHandle, not Element builders
+- [partial] elements::div::Interactivity::on_boxed_action: no boxed dyn Action with fields; id-only on_action plus typed delivery
+
+## 5. Gestures, pressure, drag payloads and window-control areas
+Touch/trackpad gestures, external drag payloads and per-element caption areas.
+
+- [missing] elements::div::Interactivity::capture_mouse_pressure: no mouse-pressure event or listener kind (macOS force touch)
+- [missing] elements::div::Interactivity::capture_pinch: no pinch/back-gesture event or listener
+- [missing] elements::div::Interactivity::external_drag_payload: no external drag-payload resolver (only ExternalPaths via on_file_drop)
+- [missing] elements::div::Interactivity::on_back_gesture: no pinch/back-gesture event or listener
+- [missing] elements::div::Interactivity::on_mouse_pressure: no mouse-pressure event or listener kind (macOS force touch)
+- [missing] elements::div::Interactivity::on_pinch: no pinch/back-gesture event or listener
+- [missing] elements::div::Interactivity::window_control_area: no per-element window control area (drag/min/max/close regions)
+- [partial] elements::div::DragMoveEvent::dragged_item: no &dyn Any dragged_item; typed Ref only
