@@ -2,7 +2,7 @@
 // dedicated thread; completion is collected by the foreground collector task
 // during App.flush. PATH loads use a fake files::Reader that can be gated.
 module image_cache_checks;
-import image_cache, image @public, gpui @public, platform::files, platform::wake @public;
+import image_cache, image @public, gpui @public, assets, platform::files, platform::wake @public;
 import std::atomic, std::io, libc;
 
 fn void check(bool value, String message)
@@ -44,9 +44,14 @@ Fixture[4] fixtures;
 wake::Signal entered, proceed;
 Atomic{bool} gated;
 Atomic{uint} reads, cancelled_reads;
+// Start order of reads (one decode thread per App: start order = job order).
+uint[64] order_log;
+Atomic{uint} order_len;
 fn char[]? fake_read(String path, String root, usz cap, image::Cancel* cancel, Allocator allocator)
 {
     reads.add(1);
+    uint logged = order_len.add(1);
+    if (logged < order_log.len) order_log[logged] = path[^5] - '0';
     if (gated.load())
     {
         entered.set()!!;
@@ -74,14 +79,22 @@ ulong fake_now;
 fn ulong fake_clock() => fake_now;
 
 struct Rig { gpui::App* app; image::Registry images; image_cache::Cache cache; }
-fn Rig* open(image_cache::CacheLimits limits = {}, image_cache::Policy policy = image_cache::Policy.LRU)
+fn Rig* open(image_cache::CacheLimits limits = {}, image_cache::Policy policy = image_cache::Policy.LRU, assets::Source source = {})
 {
     Rig* rig = mem::new(Rig);
     rig.app = mem::new(gpui::App); rig.app.init()!!;
     rig.images.init()!!;
-    rig.cache.init(rig.app, &rig.images, {}, limits, policy, { &fake_read })!!;
+    rig.cache.init(rig.app, &rig.images, source, limits, policy, { &fake_read })!!;
     return rig;
 }
+// A further cache on a rig's App (shares its decoder).
+fn image_cache::Cache* open_more(Rig* rig, image_cache::CacheLimits limits = {})
+{
+    image_cache::Cache* cache = mem::new(image_cache::Cache);
+    cache.init(rig.app, &rig.images, {}, limits, image_cache::Policy.LRU, { &fake_read })!!;
+    return cache;
+}
+fn void close_more(image_cache::Cache* cache) { cache.close()!!; mem::free(cache); }
 fn void close(Rig* rig)
 {
     rig.cache.close()!!;
@@ -91,26 +104,37 @@ fn void close(Rig* rig)
     mem::free(rig.app); mem::free(rig);
 }
 fn image_cache::CacheStats stats(Rig* rig) => rig.cache.stats()!!;
-// Drives the App until no job runs or waits; never calls the cache itself.
-fn void settle(Rig* rig)
+// Drives the App until no job runs or waits; never calls the caches itself.
+fn void settle_all(gpui::App* app, image_cache::Cache*[] caches)
 {
-    for (uint i = 0; i < 64; i++)
+    for (uint i = 0; i < 256; i++)
     {
-        image_cache::CacheStats value = stats(rig);
-        if (!value.in_flight && !value.queued) return;
+        bool busy = false;
+        foreach (cache : caches)
+        {
+            image_cache::CacheStats value = cache.stats()!!;
+            if (value.in_flight || value.queued) busy = true;
+        }
+        if (!busy) return;
         // Effects queued by a collection (the next job's waiter) need a
         // flush before the background signal can matter.
-        if (!rig.app.effect_count) (void)rig.app.wait_background(5000)!!;
-        rig.app.flush()!!;
+        if (!app.effect_count) (void)app.wait_background(5000)!!;
+        app.flush()!!;
     }
     check(false, "Cache settled");
 }
-fn image_cache::Phase phase(Rig* rig, image_cache::ImageSource source)
+fn void settle(Rig* rig)
 {
-    image_cache::LoadState state = rig.cache.peek(source)!!;
+    image_cache::Cache*[1] caches = { &rig.cache };
+    settle_all(rig.app, caches[..]);
+}
+fn image_cache::Phase phase_in(image_cache::Cache* cache, image_cache::ImageSource source)
+{
+    image_cache::LoadState state = cache.peek(source)!!;
     if (state.image.registry) state.image.release()!!;
     return state.phase;
 }
+fn image_cache::Phase phase(Rig* rig, image_cache::ImageSource source) => phase_in(&rig.cache, source);
 fn bool cached(Rig* rig, image_cache::ImageSource source)
 {
     image_cache::LoadState? state = rig.cache.peek(source);
@@ -126,11 +150,12 @@ fn void same_pixels(image::Owner owner, Fixture* expected, String message)
     check(owner.copy_rgba(copy)!! == expected.pixels.len, message);
     foreach (i, byte : copy) check(byte == expected.pixels[i], message);
 }
-fn void load_ready(Rig* rig, image_cache::ImageSource source)
+fn void load_in(image_cache::Cache* cache, image_cache::ImageSource source)
 {
-    image_cache::LoadState state = rig.cache.load(source)!!;
+    image_cache::LoadState state = cache.load(source)!!;
     if (state.image.registry) state.image.release()!!;
 }
+fn void load_ready(Rig* rig, image_cache::ImageSource source) => load_in(&rig.cache, source);
 
 fn void load_pending_then_ready()
 {
@@ -247,15 +272,21 @@ fn void in_flight_cap_queues()
     check(@fault_is(open_invalid({ .in_flight = 9 }), image_cache::INVALID_CACHE), "In-flight cap above 8 rejected");
     Rig* rig = open({ .in_flight = 1 });
     arm_gate();
+    order_len.store(0);
     load_ready(rig, at(0)); load_ready(rig, at(1)); load_ready(rig, at(2));
     check(entered.wait(5000)!!, "First job entered the reader");
     image_cache::CacheStats value = stats(rig);
     check(value.in_flight == 1 && value.queued == 2 && value.loads == 1, "One job in flight, two queued");
+    // Removing a queued load frees a lower slot; the later load reuses it
+    // but still starts after the older queued one.
+    check(rig.cache.remove(at(1))!!, "Queued load removed");
+    load_ready(rig, at(3));
     open_gate();
     settle(rig);
     value = stats(rig);
-    for (uint i = 0; i < 3; i++) check(phase(rig, at(i)) == image_cache::Phase.READY, "Queued load ready");
+    check(phase(rig, at(0)) == image_cache::Phase.READY && phase(rig, at(2)) == image_cache::Phase.READY && phase(rig, at(3)) == image_cache::Phase.READY, "Queued loads ready");
     check(value.loads == 3 && value.completed == 3 && !value.queued, "Queued loads start as slots free");
+    check(order_len.load() == 3 && order_log[0] == 0 && order_log[1] == 2 && order_log[2] == 3, "Queued loads start oldest first");
     close(rig);
     io::printn("image_cache: in_flight_cap_queues passed");
 }
@@ -380,6 +411,7 @@ fn void stats_never_silent_overrun()
     // Hard ceiling (2x cap): the third load in the same frame is refused.
     image_cache::LoadState state = rig.cache.load(at(2))!!;
     check(state.phase == image_cache::Phase.FAILED && state.error == image::CAPACITY && stats(rig).rejected == 1, "Hard ceiling rejects, counted");
+    check(stats(rig).overruns == 1, "Rejected load is not also an overrun");
     settle(rig);
     rig.cache.end_frame()!!;
     check(stats(rig).entries == 1 && stats(rig).evictions == 1, "end_frame trims the overrun");
@@ -401,6 +433,99 @@ fn void stats_never_silent_overrun()
     io::printn("image_cache: stats_never_silent_overrun passed");
 }
 
+fn void embedded_source_loads()
+{
+    assets::SourceRegistry* sources = mem::new(assets::SourceRegistry); sources.init()!!;
+    Fixture big = fixture(8, 8, 5); defer big.free();
+    assets::Item[2] items = { { "a.qoi", fixtures[0].encoded }, { "big.qoi", big.encoded } };
+    assets::Source source = assets::memory(sources, items[..])!!;
+    check(fixtures[0].encoded.len <= 200 && big.encoded.len > 200, "Fixture sizes straddle the encoded cap");
+    Rig* rig = open({ .encoded = 200 }, image_cache::Policy.LRU, source);
+    source.release()!!;
+    image_cache::LoadState state = rig.cache.load(image_cache::embedded("a.qoi"))!!;
+    check(state.phase == image_cache::Phase.LOADING, "Embedded load pending");
+    settle(rig);
+    state = rig.cache.load(image_cache::embedded("a.qoi"))!!;
+    check(state.phase == image_cache::Phase.READY, "Embedded load ready");
+    same_pixels(state.image, &fixtures[0], "Embedded image matches its blob");
+    state.image.release()!!;
+    state = rig.cache.load(image_cache::embedded("big.qoi"))!!;
+    check(state.phase == image_cache::Phase.FAILED && state.error == image::CAPACITY && stats(rig).loads == 1, "Over-cap blob fails CAPACITY, no job");
+    char[257] long_name;
+    foreach (&byte : long_name) *byte = 'a';
+    uint before = rig.cache.len()!!;
+    state = rig.cache.load(image_cache::embedded((String)long_name[..]))!!;
+    check(state.phase == image_cache::Phase.FAILED && state.error == assets::INVALID_NAME, "257-byte name fails INVALID_NAME");
+    check(stats(rig).rejected == 1 && rig.cache.len()!! == before, "Long name rejected before caching");
+    close(rig);
+    sources.close()!!; mem::free(sources);
+    io::printn("image_cache: embedded_source_loads passed");
+}
+
+fn void two_caches_share_decoder()
+{
+    Rig* rig = open();
+    image_cache::Cache* other = open_more(rig);
+    arm_gate();
+    load_in(other, at(1));
+    check(entered.wait(5000)!!, "B job entered the reader");
+    entered.reset()!!;
+    load_ready(rig, at(0));
+    check(!entered.wait(200)!!, "A job waits behind B on the shared decode thread");
+    check(stats(rig).in_flight == 1 && other.stats()!!.in_flight == 1, "Both caches have a job in flight");
+    // Close A while B's job is gated: B keeps the lease.
+    rig.cache.close()!!;
+    open_gate();
+    image_cache::Cache*[1] caches = { other };
+    settle_all(rig.app, caches[..]);
+    check(phase_in(other, at(1)) == image_cache::Phase.READY, "B completes after A closed");
+    close_more(other);
+    rig.images.close()!!;
+    rig.app.flush()!!;
+    rig.app.close()!!;
+    mem::free(rig.app); mem::free(rig);
+    io::printn("image_cache: two_caches_share_decoder passed");
+}
+
+fn void decoder_table_capacity()
+{
+    Rig*[9] rigs;
+    foreach (&rig : rigs)
+    {
+        *rig = open();
+        load_ready(*rig, image_cache::bytes(fixtures[0].encoded));
+    }
+    for (uint i = 0; i < 8; i++) check(stats(rigs[i]).loads == 1, "Eight Apps get a decoder");
+    image_cache::LoadState state = rigs[8].cache.peek(image_cache::bytes(fixtures[0].encoded))!!;
+    check(state.phase == image_cache::Phase.FAILED && state.error == image::CAPACITY && !stats(rigs[8]).loads, "Ninth App on the thread fails CAPACITY");
+    foreach (rig : rigs) { settle(rig); close(rig); }
+    io::printn("image_cache: decoder_table_capacity passed");
+}
+
+fn void app_in_flight_cap_shared()
+{
+    Rig* rig = open({ .in_flight = 4 });
+    image_cache::Cache*[3] caches = { &rig.cache, open_more(rig, { .in_flight = 4 }), open_more(rig, { .in_flight = 4 }) };
+    arm_gate();
+    foreach (cache : caches) for (uint i = 0; i < 4; i++) load_in(cache, at(i));
+    check(entered.wait(5000)!!, "First job entered the reader");
+    uint in_flight = 0;
+    uint queued = 0;
+    foreach (cache : caches) { image_cache::CacheStats value = cache.stats()!!; in_flight += value.in_flight; queued += value.queued; }
+    check(in_flight == image_cache::APP_IN_FLIGHT && queued == 12 - image_cache::APP_IN_FLIGHT, "App cap holds jobs across caches");
+    open_gate();
+    settle_all(rig.app, caches[..]);
+    foreach (cache : caches)
+    {
+        image_cache::CacheStats value = cache.stats()!!;
+        check(value.loads == 4 && value.completed == 4 && !value.queued && !value.in_flight, "Every queued load completes");
+        for (uint i = 0; i < 4; i++) check(phase_in(cache, at(i)) == image_cache::Phase.READY, "Shared-cap load ready");
+    }
+    close_more(caches[1]); close_more(caches[2]);
+    close(rig);
+    io::printn("image_cache: app_in_flight_cap_shared passed");
+}
+
 fn void run()
 {
     entered = wake::open()!!; proceed = wake::open()!!;
@@ -418,4 +543,8 @@ fn void run()
     close_with_pending_no_publish();
     invalidates_app_on_complete();
     stats_never_silent_overrun();
+    embedded_source_loads();
+    two_caches_share_decoder();
+    decoder_table_capacity();
+    app_in_flight_cap_shared();
 }
