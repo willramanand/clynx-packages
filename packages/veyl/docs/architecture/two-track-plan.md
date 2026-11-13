@@ -76,6 +76,14 @@ Mechanics:
 - Output `path:line Rn message`; exit 1 on any violation. `--self-test` runs the fixtures.
 - Wired into `tools/check.ps1`, focused checks and frozen waves.
 
+Implementation notes (E-L done): `tools/check-layers.py` + `tests/tools/layers/{ok,r1..r9}` + `test_check_layers.py`;
+wired in `check.ps1` only (focused `check-portable.ps1` has no Python step; frozen waves → later hook). Allowlist v1
+empty (E-A fills; CFG error on missing / never-public / unknown / duplicate entry). Full-repo scan ≈1.3-1.7 s (1327
+.c3 files). Mutation recursion-off → r4 green → test red. Engine roots = 17, not 16 (`image_cache`). Extra C3 facts
+used: per-item import attrs (`import a @norecurse, b;`, `:15177`), file without `module` = implicit module from
+stem → R1; `<* *>` contracts stripped, non-nesting. R5 checks prefix paths only (short `elements::X` relies on R4).
+R7 = literal path, relative, no `..`, first part not a non-framework top dir. Fixtures excluded from repo scan.
+
 ## E-R rename gpui_c3 → ptah
 When: sync point after `w15/15h`, `w15/15s2`, `w3/3b3` merge. No branch open during it. One lead-slotted session.
 
