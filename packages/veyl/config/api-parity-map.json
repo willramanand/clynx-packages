@@ -25167,6 +25167,838 @@
           "detail": "inspection.c3:7 fn bool? covers_condition(ConditionalRule* control"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyBindingContextPredicate::method::parse",
+      "status": "adapted",
+      "reason": "parse_predicate.",
+      "implementation": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:246 fn Predicate? parse_predicate(String source)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:246 fn Predicate? parse_predicate(String source)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::add",
+      "status": "adapted",
+      "reason": "KeyContext.add.",
+      "implementation": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:125 fn bool? KeyContext.add(&self, String key)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:125 fn bool? KeyContext.add(&self, String key)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::clear",
+      "status": "missing",
+      "reason": "No KeyContext.clear.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::contains",
+      "status": "adapted",
+      "reason": "KeyContext.contains.",
+      "implementation": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:136 fn bool? KeyContext.contains(&self, String key)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:136 fn bool? KeyContext.contains(&self, String key)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::extend",
+      "status": "missing",
+      "reason": "No KeyContext.extend.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::get",
+      "status": "adapted",
+      "reason": "KeyContext.get.",
+      "implementation": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:141 fn Value? KeyContext.get(&self, String key)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:141 fn Value? KeyContext.get(&self, String key)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::is_empty",
+      "status": "partial",
+      "reason": "count field; no is_empty.",
+      "implementation": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:14 struct KeyContext { Entry[ENTRY_LIMIT] storage; ui"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:14 struct KeyContext { Entry[ENTRY_LIMIT] storage; ui"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::new_with_defaults",
+      "status": "missing",
+      "reason": "No OS-default context identifiers.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::parse",
+      "status": "adapted",
+      "reason": "parse_context.",
+      "implementation": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:160 fn KeyContext? parse_context(String source)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:160 fn KeyContext? parse_context(String source)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::primary",
+      "status": "missing",
+      "reason": "No primary entry accessor.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::secondary",
+      "status": "missing",
+      "reason": "No secondary entries iterator.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::set",
+      "status": "adapted",
+      "reason": "KeyContext.set.",
+      "implementation": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:130 fn bool? KeyContext.set(&self, String key, String "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:130 fn bool? KeyContext.set(&self, String key, String "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::Font::method::bold",
+      "status": "partial",
+      "reason": "Font weight field and font(weight) ctor; no bold() builder.",
+      "implementation": [
+        {
+          "path": "src/text/font.c3",
+          "detail": "font.c3:8 fn Font? font(String family=\"Segoe UI\",uint weight"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/font.c3",
+          "detail": "font.c3:8 fn Font? font(String family=\"Segoe UI\",uint weight"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::Font::method::italic",
+      "status": "partial",
+      "reason": "Slant.ITALIC via font(slant); no italic() builder.",
+      "implementation": [
+        {
+          "path": "src/text/font.c3",
+          "detail": "font.c3:8 fn Font? font(String family=\"Segoe UI\",uint weight"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/font.c3",
+          "detail": "font.c3:8 fn Font? font(String family=\"Segoe UI\",uint weight"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::FontMetrics::method::ascent",
+      "status": "adapted",
+      "reason": "FontMetrics.at_size scales ascent.",
+      "implementation": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::FontMetrics::method::bounding_box",
+      "status": "adapted",
+      "reason": "FontMeasurements.bounding_box.",
+      "implementation": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::FontMetrics::method::cap_height",
+      "status": "adapted",
+      "reason": "FontMeasurements.cap_height.",
+      "implementation": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::FontMetrics::method::descent",
+      "status": "adapted",
+      "reason": "FontMeasurements.descent.",
+      "implementation": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::FontMetrics::method::line_gap",
+      "status": "adapted",
+      "reason": "FontMeasurements.line_gap.",
+      "implementation": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::FontMetrics::method::underline_position",
+      "status": "adapted",
+      "reason": "FontMeasurements.underline_position.",
+      "implementation": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::FontMetrics::method::underline_thickness",
+      "status": "adapted",
+      "reason": "FontMeasurements.underline_thickness.",
+      "implementation": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::FontMetrics::method::x_height",
+      "status": "adapted",
+      "reason": "FontMeasurements.x_height.",
+      "implementation": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/metrics.c3",
+          "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::MissingGlyph::method::font_class",
+      "status": "adapted",
+      "reason": "MissingGlyph.font_class field.",
+      "implementation": [
+        {
+          "path": "src/text/reporting/values.c3",
+          "detail": "values.c3:9 struct MissingGlyph { char[MISSING_GLYPH_BYTES] by"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/reporting/values.c3",
+          "detail": "values.c3:9 struct MissingGlyph { char[MISSING_GLYPH_BYTES] by"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::MissingGlyph::method::grapheme",
+      "status": "adapted",
+      "reason": "MissingGlyph.grapheme.",
+      "implementation": [
+        {
+          "path": "src/text/reporting/values.c3",
+          "detail": "values.c3:24 fn String? MissingGlyph.grapheme(&self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/reporting/values.c3",
+          "detail": "values.c3:24 fn String? MissingGlyph.grapheme(&self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::MissingGlyph::method::new",
+      "status": "adapted",
+      "reason": "missing_glyph constructor.",
+      "implementation": [
+        {
+          "path": "src/text/reporting/values.c3",
+          "detail": "values.c3:17 fn MissingGlyph? missing_glyph(String grapheme,Fal"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/reporting/values.c3",
+          "detail": "values.c3:17 fn MissingGlyph? missing_glyph(String grapheme,Fal"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system.rs::MissingGlyphSink::method::report",
+      "status": "partial",
+      "reason": "Receiver polling queue; Windows sink is a no-op (matches set_missing_glyph_sink).",
+      "implementation": [
+        {
+          "path": "src/text/reporting/receiver.c3",
+          "detail": "receiver.c3:30 fn MissingGlyphPoll? MissingGlyphReceiver.poll(sel"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/reporting/receiver.c3",
+          "detail": "receiver.c3:30 fn MissingGlyphPoll? MissingGlyphReceiver.poll(sel"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/font_fallbacks.rs::FontFallbacks::method::fallback_list",
+      "status": "adapted",
+      "reason": "FontFallbacks.copy_family / family_count.",
+      "implementation": [
+        {
+          "path": "src/text/font_fallbacks.c3",
+          "detail": "font_fallbacks.c3:83 fn uint? FontFallbacks.copy_family(self,uint index"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/font_fallbacks.c3",
+          "detail": "font_fallbacks.c3:83 fn uint? FontFallbacks.copy_family(self,uint index"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/font_fallbacks.rs::FontFallbacks::method::from_fonts",
+      "status": "adapted",
+      "reason": "font_fallbacks(registry, families).",
+      "implementation": [
+        {
+          "path": "src/text/font_fallbacks.c3",
+          "detail": "font_fallbacks.c3:59 fn FontFallbacks? font_fallbacks(FontRegistry* reg"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/font_fallbacks.c3",
+          "detail": "font_fallbacks.c3:59 fn FontFallbacks? font_fallbacks(FontRegistry* reg"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/font_features.rs::FontFeatures::method::disable_ligatures",
+      "status": "adapted",
+      "reason": "disable_ligatures.",
+      "implementation": [
+        {
+          "path": "src/text/features.c3",
+          "detail": "features.c3:50 fn FontFeatures disable_ligatures()"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/features.c3",
+          "detail": "features.c3:50 fn FontFeatures disable_ligatures()"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/font_features.rs::FontFeatures::method::is_calt_enabled",
+      "status": "adapted",
+      "reason": "FontFeatures.calt_enabled.",
+      "implementation": [
+        {
+          "path": "src/text/features.c3",
+          "detail": "features.c3:49 fn bool? FontFeatures.calt_enabled(self) => self.v"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/features.c3",
+          "detail": "features.c3:49 fn bool? FontFeatures.calt_enabled(self) => self.v"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/font_features.rs::FontFeatures::method::tag_value_list",
+      "status": "adapted",
+      "reason": "FontFeatures.copy_entries.",
+      "implementation": [
+        {
+          "path": "src/text/features.c3",
+          "detail": "features.c3:55 fn uint? FontFeatures.copy_entries(self,FontFeatur"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/features.c3",
+          "detail": "features.c3:55 fn uint? FontFeatures.copy_entries(self,FontFeatur"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::paint",
+      "status": "partial",
+      "reason": "Scene styled glyph paint takes origin; no align/width ShapedLine.paint facade.",
+      "implementation": [
+        {
+          "path": "src/ui/styled_line_glyphs.c3",
+          "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/styled_line_glyphs.c3",
+          "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::paint_background",
+      "status": "partial",
+      "reason": "Run backgrounds painted via styled glyph path; no separate entry.",
+      "implementation": [
+        {
+          "path": "src/ui/styled_line_glyphs.c3",
+          "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/styled_line_glyphs.c3",
+          "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::paint_with_underline_handler",
+      "status": "missing",
+      "reason": "No underline handler callback.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::width",
+      "status": "adapted",
+      "reason": "ShapedLine width field.",
+      "implementation": [
+        {
+          "path": "src/text/shaped_line.c3",
+          "detail": "shaped_line.c3:5 struct ShapedLine"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/shaped_line.c3",
+          "detail": "shaped_line.c3:5 struct ShapedLine"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line.rs::WrappedLine::method::len",
+      "status": "adapted",
+      "reason": "WrappedLine.length.",
+      "implementation": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:10 fn uint? WrappedLine.length(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:10 fn uint? WrappedLine.length(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line.rs::WrappedLine::method::paint",
+      "status": "partial",
+      "reason": "Scene styled glyph paint with wrap plan; no align/bounds paint facade.",
+      "implementation": [
+        {
+          "path": "src/ui/styled_line_glyphs.c3",
+          "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/styled_line_glyphs.c3",
+          "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line.rs::WrappedLine::method::paint_background",
+      "status": "partial",
+      "reason": "Run backgrounds painted via styled glyph path; no separate entry.",
+      "implementation": [
+        {
+          "path": "src/ui/styled_line_glyphs.c3",
+          "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/styled_line_glyphs.c3",
+          "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::ascent",
+      "status": "adapted",
+      "reason": "WrappedLine.ascent.",
+      "implementation": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:19 fn float? WrappedLine.ascent(self) => wrapped_line"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:19 fn float? WrappedLine.ascent(self) => wrapped_line"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::closest_index_for_position",
+      "status": "adapted",
+      "reason": "WrappedLine.hit_text returns nearest index.",
+      "implementation": [
+        {
+          "path": "src/text/line/wrapped_geometry.c3",
+          "detail": "wrapped_geometry.c3:60 fn TextHit? WrappedLine.hit_text(self,float x,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/line/wrapped_geometry.c3",
+          "detail": "wrapped_geometry.c3:60 fn TextHit? WrappedLine.hit_text(self,float x,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::descent",
+      "status": "adapted",
+      "reason": "WrappedLine.descent.",
+      "implementation": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:20 fn float? WrappedLine.descent(self) => wrapped_lin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:20 fn float? WrappedLine.descent(self) => wrapped_lin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::font_size",
+      "status": "adapted",
+      "reason": "WrappedLine.font_size.",
+      "implementation": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:8 fn float? WrappedLine.font_size(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:8 fn float? WrappedLine.font_size(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::index_for_position",
+      "status": "adapted",
+      "reason": "WrappedLine.hit_text with inside flag.",
+      "implementation": [
+        {
+          "path": "src/text/line/wrapped_geometry.c3",
+          "detail": "wrapped_geometry.c3:60 fn TextHit? WrappedLine.hit_text(self,float x,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/line/wrapped_geometry.c3",
+          "detail": "wrapped_geometry.c3:60 fn TextHit? WrappedLine.hit_text(self,float x,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::len",
+      "status": "adapted",
+      "reason": "WrappedLine.length.",
+      "implementation": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:10 fn uint? WrappedLine.length(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:10 fn uint? WrappedLine.length(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::position_for_index",
+      "status": "adapted",
+      "reason": "WrappedLine.caret.",
+      "implementation": [
+        {
+          "path": "src/text/line/wrapped_geometry.c3",
+          "detail": "wrapped_geometry.c3:27 fn Caret? WrappedLine.caret(self,uint offset,Caret"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/line/wrapped_geometry.c3",
+          "detail": "wrapped_geometry.c3:27 fn Caret? WrappedLine.caret(self,uint offset,Caret"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::runs",
+      "status": "missing",
+      "reason": "No shaped-run (glyph run) accessor on wrapped lines.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::size",
+      "status": "adapted",
+      "reason": "WrappedLine.size(line_height).",
+      "implementation": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:12 fn geometry::Size? WrappedLine.size(self,float lin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:12 fn geometry::Size? WrappedLine.size(self,float lin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::width",
+      "status": "adapted",
+      "reason": "WrappedLine.width.",
+      "implementation": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:5 fn float? WrappedLine.width(self) => wrapped_line_"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:5 fn float? WrappedLine.width(self) => wrapped_line_"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::wrap_boundaries",
+      "status": "adapted",
+      "reason": "WrappedLine.plan returns the WrapPlan boundaries.",
+      "implementation": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:3 fn WrapPlan? WrappedLine.plan(self) => wrapped_lin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/line/wrapped_queries.c3",
+          "detail": "wrapped_queries.c3:3 fn WrapPlan? WrappedLine.plan(self) => wrapped_lin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_wrapper.rs::LineFragment::method::element",
+      "status": "adapted",
+      "reason": "line_element fragment.",
+      "implementation": [
+        {
+          "path": "src/text/wrapper/values.c3",
+          "detail": "values.c3:25 fn LineFragment line_element(float width,uint len_"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/wrapper/values.c3",
+          "detail": "values.c3:25 fn LineFragment line_element(float width,uint len_"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/text_system/line_wrapper.rs::LineFragment::method::text",
+      "status": "adapted",
+      "reason": "line_fragment text fragment.",
+      "implementation": [
+        {
+          "path": "src/text/wrapper/values.c3",
+          "detail": "values.c3:24 fn LineFragment line_fragment(String value) => {.k"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/text/wrapper/values.c3",
+          "detail": "values.c3:24 fn LineFragment line_fragment(String value) => {.k"
+        }
+      ]
     }
   ]
 }

@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "ea976b3092553c6ccc40769722c78477a99d65f7f142b35a87513f6c4231eb30",
+  "parity_map_digest": "b50b6d329cfec884eca1d42e84f9bc95fff0ad58d4520be81bda745187f7a825",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -56619,7 +56619,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap/context.rs::KeyBindingContextPredicate::method::parse",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "parse_predicate.",
+        "implementation": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:246 fn Predicate? parse_predicate(String source)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:246 fn Predicate? parse_predicate(String source)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56779,7 +56794,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::add",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "KeyContext.add.",
+        "implementation": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:125 fn bool? KeyContext.add(&self, String key)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:125 fn bool? KeyContext.add(&self, String key)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56799,7 +56829,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::clear",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No KeyContext.clear.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56819,7 +56859,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::contains",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "KeyContext.contains.",
+        "implementation": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:136 fn bool? KeyContext.contains(&self, String key)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:136 fn bool? KeyContext.contains(&self, String key)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56839,7 +56894,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::extend",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No KeyContext.extend.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56859,7 +56924,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::get",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "KeyContext.get.",
+        "implementation": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:141 fn Value? KeyContext.get(&self, String key)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:141 fn Value? KeyContext.get(&self, String key)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56879,7 +56959,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::is_empty",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "count field; no is_empty.",
+        "implementation": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:14 struct KeyContext { Entry[ENTRY_LIMIT] storage; ui"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:14 struct KeyContext { Entry[ENTRY_LIMIT] storage; ui"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56899,7 +56994,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::new_with_defaults",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No OS-default context identifiers.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56919,7 +57024,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::parse",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "parse_context.",
+        "implementation": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:160 fn KeyContext? parse_context(String source)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:160 fn KeyContext? parse_context(String source)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56939,7 +57059,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::primary",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No primary entry accessor.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56959,7 +57089,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::secondary",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No secondary entries iterator.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56979,7 +57119,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::set",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "KeyContext.set.",
+        "implementation": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:130 fn bool? KeyContext.set(&self, String key, String "
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/context.c3",
+            "detail": "context.c3:130 fn bool? KeyContext.set(&self, String key, String "
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -107717,7 +107872,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::Font::method::bold",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Font weight field and font(weight) ctor; no bold() builder.",
+        "implementation": [
+          {
+            "path": "src/text/font.c3",
+            "detail": "font.c3:8 fn Font? font(String family=\"Segoe UI\",uint weight"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/font.c3",
+            "detail": "font.c3:8 fn Font? font(String family=\"Segoe UI\",uint weight"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -107737,7 +107907,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::Font::method::italic",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Slant.ITALIC via font(slant); no italic() builder.",
+        "implementation": [
+          {
+            "path": "src/text/font.c3",
+            "detail": "font.c3:8 fn Font? font(String family=\"Segoe UI\",uint weight"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/font.c3",
+            "detail": "font.c3:8 fn Font? font(String family=\"Segoe UI\",uint weight"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -107977,7 +108162,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::FontMetrics::method::ascent",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "FontMetrics.at_size scales ascent.",
+        "implementation": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -107997,7 +108197,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::FontMetrics::method::bounding_box",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "FontMeasurements.bounding_box.",
+        "implementation": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -108017,7 +108232,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::FontMetrics::method::cap_height",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "FontMeasurements.cap_height.",
+        "implementation": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -108037,7 +108267,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::FontMetrics::method::descent",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "FontMeasurements.descent.",
+        "implementation": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -108057,7 +108302,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::FontMetrics::method::line_gap",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "FontMeasurements.line_gap.",
+        "implementation": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -108077,7 +108337,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::FontMetrics::method::underline_position",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "FontMeasurements.underline_position.",
+        "implementation": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -108097,7 +108372,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::FontMetrics::method::underline_thickness",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "FontMeasurements.underline_thickness.",
+        "implementation": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -108117,7 +108407,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::FontMetrics::method::x_height",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "FontMeasurements.x_height.",
+        "implementation": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/metrics.c3",
+            "detail": "metrics.c3:25 fn FontMeasurements? FontMetrics.at_size(self,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -108437,7 +108742,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::MissingGlyph::method::font_class",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "MissingGlyph.font_class field.",
+        "implementation": [
+          {
+            "path": "src/text/reporting/values.c3",
+            "detail": "values.c3:9 struct MissingGlyph { char[MISSING_GLYPH_BYTES] by"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/reporting/values.c3",
+            "detail": "values.c3:9 struct MissingGlyph { char[MISSING_GLYPH_BYTES] by"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -108457,7 +108777,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::MissingGlyph::method::grapheme",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "MissingGlyph.grapheme.",
+        "implementation": [
+          {
+            "path": "src/text/reporting/values.c3",
+            "detail": "values.c3:24 fn String? MissingGlyph.grapheme(&self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/reporting/values.c3",
+            "detail": "values.c3:24 fn String? MissingGlyph.grapheme(&self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -108477,7 +108812,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::MissingGlyph::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "missing_glyph constructor.",
+        "implementation": [
+          {
+            "path": "src/text/reporting/values.c3",
+            "detail": "values.c3:17 fn MissingGlyph? missing_glyph(String grapheme,Fal"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/reporting/values.c3",
+            "detail": "values.c3:17 fn MissingGlyph? missing_glyph(String grapheme,Fal"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -108517,7 +108867,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system.rs::MissingGlyphSink::method::report",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Receiver polling queue; Windows sink is a no-op (matches set_missing_glyph_sink).",
+        "implementation": [
+          {
+            "path": "src/text/reporting/receiver.c3",
+            "detail": "receiver.c3:30 fn MissingGlyphPoll? MissingGlyphReceiver.poll(sel"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/reporting/receiver.c3",
+            "detail": "receiver.c3:30 fn MissingGlyphPoll? MissingGlyphReceiver.poll(sel"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -111138,7 +111503,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/font_fallbacks.rs::FontFallbacks::method::fallback_list",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "FontFallbacks.copy_family / family_count.",
+        "implementation": [
+          {
+            "path": "src/text/font_fallbacks.c3",
+            "detail": "font_fallbacks.c3:83 fn uint? FontFallbacks.copy_family(self,uint index"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/font_fallbacks.c3",
+            "detail": "font_fallbacks.c3:83 fn uint? FontFallbacks.copy_family(self,uint index"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -111158,7 +111538,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/font_fallbacks.rs::FontFallbacks::method::from_fonts",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "font_fallbacks(registry, families).",
+        "implementation": [
+          {
+            "path": "src/text/font_fallbacks.c3",
+            "detail": "font_fallbacks.c3:59 fn FontFallbacks? font_fallbacks(FontRegistry* reg"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/font_fallbacks.c3",
+            "detail": "font_fallbacks.c3:59 fn FontFallbacks? font_fallbacks(FontRegistry* reg"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -111258,7 +111653,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/font_features.rs::FontFeatures::method::disable_ligatures",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "disable_ligatures.",
+        "implementation": [
+          {
+            "path": "src/text/features.c3",
+            "detail": "features.c3:50 fn FontFeatures disable_ligatures()"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/features.c3",
+            "detail": "features.c3:50 fn FontFeatures disable_ligatures()"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -111278,7 +111688,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/font_features.rs::FontFeatures::method::is_calt_enabled",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "FontFeatures.calt_enabled.",
+        "implementation": [
+          {
+            "path": "src/text/features.c3",
+            "detail": "features.c3:49 fn bool? FontFeatures.calt_enabled(self) => self.v"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/features.c3",
+            "detail": "features.c3:49 fn bool? FontFeatures.calt_enabled(self) => self.v"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -111298,7 +111723,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/font_features.rs::FontFeatures::method::tag_value_list",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "FontFeatures.copy_entries.",
+        "implementation": [
+          {
+            "path": "src/text/features.c3",
+            "detail": "features.c3:55 fn uint? FontFeatures.copy_entries(self,FontFeatur"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/features.c3",
+            "detail": "features.c3:55 fn uint? FontFeatures.copy_entries(self,FontFeatur"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -111680,7 +112120,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::paint",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Scene styled glyph paint takes origin; no align/width ShapedLine.paint facade.",
+        "implementation": [
+          {
+            "path": "src/ui/styled_line_glyphs.c3",
+            "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/styled_line_glyphs.c3",
+            "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -111700,7 +112155,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::paint_background",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Run backgrounds painted via styled glyph path; no separate entry.",
+        "implementation": [
+          {
+            "path": "src/ui/styled_line_glyphs.c3",
+            "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/styled_line_glyphs.c3",
+            "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -111720,7 +112190,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::paint_with_underline_handler",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No underline handler callback.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -111791,7 +112271,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line.rs::ShapedLine::method::width",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ShapedLine width field.",
+        "implementation": [
+          {
+            "path": "src/text/shaped_line.c3",
+            "detail": "shaped_line.c3:5 struct ShapedLine"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/shaped_line.c3",
+            "detail": "shaped_line.c3:5 struct ShapedLine"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -112024,7 +112519,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line.rs::WrappedLine::method::len",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "WrappedLine.length.",
+        "implementation": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:10 fn uint? WrappedLine.length(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:10 fn uint? WrappedLine.length(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -112044,7 +112554,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line.rs::WrappedLine::method::paint",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Scene styled glyph paint with wrap plan; no align/bounds paint facade.",
+        "implementation": [
+          {
+            "path": "src/ui/styled_line_glyphs.c3",
+            "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/styled_line_glyphs.c3",
+            "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -112064,7 +112589,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line.rs::WrappedLine::method::paint_background",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Run backgrounds painted via styled glyph path; no separate entry.",
+        "implementation": [
+          {
+            "path": "src/ui/styled_line_glyphs.c3",
+            "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/styled_line_glyphs.c3",
+            "detail": "styled_line_glyphs.c3:6 fn StyledGlyphLineInfo? Scene.prepare_styled_line_"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -112963,7 +113503,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::ascent",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "WrappedLine.ascent.",
+        "implementation": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:19 fn float? WrappedLine.ascent(self) => wrapped_line"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:19 fn float? WrappedLine.ascent(self) => wrapped_line"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -112983,7 +113538,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::closest_index_for_position",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "WrappedLine.hit_text returns nearest index.",
+        "implementation": [
+          {
+            "path": "src/text/line/wrapped_geometry.c3",
+            "detail": "wrapped_geometry.c3:60 fn TextHit? WrappedLine.hit_text(self,float x,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/line/wrapped_geometry.c3",
+            "detail": "wrapped_geometry.c3:60 fn TextHit? WrappedLine.hit_text(self,float x,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -113003,7 +113573,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::descent",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "WrappedLine.descent.",
+        "implementation": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:20 fn float? WrappedLine.descent(self) => wrapped_lin"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:20 fn float? WrappedLine.descent(self) => wrapped_lin"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -113023,7 +113608,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::font_size",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "WrappedLine.font_size.",
+        "implementation": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:8 fn float? WrappedLine.font_size(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:8 fn float? WrappedLine.font_size(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -113043,7 +113643,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::index_for_position",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "WrappedLine.hit_text with inside flag.",
+        "implementation": [
+          {
+            "path": "src/text/line/wrapped_geometry.c3",
+            "detail": "wrapped_geometry.c3:60 fn TextHit? WrappedLine.hit_text(self,float x,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/line/wrapped_geometry.c3",
+            "detail": "wrapped_geometry.c3:60 fn TextHit? WrappedLine.hit_text(self,float x,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -113063,7 +113678,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::len",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "WrappedLine.length.",
+        "implementation": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:10 fn uint? WrappedLine.length(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:10 fn uint? WrappedLine.length(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -113083,7 +113713,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::position_for_index",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "WrappedLine.caret.",
+        "implementation": [
+          {
+            "path": "src/text/line/wrapped_geometry.c3",
+            "detail": "wrapped_geometry.c3:27 fn Caret? WrappedLine.caret(self,uint offset,Caret"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/line/wrapped_geometry.c3",
+            "detail": "wrapped_geometry.c3:27 fn Caret? WrappedLine.caret(self,uint offset,Caret"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -113103,7 +113748,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::runs",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No shaped-run (glyph run) accessor on wrapped lines.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -113123,7 +113778,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::size",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "WrappedLine.size(line_height).",
+        "implementation": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:12 fn geometry::Size? WrappedLine.size(self,float lin"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:12 fn geometry::Size? WrappedLine.size(self,float lin"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -113143,7 +113813,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::width",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "WrappedLine.width.",
+        "implementation": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:5 fn float? WrappedLine.width(self) => wrapped_line_"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:5 fn float? WrappedLine.width(self) => wrapped_line_"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -113163,7 +113848,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_layout.rs::WrappedLineLayout::method::wrap_boundaries",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "WrappedLine.plan returns the WrapPlan boundaries.",
+        "implementation": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:3 fn WrapPlan? WrappedLine.plan(self) => wrapped_lin"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/line/wrapped_queries.c3",
+            "detail": "wrapped_queries.c3:3 fn WrapPlan? WrappedLine.plan(self) => wrapped_lin"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -113443,7 +114143,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_wrapper.rs::LineFragment::method::element",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "line_element fragment.",
+        "implementation": [
+          {
+            "path": "src/text/wrapper/values.c3",
+            "detail": "values.c3:25 fn LineFragment line_element(float width,uint len_"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/wrapper/values.c3",
+            "detail": "values.c3:25 fn LineFragment line_element(float width,uint len_"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -113463,7 +114178,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/text_system/line_wrapper.rs::LineFragment::method::text",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "line_fragment text fragment.",
+        "implementation": [
+          {
+            "path": "src/text/wrapper/values.c3",
+            "detail": "values.c3:24 fn LineFragment line_fragment(String value) => {.k"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/text/wrapper/values.c3",
+            "detail": "values.c3:24 fn LineFragment line_fragment(String value) => {.k"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -171478,13 +172208,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 1397,
+    "reviewed_items": 1448,
     "statuses": {
-      "adapted": 672,
-      "missing": 416,
+      "adapted": 708,
+      "missing": 423,
       "out_of_scope": 129,
-      "partial": 180,
-      "unreviewed": 3780
+      "partial": 188,
+      "unreviewed": 3729
     },
     "skipped_records": 1579,
     "unresolved_records": 2156
