@@ -26832,6 +26832,5461 @@
           "detail": "sprite_transform.c3:21 fn SpriteTransform SpriteTransform.rotate(self,flo"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::background_executor",
+      "status": "partial",
+      "reason": "No executor handle; background::spawn takes App*, reached from AsyncApp via AsyncApp.app().",
+      "implementation": [
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "background_values.c3:108 macro Task? spawn(gpui::App* app, InputType value, RunF"
+        },
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:79 fn App*? AsyncApp.app(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "background_values.c3:108 macro Task? spawn(gpui::App* app, InputType value, RunF"
+        },
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:79 fn App*? AsyncApp.app(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::foreground_executor",
+      "status": "partial",
+      "reason": "No executor handle; future::spawn accepts an AsyncApp origin and polls on the App thread.",
+      "implementation": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::has_global",
+      "status": "partial",
+      "reason": "globals::has{T}(app) after AsyncApp.app(); no AsyncApp-direct method.",
+      "implementation": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:11 fn bool? has(gpui::App* app)"
+        },
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:79 fn App*? AsyncApp.app(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:11 fn bool? has(gpui::App* app)"
+        },
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:79 fn App*? AsyncApp.app(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::is_test",
+      "status": "out_of_scope",
+      "reason": "Reports the test executor; no test-dispatcher mode in the Windows build (test-support).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::on_drop",
+      "status": "partial",
+      "reason": "release_observation via AsyncApp.app(); no AsyncApp-direct on_drop.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:123 fn gpui::ReleaseWatch? Entity.watch_release(self, gpui::App* app) "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:123 fn gpui::ReleaseWatch? Entity.watch_release(self, gpui::App* app) "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::open_window",
+      "status": "partial",
+      "reason": "Host.open on the main thread; no AsyncApp-initiated open_window.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_prompts.c3",
+          "detail": "desktop_prompts.c3:17 fn PromptTask? Host.prompt_async(&self,ui::windows::AnyWin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/desktop_prompts.c3",
+          "detail": "desktop_prompts.c3:17 fn PromptTask? Host.prompt_async(&self,ui::windows::AnyWin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::read_default_global",
+      "status": "partial",
+      "reason": "globals::ensure{T} plus get{T}; no single read-default helper.",
+      "implementation": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:45 macro bool? ensure(gpui::App* app, Type value = {})"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:45 macro bool? ensure(gpui::App* app, Type value = {})"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::read_global",
+      "status": "adapted",
+      "reason": "AsyncApp is a context origin: @read_global(origin) validates the App then runs the scoped body.",
+      "implementation": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "context_facade.c3:102 macro void? @read_global(origin; @body(GlobalContext conte"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "context_facade.c3:102 macro void? @read_global(origin; @body(GlobalContext conte"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::refresh",
+      "status": "adapted",
+      "reason": "AsyncApp.refresh schedules every window redraw.",
+      "implementation": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:102 fn void? AsyncApp.refresh(self) { self.app()!.invalidate()!"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:102 fn void? AsyncApp.refresh(self) { self.app()!.invalidate()!"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::spawn",
+      "status": "adapted",
+      "reason": "future::spawn(origin) accepts AsyncApp and polls a main-thread Task.",
+      "implementation": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::subscribe",
+      "status": "partial",
+      "reason": "event_subscription::subscribe takes App*; reached via AsyncApp.app().",
+      "implementation": [
+        {
+          "path": "src/core/event_subscription.c3",
+          "detail": "event_subscription.c3:22 fn gpui::Subscription? subscribe(gpui::App* app, Source"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/event_subscription.c3",
+          "detail": "event_subscription.c3:22 fn gpui::Subscription? subscribe(gpui::App* app, Source"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::try_read_global",
+      "status": "partial",
+      "reason": "globals::try_get{T}(app, &out) after AsyncApp.app().",
+      "implementation": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:38 macro bool? try_get(gpui::App* app, Type* output)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:38 macro bool? try_get(gpui::App* app, Type* output)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::update",
+      "status": "adapted",
+      "reason": "AsyncApp.@update runs the body with the checked App inside the current turn.",
+      "implementation": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:96 macro void? AsyncApp.@update(self; @body(App* app))"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:96 macro void? AsyncApp.@update(self; @body(App* app))"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::update_global",
+      "status": "adapted",
+      "reason": "@update_global(origin) works for an AsyncApp origin.",
+      "implementation": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "context_facade.c3:107 macro void? @update_global(origin; @body(GlobalContext con"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "context_facade.c3:107 macro void? @update_global(origin; @body(GlobalContext con"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::on_next_frame",
+      "status": "partial",
+      "reason": "NextFrame scheduler is on the window Context, not the async handle.",
+      "implementation": [
+        {
+          "path": "src/ui/window/frame_callbacks.c3",
+          "detail": "frame_callbacks.c3:54 fn NextFrameHandle publish_next_frame(NextFrameAdmission* "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/frame_callbacks.c3",
+          "detail": "frame_callbacks.c3:54 fn NextFrameHandle publish_next_frame(NextFrameAdmission* "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::prompt",
+      "status": "partial",
+      "reason": "Host.prompt_async needs the owner window handle; no AsyncWindowContext.prompt.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_prompts.c3",
+          "detail": "desktop_prompts.c3:17 fn PromptTask? Host.prompt_async(&self,ui::windows::AnyWin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/desktop_prompts.c3",
+          "detail": "desktop_prompts.c3:17 fn PromptTask? Host.prompt_async(&self,ui::windows::AnyWin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::read_global",
+      "status": "partial",
+      "reason": "Global reads go through AsyncWindowContext.app() and globals::get.",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:21 fn gpui::App*? AsyncWindowContext.app(self) => self.cx.app();"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:21 fn gpui::App*? AsyncWindowContext.app(self) => self.cx.app();"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::spawn",
+      "status": "adapted",
+      "reason": "Window-bound spawn: task cancelled on window close (Window::spawn adaptation).",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:49 // Pinned Window::spawn / spawn_with_priority (window.rs:2965"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:49 // Pinned Window::spawn / spawn_with_priority (window.rs:2965"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::update",
+      "status": "adapted",
+      "reason": "AsyncWindowContext.@update with APP_CLOSED/STALE_WINDOW checks.",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:24 macro void? AsyncWindowContext.@update(self; @body(Context wi"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:24 macro void? AsyncWindowContext.@update(self; @body(Context wi"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::update_global",
+      "status": "partial",
+      "reason": "Global writes go through AsyncWindowContext.app() and globals::set/@update.",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:21 fn gpui::App*? AsyncWindowContext.app(self) => self.cx.app();"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:21 fn gpui::App*? AsyncWindowContext.app(self) => self.cx.app();"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::update_root",
+      "status": "partial",
+      "reason": "Root view update via window handle @update; no root-typed helper.",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:24 macro void? AsyncWindowContext.@update(self; @body(Context wi"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:24 macro void? AsyncWindowContext.@update(self; @body(Context wi"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::window_handle",
+      "status": "adapted",
+      "reason": "AsyncWindowContext.window_handle returns the AnyWindowHandle.",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:18 fn AnyWindowHandle AsyncWindowContext.window_handle(self) => "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:18 fn AnyWindowHandle AsyncWindowContext.window_handle(self) => "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyEntity::method::downcast",
+      "status": "partial",
+      "reason": "Entity is already type-erased; typed reads validate the concrete type at the call (Entity.read{T}).",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:250 macro Type? Entity.read(self, gpui::App* app)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:250 macro Type? Entity.read(self, gpui::App* app)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyEntity::method::downgrade",
+      "status": "adapted",
+      "reason": "Entity.downgrade yields WeakEntity.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:137 fn WeakEntity? Entity.downgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:137 fn WeakEntity? Entity.downgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyEntity::method::entity_id",
+      "status": "adapted",
+      "reason": "Entity.id(app) returns the EntityId.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:122 fn gpui::EntityId? Entity.id(self, gpui::App* app) => data_for(sel"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:122 fn gpui::EntityId? Entity.id(self, gpui::App* app) => data_for(sel"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyEntity::method::entity_type",
+      "status": "partial",
+      "reason": "Type identity checked in typed reads; no public entity_type accessor on Entity (AnyView has one).",
+      "implementation": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:115 fn typeid? AnyView.entity_type(self) => access(self)!.info.value_type"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:115 fn typeid? AnyView.entity_type(self) => access(self)!.info.value_type"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyWeakEntity::method::assert_released",
+      "status": "missing",
+      "reason": "No assert_released leak-test helper.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyWeakEntity::method::entity_id",
+      "status": "adapted",
+      "reason": "WeakEntity carries a checked weak pin; id obtained after upgrade (Entity.id).",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyWeakEntity::method::is_upgradable",
+      "status": "partial",
+      "reason": "Upgrade returns a fault when released; no bool probe.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyWeakEntity::method::new_invalid",
+      "status": "missing",
+      "reason": "No invalid-weak constructor; zero value fails upgrade.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyWeakEntity::method::upgrade",
+      "status": "adapted",
+      "reason": "WeakEntity.upgrade checked against store and cancel state.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::as_mut",
+      "status": "adapted",
+      "reason": "Entity.@as_mut scoped MutableBorrow replaces GpuiBorrow.",
+      "implementation": [
+        {
+          "path": "src/core/entity_borrow.c3",
+          "detail": "entity_borrow.c3:43 macro void? Entity.@as_mut(self, gpui::App* app; @body(Mutab"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity_borrow.c3",
+          "detail": "entity_borrow.c3:43 macro void? Entity.@as_mut(self, gpui::App* app; @body(Mutab"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::downgrade",
+      "status": "adapted",
+      "reason": "Entity.downgrade.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:137 fn WeakEntity? Entity.downgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:137 fn WeakEntity? Entity.downgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::entity_id",
+      "status": "adapted",
+      "reason": "Entity.id(app).",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:122 fn gpui::EntityId? Entity.id(self, gpui::App* app) => data_for(sel"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:122 fn gpui::EntityId? Entity.id(self, gpui::App* app) => data_for(sel"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::into_any",
+      "status": "adapted",
+      "reason": "Entity is already the erased handle; no conversion needed.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:41 struct Entity { Store* store; Pin pin; }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:41 struct Entity { Store* store; Pin pin; }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::read",
+      "status": "adapted",
+      "reason": "Entity.read{T}(app) copies a plain value; @read scopes borrowed access.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:250 macro Type? Entity.read(self, gpui::App* app)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:250 macro Type? Entity.read(self, gpui::App* app)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::read_with",
+      "status": "adapted",
+      "reason": "Entity.@read(app) scoped body.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:236 macro void? Entity.@read(self, gpui::App* app; @body(Context conte"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:236 macro void? Entity.@read(self, gpui::App* app; @body(Context conte"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::update",
+      "status": "adapted",
+      "reason": "Entity.@update(app) scoped body with Context.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:243 macro void? Entity.@update(self, gpui::App* app; @body(Context con"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:243 macro void? Entity.@update(self, gpui::App* app; @body(Context con"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::update_in",
+      "status": "partial",
+      "reason": "Window-scoped entity update is via window observer origins; no direct update_in method.",
+      "implementation": [
+        {
+          "path": "src/core/window_observation.c3",
+          "detail": "window_observation.c3:44 macro gpui::Subscription? observe_in(gpui::App* app,Sou"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_observation.c3",
+          "detail": "window_observation.c3:44 macro gpui::Subscription? observe_in(gpui::App* app,Sou"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::write",
+      "status": "adapted",
+      "reason": "Context.set / Context.adopt inside @update; MutableBorrow.set.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:209 macro void? Context.set(self, Type value)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:209 macro void? Context.set(self, Type value)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::WeakEntity::method::new_invalid",
+      "status": "missing",
+      "reason": "No invalid-weak constructor; zero value fails upgrade.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::WeakEntity::method::read_with",
+      "status": "adapted",
+      "reason": "WeakEntity.read{T}(app) upgrades then reads.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:256 macro Type? WeakEntity.read(self, gpui::App* app)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:256 macro Type? WeakEntity.read(self, gpui::App* app)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::WeakEntity::method::update",
+      "status": "partial",
+      "reason": "Upgrade then Entity.@update; no one-call weak update.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:243 macro void? Entity.@update(self, gpui::App* app; @body(Context con"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:243 macro void? Entity.@update(self, gpui::App* app; @body(Context con"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::WeakEntity::method::update_in",
+      "status": "partial",
+      "reason": "Upgrade then window-scoped update; no one-call weak update_in.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::WeakEntity::method::upgrade",
+      "status": "adapted",
+      "reason": "WeakEntity.upgrade.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/asset_cache.rs::Asset::method::load",
+      "status": "partial",
+      "reason": "assets::source Source.load/LoadContext cover byte loads; no generic keyed Asset trait.",
+      "implementation": [
+        {
+          "path": "src/assets/source/source.c3",
+          "detail": "source.c3:35 struct LoadContext { SourceRegistry* registry; ulong registry_ident"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/source/source.c3",
+          "detail": "source.c3:35 struct LoadContext { SourceRegistry* registry; ulong registry_ident"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::AssetSource::method::list",
+      "status": "adapted",
+      "reason": "Source.list via ListContext.",
+      "implementation": [
+        {
+          "path": "src/assets/source/source.c3",
+          "detail": "source.c3:36 struct ListContext { SourceRegistry* registry; ulong registry_ident"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/source/source.c3",
+          "detail": "source.c3:36 struct ListContext { SourceRegistry* registry; ulong registry_ident"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::AssetSource::method::load",
+      "status": "adapted",
+      "reason": "Source.load via LoadContext.",
+      "implementation": [
+        {
+          "path": "src/assets/source/source.c3",
+          "detail": "source.c3:35 struct LoadContext { SourceRegistry* registry; ulong registry_ident"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/source/source.c3",
+          "detail": "source.c3:35 struct LoadContext { SourceRegistry* registry; ulong registry_ident"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::RenderImage::method::as_bytes",
+      "status": "partial",
+      "reason": "Owner.copy_rgba copies frame pixels; no borrowed byte view.",
+      "implementation": [
+        {
+          "path": "src/assets/image.c3",
+          "detail": "image.c3:71 fn sz? Owner.copy_rgba(self, char[] destination,uint frame=0)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/image.c3",
+          "detail": "image.c3:71 fn sz? Owner.copy_rgba(self, char[] destination,uint frame=0)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::RenderImage::method::delay",
+      "status": "adapted",
+      "reason": "Owner.delay(frame).",
+      "implementation": [
+        {
+          "path": "src/assets/animation.c3",
+          "detail": "animation.c3:15 fn Delay? Owner.delay(self,uint frame=0)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/animation.c3",
+          "detail": "animation.c3:15 fn Delay? Owner.delay(self,uint frame=0)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::RenderImage::method::frame_count",
+      "status": "adapted",
+      "reason": "Owner.frame_count.",
+      "implementation": [
+        {
+          "path": "src/assets/animation.c3",
+          "detail": "animation.c3:14 fn uint? Owner.frame_count(self)=>1+(uint)resource(self)!.frames"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/animation.c3",
+          "detail": "animation.c3:14 fn uint? Owner.frame_count(self)=>1+(uint)resource(self)!.frames"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::RenderImage::method::new",
+      "status": "adapted",
+      "reason": "image::from_frames / rgba registry constructors.",
+      "implementation": [
+        {
+          "path": "src/assets/animation.c3",
+          "detail": "animation.c3:17 fn Owner? from_frames(Registry* registry,Frame[] frames)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/animation.c3",
+          "detail": "animation.c3:17 fn Owner? from_frames(Registry* registry,Frame[] frames)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::RenderImage::method::size",
+      "status": "adapted",
+      "reason": "Owner.size(frame).",
+      "implementation": [
+        {
+          "path": "src/assets/image.c3",
+          "detail": "image.c3:69 fn Size? Owner.size(self,uint frame=0)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/image.c3",
+          "detail": "image.c3:69 fn Size? Owner.size(self,uint frame=0)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::defer_in",
+      "status": "partial",
+      "reason": "deferred_app::schedule/at/after queue App-thread work; no window-scoped defer_in.",
+      "implementation": [
+        {
+          "path": "src/core/deferred_app.c3",
+          "detail": "deferred_app.c3:24 macro gpui::Deferred? schedule(gpui::App* app, PayloadType va"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/deferred_app.c3",
+          "detail": "deferred_app.c3:24 macro gpui::Deferred? schedule(gpui::App* app, PayloadType va"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::emit",
+      "status": "adapted",
+      "reason": "emission::emit(Context, event) queues a typed event for subscribers.",
+      "implementation": [
+        {
+          "path": "src/core/emission.c3",
+          "detail": "emission.c3:11 macro void? emit(Context context, EventType value)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/emission.c3",
+          "detail": "emission.c3:11 macro void? emit(Context context, EventType value)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::entity",
+      "status": "adapted",
+      "reason": "Context.entity returns the owning Entity.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:198 fn Entity? Context.entity(self) { (void)scoped_data(self)!; return"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:198 fn Entity? Context.entity(self) { (void)scoped_data(self)!; return"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::entity_id",
+      "status": "partial",
+      "reason": "Entity.id(app) after Context.entity(); no Context.entity_id.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:122 fn gpui::EntityId? Entity.id(self, gpui::App* app) => data_for(sel"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:122 fn gpui::EntityId? Entity.id(self, gpui::App* app) => data_for(sel"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::focus_self",
+      "status": "partial",
+      "reason": "AnyWindowHandle.focus(handle) takes an explicit FocusHandle.",
+      "implementation": [
+        {
+          "path": "src/ui/window/focus.c3",
+          "detail": "focus.c3:24 fn void? AnyWindowHandle.focus(self,gpui::FocusHandle focus){Context"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/focus.c3",
+          "detail": "focus.c3:24 fn void? AnyWindowHandle.focus(self,gpui::FocusHandle focus){Context"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::focus_view",
+      "status": "partial",
+      "reason": "AnyWindowHandle.focus takes a FocusHandle, not a view entity.",
+      "implementation": [
+        {
+          "path": "src/ui/window/focus.c3",
+          "detail": "focus.c3:24 fn void? AnyWindowHandle.focus(self,gpui::FocusHandle focus){Context"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/focus.c3",
+          "detail": "focus.c3:24 fn void? AnyWindowHandle.focus(self,gpui::FocusHandle focus){Context"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::listener",
+      "status": "partial",
+      "reason": "Typed element listeners and processor::bind capture entity context explicitly; no closure factory.",
+      "implementation": [
+        {
+          "path": "src/ui/processor/capture.c3",
+          "detail": "capture.c3:13 macro Processor? bind(Registry* registry,entity::Context{TargetTyp"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/processor/capture.c3",
+          "detail": "capture.c3:13 macro Processor? bind(Registry* registry,entity::Context{TargetTyp"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::notify",
+      "status": "adapted",
+      "reason": "Context.notify marks the entity changed for observers.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:201 fn void? Context.notify(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:201 fn void? Context.notify(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe",
+      "status": "adapted",
+      "reason": "observation::observe registers a typed capture on an entity.",
+      "implementation": [
+        {
+          "path": "src/core/observation.c3",
+          "detail": "observation.c3:26 fn gpui::Subscription? observe(gpui::App* app, Source source, "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/observation.c3",
+          "detail": "observation.c3:26 fn gpui::Subscription? observe(gpui::App* app, Source source, "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_button_layout_changed",
+      "status": "adapted",
+      "reason": "Window button-layout observer.",
+      "implementation": [
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "window_property_observation.c3:45 macro gpui::Subscription? observe_button_layou"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "window_property_observation.c3:45 macro gpui::Subscription? observe_button_layou"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_global",
+      "status": "adapted",
+      "reason": "global_observation::observe typed capture, delivered after flush.",
+      "implementation": [
+        {
+          "path": "src/core/global_observation.c3",
+          "detail": "global_observation.c3:18 fn gpui::Subscription? observe(gpui::App* app, Target t"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/global_observation.c3",
+          "detail": "global_observation.c3:18 fn gpui::Subscription? observe(gpui::App* app, Target t"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_global_in",
+      "status": "adapted",
+      "reason": "Window-scoped global observer.",
+      "implementation": [
+        {
+          "path": "src/core/window_observer_global.c3",
+          "detail": "window_observer_global.c3:45 macro gpui::Subscription? observe_global_in(gpui::A"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_observer_global.c3",
+          "detail": "window_observer_global.c3:45 macro gpui::Subscription? observe_global_in(gpui::A"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_in",
+      "status": "adapted",
+      "reason": "Window-scoped entity observer.",
+      "implementation": [
+        {
+          "path": "src/core/window_observation.c3",
+          "detail": "window_observation.c3:44 macro gpui::Subscription? observe_in(gpui::App* app,Sou"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_observation.c3",
+          "detail": "window_observation.c3:44 macro gpui::Subscription? observe_in(gpui::App* app,Sou"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_release",
+      "status": "adapted",
+      "reason": "Entity release observer via lifecycle release observation.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_release_observation.c3",
+          "detail": "window_lifecycle_release_observation.c3:47 macro gpui::Subscription? observe(gpu"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_lifecycle_release_observation.c3",
+          "detail": "window_lifecycle_release_observation.c3:47 macro gpui::Subscription? observe(gpu"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_release_in",
+      "status": "adapted",
+      "reason": "Window-scoped release observer.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_target_release.c3",
+          "detail": "window_lifecycle_target_release.c3:31 macro gpui::Subscription? observe_release_"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_lifecycle_target_release.c3",
+          "detail": "window_lifecycle_target_release.c3:31 macro gpui::Subscription? observe_release_"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_self",
+      "status": "partial",
+      "reason": "observation::observe with Source and Target both the entity; no dedicated helper.",
+      "implementation": [
+        {
+          "path": "src/core/observation.c3",
+          "detail": "observation.c3:26 fn gpui::Subscription? observe(gpui::App* app, Source source, "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/observation.c3",
+          "detail": "observation.c3:26 fn gpui::Subscription? observe(gpui::App* app, Source source, "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_window_activation",
+      "status": "adapted",
+      "reason": "Window activation observer.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_observation.c3",
+          "detail": "window_lifecycle_observation.c3:34 macro gpui::Subscription? observe_activation("
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_lifecycle_observation.c3",
+          "detail": "window_lifecycle_observation.c3:34 macro gpui::Subscription? observe_activation("
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_window_appearance",
+      "status": "adapted",
+      "reason": "Window appearance observer.",
+      "implementation": [
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "window_property_observation.c3:39 macro gpui::Subscription? observe_appearance(g"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "window_property_observation.c3:39 macro gpui::Subscription? observe_appearance(g"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_window_bounds",
+      "status": "adapted",
+      "reason": "Window bounds observer.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_observation.c3",
+          "detail": "window_lifecycle_observation.c3:32 macro gpui::Subscription? observe_bounds(gpui"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_lifecycle_observation.c3",
+          "detail": "window_lifecycle_observation.c3:32 macro gpui::Subscription? observe_bounds(gpui"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_window_display",
+      "status": "adapted",
+      "reason": "Window display observer.",
+      "implementation": [
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "window_property_observation.c3:42 macro gpui::Subscription? observe_display(gpui"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "window_property_observation.c3:42 macro gpui::Subscription? observe_display(gpui"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::observe_window_visibility",
+      "status": "adapted",
+      "reason": "Window visibility observer.",
+      "implementation": [
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "window_property_observation.c3:36 macro gpui::Subscription? observe_visibility(g"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "window_property_observation.c3:36 macro gpui::Subscription? observe_visibility(g"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::on_action",
+      "status": "adapted",
+      "reason": "Typed window action listener with payload capture.",
+      "implementation": [
+        {
+          "path": "src/ui/window/actions_typed.c3",
+          "detail": "actions_typed.c3:45 macro windows::ActionBinding? on_action(windows::AnyWindowHa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/actions_typed.c3",
+          "detail": "actions_typed.c3:45 macro windows::ActionBinding? on_action(windows::AnyWindowHa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::on_app_quit",
+      "status": "adapted",
+      "reason": "app_quit_callbacks::subscribe quit callbacks with a QuitSubscription.",
+      "implementation": [
+        {
+          "path": "src/core/app_quit_callbacks.c3",
+          "detail": "app_quit_callbacks.c3:22 macro gpui::QuitSubscription? subscribe(gpui::App* app,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/app_quit_callbacks.c3",
+          "detail": "app_quit_callbacks.c3:22 macro gpui::QuitSubscription? subscribe(gpui::App* app,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::on_app_restart",
+      "status": "missing",
+      "reason": "No restart callback or restart request path.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::on_blur",
+      "status": "adapted",
+      "reason": "focus_observation::on_blur.",
+      "implementation": [
+        {
+          "path": "src/core/focus_observation.c3",
+          "detail": "focus_observation.c3:45 macro gpui::Subscription? on_blur(gpui::App* app,Target "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/focus_observation.c3",
+          "detail": "focus_observation.c3:45 macro gpui::Subscription? on_blur(gpui::App* app,Target "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::on_drop",
+      "status": "partial",
+      "reason": "Release-observer or Subscription lifetime; no on_drop-for-handle helper.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_release_observation.c3",
+          "detail": "window_lifecycle_release_observation.c3:47 macro gpui::Subscription? observe(gpu"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_lifecycle_release_observation.c3",
+          "detail": "window_lifecycle_release_observation.c3:47 macro gpui::Subscription? observe(gpu"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::on_focus",
+      "status": "adapted",
+      "reason": "focus_observation::on_focus.",
+      "implementation": [
+        {
+          "path": "src/core/focus_observation.c3",
+          "detail": "focus_observation.c3:42 macro gpui::Subscription? on_focus(gpui::App* app,Target"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/focus_observation.c3",
+          "detail": "focus_observation.c3:42 macro gpui::Subscription? on_focus(gpui::App* app,Target"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::on_focus_in",
+      "status": "adapted",
+      "reason": "focus_observation::on_focus_in.",
+      "implementation": [
+        {
+          "path": "src/core/focus_observation.c3",
+          "detail": "focus_observation.c3:48 macro gpui::Subscription? on_focus_in(gpui::App* app,Tar"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/focus_observation.c3",
+          "detail": "focus_observation.c3:48 macro gpui::Subscription? on_focus_in(gpui::App* app,Tar"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::on_focus_lost",
+      "status": "adapted",
+      "reason": "focus_observation::on_focus_lost.",
+      "implementation": [
+        {
+          "path": "src/core/focus_observation.c3",
+          "detail": "focus_observation.c3:54 macro gpui::Subscription? on_focus_lost(gpui::App* app,T"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/focus_observation.c3",
+          "detail": "focus_observation.c3:54 macro gpui::Subscription? on_focus_lost(gpui::App* app,T"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::on_focus_out",
+      "status": "adapted",
+      "reason": "focus_observation::on_focus_out.",
+      "implementation": [
+        {
+          "path": "src/core/focus_observation.c3",
+          "detail": "focus_observation.c3:51 macro gpui::Subscription? on_focus_out(gpui::App* app,Ta"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/focus_observation.c3",
+          "detail": "focus_observation.c3:51 macro gpui::Subscription? on_focus_out(gpui::App* app,Ta"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::on_next_frame",
+      "status": "partial",
+      "reason": "NextFrame scheduler on the window context; no entity-context wrapper.",
+      "implementation": [
+        {
+          "path": "src/ui/window/frame_callbacks.c3",
+          "detail": "frame_callbacks.c3:54 fn NextFrameHandle publish_next_frame(NextFrameAdmission* "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/frame_callbacks.c3",
+          "detail": "frame_callbacks.c3:54 fn NextFrameHandle publish_next_frame(NextFrameAdmission* "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::on_release",
+      "status": "adapted",
+      "reason": "Entity release observer (watch_release / lifecycle release observation).",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:123 fn gpui::ReleaseWatch? Entity.watch_release(self, gpui::App* app) "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:123 fn gpui::ReleaseWatch? Entity.watch_release(self, gpui::App* app) "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::on_release_in",
+      "status": "adapted",
+      "reason": "Window-scoped release listener.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_release_observation.c3",
+          "detail": "window_lifecycle_release_observation.c3:51 macro gpui::Subscription? on_release_"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_lifecycle_release_observation.c3",
+          "detail": "window_lifecycle_release_observation.c3:51 macro gpui::Subscription? on_release_"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::processor",
+      "status": "adapted",
+      "reason": "processor::bind captures entity Context, payload and callback into a Processor.",
+      "implementation": [
+        {
+          "path": "src/ui/processor/capture.c3",
+          "detail": "capture.c3:13 macro Processor? bind(Registry* registry,entity::Context{TargetTyp"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/processor/capture.c3",
+          "detail": "capture.c3:13 macro Processor? bind(Registry* registry,entity::Context{TargetTyp"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::spawn",
+      "status": "adapted",
+      "reason": "future::spawn accepts a scoped context origin.",
+      "implementation": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::spawn_in",
+      "status": "adapted",
+      "reason": "Window-bound spawn, cancelled on window close.",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:70 macro Task? spawn(windows::Context window, StateType state, P"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:70 macro Task? spawn(windows::Context window, StateType state, P"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::spawn_in_with_priority",
+      "status": "adapted",
+      "reason": "Window-bound spawn with Priority.",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:76 macro Task? spawn_with_priority(windows::Context window, gpui"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:76 macro Task? spawn_with_priority(windows::Context window, gpui"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::subscribe",
+      "status": "adapted",
+      "reason": "event_subscription::subscribe typed listener.",
+      "implementation": [
+        {
+          "path": "src/core/event_subscription.c3",
+          "detail": "event_subscription.c3:22 fn gpui::Subscription? subscribe(gpui::App* app, Source"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/event_subscription.c3",
+          "detail": "event_subscription.c3:22 fn gpui::Subscription? subscribe(gpui::App* app, Source"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::subscribe_in",
+      "status": "adapted",
+      "reason": "Window-scoped event subscription.",
+      "implementation": [
+        {
+          "path": "src/core/window_observer_events.c3",
+          "detail": "window_observer_events.c3:46 macro gpui::Subscription? subscribe_in(gpui::App* a"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_observer_events.c3",
+          "detail": "window_observer_events.c3:46 macro gpui::Subscription? subscribe_in(gpui::App* a"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::subscribe_self",
+      "status": "partial",
+      "reason": "event_subscription::subscribe with Source and Target the entity; no dedicated helper.",
+      "implementation": [
+        {
+          "path": "src/core/event_subscription.c3",
+          "detail": "event_subscription.c3:22 fn gpui::Subscription? subscribe(gpui::App* app, Source"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/event_subscription.c3",
+          "detail": "event_subscription.c3:22 fn gpui::Subscription? subscribe(gpui::App* app, Source"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/context.rs::Context::method::weak_entity",
+      "status": "adapted",
+      "reason": "Context.weak_entity.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:199 fn WeakEntity? Context.weak_entity(self) { (void)scoped_data(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:199 fn WeakEntity? Context.weak_entity(self) { (void)scoped_data(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/view.rs::AnyView::method::cached",
+      "status": "partial",
+      "reason": "CachedView/CacheDependencies track view-cache reuse; no AnyView.cached style toggle.",
+      "implementation": [
+        {
+          "path": "src/ui/views/cache_lifetime.c3",
+          "detail": "cache_lifetime.c3:80 fn void? CachedView.release(&self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/views/cache_lifetime.c3",
+          "detail": "cache_lifetime.c3:80 fn void? CachedView.release(&self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/view.rs::AnyView::method::downcast",
+      "status": "partial",
+      "reason": "AnyView carries Info.value_type; typed access validates the concrete type.",
+      "implementation": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:115 fn typeid? AnyView.entity_type(self) => access(self)!.info.value_type"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:115 fn typeid? AnyView.entity_type(self) => access(self)!.info.value_type"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/view.rs::AnyView::method::downgrade",
+      "status": "adapted",
+      "reason": "AnyView.downgrade yields AnyWeakView.",
+      "implementation": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:126 fn AnyWeakView? AnyView.downgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:126 fn AnyWeakView? AnyView.downgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/view.rs::AnyView::method::entity_id",
+      "status": "adapted",
+      "reason": "AnyView.id returns the EntityId.",
+      "implementation": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:116 fn gpui::EntityId? AnyView.id(self) => access(self)!.info.entity;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:116 fn gpui::EntityId? AnyView.id(self) => access(self)!.info.entity;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/view.rs::AnyView::method::entity_type",
+      "status": "adapted",
+      "reason": "AnyView.entity_type returns the typeid.",
+      "implementation": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:115 fn typeid? AnyView.entity_type(self) => access(self)!.info.value_type"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:115 fn typeid? AnyView.entity_type(self) => access(self)!.info.value_type"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/view.rs::AnyWeakView::method::upgrade",
+      "status": "adapted",
+      "reason": "AnyWeakView.upgrade.",
+      "implementation": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:143 fn AnyView? AnyWeakView.upgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:143 fn AnyView? AnyWeakView.upgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/view.rs::View::method::entity_id",
+      "status": "adapted",
+      "reason": "View.id(app).",
+      "implementation": [
+        {
+          "path": "src/ui/view/view.c3",
+          "detail": "view.c3:31 fn gpui::EntityId? View.id(self, gpui::App* app)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/view/view.c3",
+          "detail": "view.c3:31 fn gpui::EntityId? View.id(self, gpui::App* app)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/view.rs::View::method::render",
+      "status": "partial",
+      "reason": "Retained node tree: View.mount/render_existing build element descriptions; no render(window, cx) trait method.",
+      "implementation": [
+        {
+          "path": "src/ui/view/view.c3",
+          "detail": "view.c3:57 fn el::Node? View.mount(self, el::Frame frame, el::Node parent, el::E"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/view/view.c3",
+          "detail": "view.c3:57 fn el::Node? View.mount(self, el::Frame frame, el::Node parent, el::E"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/view.rs::ViewElement::method::new",
+      "status": "partial",
+      "reason": "View.mount mounts a view as an element node; no ViewElement wrapper type.",
+      "implementation": [
+        {
+          "path": "src/ui/view/view.c3",
+          "detail": "view.c3:57 fn el::Node? View.mount(self, el::Frame frame, el::Node parent, el::E"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/view/view.c3",
+          "detail": "view.c3:57 fn el::Node? View.mount(self, el::Frame frame, el::Node parent, el::E"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/global.rs::ReadGlobal::method::global",
+      "status": "adapted",
+      "reason": "globals::get{T}(app) copy read or @read scope.",
+      "implementation": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:31 macro Type? get(gpui::App* app)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:31 macro Type? get(gpui::App* app)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/global.rs::UpdateGlobal::method::set_global",
+      "status": "adapted",
+      "reason": "globals::set{T}(app, value).",
+      "implementation": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:17 macro void? set(gpui::App* app, Type value)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:17 macro void? set(gpui::App* app, Type value)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/global.rs::UpdateGlobal::method::update_global",
+      "status": "adapted",
+      "reason": "globals::@update{T}(app) scoped body.",
+      "implementation": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:94 macro void? @update(gpui::App* app; @body(Context context))"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:94 macro void? @update(gpui::App* app; @body(Context context))"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::BorrowAppContext::method::set_global",
+      "status": "adapted",
+      "reason": "globals::set{T} / Context.set.",
+      "implementation": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:17 macro void? set(gpui::App* app, Type value)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:17 macro void? set(gpui::App* app, Type value)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::BorrowAppContext::method::update_default_global",
+      "status": "partial",
+      "reason": "globals::ensure{T} then @update; no single call.",
+      "implementation": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:45 macro bool? ensure(gpui::App* app, Type value = {})"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:45 macro bool? ensure(gpui::App* app, Type value = {})"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::BorrowAppContext::method::update_global",
+      "status": "adapted",
+      "reason": "globals::@update{T} scoped body.",
+      "implementation": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:94 macro void? @update(gpui::App* app; @body(Context context))"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:94 macro void? @update(gpui::App* app; @body(Context context))"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gpui.rs::Reservation::method::entity_id",
+      "status": "adapted",
+      "reason": "Reservation.id returns the reserved EntityId.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:277 fn gpui::EntityId? Reservation.id(self) => reserved_cell(self, tru"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:277 fn gpui::EntityId? Reservation.id(self) => reserved_cell(self, tru"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::advance_clock",
+      "status": "out_of_scope",
+      "reason": "Test-support only (TestDispatcher virtual clock).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::allow_parking",
+      "status": "out_of_scope",
+      "reason": "Test-support only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::dispatcher",
+      "status": "out_of_scope",
+      "reason": "Raw PlatformDispatcher handle; platform ABI stays private.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::forbid_parking",
+      "status": "out_of_scope",
+      "reason": "Test-support only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::is_main_thread",
+      "status": "partial",
+      "reason": "App owner-thread check (platform::thread_id) guards every App use; no public bool query.",
+      "implementation": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:87 if (entry.thread != platform::thread_id()) return WRONG_THRE"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:87 if (entry.thread != platform::thread_id()) return WRONG_THRE"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::is_test",
+      "status": "out_of_scope",
+      "reason": "Test-support only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::new",
+      "status": "out_of_scope",
+      "reason": "Executors are owned by App; no public constructor from a PlatformDispatcher.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::now",
+      "status": "adapted",
+      "reason": "App.now returns the monotonic clock in ms.",
+      "implementation": [
+        {
+          "path": "src/core/app.c3",
+          "detail": "app.c3:245 fn ulong? App.now(&self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/app.c3",
+          "detail": "app.c3:245 fn ulong? App.now(&self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::num_cpus",
+      "status": "adapted",
+      "reason": "App.num_cpus returns logical CPUs, at least 1.",
+      "implementation": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:106 fn usz? App.num_cpus(&self) { validate_app(self)!; return n"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:106 fn usz? App.num_cpus(&self) { validate_app(self)!; return n"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::prevent_app_nap",
+      "status": "out_of_scope",
+      "reason": "macOS App Nap guard only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::rng",
+      "status": "out_of_scope",
+      "reason": "Test-support only (seeded scheduler rng).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::run_until_parked",
+      "status": "out_of_scope",
+      "reason": "Test-support only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::scheduler_executor",
+      "status": "out_of_scope",
+      "reason": "Private scheduler crate type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::scoped",
+      "status": "missing",
+      "reason": "No scoped spawn that joins borrowed-data jobs before return.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::scoped_priority",
+      "status": "missing",
+      "reason": "No scoped spawn with priority.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::set_block_on_ticks",
+      "status": "out_of_scope",
+      "reason": "Test-support only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::set_num_cpus",
+      "status": "out_of_scope",
+      "reason": "Test-support only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::simulate_random_delay",
+      "status": "out_of_scope",
+      "reason": "Test-support only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::spawn",
+      "status": "adapted",
+      "reason": "background::spawn runs a job on the worker pool and returns a Task.",
+      "implementation": [
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "background_values.c3:108 macro Task? spawn(gpui::App* app, InputType value, RunF"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "background_values.c3:108 macro Task? spawn(gpui::App* app, InputType value, RunF"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::spawn_with_priority",
+      "status": "adapted",
+      "reason": "background::spawn takes BackgroundPriority; dedicated and realtime lanes exist.",
+      "implementation": [
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "background_values.c3:108 macro Task? spawn(gpui::App* app, InputType value, RunF"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "background_values.c3:108 macro Task? spawn(gpui::App* app, InputType value, RunF"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::tick",
+      "status": "out_of_scope",
+      "reason": "Test-support only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::timer",
+      "status": "partial",
+      "reason": "Context.sleep_for/sleep_until in tasks and deferred_app::after; no Timer future value.",
+      "implementation": [
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "background_values.c3:153 fn void? Context.sleep_for(self, ulong delay_ms) { gpui"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "background_values.c3:153 fn void? Context.sleep_for(self, ulong delay_ms) { gpui"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::block_on",
+      "status": "partial",
+      "reason": "Task.block_with_timeout drives the App thread with a bounded timeout; no unbounded block_on.",
+      "implementation": [
+        {
+          "path": "src/core/task_values.c3",
+          "detail": "task_values.c3:123 fn ResultType? Task.block_with_timeout(self, ulong timeout_ms"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/task_values.c3",
+          "detail": "task_values.c3:123 fn ResultType? Task.block_with_timeout(self, ulong timeout_ms"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::block_test",
+      "status": "out_of_scope",
+      "reason": "Test-support only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::block_with_timeout",
+      "status": "adapted",
+      "reason": "Task.block_with_timeout.",
+      "implementation": [
+        {
+          "path": "src/core/task_values.c3",
+          "detail": "task_values.c3:123 fn ResultType? Task.block_with_timeout(self, ulong timeout_ms"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/task_values.c3",
+          "detail": "task_values.c3:123 fn ResultType? Task.block_with_timeout(self, ulong timeout_ms"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::dispatcher",
+      "status": "out_of_scope",
+      "reason": "Raw PlatformDispatcher handle; platform ABI stays private.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::idle_time_remaining",
+      "status": "adapted",
+      "reason": "App.idle_time_remaining returns the unmetered default (Windows dispatcher keeps None).",
+      "implementation": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:110 fn ulong? App.idle_time_remaining(&self) { validate_app(sel"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:110 fn ulong? App.idle_time_remaining(&self) { validate_app(sel"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::new",
+      "status": "out_of_scope",
+      "reason": "Executors are owned by App; no public constructor.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::scheduler_executor",
+      "status": "out_of_scope",
+      "reason": "Private scheduler crate type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::spawn",
+      "status": "adapted",
+      "reason": "future::spawn polls a main-thread Task.",
+      "implementation": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::spawn_when_idle",
+      "status": "adapted",
+      "reason": "future::spawn_when_idle runs on the idle lane with optional timeout.",
+      "implementation": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:51 macro Task? spawn_when_idle(origin, StateType state, PollFn poll, u"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:51 macro Task? spawn_when_idle(origin, StateType state, PollFn poll, u"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::spawn_with_priority",
+      "status": "adapted",
+      "reason": "future::spawn_with_priority.",
+      "implementation": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:40 macro Task? spawn_with_priority(origin, gpui::Priority priority, St"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:40 macro Task? spawn_with_priority(origin, gpui::Priority priority, St"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::to_send",
+      "status": "missing",
+      "reason": "No Send foreground executor; AGENTS rules claim no Send/Arc transfer.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::Scope::method::num_cpus",
+      "status": "missing",
+      "reason": "No scoped executor (see BackgroundExecutor.scoped).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::Scope::method::spawn",
+      "status": "missing",
+      "reason": "No scoped executor (see BackgroundExecutor.scoped).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::SendForegroundExecutor::method::spawn",
+      "status": "missing",
+      "reason": "No Send foreground executor; workers hop back via foreground tasks.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::TaskExt::method::detach_and_log_err",
+      "status": "partial",
+      "reason": "Task.detach exists; no log-on-error variant.",
+      "implementation": [
+        {
+          "path": "src/core/task_values.c3",
+          "detail": "task_values.c3:35 fn void? Task.detach(&self) { gpui::release_task(&self.token, "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/task_values.c3",
+          "detail": "task_values.c3:35 fn void? Task.detach(&self) { gpui::release_task(&self.token, "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/executor.rs::TaskExt::method::detach_and_log_err_with_backtrace",
+      "status": "missing",
+      "reason": "No log-on-error detach with backtrace.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::is_empty",
+      "status": "out_of_scope",
+      "reason": "Internal dispatcher queue; C3 background engine keeps a private queue.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::iter",
+      "status": "out_of_scope",
+      "reason": "Internal dispatcher queue.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::new",
+      "status": "out_of_scope",
+      "reason": "Internal dispatcher queue.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::pop",
+      "status": "out_of_scope",
+      "reason": "Internal dispatcher queue.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::spin_try_pop",
+      "status": "out_of_scope",
+      "reason": "Internal dispatcher queue.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::try_iter",
+      "status": "out_of_scope",
+      "reason": "Internal dispatcher queue.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::try_pop",
+      "status": "out_of_scope",
+      "reason": "Internal dispatcher queue.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/queue.rs::PriorityQueueSender::method::send",
+      "status": "out_of_scope",
+      "reason": "Internal dispatcher queue.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/queue.rs::PriorityQueueSender::method::spin_send",
+      "status": "out_of_scope",
+      "reason": "Internal dispatcher queue.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/threaded_dispatcher.rs::ThreadedDispatcher::method::cancel_pending_timers",
+      "status": "out_of_scope",
+      "reason": "Test/benchmark dispatcher, not used by gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/threaded_dispatcher.rs::ThreadedDispatcher::method::debug_state",
+      "status": "out_of_scope",
+      "reason": "Test/benchmark dispatcher.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/threaded_dispatcher.rs::ThreadedDispatcher::method::new",
+      "status": "out_of_scope",
+      "reason": "Test/benchmark dispatcher.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/threaded_dispatcher.rs::ThreadedDispatcher::method::run_ready_main_tasks",
+      "status": "out_of_scope",
+      "reason": "Test/benchmark dispatcher.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/threaded_dispatcher.rs::ThreadedDispatcher::method::run_until_idle",
+      "status": "out_of_scope",
+      "reason": "Test/benchmark dispatcher.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/subscription.rs::Subscription::method::detach",
+      "status": "adapted",
+      "reason": "Subscription.detach clears the handle while the registration stays live.",
+      "implementation": [
+        {
+          "path": "src/core/window_observer_activation.c3",
+          "detail": "window_observer_activation.c3:28 fn void? Subscription.detach(&self){(void)subsc"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_observer_activation.c3",
+          "detail": "window_observer_activation.c3:28 fn void? Subscription.detach(&self){(void)subsc"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/subscription.rs::Subscription::method::join",
+      "status": "missing",
+      "reason": "No combine-two-subscriptions helper.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/subscription.rs::Subscription::method::new",
+      "status": "missing",
+      "reason": "Handles come only from registrations; no callback-on-cancel constructor.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::AsKeystroke::method::as_keystroke",
+      "status": "partial",
+      "reason": "No trait; keystroke::Keystroke is used directly.",
+      "implementation": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:14 struct Keystroke { input::Modifiers modifiers; Name key; InputTe"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:14 struct Keystroke { input::Modifiers modifiers; Name key; InputTe"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::display",
+      "status": "partial",
+      "reason": "BindingDisplay / keyboard::Mapped carry display_key and display_modifiers.",
+      "implementation": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:13 struct Mapped"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:13 struct Mapped"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::from_keystroke",
+      "status": "partial",
+      "reason": "keyboard::Snapshot.map maps a Keystroke to Mapped (native plus display form).",
+      "implementation": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::inner",
+      "status": "missing",
+      "reason": "No KeybindingKeystroke wrapper; Mapped holds key/modifiers directly.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::key",
+      "status": "missing",
+      "reason": "No KeybindingKeystroke wrapper.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::modifiers",
+      "status": "missing",
+      "reason": "No KeybindingKeystroke wrapper.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::new",
+      "status": "partial",
+      "reason": "keyboard::Snapshot.map builds the mapped pair from a Keystroke.",
+      "implementation": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::new_with_mapper",
+      "status": "partial",
+      "reason": "Snapshot.map with Policy (CURRENT_LAYOUT or US_EQUIVALENTS) is the mapper.",
+      "implementation": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:10 enum Policy : uint { CURRENT_LAYOUT, US_EQUIVALENTS }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:10 enum Policy : uint { CURRENT_LAYOUT, US_EQUIVALENTS }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::remove_key_char",
+      "status": "missing",
+      "reason": "No mutable KeybindingKeystroke.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::set_key",
+      "status": "missing",
+      "reason": "No mutable KeybindingKeystroke.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::set_modifiers",
+      "status": "missing",
+      "reason": "No mutable KeybindingKeystroke.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::unparse",
+      "status": "partial",
+      "reason": "Keystroke.format(os) renders; Mapped has no own unparse.",
+      "implementation": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::display",
+      "status": "adapted",
+      "reason": "Keystroke.format(output, os) renders the display string.",
+      "implementation": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::is_ime_in_progress",
+      "status": "partial",
+      "reason": "InputText.present/length exposes the field; no helper predicate.",
+      "implementation": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:13 struct InputText { char[TEXT_LIMIT] storage; uint length; bool p"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:13 struct InputText { char[TEXT_LIMIT] storage; uint length; bool p"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::is_modifier_key",
+      "status": "missing",
+      "reason": "No is-modifier-key predicate on Keystroke (input::modifier_key maps Modifiers to Key only).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::parse",
+      "status": "adapted",
+      "reason": "keystroke::parse(String) with Windows defaults.",
+      "implementation": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:153 fn Keystroke? parse(String source) => parse_internal(source, fa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:153 fn Keystroke? parse(String source) => parse_internal(source, fa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::parse_with_os",
+      "status": "adapted",
+      "reason": "keystroke::parse_with_os.",
+      "implementation": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:154 fn Keystroke? parse_with_os(String source, platform::OperatingS"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:154 fn Keystroke? parse_with_os(String source, platform::OperatingS"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::should_match",
+      "status": "partial",
+      "reason": "Snapshot.matches(target, event, Policy) checks typed vs target both ways.",
+      "implementation": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:128 fn bool? Snapshot.matches(&self, ks::Keystroke* target, input::E"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:128 fn bool? Snapshot.matches(&self, ks::Keystroke* target, input::E"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::unparse",
+      "status": "adapted",
+      "reason": "Keystroke.format.",
+      "implementation": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::with_simulated_ime",
+      "status": "missing",
+      "reason": "No simulated-IME key_char fill for dispatched keystrokes.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::alt",
+      "status": "partial",
+      "reason": "input::ALT flag constant; no constructor method.",
+      "implementation": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:14 const ALT = (Modifiers)4;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:14 const ALT = (Modifiers)4;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::command",
+      "status": "partial",
+      "reason": "Maps to input::SUPER; Windows has no Command modifier.",
+      "implementation": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::command_shift",
+      "status": "partial",
+      "reason": "Combine SUPER plus SHIFT flags; no named constructor.",
+      "implementation": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::control",
+      "status": "partial",
+      "reason": "input::CONTROL flag constant.",
+      "implementation": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:13 const CONTROL = (Modifiers)2;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:13 const CONTROL = (Modifiers)2;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::control_shift",
+      "status": "partial",
+      "reason": "Combine CONTROL plus SHIFT flags; no named constructor.",
+      "implementation": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:13 const CONTROL = (Modifiers)2;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:13 const CONTROL = (Modifiers)2;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::function",
+      "status": "partial",
+      "reason": "input::FUNCTION flag constant.",
+      "implementation": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:16 const FUNCTION = (Modifiers)16;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:16 const FUNCTION = (Modifiers)16;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::is_subset_of",
+      "status": "missing",
+      "reason": "No subset predicate; flags are raw bit masks.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::modified",
+      "status": "missing",
+      "reason": "No modified predicate; compare the flag value to zero.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::none",
+      "status": "partial",
+      "reason": "Zero-valued Modifiers; no named constructor.",
+      "implementation": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:19 fn bool valid_modifiers(Modifiers modifiers) => !((uint)modifiers & ~"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:19 fn bool valid_modifiers(Modifiers modifiers) => !((uint)modifiers & ~"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::number_of_modifiers",
+      "status": "missing",
+      "reason": "No modifier count helper.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::secondary",
+      "status": "missing",
+      "reason": "No platform-secondary modifier selector (Control on Windows).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::secondary_key",
+      "status": "missing",
+      "reason": "No platform-secondary modifier selector.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::shift",
+      "status": "partial",
+      "reason": "input::SHIFT flag constant.",
+      "implementation": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:12 const SHIFT = (Modifiers)1;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:12 const SHIFT = (Modifiers)1;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::super_key",
+      "status": "partial",
+      "reason": "input::SUPER flag constant.",
+      "implementation": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::windows",
+      "status": "partial",
+      "reason": "input::SUPER flag (Windows key).",
+      "implementation": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keys.c3",
+          "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keyboard.rs::PlatformKeyboardLayout::method::id",
+      "status": "adapted",
+      "reason": "keyboard::Snapshot.id carries the layout identifier.",
+      "implementation": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:12 struct Snapshot { platform::OperatingSystem os; ks::Name id; Entr"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:12 struct Snapshot { platform::OperatingSystem os; ks::Name id; Entr"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keyboard.rs::PlatformKeyboardLayout::method::name",
+      "status": "partial",
+      "reason": "Snapshot has id only; no separate display name.",
+      "implementation": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:12 struct Snapshot { platform::OperatingSystem os; ks::Name id; Entr"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:12 struct Snapshot { platform::OperatingSystem os; ks::Name id; Entr"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keyboard.rs::PlatformKeyboardMapper::method::get_key_equivalents",
+      "status": "partial",
+      "reason": "Windows equivalents live inside Snapshot entries; no HashMap accessor.",
+      "implementation": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:11 struct Entry { input::Key key; ks::Name plain, shifted; bool plai"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:11 struct Entry { input::Key key; ks::Name plain, shifted; bool plai"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/keyboard.rs::PlatformKeyboardMapper::method::map_key_equivalent",
+      "status": "adapted",
+      "reason": "Snapshot.map with Policy.US_EQUIVALENTS.",
+      "implementation": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/platform_info.rs::PlatformInfo::method::is_mac",
+      "status": "partial",
+      "reason": "platform::OperatingSystem enum; no is_mac helper (Windows build always false).",
+      "implementation": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:153 fn Keystroke? parse(String source) => parse_internal(source, fa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/keystroke.c3",
+          "detail": "keystroke.c3:153 fn Keystroke? parse(String source) => parse_internal(source, fa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::Menu::method::disabled",
+      "status": "adapted",
+      "reason": "MenuModel.menu(disabled).",
+      "implementation": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:34 fn uint? MenuModel.menu(&self,String name,uint parent=0,bool disable"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:34 fn uint? MenuModel.menu(&self,String name,uint parent=0,bool disable"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::Menu::method::items",
+      "status": "partial",
+      "reason": "MenuNode children by parent index; no items vector accessor.",
+      "implementation": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:39 fn MenuNode? MenuModel.node(&self,uint index)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:39 fn MenuNode? MenuModel.node(&self,uint index)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::Menu::method::new",
+      "status": "adapted",
+      "reason": "MenuModel.menu(name, parent).",
+      "implementation": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:34 fn uint? MenuModel.menu(&self,String name,uint parent=0,bool disable"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:34 fn uint? MenuModel.menu(&self,String name,uint parent=0,bool disable"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::Menu::method::owned",
+      "status": "out_of_scope",
+      "reason": "Rust owned/borrowed duplicate; MenuModel copies labels into fixed storage.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::action",
+      "status": "adapted",
+      "reason": "MenuModel.command(parent, name, action).",
+      "implementation": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::checked",
+      "status": "adapted",
+      "reason": "MenuModel.command(checked).",
+      "implementation": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::disabled",
+      "status": "adapted",
+      "reason": "MenuModel.command(disabled).",
+      "implementation": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::is_checked",
+      "status": "adapted",
+      "reason": "MenuNode.checked field.",
+      "implementation": [
+        {
+          "path": "src/platform/application/values.c3",
+          "detail": "values.c3:13 struct MenuNode"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/platform/application/values.c3",
+          "detail": "values.c3:13 struct MenuNode"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::is_disabled",
+      "status": "adapted",
+      "reason": "MenuNode.disabled field.",
+      "implementation": [
+        {
+          "path": "src/platform/application/values.c3",
+          "detail": "values.c3:13 struct MenuNode"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/platform/application/values.c3",
+          "detail": "values.c3:13 struct MenuNode"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::os_action",
+      "status": "adapted",
+      "reason": "MenuModel.command(os_action).",
+      "implementation": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::os_submenu",
+      "status": "out_of_scope",
+      "reason": "macOS Services submenu; MenuKind.SYSTEM_SERVICES is a no-op on Windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::owned",
+      "status": "out_of_scope",
+      "reason": "Rust owned/borrowed duplicate; MenuModel copies labels.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::separator",
+      "status": "adapted",
+      "reason": "MenuModel.separator.",
+      "implementation": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:37 fn uint? MenuModel.separator(&self,uint parent) => add_node(self,Men"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:37 fn uint? MenuModel.separator(&self,uint parent) => add_node(self,Men"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::submenu",
+      "status": "adapted",
+      "reason": "MenuModel.menu(name, parent) nests a submenu.",
+      "implementation": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:34 fn uint? MenuModel.menu(&self,String name,uint parent=0,bool disable"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "menus.c3:34 fn uint? MenuModel.menu(&self,String name,uint parent=0,bool disable"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform/app_menu.rs::OsMenu::method::owned",
+      "status": "out_of_scope",
+      "reason": "Rust owned/borrowed duplicate; macOS OS-menu kinds only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::clipped_bounds",
+      "status": "partial",
+      "reason": "Path.bounds returns unclipped triangle bounds; no content-mask clip.",
+      "implementation": [
+        {
+          "path": "src/ui/path/ownership.c3",
+          "detail": "ownership.c3:32 fn Bounds? Path.bounds(self) => resource(self)!.bounds;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/ownership.c3",
+          "detail": "ownership.c3:32 fn Bounds? Path.bounds(self) => resource(self)!.bounds;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::curve_to",
+      "status": "adapted",
+      "reason": "path::Builder.curve_to builds quadratic segments.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:45 fn void? Builder.curve_to(&self,Point to,Point control) => push(se"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:45 fn void? Builder.curve_to(&self,Point to,Point control) => push(se"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::line_to",
+      "status": "adapted",
+      "reason": "path::Builder.line_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:44 fn void? Builder.line_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:44 fn void? Builder.line_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::move_to",
+      "status": "adapted",
+      "reason": "path::Builder.move_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:43 fn void? Builder.move_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:43 fn void? Builder.move_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::new",
+      "status": "partial",
+      "reason": "path::fill/stroke create a Builder; Path is a baked immutable triangle resource.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:23 fn Builder fill(FillRule rule=FillRule.EVEN_ODD) => {.options={.fi"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:23 fn Builder fill(FillRule rule=FillRule.EVEN_ODD) => {.options={.fi"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::push_triangle",
+      "status": "out_of_scope",
+      "reason": "Internal triangulation step; C3 triangulates in the native path backend.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::scale",
+      "status": "partial",
+      "reason": "Builder.scale(amount) transforms before build; no post-build scale.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:61 fn void? Builder.scale(&self,float amount)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:61 fn void? Builder.scale(&self,float amount)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::PathVertex::method::scale",
+      "status": "out_of_scope",
+      "reason": "Internal vertex record; C3 uses path::Triangle.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Primitive::method::bounds",
+      "status": "out_of_scope",
+      "reason": "Renderer-private primitive enum; C3 stages gpu::Quad records.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Primitive::method::content_mask",
+      "status": "out_of_scope",
+      "reason": "Renderer-private primitive enum; C3 stages gpu::Quad records.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::PrimitiveBatch::method::label",
+      "status": "out_of_scope",
+      "reason": "Renderer-private batch label.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::batches",
+      "status": "out_of_scope",
+      "reason": "Renderer-private batching; C3 draws staged quads in insertion order.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::clear",
+      "status": "adapted",
+      "reason": "Scene.reset clears staged quads for a new frame.",
+      "implementation": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:69 fn void Scene.reset(&self) { self.count = 0; self.element_count = 0;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:69 fn void Scene.reset(&self) { self.count = 0; self.element_count = 0;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::finish",
+      "status": "out_of_scope",
+      "reason": "Renderer-private sort/finalize; C3 has no draw-order sort stage.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::insert_primitive",
+      "status": "partial",
+      "reason": "Typed Scene.quad/rounded/shadow/path/sprite add records; no generic insert.",
+      "implementation": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:72 fn void? Scene.quad(&self, Rect r, Color color)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:72 fn void? Scene.quad(&self, Rect r, Color color)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::len",
+      "status": "partial",
+      "reason": "Scene.count field; no len method.",
+      "implementation": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:15 sz count;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:15 sz count;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::pop_layer",
+      "status": "partial",
+      "reason": "Scene.@clip scopes clipping; no explicit layer stack.",
+      "implementation": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::push_layer",
+      "status": "partial",
+      "reason": "Scene.@clip scopes clipping; no explicit layer stack.",
+      "implementation": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::replay",
+      "status": "partial",
+      "reason": "View-cache packets replay prior paint output.",
+      "implementation": [
+        {
+          "path": "src/ui/cache_packets.c3",
+          "detail": "cache_packets.c3:7 fn CacheSkip? capture_cache_packets(ui::Scene* scene,uint fir"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/cache_packets.c3",
+          "detail": "cache_packets.c3:7 fn CacheSkip? capture_cache_packets(ui::Scene* scene,uint fir"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::TransformationMatrix::method::apply",
+      "status": "adapted",
+      "reason": "SpriteTransform.apply.",
+      "implementation": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:23 fn SpritePoint SpriteTransform.apply(self,SpritePoint poi"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:23 fn SpritePoint SpriteTransform.apply(self,SpritePoint poi"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::TransformationMatrix::method::compose",
+      "status": "adapted",
+      "reason": "SpriteTransform.compose.",
+      "implementation": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:14 fn SpriteTransform SpriteTransform.compose(self,SpriteTra"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:14 fn SpriteTransform SpriteTransform.compose(self,SpriteTra"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::TransformationMatrix::method::rotate",
+      "status": "adapted",
+      "reason": "SpriteTransform.rotate.",
+      "implementation": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:21 fn SpriteTransform SpriteTransform.rotate(self,float radi"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:21 fn SpriteTransform SpriteTransform.rotate(self,float radi"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::TransformationMatrix::method::scale",
+      "status": "adapted",
+      "reason": "SpriteTransform.scale.",
+      "implementation": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:19 fn SpriteTransform SpriteTransform.scale(self,float x,flo"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:19 fn SpriteTransform SpriteTransform.scale(self,float x,flo"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::TransformationMatrix::method::translate",
+      "status": "adapted",
+      "reason": "SpriteTransform.translate.",
+      "implementation": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:18 fn SpriteTransform SpriteTransform.translate(self,float x"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:18 fn SpriteTransform SpriteTransform.translate(self,float x"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::TransformationMatrix::method::unit",
+      "status": "adapted",
+      "reason": "sprite_identity returns the unit matrix.",
+      "implementation": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:9 fn SpriteTransform sprite_identity() => {1,0,0,1,0,0};"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:9 fn SpriteTransform sprite_identity() => {1,0,0,1,0,0};"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Background::method::as_solid",
+      "status": "partial",
+      "reason": "style::Fill.kind SOLID plus Fill.color; no as_solid accessor.",
+      "implementation": [
+        {
+          "path": "src/ui/style/values.c3",
+          "detail": "values.c3:14 struct Fill { FillKind kind; ui::Color color; ui::LinearGradient gr"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/style/values.c3",
+          "detail": "values.c3:14 struct Fill { FillKind kind; ui::Color color; ui::LinearGradient gr"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Background::method::color_space",
+      "status": "partial",
+      "reason": "GradientSpace on LinearGradient (SRGB or OKLAB).",
+      "implementation": [
+        {
+          "path": "src/ui/gradient.c3",
+          "detail": "gradient.c3:6 enum GradientSpace : uint { SRGB, OKLAB }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/gradient.c3",
+          "detail": "gradient.c3:6 enum GradientSpace : uint { SRGB, OKLAB }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Background::method::is_transparent",
+      "status": "missing",
+      "reason": "No Fill transparency predicate.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Background::method::opacity",
+      "status": "missing",
+      "reason": "No Fill opacity method (Element opacity is a layer property).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::alpha",
+      "status": "missing",
+      "reason": "No Hsla type; ui::Color is linear RGBA (render::color::Linear).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::black",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::blend",
+      "status": "missing",
+      "reason": "No Hsla blend; typography highlight_blend is private.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::blue",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::fade_out",
+      "status": "missing",
+      "reason": "No Hsla fade_out; HighlightStyle fade_out is separate.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::grayscale",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::green",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::is_opaque",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::is_transparent",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::opacity",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::red",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::to_rgb",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::transparent_black",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::white",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::LinearColorStop::method::opacity",
+      "status": "missing",
+      "reason": "ColorStop has no opacity method.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Rgba::method::alpha",
+      "status": "partial",
+      "reason": "Linear.a field; no builder method.",
+      "implementation": [
+        {
+          "path": "src/render/color.c3",
+          "detail": "color.c3:4 struct Linear { float r, g, b, a; }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/render/color.c3",
+          "detail": "color.c3:4 struct Linear { float r, g, b, a; }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Rgba::method::blend",
+      "status": "missing",
+      "reason": "No Rgba blend.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Rgba::method::opacity",
+      "status": "missing",
+      "reason": "No Rgba opacity builder.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/colors.rs::Colors::method::dark",
+      "status": "partial",
+      "reason": "kit::theme dark() Theme; field set differs from Colors.",
+      "implementation": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:21 fn Theme dark() => {"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:21 fn Theme dark() => {"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/colors.rs::Colors::method::for_appearance",
+      "status": "partial",
+      "reason": "dark()/light() chosen by caller; no appearance selector.",
+      "implementation": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:21 fn Theme dark() => {"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:21 fn Theme dark() => {"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/colors.rs::Colors::method::get_global",
+      "status": "partial",
+      "reason": "Theme is a plain value; no global Colors accessor.",
+      "implementation": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:32 fn Theme light() => {"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:32 fn Theme light() => {"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/colors.rs::Colors::method::light",
+      "status": "partial",
+      "reason": "kit::theme light() Theme.",
+      "implementation": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:32 fn Theme light() => {"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:32 fn Theme light() => {"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/colors.rs::DefaultColors::method::default_colors",
+      "status": "partial",
+      "reason": "No DefaultColors trait; Theme defaults only.",
+      "implementation": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:21 fn Theme dark() => {"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:21 fn Theme dark() => {"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::add_polygon",
+      "status": "adapted",
+      "reason": "path::Builder.add_polygon.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:48 fn void? Builder.add_polygon(&self,Point[] points,bool closed=true"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:48 fn void? Builder.add_polygon(&self,Point[] points,bool closed=true"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::arc_to",
+      "status": "adapted",
+      "reason": "path::Builder.arc_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/arcs.c3",
+          "detail": "arcs.c3:4 fn void? Builder.arc_to(&self,Point radii,float rotation_degrees,bool "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/arcs.c3",
+          "detail": "arcs.c3:4 fn void? Builder.arc_to(&self,Point radii,float rotation_degrees,bool "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::build",
+      "status": "adapted",
+      "reason": "render::path Builder.build(registry) triangulates into a Path resource.",
+      "implementation": [
+        {
+          "path": "src/render/path/backend.c3",
+          "detail": "backend.c3:14 fn Path? Builder.build(&self,Registry* registry)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/render/path/backend.c3",
+          "detail": "backend.c3:14 fn Path? Builder.build(&self,Registry* registry)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::build_path",
+      "status": "adapted",
+      "reason": "Builder.build(registry) covers the Path-producing build.",
+      "implementation": [
+        {
+          "path": "src/render/path/backend.c3",
+          "detail": "backend.c3:14 fn Path? Builder.build(&self,Registry* registry)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/render/path/backend.c3",
+          "detail": "backend.c3:14 fn Path? Builder.build(&self,Registry* registry)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::close",
+      "status": "adapted",
+      "reason": "path::Builder.close.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:47 fn void? Builder.close(&self) => push(self,{.verb=Verb.CLOSE});"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:47 fn void? Builder.close(&self) => push(self,{.verb=Verb.CLOSE});"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::cubic_bezier_to",
+      "status": "adapted",
+      "reason": "path::Builder.cubic_bezier_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:46 fn void? Builder.cubic_bezier_to(&self,Point to,Point first,Point "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:46 fn void? Builder.cubic_bezier_to(&self,Point to,Point first,Point "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::curve_to",
+      "status": "adapted",
+      "reason": "path::Builder.curve_to (quadratic).",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:45 fn void? Builder.curve_to(&self,Point to,Point control) => push(se"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:45 fn void? Builder.curve_to(&self,Point to,Point control) => push(se"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::dash_array",
+      "status": "adapted",
+      "reason": "path::Builder.dash_array.",
+      "implementation": [
+        {
+          "path": "src/ui/path/dashes.c3",
+          "detail": "dashes.c3:21 fn void? Builder.dash_array(&self,float[] lengths)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/dashes.c3",
+          "detail": "dashes.c3:21 fn void? Builder.dash_array(&self,float[] lengths)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::fill",
+      "status": "adapted",
+      "reason": "path::fill(rule) starts a fill Builder.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:23 fn Builder fill(FillRule rule=FillRule.EVEN_ODD) => {.options={.fi"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:23 fn Builder fill(FillRule rule=FillRule.EVEN_ODD) => {.options={.fi"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::line_to",
+      "status": "adapted",
+      "reason": "path::Builder.line_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:44 fn void? Builder.line_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:44 fn void? Builder.line_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::move_to",
+      "status": "adapted",
+      "reason": "path::Builder.move_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:43 fn void? Builder.move_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:43 fn void? Builder.move_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::relative_arc_to",
+      "status": "adapted",
+      "reason": "path::Builder.relative_arc_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/arcs.c3",
+          "detail": "arcs.c3:11 fn void? Builder.relative_arc_to(&self,Point radii,float rotation_deg"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/arcs.c3",
+          "detail": "arcs.c3:11 fn void? Builder.relative_arc_to(&self,Point radii,float rotation_deg"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::rotate",
+      "status": "adapted",
+      "reason": "path::Builder.rotate(degrees).",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:66 fn void? Builder.rotate(&self,float degrees)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:66 fn void? Builder.rotate(&self,float degrees)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::scale",
+      "status": "adapted",
+      "reason": "path::Builder.scale.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:61 fn void? Builder.scale(&self,float amount)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:61 fn void? Builder.scale(&self,float amount)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::stroke",
+      "status": "adapted",
+      "reason": "path::stroke(width) starts a stroke Builder.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:24 fn Builder stroke(float width) { Builder result=fill(); result.opt"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:24 fn Builder stroke(float width) { Builder result=fill(); result.opt"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::transform",
+      "status": "adapted",
+      "reason": "path::Builder.transform.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:57 fn void? Builder.transform(&self,Transform transform)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:57 fn void? Builder.transform(&self,Transform transform)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::translate",
+      "status": "adapted",
+      "reason": "path::Builder.translate.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:59 fn void? Builder.translate(&self,Point point)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:59 fn void? Builder.translate(&self,Point point)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::with_style",
+      "status": "partial",
+      "reason": "Builder.set_options replaces style/options; no PathStyle enum builder.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:33 fn void? Builder.set_options(&self,Options options)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:33 fn void? Builder.set_options(&self,Options options)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::BoxShadow::method::blur_radius",
+      "status": "partial",
+      "reason": "blur is a box_shadow() argument and BoxShadow field; no builder method.",
+      "implementation": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::BoxShadow::method::inset",
+      "status": "partial",
+      "reason": "inset is a box_shadow() argument and BoxShadow field.",
+      "implementation": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::BoxShadow::method::new",
+      "status": "adapted",
+      "reason": "box_shadow(x, y, color, blur, spread, inset) validated constructor.",
+      "implementation": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:9 fn BoxShadow? box_shadow(float x,float y,Color color,float blur=0,fl"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:9 fn BoxShadow? box_shadow(float x,float y,Color color,float blur=0,fl"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::BoxShadow::method::spread_radius",
+      "status": "partial",
+      "reason": "spread is a box_shadow() argument and BoxShadow field.",
+      "implementation": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::Fill::method::color",
+      "status": "adapted",
+      "reason": "style::Fill.kind/color plus FillKind.SOLID.",
+      "implementation": [
+        {
+          "path": "src/ui/style/values.c3",
+          "detail": "values.c3:14 struct Fill { FillKind kind; ui::Color color; ui::LinearGradient gr"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/style/values.c3",
+          "detail": "values.c3:14 struct Fill { FillKind kind; ui::Color color; ui::LinearGradient gr"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::HighlightStyle::method::color",
+      "status": "partial",
+      "reason": "HighlightStyle built from a TextRefinement color; no color accessor.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/values.c3",
+          "detail": "values.c3:65 fn HighlightStyle highlight_style(TextRefinement refinement={},floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/values.c3",
+          "detail": "values.c3:65 fn HighlightStyle highlight_style(TextRefinement refinement={},floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::HighlightStyle::method::highlight",
+      "status": "partial",
+      "reason": "TextStyle.highlight applies a HighlightStyle; no HighlightStyle-on-HighlightStyle merge.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/highlight.c3",
+          "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightStyle highlight)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/highlight.c3",
+          "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightStyle highlight)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::ObjectFit::method::get_bounds",
+      "status": "partial",
+      "reason": "ImageFit supports CONTAIN, STRETCH and COVER only; no ScaleDown or None.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:26 enum ImageFit { CONTAIN, STRETCH, COVER }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:26 enum ImageFit { CONTAIN, STRETCH, COVER }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::Style::method::has_opaque_background",
+      "status": "missing",
+      "reason": "No opaque-background predicate for occlusion.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::Style::method::overflow_mask",
+      "status": "partial",
+      "reason": "Overflow clipping via Scene.@clip and element clip; no overflow_mask value.",
+      "implementation": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::Style::method::paint",
+      "status": "partial",
+      "reason": "Element tree paints quads, borders and shadows directly; no Style.paint entry.",
+      "implementation": [
+        {
+          "path": "src/ui/style/element.c3",
+          "detail": "element.c3:99 fn Element? Element.refine(self,style::Refinement patch)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/style/element.c3",
+          "detail": "element.c3:99 fn Element? Element.refine(self,style::Refinement patch)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::Style::method::text_style",
+      "status": "partial",
+      "reason": "TextRefinement.resolve derives the text style from refinements.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/refinement.c3",
+          "detail": "refinement.c3:40 fn TextStyle? TextRefinement.resolve(self,TextStyle base=text_s"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/refinement.c3",
+          "detail": "refinement.c3:40 fn TextStyle? TextRefinement.resolve(self,TextStyle base=text_s"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::TextStyle::method::font",
+      "status": "partial",
+      "reason": "TextStyle.font_face field holds the text::Font; no font() method.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/values.c3",
+          "detail": "values.c3:16 struct TextStyle"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/values.c3",
+          "detail": "values.c3:16 struct TextStyle"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::TextStyle::method::highlight",
+      "status": "adapted",
+      "reason": "TextStyle.highlight(HighlightStyle).",
+      "implementation": [
+        {
+          "path": "src/ui/typography/highlight.c3",
+          "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightStyle highlight)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/highlight.c3",
+          "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightStyle highlight)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::TextStyle::method::line_height_in_pixels",
+      "status": "adapted",
+      "reason": "TextStyle.line_height_in_pixels(rem_size).",
+      "implementation": [
+        {
+          "path": "src/ui/typography/resolve.c3",
+          "detail": "resolve.c3:12 fn float? TextStyle.line_height_in_pixels(self,float rem_size=16)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/resolve.c3",
+          "detail": "resolve.c3:12 fn float? TextStyle.line_height_in_pixels(self,float rem_size=16)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::TextStyle::method::to_run",
+      "status": "adapted",
+      "reason": "TextStyle.to_run(length).",
+      "implementation": [
+        {
+          "path": "src/ui/typography/resolve.c3",
+          "detail": "resolve.c3:27 fn text::TextRun? TextStyle.to_run(self,uint length)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/resolve.c3",
+          "detail": "resolve.c3:27 fn text::TextRun? TextStyle.to_run(self,uint length)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::AnimationPhase::method::clamp",
+      "status": "adapted",
+      "reason": "AnimationPhase.clamp.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:37 fn AnimationPhase? AnimationPhase.clamp(self,float first=0,f"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:37 fn AnimationPhase? AnimationPhase.clamp(self,float first=0,f"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::AnimationPhase::method::interpolate",
+      "status": "adapted",
+      "reason": "AnimationPhase.interpolate.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:43 fn float? AnimationPhase.interpolate(self,float from,float t"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:43 fn float? AnimationPhase.interpolate(self,float from,float t"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::AnimationPhase::method::interpolate_between",
+      "status": "adapted",
+      "reason": "AnimationPhase.interpolate_between.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:51 fn float? AnimationPhase.interpolate_between(self,float star"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:51 fn float? AnimationPhase.interpolate_between(self,float star"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::AnimationPhase::method::interpolate_between_clamped",
+      "status": "adapted",
+      "reason": "interpolate_between with clamped=true.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:51 fn float? AnimationPhase.interpolate_between(self,float star"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:51 fn float? AnimationPhase.interpolate_between(self,float star"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::AnimationPhase::method::interpolate_clamped",
+      "status": "adapted",
+      "reason": "AnimationPhase.interpolate_clamped.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:50 fn float? AnimationPhase.interpolate_clamped(self,float from"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:50 fn float? AnimationPhase.interpolate_clamped(self,float from"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::Interpolate::method::interpolate",
+      "status": "partial",
+      "reason": "Float interpolation only; no generic Interpolate trait for Point/Hsla.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:43 fn float? AnimationPhase.interpolate(self,float from,float t"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:43 fn float? AnimationPhase.interpolate(self,float from,float t"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringAnimation::method::from",
+      "status": "adapted",
+      "reason": "SpringAnimation.from.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:40 fn SpringAnimation SpringAnimation.from(self,float initial) "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:40 fn SpringAnimation SpringAnimation.from(self,float initial) "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringAnimation::method::new",
+      "status": "adapted",
+      "reason": "spring_animation(config, target).",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig config,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig config,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringAnimation::method::playback",
+      "status": "adapted",
+      "reason": "SpringAnimation.with_playback and SpringPlayback.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:42 fn SpringAnimation SpringAnimation.with_playback(self,Spring"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:42 fn SpringAnimation SpringAnimation.with_playback(self,Spring"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringAnimation::method::to",
+      "status": "partial",
+      "reason": "Target is the spring_animation constructor argument; no to() setter.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig config,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig config,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringAnimation::method::with_epsilon",
+      "status": "adapted",
+      "reason": "SpringAnimation.with_epsilon.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:41 fn SpringAnimation SpringAnimation.with_epsilon(self,float e"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:41 fn SpringAnimation SpringAnimation.with_epsilon(self,float e"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::canonical",
+      "status": "adapted",
+      "reason": "SpringConfig.canonical returns SpringParameters.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:28 fn SpringParameters? SpringConfig.canonical(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:28 fn SpringParameters? SpringConfig.canonical(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::is_settled",
+      "status": "adapted",
+      "reason": "SpringConfig.is_settled.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:50 fn bool? SpringConfig.is_settled(self,SpringState state,float "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:50 fn bool? SpringConfig.is_settled(self,SpringState state,float "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::new",
+      "status": "adapted",
+      "reason": "spring(stiffness, damping, mass).",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:27 fn SpringConfig spring(float stiffness,float damping,float m"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:27 fn SpringConfig spring(float stiffness,float damping,float m"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::propagator",
+      "status": "adapted",
+      "reason": "SpringConfig.propagator.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:5 fn SpringMatrix? SpringConfig.propagator(self,float seconds)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:5 fn SpringMatrix? SpringConfig.propagator(self,float seconds)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::settle_time",
+      "status": "adapted",
+      "reason": "SpringConfig.settle_time.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_settle.c3",
+          "detail": "spring_settle.c3:23 fn SpringDuration? SpringConfig.settle_time(self,SpringState"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_settle.c3",
+          "detail": "spring_settle.c3:23 fn SpringDuration? SpringConfig.settle_time(self,SpringState"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::step",
+      "status": "adapted",
+      "reason": "SpringConfig.step.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:31 fn SpringState? SpringConfig.step(self,SpringState state,float"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:31 fn SpringState? SpringConfig.step(self,SpringState state,float"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::step_ramp",
+      "status": "adapted",
+      "reason": "SpringConfig.step_ramp.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:39 fn SpringState? SpringConfig.step_ramp(self,SpringState state,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:39 fn SpringState? SpringConfig.step_ramp(self,SpringState state,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringTarget::method::resolve",
+      "status": "missing",
+      "reason": "No SpringTarget trait (spring targets are plain floats).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringTarget::method::target",
+      "status": "missing",
+      "reason": "No SpringTarget trait.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/util.rs::FluentBuilder::method::map",
+      "status": "missing",
+      "reason": "No closure-based builder combinator; C3 callers branch with plain if.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/util.rs::FluentBuilder::method::when",
+      "status": "missing",
+      "reason": "No closure-based conditional builder; plain if.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/util.rs::FluentBuilder::method::when_else",
+      "status": "missing",
+      "reason": "No closure-based conditional builder; plain if/else.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/util.rs::FluentBuilder::method::when_none",
+      "status": "missing",
+      "reason": "No Option-based conditional builder.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/util.rs::FluentBuilder::method::when_some",
+      "status": "missing",
+      "reason": "No Option-based conditional builder.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/util.rs::FutureExt::method::with_timeout",
+      "status": "partial",
+      "reason": "Task.block_with_timeout and Context.sleep_until bound waits; no future combinator.",
+      "implementation": [
+        {
+          "path": "src/core/task_values.c3",
+          "detail": "task_values.c3:123 fn ResultType? Task.block_with_timeout(self, ulong timeout_ms"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/task_values.c3",
+          "detail": "task_values.c3:123 fn ResultType? Task.block_with_timeout(self, ulong timeout_ms"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gestures.rs::OngoingScroll::method::filter",
+      "status": "missing",
+      "reason": "No dominant-axis scroll filter; input::ScrollEvent carries raw delta and touch_phase.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gestures.rs::PlatformGestures::method::native_recognizers",
+      "status": "out_of_scope",
+      "reason": "Trait default (empty); gpui_windows does not implement PlatformGestures.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gestures.rs::PlatformGestures::method::tuning",
+      "status": "out_of_scope",
+      "reason": "Trait default; gpui_windows does not implement PlatformGestures.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gestures.rs::ScrollPhysics::method::android",
+      "status": "out_of_scope",
+      "reason": "Android-only scroll physics preset.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/gestures.rs::ScrollPhysics::method::ios",
+      "status": "out_of_scope",
+      "reason": "iOS-only scroll physics preset.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/svg_renderer.rs::SvgRenderer::method::new",
+      "status": "adapted",
+      "reason": "svg::Registry.init and Cache init create the renderer state.",
+      "implementation": [
+        {
+          "path": "src/assets/svg/document.c3",
+          "detail": "document.c3:18 struct Registry { Registry* anchor; Leases leases; uint thread; b"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/svg/document.c3",
+          "detail": "document.c3:18 struct Registry { Registry* anchor; Leases leases; uint thread; b"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/svg_renderer.rs::SvgRenderer::method::parse_svg",
+      "status": "adapted",
+      "reason": "svg::parse(registry, bytes) yields a Document.",
+      "implementation": [
+        {
+          "path": "src/assets/svg/document.c3",
+          "detail": "document.c3:38 fn Document? parse(Registry* registry,String bytes)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/svg/document.c3",
+          "detail": "document.c3:38 fn Document? parse(Registry* registry,String bytes)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/svg_renderer.rs::SvgRenderer::method::render_parsed",
+      "status": "adapted",
+      "reason": "Document.rasterize(images, size, mode).",
+      "implementation": [
+        {
+          "path": "src/assets/svg/document.c3",
+          "detail": "document.c3:61 fn image::Owner? Document.rasterize(self,image::Registry* images,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/svg/document.c3",
+          "detail": "document.c3:61 fn image::Owner? Document.rasterize(self,image::Registry* images,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/svg_renderer.rs::SvgRenderer::method::render_single_frame",
+      "status": "adapted",
+      "reason": "Cache.rasterize(path, size, mode) renders one frame with caching.",
+      "implementation": [
+        {
+          "path": "src/assets/svg/cache.c3",
+          "detail": "cache.c3:98 fn image::Owner? Cache.rasterize(&self,String path,image::Size size,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/svg/cache.c3",
+          "detail": "cache.c3:98 fn image::Owner? Cache.rasterize(&self,String path,image::Size size,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window/a11y.rs::A11ySubtreeBuilder::method::parent_node",
+      "status": "partial",
+      "reason": "accessibility Frame.push opens the parent node; no mutable parent accessor.",
+      "implementation": [
+        {
+          "path": "src/accessibility/frame.c3",
+          "detail": "frame.c3:21 fn bool? Frame.push(self,NodeId id,Role role,bool synthetic=false)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/accessibility/frame.c3",
+          "detail": "frame.c3:21 fn bool? Frame.push(self,NodeId id,Role role,bool synthetic=false)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window/a11y.rs::A11ySubtreeBuilder::method::push_child",
+      "status": "partial",
+      "reason": "Frame.push/leaf with synthetic=true adds a synthetic child node.",
+      "implementation": [
+        {
+          "path": "src/accessibility/frame.c3",
+          "detail": "frame.c3:42 fn bool? Frame.leaf(self,NodeId id,Role role,bool synthetic=false)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/accessibility/frame.c3",
+          "detail": "frame.c3:42 fn bool? Frame.leaf(self,NodeId id,Role role,bool synthetic=false)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window/a11y.rs::A11ySubtreeBuilder::method::synthetic_node_id",
+      "status": "adapted",
+      "reason": "synthetic_id(parent, key) derives a stable child id.",
+      "implementation": [
+        {
+          "path": "src/accessibility/lifetime.c3",
+          "detail": "lifetime.c3:87 fn NodeId synthetic_id(NodeId parent,ulong key) => derive_id(pare"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/accessibility/lifetime.c3",
+          "detail": "lifetime.c3:87 fn NodeId synthetic_id(NodeId parent,ulong key) => derive_id(pare"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window/prompts.rs::PromptHandle::method::with_view",
+      "status": "missing",
+      "reason": "Only native PromptOptions prompts; no custom prompt view handle.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/taffy.rs::AvailableSpace::method::min_size",
+      "status": "adapted",
+      "reason": "layout min_size() yields the min-content SpaceSize.",
+      "implementation": [
+        {
+          "path": "src/ui/layout/measurement.c3",
+          "detail": "measurement.c3:18 fn SpaceSize min_size() => {min_content(),min_content()};"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/layout/measurement.c3",
+          "detail": "measurement.c3:18 fn SpaceSize min_size() => {min_content(),min_content()};"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/inspector.rs::Inspector::method::active_element_id",
+      "status": "out_of_scope",
+      "reason": "Inspector developer tool; not part of the shipped Windows app.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/inspector.rs::Inspector::method::is_picking",
+      "status": "out_of_scope",
+      "reason": "Inspector developer tool.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/inspector.rs::Inspector::method::render_inspector_states",
+      "status": "out_of_scope",
+      "reason": "Inspector developer tool.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/inspector.rs::Inspector::method::start_picking",
+      "status": "out_of_scope",
+      "reason": "Inspector developer tool.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/inspector.rs::FunctionReflection::method::invoke",
+      "status": "out_of_scope",
+      "reason": "Inspector reflection helper (developer tool).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/debug_overlay.rs::DebugFrameOverlayMode::method::next",
+      "status": "missing",
+      "reason": "No frame-time debug overlay.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
     }
   ]
 }
