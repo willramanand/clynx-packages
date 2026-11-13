@@ -111,6 +111,7 @@
     "src/render/primitives.c3",
     "src/render/color.c3",
     "src/render/color_hsla.c3",
+    "src/render/material_math.c3",
     "tests/support/platform.c3",
     "tests/support/credentials.c3",
     "tests/support/main.c3",

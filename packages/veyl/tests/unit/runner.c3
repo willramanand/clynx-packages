@@ -81,6 +81,7 @@ import decode_pixels_checks;
 import file_read_checks;
 import image_cache_checks;
 import color_hsla_checks;
+import material_math_checks;
 import focus_action_checks,tab_group_checks;
 import view_cache_nested_checks;
 import view_cache_list_checks,view_cache_decoration_checks;
@@ -249,6 +250,7 @@ fn void run()
     file_read_checks::run();
     image_cache_checks::run();
     color_hsla_checks::run();
+    material_math_checks::run();
     list_state_checks::run();
     clipboard_item_checks::run();native_clipboard_item_checks::run();
     typography_checks::run();
