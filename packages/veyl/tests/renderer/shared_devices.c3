@@ -85,7 +85,7 @@ fn void hidden(gpu::PixelBackend backend)
         check(context.references==1 && gpu::draw(owners[1-closing],quad[..])!!,"Surviving window still presents after either peer closes");
         // Invoke the actual callback adapter after one State has been freed.
         gpu::gpu_error(null,w::ERROR_TYPE_VALIDATION,{},context,null);
-        check(gpu::errors(owners[1-closing])!!==1 && @fault_is(gpu::draw(owners[1-closing],quad[..]),gpu::RENDER_FAILED),"Callback mailbox survives origin State and poisons the shared device consistently");
+        check(gpu::errors(owners[1-closing])!!==1 && gpu::draw(owners[1-closing],quad[..])!!,"Callback mailbox survives origin State; the recorded error never latches the surviving window");
         gpu::RendererOwner healthy=gpu::open_backend_with_options(&registry,options,backend.backend,backend.factory)!!;
         check(gpu::state_for(healthy)!!.context!=context && !gpu::errors(healthy)!!,"Poisoned context cannot be reused by a new window");healthy.release()!!;
         owners[1-closing].release()!!;registry.close()!!;

@@ -47,7 +47,12 @@ struct State @private
     w::WGPUSurfaceConfiguration config;
     bool configured,modal_polling;platform::preferences::FrameBinding frame_preferences;
     windowing::BackgroundStatus background;
-    uint retries;
+    uint retries; // consecutive failed frames; reset by a presented frame
+    uint error_baseline; // shared context.errors value already recorded here
+    RendererDiagnostics diagnostics;
+    // Test-only fault seams; null in production. Replaced by recovery.
+    FrameObserver frame_observer;
+    AcquireObserver acquire_observer;
     bool adapter_callback_seen;
     bool device_callback_seen;
     input::Size input;
@@ -55,6 +60,8 @@ struct State @private
     // water count. Owning slice: whole-State recovery takes it by copy+clear.
     Quad[] staging;
 }
+alias FrameObserver @private = fn void(State* state, w::WGPUCommandEncoder encoder);
+alias AcquireObserver @private = fn w::WGPUSurfaceGetCurrentTextureStatus(State* state, w::WGPUSurfaceGetCurrentTextureStatus status);
 struct Renderer { State* state; }
 alias RendererRegistry = lease::Registry{Renderer};
 alias RendererOwner = lease::Owner{Renderer};
@@ -375,6 +382,7 @@ fn void? initialize_window_gpu(State* state,uint width,uint height,w::WGPUBacken
     observe_init(observer,"surface_configured")!;
     create_pipeline(state)!;
     observe_init(observer,"pipeline_created")!;
+    state.error_baseline=state.context.errors.load();
     if(share_device)publish_device_context(state.context);
 }
 
@@ -579,53 +587,81 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] imag
 }
 fn bool? draw_current_device(RendererOwner owner,State* state,input::Size actual,Quad[] quads,char[] pixels,char[] image_pixels,image::Page[] image_pages) @private
 {
-    uint width=actual.width;uint height=actual.height;
     validate_subpixel_support(state,quads,state.background.requested==windowing::BackgroundAppearance.OPAQUE)!;
-    if(state.context.errors.load())return RENDER_FAILED~;
+    // Errors reported since the last frame are recorded, never latched.
+    (void)take_uncaptured_errors(state);
     prepare_image_pages(state,image_pages)!;
     RendererOwner preference_pin;
     if(state.frame_preferences.policy==platform::preferences::FollowPolicy.FOLLOW_SYSTEM&&state.frame_preferences.dirty)preference_pin=owner.clone()!;
     defer if(preference_pin.registry)preference_pin.release()!!;
     refresh_frame_preferences(state)!;
+    push_error_scopes(state);
+    bool? presented=draw_scoped_frame(state,actual.width,actual.height,quads,pixels,image_pixels,image_pages);
+    uint captured=pop_error_scopes(state);
+    w::wgpuInstanceProcessEvents(state.instance);
+    captured+=take_uncaptured_errors(state);
+    // Loss keeps its own path: draw() retains the scene and recovers next draw.
+    if(state.context.lost.load())return RENDER_FAILED~;
+    if(captured){drop_frame(state);return false;}
+    bool shown=presented!;
+    if(shown)state.retries=0;
+    return shown;
+}
+// Runs inside the frame's validation/out-of-memory error scopes.
+fn bool? draw_scoped_frame(State* state,uint width,uint height,Quad[] quads,char[] pixels,char[] image_pixels,image::Page[] image_pages) @private
+{
     // The pinned native surface-acquire entry treats core device errors as
     // fatal. Queue uploads report loss through the checked error callback,
     // so perform them before any surface reconfigure/acquire on that device.
     upload_scene(state,width,height,quads,pixels,image_pixels,image_pages);
-    if(state.context.errors.load())return RENDER_FAILED~;
+    if(state.context.lost.load())return RENDER_FAILED~;
     if (state.config.width != width || state.config.height != height)
     {
         state.config.width = width;
         state.config.height = height;
         w::wgpuSurfaceConfigure(state.surface, &state.config);
+        state.configured = true;
     }
 
     w::WGPUSurfaceTexture acquired = w::init_surface_texture();
     w::wgpuSurfaceGetCurrentTexture(state.surface, &acquired);
     Frame frame = { .texture = acquired.texture };
     defer close_frame(&frame);
-    if (acquired.status != w::SURFACE_GET_CURRENT_TEXTURE_STATUS_SUCCESS_OPTIMAL &&
-        acquired.status != w::SURFACE_GET_CURRENT_TEXTURE_STATUS_SUCCESS_SUBOPTIMAL)
+    w::WGPUSurfaceGetCurrentTextureStatus status=acquired.status;
+    if(state.acquire_observer)status=state.acquire_observer(state,status);
+    if (status != w::SURFACE_GET_CURRENT_TEXTURE_STATUS_SUCCESS_OPTIMAL &&
+        status != w::SURFACE_GET_CURRENT_TEXTURE_STATUS_SUCCESS_SUBOPTIMAL)
     {
-        if (acquired.status == w::SURFACE_GET_CURRENT_TEXTURE_STATUS_OUTDATED ||
-            acquired.status == w::SURFACE_GET_CURRENT_TEXTURE_STATUS_LOST)
+        if ((uint)status == (uint)w::SURFACE_GET_CURRENT_TEXTURE_STATUS_OCCLUDED) return false;
+        if (status == w::SURFACE_GET_CURRENT_TEXTURE_STATUS_TIMEOUT ||
+            status == w::SURFACE_GET_CURRENT_TEXTURE_STATUS_OUTDATED ||
+            status == w::SURFACE_GET_CURRENT_TEXTURE_STATUS_LOST)
         {
-            if (++state.retries > 3) return RENDER_FAILED~;
-            w::wgpuSurfaceConfigure(state.surface, &state.config);
-            win::invalidate(state.window);
+            // Retire any surface texture before touching the configuration.
+            close_frame(&frame);
+            reconfigure_surface(state);
             return false;
         }
-        if (acquired.status == w::SURFACE_GET_CURRENT_TEXTURE_STATUS_TIMEOUT ||
-            (uint)acquired.status == (uint)w::SURFACE_GET_CURRENT_TEXTURE_STATUS_OCCLUDED) return false;
         return RENDER_FAILED~;
     }
-    state.retries = 0;
     render::color::Linear clear=background_clear(state)!;
     encode_pass(state,&frame,quads,clear)!;
+    if(state.frame_observer)state.frame_observer(state,frame.encoder);
     submit_frame(state,&frame)!;
     if (w::wgpuSurfacePresent(state.surface) != w::STATUS_SUCCESS) return RENDER_FAILED~;
-    w::wgpuInstanceProcessEvents(state.instance);
-    if (state.context.errors.load()) return RENDER_FAILED~;
     return true;
+}
+// Failed acquisition: reconfigure and retry with a bounded self-scheduled
+// redraw (drop_frame). Repeated failures fully unconfigure first. No latch:
+// every later draw attempts acquisition again.
+fn void reconfigure_surface(State* state) @private
+{
+    state.diagnostics.acquire_failures++;
+    if(state.retries>=3 && state.configured)w::wgpuSurfaceUnconfigure(state.surface);
+    w::wgpuSurfaceConfigure(state.surface,&state.config);
+    state.configured=true;
+    state.diagnostics.surface_reconfigures++;
+    drop_frame(state);
 }
 fn bool? text_input(RendererOwner owner, input::TextInput settings) @nodiscard
 {
@@ -633,7 +669,13 @@ fn bool? text_input(RendererOwner owner, input::TextInput settings) @nodiscard
     return win::text_input(state.window, settings);
 }
 
-fn uint? errors(RendererOwner owner) @nodiscard => state_for(owner)!.context.errors.load();
+// Uncaptured device errors on the (possibly shared) context plus errors this
+// renderer's own frame scopes captured. Diagnostic only; never gates drawing.
+fn uint? errors(RendererOwner owner) @nodiscard
+{
+    State* state=state_for(owner)!;
+    return state.context.errors.load()+state.diagnostics.validation_errors+state.diagnostics.out_of_memory_errors;
+}
 fn ulong ticks() => platform::ticks();
 
 // Diagnostic only: validates the real pipeline without a window/surface/present.
