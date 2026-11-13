@@ -1,8 +1,8 @@
 module hit_test_checks;
 import input,input::listeners @public,input::listeners::capture,gpui @public,gpui::entity @public;
-import ui,ui::elements @public,ui::views @public,ui::view,ui::custom,ui::container_query,gpu,std::io,libc;
+import ui,ui::elements @public,ui::views @public,ui::view,ui::custom,ui::container_query,ui::list @public,gpu,std::io,libc;
 alias views=module ui::views;alias view=module ui::view;alias custom=module ui::custom;alias query=module ui::container_query;
-alias el=module ui::elements;alias entity=module gpui::entity;alias lc=module input::listeners::capture;alias ls=module input::listeners;
+alias li=module ui::list;alias el=module ui::elements;alias entity=module gpui::entity;alias lc=module input::listeners::capture;alias ls=module input::listeners;
 fn void check(bool value,String message){if(!value){io::eprintfn("HIT TEST FAILED: %s",message);libc::exit(1);}}
 macro bool @fault_is(#expression,fault expected){if(catch error=#expression)return error==expected;return false;}
 const LOG=64;
@@ -465,10 +465,121 @@ fn void reserved_tooltip_key() @noinline
     check(@fault_is(reserved_key_frame(f),el::INVALID_ELEMENT),"User content cannot claim the root tooltip key");
     f.close();
 }
+// Verifier blocker: list and cache builders need layout re-entry or cache
+// resolution that the prepaint-time tooltip body never gets. They are refused
+// with TOOLTIP_UNSUPPORTED and the failed tooltip resets so later frames work.
+enum TipBody { UNIFORM, VARIABLE, CACHED, FAIL_ONCE, PREPAINT_FAIL }
+TipBody tip_body;fault tip_fault;uint tip_failures;
+el::ScrollHandle tip_handle;li::State tip_model;CacheFixture* tip_cache;
+fn custom::Layout{Probe,Unit,Unit}? failing_request(Probe* value,el::CustomContext context)=>{{20,10},{true}};
+fn Unit? failing_prepaint(Probe* value,Unit* layout,el::CustomContext context)=>el::CUSTOM_INVALID~;
+fn void? failing_paint(Probe* value,Unit* layout,Unit* state,el::CustomContext context){}
+fn void? plain_cached_render(entity::Context{Model} model,el::ComposeContext builder){(void)builder.add(el::box((el::Key)21,10).width(el::px(10)))!;}
+fn void? body_tip(el::Frame frame,el::Node tooltip,void* context)
+{
+    tip_fault={};
+    switch(tip_body)
+    {
+        case UNIFORM:
+            if(catch err=frame.uniform_list(tooltip,el::box((el::Key)20,60).width(el::px(80)),{10,20,1,false},tip_handle)){tip_fault=err;return err~;}
+        case VARIABLE:
+            if(catch err=frame.variable_list(tooltip,el::box((el::Key)20,60).width(el::px(80)),tip_model,tip_handle)){tip_fault=err;return err~;}
+        case CACHED:
+            if(catch err=tip_cache.cached.mount(frame,tooltip,el::box((el::Key)20,40).width(el::px(100)).column(0,0))){tip_fault=err;return err~;}
+        case FAIL_ONCE:
+            if(tip_failures++==0)return el::INVALID_ELEMENT~;
+            (void)frame.add(tooltip,el::box((el::Key)9,12).width(el::px(30)))!;
+        case PREPAINT_FAIL:
+            (void)custom::add{Probe,Unit,Unit}(frame,tooltip,el::box((el::Key)20,0).height(el::content()),{},{.request=&failing_request,.prepaint=&failing_prepaint,.paint=&failing_paint})!;
+    }
+}
+fn void? render_tip(Fixture* f)
+{
+    f.tree.@frame({0,0,200,200},root();el::Frame frame){(void)frame.add(frame.root()!,target().tooltip(&body_tip))!;frame.finish()!;}!;
+}
+fn void tooltip_body_case(TipBody body,String refused,String recovered) @noinline
+{
+    Fixture* f=fixture();tip_body=body;tip_failures=0;
+    el::ScrollRegistry registry;registry.init(&f.app)!!;tip_handle=registry.create()!!;
+    li::Registry lists;lists.init(&f.app)!!;tip_model=lists.create(3)!!;tip_model.reset_with_uniform_height(3,20)!!;
+    CacheFixture* c=mem::new(CacheFixture);tip_cache=c;
+    c.erased.init(&f.app)!!;view::View{Model} typed=view::clone_entity{Model}(&f.app,f.model,&plain_cached_render)!!;c.source=view::erase{Model}(&c.erased,&typed)!!;
+    c.caches.init(&f.app)!!;c.cached=c.caches.cache_clone(c.source)!!;
+    render_tip(f)!!;
+    send(f,mouse(input::Kind.MOVE,10,10));advance(f,500);
+    if(body==TipBody.UNIFORM || body==TipBody.VARIABLE || body==TipBody.CACHED)
+    {
+        check(@fault_is(render_tip(f),el::TOOLTIP_UNSUPPORTED) && tip_fault==el::TOOLTIP_UNSUPPORTED,refused);
+    }
+    else if(body==TipBody.FAIL_ONCE)
+    {
+        check(@fault_is(render_tip(f),el::INVALID_ELEMENT),refused);
+    }
+    else
+    {
+        check(@fault_is(render_tip(f),el::CUSTOM_INVALID),refused);
+    }
+    // Pointer still over the source: the failed tooltip must not be rebuilt.
+    check(@ok(render_tip(f)) && !tooltip_painted(f),recovered);
+    send(f,mouse(input::Kind.MOVE,150,150));
+    check(@ok(render_tip(f)) && !tooltip_painted(f),"Frame after leaving the source succeeds");
+    // A fresh hover shows the tooltip again once the builder can succeed.
+    if(body==TipBody.FAIL_ONCE)
+    {
+        send(f,mouse(input::Kind.MOVE,10,10));advance(f,500);
+        check(@ok(render_tip(f)) && tooltip_painted(f),"A fresh hover rebuilds the tooltip after a failed build");
+    }
+    f.tree.close()!!;c.cached.release()!!;c.caches.close()!!;c.source.release()!!;c.erased.close()!!;mem::free(c);
+    tip_model.release()!!;lists.close()!!;tip_handle.release()!!;registry.close()!!;
+    f.listeners.close()!!;f.model.release()!!;f.store.close()!!;f.app.close()!!;mem::free(f);
+}
+fn void tooltip_bodies() @noinline
+{
+    tooltip_body_case(TipBody.UNIFORM,"uniform_list inside a tooltip faults TOOLTIP_UNSUPPORTED","Refused uniform_list tooltip resets; next frame succeeds");
+    tooltip_body_case(TipBody.VARIABLE,"variable_list inside a tooltip faults TOOLTIP_UNSUPPORTED","Refused variable_list tooltip resets; next frame succeeds");
+    tooltip_body_case(TipBody.CACHED,"CachedView.mount inside a tooltip faults TOOLTIP_UNSUPPORTED","Refused cached-view tooltip resets; next frame succeeds");
+    tooltip_body_case(TipBody.FAIL_ONCE,"Tooltip builder fault fails the frame","Failed tooltip build resets the tooltip to hidden");
+    tooltip_body_case(TipBody.PREPAINT_FAIL,"Tooltip body prepaint fault fails the frame","Failed tooltip prepaint resets the tooltip to hidden");
+}
+// Minor 3: a stopped mouse_exit skips pointer_leave; the fallback still redraws.
+fn void? stop_only(CaptureView capture,entity::Context{Model} context,ls::Control control,ls::Event event){control.stop_propagation()!;}
+fn void leave_stop_redraws() @noinline
+{
+    Fixture* f=fixture();
+    Payload payload={7,true};
+    ls::Listener exit=lc::adopt{Model,Payload}(&f.listeners,ls::mouse_exit(),f.model.downgrade()!!,&payload,&stop_only)!!;
+    render(f,target().listen(exit)!!.bg(ui::rgb(0x0000ff)).hover_bg(ui::rgb(0xff0000)),overlay(),false);
+    // Press/release (no move) hovers A without marking the window cursor
+    // hovered, so cursor tracking does not invalidate on leave either.
+    send(f,mouse(input::Kind.PRESS,10,10));send(f,mouse(input::Kind.RELEASE,10,10));
+    render(f,target().listen(exit)!!.bg(ui::rgb(0x0000ff)).hover_bg(ui::rgb(0xff0000)),overlay(),false);
+    check(painted_color(f,1,0),"hover_bg paints before leave");
+    f.app.dirty=false;
+    send(f,{.kind=input::Kind.LEAVE});
+    check(f.app.dirty,"Leave stopped by mouse_exit still requests a redraw");
+    render(f,target().listen(exit)!!.bg(ui::rgb(0x0000ff)).hover_bg(ui::rgb(0xff0000)),overlay(),false);
+    check(!painted_color(f,1,0),"hover_bg clears on the redraw after a stopped leave");
+    exit.dispose();f.close();
+}
+// Prior fix: refused dispatch must not run hit tracking (capture survives).
+fn void refused_release_keeps_capture() @noinline
+{
+    Fixture* f=fixture();
+    ls::Listener move=make(f,ls::mouse_move(),2);
+    render(f,target().listen(move)!!,overlay(),false);
+    send(f,mouse(input::Kind.PRESS,10,10));
+    el::Hitbox a=f.tree.element_hitbox(a_id(f))!!;
+    f.tree.capture_pointer(a.id)!!;
+    f.tree.set_scale(2)!!;
+    check(@fault_is(f.tree.dispatch_event(mouse(input::Kind.RELEASE,150,150)),el::STALE_LAYOUT),"Release on stale layout is refused");
+    check(f.tree.captured_hitbox()!!.equals(a.id),"Refused release keeps pointer capture");
+    move.dispose();f.close();
+}
 fn void run()
 {
     occlusion();block_except_scroll();capture_and_out();hover_and_exit();hover_after_layout();tooltips();hoverable_tooltip();close_cancels();
     tooltip_with_uniform_list();cached_view_interactions(false);cached_view_interactions(true);container_query_interactions();
     scroll_occlusion();custom_hitbox_order();hover_bg_occlusion();frame_queries();exit_stop_propagation();reserved_tooltip_key();
+    tooltip_bodies();leave_stop_redraws();refused_release_keeps_capture();
     io::printn("Hit test W1.5A: occlusion, capture, out/exit/hover listeners, tooltip timing passed; portable, no OS input");
 }
