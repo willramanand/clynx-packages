@@ -77,7 +77,14 @@ No stdx lease (2.7x slower than registry when few live).
   1.5B += group/group_hover/group_active/group_drag_over, in_focus/focus_visible, scroll anchors + restrict_scroll_to_axis;
   1.5D (new) IME handler gaps: set_selected_text_range, text_length_utf16, text_input_editable_range, paste;
   2B += toasts, restart, set_app_identity (AUMID), on_open_urls/register_url_scheme, jump list, request_attention, system bell, prevent_idle_sleep, power_mode/thermal_state, native Win32 menu bar, BUTTON_LAYOUT emit;
-  geometry missing (73) → batch with 2A as helper sweep. Next audit batch: element/elements/text_system/input.
+  geometry missing (73) → batch with 2A as helper sweep.
+- Batch 3 (`missing-batch3.md`, elements/input/keymap/text_system, 1502 mappings total) folds in:
+  1.5B += click/mouse first_focus + is_focusing, ClickEvent button helpers;
+  1.5D += EntityInputHandler gaps (same four IME items);
+  1.5E (new) text element API: InteractiveText (per-range click/hover/tooltip, after 1.5A), TextLayout accessors, StyledText font-family overrides + range highlights;
+  1.5F (new) keymap: KeyContext extend/clear/primary/secondary/new_with_defaults, KeyBinding meta + action_input, Action::name_for_type, KeyBinding::load parse trace;
+  3A += touch_event/kind_name; 3B += image_cache (12), Img fallback/loading + ObjectFit ScaleDown/None, Svg element data/external path/transformation.
+  Next audit batch: remaining modules (scene/color/assets/executor/subscription/keystroke/util).
 
 **W2** 2A text-style cascade (LAYOUT-07; doc `docs/architecture/text-style-cascade.md`, 7 steps, carries inherited context for 2.5A/C) · 2B App facade per pinned Windows table (CORE-10, WINDOW-04; security: bound OS-supplied URL/jump-list args) · 2C executor gaps (ASYNC-10).
 
