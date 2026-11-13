@@ -23,6 +23,8 @@ import visibility_hidden_checks;
 import credential_checks,credential_backend_probe;
 import native_application_path_checks;
 import app_quit_checks;
+import app_facade_checks;
+import app_facade_native_checks;
 import native_custom_editor_checks;
 import editor_visual_checks;
 import input_handler_utf16_checks;
@@ -275,6 +277,8 @@ fn void run()
     native_application_path_checks::run();
     app_quit_checks::run();
     app_quit_checks::runtime();
+    app_facade_checks::run();
+    app_facade_native_checks::run();
     native_custom_editor_checks::run();
     editor_visual_checks::run();
     input_handler_utf16_checks::run();

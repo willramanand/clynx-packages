@@ -94,7 +94,7 @@ fn app::FacadeDriver driver() => {
     &fake_jump_begin,&fake_jump_commit,&fake_jump_abort,&fake_shutdown,&power_mode };
 fn app::PowerDriver power() => {&power_open,&power_close,&power_count,&power_next};
 
-struct Trace { app::CallbackKind[16] kinds; gpui::action::Id[16] actions; uint count; app::NotificationResponse response; bool fail; }
+struct Trace { app::CallbackKind[16] kinds; gpui::action::Id[16] actions; uint count; app::NotificationResponse response; bool fail,restart_in_handler,flush_in_handler,restarted; }
 Trace trace;
 struct Probe { Trace* trace; }
 fn bool? on_event(callback_values::View{Probe} view,app::Runtime* runtime,app::Event event)
@@ -102,6 +102,7 @@ fn bool? on_event(callback_values::View{Probe} view,app::Runtime* runtime,app::E
     Trace* t=view.read()!.trace;
     t.kinds[t.count]=event.kind; t.actions[t.count++]=event.action;
     if (event.kind==app::CallbackKind.NOTIFICATION_RESPONSE) t.response=runtime.notification_response()!;
+    if (t.restart_in_handler && event.kind!=app::CallbackKind.RESTART) { t.restarted=runtime.restart()!; if (t.flush_in_handler) (void)runtime.app.flush()!; }
     if (t.fail) { t.fail=false; return FAKE_FAILURE~; }
     return false;
 }
@@ -161,6 +162,10 @@ fn void restart()
     check(@fault_is(runtime.restart(),app::INVALID_PHASE),"Restart requires a started Runtime");
     check(@fault_is(runtime.set_restart_path("C:\\a\nb.exe"),app::INVALID_ARGUMENT),"Restart path with a line break rejected");
     check(@fault_is(runtime.set_restart_path("C:\\a\0.exe"),app::INVALID_ARGUMENT),"Restart path with NUL rejected");
+    check(@fault_is(runtime.set_restart_path("C:\\App\\launch.cmd"),app::INVALID_ARGUMENT),"Restart .cmd path rejected (cmd re-parses arguments)");
+    check(@fault_is(runtime.set_restart_path("C:\\App\\launch.bat"),app::INVALID_ARGUMENT),"Restart .bat path rejected");
+    check(@fault_is(runtime.set_restart_path("exe"),app::INVALID_ARGUMENT),"Restart path without .exe rejected");
+    runtime.set_restart_path("C:\\App\\APP.EXE")!!;
     runtime.set_restart_path("C:\\App\\app.exe")!!;
     runtime.set_restart_arguments({"--flag","two words"})!!;
     check(@fault_is(runtime.set_restart_arguments({"bad\0"}),app::INVALID_ARGUMENT),"Rejected arguments are reported");
@@ -183,6 +188,68 @@ fn void restart()
     runtime.finish()!!; runtime.close()!!;
     (void)core.flush(); check(!fake.restarts,"Close cancels a pending restart");
     core.close()!!;
+
+    // Pinned restart works from any action handler: observers wait for the spawn.
+    open(&core,&runtime); subscribe(&runtime,app::CallbackKind.COMMAND); subscribe(&runtime,app::CallbackKind.RESTART);
+    app::DockMenuItem[1] menu={{"Restart",(gpui::action::Id)3}};
+    runtime.update_jump_list(menu[..],{})!!; runtime.start()!!;
+    trace.restart_in_handler=true; runtime.perform_dock_menu_action(0)!!;
+    check(runtime.poll_events()!!==1 && trace.restarted && trace.count==1,"Restart accepted inside a COMMAND callback");
+    (void)core.flush()!!;
+    check(trace.count==2 && trace.kinds[1]==app::CallbackKind.RESTART && fake.restarts==1 && fake.quits==1,"Deferred observers run, then spawn and quit");
+    shut(&core,&runtime);
+    open(&core,&runtime); subscribe(&runtime,app::CallbackKind.COMMAND); subscribe(&runtime,app::CallbackKind.RESTART);
+    runtime.update_jump_list(menu[..],{})!!; runtime.start()!!;
+    trace.restart_in_handler=true; trace.flush_in_handler=true; runtime.perform_dock_menu_action(0)!!;
+    check(runtime.poll_events()!!==1 && trace.restarted && !fake.restarts && !runtime.status()!!.last_error,"Spawn flushed inside a callback is kept, not dropped");
+    trace.restart_in_handler=false;
+    (void)runtime.poll_events()!!;
+    check(fake.restarts==1 && fake.quits==1 && trace.count==2 && trace.kinds[1]==app::CallbackKind.RESTART,"Kept spawn finishes on the next poll");
+    shut(&core,&runtime);
+    // A restart requested during a failed launch is cancelled with it.
+    open(&core,&runtime); subscribe(&runtime,app::CallbackKind.LAUNCH);
+    trace.restart_in_handler=true; trace.fail=true;
+    check(@fault_is(runtime.start(),FAKE_FAILURE) && trace.restarted,"Launch callback requested restart, then failed");
+    check(!runtime.state.facade.restart_pending,"Failed start cancels the pending restart");
+    (void)core.flush(); check(!fake.restarts && !fake.quits,"Failed start never spawns");
+    runtime.close()!!; core.close()!!;
+    // close_facade cancels on its own (no finish first).
+    open(&core,&runtime); runtime.start()!!;
+    check(runtime.restart()!!,"Restart scheduled before facade close");
+    app::close_facade(runtime.state)!!;
+    check(!@fault_is(core.flush(),app::CLOSED) && !fake.restarts && fake.shutdowns==1,"Facade close cancels the pending restart (no stale spawn)");
+    shut(&core,&runtime);
+}
+fn void shared_shutdown()
+{
+    gpui::App core_a; app::Runtime a; open(&core_a,&a);
+    gpui::App core_b; app::Runtime b; core_b.init()!!; app::init_driver(&b,&core_b,&quit_post,power(),driver())!!;
+    a.close()!!;
+    check(!fake.shutdowns,"Process-wide native facade survives while another Runtime is open");
+    b.close()!!;
+    check(fake.shutdowns==1,"Last Runtime shuts the native facade once");
+    core_a.close()!!; core_b.close()!!;
+}
+fn void toast_limits()
+{
+    gpui::App core; app::Runtime runtime; open(&core,&runtime);
+    runtime.set_app_identity("Company.App","App")!!;
+    app::NotificationAction[1] action={{"a\"'<&>","It's"}};
+    runtime.show_system_notification({"x","t","b",action[..]})!!;
+    check(same((String)fake.xml[:fake.xml_length],"<toast><visual><binding template=\"ToastGeneric\"><text>t</text><text>b</text></binding></visual><actions><action content=\"It&apos;s\" arguments=\"a&quot;&apos;&lt;&amp;&gt;\"/></actions><audio silent=\"true\"/></toast>"),"Action id attribute and apostrophes escaped");
+    runtime.dismiss_system_notification("x")!!;
+    fake.toast_hides=0; fake.toast_releases=0; fake.toast_shows=0;
+    for (uint i=0;i<=app::ACTIVE_NOTIFICATION_LIMIT;i++)
+    {
+        char[3] tag={'e',(char)('0'+i/10),(char)('0'+i%10)};
+        runtime.show_system_notification({(String)tag[..],"t","b",{}})!!;
+    }
+    check(fake.toast_shows==app::ACTIVE_NOTIFICATION_LIMIT+1 && fake.toast_releases==1 && !fake.toast_hides,"Toast past 32 evicts the oldest handle without hiding it");
+    runtime.dismiss_system_notification("e00")!!;
+    check(!fake.toast_hides,"Evicted toast is no longer tracked");
+    runtime.dismiss_system_notification("e01")!!;
+    check(fake.toast_hides==1,"Next-oldest toast still tracked");
+    shut(&core,&runtime);
 }
 fn void layout()
 {
@@ -319,8 +386,13 @@ fn void jump_list()
     check(same(fake.recent_titles[1],"C:\\") && same(fake.recent_arguments[1],"\"C:\\\\\""),"Root path title keeps whole path; trailing backslash cannot escape its quote");
     check(fake.task_count==2 && same(fake.task_arguments[1],"--dock-action 1") && same(fake.task_descriptions[0],"Opens a new window") && same(fake.task_titles[0],"New Window") && same(fake.task_descriptions[1],"Settings"),"Dock tasks match pinned shape");
     fake.removed={};
+    for (uint i=0;i<app::JUMP_REMOVED_LIMIT;i++) { units(fake.removed.units[i*app::JUMP_DESCRIPTION_UNITS:4],"E:\\x"); fake.removed.lengths[i]=4; }
+    fake.removed.count=app::JUMP_REMOVED_LIMIT+1;
+    runtime.update_jump_list(menus[..],entries[..],&removed)!!;
+    check(removed.count==app::JUMP_REMOVED_LIMIT && removed.rejected==1,"Raw removed count past the packet limit rejected, never read past it");
+    fake.removed={};
     runtime.set_dock_menu(menus[:1])!!;
-    check(fake.commits==2 && fake.task_count==1 && fake.recent_count==3,"set_dock_menu recommits stored recent entries");
+    check(fake.commits==3 && fake.task_count==1 && fake.recent_count==3,"set_dock_menu recommits stored recent entries");
 
     check(@fault_is(runtime.perform_dock_menu_action(1),app::INVALID_ARGUMENT),"Out-of-range dock action index rejected");
     runtime.update_jump_list(menus[..],{})!!;
@@ -410,6 +482,6 @@ fn void refresh()
 }
 fn void run()
 {
-    encoding(); utf16(); restart(); layout(); identity_and_toasts(); packaged(); jump_list(); idle(); policy(); refresh();
+    encoding(); utf16(); restart(); shared_shutdown(); layout(); identity_and_toasts(); toast_limits(); packaged(); jump_list(); idle(); policy(); refresh();
     io::printn("App facade checks passed: restart encoding, bounded OS input, toasts, jump list, idle guards, policy, refresh");
 }
