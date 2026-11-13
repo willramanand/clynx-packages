@@ -91,7 +91,7 @@ fn void? Offscreen.capture(&self,Quad[] quads,char[] output,char[] pixels={},cha
     fault captured=@catch(capture_scoped(self,state,quads,output,pixels,image_pixels,clear,image_pages));
     uint failures=pop_error_scopes(state);
     w::wgpuInstanceProcessEvents(state.instance);
-    failures+=take_uncaptured_errors(state);
+    (void)take_uncaptured_errors(state); // may include peer errors; recorded only
     if (failures || state.context.lost.load()) return RENDER_FAILED~;
     if (captured) return captured~;
 }

@@ -53,6 +53,7 @@ struct State @private
     // Test-only fault seams; null in production. Replaced by recovery.
     FrameObserver frame_observer;
     AcquireObserver acquire_observer;
+    FrameObserver page_observer; // called inside image-page construction scopes
     bool adapter_callback_seen;
     bool device_callback_seen;
     input::Size input;
@@ -590,7 +591,13 @@ fn bool? draw_current_device(RendererOwner owner,State* state,input::Size actual
     validate_subpixel_support(state,quads,state.background.requested==windowing::BackgroundAppearance.OPAQUE)!;
     // Errors reported since the last frame are recorded, never latched.
     (void)take_uncaptured_errors(state);
-    prepare_image_pages(state,image_pages)!;
+    // A rejected page (its own error scopes) drops this frame; the page is
+    // rebuilt by the next frame. Loss still propagates to draw()'s recovery.
+    if(catch failure=prepare_image_pages(state,image_pages))
+    {
+        if(failure!=RENDER_FAILED || state.context.lost.load())return failure~;
+        drop_frame(state);return false;
+    }
     RendererOwner preference_pin;
     if(state.frame_preferences.policy==platform::preferences::FollowPolicy.FOLLOW_SYSTEM&&state.frame_preferences.dirty)preference_pin=owner.clone()!;
     defer if(preference_pin.registry)preference_pin.release()!!;
@@ -599,7 +606,8 @@ fn bool? draw_current_device(RendererOwner owner,State* state,input::Size actual
     bool? presented=draw_scoped_frame(state,actual.width,actual.height,quads,pixels,image_pixels,image_pages);
     uint captured=pop_error_scopes(state);
     w::wgpuInstanceProcessEvents(state.instance);
-    captured+=take_uncaptured_errors(state);
+    // Only this frame's scopes decide a drop; uncaptured errors may be a peer's.
+    (void)take_uncaptured_errors(state);
     // Loss keeps its own path: draw() retains the scene and recovers next draw.
     if(state.context.lost.load())return RENDER_FAILED~;
     if(captured){drop_frame(state);return false;}

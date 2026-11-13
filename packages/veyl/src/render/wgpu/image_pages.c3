@@ -41,6 +41,7 @@ fn ExtraImagePage? create_image_page_scoped(State* state,image::Page source) @pr
     w::WGPUBindGroupDescriptor group=w::init_bind_group_descriptor();
     group.layout=state.atlas_layout;group.entryCount=3;group.entries=&bindings[0];
     result.group=w::wgpuDeviceCreateBindGroup(state.device,&group);
+    if(state.page_observer)state.page_observer(state,{});
     if(!result.group||state.context.lost.load())return RENDER_FAILED~;
     result.width=source.width;result.height=source.height;return result;
 }

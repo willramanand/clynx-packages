@@ -50,6 +50,15 @@ fn void window_cycle()
     check(state.context.errors.load()==uncaptured&&!state.context.lost.load(),"Scope captured the error; device not treated as lost");
     check(@drew(gpu::draw(owner,quad[..]),true)&&state.retries==0,"Next frame after a dropped frame presents");
 
+    // Real validation error while building a lazy image page drops the frame.
+    char[4] pixel={0,255,0,255};image::Page[1] pages={{1,1,pixel[..]}};
+    gpu::Quad[1] textured={{.width=16,.height=16,.r=1,.g=1,.b=1,.a=1,.uw=1,.vh=1,.image_mode=1,.image_page=1}};
+    state.page_observer=&invalid_buffer;
+    check(@drew(gpu::draw(owner,textured[..],{},{},pages[..]),false),"Rejected image page drops its frame without faulting");
+    state.page_observer=null;
+    check(state.diagnostics.validation_errors==2&&state.diagnostics.dropped_frames==2&&!state.extra_images[0].texture,"Rejected page recorded and not cached");
+    check(@drew(gpu::draw(owner,textured[..],{},{},pages[..]),true)&&state.extra_images[0].texture&&state.retries==0,"Next frame rebuilds the page and presents");
+
     // Five consecutive failed acquisitions, then recovery.
     state.acquire_observer=&failing_acquire;
     forced_status=w::SURFACE_GET_CURRENT_TEXTURE_STATUS_OUTDATED;forced_acquire_failures=5;
@@ -59,6 +68,7 @@ fn void window_cycle()
     check(@drew(gpu::draw(owner,quad[..]),true)&&state.retries==0,"Sixth acquisition succeeds and presents");
 
     // Past the self-scheduled retry bound, Lost/Timeout still never latch.
+    uint redraws=state.diagnostics.scheduled_redraws;
     forced_status=w::SURFACE_GET_CURRENT_TEXTURE_STATUS_LOST;forced_acquire_failures=12;
     for(uint attempt=0;attempt<12;attempt++)
     {
@@ -66,6 +76,7 @@ fn void window_cycle()
         check(@drew(gpu::draw(owner,quad[..]),false),"Long acquisition outage keeps dropping frames without faulting");
     }
     check(state.retries==12&&state.diagnostics.acquire_failures==17,"Outage stays bounded and counted");
+    check(state.diagnostics.scheduled_redraws==redraws+8,"Self-scheduled redraws stop after eight consecutive failed frames");
     check(@drew(gpu::draw(owner,quad[..]),true)&&state.retries==0,"Renderer presents once the surface returns");
     state.acquire_observer=null;
     owner.release()!!;registry.close()!!;
@@ -91,6 +102,6 @@ fn int main(String[] args)
 {
     window_cycle();
     readback_cycle();
-    io::printn("RENDERER_RECOVERY passed: uncaptured + scoped validation errors drop at most one frame, 5 and 12 failed acquisitions recover, failed readback map never unmapped");
+    io::printn("RENDERER_RECOVERY passed: uncaptured + scoped + image-page validation errors drop at most one frame, self-redraws bounded at 8, 5 and 12 failed acquisitions recover, failed readback map never unmapped");
     return 0;
 }

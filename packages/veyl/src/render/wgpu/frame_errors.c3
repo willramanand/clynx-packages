@@ -17,6 +17,7 @@ struct RendererDiagnostics
     uint dropped_frames;
     uint acquire_failures;    // Timeout/Outdated/Lost surface acquisitions
     uint surface_reconfigures;
+    uint scheduled_redraws;   // self-requested redraws after failed frames (bounded)
 }
 
 struct ScopeMailbox @private
@@ -80,8 +81,10 @@ fn uint pop_error_scopes(State* state) @private
 }
 
 // Records uncaptured callback errors since this State last looked. The
-// counter lives on a possibly shared DeviceContext; each State keeps its own
-// baseline, so one error never poisons later frames.
+// counter lives on a possibly shared DeviceContext, so the count may include
+// errors from peer windows on that device; it is never attributed to this
+// frame. Only this frame's own scopes decide whether it is dropped. Each
+// State keeps its own baseline, so one error never blocks later frames.
 fn uint take_uncaptured_errors(State* state) @private
 {
     uint seen = state.context.errors.load();
@@ -89,7 +92,14 @@ fn uint take_uncaptured_errors(State* state) @private
     state.error_baseline = seen;
     if (!fresh) return 0;
     state.diagnostics.uncaptured_errors += fresh;
-    io::eprintfn("GPU device reported %d uncaptured error(s); renderer continues", fresh);
+    if (state.context.lost.load())
+    {
+        io::eprintfn("GPU device lost (%d error(s) recorded); device recovery runs at the next draw", fresh);
+    }
+    else
+    {
+        io::eprintfn("GPU device reported %d uncaptured error(s); renderer continues", fresh);
+    }
     return fresh;
 }
 
@@ -98,7 +108,9 @@ fn void drop_frame(State* state) @private
 {
     state.diagnostics.dropped_frames++;
     if (state.retries < uint::max) state.retries++;
-    if (state.retries <= SELF_SCHEDULED_RETRY_LIMIT && state.window.state) scope_win::invalidate(state.window);
+    if (state.retries > SELF_SCHEDULED_RETRY_LIMIT || !state.window.state) return;
+    state.diagnostics.scheduled_redraws++;
+    scope_win::invalidate(state.window);
 }
 
 fn RendererDiagnostics? diagnostics(RendererOwner owner) @nodiscard => state_for(owner)!.diagnostics;
