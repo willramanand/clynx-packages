@@ -25,12 +25,12 @@ transactions, bundle/VM validation, keyed patches, reload, first-slice tests, bu
 | F7 | Per-component typed bindings generated from the component interface (props, events, slots, models). First hosts: **C++** and **C3** (user's design-system apps). C header is the ground truth; C++ = generated header-only RAII wrappers (move-only handles, `std::string_view` in, callable trampolines with userdata); C3 = generated module over the C ABI (typed handles, slices, optionals, explicit release) — not engine internals, so C3 hosts prove the ABI. C# and others later, same generator. |
 | F8 | Styling = component-scoped CSS subset + utility classes. Both compile to the same typed native style tables. CSS subset: classes, compound classes, bounded descendant selectors, hover/active/focus/focus-visible/disabled variants, deterministic source order, no `!important`. Typed design tokens (color, length, font, material, motion) are first-class and theme-swappable, so Lumen and Ember & Ash stay distinct design systems over one engine. Utility classes are a built-in shorthand vocabulary (spacing, flex/grid, typography, color via tokens), resolved at compile time. Publish a CSS support table; unsupported selectors/properties are compile errors. |
 | F9 | Lists cross the ABI as models with keyed diff edits (insert/remove/move/update ranges), virtualized rows pulled lazily; never whole-list copies per change. |
-| F10 | Engine stays C3 over the GPUI port; GPUI core work continues unchanged. |
+| F10 | Engine = C3 fork of GPUI at f0d896f2, own direction; framework uses only engine public API (E-L). |
 | F11 | Behavior sharing: engine ships a small set of native behavior primitives usable from markup in every host language — text input/editor, scroll area, virtual list, popover/overlay, focus trap/scope, drag source/target, tooltip. Third-party components with behavior ship as plugins over the same C ABI (plugin = metadata + native implementation registered under a qualified name), so no host-language community has to rebuild widgets. No styled widget catalog (design systems own appearance). |
 | F12 | Two-way binding rules (`@bind`): engine owns the edit buffer during interaction; host writes during an active edit or IME composition are queued and applied after commit/blur (or rejected with a diagnostic, per binding policy); engine never re-emits a change event for a value the host just set (echo suppression by revision); caret/selection preserved when the committed value is unchanged. Spec'd in FW-B, tested in FW-F. |
 | F13 | Slot kinds fixed at compile time: `state` (host or inline handler writes), `prop` (parent supplies), `derived` (bound, read-only). Writing a derived slot = compile error or `READ_ONLY` ABI status; never a silent binding break (Slint/QML lesson, `docs/research/framework-precedents.md`). |
 | F15 | Same look everywhere (user 2026-11-13): engine draws every control itself through wgpu; no platform widgets, no per-OS default style. Fonts: app bundles its UI fonts (Latin UI identical everywhere); fallback order = engine-owned bundled chain → system fonts for uncovered scripts (CJK/emoji/etc., as Chromium does; never tofu); strict bundled-only mode opt-in (user 2026-11-13, revises "system fallback off"). Platform-native only where the OS requires it or users expect it: IME, accessibility, file dialogs, notifications, clipboard/drag data; native menu bar opt-in. Custom window chrome available on every OS. Text: Chromium model (see Risks). Cross-platform golden-image tests once a second OS exists. |
-| F16 | Accessibility is engine-owned (user 2026-11-13): engine draws every control, so the engine builds and exposes its own accessibility tree (UI Automation on Windows; AccessKit-style tree, per-OS adapter behind a platform seam). FW-B markup gives every element role, accessible name/label, state (checked/expanded/disabled/selected), value, and focus order; missing name on an interactive element = compile diagnostic. Phased (user 2026-11-13): hooks now, adapter later. Now: (a) a11y attributes + `UI33xx` diagnostics in markup (FW-B); (b) stable node ids + role/name/state fields on engine elements (shared with keyed patches/inspector); (c) a11y actions (invoke, focus, set value, toggle, expand, scroll-into-view) dispatched through the same event path as pointer/keyboard. Later: UIA provider + text pattern + qualification = milestone **FW-A11Y** after FW-F, blocking FW-I and any public release; never reported passed before run. Design doc `docs/architecture/accessibility.md` pins hooks (b)/(c) now; UIA sections are reference for FW-A11Y. |
+| F16 | Accessibility is engine-owned (user 2026-11-13): engine draws every control, so the engine builds and exposes its own accessibility tree (UI Automation on Windows; AccessKit-style tree, per-OS adapter behind a platform seam). FW-B markup gives every element role, accessible name/label, state (checked/expanded/disabled/selected), value, and focus order; missing name on an interactive element = compile diagnostic. Phased (user 2026-11-13): hooks now, adapter later. Now: (a) a11y attributes + `UI33xx` diagnostics in markup (FW-B); (b) stable node ids + role/name/state fields on engine elements (shared with keyed patches/inspector); (c) a11y actions (invoke, focus, set value, toggle, expand, scroll-into-view) dispatched through the same event path as pointer/keyboard. Later: UIA provider + text pattern = engine E-A11Y1/2 (G-W); slice probe + AT checks = FW-A11Y after FW-F; both block FW-I and public release; never reported passed before run. Design doc `docs/architecture/accessibility.md` pins hooks (b)/(c) now; UIA sections are reference for FW-A11Y. |
 | F17 | Text input = largest engine surface (user 2026-11-13): port GPUI/Zed editor-side input handling (selection, word/grapheme movement, undo grouping, bidi caret, IME composition) as close to pinned upstream as possible; no redesign. FW-F `@bind` text input has IME composition as a hard slice requirement; UIA text pattern moves to FW-A11Y (accepted risk: some local rework in text-input code). |
 | F14 | ABI is generic and component-agnostic (mount, set/get slot, events, batches, list models). Compiler emits per-component metadata JSON + schema hash; generators build typed veneers from it. Mount/reload pass the schema hash; mismatch → `SCHEMA_MISMATCH` naming the slot, never a crash. |
 
@@ -71,13 +71,13 @@ defer c.release();
   without host restart.
 - LSP for markup (completion from component interfaces and tokens, go-to-definition, diagnostics).
 
-## Roadmap slots (framework milestone, after Windows gate)
+## Roadmap slots (framework track; FW-D after G-F, FW-I after G-W)
 
 Early start (user 2026-11-13): FW-C compiler front end and the FW-E binding generator touch no GPUI core files, so
-they start once the FW-B spec lands, in the research lane or a free build lane, in parallel with the Windows gate.
-This tests the language, static dependency graph (F5) and generated bindings early. FW-D/FW-F still wait for the gate.
+they start once the FW-B spec lands + E-L landed, in the research lane or a free build lane, in parallel with the Windows gate.
+This tests the language, static dependency graph (F5) and generated bindings early. FW-D waits for G-F.
 
-1. FW-A ABI design doc (handles, ownership, threading, strings/slices, callbacks, errors, versioning, list models).
+1. FW-A host surface over engine ABI (E-A, `engine-abi.md`: handles, ownership, threading, strings/slices, callbacks, errors, versioning).
    Security review. Inputs: contract draft §C ABI + precedent research (Slint, QML, XAML/Blazor, Sciter, cimgui).
 2. FW-B markup + expression language spec, CSS subset/utility table, token schema, accessibility attributes (F16).
    Then `docs/architecture/accessibility.md` (research lane).
@@ -91,8 +91,8 @@ This tests the language, static dependency graph (F5) and generated bindings ear
    dependent-only updates; FFI crossings per scroll frame; startup, private/working-set/GPU memory and idle wake
    budgets measured and gate-blocking.
 7. FW-G dev loop: hot reload, inspector (tree, styles, layout boxes, binding counters), CLI scaffold, LSP go-to-def.
-7b. FW-A11Y: UIA provider over the engine a11y tree, text pattern for text input, actions, Narrator/NVDA human checks.
-   Blocks FW-I and any public release.
+7b. FW-A11Y: slice a11y: UIA probe on slice, inspector pane, Q14-Q16.
+   Blocks FW-I and any public release (with E-A11Y1/2).
 8. FW-H AOT lowering — only if FW-F/FW-G profiling shows VM cost; same tests.
 9. FW-I design proofs: Lumen and Ember & Ash screens on their own tokens/fonts/assets.
 
@@ -112,8 +112,7 @@ This tests the language, static dependency graph (F5) and generated bindings ear
   port, so cross-OS sameness is checked early.
 - Accessibility (F16): engine-drawn controls are invisible to screen readers unless the engine builds the tree;
   retrofitting later touches every control → roles/names in FW-B, ids/fields/action path now, UIA adapter in FW-A11Y.
-- Upstream drift: port pins one GPUI snapshot; upstream fixes don't flow in. Record pinned upstream commit per ported
-  module (port-progress) and run a periodic upstream-diff audit (extend `tools/audit-public-api.py` lane).
+- Upstream drift accepted (fork); adopt on merit; no drift tracking.
 - C3 churn: C3 is pre-1.0; generated C3 bindings tie hosts to a compiler version. Pin c3c per release; CI builds the
   generated C3 bindings against the pinned compiler and flags drift on compiler bumps.
 - New language = tooling burden; diagnostics/LSP/overlay land with the slice, not after.

@@ -21,3 +21,8 @@ Add rows as waves land; tick with date + evidence path when run.
 | Q12 | Image panel at 100/150/200%: slow file → loading ~200 ms, corrupt → fallback; 5 fits on landscape/portrait/tiny; GIF reduce-motion; svg path/data/external + rotation; small LRU no flicker | — | RENDER-10 | `image-cache.md` | open |
 | Q13 | App facade: toast shows + click/button response reaches app; jump list tasks appear and launch; restart relaunches (from callback + menu); system bell audible; battery-saver toggle fires power event | laptop/battery saver | CORE-10, WINDOW-04 | `app-facade.md` | open |
 | Q10b | Vertical at 100/150/200%: JP vertical-rl paragraph w/ Latin, digits, 「」、。ー; upright vs sideways; caret/selection/arrows; MS-IME candidate beside column; scroll starts right; vertical-lr; Narrator | MS-IME | LAYOUT-09 | `writing-modes.md` | open |
+| Q14 | Narrator on FW-F slice: counter, typing/caret/selection reading, "item n of 10000", popover, theme switch silent | Narrator | A11Y-05 | `accessibility.md` | open |
+| Q14a | NVDA on FW-F slice, same checks incl. browse/focus mode | NVDA | A11Y-05 | `accessibility.md` | open |
+| Q14b | Narrator + MS Japanese IME composition in `text-input` | MS-IME, Narrator | A11Y-05, INPUT-10 | `accessibility.md` | open |
+| Q15 | Magnifier/Narrator caret tracking at 100/150/200% | — | A11Y-05 | `accessibility.md` | open |
+| Q16 | Windows Voice Access invoke-by-name | Voice Access | A11Y-05 | `accessibility.md` | open |
