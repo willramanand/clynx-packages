@@ -90,6 +90,7 @@ No stdx lease (2.7x slower than registry when few live).
   1.5G (new) Hsla color type + conversions/blend/fade/opacity helpers (19 missing), colors partials, Style::has_opaque_background;
   2B += PromptHandle::with_view, Context::on_app_restart; 2C += executor scoped/scoped_priority/Scope, ForegroundExecutor::to_send, Subscription::join/new;
   3B += ObjectFit ScaleDown/None (dup of batch 3).
+  1.5F merged 2026-11-13. Follow-ups: new_with_mapper should fall back to from_keystroke on INVALID_MAPPING (or mark partial); unify load CAPACITY fault family; accept test at 4 keystrokes; NamedKeymap.add_key_binding so meta/action_input reach BindingInfo; port-map section.
   Audit remaining: 254 test/bench support methods (likely OOS), 77 profiler methods (decision), 1981 non-method items (fields/variants/types) unreviewed. Audit lane paused: framework review (pending user) ranks audit below product work.
 
 **W2** 2A text-style cascade (LAYOUT-07; doc `docs/architecture/text-style-cascade.md`, 7 steps, carries inherited context for 2.5A/C) · 2B App facade per pinned Windows table (CORE-10, WINDOW-04; security: bound OS-supplied URL/jump-list args) · 2C executor gaps (ASYNC-10).
