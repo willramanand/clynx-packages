@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "40cf9415e4877ef3148089b3e5d878c78163e8bee3e7f37b90fdea9cea60f5f5",
+  "parity_map_digest": "69b10513c6e30cd721125c5ba41be84aa9d9c70a01398199dbb81ac5e26cebab",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -37405,7 +37405,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/svg.rs::Transformation::method::scale",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpriteTransform.scale.",
+        "implementation": [
+          {
+            "path": "src/ui/sprite_transform.c3",
+            "detail": "sprite_transform.c3:19 fn SpriteTransform SpriteTransform.scale(self,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/sprite_transform.c3",
+            "detail": "sprite_transform.c3:19 fn SpriteTransform SpriteTransform.scale(self,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37425,7 +37440,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/svg.rs::Transformation::method::translate",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpriteTransform.translate.",
+        "implementation": [
+          {
+            "path": "src/ui/sprite_transform.c3",
+            "detail": "sprite_transform.c3:18 fn SpriteTransform SpriteTransform.translate(self,"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/sprite_transform.c3",
+            "detail": "sprite_transform.c3:18 fn SpriteTransform SpriteTransform.translate(self,"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37445,7 +37475,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/svg.rs::Transformation::method::with_rotation",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpriteTransform.rotate composes onto self (with_rotation).",
+        "implementation": [
+          {
+            "path": "src/ui/sprite_transform.c3",
+            "detail": "sprite_transform.c3:21 fn SpriteTransform SpriteTransform.rotate(self,flo"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/sprite_transform.c3",
+            "detail": "sprite_transform.c3:21 fn SpriteTransform SpriteTransform.rotate(self,flo"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37465,7 +37510,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/svg.rs::Transformation::method::with_scaling",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpriteTransform.scale composes onto self (with_scaling).",
+        "implementation": [
+          {
+            "path": "src/ui/sprite_transform.c3",
+            "detail": "sprite_transform.c3:19 fn SpriteTransform SpriteTransform.scale(self,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/sprite_transform.c3",
+            "detail": "sprite_transform.c3:19 fn SpriteTransform SpriteTransform.scale(self,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37485,7 +37545,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/svg.rs::Transformation::method::with_translation",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpriteTransform.translate composes onto self (with_translation).",
+        "implementation": [
+          {
+            "path": "src/ui/sprite_transform.c3",
+            "detail": "sprite_transform.c3:18 fn SpriteTransform SpriteTransform.translate(self,"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/sprite_transform.c3",
+            "detail": "sprite_transform.c3:18 fn SpriteTransform SpriteTransform.translate(self,"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37565,7 +37640,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::InteractiveText::method::new",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No InteractiveText wrapper.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37585,7 +37670,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::InteractiveText::method::on_click",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No per-range click listener on text.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37605,7 +37700,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::InteractiveText::method::on_hover",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No per-range hover listener on text.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37625,7 +37730,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::InteractiveText::method::tooltip",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No per-range text tooltip.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37645,7 +37760,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::StyledText::method::layout",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No TextLayout handle on a text element; only editable-field Tree queries.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37665,7 +37790,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::StyledText::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.label / shaped_label.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:196 fn Element Element.shaped_label(self, String value"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:196 fn Element Element.shaped_label(self, String value"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37685,7 +37825,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::StyledText::method::with_default_highlights",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "HighlightStyle and TextStyle.highlight exist; no range-highlight StyledText builder.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/highlight.c3",
+            "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightSt"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/typography/highlight.c3",
+            "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightSt"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37705,7 +37860,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::StyledText::method::with_font_family_overrides",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No per-range font-family override.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37725,7 +37890,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::StyledText::method::with_highlights",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "HighlightStyle exists; ranges go through explicit TextRun styled_label.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:209 fn Element Element.styled_label(self,String value,"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:209 fn Element Element.styled_label(self,String value,"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37745,7 +37925,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::StyledText::method::with_runs",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.styled_label takes TextRun spans.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:209 fn Element Element.styled_label(self,String value,"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:209 fn Element Element.styled_label(self,String value,"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37765,7 +37960,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::Text::method::id",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element key identifies a text node.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:51 Key key;"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:51 Key key;"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37785,7 +37995,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::Text::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.label with a Key.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:192 fn Element Element.label(self, String text, float "
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:192 fn Element Element.label(self, String text, float "
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37805,7 +38030,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::Text::method::new_inaccessible",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No opt-out of accessibility node for a text element.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37825,7 +38060,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::Text::method::text",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element text field.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:192 fn Element Element.label(self, String text, float "
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:192 fn Element Element.label(self, String text, float "
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37845,7 +38095,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::Text::method::with_id",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element key.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:51 Key key;"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:51 Key key;"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37865,7 +38130,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::TextLayout::method::bounds",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No TextLayout bounds for non-editable text.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37885,7 +38160,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::TextLayout::method::index_for_position",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Tree.text_hit returns index plus inside flag for editable fields only.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/text.c3",
+            "detail": "text.c3:143 fn text::TextHit? Tree.text_hit(&self, ElementId i"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/text.c3",
+            "detail": "text.c3:143 fn text::TextHit? Tree.text_hit(&self, ElementId i"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37905,7 +38195,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::TextLayout::method::len",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No TextLayout len.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37925,7 +38225,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::TextLayout::method::line_height",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No TextLayout line_height accessor.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37945,7 +38255,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::TextLayout::method::line_layout_for_index",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No per-index wrapped line layout accessor on elements.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37965,7 +38285,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::TextLayout::method::line_layouts",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No element line_layouts accessor.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -37985,7 +38315,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::TextLayout::method::paint_background",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No TextLayout paint_background entry.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38005,7 +38345,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::TextLayout::method::paint_foreground",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No TextLayout paint_foreground entry.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38025,7 +38375,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::TextLayout::method::position_for_index",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Tree.text_caret / text_range_bounds for editable fields only.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/text.c3",
+            "detail": "text.c3:205 fn ui::Rect? Tree.text_caret(&self, ElementId id)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/text.c3",
+            "detail": "text.c3:205 fn ui::Rect? Tree.text_caret(&self, ElementId id)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38045,7 +38410,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::TextLayout::method::text",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Tree.text_value for editable fields.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/text.c3",
+            "detail": "text.c3:160 fn String? Tree.text_value(&self, ElementId id)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/text.c3",
+            "detail": "text.c3:160 fn String? Tree.text_value(&self, ElementId id)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38065,7 +38445,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/text.rs::TextLayout::method::wrapped_text",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No wrapped_text accessor.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38485,7 +38875,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformList::method::track_scroll",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.track_scroll.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/scroll_handles.c3",
+            "detail": "scroll_handles.c3:109 fn Element Element.track_scroll(self, ScrollHandle"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/scroll_handles.c3",
+            "detail": "scroll_handles.c3:109 fn Element Element.track_scroll(self, ScrollHandle"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38505,7 +38910,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformList::method::with_decoration",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Frame.uniform_decoration.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/uniform_decoration.c3",
+            "detail": "uniform_decoration.c3:39 fn Node? Frame.uniform_decoration(self, Node list,"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/uniform_decoration.c3",
+            "detail": "uniform_decoration.c3:39 fn Node? Frame.uniform_decoration(self, Node list,"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38525,7 +38945,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformList::method::with_horizontal_sizing_behavior",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "UniformListOptions.horizontal.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/uniform_width.c3",
+            "detail": "uniform_width.c3:8 struct UniformListOptions { UniformWidth horizonta"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/uniform_width.c3",
+            "detail": "uniform_width.c3:8 struct UniformListOptions { UniformWidth horizonta"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38545,7 +38980,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformList::method::with_sizing_behavior",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "UniformListOptions.sizing.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/uniform_width.c3",
+            "detail": "uniform_width.c3:8 struct UniformListOptions { UniformWidth horizonta"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/uniform_width.c3",
+            "detail": "uniform_width.c3:8 struct UniformListOptions { UniformWidth horizonta"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38565,7 +39015,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformList::method::with_width_from_item",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "measured_uniform_list measure_index (width-from-item).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/uniform_measurement.c3",
+            "detail": "uniform_measurement.c3:10 fn Node? Frame.measured_uniform_list(self, Node pa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/uniform_measurement.c3",
+            "detail": "uniform_measurement.c3:10 fn Node? Frame.measured_uniform_list(self, Node pa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38585,7 +39050,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformList::method::y_flipped",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "UniformListSpec.flipped.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/uniform_list.c3",
+            "detail": "uniform_list.c3:8 struct UniformListSpec { uint count; float item_he"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/uniform_list.c3",
+            "detail": "uniform_list.c3:8 struct UniformListSpec { uint count; float item_he"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38605,7 +39085,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformListDecoration::method::compute",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "UniformDecoration.row_bounds supplies per-row bounds.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/uniform_decoration.c3",
+            "detail": "uniform_decoration.c3:15 fn ui::Rect? UniformDecoration.row_bounds(self, ui"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/uniform_decoration.c3",
+            "detail": "uniform_decoration.c3:15 fn ui::Rect? UniformDecoration.row_bounds(self, ui"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38645,7 +39140,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformListScrollHandle::method::is_scrollable",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollSnapshot horizontal/vertical flags via ScrollHandle.info.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/scroll_handles.c3",
+            "detail": "scroll_handles.c3:110 fn ScrollSnapshot? ScrollHandle.info(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/scroll_handles.c3",
+            "detail": "scroll_handles.c3:110 fn ScrollSnapshot? ScrollHandle.info(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38665,7 +39175,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformListScrollHandle::method::is_scrolled_to_end",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "ScrollHandle.is_scrolled_to_end implemented over list state; uniform-list path unverified.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:188 fn ListBool? ScrollHandle.is_scrolled_to_end(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/list_state.c3",
+            "detail": "list_state.c3:188 fn ListBool? ScrollHandle.is_scrolled_to_end(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38687,7 +39212,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformListScrollHandle::method::logical_scroll_top_index",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Pinned cfg(any(test, feature = \"test-support\")) only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38707,7 +39242,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformListScrollHandle::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollRegistry.create.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/scroll_handles.c3",
+            "detail": "scroll_handles.c3:90 fn ScrollHandle? ScrollRegistry.create(&self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/scroll_handles.c3",
+            "detail": "scroll_handles.c3:90 fn ScrollHandle? ScrollRegistry.create(&self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38727,7 +39277,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformListScrollHandle::method::scroll_to_bottom",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.scroll_to_bottom.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/scroll_handles.c3",
+            "detail": "scroll_handles.c3:156 fn void? ScrollHandle.scroll_to_bottom(self) { que"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/scroll_handles.c3",
+            "detail": "scroll_handles.c3:156 fn void? ScrollHandle.scroll_to_bottom(self) { que"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38747,7 +39312,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformListScrollHandle::method::scroll_to_item",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.scroll_uniform_to with strategy.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/uniform_scroll.c3",
+            "detail": "uniform_scroll.c3:11 fn void? ScrollHandle.scroll_uniform_to(self, uint"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/uniform_scroll.c3",
+            "detail": "uniform_scroll.c3:11 fn void? ScrollHandle.scroll_uniform_to(self, uint"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38767,7 +39347,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformListScrollHandle::method::scroll_to_item_strict",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "UniformScrollOptions.strict.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/uniform_scroll.c3",
+            "detail": "uniform_scroll.c3:7 struct UniformScrollOptions { UniformScrollStrateg"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/uniform_scroll.c3",
+            "detail": "uniform_scroll.c3:7 struct UniformScrollOptions { UniformScrollStrateg"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38787,7 +39382,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformListScrollHandle::method::scroll_to_item_strict_with_offset",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "UniformScrollOptions strict plus offset_rows.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/uniform_scroll.c3",
+            "detail": "uniform_scroll.c3:7 struct UniformScrollOptions { UniformScrollStrateg"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/uniform_scroll.c3",
+            "detail": "uniform_scroll.c3:7 struct UniformScrollOptions { UniformScrollStrateg"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38807,7 +39417,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformListScrollHandle::method::scroll_to_item_with_offset",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "UniformScrollOptions offset_rows.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/uniform_scroll.c3",
+            "detail": "uniform_scroll.c3:7 struct UniformScrollOptions { UniformScrollStrateg"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/uniform_scroll.c3",
+            "detail": "uniform_scroll.c3:7 struct UniformScrollOptions { UniformScrollStrateg"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -38827,7 +39452,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/uniform_list.rs::UniformListScrollHandle::method::y_flipped",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ScrollHandle.uniform_flipped.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/uniform_flip.c3",
+            "detail": "uniform_flip.c3:6 fn bool? ScrollHandle.uniform_flipped(self) => scr"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/uniform_flip.c3",
+            "detail": "uniform_flip.c3:6 fn bool? ScrollHandle.uniform_flipped(self) => scr"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -49290,7 +49930,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/input.rs::ElementInputHandler::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.handle_input attaches a leased handler (bounds supplied in Request).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/input_handler.c3",
+            "detail": "input_handler.c3:6 fn Element? Element.handle_input(self,ih::Handler "
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/input_handler.c3",
+            "detail": "input_handler.c3:6 fn Element? Element.handle_input(self,ih::Handler "
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -49310,7 +49965,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/input.rs::EntityInputHandler::method::accepts_text_input",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Kind.ACCEPTS_INPUT.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -49330,7 +50000,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/input.rs::EntityInputHandler::method::bounds_for_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Kind.BOUNDS_FOR_RANGE.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -49350,7 +50035,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/input.rs::EntityInputHandler::method::character_index_for_point",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Kind.INDEX_FOR_POINT.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -49370,7 +50070,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/input.rs::EntityInputHandler::method::marked_text_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Kind.MARKED_RANGE.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -49390,7 +50105,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/input.rs::EntityInputHandler::method::paste",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No paste request kind (matches PlatformInputHandler::paste).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -170028,13 +170753,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 1289,
+    "reviewed_items": 1343,
     "statuses": {
-      "adapted": 614,
-      "missing": 385,
-      "out_of_scope": 126,
-      "partial": 164,
-      "unreviewed": 3888
+      "adapted": 645,
+      "missing": 401,
+      "out_of_scope": 127,
+      "partial": 170,
+      "unreviewed": 3834
     },
     "skipped_records": 1579,
     "unresolved_records": 2156
