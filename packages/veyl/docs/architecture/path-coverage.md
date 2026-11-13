@@ -269,7 +269,7 @@ Delete (step 7): `native/path/src/{aa.rs, aa_tests.rs}`; `src/render/path/aa_bac
   16384) for painting-app scribbles; research: glyph outlines (skrifa, text-stack) through same tiles — Slug was built
   for glyphs → OS-independent text raster for F15; hinting/ClearType trade-off to evaluate, not assume.
 
-## Open calls (defaults taken)
+## Open calls (defaults taken; user approved 2026-11-13)
 - D1: Approach A (GPU winding + CPU twin oracle) vs B (CPU masks) / C (CPU winding masks).
 - D2: Binning ported to C3 (GPUI code → C3; native only wraps third-party crates, `lib.rs:1`) vs vendor
   `path_winding.rs` in native for bit-exact parity.

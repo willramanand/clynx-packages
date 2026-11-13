@@ -145,7 +145,7 @@ View cache: slim snapshots, depth-sized `CacheKey`, retained `PathId` released o
 primitive (D10); painted W1/W2 after it lands. a11y N2: step 6 touches `semantics_lifetime.c3`, one lane at a time.
 FW-D/FW-F: 100k contract (`framework-contract-draft.md:106-107`) measured by W2.
 
-## Open calls (defaults taken)
+## Open calls (defaults taken; user approved 2026-11-13)
 - D1 pools single-buffered, reset at `begin`. D2 spans + `ext_epoch` fault, not raw slices.
 - D3 reserve worst case, commit by use; no new `TreeLimits` fields. D4 refcounted interned PathTable.
 - D5 public `Path` + `DEPTH` 256 unchanged; slice API → 1.5H2b. D6 private `NodeStyle`, public `Element` unchanged.

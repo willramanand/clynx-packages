@@ -150,7 +150,7 @@ note for 32-bit/wasm). 1.5H drift.
 2.5B (`blend-layers.md:67-68`): `Group[64]` ranges index grown array; after this phase. W4B: perf PRs, dirty-range
 upload, atlas re-upload, per-kind buffers/reorder from step 7 numbers.
 
-## Open calls (defaults taken)
+## Open calls (defaults taken; user approved 2026-11-13)
 - D1 stable VM (address stability, shared primitive) vs realloc.
 - D2 `QUAD_LIMIT` 1,000,000 = 132 MB, not upstream 256 MiB per kind.
 - D3 `TreeLimits.quads` field. D4 GPU buffer starts 8192, pow2 growth.
