@@ -14,9 +14,13 @@ $cl=Get-ChildItem 'C:/Program Files/Microsoft Visual Studio' -Filter cl.exe -Rec
     Sort-Object FullName -Descending | Select-Object -First 1
 & $cl.FullName /nologo /c /std:c++17 /W4 /WX /O2 /MD "/Fo$output/dwrite.obj" "$root/tests/abi/dwrite.cpp"
 if ($LASTEXITCODE) { throw 'Independent color text ABI compilation failed.' }
-$sources=@(Get-ProjectSources $root $config $backend)
+# Root-relative sources keep the compile below the Windows command-line limit.
+$sources=@(Get-ProjectSources $root $config $backend | ForEach-Object { [IO.Path]::GetRelativePath($root,$_).Replace('\','/') })
 $safety=if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
-& "$root/$($backend.compiler)" compile @sources "$root/tests/data/font_fixture.c3" "$root/tests/platform/windows/dwrite_abi.c3" "$root/tests/unit/truncation.c3" "$root/tests/unit/color_text.c3" "$root/tests/platform/windows/color_text.c3" "$root/tests/renderer/color_text.c3" -O1 $safety @($native.CompilerOptions) -o "$output/color-text" @($native.Link) -z "$output/dwrite.obj"
+Push-Location -LiteralPath $root
+try {
+    & "$root/$($backend.compiler)" compile @sources "$root/tests/data/font_fixture.c3" "$root/tests/platform/windows/dwrite_abi.c3" "$root/tests/unit/truncation.c3" "$root/tests/unit/color_text.c3" "$root/tests/platform/windows/color_text.c3" "$root/tests/renderer/color_text.c3" -O1 $safety @($native.CompilerOptions) -o "$output/color-text" @($native.Link) -z "$output/dwrite.obj"
+} finally { Pop-Location }
 if ($LASTEXITCODE) { throw 'Color text check compilation failed.' }
 foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }
 & "$output/color-text.exe"

@@ -8,10 +8,14 @@ $backend = $config.targets.'windows-x64'
 $output = "$root/build/path-shader"
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $native = Build-WindowsNative $root $output $backend $false $false
-$sources = @(Get-ProjectSources $root $config $backend)
+# Root-relative sources keep the compile below the Windows command-line limit.
+$sources = @(Get-ProjectSources $root $config $backend | ForEach-Object { [IO.Path]::GetRelativePath($root,$_).Replace('\','/') })
 $link = $native.Link
 $options = $native.CompilerOptions
-& "$root/$($backend.compiler)" compile @sources "$root/tests/renderer/path_shader.c3" -O1 --safe=yes @options -o "$output/path-shader" @link
+Push-Location -LiteralPath $root
+try {
+    & "$root/$($backend.compiler)" compile @sources "$root/tests/renderer/path_shader.c3" -O1 --safe=yes @options -o "$output/path-shader" @link
+} finally { Pop-Location }
 if ($LASTEXITCODE) { throw 'Headless shader check compilation failed.' }
 foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }
 & "$output/path-shader.exe"

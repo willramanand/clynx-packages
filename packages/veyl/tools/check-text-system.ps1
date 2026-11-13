@@ -17,13 +17,14 @@ $cl=Get-ChildItem 'C:/Program Files/Microsoft Visual Studio' -Filter cl.exe -Rec
     Sort-Object FullName -Descending | Select-Object -First 1
 & $cl.FullName /nologo /c /std:c++17 /W4 /WX /O2 /MD "/Fo$output/dwrite.obj" (Resolve-VerificationInput $root $waveState 'tests/abi/dwrite.cpp')
 if ($LASTEXITCODE) { throw 'Independent retained text ABI compilation failed.' }
-$sources=if ($waveState) { @(Get-VerificationSources $root $waveState 'runtime' -Relative) } else { @(Get-ProjectSources $root $config $backend) }
+$sources=if ($waveState) { @(Get-VerificationSources $root $waveState 'runtime' -Relative) } else { @(Get-ProjectSources $root $config $backend | ForEach-Object { Get-VerificationRelativePath $root $_ }) }
 $focused=@(foreach ($path in @('tests/data/font_fixture.c3','tests/platform/windows/dwrite_abi.c3','tests/unit/font_fallbacks.c3','tests/unit/text_system.c3','tests/platform/windows/text_system.c3','tests/platform/windows/shaped_glyphs.c3','tests/unit/glyph_images.c3','tests/platform/windows/glyph_images.c3','tests/unit/glyph_raster.c3','tests/platform/windows/glyph_raster.c3','tests/renderer/text_system.c3')) { Resolve-VerificationInput $root $waveState $path -Relative })
 $safety=if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
 # BEGIN SCOPED VERIFICATION COMPILE
 $compileLocationPushed=$false
 try {
     if ($waveState) { Push-Location -LiteralPath $waveState.InputRoot; $compileLocationPushed=$true }
+    else { Push-Location -LiteralPath $root; $compileLocationPushed=$true }
     & "$root/$($backend.compiler)" compile @sources @focused -O1 $safety @($native.CompilerOptions) -o "$output/text-system" @($native.Link) -z "$output/dwrite.obj"
 } finally { if ($compileLocationPushed) { Pop-Location } }
 # END SCOPED VERIFICATION COMPILE

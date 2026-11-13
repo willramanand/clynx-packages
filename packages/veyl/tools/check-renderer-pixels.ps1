@@ -9,11 +9,15 @@ $backend = $config.targets.'windows-x64'
 $output = "$root/build/renderer-pixels"
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $native = Build-WindowsNative $root $output $backend $false $false
-$sources = @(Get-ProjectSources $root $config $backend)
+# Root-relative sources keep the compile below the Windows command-line limit.
+$sources = @(Get-ProjectSources $root $config $backend | ForEach-Object { [IO.Path]::GetRelativePath($root,$_).Replace('\','/') })
 $link = $native.Link
 $options = $native.CompilerOptions
 $safety = if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
-& "$root/$($backend.compiler)" compile @sources "$root/tests/data/font_fixture.c3" "$root/tests/renderer/pixels.c3" -O1 $safety @options -o "$output/renderer-pixels" @link
+Push-Location -LiteralPath $root
+try {
+    & "$root/$($backend.compiler)" compile @sources "$root/tests/data/font_fixture.c3" "$root/tests/renderer/pixels.c3" -O1 $safety @options -o "$output/renderer-pixels" @link
+} finally { Pop-Location }
 if ($LASTEXITCODE) { throw 'Offscreen pixel check compilation failed.' }
 foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }
 & "$output/renderer-pixels.exe"
