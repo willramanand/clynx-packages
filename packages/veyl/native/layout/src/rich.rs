@@ -164,7 +164,7 @@ pub unsafe extern "C" fn gpui_c3_layout_compute_v2(version:u32,nodes: *const Ric
         let intrinsic = vec![Size::ZERO;nodes.len()];
         solve_tree(&parents,&styles,&intrinsic,Size { width,height },callback,context)
     })) {
-        Ok(Ok(bounds)) => { std::ptr::copy_nonoverlapping(bounds.as_ptr(),output,bounds.len()); 0 },
+        Ok(Ok(bounds)) => { copy_out(&bounds,output,capacity) },
         Ok(Err(code)) => code,
         Err(_) => 3,
     }
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn gpui_c3_layout_compute_v3(version:u32,nodes: *const Ric
         let intrinsic = vec![Size::ZERO;nodes.len()];
         solve_tree_boxes(&parents,&styles,&intrinsic,Size { width,height },callback,context)
     })) {
-        Ok(Ok(bounds)) => { std::ptr::copy_nonoverlapping(bounds.as_ptr(),output,bounds.len()); 0 },
+        Ok(Ok(bounds)) => { copy_out(&bounds,output,capacity) },
         Ok(Err(code)) => code,
         Err(_) => 3,
     }

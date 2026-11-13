@@ -4,8 +4,17 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ffi::c_void;
 use taffy::prelude::*;
 
-const LIMIT: usize = 4096;
+// Mirrors C3 ui::layout::NODE_LIMIT (reported by gpui_c3_layout_cache_abi field 4 and
+// checked by the C3 backend). Every export checks count <= LIMIT and capacity >= produced
+// length before writing caller memory; all working storage is heap Vec sized from count.
+const LIMIT: usize = 1 << 19;
 const DEPTH_LIMIT: usize = 256;
+
+/// Copies a solved result into caller memory only when it fits the declared capacity.
+unsafe fn copy_out<T: Copy>(values: &[T], output: *mut T, capacity: u32) -> i32 {
+    if values.len() > capacity as usize { return 1; }
+    std::ptr::copy_nonoverlapping(values.as_ptr(), output, values.len()); 0
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -202,7 +211,7 @@ pub unsafe extern "C" fn gpui_taffy_probe_layout(nodes: *const Node, count: u32,
         || !nonnegative(width) || !nonnegative(height) { return 1; }
     let available = Size { width: AvailableSpace::Definite(width), height: AvailableSpace::Definite(height) };
     match catch_unwind(AssertUnwindSafe(|| solve(std::slice::from_raw_parts(nodes, count as usize), available, None, std::ptr::null_mut()))) {
-        Ok(Ok(bounds)) => { std::ptr::copy_nonoverlapping(bounds.as_ptr(), output, bounds.len()); 0 }
+        Ok(Ok(bounds)) => { copy_out(&bounds, output, capacity) }
         Ok(Err(code)) => code,
         Err(_) => 3, // A Rust unwind never crosses the C ABI; allocation abort is not recoverable.
     }
@@ -218,7 +227,7 @@ pub unsafe extern "C" fn gpui_taffy_probe_measured(nodes: *const Node, count: u3
     let width = match decode_space((*space).width_kind, (*space).width) { Ok(value) => value, Err(code) => return code };
     let height = match decode_space((*space).height_kind, (*space).height) { Ok(value) => value, Err(code) => return code };
     match catch_unwind(AssertUnwindSafe(|| solve(std::slice::from_raw_parts(nodes, count as usize), Size { width, height }, callback, context))) {
-        Ok(Ok(bounds)) => { std::ptr::copy_nonoverlapping(bounds.as_ptr(), output, bounds.len()); 0 }
+        Ok(Ok(bounds)) => { copy_out(&bounds, output, capacity) }
         Ok(Err(code)) => code,
         Err(_) => 3,
     }

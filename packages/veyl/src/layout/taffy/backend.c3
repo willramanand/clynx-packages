@@ -90,7 +90,7 @@ fn void? calculate(Cache* cache,ly::ComputeNode[] nodes, ly::SpaceSize available
         raw::abi(8) != raw::Measurement::size || raw::abi(9) != raw::Space::size || raw::abi(10) != raw::Bounds::size || raw::abi(11)!=raw::Track::size || raw::abi(12)!=raw::Tracks::size ||
         raw::abi(13)!=(uptr)&scratch.nodes[0].style.grid_columns-base || raw::abi(14)!=(uptr)&scratch.nodes[0].style.justify_self-base || raw::abi(15)!=raw::BoxBounds::size ||
         raw::abi(16)!=(uptr)&scratch.bounds[0].content-(uptr)&scratch.bounds[0] || raw::abi(17)!=(uptr)&scratch.bounds[0].border-(uptr)&scratch.bounds[0] ||
-        raw::cache_abi(0)!=4 || raw::cache_abi(1)!=raw::MeasureMeta::size || raw::cache_abi(2)!=raw::MeasureMeta::alignment || raw::cache_abi(3)!=(uptr)&scratch.metadata[0].width-(uptr)&scratch.metadata[0]) return ly::ABI_MISMATCH~;
+        raw::cache_abi(0)!=5 || raw::cache_abi(4)!=ly::NODE_LIMIT || raw::cache_abi(5)!=ly::DEPTH_LIMIT || raw::cache_abi(1)!=raw::MeasureMeta::size || raw::cache_abi(2)!=raw::MeasureMeta::alignment || raw::cache_abi(3)!=(uptr)&scratch.metadata[0].width-(uptr)&scratch.metadata[0]) return ly::ABI_MISMATCH~;
     foreach (index, node : nodes)
     {
         scratch.nodes[index]={node.parent,pack(node.style)};
