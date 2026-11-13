@@ -11,9 +11,11 @@ alias Priority = BackgroundPriority;
 
 // Weak App handle (pinned AsyncApp holds Weak<AppCell>). Plain copyable value:
 // no retain, no ownership. Every use upgrades through a process-lifetime
-// directory, so a closed or freed App yields an error instead of a dangling
-// read. Upgrade succeeds only on the App's owning thread; worker threads get
-// WRONG_THREAD and must hop back through a foreground task (no Send claim).
+// directory: a closed App yields APP_CLOSED. Freeing an App without close is
+// undetected (its directory entry keeps the stale pointer); App.init scrubs
+// entries for reused storage and upgrade rechecks identity. Upgrade succeeds
+// only on the App's owning thread; worker threads get WRONG_THREAD and must
+// hop back through a foreground task (no Send claim).
 struct AsyncApp { ulong generation; uint slot; }
 struct AsyncAppEntry @private { App* app; ulong identity, generation; uint thread; }
 struct AsyncAppDirectory @private
@@ -54,6 +56,16 @@ fn AsyncApp? App.to_async(&self)
     entry.generation++; entry.app = self; entry.identity = self.identity; entry.thread = self.thread;
     return {entry.generation, free + 1};
 }
+// App.init on storage that held an App freed without close.
+fn void scrub_async_app(App* app) @private
+{
+    if (catch lock_async_app_directory()) return;
+    defer async_app_directory.mx.unlock();
+    foreach (&entry : async_app_directory.entries)
+    {
+        if (entry.app == app) { entry.app = null; entry.identity = 0; entry.thread = 0; }
+    }
+}
 fn void release_async_app(App* app) @private
 {
     if (catch lock_async_app_directory()) return;
@@ -67,15 +79,16 @@ fn void release_async_app(App* app) @private
 fn App*? AsyncApp.app(self)
 {
     if (!self.slot || self.slot > LIMIT || !self.generation) return APP_CLOSED~;
-    App* app;
+    App* app; ulong identity;
     {
         lock_async_app_directory()!; defer async_app_directory.mx.unlock();
         AsyncAppEntry entry = async_app_directory.entries[self.slot - 1];
         if (!entry.app || entry.generation != self.generation) return APP_CLOSED~;
         if (entry.thread != platform::thread_id()) return WRONG_THREAD~;
-        app = entry.app;
+        app = entry.app; identity = entry.identity;
     }
     validate_app(app)!;
+    if (app.identity != identity) return APP_CLOSED~;
     return app;
 }
 // Pinned AsyncApp::update (async_context.rs:176). The body runs inside the

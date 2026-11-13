@@ -129,6 +129,7 @@ fn void? App.init(&self, Clock clock = &os::ticks)
     if (next_app_identity == ulong::max) return GENERATION_EXHAUSTED~;
     self.anchor = self;
     self.identity = next_app_identity++;
+    scrub_async_app(self);
     self.thread = os::thread_id();
     self.clock = clock;
     self.dirty = true;
