@@ -71,7 +71,7 @@ fn RealtimeEntry*? realtime_entry(RealtimeThread handle) @private
 fn RealtimeThread? spawn_realtime(RealtimeFn run, void* user = null)
 {
     if (!run) return INVALID_CALLBACK~;
-    RealtimeState* state;
+    RealtimeThread handle;
     {
         lock_realtime_directory()!; defer realtime_directory.mx.unlock();
         uint free;
@@ -81,15 +81,17 @@ fn RealtimeThread? spawn_realtime(RealtimeFn run, void* user = null)
         }
         if (!free) return REALTIME_LIMIT~;
         RealtimeEntry* entry = &realtime_directory.entries[free - 1];
-        state = mem::new(RealtimeState);
+        RealtimeState* state = mem::new(RealtimeState);
         state.run = run; state.user = user; state.slot = free; state.generation = ++entry.generation;
         entry.state = state;
         if (catch err = state.thread.create(&realtime_main, state))
         {
             entry.state = null; mem::free(state); return err~;
         }
+        // Built under the lock: once unlocked, any copy may join and free state.
+        handle = {state.generation, state.slot};
     }
-    return {state.generation, state.slot};
+    return handle;
 }
 fn void* RealtimeContext.user(self) => self.state.user;
 // Cooperative stop request; the callback polls this and returns.
