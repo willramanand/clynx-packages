@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "ff64ed593da1bdf3e108314be97a70996c447aaf4e7d110a188a502cf065e652",
+  "parity_map_digest": "1adddd47da07364c845c9e38ed636a854a9908ec8b9b9dabdf1ea7c132dd43be",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -3031,7 +3031,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::activate",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. Only per-window Host.window_command(ACTIVATE) exists (src/ui/window/desktop_controls.c3), not an application-level activate(ignoring_other_apps). Pinned gpui_windows implements it as an empty body.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3051,7 +3061,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::active_drag_cursor_style",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Read through drag::Registry.info().cursor (platform::cursor::Request) on the drag registry, not on App; Option becomes Info.active plus a copied Request.",
+        "implementation": [
+          {
+            "path": "src/ui/drag/lifetime.c3",
+            "detail": "Registry.info, set_cursor_style"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/internal_drag.c3",
+            "detail": "drag registry info and cursor checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3110,7 +3135,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::add_recent_document",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. No recent-documents or shell-jump-list API under src/platform.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3169,7 +3204,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::all_bindings_for_input",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "NamedKeymap.all_bindings_for_input(keys, &out) lists bindings for a stroke prefix. The keymap is an explicit NamedKeymap value passed to Tree/Context binding APIs; the result is a copied bounded BindingList of Stroke-based BindingInfo, not Vec<KeyBinding>.",
+        "implementation": [
+          {
+            "path": "src/input/inspection.c3",
+            "detail": "NamedKeymap.all_bindings_for_input"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/binding_inspection.c3",
+            "detail": "binding inspection checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3189,7 +3239,34 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::app_path",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "App.app_path() and platform::services::Context.app_path() return a bounded Path value of the running executable via the Windows service; no PathBuf and no Result<PathBuf> error payload beyond faults.",
+        "implementation": [
+          {
+            "path": "src/core/app_path.c3",
+            "detail": "App.app_path"
+          },
+          {
+            "path": "src/platform/services/app_path.c3",
+            "detail": "Context.app_path"
+          },
+          {
+            "path": "src/platform/windows/services/app_path.c3",
+            "detail": "Windows adapter"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/application_path.c3",
+            "detail": "app_path checks"
+          },
+          {
+            "path": "tests/platform/windows/application_path.c3",
+            "detail": "native path check"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3211,7 +3288,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::assert_no_new_leaks@4a738d146489",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Pinned item is leak-detection test/diagnostic code (cfg test, gpui_leak_detection or test-support). C3 keeps ownership checks (OWNERS_REMAIN on App.close) always on instead of a leak snapshot; not a leak-detector port.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3233,7 +3320,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::assert_no_new_leaks@e2e0e5f442ec",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Pinned item is leak-detection test/diagnostic code (cfg test, gpui_leak_detection or test-support). C3 keeps ownership checks (OWNERS_REMAIN on App.close) always on instead of a leak snapshot; not a leak-detector port.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3273,7 +3370,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::asset_source",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No App-owned Arc<dyn AssetSource>: an assets::Source value (explicit load/list callbacks with checked ownership, clone/take/release) is created by the caller and handed to consumers such as svg::Cache.init.",
+        "implementation": [
+          {
+            "path": "src/assets/source/source.c3",
+            "detail": "Source load/list"
+          },
+          {
+            "path": "src/assets/svg/cache.c3",
+            "detail": "Cache.init takes explicit Source"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/assets.c3",
+            "detail": "asset source load/list checks"
+          },
+          {
+            "path": "tests/unit/svg_cache.c3",
+            "detail": "source use by svg cache"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3293,7 +3413,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::background_executor",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No BackgroundExecutor handle: background work is submitted directly with gpui::background::adopt/spawn (App or Dedicated target, BackgroundPriority), polled futures via adopt_future, timers via background_timers. No spawn of arbitrary async fn.",
+        "implementation": [
+          {
+            "path": "src/core/background_values.c3",
+            "detail": "adopt/spawn/adopt_future with BackgroundPriority"
+          },
+          {
+            "path": "src/core/background.c3",
+            "detail": "App.wait_background"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/background.c3",
+            "detail": "background task checks"
+          },
+          {
+            "path": "tests/unit/background_priority.c3",
+            "detail": "priority checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3313,7 +3456,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::bind_keys",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "NamedKeymap.bind/bind_sequence/bind_when/add_binding register Stroke-based bindings with numeric context, conditions and repeat flag. There is no App-owned shared keymap: callers keep the NamedKeymap and attach it to the window Tree.",
+        "implementation": [
+          {
+            "path": "src/input/conditional.c3",
+            "detail": "NamedKeymap.bind/bind_sequence/bind_when/add_binding"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/conditional_bindings.c3",
+            "detail": "conditional binding checks"
+          },
+          {
+            "path": "tests/unit/bindings.c3",
+            "detail": "binding checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3372,7 +3534,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::button_layout",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Only the change notification exists (Context/AnyWindowHandle.button_layout_changed and observe_button_layout). There is no WindowButtonLayout value or getter. Pinned gpui_windows does not override it (trait-default None).",
+        "implementation": [
+          {
+            "path": "src/ui/window/window_properties.c3",
+            "detail": "button_layout_changed"
+          },
+          {
+            "path": "src/core/window_property_observation.c3",
+            "detail": "adopt_button_layout"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/window_properties.c3",
+            "detail": "button layout observer checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3392,7 +3573,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::can_select_mixed_files_and_dirs",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "platform::services::OpenOptions.kind is the exclusive enum OpenKind{FILES,FOLDERS}, matching the pinned Windows result of false; there is no bool query.",
+        "implementation": [
+          {
+            "path": "src/platform/services/values.c3",
+            "detail": "OpenKind/OpenOptions"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/async_paths.c3",
+            "detail": "open-kind checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3414,7 +3610,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::clear_globals",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "App.clear_globals(notify=true) removes every typed global and publishes removal to observers; it is available in production builds, not test-only. Borrowed scopes reject it.",
+        "implementation": [
+          {
+            "path": "src/core/globals.c3",
+            "detail": "App.clear_globals"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/globals.c3",
+            "detail": "explicit clear removes all types"
+          },
+          {
+            "path": "tests/unit/global_mutating.c3",
+            "detail": "mutation scope checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3434,7 +3649,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::clear_key_bindings",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "NamedKeymap.clear() removes every registration from an explicit map; no App-wide keymap to clear and no automatic invalidation of attached windows.",
+        "implementation": [
+          {
+            "path": "src/input/conditional.c3",
+            "detail": "NamedKeymap.clear"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/conditional_bindings.c3",
+            "detail": "clear/unbind checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3474,7 +3704,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::compositor_name",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. Pinned Windows returns the trait-default empty name; no equivalent is needed for a Windows app.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3494,7 +3734,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::cursor_hide_mode",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. Only Service.hide_until_mouse_moves and Service.is_visible exist; no CursorHideMode value.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3514,7 +3764,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::default_global",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "globals::ensure{T}(app, value) installs the supplied value only when absent (returns whether it did); C3 needs the explicit default value instead of the Default trait, and returns a copy or scoped Context rather than &mut G.",
+        "implementation": [
+          {
+            "path": "src/core/global_values.c3",
+            "detail": "ensure/get"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/globals.c3",
+            "detail": "ensure checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3534,7 +3799,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::defer",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "gpui::deferred_app::schedule/adopt run a typed callback at a later flush with Deferred cancel/detach and checked App; no FnOnce(&mut App) closure.",
+        "implementation": [
+          {
+            "path": "src/core/deferred_app.c3",
+            "detail": "schedule/adopt/at/after"
+          },
+          {
+            "path": "src/core/deferred.c3",
+            "detail": "Deferred.cancel/detach/status"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/deferred.c3",
+            "detail": "deferred delivery checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3554,7 +3838,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::delete_credentials",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "credentials::delete(app, target) returns a CompletionTask. Typed Target/Username/Password values and a CompletionTask/ReadTask run on a worker and complete on the foreground; C3 uses explicit Task release instead of a Rust Task future, password is a bounded byte value.",
+        "implementation": [
+          {
+            "path": "src/core/credentials.c3",
+            "detail": "delete"
+          },
+          {
+            "path": "src/platform/windows/credentials.c3",
+            "detail": "Windows adapter"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/credentials.c3",
+            "detail": "credential task checks"
+          },
+          {
+            "path": "tests/platform/windows/credentials.c3",
+            "detail": "native credential check"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3645,7 +3952,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::dismiss_system_notification",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. No system notification API (show/dismiss/response); pinned Windows implements toast notifications.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3740,7 +4057,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::displays",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "platform::displays::capture(&Snapshot) fills a bounded copied snapshot (64 displays) with count/id/info/copy; no Vec<Rc<dyn PlatformDisplay>> and no live display objects.",
+        "implementation": [
+          {
+            "path": "src/platform/displays.c3",
+            "detail": "capture/Snapshot.count/info/copy"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/displays.c3",
+            "detail": "display snapshot checks"
+          },
+          {
+            "path": "tests/platform/windows/displays.c3",
+            "detail": "native display check"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3780,7 +4116,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::drop_image",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "image::Owner.release() explicitly retires the CPU image resource; there is no App call that evicts the decoded GPU texture for one window, and no Arc<RenderImage> value.",
+        "implementation": [
+          {
+            "path": "src/assets/image.c3",
+            "detail": "Owner.release"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/images.c3",
+            "detail": "image owner release checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3840,7 +4191,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::fetch_asset",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. No generic Asset trait loader; assets::Source.load returns raw blobs and image/svg caches decode per type.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3860,7 +4221,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::find_display",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Snapshot.info(DisplayId) returns the copied Info for an id, faulting for ids from another snapshot; DisplayId is a snapshot-scoped index, not a stable platform id.",
+        "implementation": [
+          {
+            "path": "src/platform/displays.c3",
+            "detail": "Snapshot.info/DisplayId"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/displays.c3",
+            "detail": "display id checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3900,7 +4276,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::focus_handle",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "App.focus_handle() creates a checked owning FocusHandle (explicit clone/release, WeakFocusHandle upgrade); a handle from this App is validated on use.",
+        "implementation": [
+          {
+            "path": "src/core/focus_ownership.c3",
+            "detail": "App.focus_handle"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/owned_focus.c3",
+            "detail": "focus handle ownership checks"
+          },
+          {
+            "path": "tests/unit/tracked_focus.c3",
+            "detail": "tracked focus checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3920,7 +4315,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::foreground_executor",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No ForegroundExecutor handle: main-thread work is queued with deferred_app::schedule/at/after and polled futures with gpui::future::spawn; all run on the owning thread at App.flush with checked cancellation.",
+        "implementation": [
+          {
+            "path": "src/core/deferred_app.c3",
+            "detail": "schedule/at/after"
+          },
+          {
+            "path": "src/core/future.c3",
+            "detail": "spawn/adopt"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/deferred.c3",
+            "detail": "deferred checks"
+          },
+          {
+            "path": "tests/unit/tasks.c3",
+            "detail": "foreground future checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3942,7 +4360,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::foreground_journal",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "cfg(feature = \"profiler\") developer feature; grep of src/ finds no profiler journal.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3962,7 +4390,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::get_menus",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Runtime.menus() returns an independent copied MenuSnapshot (bounded 128 nodes, depth 8) with revision; no Vec<OwnedMenu>.",
+        "implementation": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "Runtime.menus/MenuSnapshot"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/application.c3",
+            "detail": "menu snapshot checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -3984,7 +4427,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::get_name",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "cfg(any(test, feature = \"test-support\", debug_assertions)) diagnostic naming; grep of src/ finds no counterpart.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4004,7 +4457,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::global",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "globals::get{T}(app) returns a copy of the value (or @read scope with Context.read/revision); faults with MISSING_GLOBAL, not a panic. Disposable types need clone_owned.",
+        "implementation": [
+          {
+            "path": "src/core/global_values.c3",
+            "detail": "get/@read/Context.read"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/globals.c3",
+            "detail": "typed global read checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4024,7 +4492,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::global_mut",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "globals::@update{T}(app){ body(Context) } gives an exclusive writer scope with Context.set/notify; no &mut G escapes.",
+        "implementation": [
+          {
+            "path": "src/core/global_values.c3",
+            "detail": "@update/Context.set/notify"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/globals.c3",
+            "detail": "writer scope checks"
+          },
+          {
+            "path": "tests/unit/global_mutating.c3",
+            "detail": "mutating scope checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4044,7 +4531,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::graphical_environment",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. Pinned Windows returns Some(GraphicalEnvironment) only for diagnostics; no counterpart.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4104,7 +4601,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::has_active_drag",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "drag::Registry.has_active() on the drag registry rather than App.",
+        "implementation": [
+          {
+            "path": "src/ui/drag/lifetime.c3",
+            "detail": "Registry.has_active"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/internal_drag.c3",
+            "detail": "drag registry checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4126,7 +4638,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::has_asset",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Pinned item is cfg(any(test, feature = \"test-support\")) test-only; C3 has no generic asset cache.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4146,7 +4668,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::has_global",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "globals::has{T}(app) returns bool without borrowing the value.",
+        "implementation": [
+          {
+            "path": "src/core/global_values.c3",
+            "detail": "has"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/globals.c3",
+            "detail": "has/missing checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4166,7 +4703,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::hide",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. Pinned Windows implements it as an empty body; no application-level hide in C3.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4186,7 +4733,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::hide_other_apps",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. Pinned Windows calls unimplemented!() (macOS feature).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4206,7 +4763,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::http_client",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. No HttpClient trait; networking is outside the GPUI core scope tracked here.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4226,7 +4793,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::init_colors",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. No default-colors global (Colors/GlobalColors); element colours are explicit ui::Color values.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4348,7 +4925,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::is_cursor_visible",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "platform::cursor::Service.is_visible() queries the Windows cursor visibility; hide_until_mouse_moves is the paired one-shot hide.",
+        "implementation": [
+          {
+            "path": "src/platform/cursor.c3",
+            "detail": "Service.is_visible/hide_until_mouse_moves"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/cursor_visibility.c3",
+            "detail": "native cursor visibility check"
+          },
+          {
+            "path": "tests/unit/element_cursors.c3",
+            "detail": "cursor request checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4408,7 +5004,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::key_bindings",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "No App-owned Rc<RefCell<Keymap>>; NamedKeymap is a plain value owned by the caller, with copy/same/valid helpers and inspection output.",
+        "implementation": [
+          {
+            "path": "src/input/conditional.c3",
+            "detail": "NamedKeymap"
+          },
+          {
+            "path": "src/input/inspection.c3",
+            "detail": "inspection lists"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/binding_inspection.c3",
+            "detail": "binding inspection checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4490,7 +5105,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::leak_detector_snapshot@01f2338bec7b",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Pinned item is leak-detection test/diagnostic code (cfg test, gpui_leak_detection or test-support). C3 keeps ownership checks (OWNERS_REMAIN on App.close) always on instead of a leak snapshot; not a leak-detector port.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4512,7 +5137,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::leak_detector_snapshot@b55b592c20c8",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Pinned item is leak-detection test/diagnostic code (cfg test, gpui_leak_detection or test-support). C3 keeps ownership checks (OWNERS_REMAIN on App.close) always on instead of a leak snapshot; not a leak-detector port.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4672,7 +5307,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::observe_displays",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. Window-level display changes are published (observe_window_display) but no App-level display topology observer exists.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -4692,7 +5337,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::observe_global",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "global_observation::observe{G,Target}(app, ...) registers a typed capture delivered on main thread after flush, coalesced per type, with explicit Subscription cancel.",
+        "implementation": [
+          {
+            "path": "src/core/global_observation.c3",
+            "detail": "observe"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/globals.c3",
+            "detail": "global observer coalescing and cancel checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -5045,7 +5705,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::on_system_notification_response",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. No system notification API.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -5305,7 +5975,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::primary_display",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Snapshot.primary() returns the primary DisplayId of a copied snapshot (faults when none).",
+        "implementation": [
+          {
+            "path": "src/platform/displays.c3",
+            "detail": "Snapshot.primary"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/displays.c3",
+            "detail": "primary display checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -5425,7 +6110,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::read_credentials",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "credentials::read(app, target) returns a ReadTask with the stored username and secret as owned bounded values. Typed Target/Username/Password values and a CompletionTask/ReadTask run on a worker and complete on the foreground; C3 uses explicit Task release instead of a Rust Task future, password is a bounded byte value.",
+        "implementation": [
+          {
+            "path": "src/core/credentials.c3",
+            "detail": "read"
+          },
+          {
+            "path": "src/platform/windows/credentials.c3",
+            "detail": "Windows adapter"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/credentials.c3",
+            "detail": "credential task checks"
+          },
+          {
+            "path": "tests/platform/windows/credentials.c3",
+            "detail": "native credential check"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -5589,7 +6297,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::refresh_windows",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Context.refresh()/AnyWindowHandle.refresh() invalidate one window and App.invalidate() marks the whole App dirty; there is no single call that refreshes every window.",
+        "implementation": [
+          {
+            "path": "src/ui/window/context.c3",
+            "detail": "Context.refresh"
+          },
+          {
+            "path": "src/core/app.c3",
+            "detail": "App.invalidate"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/window_frames.c3",
+            "detail": "refresh drives frame invalidation"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -5651,7 +6378,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::remove_asset",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. No generic Asset cache to remove from.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -5671,7 +6408,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::remove_global",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "globals::remove{T}(app) returns the removed value (take for disposable types) and retires the entry and scopes.",
+        "implementation": [
+          {
+            "path": "src/core/global_values.c3",
+            "detail": "remove/take/erase"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/globals.c3",
+            "detail": "removal transfer checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -5831,7 +6583,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::set_active_drag_cursor_style",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "drag::Registry.set_cursor_style(Request) updates the active session cursor and invalidates; it takes no Window argument.",
+        "implementation": [
+          {
+            "path": "src/ui/drag/lifetime.c3",
+            "detail": "Registry.set_cursor_style"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/internal_drag.c3",
+            "detail": "drag cursor checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -5851,7 +6618,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::set_app_identity",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. No AppUserModelID/app identity setter; pinned Windows calls SetCurrentProcessExplicitAppUserModelID.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -5871,7 +6648,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::set_cursor_hide_mode",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. Only the one-shot hide-until-mouse-moves service exists.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -5911,7 +6698,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::set_global",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "globals::set{T}(app, value) replaces or installs a global (adopt for disposable types); replacing a borrowed payload faults BORROW_CONFLICT.",
+        "implementation": [
+          {
+            "path": "src/core/global_values.c3",
+            "detail": "set/adopt"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/globals.c3",
+            "detail": "set and borrow-conflict checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -5931,7 +6733,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::set_http_client",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. No HttpClient trait.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -5973,7 +6785,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::set_menus",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Runtime.set_menus(MenuModel) stores a bounded checked copy of a hierarchical MenuModel (menu/command/separator/system services); keymap arguments are not needed because actions carry Ids. Menus are model data only on Windows (no native menu bar is created here).",
+        "implementation": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "MenuModel/Runtime.set_menus"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/application.c3",
+            "detail": "menu model and revision checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -6133,7 +6960,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::show_system_notification",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. No system notification API; pinned Windows shows toasts via system_notifications.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -6255,7 +7092,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::stop_active_drag",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "drag::Registry.stop() cancels the active in-process drag and releases the preview; BUSY while a preview is painting.",
+        "implementation": [
+          {
+            "path": "src/ui/drag/lifetime.c3",
+            "detail": "Registry.stop"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/internal_drag.c3",
+            "detail": "stop busy/guard checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -6435,7 +7287,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::try_global",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "globals::try_get{T}(app, &out) returns found/absent and leaves the output unchanged when missing.",
+        "implementation": [
+          {
+            "path": "src/core/global_values.c3",
+            "detail": "try_get"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/globals.c3",
+            "detail": "optional global checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -6455,7 +7322,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::unhide_other_apps",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "grep of src/ finds no counterpart. Pinned Windows calls unimplemented!() (macOS feature).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "ranked row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -6615,7 +7492,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/app.rs::App::method::write_credentials",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "credentials::write(app, target, username, password) returns a CompletionTask backed by the Windows credential API. Typed Target/Username/Password values and a CompletionTask/ReadTask run on a worker and complete on the foreground; C3 uses explicit Task release instead of a Rust Task future, password is a bounded byte value.",
+        "implementation": [
+          {
+            "path": "src/core/credentials.c3",
+            "detail": "write"
+          },
+          {
+            "path": "src/platform/windows/credentials.c3",
+            "detail": "Windows adapter"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/credentials.c3",
+            "detail": "credential task checks"
+          },
+          {
+            "path": "tests/platform/windows/credentials.c3",
+            "detail": "native credential check"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -155854,13 +156754,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 350,
+    "reviewed_items": 412,
     "statuses": {
-      "adapted": 185,
-      "missing": 101,
-      "out_of_scope": 11,
-      "partial": 53,
-      "unreviewed": 4827
+      "adapted": 215,
+      "missing": 122,
+      "out_of_scope": 16,
+      "partial": 59,
+      "unreviewed": 4765
     },
     "skipped_records": 1579,
     "unresolved_records": 2156
