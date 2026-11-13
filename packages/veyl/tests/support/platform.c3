@@ -353,7 +353,7 @@ fn uint FontData.family(&self,uint index,char[] output)
 
 module image::backend;
 import image;
-fn Decoded? decode(char[] bytes, Format format) => image::UNSUPPORTED_FORMAT~;
+fn Decoded? decode(char[] bytes, Format format, image::Limits limits, image::Cancel* cancel) => image::UNSUPPORTED_FORMAT~;
 
 module input::keyboard::backend;
 import input::keyboard;
