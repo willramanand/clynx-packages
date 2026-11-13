@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "3bca19d0623f31ea19d7adf277d36f0078bf5cb5eec183f0e640438bcd8e4e76",
+  "parity_map_digest": "cc6609998a8bbf7efec709281e4aaeb89a1c7865551ec0618528f242cb9d37ab",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
