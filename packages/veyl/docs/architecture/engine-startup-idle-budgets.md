@@ -116,7 +116,8 @@ Extends E-D D0 (`single-dll.md:116-121`, metrics M1-M6 `:185-196`); no second ha
 - L2 smaller start: text atlas grows from 1024×512; quad buffer growth (1.5H3 owns); frame-latency A/B (4B p95 equal).
 - L3 overlap: adapter / device / pipelines on one worker during session + text init, joined before first frame.
   Exception to main-thread ownership → design note + user OK.
-- L4 vendored wgpu patches (← E-D D2a): skip software adapters when hardware exists; MemoryHints via DeviceExtras
+- L4 DROPPED (user 2026-11-13): no wgpu patching / from-source build; own GPU layer E-RHI1 (gpu-rhi.md) gets the
+  memory + startup wins natively. Kept for record — was: vendored wgpu patches (← E-D D2a): skip software adapters when hardware exists; MemoryHints via DeviceExtras
   = backport gfx-rs/wgpu-native b83eb6454 (#619; `ffi/wgpu.h` + `src/conv.rs`, CHANGELOG hunk dropped) → MemoryUsage;
   FXC explicit (D2b).
 - L4a no patch, before D2a: `WGPUNativeLimits.maxNonSamplerBindings` (default 1M → one 30.5 MiB shader-visible

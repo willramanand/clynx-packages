@@ -58,6 +58,9 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] E-T style transitions — engine-css-transitions.md phase B
 - [ ] E-CSS gradients multi-stop/radial, per-side border colour, justify around/evenly, baseline — engine-css-transitions.md phase A
 - [ ] 1.5P path coverage renderer — path-coverage.md
+- [ ] E-RHI design: own thin GPU layer, Slang offline shaders, pipeline caches; Vulkan vs D3D12 floor probes — gpu-rhi.md
+- [ ] E-RHI1 native D3D12 backend beside wgpu, in parallel with 1.5P / 2.5B / E-M (user 2026-11-13: start early);
+  pixel suites match wgpu oracle
 - [ ] 1.5V Levien shadow, placement on active display
 - [ ] 1.5T complex-script line breaks
 ### E4 hardening + release (G-W)
@@ -66,11 +69,9 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] E-A11Y1 UIA actions (5A), a11y capacity, platform seam, publish measure
 - [ ] E-A11Y2 UIA text pattern + UIA probe on workbench
 - [ ] 5C packaging + third-party notices
-- [ ] E-D single ptah.dll: one Rust crate → wgpu from source (D3D12 + Vulkan only) → static ptah.dll (§E-D); D2a
-  first: unblocks wgpu MemoryHints backport (−180 MiB, SB9/L4)
+- [ ] E-D single ptah.dll: one Rust crate → static ptah.dll (§E-D); wgpu-from-source + MemoryHints backport (L4)
+  dropped 2026-11-13 (user: no working around wgpu) → E-RHI1 replaces
 - [ ] E-SB-B budget ladder (only if over) + wgpu verdict rule V1-V5 — engine-startup-idle-budgets.md SB7-SB13
-- [ ] E-RHI design: own thin GPU layer + offline shaders + pipeline caches; Vulkan vs D3D12 floor probes — gpu-rhi.md
-- [ ] E-RHI1 native D3D12 backend beside wgpu (after 1.5P, 2.5B, E-M pipelines); pixel suites match wgpu oracle
 - [ ] 4A workbench exercises every KEEP feature
 ### E5 non-gate (before second OS)
 - [ ] 1.5L Linux portable lane
