@@ -108,8 +108,14 @@ Fluent style authoring: C3 has Refinement/TextRefinement and typed builders, not
 ## 7. Geometry value operations
 Rust generic Point/Size/Bounds/Edges/Corners helpers; C3 has concrete float/ui value types.
 
+- [missing] geometry::AbsoluteLength::is_zero: no AbsoluteLength is_zero/to_rems helpers
+- [missing] geometry::AbsoluteLength::to_rems: no AbsoluteLength is_zero/to_rems helpers
 - [missing] geometry::Along::along: no Along trait for per-axis get/apply
 - [missing] geometry::Along::apply_along: no Along trait for per-axis get/apply
+- [missing] geometry::Anchor::is_bottom: no Anchor methods (opposite/other_side_along/is_center/is_bottom); flip() is private in ui::anchored
+- [missing] geometry::Anchor::is_center: no Anchor methods (opposite/other_side_along/is_center/is_bottom); flip() is private in ui::anchored
+- [missing] geometry::Anchor::opposite: no Anchor methods (opposite/other_side_along/is_center/is_bottom); flip() is private in ui::anchored
+- [missing] geometry::Anchor::other_side_along: no Anchor methods (opposite/other_side_along/is_center/is_bottom); flip() is private in ui::anchored
 - [missing] geometry::Axis::invert: no Axis value type with invert (only ScrollAxis enum without ops)
 - [missing] geometry::Bounds::bottom: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
 - [missing] geometry::Bounds::bottom_center: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
@@ -125,6 +131,7 @@ Rust generic Point/Size/Bounds/Edges/Corners helpers; C3 has concrete float/ui v
 - [missing] geometry::Bounds::half_perimeter: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
 - [missing] geometry::Bounds::inset: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
 - [missing] geometry::Bounds::is_contained_within: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::is_empty: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
 - [missing] geometry::Bounds::left_center: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
 - [missing] geometry::Bounds::localize: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
 - [missing] geometry::Bounds::map: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
@@ -132,10 +139,31 @@ Rust generic Point/Size/Bounds/Edges/Corners helpers; C3 has concrete float/ui v
 - [missing] geometry::Bounds::map_size: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
 - [missing] geometry::Bounds::right: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
 - [missing] geometry::Bounds::right_center: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::scale: no public Bounds scale/to_pixels/to_device_pixels
 - [missing] geometry::Bounds::space_within: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::to_device_pixels: no public Bounds scale/to_pixels/to_device_pixels
+- [missing] geometry::Bounds::to_pixels: no public Bounds scale/to_pixels/to_device_pixels
 - [missing] geometry::Bounds::top_center: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
 - [missing] geometry::Bounds::top_right: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
 - [missing] geometry::Bounds::union: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Corners::all: no Corners helpers (all/to_pixels/scale/max/map)
+- [missing] geometry::Corners::map: no Corners helpers (all/to_pixels/scale/max/map)
+- [missing] geometry::Corners::max: no Corners helpers (all/to_pixels/scale/max/map)
+- [missing] geometry::Corners::scale: no Corners helpers (all/to_pixels/scale/max/map)
+- [missing] geometry::Corners::to_pixels: no Corners helpers (all/to_pixels/scale/max/map)
+- [missing] geometry::DevicePixels::to_bytes: no DevicePixels::to_bytes
+- [missing] geometry::Edges::all: no Edges helpers (all/zero/auto/map/any/max/scale); only plain structs anchored::Edges, MetricEdges, DimensionEdges
+- [missing] geometry::Edges::any: no Edges helpers (all/zero/auto/map/any/max/scale); only plain structs anchored::Edges, MetricEdges, DimensionEdges
+- [missing] geometry::Edges::auto: no Edges helpers (all/zero/auto/map/any/max/scale); only plain structs anchored::Edges, MetricEdges, DimensionEdges
+- [missing] geometry::Edges::map: no Edges helpers (all/zero/auto/map/any/max/scale); only plain structs anchored::Edges, MetricEdges, DimensionEdges
+- [missing] geometry::Edges::max: no Edges helpers (all/zero/auto/map/any/max/scale); only plain structs anchored::Edges, MetricEdges, DimensionEdges
+- [missing] geometry::Edges::scale: no Edges helpers (all/zero/auto/map/any/max/scale); only plain structs anchored::Edges, MetricEdges, DimensionEdges
+- [missing] geometry::Edges::zero: no Edges helpers (all/zero/auto/map/any/max/scale); only plain structs anchored::Edges, MetricEdges, DimensionEdges
+- [missing] geometry::Edges::zero: no Edges helpers (all/zero/auto/map/any/max/scale); only plain structs anchored::Edges, MetricEdges, DimensionEdges
+- [missing] geometry::Edges::zero: no Edges helpers (all/zero/auto/map/any/max/scale); only plain structs anchored::Edges, MetricEdges, DimensionEdges
+- [missing] geometry::Half::half: no Half trait
+- [missing] geometry::IsZero::is_zero: no IsZero trait
+- [missing] geometry::Pixels::scale: no Pixels::scale to ScaledPixels
 - [missing] geometry::Point::clamp: no Point arithmetic helpers (map/scale/magnitude/relative_to/max/min/clamp)
 - [missing] geometry::Point::magnitude: no Point arithmetic helpers (map/scale/magnitude/relative_to/max/min/clamp)
 - [missing] geometry::Point::map: no Point arithmetic helpers (map/scale/magnitude/relative_to/max/min/clamp)
@@ -143,12 +171,21 @@ Rust generic Point/Size/Bounds/Edges/Corners helpers; C3 has concrete float/ui v
 - [missing] geometry::Point::min: no Point arithmetic helpers (map/scale/magnitude/relative_to/max/min/clamp)
 - [missing] geometry::Point::relative_to: no Point arithmetic helpers (map/scale/magnitude/relative_to/max/min/clamp)
 - [missing] geometry::Point::scale: no Point arithmetic helpers (map/scale/magnitude/relative_to/max/min/clamp)
+- [missing] geometry::Rems::from_pixels: no Rems::from_pixels(length, window)
 - [missing] geometry::Size::center: no Size helpers (map/center/scale/max/min)
 - [missing] geometry::Size::map: no Size helpers (map/center/scale/max/min)
 - [missing] geometry::Size::max: no Size helpers (map/center/scale/max/min)
 - [missing] geometry::Size::min: no Size helpers (map/center/scale/max/min)
 - [missing] geometry::Size::scale: no Size helpers (map/center/scale/max/min)
+- [missing] geometry::Size::to_device_pixels: no public Size to_pixels / to_device_pixels (layout resolves internally)
+- [missing] geometry::Size::to_pixels: no public Size to_pixels / to_device_pixels (layout resolves internally)
+- [partial] geometry::AbsoluteLength::to_pixels: rem/length to_pixels only inside layout resolve; no public conversion
 - [partial] geometry::Bounds::intersects: no Bounds::intersects bool (derive from Rect.intersection)
+- [partial] geometry::Corners::corner: corner lookup by quadrant sign only; no Anchor lookup
+- [partial] geometry::DefiniteLength::to_pixels: rem/length to_pixels only inside layout resolve; no public conversion
+- [partial] geometry::Edges::to_pixels: edge to_pixels only inside layout resolve; no public conversion
+- [partial] geometry::Edges::to_pixels: edge to_pixels only inside layout resolve; no public conversion
+- [partial] geometry::Rems::to_pixels: rem/length to_pixels only inside layout resolve; no public conversion
 - [partial] geometry::Size::auto: no Size::full/auto constructors; compose percent(1) / zero Dimensions
 - [partial] geometry::Size::full: no Size::full/auto constructors; compose percent(1) / zero Dimensions
 

@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "00490cce90ad1ed22d7c56d58cb3ab4c6c8b5dee849f05be7c540ada440c1528",
+  "parity_map_digest": "10083f31f8d7a88c248e27fb427df48181ba1d98a1c96dcf6b0b49a6a96db6d8",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -39280,7 +39280,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::AbsoluteLength::method::is_zero",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39300,7 +39310,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::AbsoluteLength::method::to_pixels",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Metric/Dimension REM values resolve against LayoutOptions.rem_size inside layout (rem_length is private); no public Rems.to_pixels.",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "rem_length / device_metric (private)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "rem resolution"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39320,7 +39345,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::AbsoluteLength::method::to_rems",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39460,7 +39495,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Anchor::method::is_bottom",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39480,7 +39525,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Anchor::method::is_center",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39500,7 +39555,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Anchor::method::opposite",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39520,7 +39585,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Anchor::method::other_side_along",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40365,7 +40440,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::is_empty",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40695,7 +40780,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::scale",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No ScaledPixels/DevicePixels: scale and device snapping happen inside layout resolution (LayoutOptions) and the renderer.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40745,7 +40840,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::to_device_pixels",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No ScaledPixels/DevicePixels: scale and device snapping happen inside layout resolution (LayoutOptions) and the renderer.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40765,7 +40870,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::to_pixels",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No ScaledPixels/DevicePixels: scale and device snapping happen inside layout resolution (LayoutOptions) and the renderer.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40990,7 +41105,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Corners::method::all",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41010,7 +41135,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Corners::method::clamp_radii_for_quad_size",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Corners.clamped(Rect) limits each radius to half the smaller side; faults on invalid values.",
+        "implementation": [
+          {
+            "path": "src/ui/corners.c3",
+            "detail": "Corners.clamped"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/corners.c3",
+            "detail": "clamped radii"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41030,7 +41170,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Corners::method::corner",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Corners.pick(x,y) selects the radius by quadrant sign; there is no lookup by Anchor value.",
+        "implementation": [
+          {
+            "path": "src/ui/corners.c3",
+            "detail": "Corners.pick"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/corners.c3",
+            "detail": "corner coverage uses per-quadrant radii"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41050,7 +41205,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Corners::method::map",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41070,7 +41235,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Corners::method::max",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41090,7 +41265,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Corners::method::scale",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41110,7 +41295,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Corners::method::to_pixels",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41130,7 +41325,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::DefiniteLength::method::to_pixels",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Metric/Dimension REM values resolve against LayoutOptions.rem_size inside layout (rem_length is private); no public Rems.to_pixels.",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "rem_length / device_metric (private)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "rem resolution"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41210,7 +41420,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::DevicePixels::method::to_bytes",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No DevicePixels newtype or bytes-per-pixel helper.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41310,7 +41530,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Edges::method::all",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41330,7 +41560,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Edges::method::any",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41350,7 +41590,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Edges::method::auto",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41370,7 +41620,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Edges::method::map",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41390,7 +41650,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Edges::method::max",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41410,7 +41680,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Edges::method::scale",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41430,7 +41710,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Edges::method::to_pixels@1973f7d7eff5",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Edge lengths resolve to device pixels inside layout (device_metric/device_margin against LayoutOptions scale/rem_size), but there is no public Edges.to_pixels(parent_size, rem_size).",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "resolve_style / device_metric (private)"
+          },
+          {
+            "path": "src/ui/elements/margins.c3",
+            "detail": "Margins resolution"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "rem and device resolution"
+          },
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 relayout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41450,7 +41753,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Edges::method::to_pixels@e36fccccca60",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Edge lengths resolve to device pixels inside layout (device_metric/device_margin against LayoutOptions scale/rem_size), but there is no public Edges.to_pixels(parent_size, rem_size).",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "resolve_style / device_metric (private)"
+          },
+          {
+            "path": "src/ui/elements/margins.c3",
+            "detail": "Margins resolution"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "rem and device resolution"
+          },
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 relayout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41470,7 +41796,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Edges::method::zero@7f0fdacbdc4d",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41490,7 +41826,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Edges::method::zero@7f0fdacbdc4d-2",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41510,7 +41856,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Edges::method::zero@7f0fdacbdc4d-3",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41630,7 +41986,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Half::method::half",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41650,7 +42016,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::IsZero::method::is_zero",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41810,7 +42186,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Pixels::method::abs",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No Pixels newtype: logical pixels are plain float, so as_f32/to_f64/to_i32 are casts and floor/round/ceil/abs/pow/signum are std::math calls (layout device snapping rounds half away from zero via math::copysign/ceil).",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "device_length / half_toward_zero rounding on float pixels"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "device-pixel snapping checks"
+          },
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 snapping"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41830,7 +42225,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Pixels::method::as_f32",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No Pixels newtype: logical pixels are plain float, so as_f32/to_f64/to_i32 are casts and floor/round/ceil/abs/pow/signum are std::math calls (layout device snapping rounds half away from zero via math::copysign/ceil).",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "device_length / half_toward_zero rounding on float pixels"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "device-pixel snapping checks"
+          },
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 snapping"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41850,7 +42264,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Pixels::method::ceil",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No Pixels newtype: logical pixels are plain float, so as_f32/to_f64/to_i32 are casts and floor/round/ceil/abs/pow/signum are std::math calls (layout device snapping rounds half away from zero via math::copysign/ceil).",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "device_length / half_toward_zero rounding on float pixels"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "device-pixel snapping checks"
+          },
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 snapping"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41870,7 +42303,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Pixels::method::floor",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No Pixels newtype: logical pixels are plain float, so as_f32/to_f64/to_i32 are casts and floor/round/ceil/abs/pow/signum are std::math calls (layout device snapping rounds half away from zero via math::copysign/ceil).",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "device_length / half_toward_zero rounding on float pixels"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "device-pixel snapping checks"
+          },
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 snapping"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41890,7 +42342,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Pixels::method::pow",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No Pixels newtype: logical pixels are plain float, so as_f32/to_f64/to_i32 are casts and floor/round/ceil/abs/pow/signum are std::math calls (layout device snapping rounds half away from zero via math::copysign/ceil).",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "device_length / half_toward_zero rounding on float pixels"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "device-pixel snapping checks"
+          },
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 snapping"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41910,7 +42381,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Pixels::method::round",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No Pixels newtype: logical pixels are plain float, so as_f32/to_f64/to_i32 are casts and floor/round/ceil/abs/pow/signum are std::math calls (layout device snapping rounds half away from zero via math::copysign/ceil).",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "device_length / half_toward_zero rounding on float pixels"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "device-pixel snapping checks"
+          },
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 snapping"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41930,7 +42420,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Pixels::method::scale",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No ScaledPixels type; scale factor lives in LayoutOptions and the renderer.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41950,7 +42450,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Pixels::method::signum",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No Pixels newtype: logical pixels are plain float, so as_f32/to_f64/to_i32 are casts and floor/round/ceil/abs/pow/signum are std::math calls (layout device snapping rounds half away from zero via math::copysign/ceil).",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "device_length / half_toward_zero rounding on float pixels"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "device-pixel snapping checks"
+          },
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 snapping"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41970,7 +42489,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Pixels::method::to_f64",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No Pixels newtype: logical pixels are plain float, so as_f32/to_f64/to_i32 are casts and floor/round/ceil/abs/pow/signum are std::math calls (layout device snapping rounds half away from zero via math::copysign/ceil).",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "device_length / half_toward_zero rounding on float pixels"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "device-pixel snapping checks"
+          },
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 snapping"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41990,7 +42528,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Pixels::method::to_i32",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No Pixels newtype: logical pixels are plain float, so as_f32/to_f64/to_i32 are casts and floor/round/ceil/abs/pow/signum are std::math calls (layout device snapping rounds half away from zero via math::copysign/ceil).",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "device_length / half_toward_zero rounding on float pixels"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "device-pixel snapping checks"
+          },
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 snapping"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42355,7 +42912,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Rems::method::from_pixels",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42375,7 +42942,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Rems::method::to_pixels",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Metric/Dimension REM values resolve against LayoutOptions.rem_size inside layout (rem_length is private); no public Rems.to_pixels.",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "rem_length / device_metric (private)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "rem resolution"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42415,7 +42997,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::ScaledPixels::method::as_f32",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No ScaledPixels newtype: scaled values are plain float with std::math rounding in layout/renderer snapping.",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "device_length rounding"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 snapping"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42435,7 +43032,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::ScaledPixels::method::ceil",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No ScaledPixels newtype: scaled values are plain float with std::math rounding in layout/renderer snapping.",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "device_length rounding"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 snapping"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42455,7 +43067,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::ScaledPixels::method::floor",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No ScaledPixels newtype: scaled values are plain float with std::math rounding in layout/renderer snapping.",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "device_length rounding"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 snapping"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42475,7 +43102,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::ScaledPixels::method::round",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No ScaledPixels newtype: scaled values are plain float with std::math rounding in layout/renderer snapping.",
+        "implementation": [
+          {
+            "path": "src/ui/layout/device.c3",
+            "detail": "device_length rounding"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/retained_layout.c3",
+            "detail": "scale 1.5 snapping"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42790,7 +43432,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Size::method::to_device_pixels",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No Pixels/DevicePixels newtypes: Size is converted inside layout resolution (LayoutOptions scale, snap) with no public conversion.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42810,7 +43462,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Size::method::to_pixels",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No Pixels/DevicePixels newtypes: Size is converted inside layout resolution (LayoutOptions scale, snap) with no public conversion.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -163777,13 +164439,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 855,
+    "reviewed_items": 906,
     "statuses": {
-      "adapted": 448,
-      "missing": 271,
+      "adapted": 462,
+      "missing": 302,
       "out_of_scope": 29,
-      "partial": 107,
-      "unreviewed": 4322
+      "partial": 113,
+      "unreviewed": 4271
     },
     "skipped_records": 1579,
     "unresolved_records": 2156
