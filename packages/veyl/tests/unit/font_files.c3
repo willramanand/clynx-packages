@@ -49,6 +49,10 @@ fn void run()
     check(@fault_is(text::font_bytes(&registry,font_fixture::NARROW[..]),ownership::CAPACITY),"Lease publication failure cleans candidate and preserves current registry");
     foreach (&copy : clones) copy.release()!!;
     replacement.release()!!;
+    text::FontFile borrowed=text::font_static_bytes(&registry,font_fixture::NARROW[..])!!;
+    check(borrowed.family_count()!! == 1 && borrowed.select("GPUI-C3-TestFont")!!.length == 16,"Static embedded bytes load through the selected provider");
+    check(@fault_is(text::font_static_bytes(&registry,malformed[:0]),text::INVALID_FONT_FILE),"Empty static bytes reject before provider work");
+    borrowed.release()!!;
     registry.close()!!;
     check(@fault_is(fresh.canonical(),text::FONT_REGISTRY_CLOSED),"Closed registry remains a checked tombstone while storage lives");
     io::printn("Font file V129 checks passed: provider family copies, explicit clone/take/weak retirement, source epochs, registry/lease guards and failed-publication cleanup");
