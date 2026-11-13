@@ -61,6 +61,11 @@ strict UTF-16 decode, FNV tag, XML escape), `facade.c3` (Runtime methods, poll),
   spawn flushed inside a callback → kept (`restart_due`), finished by the next `poll_events`. Path/arguments taken at
   spawn. Restart path must end `.exe` (Start-Process on `.cmd`/`.bat` → cmd re-parses `&`; pinned has no restart path
   validation). Native restart overwrites + clears `GPUI_C3_RESTART_*` env vars in the parent process.
+- Quit same pattern (lifecycle `post_quit`): flushed inside a callback → kept (`quit_due`), posted by next
+  `poll_events` (old code dropped it with BUSY). Pinned App::quit works from any action handler.
+- Human checks (desktop-visible, not automated): toast shows + click/action delivers response; jump list in taskbar
+  + task launches; restart relaunches with arguments; restart from menu/dock action relaunches; bell sounds;
+  battery-saver toggle fires POWER_MODE_CHANGE.
 - `power_mode()` live query each call (pinned caches from its subscription); with a live power source it reads the
   source's cached broadcast state, else `GetSystemPowerStatus`.
 - `set_app_identity` rejects empty app name (pinned accepts any string).
