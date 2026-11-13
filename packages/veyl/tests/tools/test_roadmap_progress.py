@@ -80,8 +80,6 @@ class RoadmapProgress(unittest.TestCase):
 
     def test_malformed_boxes_are_errors(self):
         for old, new in (('- [x] A1 shipped', '- [X] A1 shipped'),
-                         ('- [x] A1 shipped', '- [] A1 shipped'),
-                         ('- [x] A1 shipped', '- [ x] A1 shipped'),
                          ('- [x] A1 shipped', '- [-] A1 shipped'),
                          ('- [x] A1 shipped', '- [x]A1 shipped'),
                          ('- [x] A1 shipped', '- [x]'),
@@ -90,6 +88,24 @@ class RoadmapProgress(unittest.TestCase):
             with self.subTest(new=new):
                 with self.assertRaises(PROGRESS.RoadmapError):
                     PROGRESS.parse(fixture(replace={old: new}))
+
+    def test_list_lines_that_are_not_one_character_boxes_are_ignored(self):
+        for text in ('- [] A1 shipped', '- [ x] A1 shipped', '- [link](docs/x.md) note', '- [[nested]] note'):
+            with self.subTest(text=text):
+                counts = PROGRESS.parse(fixture(replace={'- [x] A1 shipped': text}))
+                self.assertEqual(counts['Engine'], [3, 9])
+
+    def test_near_miss_engine_heading_tags_are_errors(self):
+        for tag in ('(g-f)', '(G-w)', '(Non-Gate)', '(NON-GATE)', '(G-F )'):
+            with self.subTest(tag=tag):
+                with self.assertRaisesRegex(PROGRESS.RoadmapError, 'heading tag'):
+                    PROGRESS.parse(fixture(replace={'### E1 core (G-F)': '### E1 core ' + tag}))
+
+    def test_other_trailing_parentheses_are_not_tags(self):
+        counts = PROGRESS.parse(fixture(replace={'### E1 core (G-F)': '### E1 core (see notes)'}))
+        self.assertEqual(counts['G-F'], [0, 1])
+        counts = PROGRESS.parse(fixture(replace={'## Framework track': '## Framework track\n### notes (g-f)'}))
+        self.assertEqual(counts['Framework'], [1, 2])
 
     def test_duplicate_id_is_an_error(self):
         with self.assertRaisesRegex(PROGRESS.RoadmapError, 'duplicate ID B1'):

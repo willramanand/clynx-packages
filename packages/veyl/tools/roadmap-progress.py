@@ -8,8 +8,13 @@ Grammar (docs/architecture/two-track-plan.md, section Progress):
 - Under the engine track a `### ` heading ending in `(G-F)`, `(G-W)` or `(non-gate)`
   tags its boxes. A box with ID `G-F` / `G-W` under an untagged heading is tagged by
   its ID. Untagged boxes count for Engine only.
-- Any bracket pair that looks like a box but is not exactly `[ ]` / `[x]`, a box
-  without an ID, a duplicate ID, or a missing counted section is an error.
+- A list line is a box line only if it starts with `- [` + exactly one character +
+  `]`; other `- [` lines (links, `- []`, `- [ x]`) are ignored. That character must be
+  a space or `x`.
+- Errors: a box line whose character is anything else (`[X]`, `[-]`), a bracket pair
+  elsewhere in a counted line that looks like a box but is not exactly `[ ]` / `[x]`,
+  a box without an ID, a duplicate ID, a missing counted section, or an engine `### `
+  heading ending in a near-miss tag (`(g-f)`, `(Non-Gate)`, `(G-F )`).
 - The header is the single line `Progress (...): <summary>.`; --check compares it with
   the computed summary. No percentages, no weights.
 """
@@ -24,6 +29,9 @@ TAGS = ('G-F', 'G-W', 'non-gate')
 CANDIDATE = re.compile(r'\[([ xX_-]{0,2})\]')
 ID = re.compile(r'\s+([A-Za-z0-9][A-Za-z0-9._+/-]*)')
 TAG = re.compile(r'\((G-F|G-W|non-gate)\)\s*$')
+LOOSE_TAG = re.compile(r'\(([^()]*)\)\s*$')
+LOWER_TAGS = tuple(tag.lower() for tag in TAGS)
+LINE_BOX = re.compile(r'- \[(.)\]')
 HEADER = re.compile(r'^Progress \([^)]*\): (.+)\.$')
 ORDER = ('Engine', 'G-F', 'G-W', 'Framework', 'Qual')
 
@@ -52,11 +60,19 @@ def parse(text):
         if section is None:
             continue
         if line.startswith('### '):
-            match = TAG.search(line.strip())
+            heading = line.strip()
+            match = TAG.search(heading)
             tag = match.group(1) if match else None
+            if section == 'engine' and not match:
+                near = LOOSE_TAG.search(heading)
+                if near and near.group(1).strip().lower() in LOWER_TAGS:
+                    raise RoadmapError(f'line {number}: heading tag {near.group(0)!r} must be exactly one of (G-F), (G-W), (non-gate)')
             continue
-        if line.startswith('- [') and not re.match(r'- \[[ x]\] ', line):
-            raise RoadmapError(f'line {number}: malformed box at line start: {line[:40]!r}')
+        start = LINE_BOX.match(line)
+        if line.startswith('- [') and not start:
+            continue
+        if start and start.group(1) not in (' ', 'x'):
+            raise RoadmapError(f'line {number}: malformed box {start.group(0)[2:]!r}')
         for match in CANDIDATE.finditer(line):
             if match.group(1) not in (' ', 'x'):
                 raise RoadmapError(f'line {number}: malformed box {match.group(0)!r}')
