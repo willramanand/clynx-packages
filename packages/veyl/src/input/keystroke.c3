@@ -152,8 +152,14 @@ fn Keystroke? parse_internal(String source, bool has_os, platform::OperatingSyst
 }
 fn Keystroke? parse(String source) => parse_internal(source, false, platform::OperatingSystem.WINDOWS);
 fn Keystroke? parse_with_os(String source, platform::OperatingSystem os) => parse_internal(source, true, os);
-fn Sequence? parse_sequence_internal(String source, bool has_os, platform::OperatingSystem os) @private
+// Byte span of one whitespace-separated keystroke token in the parsed source.
+struct Span { uint index, offset, length; }
+// Load trace: spans of parsed tokens plus the failing token, when one failed.
+// A whole-source failure (size, UTF-8, OS) leaves has_failed false.
+struct SequenceTrace { Span[SEQUENCE_LIMIT] tokens; uint count; Span failed; bool has_failed; }
+fn Sequence? parse_sequence_internal(String source, bool has_os, platform::OperatingSystem os, SequenceTrace* trace = null) @private
 {
+    if (trace) *trace = {};
     if (source.len > SEQUENCE_SOURCE_LIMIT) return CAPACITY~;
     if (!valid_os(os) || !unicode::valid_utf8(source)) return INVALID_KEYSTROKE~;
     Sequence result; uint cursor = 0;
@@ -168,14 +174,19 @@ fn Sequence? parse_sequence_internal(String source, bool has_os, platform::Opera
             if (cursor == source.len) break;
             next = cursor;
         } while (!unicode::whitespace(scalar(source, &next)));
+        Span span = {result.count, start, cursor - start};
+        if (trace) { trace.failed = span; trace.has_failed = true; }
         if (result.count == SEQUENCE_LIMIT) return CAPACITY~;
-        result.storage[result.count++] = parse_internal(source[start:cursor - start], has_os, os)!;
+        result.storage[result.count] = parse_internal(source[start:cursor - start], has_os, os)!;
+        if (trace) { trace.tokens[result.count] = span; trace.count = result.count + 1; trace.has_failed = false; }
+        result.count++;
     }
     if (!result.count) return INVALID_KEYSTROKE~;
     return result;
 }
 fn Sequence? parse_sequence(String source) => parse_sequence_internal(source, false, platform::OperatingSystem.WINDOWS);
 fn Sequence? parse_sequence_with_os(String source, platform::OperatingSystem os) => parse_sequence_internal(source, true, os);
+fn Sequence? parse_sequence_traced(String source, platform::OperatingSystem os, SequenceTrace* trace) => parse_sequence_internal(source, true, os, trace);
 struct Formatted @private { char[SOURCE_LIMIT] storage; uint length; }
 fn void? append(Formatted* result, String text) @private
 {

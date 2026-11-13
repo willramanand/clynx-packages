@@ -158,3 +158,12 @@ fn void? capture(Snapshot* output)
     if (!stage.valid()) return INVALID_LAYOUT~;
     *output = *stage;
 }
+// KeybindingKeystroke::new_with_mapper (keystroke.rs:321-328): null mapper is the
+// pinned DummyKeyboardMapper (display = inner); key equivalents select US_EQUIVALENTS.
+fn ks::KeybindingKeystroke? new_with_mapper(ks::Keystroke inner, bool use_key_equivalents, Snapshot* mapper)
+{
+    if (!mapper) return ks::from_keystroke(inner);
+    Mapped mapped = mapper.map(&inner, use_key_equivalents ? Policy.US_EQUIVALENTS : Policy.CURRENT_LAYOUT)!;
+    ks::Keystroke mapped_inner = {.modifiers = mapped.modifiers, .key = mapped.key, .input = inner.input};
+    return ks::new_keybinding(mapped_inner, mapped.display_modifiers, mapped.display_key.value()!);
+}
