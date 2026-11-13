@@ -5,7 +5,8 @@
 // Deviations (design D3): blend is source-over in sRGB-encoded space with
 // source-over result alpha (pinned Rgba::blend/Hsla::blend keep the base alpha
 // and mix HSLA components); hex parsing needs a leading '#', is bounded to 9
-// bytes after trimming ASCII whitespace and never allocates.
+// bytes after trimming ASCII whitespace and never allocates; GREEN is pure
+// green (h 1/3, s 1, l 0.5), where pinned green() is the darker l 0.25.
 module render::color;
 import std::math;
 excuse { INVALID_COLOR }
@@ -42,14 +43,15 @@ fn Encoded hsla_to_encoded(Hsla color) @private
     float m = l - c / 2.0f;
     float cm = c + m;
     float xm = x + m;
+    float alpha = clamp01(color.a);
     switch (sector)
     {
-        case 0: return {cm, xm, m, color.a};
-        case 1: return {xm, cm, m, color.a};
-        case 2: return {m, cm, xm, color.a};
-        case 3: return {m, xm, cm, color.a};
-        case 4: return {xm, m, cm, color.a};
-        default: return {cm, m, xm, color.a};
+        case 0: return {cm, xm, m, alpha};
+        case 1: return {xm, cm, m, alpha};
+        case 2: return {m, cm, xm, alpha};
+        case 3: return {m, xm, cm, alpha};
+        case 4: return {xm, m, cm, alpha};
+        default: return {cm, m, xm, alpha};
     }
 }
 

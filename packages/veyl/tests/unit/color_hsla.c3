@@ -119,15 +119,15 @@ fn void blends()
     color::Linear both = under.blend(red.alpha(0.5f));
     check(near(both.a, 0.75f) && near(encoded(both.r), (1.0f * 0.5f + 0.0f * 0.25f) / 0.75f)
         && near(encoded(both.g), (0.0f * 0.5f + 1.0f * 0.25f) / 0.75f), "blend alpha follows source-over");
-    check(near_linear((color::Linear){0, 0, 0, 0}.blend({1, 1, 1, 0}), {1, 1, 1, 0}, 1.0f) && (color::Linear){0, 0, 0, 0}.blend({1, 1, 1, 0}).a == 0,
-        "two transparent colours stay transparent without NaN");
-    check(near_hsla(color::BLACK.blend(color::WHITE.alpha(0.5f)), color::hsla(0, 0, encoded_half(), 1)), "hsla blend mixes encoded channels");
+    color::Linear nothing = (color::Linear){0, 0, 0, 0}.blend({1, 1, 1, 0});
+    check(nothing.r == 0 && nothing.g == 0 && nothing.b == 0 && nothing.a == 0,
+        "two transparent colours stay exactly transparent black without NaN");
+    check(near_hsla(color::BLACK.blend(color::WHITE.alpha(0.5f)), color::hsla(0, 0, 0.5f, 1)), "hsla blend mixes encoded channels");
     check(near_hsla(color::BLUE.blend(color::RED.alpha(0)), color::BLUE) && near_hsla(color::BLUE.blend(color::RED), color::RED),
         "hsla blend a=0 and a=1");
     color::Hsla translucent = color::BLUE.alpha(0.5f).blend(color::RED.alpha(0.5f));
     check(near(translucent.a, 0.75f), "hsla blend alpha follows source-over");
 }
-fn float encoded_half() => 0.5f;
 
 fn void hex()
 {
