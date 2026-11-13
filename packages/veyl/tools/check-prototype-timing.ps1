@@ -1,5 +1,5 @@
 # Observe bounded hidden Session/Host startup and CPU-side elapsed frame/input timings.
-param([switch]$Unchecked,[switch]$ReuseBuild,[string]$Wave,[ValidateSet('Auto','DX12','Vulkan','DX12Only','VulkanOnly','D3D12First')][string]$BackendSelection='D3D12First')
+param([switch]$Unchecked,[switch]$ReuseBuild,[string]$Wave,[ValidateSet('Auto','DX12','Vulkan','DX12Only','VulkanOnly','D3D12First')][string]$BackendSelection='D3D12First',[switch]$Profile)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$root/tools/lib/project.ps1"
@@ -21,6 +21,8 @@ $sources=if($waveState){@(Get-VerificationSources $root $waveState 'runtime' -Re
 $sources=@($sources | Where-Object {!$_.StartsWith('src/kit/')})
 $examples=@('examples/windows-prototype/notes.c3','examples/windows-prototype/model.c3','examples/windows-prototype/motion.c3','examples/windows-prototype/native_modal.c3','examples/windows-prototype/screens.c3','examples/windows-prototype/app.c3','examples/windows-prototype/services.c3','tests/renderer/prototype_timing.c3')
 $safety=if($Unchecked){'--safe=no'}else{'--safe=yes'}
+# -Profile enables stdx::time::profile @zone timing (feature STDX_PROFILE).
+$profileFlags=if($Profile){@('-D','STDX_PROFILE')}else{@()}
 $hashed=@($sources)+$examples+$nativePaths+@('config/targets.json','src/render/wgpu/shaders/quad.wgsl','examples/windows-prototype/assets/sample-pack.txt')
 $hashed+=@('examples/windows-prototype/assets/preview.gif','native/image/Cargo.toml','native/image/Cargo.lock','native/image/pin.json')
 $hashed+=@(Get-ChildItem "$inputRoot/native/image/src","$inputRoot/native/image/tests" -File -Recurse | ForEach-Object {[IO.Path]::GetRelativePath($inputRoot,$_.FullName).Replace('\','/')})
@@ -37,7 +39,7 @@ $priorPath=$env:PATH
 $env:PATH=(Split-Path $manifestTool -Parent)+[IO.Path]::PathSeparator+$env:PATH
 Push-Location -LiteralPath $inputRoot
 try {
-    & "$root/$($backend.compiler)" compile @sources @examples -O1 $safety @($nativeResult.CompilerOptions) -z '/MANIFEST:EMBED' -z "/MANIFESTINPUT:$inputRoot/examples/windows-prototype/prototype.manifest" -o "$output/prototype-timing" @($nativeResult.Link)
+    & "$root/$($backend.compiler)" compile @sources @examples -O1 $safety @profileFlags @($nativeResult.CompilerOptions) -z '/MANIFEST:EMBED' -z "/MANIFESTINPUT:$inputRoot/examples/windows-prototype/prototype.manifest" -o "$output/prototype-timing" @($nativeResult.Link)
     if($LASTEXITCODE){throw 'Timing observation compilation failed.'}
     & $manifestTool '-nologo' "-inputresource:$output/prototype-timing.exe;#1" "-out:$output/embedded.manifest"
     if($LASTEXITCODE){throw 'Timing manifest extraction failed.'}
@@ -45,11 +47,11 @@ try {
     if($embedded -notmatch 'PerMonitorV2' -or $embedded -notmatch 'Microsoft.Windows.Common-Controls'){throw 'Timing observation requires prototype manifest.'}
     foreach($record in $records){if((Get-FileHash "$inputRoot/$($record.path)" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $record.sha256){throw "Timing observation input changed during compilation: $($record.path)"}}
     foreach($file in $nativeResult.RuntimeFiles){Copy-Item -LiteralPath $file -Destination $output}
-    [IO.File]::WriteAllText("$output/build-inputs.json",([ordered]@{sources=$records;wave_manifest_sha256=$manifestHash;build_script_sha256=(Get-FileHash $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();optimization='-O1';safety=$safety;binary_sha256=(Get-FileHash "$output/prototype-timing.exe" -Algorithm SHA256).Hash.ToLowerInvariant()}|ConvertTo-Json -Depth 6))
+    [IO.File]::WriteAllText("$output/build-inputs.json",([ordered]@{sources=$records;wave_manifest_sha256=$manifestHash;build_script_sha256=(Get-FileHash $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();optimization='-O1';safety=$safety;profile=[bool]$Profile;binary_sha256=(Get-FileHash "$output/prototype-timing.exe" -Algorithm SHA256).Hash.ToLowerInvariant()}|ConvertTo-Json -Depth 6))
 } finally {Pop-Location;$env:PATH=$priorPath}
 } else {
     $prior=Get-Content -LiteralPath "$output/build-inputs.json" -Raw|ConvertFrom-Json
-    if($prior.safety -ne $safety -or $prior.optimization -ne '-O1'){throw 'Reused build mode differs from requested mode.'}
+    if($prior.safety -ne $safety -or $prior.optimization -ne '-O1' -or [bool]$prior.profile -ne [bool]$Profile){throw 'Reused build mode differs from requested mode.'}
     if($prior.wave_manifest_sha256 -ne $manifestHash){throw 'Reused build wave differs from requested wave.'}
     if((Get-FileHash "$output/prototype-timing.exe" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $prior.binary_sha256){throw 'Reused binary changed.'}
     $priorMembership=@($prior.sources.path|Sort-Object -Unique) -join "`n"

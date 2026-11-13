@@ -10,7 +10,8 @@
     "src/platform/services",
     "src/platform/application",
     "src/accessibility",
-    "src/platform/clipboard_items"
+    "src/platform/clipboard_items",
+    "third_party/stdx/stdx.c3l"
   ],
   "commonFiles": [
     "src/platform/contracts.c3",
@@ -102,7 +103,8 @@
     "src/platform/application",
     "src/accessibility",
     "src/testing",
-    "src/platform/clipboard_items"
+    "src/platform/clipboard_items",
+    "third_party/stdx/stdx.c3l"
   ],
   "portableCheckFiles": [
     "src/platform/contracts.c3",
