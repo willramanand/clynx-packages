@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "module": "ui::elements",
+      "note": "fixture public module"
+    }
+  ]
+}

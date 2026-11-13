@@ -1,0 +1,13 @@
+{
+  "commonDirectories": [
+    "src/ui",
+    "framework/fw"
+  ],
+  "targets": {
+    "windows-x64": {
+      "sourceDirectories": [
+        "./tests/framework"
+      ]
+    }
+  }
+}

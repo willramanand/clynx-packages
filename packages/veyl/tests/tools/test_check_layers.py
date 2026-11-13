@@ -1,0 +1,95 @@
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / 'tools/check-layers.py'
+FIXTURES = ROOT / 'tests/tools/layers'
+
+_spec = importlib.util.spec_from_file_location('check_layers', SCRIPT)
+layers = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layers)
+
+
+def run(*args):
+    return subprocess.run([sys.executable, '-I', str(SCRIPT), *args], capture_output=True, text=True, timeout=120)
+
+
+def rule_ids(stdout):
+    return {line.split(' ', 2)[1] for line in stdout.splitlines() if line.strip()}
+
+
+class FixtureTests(unittest.TestCase):
+    def test_ok_fixture_green(self):
+        # Includes allowlisted `import ui::elements @norecurse`, nested comments, raw strings, char literals.
+        result = run('--root', str(FIXTURES / 'ok'))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, '')
+
+    def test_each_rule_fixture_red_with_exactly_its_rule(self):
+        for n in range(1, 10):
+            with self.subTest(rule=f'R{n}'):
+                result = run('--root', str(FIXTURES / f'r{n}'))
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(rule_ids(result.stdout), {f'R{n}'}, result.stdout)
+                for line in result.stdout.splitlines():
+                    self.assertRegex(line, r'^[^ :]+:\d+ R\d [^ ].*$')
+
+    def test_self_test_passes(self):
+        result = run('--self-test')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_repository_is_clean(self):
+        result = run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class AllowlistTests(unittest.TestCase):
+    def check_with_allowlist(self, modules):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'tree'
+            shutil.copytree(FIXTURES / 'ok', root)
+            (root / layers.ALLOWLIST).write_text(json.dumps({'version': 1, 'modules': modules}), encoding='utf-8')
+            return layers.Checker(root).run()
+
+    def test_never_public_modules_rejected(self):
+        for name in ('gpu', 'testing', 'kit', 'wgpu', 'ui::elements::raw'):
+            with self.subTest(name=name):
+                out = self.check_with_allowlist([{'module': 'ui::elements', 'note': ''}, {'module': name, 'note': ''}])
+                self.assertTrue(any(' CFG ' in line and name in line for line in out), out)
+
+    def test_unknown_module_rejected(self):
+        out = self.check_with_allowlist([{'module': 'ui::elements', 'note': ''}, {'module': 'ui::nope', 'note': ''}])
+        self.assertTrue(any(' CFG ' in line for line in out), out)
+
+    def test_repository_allowlist_is_v1(self):
+        data = json.loads((ROOT / layers.ALLOWLIST).read_text(encoding='utf-8'))
+        self.assertEqual(data['version'], 1)
+        self.assertIsInstance(data['modules'], list)
+
+
+class LexerTests(unittest.TestCase):
+    def test_nested_comment_strings_and_char_literals_blanked(self):
+        src = 'a /* x /* y */ import gpu; */ b "fw::x" c `r``import gpu;` d \'"\' e \'\\\'\' f <* import gpu; *> g\n'
+        lexed = layers.lex(src)
+        words = lexed.clean.split()
+        self.assertEqual(words, ['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+        self.assertIn('r`import gpu;', [s for _, s in lexed.strings])
+
+    def test_import_list_attributes_are_per_item(self):
+        f = layers.C3File('x.c3', 'module fw::a;\nimport ui::a @norecurse, ui::b @public;\n')
+        self.assertEqual([(m, attrs) for m, attrs, _ in f.imports],
+                         [('ui::a', {'@norecurse'}), ('ui::b', {'@public'})])
+
+    def test_line_numbers_survive_multiline_comments(self):
+        f = layers.C3File('x.c3', '/*\n/*\n*/\n*/\nmodule fw::a;\n')
+        self.assertEqual([f.line(off) for _, off in f.modules], [5])
+
+
+if __name__ == '__main__':
+    unittest.main()
