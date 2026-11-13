@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "dc89201280393ffb149533f1ab87fd12b371150bfdc79db07bfbcefe540a5a88",
+  "parity_map_digest": "62e1472c52d5905ffce58c03ee5a9f54a056e1b43f810031d3755e7dbd95dfec",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -41875,7 +41875,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::advance_clock",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test-support only (TestDispatcher virtual clock).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41897,7 +41907,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::allow_parking",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test-support only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41917,7 +41937,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::dispatcher",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Raw PlatformDispatcher handle; platform ABI stays private.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41939,7 +41969,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::forbid_parking",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test-support only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41959,7 +41999,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::is_main_thread",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "App owner-thread check (platform::thread_id) guards every App use; no public bool query.",
+        "implementation": [
+          {
+            "path": "src/core/async_context.c3",
+            "detail": "async_context.c3:87 if (entry.thread != platform::thread_id()) return WRONG_THRE"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/async_context.c3",
+            "detail": "async_context.c3:87 if (entry.thread != platform::thread_id()) return WRONG_THRE"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41979,7 +42034,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::is_test",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test-support only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41999,7 +42064,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::new",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Executors are owned by App; no public constructor from a PlatformDispatcher.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42019,7 +42094,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::now",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "App.now returns the monotonic clock in ms.",
+        "implementation": [
+          {
+            "path": "src/core/app.c3",
+            "detail": "app.c3:245 fn ulong? App.now(&self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/app.c3",
+            "detail": "app.c3:245 fn ulong? App.now(&self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42039,7 +42129,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::num_cpus",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "App.num_cpus returns logical CPUs, at least 1.",
+        "implementation": [
+          {
+            "path": "src/core/async_context.c3",
+            "detail": "async_context.c3:106 fn usz? App.num_cpus(&self) { validate_app(self)!; return n"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/async_context.c3",
+            "detail": "async_context.c3:106 fn usz? App.num_cpus(&self) { validate_app(self)!; return n"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42059,7 +42164,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::prevent_app_nap",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "macOS App Nap guard only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42081,7 +42196,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::rng",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test-support only (seeded scheduler rng).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42103,7 +42228,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::run_until_parked",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test-support only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42123,7 +42258,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::scheduler_executor",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Private scheduler crate type.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42145,7 +42290,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::scoped",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No scoped spawn that joins borrowed-data jobs before return.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42167,7 +42322,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::scoped_priority",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No scoped spawn with priority.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42189,7 +42354,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::set_block_on_ticks",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test-support only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42211,7 +42386,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::set_num_cpus",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test-support only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42233,7 +42418,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::simulate_random_delay",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test-support only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42253,7 +42448,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::spawn",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "background::spawn runs a job on the worker pool and returns a Task.",
+        "implementation": [
+          {
+            "path": "src/core/background_values.c3",
+            "detail": "background_values.c3:108 macro Task? spawn(gpui::App* app, InputType value, RunF"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/background_values.c3",
+            "detail": "background_values.c3:108 macro Task? spawn(gpui::App* app, InputType value, RunF"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42273,7 +42483,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::spawn_with_priority",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "background::spawn takes BackgroundPriority; dedicated and realtime lanes exist.",
+        "implementation": [
+          {
+            "path": "src/core/background_values.c3",
+            "detail": "background_values.c3:108 macro Task? spawn(gpui::App* app, InputType value, RunF"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/background_values.c3",
+            "detail": "background_values.c3:108 macro Task? spawn(gpui::App* app, InputType value, RunF"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42295,7 +42520,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::tick",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test-support only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42315,7 +42550,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::BackgroundExecutor::method::timer",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Context.sleep_for/sleep_until in tasks and deferred_app::after; no Timer future value.",
+        "implementation": [
+          {
+            "path": "src/core/background_values.c3",
+            "detail": "background_values.c3:153 fn void? Context.sleep_for(self, ulong delay_ms) { gpui"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/background_values.c3",
+            "detail": "background_values.c3:153 fn void? Context.sleep_for(self, ulong delay_ms) { gpui"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42337,7 +42587,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::block_on",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Task.block_with_timeout drives the App thread with a bounded timeout; no unbounded block_on.",
+        "implementation": [
+          {
+            "path": "src/core/task_values.c3",
+            "detail": "task_values.c3:123 fn ResultType? Task.block_with_timeout(self, ulong timeout_ms"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/task_values.c3",
+            "detail": "task_values.c3:123 fn ResultType? Task.block_with_timeout(self, ulong timeout_ms"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42359,7 +42624,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::block_test",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test-support only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42381,7 +42656,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::block_with_timeout",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Task.block_with_timeout.",
+        "implementation": [
+          {
+            "path": "src/core/task_values.c3",
+            "detail": "task_values.c3:123 fn ResultType? Task.block_with_timeout(self, ulong timeout_ms"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/task_values.c3",
+            "detail": "task_values.c3:123 fn ResultType? Task.block_with_timeout(self, ulong timeout_ms"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42401,7 +42691,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::dispatcher",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Raw PlatformDispatcher handle; platform ABI stays private.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42421,7 +42721,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::idle_time_remaining",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "App.idle_time_remaining returns the unmetered default (Windows dispatcher keeps None).",
+        "implementation": [
+          {
+            "path": "src/core/async_context.c3",
+            "detail": "async_context.c3:110 fn ulong? App.idle_time_remaining(&self) { validate_app(sel"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/async_context.c3",
+            "detail": "async_context.c3:110 fn ulong? App.idle_time_remaining(&self) { validate_app(sel"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42441,7 +42756,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::new",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Executors are owned by App; no public constructor.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42461,7 +42786,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::scheduler_executor",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Private scheduler crate type.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42481,7 +42816,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::spawn",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "future::spawn polls a main-thread Task.",
+        "implementation": [
+          {
+            "path": "src/core/future.c3",
+            "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/future.c3",
+            "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42501,7 +42851,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::spawn_when_idle",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "future::spawn_when_idle runs on the idle lane with optional timeout.",
+        "implementation": [
+          {
+            "path": "src/core/future.c3",
+            "detail": "future.c3:51 macro Task? spawn_when_idle(origin, StateType state, PollFn poll, u"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/future.c3",
+            "detail": "future.c3:51 macro Task? spawn_when_idle(origin, StateType state, PollFn poll, u"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42521,7 +42886,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::spawn_with_priority",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "future::spawn_with_priority.",
+        "implementation": [
+          {
+            "path": "src/core/future.c3",
+            "detail": "future.c3:40 macro Task? spawn_with_priority(origin, gpui::Priority priority, St"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/future.c3",
+            "detail": "future.c3:40 macro Task? spawn_with_priority(origin, gpui::Priority priority, St"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42541,7 +42921,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::ForegroundExecutor::method::to_send",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No Send foreground executor; AGENTS rules claim no Send/Arc transfer.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42564,7 +42954,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::Scope::method::num_cpus",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No scoped executor (see BackgroundExecutor.scoped).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42587,7 +42987,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::Scope::method::spawn",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No scoped executor (see BackgroundExecutor.scoped).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42607,7 +43017,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::SendForegroundExecutor::method::spawn",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No Send foreground executor; workers hop back via foreground tasks.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42627,7 +43047,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::TaskExt::method::detach_and_log_err",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Task.detach exists; no log-on-error variant.",
+        "implementation": [
+          {
+            "path": "src/core/task_values.c3",
+            "detail": "task_values.c3:35 fn void? Task.detach(&self) { gpui::release_task(&self.token, "
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/task_values.c3",
+            "detail": "task_values.c3:35 fn void? Task.detach(&self) { gpui::release_task(&self.token, "
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42647,7 +43082,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/executor.rs::TaskExt::method::detach_and_log_err_with_backtrace",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No log-on-error detach with backtrace.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -84413,7 +84858,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/threaded_dispatcher.rs::ThreadedDispatcher::method::cancel_pending_timers",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test/benchmark dispatcher, not used by gpui_windows.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -84435,7 +84890,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/threaded_dispatcher.rs::ThreadedDispatcher::method::debug_state",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test/benchmark dispatcher.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -84480,7 +84945,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/threaded_dispatcher.rs::ThreadedDispatcher::method::new",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test/benchmark dispatcher.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -84502,7 +84977,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/threaded_dispatcher.rs::ThreadedDispatcher::method::run_ready_main_tasks",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test/benchmark dispatcher.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -84569,7 +85054,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/threaded_dispatcher.rs::ThreadedDispatcher::method::run_until_idle",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Test/benchmark dispatcher.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93601,7 +94096,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::is_empty",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Internal dispatcher queue; C3 background engine keeps a private queue.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93623,7 +94128,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::iter",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Internal dispatcher queue.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93667,7 +94182,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::new",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Internal dispatcher queue.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93689,7 +94214,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::pop",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Internal dispatcher queue.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93711,7 +94246,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::spin_try_pop",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Internal dispatcher queue.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93733,7 +94278,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::try_iter",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Internal dispatcher queue.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93755,7 +94310,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/queue.rs::PriorityQueueReceiver::method::try_pop",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Internal dispatcher queue.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93777,7 +94342,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/queue.rs::PriorityQueueSender::method::send",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Internal dispatcher queue.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93799,7 +94374,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/queue.rs::PriorityQueueSender::method::spin_send",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Internal dispatcher queue.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -108749,7 +109334,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/subscription.rs::Subscription::method::detach",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Subscription.detach clears the handle while the registration stays live.",
+        "implementation": [
+          {
+            "path": "src/core/window_observer_activation.c3",
+            "detail": "window_observer_activation.c3:28 fn void? Subscription.detach(&self){(void)subsc"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/window_observer_activation.c3",
+            "detail": "window_observer_activation.c3:28 fn void? Subscription.detach(&self){(void)subsc"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -108769,7 +109369,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/subscription.rs::Subscription::method::join",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No combine-two-subscriptions helper.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -108789,7 +109399,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/subscription.rs::Subscription::method::new",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "Handles come only from registrations; no callback-on-cancel constructor.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -174574,13 +175194,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 1612,
+    "reviewed_items": 1667,
     "statuses": {
-      "adapted": 812,
-      "missing": 442,
-      "out_of_scope": 132,
-      "partial": 226,
-      "unreviewed": 3565
+      "adapted": 822,
+      "missing": 451,
+      "out_of_scope": 164,
+      "partial": 230,
+      "unreviewed": 3510
     },
     "skipped_records": 1579,
     "unresolved_records": 2156
