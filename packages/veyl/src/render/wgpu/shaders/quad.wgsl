@@ -75,6 +75,31 @@ fn gradient_color(in: Out) -> vec4f {
                      -0.0041960863 * cube.x - 0.7034186147 * cube.y + 1.7076147010 * cube.z);
     return vec4f(clamp(linear, vec3f(0), vec3f(1)), color.a);
 }
+// GPUI shaders.hlsl gradient_color cases 2 (PatternSlash) and 3 (Checkerboard),
+// Zed Industries, Apache-2.0. Pattern coordinates are relative to the original
+// (unclipped) bounds origin; gradient.xy carries the decoded width/interval.
+fn pattern_color(in: Out) -> vec4f {
+    let relative = in.position.xy - in.shape.xy;
+    var color = in.color;
+    if (in.style.w == 6) {
+        let pattern_width = in.gradient.x;
+        let pattern_height = pattern_width + in.gradient.y;
+        let stripe_angle = 3.141592653589793 / 4.0;
+        let pattern_period = pattern_height * sin(stripe_angle);
+        // HLSL mul(float2, float2x2(c,-s,s,c)).x
+        let rotated = relative.x * cos(stripe_angle) + relative.y * sin(stripe_angle);
+        // HLSL fmod: quotient truncated toward zero.
+        let pattern = rotated - trunc(rotated / pattern_period) * pattern_period;
+        let distance = min(pattern, pattern_period - pattern) - pattern_period * (pattern_width / pattern_height) / 2.0;
+        color.a *= clamp(0.5 - distance, 0.0, 1.0);
+        return color;
+    }
+    let size = in.gradient.x;
+    let index = floor(relative.x / size) + floor(relative.y / size);
+    let colored = index - trunc(index / 2.0) * 2.0;
+    color.a *= clamp(colored, 0.0, 1.0);
+    return color;
+}
 // Selected GPUI Gaussian shadow integral. Evaluate its vertical Gaussian in
 // dimensionless units to avoid density overflow for very small positive sigma.
 fn pick_radius(radii: vec4f, point: vec2f) -> f32 {
@@ -283,6 +308,7 @@ fn grayscale_glyph(in: Out) -> vec4f {
     var color = in.color;
     var coverage = 1.0;
     if (in.style.w == 0 || transformed) { coverage = textureLoad(atlas, vec2i(floor(in.uv)), 0).r; }
+    else if (in.style.w == 6 || in.style.w == 7) { color = pattern_color(in); }
     else { color = gradient_color(in); }
     if (!transformed && (in.style.x > 0 || in.style.y > 0 || any(in.radii != vec4f(0)))) {
         let half_size = in.shape.zw * 0.5;

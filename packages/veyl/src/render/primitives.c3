@@ -19,6 +19,7 @@ excuse { INITIALIZATION_FAILED, RENDER_FAILED, INVALID_SCENE, WRONG_THREAD }
 // Sprite paint_mode3: actual transformed origin, X edge, Y edge occupy
 // shape4 + radius/stroke; corner4 is world clip left/top/right/bottom.
 // Image paint_mode4: linear sampled RGB luma before tint; mode5 combines both.
+// Background paint_mode6 PatternSlash / 7 Checkerboard: see valid_shape.
 struct Quad
 {
     float x, y, width, height, r, g, b, a, u, v, uw, vh;
@@ -110,8 +111,17 @@ fn bool valid_shape(Quad q) @private
         if (q.stroke == 1 && !dash_range(q.shape_width,q.shape_height,q.u,q.v,q.uw,q.vh)) return false;
         return math::is_finite(q.shape_x+q.shape_width) && math::is_finite(q.shape_y+q.shape_height) && q.x>=q.shape_x && q.y>=q.shape_y && q.x+q.width<=q.shape_x+q.shape_width && q.y+q.height<=q.shape_y+q.shape_height;
     }
-    if (q.paint_mode != 0 && q.paint_mode != 1 && q.paint_mode != 2) return false;
-    if (!q.paint_mode)
+    if (q.paint_mode != 0 && q.paint_mode != 1 && q.paint_mode != 2 && q.paint_mode != 6 && q.paint_mode != 7) return false;
+    if (q.paint_mode == 6 || q.paint_mode == 7)
+    {
+        // GPUI PatternSlash(6): gradient.xy = width, interval. Checkerboard(7):
+        // gradient.x = cell size. Device-pixel parameters, linear solid color.
+        if (q.image_mode || q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.stop0 || q.stop1 || q.shape_width<=0 || q.shape_height<=0) return false;
+        if (!math::is_finite(q.gradient_x) || !math::is_finite(q.gradient_y) || q.gradient_x<0 || q.gradient_y<0 || q.gradient_x>1000000 || q.gradient_y>1000000) return false;
+        if (q.paint_mode == 6 ? q.gradient_x+q.gradient_y<=0 : (q.gradient_x<=0 || q.gradient_y)) return false;
+        if (q.r<0 || q.r>1 || q.g<0 || q.g>1 || q.b<0 || q.b>1 || q.a<0 || q.a>1) return false;
+    }
+    else if (!q.paint_mode)
     {
         if (q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.gradient_x || q.gradient_y || q.stop0 || q.stop1) return false;
     }
