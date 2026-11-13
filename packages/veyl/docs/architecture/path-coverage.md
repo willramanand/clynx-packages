@@ -119,8 +119,10 @@ split integer + fraction for precision at large window coordinates. Upstream re-
 5. **Renderer.** Binding 3 = read-only storage buffer of `Curve` (frame cap), lazy, recreated in
    `device_recovery.c3`. `fs_path` separate fragment entry in `quad.wgsl`, own pipeline, same vertex layout; batch
    splits on path/non-path transitions (D7); paint order kept. Port `add_curve_winding`, `correct_for_endpoint`,
-   coverage formula, `monotone_quadratic_root` verbatim with Slug + GPUI credit. `draw`/`capture` gain defaulted
-   `curves` slice.
+   coverage formula, `monotone_quadratic_root` verbatim with Slug + GPUI credit. `curves` rides in the one
+   `gpu::FrameTables {paint; curves; groups; backdrops}` struct (no separate defaulted `draw`/`capture` slice), created
+   by whichever of E-CSS A3 / 1.5P step 5 / 2.5B lands first
+   ([engine-css-transitions.md](engine-css-transitions.md) C-E3).
 6. **Replace/remove.** `Scene.path_aa`/`CustomContext.path_aa` thin aliases one phase, then deleted (D4). Then delete
    binary mode 2 + `coverage.c3` (→ CPU twin), `aa.rs`, `aa_*.c3`, `PathAAPlacementCache`, Lyon tessellation ABI 2,
    `lyon_tessellation`/`lyon_algorithms`/`tiny-skia` from `native/path`.
@@ -179,7 +181,8 @@ Each cap tested, shown failing without the cap. Security review end of steps 2, 
 ## Format bump
 - No persisted format. Native path ABI 2 → 3 (`gpui_path_outline`); ABI 2 + AA ABI 1 deleted step 7. `raw.c3`
   `$assert` `Curve` = 40 B, offsets 0/8/16/24/32/36 = WGSL storage stride 40.
-- Quad 132 B unchanged; bind group gains binding 3; `draw`/`capture` defaulted `curves`. `pin.json` gains `upstream_path`.
+- Quad 132 B unchanged; bind group gains binding 3; curves in `gpu::FrameTables` (C-E3).
+  `pin.json` gains `upstream_path`.
 - Public API: `Options.start_cap/end_cap` → `cap` (D5); `tolerance` removed (D6); `triangle_count`/`copy_triangles`/
   `Triangle.covers` → `curve_count`; `path_aa` deprecated then removed (D4); `aa_cache_info`/`clear_aa_cache` →
   `bin_cache_info`/`clear_bin_cache`.

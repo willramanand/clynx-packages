@@ -34,7 +34,8 @@ C3:
   `merge`, and `inherit`, which drops CLIP (`typography/refinement.c3:33-39`). `Element.typography` bakes the style in
   immediately (`typography/element.c3:9-24`).
 - `ui::style::Refinement` text bits are 40-49 and 59 (`style/values.c3:30`). `inherit` takes an explicit parent from
-  the caller (`style/merge.c3:90-94`). Extended bits 13-35 are reserved by 2.5A/C.
+  the caller (`style/merge.c3:90-94`). Extended bits 13-35 were reserved by 2.5A/C;
+  reservation moved to 15-39, see the extended-bit registry in [engine-materials.md](engine-materials.md) §Conflicts.
 - Element stores text as resolved scalars with no presence flags (`tree.c3:89-93`, plus `foreground`, `wrap_text`,
   `text_alignment`, `overflow`, `max_text_lines`). About 40 readers use `node.style.<scalar>`
   (`taffy_layout.c3:31-57,95-116,262-314`, `text.c3:26`).
@@ -97,7 +98,8 @@ Not adopted / deviations:
 - `Element.text_style(typo::TextRefinement)` merges into the element's own refinement. Shorthands:
   `.text_size(typo::TextSize)`, `.text_color(ui::Color)`, and `.shaped_text(String)` (shaped text with no own size or
   color).
-- `Element.rem_size(float)`, finite in (0,256]. Refinement `with_rem_size` uses extended bit 36.
+- `Element.rem_size(float)`, finite in (0,256]. Refinement `with_rem_size` uses extended bit 36
+  (provisional; see the registry in [engine-materials.md](engine-materials.md) §Conflicts).
 - `Frame.@with_text_style`, `Frame.@with_rem_size`, `Frame.text_style(Node) -> typo::TextStyle`,
   `Frame.rem_size(Node)`, `Frame.line_height(Node)`.
 - Window: `set_text_style(typo::TextRefinement)`, `text_style()`, `set_rem_size(float)`, `rem_size()`.

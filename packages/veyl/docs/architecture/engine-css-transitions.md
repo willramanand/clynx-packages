@@ -207,16 +207,17 @@ and a11y qualification not run; never reported passed.
 - E-A3: new public types go in `ui::style` (aliases), snapshot updated in the same commit.
 
 ## Conflicts (flagged; default in brackets)
-- `path-coverage.md:124`, `blend-layers.md:169` add separate defaulted draw/capture slices ↔ third slice here. [C-E3]
+- `path-coverage.md` §Approach step 5 and `blend-layers.md` §Format bump, security added separate defaulted
+  draw/capture slices ↔ third slice here. [C-E3; both docs now point here]
 - C17 trim ↔ roadmap box + CSS-table rows + global no-cut rule. [keep, C-E1]
 - `gradients.md` straight alpha (GPUI policy) ↔ CSS premultiplied. [legacy keeps, CSS path premultiplied]
-- `framework-language.md:223` "or cross-fade" ↔ engine has no cross-fade. [framework-side LATER]
+- `framework-language.md:224` "or cross-fade" ↔ engine has no cross-fade. [framework-side LATER]
 
 ## Open calls (defaults taken)
 - C-E1: keep around/evenly, baseline, side colours [keep; user may drop A1/A2/A6].
 - C-E2: caps: stops 16, layers 8, words 1 Mi.
-- C-E3: one `gpu::FrameTables {paint; curves; groups}` instead of defaulted slices [struct, created by whichever of
-  A3 / 1.5P step 5 / 2.5B lands first; lead edits the other docs].
+- C-E3: one `gpu::FrameTables {paint; curves; groups; backdrops}` (`backdrops` per engine-materials.md) instead of
+  defaulted slices [struct, created by whichever of A3 / 1.5P step 5 / 2.5B lands first; lead edits the other docs].
 - C-E4: dither on for CSS gradients, flag per gradient [on].
 - C-E5: legacy LinearGradient path kept, not rerouted [keep].
 - C-T1: transition colour space premultiplied encoded sRGB [yes; OKLab LATER].

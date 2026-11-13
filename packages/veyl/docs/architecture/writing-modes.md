@@ -110,7 +110,8 @@ C3 editing:
 - `enum WritingMode : uint { INHERIT, HORIZONTAL_TB, VERTICAL_RL, VERTICAL_LR }`
 - `enum TextOrientation : uint { INHERIT, MIXED, UPRIGHT, SIDEWAYS }`
 - Element: `.writing_mode()`, `.vertical_rl()`, `.vertical_lr()`, `.text_orientation()`.
-  Refinement: extended bits 34-35. Window: `Window.set_writing_mode`.
+  Refinement: extended bits 34-35 (provisional; numbers assigned at landing, see the registry in
+  [engine-materials.md](engine-materials.md) §Conflicts). Window: `Window.set_writing_mode`.
 - `text::CaretRect{x,y,width,height}` via `Atlas.caret_rect(..., WritingMode)`. `Caret` stays as it is for
   compatibility.
 - `Tree.resolved_writing_mode(ElementId) -> WritingMode?`
