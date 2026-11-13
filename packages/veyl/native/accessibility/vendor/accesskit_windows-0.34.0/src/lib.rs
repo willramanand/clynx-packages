@@ -23,6 +23,13 @@ pub use context::RejectedRequests;
 // gpui-c3 local patch (see PROVENANCE.md).
 pub const MAX_SET_VALUE_UTF16_UNITS: usize = 2048;
 
+/// The most unit steps one `ITextRangeProvider::Move` or
+/// `MoveEndpointByUnit` call takes, whatever the client `count`. Above the
+/// number of text positions a bounded tree can hold; the bridge asserts that
+/// at compile time.
+// gpui-c3 local patch (see PROVENANCE.md).
+pub const MAX_TEXT_MOVE_STEPS: u32 = 16384;
+
 mod subclass;
 pub use subclass::SubclassingAdapter;
 
