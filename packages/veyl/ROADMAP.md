@@ -40,7 +40,7 @@ user run recorded. LATER = Backlog, no box. No percentages.
 ### E2 boundary (G-F)
 - [ ] E-L layer-boundary check
 - [ ] E-R rename gpui_c3 → ptah
-- [ ] E-A engine API boundary design — engine-abi.md
+- [ ] E-A engine API boundary design — engine-abi.md (planned)
 - [ ] E-A1 export, ptah_get_api, handles, status, threads/post, callbacks, strings, diag
 - [ ] E-A2 app/window/pump, plugin registry, provider seam
 ### E3 proof-app engine features (G-W)

@@ -8,7 +8,7 @@ user decision) → KEEP; real need, no consumer yet → LATER + trigger; parity-
 - **G-F** → unlocks FW-D. Tree/Scene capacity for 100k nodes, state styles, text cascade, a11y hooks, engine ABI,
   layer check, rename, memory/frame baseline, real IME (Q2).
 - **G-W** → unlocks FW-I + public release (with FW-A11Y). G-F + images, chrome, blend layers, materials, transitions,
-  shadows, paths, UIA provider, packaging/notices, Q1-Q13.
+  shadows, paths, UIA provider, packaging/notices, Q1, Q3, Q5-Q7, Q9, Q11-Q13.
 - No gate = "Windows port complete". Other OS after G-W + FW-F. Unexecuted qualification listed, never passed.
 - Engine resources keep explicit lifetimes; runtime checks stay on in optimized builds.
 
@@ -20,7 +20,7 @@ user decision) → KEEP; real need, no consumer yet → LATER + trigger; parity-
 | First framework vertical slice | KEEP = FW-F | no script engine at all (F1) |
 | Authoring + design proofs | KEEP → FW-G + FW-I; scripting DROP | F1 |
 | Other OS parity | LATER | after G-W + FW-F; text stack + 1.5L keep portability |
-| Hour-count target (ended 2026-11-14) | DROP | expired; time not a planning input |
+| 48 h target | DROP | user dropped (K8) |
 
 ## Ledger milestones (port-progress.json, frozen baseline 1)
 | Id | Call | Reason / where |
@@ -50,7 +50,7 @@ user decision) → KEEP; real need, no consumer yet → LATER + trigger; parity-
 | A11Y-04 | LATER | other-OS adapter; seam in E-A11Y1 |
 | A11Y-05 | KEEP | Q3 G-W; slice Q14-Q16 FW-A11Y |
 | TOOLS-03 | KEEP | profile scopes 4B G-F; inspector FW-G over engine dumps |
-| TOOLS-04 | KEEP G-W | 5C notices + Q7; budgets 4B; E-D proposed |
+| TOOLS-04 | KEEP G-W | 5C notices + Q7; budgets 4B; E-D approved (E4) |
 | TOOLS-05 | DROP | audit stopped 2026-11-13 |
 | MAC-01..05, LINUX-01..05 | LATER | other-OS phase |
 
