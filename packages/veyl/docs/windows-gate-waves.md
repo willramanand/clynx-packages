@@ -41,7 +41,7 @@ CODE = implementation, QUAL = user-run qualification, OOS = not pinned behavior,
 
 ## Rules
 
-- ≤3 fresh agents per wave, disjoint file ownership.
+- 4 lanes: 3 build lanes (one active agent each: builder → reviewer → fixes → verifier) + 1 research lane (audit/planning, read-only on src/); disjoint file ownership.
 - Lead-only shared files: `config/targets.json`, `config/upstream-api-sources.json`,
   `tests/unit/runner.c3`, `ROADMAP.md`, `docs/port-progress.json`,
   `docs/third-party-notices.md`, `docs/validation-*`. Workbench (`examples/windows-prototype/**`) → 4A only.

@@ -13,9 +13,11 @@ sandboxing from these conventions. Main-thread ownership first; no Arc claim.
 Fast iteration: build/run + small ownership regression checks; broad platform,
 performance, IME and accessibility qualification deferred, never reported passed.
 Preserve upstream attribution when adapting source.
-Continuously delegate independent implementation slices to three fresh sub-agents
-per work wave while actionable roadmap work remains. Replace finished agents with
-fresh agents for the next independent slices; keep at most three active sub-agents.
+Run four lanes while actionable roadmap work remains: three build lanes plus one
+research lane (API audit, planning, investigation; read-only on src/). Each build
+lane carries one slice through builder -> reviewer -> fixes -> verifier, one
+active agent per lane; at most four active sub-agents total. Replace finished
+agents with fresh agents for the next independent slices.
 Give each agent narrow context and non-overlapping file ownership. Preserve
 existing work; integrate and finish verification in the main thread.
 
