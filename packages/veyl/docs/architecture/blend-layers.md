@@ -70,7 +70,8 @@ Not adopted:
      it after the focus ring (`:922`).
    - Bounds are the union of the group's already-clipped quads. `scale_output` converts them to device pixels; they
      are rounded outward and clipped to the parent group and the target.
-2. Frames without groups take today's single pass, unchanged (zero-overhead invariant). Frames with groups render the
+2. Frames without groups (and, per [engine-materials.md](engine-materials.md), without backdrops: a backdrop also
+   triggers the frame texture) take today's single pass, unchanged (zero-overhead invariant). Frames with groups render the
    root into a frame texture: surface format, UNORM view format, RENDER_ATTACHMENT | TEXTURE_BINDING | COPY_SRC. One
    blit pass then copies it to the surface.
 3. Layer path, per group:
@@ -114,7 +115,8 @@ Not adopted:
 - `enum gpu::BlendMode : uint { NORMAL, MULTIPLY, SCREEN, OVERLAY, DARKEN, LIGHTEN, COLOR_DODGE, COLOR_BURN, HARD_LIGHT,
   SOFT_LIGHT, DIFFERENCE, EXCLUSION, HUE, SATURATION, COLOR, LUMINOSITY, PLUS_LIGHTER }`; ordinals fixed.
 - `Element.blend_mode(gpu::BlendMode)`, `.isolate(bool=true)`, `.group_opacity(float)` in [0,1]. Normal mode, opacity 1
-  and no isolation means no group. Refinement uses extended bits 37-39 (13-35 belong to 2.5A/C, 36 to 2A).
+  and no isolation means no group. Refinement uses extended bits 37-39 (13-35 belong to 2.5A/C, 36 to 2A); provisional, see the extended-bit registry
+  in [engine-materials.md](engine-materials.md) §Conflicts (2.5A/C reservation moved to 15-39; numbers assigned at landing).
 - `gpu::draw(..., Group[] groups={})`, `Offscreen.capture(..., groups)`, `Tree.groups()`,
   `Renderer.layer_fallbacks()`. Raw wgpu stays private.
 
@@ -190,8 +192,9 @@ New:
 - 2A: the grayscale override applies after inherited rendering-mode resolution; the group flag stays in
   `CacheAncestor`.
 - W1.5B content mask: group bounds are also clipped to the mask once it lands. 4B profiles the new path.
-- B2 follow-up (backdrop blur, brightness, saturate): reuses the backdrop copy and the pool, and adds downsampling,
-  separable Gaussian passes and `Element.backdrop_blur`. Transform layers (rest of RENDER-09) can reuse groups.
+- B2 follow-up (backdrop blur, brightness, saturate): superseded by [engine-materials.md](engine-materials.md)
+  (`Element.material`, dual filter + residual Gaussian, no brightness consumer); engine-materials.md wins. It still
+  reuses the backdrop copy and the pool. Transform layers (rest of RENDER-09) can reuse groups.
 
 ## Verification
 - Every step: its focused test with `-Fast`, then without; `check-portable`.

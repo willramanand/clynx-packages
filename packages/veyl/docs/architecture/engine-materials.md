@@ -281,7 +281,33 @@ R4 [S] RGBA16F chain (if banding is shown) + mirror edge mode.
   residual Gaussian, no brightness consumer. [this doc wins; lead edits]
 - 2.5B "no groups → single pass" ↔ backdrops also trigger the frame texture. [extend the trigger]
 - Refinement bits: E-CSS bit 14 ↔ 2.5B's "13-35 = 2.5A/C". MATERIAL takes 40. [lead owns the table]
-- C-E3 `FrameTables` gains `backdrops`. `framework-language.md` D9 lifted after M5 (lead).
+  **Decision:** E-CSS `BORDER_COLORS` = 14 and S4 `SHADOW` = 13 stay; the 2.5A/C reservation moves from 13-35 to
+  15-39 (both postponed per K10, nothing in code carries the old numbers). Registry below (extended word, `ulong
+  extended_fields`; today `EXTENDED_FIELDS` = bits 0-12, `src/ui/style/values.c3:27`). Bit numbers in the owning docs
+  are provisional; the lander assigns at landing and whichever of two claimants lands second renumbers
+  (`api-gaps-w15.md` S4/2A rule).
+- C-E3 `FrameTables {paint; curves; groups; backdrops}`: `backdrops` added; one struct, created by whichever of E-CSS
+  A3 / 1.5P step 5 / 2.5B lands first (`engine-css-transitions.md` C-E3; `path-coverage.md`, `blend-layers.md` now
+  point here). The 2.5B frame-texture trigger ("frames without groups → single pass") also fires for backdrops.
+- `blend-layers.md` B2 note = superseded by this doc (`Element.material`, dual filter + residual Gaussian, no
+  brightness consumer); pointer applied.
+- `framework-language.md` D9 note "lifted after E-M M5" added at the D9 lines; not lifted yet.
+
+Extended-bit registry (Refinement `extended_fields`):
+
+| bits | owner | source doc | status |
+|---|---|---|---|
+| 0-12 | existing fields (`EXTENDED_FIELDS`) | `values.c3:27` | landed |
+| 13 | S4 `SHADOW` | `api-gaps-w15.md:58` | planned |
+| 14 | E-CSS `BORDER_COLORS` (E-CSS bits 14+) | `engine-css-transitions.md:80` | planned |
+| 15-39 | 2.5A/C reservation (moved from 13-35): direction + logical edges (`layout-direction.md`, 21 bits), writing modes (`writing-modes.md`, 2 bits) | K10, postponed | reserved |
+| 36 | 2A `rem_size` | `text-style-cascade.md:100` | planned, inside 15-39: assign at landing |
+| 37-39 | 2.5B `blend_mode` / `isolate` / `group_opacity` | `blend-layers.md:117` | planned, inside 15-39: assign at landing |
+| 40 | E-M `MATERIAL` | §2 above | planned |
+
+Open overlap, flagged: 2.5A/C need 23 bits, 2A + 2.5B need 4 more, i.e. 27 in a 25-bit block (15-39). The owning docs
+still carry the old numbers (13-35 / 36 / 37-39). The extended word has 64 bits, so overflow goes above 40 at landing
+(first free after MATERIAL = 41). The table is the registry: update it in the same commit that lands a bit.
 
 ## Open calls (defaults taken)
 - M-1: both window DWM and in-app material, roles as §1 [both].
