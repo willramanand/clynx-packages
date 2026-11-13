@@ -2,7 +2,7 @@
   "schema": 1,
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
-  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete. Two selected pending-input Window/Context methods have behavior-reviewed copied/deferred C3 mappings. Selected Context.observe_keystrokes is now reviewed as a bounded deferred typed adaptation; App-only observation and registered interception now have explicit typed-capture adaptations; broader Window routing/API closure remains open. Selected InteractiveElement.on_modifiers_changed now has a typed bubbling C3 listener adaptation; this does not infer all Window listener APIs complete. Selected background enum and Windows portions of background getter/setter/creation are reviewed; remaining OS adapters and visible composition remain explicit gaps. Selected WindowBounds values/accessor and Windows startup/query portions are reviewed; automatic centering and remaining platforms are not inferred complete. App.on_missing_glyphs is reviewed as a bounded typed C3 adaptation with explicit App/TextSystem binding, payload ownership, main-thread delivery and generation-checked ephemeral views; the Windows sink remains a no-op and injected-report tests do not establish glyph detection. Seven selected App action catalog methods now have bounded typed-value/metadata mappings, including four checked metadata facades. Additive typed App/Window delivery and physical keymaps now include opt-in Window/Host typed keyboard delivery and scoped accepted-payload observer views. Typed named maps add canonical-name controls, semantic inspection and standalone ordered physical resolution; Window attachment of ordered named results and logical/layout-aware typed binding construction remain open. Two selected Keymap/KeyBinding methods receive explicitly partial mappings after pinned-source review. Derive/schema generation and broad qualification remain separate. No Action or Keymap API closure is inferred.",
+  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete. Two selected pending-input Window/Context methods have behavior-reviewed copied/deferred C3 mappings. Selected Context.observe_keystrokes is now reviewed as a bounded deferred typed adaptation; App-only observation and registered interception now have explicit typed-capture adaptations; broader Window routing/API closure remains open. Selected InteractiveElement.on_modifiers_changed now has a typed bubbling C3 listener adaptation; this does not infer all Window listener APIs complete. Selected background enum and Windows portions of background getter/setter/creation are reviewed; remaining OS adapters and visible composition remain explicit gaps. Selected WindowBounds values/accessor and Windows startup/query portions are reviewed; automatic centering and remaining platforms are not inferred complete. App.on_missing_glyphs is reviewed as a bounded typed C3 adaptation with explicit App/TextSystem binding, payload ownership, main-thread delivery and generation-checked ephemeral views; the Windows sink remains a no-op and injected-report tests do not establish glyph detection. Seven selected App action catalog methods now have bounded typed-value/metadata mappings, including four checked metadata facades. Additive typed App/Window delivery and physical keymaps now include opt-in Window/Host typed keyboard delivery and scoped accepted-payload observer views. Typed named maps add canonical-name controls, semantic inspection and standalone ordered physical resolution; Window attachment of ordered named results and logical/layout-aware typed binding construction remain open. Two selected Keymap/KeyBinding methods receive explicitly partial mappings after pinned-source review. Derive/schema generation and broad qualification remain separate. No Action or Keymap API closure is inferred. gpui::window and gpui::app review-eligible methods are now reviewed per method (batch 1); fields, variants, types and pub(crate) items remain unreviewed and no API closure is inferred.",
   "mappings": [
     {
       "id": "crates/gpui/src/app.rs::App::method::on_missing_glyphs",
@@ -8471,6 +8471,1851 @@
         {
           "path": "tests/unit/element_cursors.c3",
           "detail": "cursor request checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::is_screen_capture_supported",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Pinned Windows returns true and screen sources need the screen-capture feature.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::screen_capture_sources",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No screen-capture source enumeration.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::is_test",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. App.init takes an explicit Clock; there is no deterministic-scheduler mode flag on App (the testing runtime lives in src/testing).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::keyboard_layout",
+      "status": "adapted",
+      "reason": "input::keyboard::capture(&Snapshot) samples the current Windows layout. Windows layout is captured into a bounded copied input::keyboard::Snapshot (layout id plus digit-row candidates), not a trait object.",
+      "implementation": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "capture/Snapshot"
+        },
+        {
+          "path": "src/platform/windows/keyboard.c3",
+          "detail": "Windows layout capture"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/keyboard.c3",
+          "detail": "layout snapshot checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::keyboard_mapper",
+      "status": "adapted",
+      "reason": "Snapshot.map/matches translate a Keystroke through the captured layout under Policy.CURRENT_LAYOUT or US_EQUIVALENTS; no Rc<dyn PlatformKeyboardMapper>, and only the layout-dependent digit-row keys are modelled.",
+      "implementation": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "Snapshot.map/matches"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/keyboard.c3",
+          "detail": "layout mapping checks"
+        },
+        {
+          "path": "tests/unit/logical_bindings.c3",
+          "detail": "logical binding use of layout"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::on_keyboard_layout_change",
+      "status": "partial",
+      "reason": "Windows WM_INPUTLANGCHANGE becomes an input::Kind.KEYBOARD_LAYOUT event that tree dispatch routes; there is no App-level subscription with a callback and the caller must recapture the Snapshot.",
+      "implementation": [
+        {
+          "path": "src/input/events.c3",
+          "detail": "Kind.KEYBOARD_LAYOUT"
+        },
+        {
+          "path": "src/platform/windows/native/window.c",
+          "detail": "WM_INPUTLANGCHANGE handling"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/logical_bindings.c3",
+          "detail": "KEYBOARD_LAYOUT dispatch checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::notify",
+      "status": "adapted",
+      "reason": "Context.notify() on the typed entity context queues a coalesced notification delivered at flush; an Entity is addressed by checked Entity handle rather than a bare EntityId.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "Context.notify"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/entities.c3",
+          "detail": "notify delivery checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::observe",
+      "status": "adapted",
+      "reason": "gpui::observation::observe{Source,Target}(app, ...) registers a typed capture on an entity, delivered at flush with explicit Subscription cancel; the callback gets entity Contexts instead of (Entity<W>, &mut App).",
+      "implementation": [
+        {
+          "path": "src/core/observation.c3",
+          "detail": "observe"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/entities.c3",
+          "detail": "observer delivery checks"
+        },
+        {
+          "path": "tests/unit/events.c3",
+          "detail": "observation/event checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::subscribe",
+      "status": "adapted",
+      "reason": "gpui::event_subscription::subscribe{Source,Event,Target}(app, ...) registers a typed event listener with explicit Subscription cancel; event payloads are copied values.",
+      "implementation": [
+        {
+          "path": "src/core/event_subscription.c3",
+          "detail": "subscribe"
+        },
+        {
+          "path": "src/core/emission.c3",
+          "detail": "event emission"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/events.c3",
+          "detail": "event subscription checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::observe_new",
+      "status": "adapted",
+      "reason": "creation_observation::observe_new{T}(app, callback) delivers each newly created entity of type T; no Option<&mut Window> argument is passed because windows are reached through Context origins.",
+      "implementation": [
+        {
+          "path": "src/core/creation_observation.c3",
+          "detail": "observe_new"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/creation_observation.c3",
+          "detail": "creation observer checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::observe_release",
+      "status": "adapted",
+      "reason": "release_observation::adopt/observe/clone_owned register an entity release callback with explicit Subscription cancel; runs once at release, not as FnOnce(&mut T, &mut App).",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_release_observation.c3",
+          "detail": "release_observation adopt/observe/clone_owned"
+        },
+        {
+          "path": "src/core/release.c3",
+          "detail": "ReleaseWatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/release.c3",
+          "detail": "release observer checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::observe_release_in",
+      "status": "adapted",
+      "reason": "window_release_observation::observe_in/adopt_in/clone_in take a VisualOrigin window and run a window callback at entity release.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_target_release.c3",
+          "detail": "observe_release_in"
+        },
+        {
+          "path": "src/core/window_lifecycle_release_observation.c3",
+          "detail": "adopt_in/observe_in"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/release.c3",
+          "detail": "release observer checks"
+        },
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "window release observation"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::on_app_lifecycle",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Only quit and system sleep/wake are lifecycle callbacks (app::CallbackKind); no foreground/background lifecycle phases.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::on_app_restart",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No restart callback; C3 has no restart service.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::restart",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No restart service; pinned Windows relaunches the executable with arguments.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::set_restart_path",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No restart service.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::on_memory_warning",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Pinned gpui_windows leaves it a trait-default no-op/constant. Mobile-oriented event.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::on_thermal_state_change",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Pinned gpui_windows leaves it a trait-default no-op/constant. Callback is dropped.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::thermal_state",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Pinned Windows always returns ThermalState::Nominal.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::power_mode",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Pinned Windows reports LowPower/HighPower from the battery-saver state; C3 has no power-mode query.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::prevent_idle_sleep",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Pinned Windows implements it with a power request; no counterpart.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::platform_info",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No PlatformInfo; only platform::OperatingSystem in keyboard snapshots.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::path_for_auxiliary_executable",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No auxiliary-executable lookup.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::perform_dock_menu_action",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No dock/taskbar menu model.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::set_dock_menu",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No dock/taskbar menu API (Runtime.set_menus is the application menu model only).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::update_jump_list",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No Windows jump-list API.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::register_url_scheme",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Pinned Windows returns an error (unimplemented).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::request_windowing",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Windowing requests (Wayland/X11 choice) do not apply to the Windows backend in C3.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::set_activation_policy",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. macOS-oriented API; pinned Windows ignores it.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::set_quit_mode",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No QuitMode; quit is explicit through Runtime.request_quit.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::should_auto_hide_scrollbars",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Pinned Windows reads the overlay-scrollbar setting; C3 has no scrollbar-visibility query.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::set_window_appearance",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Only per-window frame appearance (Host.follow_frame_appearance/set_window_chrome); no application-wide appearance override.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::set_prompt_builder",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Prompts are native-only (Host.prompt_async/Context.prompt); no custom prompt renderer.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::reset_prompt_builder",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Prompts are native-only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::register_inspector_element",
+      "status": "missing",
+      "reason": "cfg(any(feature = \"inspector\", debug_assertions)) developer feature; grep of src/ finds no inspector.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::set_inspector_renderer",
+      "status": "missing",
+      "reason": "cfg(any(feature = \"inspector\", debug_assertions)) developer feature; grep of src/ finds no inspector.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::start_hang_monitor",
+      "status": "missing",
+      "reason": "cfg(feature = \"profiler\") developer feature; grep of src/ finds no hang monitor.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::open_url",
+      "status": "adapted",
+      "reason": "Context.open_url(String) validates and opens the URL with the shell. platform::services::Context copies a bounded Path/URL, runs the Windows shell call off the callback path and returns faults (CLOSED/MOVED/BUSY/WRONG_THREAD); no fire-and-forget Rust call.",
+      "implementation": [
+        {
+          "path": "src/platform/services/context.c3",
+          "detail": "Context.open_url"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/desktop_services.c3",
+          "detail": "service guard checks"
+        },
+        {
+          "path": "tests/platform/windows/desktop_services.c3",
+          "detail": "native shell call"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::open_with_system",
+      "status": "adapted",
+      "reason": "Context.open_file(Path) opens a path with its default handler. platform::services::Context copies a bounded Path/URL, runs the Windows shell call off the callback path and returns faults (CLOSED/MOVED/BUSY/WRONG_THREAD); no fire-and-forget Rust call.",
+      "implementation": [
+        {
+          "path": "src/platform/services/context.c3",
+          "detail": "Context.open_file"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/desktop_services.c3",
+          "detail": "service guard checks"
+        },
+        {
+          "path": "tests/platform/windows/desktop_services.c3",
+          "detail": "native shell call"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::reveal_path",
+      "status": "adapted",
+      "reason": "Context.reveal(Path) reveals the item in Explorer. platform::services::Context copies a bounded Path/URL, runs the Windows shell call off the callback path and returns faults (CLOSED/MOVED/BUSY/WRONG_THREAD); no fire-and-forget Rust call.",
+      "implementation": [
+        {
+          "path": "src/platform/services/context.c3",
+          "detail": "Context.reveal"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/desktop_services.c3",
+          "detail": "service guard checks"
+        },
+        {
+          "path": "tests/platform/windows/desktop_services.c3",
+          "detail": "native shell call"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::prompt_for_paths",
+      "status": "adapted",
+      "reason": "Host.choose_paths_async/choose_path_async(owner, OpenOptions{FILES|FOLDERS, multiple, prompt}) return a PathsTask completed on the foreground with an owned bounded PathResults; Context.choose_paths is the blocking form. No oneshot Receiver.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_paths.c3",
+          "detail": "Host.choose_paths_async"
+        },
+        {
+          "path": "src/platform/services/context.c3",
+          "detail": "Context.choose_paths"
+        },
+        {
+          "path": "src/platform/services/path_results.c3",
+          "detail": "Paths"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/async_paths.c3",
+          "detail": "async path chooser checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::prompt_for_new_path",
+      "status": "adapted",
+      "reason": "Host.save_path_async(owner, SaveOptions{directory, suggested_name}) returns a task with a bounded Path; Context.save_path is the blocking form.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_paths.c3",
+          "detail": "Host.save_path_async"
+        },
+        {
+          "path": "src/platform/services/context.c3",
+          "detail": "Context.save_path"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/async_paths.c3",
+          "detail": "async save-path checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::propagate",
+      "status": "adapted",
+      "reason": "AppActionControl.propagate()/ActionControl.propagate()/Control.propagate() mark the current handler as continuing delivery; scoped to the callback and expire at exit.",
+      "implementation": [
+        {
+          "path": "src/core/app_action.c3",
+          "detail": "AppActionControl.propagate"
+        },
+        {
+          "path": "src/ui/window/actions.c3",
+          "detail": "ActionControl.propagate"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/app_action.c3",
+          "detail": "App action propagation checks"
+        },
+        {
+          "path": "tests/unit/actions.c3",
+          "detail": "window propagation checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::stop_propagation",
+      "status": "adapted",
+      "reason": "AppActionControl.stop_propagation()/ActionControl.stop_propagation()/Control.stop_propagation() stop further delivery; scoped to the callback.",
+      "implementation": [
+        {
+          "path": "src/core/app_action.c3",
+          "detail": "AppActionControl.stop_propagation"
+        },
+        {
+          "path": "src/ui/window/actions.c3",
+          "detail": "ActionControl.stop_propagation"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/app_action.c3",
+          "detail": "App action propagation checks"
+        },
+        {
+          "path": "tests/unit/actions.c3",
+          "detail": "window propagation checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::quit",
+      "status": "adapted",
+      "reason": "Runtime.request_quit() posts a quit through the foreground transport with coalescing during launch and retry after backend failure; actual teardown order is explicit (quit callbacks, App.shutdown).",
+      "implementation": [
+        {
+          "path": "src/platform/application/lifecycle.c3",
+          "detail": "Runtime.request_quit/start/finish"
+        },
+        {
+          "path": "src/core/app_quit.c3",
+          "detail": "quit subscriptions"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/application.c3",
+          "detail": "quit coalescing and transport checks"
+        },
+        {
+          "path": "tests/unit/app_quit.c3",
+          "detail": "quit callback checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::on_app_quit",
+      "status": "adapted",
+      "reason": "app_quit::subscribe/adopt register a QuitSubscription whose callback receives a QuitContext and may hand a Task to shutdown (@adopt_task); callbacks run in registration order with a 200 ms bounded wait and cancel/timeout accounting in ShutdownReport.",
+      "implementation": [
+        {
+          "path": "src/core/app_quit_callbacks.c3",
+          "detail": "subscribe/adopt"
+        },
+        {
+          "path": "src/core/app_quit.c3",
+          "detail": "QuitContext/ShutdownReport"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/app_quit.c3",
+          "detail": "quit handlers, task handoff and report checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::shutdown",
+      "status": "adapted",
+      "reason": "App.shutdown() runs all quit callbacks then polls the returned tasks within a bounded timeout and returns a copied ShutdownReport; reentry faults SHUTDOWN_BUSY. App.shutdown_report() reads the last report.",
+      "implementation": [
+        {
+          "path": "src/core/app_quit.c3",
+          "detail": "App.shutdown/shutdown_report"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/app_quit.c3",
+          "detail": "shutdown checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::on_window_closed",
+      "status": "partial",
+      "reason": "Per-window removal is observable through release observation of a window handle and close callbacks (on_should_close); there is no App-wide closed-window callback receiving WindowId.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_release_observation.c3",
+          "detail": "window release observation"
+        },
+        {
+          "path": "src/ui/window/close_callback.c3",
+          "detail": "close callbacks"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "window release observation"
+        },
+        {
+          "path": "tests/unit/close_callback.c3",
+          "detail": "close callback checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::on_system_sleep",
+      "status": "adapted",
+      "reason": "Windows system sleep/wake is surfaced as app::CallbackKind.SYSTEM_SLEEP/SYSTEM_WAKE events from a power-source poll; callbacks use typed capture and explicit CallbackToken.unsubscribe.",
+      "implementation": [
+        {
+          "path": "src/platform/application/power.c3",
+          "detail": "power polling"
+        },
+        {
+          "path": "src/platform/application/callbacks.c3",
+          "detail": "subscribe/adopt"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/application_power.c3",
+          "detail": "power event delivery checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::on_system_wake",
+      "status": "adapted",
+      "reason": "Windows system sleep/wake is surfaced as app::CallbackKind.SYSTEM_SLEEP/SYSTEM_WAKE events from a power-source poll; callbacks use typed capture and explicit CallbackToken.unsubscribe.",
+      "implementation": [
+        {
+          "path": "src/platform/application/power.c3",
+          "detail": "power polling"
+        },
+        {
+          "path": "src/platform/application/callbacks.c3",
+          "detail": "subscribe/adopt"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/application_power.c3",
+          "detail": "power event delivery checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::open_window",
+      "status": "partial",
+      "reason": "Host.open(root AnyView, title, width, height) creates and shows a native window with an explicit root view and Registry.create adds the window record. No WindowOptions-driven kind/decorations/min size/focus options at open time (those are separate Host calls), and no build_root_view closure receiving &mut Window.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_host.c3",
+          "detail": "Host.open"
+        },
+        {
+          "path": "src/ui/window/registry.c3",
+          "detail": "Registry.create"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/desktop.c3",
+          "detail": "Host.open window checks"
+        },
+        {
+          "path": "tests/unit/app_windows.c3",
+          "detail": "window registry checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::windows",
+      "status": "adapted",
+      "reason": "App.windows(AnyWindowHandle[] output) copies live checked handles into a caller buffer and returns the count; App.window_count() gives the total.",
+      "implementation": [
+        {
+          "path": "src/ui/window/app_windows.c3",
+          "detail": "App.windows/window_count"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/app_windows.c3",
+          "detail": "window listing checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::window_stack",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No z-order query; pinned Windows leaves it trait default.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::with_window",
+      "status": "adapted",
+      "reason": "@with_window(origin, EntityId){ body(Context) } runs a body in the window that renders the entity (bool result when none); scoped Context replaces (&mut Window, &mut App).",
+      "implementation": [
+        {
+          "path": "src/ui/window/app_context.c3",
+          "detail": "@with_window"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_app_context.c3",
+          "detail": "with_window checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::window_appearance",
+      "status": "adapted",
+      "reason": "App.system_preferences().appearance (LIGHT/DARK) and AnyWindowHandle/Context.window_appearance() read the copied preference/window appearance; WindowAppearance has only light/dark (no vibrant variants).",
+      "implementation": [
+        {
+          "path": "src/core/system_preferences.c3",
+          "detail": "App.system_preferences"
+        },
+        {
+          "path": "src/platform/preferences.c3",
+          "detail": "Appearance/Snapshot"
+        },
+        {
+          "path": "src/ui/window/window_properties.c3",
+          "detail": "window_appearance"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/preferences.c3",
+          "detail": "preference snapshot checks"
+        },
+        {
+          "path": "tests/unit/window_properties.c3",
+          "detail": "appearance property checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::reduce_motion",
+      "status": "adapted",
+      "reason": "FrameScheduler.reduce_motion() and App.system_preferences().reduce_motion read the Windows animation preference (copied value).",
+      "implementation": [
+        {
+          "path": "src/core/frame_scheduler.c3",
+          "detail": "FrameScheduler.reduce_motion"
+        },
+        {
+          "path": "src/core/system_preferences.c3",
+          "detail": "App.system_preferences"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/frame_scheduler.c3",
+          "detail": "reduce motion checks"
+        },
+        {
+          "path": "tests/unit/preferences.c3",
+          "detail": "preference snapshot checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::set_reduce_motion",
+      "status": "adapted",
+      "reason": "FrameScheduler.set_reduce_motion(bool) updates the setting and invalidates once; FollowPolicy chooses manual or system following.",
+      "implementation": [
+        {
+          "path": "src/core/frame_scheduler.c3",
+          "detail": "FrameScheduler.set_reduce_motion/set_motion_policy"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/frame_scheduler.c3",
+          "detail": "reduce motion set check"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::set_text_rendering_mode",
+      "status": "partial",
+      "reason": "No App-wide TextRenderingMode; ui::GlyphTextRenderingMode{PLATFORM_DEFAULT,GRAYSCALE,SUBPIXEL} is set per element or style refinement (Element.text_rendering, Refinement.with_text_rendering), with PLATFORM_DEFAULT resolving from platform preferences.",
+      "implementation": [
+        {
+          "path": "src/ui/subpixel_glyphs.c3",
+          "detail": "GlyphTextRenderingMode"
+        },
+        {
+          "path": "src/ui/elements/subpixel_text.c3",
+          "detail": "inheritance"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/subpixel_tree.c3",
+          "detail": "rendering mode inheritance checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::text_rendering_mode",
+      "status": "partial",
+      "reason": "No App-wide TextRenderingMode; ui::GlyphTextRenderingMode{PLATFORM_DEFAULT,GRAYSCALE,SUBPIXEL} is set per element or style refinement (Element.text_rendering, Refinement.with_text_rendering), with PLATFORM_DEFAULT resolving from platform preferences.",
+      "implementation": [
+        {
+          "path": "src/ui/subpixel_glyphs.c3",
+          "detail": "GlyphTextRenderingMode"
+        },
+        {
+          "path": "src/ui/elements/subpixel_text.c3",
+          "detail": "inheritance"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/subpixel_tree.c3",
+          "detail": "rendering mode inheritance checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::text_system",
+      "status": "partial",
+      "reason": "App.bind_text_system/text_system_binding return a TextSystemBinding (TextSystem pointer plus identity) once bound by the caller; the App does not own or construct a text system and there is no Arc.",
+      "implementation": [
+        {
+          "path": "src/text/reporting/app_bridge.c3",
+          "detail": "App.text_system_binding/bind_text_system"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/app_missing_glyphs.c3",
+          "detail": "text system binding checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::svg_renderer",
+      "status": "adapted",
+      "reason": "No App-owned SvgRenderer: svg::Cache.init(source, documents, images) is created by the caller with an explicit assets::Source and image registry.",
+      "implementation": [
+        {
+          "path": "src/assets/svg/cache.c3",
+          "detail": "Cache.init"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/svg_cache.c3",
+          "detail": "svg cache checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::spawn",
+      "status": "adapted",
+      "reason": "gpui::future::spawn(app, state, poll)/adopt_future give a main-thread polled Task (TaskPoll with Waker, sleep_for/until, cancel) with explicit result ownership; no AsyncFnOnce(&mut AsyncApp) async closure.",
+      "implementation": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "spawn/adopt/Context"
+        },
+        {
+          "path": "src/core/tasks.c3",
+          "detail": "Task and Waker"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/tasks.c3",
+          "detail": "foreground task checks"
+        },
+        {
+          "path": "tests/unit/background_futures.c3",
+          "detail": "future polling checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::spawn_with_priority",
+      "status": "adapted",
+      "reason": "background::adopt/spawn/adopt_future accept gpui::BackgroundPriority; the foreground future path has no priority parameter.",
+      "implementation": [
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "adopt/spawn with BackgroundPriority"
+        },
+        {
+          "path": "src/core/background_priority.c3",
+          "detail": "BackgroundPriority"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/background_priority.c3",
+          "detail": "priority checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::to_async",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No AsyncApp handle; asynchronous code runs as polled Tasks with an explicit Waker and Context (gpui::future).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::read_from_clipboard",
+      "status": "adapted",
+      "reason": "ItemService.read(registry, &Item) returns a clipboard Item (CF_UNICODETEXT, file list, PNG/encoded image entries, metadata) with explicit Registry ownership; plain text via clipboard::Service.read(char[]) (8192 byte bound). No Option<ClipboardItem>.",
+      "implementation": [
+        {
+          "path": "src/platform/clipboard_items/item.c3",
+          "detail": "Item entries/text/image/files"
+        },
+        {
+          "path": "src/platform/clipboard.c3",
+          "detail": "Service.read"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/clipboard_items.c3",
+          "detail": "clipboard item checks"
+        },
+        {
+          "path": "tests/unit/clipboard.c3",
+          "detail": "text clipboard checks"
+        },
+        {
+          "path": "tests/platform/windows/clipboard_items.c3",
+          "detail": "native item round trip"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::write_to_clipboard",
+      "status": "adapted",
+      "reason": "ItemService.write(Item) and clipboard::Service.write(String) write CF_UNICODETEXT plus image/file entries; reports a WriteResult instead of ignoring failures.",
+      "implementation": [
+        {
+          "path": "src/platform/clipboard_items/item.c3",
+          "detail": "Item constructors"
+        },
+        {
+          "path": "src/platform/clipboard.c3",
+          "detail": "Service.write"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/clipboard_items.c3",
+          "detail": "clipboard item checks"
+        },
+        {
+          "path": "tests/platform/windows/clipboard.c3",
+          "detail": "native text round trip"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::read_from_clipboard_async",
+      "status": "partial",
+      "reason": "Reads are synchronous (ItemService.read); no Task-returning variant and no ClipboardReadError taxonomy.",
+      "implementation": [
+        {
+          "path": "src/platform/clipboard_items/item.c3",
+          "detail": "ItemService.read"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/clipboard_items.c3",
+          "detail": "clipboard item checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::read_from_find_pasteboard",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(target_os = \"macos\") only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::write_to_find_pasteboard",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(target_os = \"macos\") only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::write_credentials_if_not_exists",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(target_os = \"macos\") only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::read_from_primary",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(any(target_os = \"linux\", target_os = \"freebsd\")) only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::write_to_primary",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(any(target_os = \"linux\", target_os = \"freebsd\")) only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::AppCell::method::borrow",
+      "status": "adapted",
+      "reason": "C3 has no RefCell/AppCell: App is a plain main-thread struct and mutation is mediated by scoped contexts that return BORROW_CONFLICT or WRONG_THREAD faults, kept on in optimized builds.",
+      "implementation": [
+        {
+          "path": "src/core/entity_borrow.c3",
+          "detail": "checked borrow scopes"
+        },
+        {
+          "path": "src/core/context_borrow.c3",
+          "detail": "context borrow"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/entity_borrow.c3",
+          "detail": "borrow conflict checks"
+        },
+        {
+          "path": "tests/unit/globals.c3",
+          "detail": "global borrow conflict checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::AppCell::method::borrow_mut",
+      "status": "adapted",
+      "reason": "C3 has no RefCell/AppCell: App is a plain main-thread struct and mutation is mediated by scoped contexts that return BORROW_CONFLICT or WRONG_THREAD faults, kept on in optimized builds.",
+      "implementation": [
+        {
+          "path": "src/core/entity_borrow.c3",
+          "detail": "checked borrow scopes"
+        },
+        {
+          "path": "src/core/context_borrow.c3",
+          "detail": "context borrow"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/entity_borrow.c3",
+          "detail": "borrow conflict checks"
+        },
+        {
+          "path": "tests/unit/globals.c3",
+          "detail": "global borrow conflict checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::AppCell::method::try_borrow_mut",
+      "status": "adapted",
+      "reason": "C3 has no RefCell/AppCell: App is a plain main-thread struct and mutation is mediated by scoped contexts that return BORROW_CONFLICT or WRONG_THREAD faults, kept on in optimized builds.",
+      "implementation": [
+        {
+          "path": "src/core/entity_borrow.c3",
+          "detail": "checked borrow scopes"
+        },
+        {
+          "path": "src/core/context_borrow.c3",
+          "detail": "context borrow"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/entity_borrow.c3",
+          "detail": "borrow conflict checks"
+        },
+        {
+          "path": "tests/unit/globals.c3",
+          "detail": "global borrow conflict checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::App::method::ref_counts_drop_handle",
+      "status": "adapted",
+      "reason": "C3 entities have no reference counts: handles are generation-checked and released explicitly, so there is no drop-ordering handle.",
+      "implementation": [
+        {
+          "path": "src/core/bounded_ownership.c3",
+          "detail": "explicit owner registries"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/entity_resources.c3",
+          "detail": "entity release checks"
+        },
+        {
+          "path": "tests/unit/ownership.c3",
+          "detail": "ownership checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::with_platform",
+      "status": "adapted",
+      "reason": "platform::application::Runtime.init(app) binds the App to the Windows runtime; Host.init(app, BackendPreference) selects the GPU backend. No Rc<dyn Platform> injection.",
+      "implementation": [
+        {
+          "path": "src/platform/application/runtime.c3",
+          "detail": "Runtime.init"
+        },
+        {
+          "path": "src/ui/window/desktop_host.c3",
+          "detail": "Host.init"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/application.c3",
+          "detail": "runtime init checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::new_inaccessible",
+      "status": "partial",
+      "reason": "Accessibility is installed per window by Host.install_accessibility(handle) and reports ProviderStatus; there is no application-level toggle or constructor that disables it.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_accessibility.c3",
+          "detail": "Host.install_accessibility"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/accessibility.c3",
+          "detail": "provider install checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::with_assets",
+      "status": "adapted",
+      "reason": "No builder: the caller creates an assets::Source and passes it to consumers (svg::Cache.init).",
+      "implementation": [
+        {
+          "path": "src/assets/source/source.c3",
+          "detail": "Source"
+        },
+        {
+          "path": "src/assets/svg/cache.c3",
+          "detail": "Cache.init"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/assets.c3",
+          "detail": "asset source checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::run",
+      "status": "adapted",
+      "reason": "Runtime.@run(){ body } runs start (launch callbacks), the body (event loop owned by the caller) and finish (quit callbacks); on_finish_launching is a LAUNCH callback registered with callbacks::subscribe.",
+      "implementation": [
+        {
+          "path": "src/platform/application/lifecycle.c3",
+          "detail": "Runtime.@run/start/finish"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/application.c3",
+          "detail": "launch/quit lifecycle checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::background_executor",
+      "status": "adapted",
+      "reason": "No BackgroundExecutor value; see App.background_executor: background::adopt/spawn on App or Dedicated.",
+      "implementation": [
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "adopt/spawn"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/background.c3",
+          "detail": "background task checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::foreground_executor",
+      "status": "adapted",
+      "reason": "No ForegroundExecutor value; see App.foreground_executor: deferred_app and gpui::future on the owning thread.",
+      "implementation": [
+        {
+          "path": "src/core/deferred_app.c3",
+          "detail": "schedule/at/after"
+        },
+        {
+          "path": "src/core/future.c3",
+          "detail": "spawn"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/deferred.c3",
+          "detail": "deferred checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::text_system",
+      "status": "partial",
+      "reason": "Same as App.text_system: a bound TextSystem pointer is available through App.text_system_binding after bind_text_system; no builder-level accessor.",
+      "implementation": [
+        {
+          "path": "src/text/reporting/app_bridge.c3",
+          "detail": "App.text_system_binding"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/app_missing_glyphs.c3",
+          "detail": "text system binding checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::on_open_urls",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. Windows delivers launch URLs through the platform callback; app::CallbackKind has no OPEN_URLS.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::on_reopen",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. app::CallbackKind has no REOPEN.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::path_for_auxiliary_executable",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No auxiliary-executable lookup.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::run_embedded",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No embedded-run mode that returns an ApplicationHandle.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::with_http_client",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No HttpClient trait.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::with_quit_mode",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No QuitMode.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::with_restart_arguments",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No restart service.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::Application::method::with_windowing",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No WindowingRequest.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::ApplicationHandle::method::update",
+      "status": "adapted",
+      "reason": "No separate handle: code holding the App pointer calls the scoped APIs directly on the owning thread (WRONG_THREAD otherwise).",
+      "implementation": [
+        {
+          "path": "src/core/app.c3",
+          "detail": "App scope validation"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/entities.c3",
+          "detail": "scoped update checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::ApplicationHandle::method::to_async",
+      "status": "missing",
+      "reason": "grep of src/ finds no counterpart. No AsyncApp handle.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::new",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::add_tab",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::get_next_tab_group_window",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::get_prev_tab_group_window",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::init",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::init_visible",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::is_visible",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::merge_all_windows",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::move_tab_to_new_window",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::remove_tab",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::select_next_tab",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::select_previous_tab",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::set_visible",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::tab_groups",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::tabs",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::update_last_active",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::update_tab_position",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTabController::method::update_tab_title",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app.rs::SystemWindowTab::method::new",
+      "status": "missing",
+      "reason": "macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::painted_quads",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(any(test, feature = \"test-support\")) test/bench-only scene inspection. C3 frame capture lives in src/ui/window/frame_capture.c3 and the testing runtime, not as a Window method.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::painted_underlines",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(any(test, feature = \"test-support\")) test/bench-only scene inspection. C3 frame capture lives in src/ui/window/frame_capture.c3 and the testing runtime, not as a Window method.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::render_to_image",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(any(test, feature = \"test-support\")) test/bench-only scene inspection. C3 frame capture lives in src/ui/window/frame_capture.c3 and the testing runtime, not as a Window method.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::rendered_scene",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(feature = \"bench-support\") test/bench-only scene inspection. C3 frame capture lives in src/ui/window/frame_capture.c3 and the testing runtime, not as a Window method.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
         }
       ]
     }
