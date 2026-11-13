@@ -25,6 +25,7 @@ macro void? AsyncWindowContext.@update(self; @body(Context window))
 {
     gpui::App* app = self.cx.app()!;
     AnyWindowHandle target = self.window;
+    if (gpui::window_tasks_retiring(app, window_route(target))) return STALE_WINDOW~;
     target.@update(app; Context window) { @body(window); }!;
 }
 // Bound routes stay valid: window removal retires bound tasks first and a
@@ -41,7 +42,8 @@ fn bool AsyncWindowContext.is_open(self)
 {
     if (catch self.cx.app()) return false;
     if (catch access(self.window)) return false;
-    return true;
+    // Closed once removal starts retiring the window's tasks.
+    return !gpui::window_tasks_retiring(self.cx.app()!!, window_route(self.window));
 }
 
 // Pinned Window::spawn / spawn_with_priority (window.rs:2965-2996). The C3

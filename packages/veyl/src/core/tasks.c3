@@ -40,6 +40,9 @@ struct TaskRegistry
     TaskLease[256] leases;
     TaskWaiter[LIMIT] waiters;
     uint live_leases;
+    // Window whose bound tasks are being cancelled (dispose sees it closed).
+    WindowRoute retiring;
+    bool retiring_window;
 }
 struct TaskAdmission { uint slot, lease; }
 fn bool Waker.equals(self, Waker other) => self.app == other.app && self.app_identity == other.app_identity && self.generation == other.generation && self.slot == other.slot;
@@ -334,6 +337,9 @@ fn void? configure_task(TaskToken token, typeid result_type, bool idle, WindowRo
 fn void retire_window_tasks(App* app, WindowRoute route) @private
 {
     if (!app.tasks) return;
+    WindowRoute previous = app.tasks.retiring; bool was_retiring = app.tasks.retiring_window;
+    app.tasks.retiring = route; app.tasks.retiring_window = true;
+    defer { app.tasks.retiring = previous; app.tasks.retiring_window = was_retiring; }
     for (uint i = 0; i < LIMIT; i++)
     {
         TaskSlot* slot = &app.tasks.slots[i];
@@ -342,6 +348,8 @@ fn void retire_window_tasks(App* app, WindowRoute route) @private
         cancel_task(app, i); reclaim_task(app, i);
     }
 }
+fn bool window_tasks_retiring(App* app, WindowRoute route) @private
+    => app.tasks && app.tasks.retiring_window && same_window_route(app.tasks.retiring, route);
 // BackgroundExecutor::block_with_timeout (executor.rs:468-476) adapted to the
 // App-thread run loop: flush, then wait on background completions or timers.
 // Native monotonic deadline, independent of the injected timer clock, as in
