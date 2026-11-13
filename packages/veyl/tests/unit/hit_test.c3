@@ -1,12 +1,13 @@
 module hit_test_checks;
 import input,input::listeners @public,input::listeners::capture,gpui @public,gpui::entity @public;
-import ui,ui::elements @public,std::io,libc;
+import ui,ui::elements @public,ui::views @public,ui::view,ui::custom,ui::container_query,gpu,std::io,libc;
+alias views=module ui::views;alias view=module ui::view;alias custom=module ui::custom;alias query=module ui::container_query;
 alias el=module ui::elements;alias entity=module gpui::entity;alias lc=module input::listeners::capture;alias ls=module input::listeners;
 fn void check(bool value,String message){if(!value){io::eprintfn("HIT TEST FAILED: %s",message);libc::exit(1);}}
 macro bool @fault_is(#expression,fault expected){if(catch error=#expression)return error==expected;return false;}
 const LOG=64;
 struct Model {uint[LOG] tags;ls::Kind[LOG] kinds;bool[LOG] hovered;uint count;}
-struct Payload {uint tag;}
+struct Payload {uint tag;bool stop;}
 alias CaptureView=lc::View{Model,Payload};
 fn void? callback(CaptureView capture,entity::Context{Model} context,ls::Control control,ls::Event event)
 {
@@ -14,6 +15,7 @@ fn void? callback(CaptureView capture,entity::Context{Model} context,ls::Control
     Model model=context.read()!;
     if(model.count<LOG){model.tags[model.count]=payload.tag;model.kinds[model.count]=event.kind;model.hovered[model.count]=event.hovered;model.count++;}
     context.set(model)!;
+    if(payload.stop)control.stop_propagation()!;
 }
 ulong now_ms;
 fn ulong clock()=>now_ms;
@@ -26,8 +28,8 @@ fn Fixture* fixture()
 }
 fn void Fixture.close(&self)
 {self.tree.close()!!;self.listeners.close()!!;self.model.release()!!;self.store.close()!!;self.app.close()!!;mem::free(self);}
-fn ls::Listener make(Fixture* f,ls::Spec spec,uint tag)
-{Payload payload={tag};return lc::adopt{Model,Payload}(&f.listeners,spec,f.model.downgrade()!!,&payload,&callback)!!;}
+fn ls::Listener make(Fixture* f,ls::Spec spec,uint tag,bool stop=false)
+{Payload payload={tag,stop};return lc::adopt{Model,Payload}(&f.listeners,spec,f.model.downgrade()!!,&payload,&callback)!!;}
 fn Model read(Fixture* f)=>f.model.read(&f.app)!!;
 fn void clear(Fixture* f){f.model.@update(&f.app;entity::Context{Model} context){context.set((Model){})!!;}!!;}
 fn uint count_kind(Model model,ls::Kind kind,uint tag)
@@ -247,12 +249,226 @@ fn void close_cancels() @noinline
     Fixture* f=fixture();
     render(f,target().tooltip(&tip),overlay(),false);
     send(f,mouse(input::Kind.MOVE,10,10));
+    check(f.app.timer_wait()!!==500,"Hover schedules the show timer");
     f.tree.close()!!;
+    check(f.app.timer_wait()!!==uint::max,"Tree.close cancels a pending tooltip timer");
     now_ms+=1000;(void)f.app.flush()!!;
     f.listeners.close()!!;f.model.release()!!;f.store.close()!!;f.app.close()!!;mem::free(f);
+    // Removing the source node drops its keyed state and cancels the timer.
+    f=fixture();
+    render(f,target().tooltip(&tip),overlay(),false);
+    send(f,mouse(input::Kind.MOVE,10,10));
+    check(f.app.timer_wait()!!==500,"Show timer pending before removal");
+    render(f,el::box((el::Key)4,40).width(el::px(100)),overlay(),false);
+    check(f.app.timer_wait()!!==uint::max,"Removing the source while waiting cancels the show timer");
+    advance(f,600);render(f,target().tooltip(&tip),overlay(),false);
+    check(!tooltip_painted(f),"Removed source never shows its tooltip");
+    f.close();
+}
+// Blocker: uniform lists re-enter Frame.layout; the tooltip is built once.
+fn void tooltip_with_uniform_list() @noinline
+{
+    Fixture* f=fixture();
+    el::ScrollRegistry registry;registry.init(&f.app)!!;el::ScrollHandle handle=registry.create()!!;
+    render_list(f,handle)!!;
+    send(f,mouse(input::Kind.MOVE,10,10));advance(f,500);
+    uint before=builds;
+    render_list(f,handle)!!;
+    check(tooltip_painted(f) && builds==before+1,"Visible tooltip next to a uniform list commits and builds once");
+    render_list(f,handle)!!;
+    check(tooltip_painted(f) && builds==before+2,"Each later frame builds the tooltip once");
+    f.tree.close()!!;handle.release()!!;registry.close()!!;
+    f.listeners.close()!!;f.model.release()!!;f.store.close()!!;f.app.close()!!;mem::free(f);
+}
+fn void? render_list(Fixture* f,el::ScrollHandle handle)
+{
+    f.tree.@frame({0,0,200,200},root();el::Frame frame)
+    {
+        el::Node r=frame.root()!;(void)frame.add(r,target().tooltip(&tip))!;
+        el::Node list=frame.uniform_list(r,el::box((el::Key)5,60).absolute().top(el::px(100)).width(el::px(80)),{10,20,1,false},handle)!;
+        frame.layout()!;
+        frame.@uniform_rows(list;uint index,el::Node row){(void)frame.add(row,el::box((el::Key)7,20))!;}!;
+        frame.prepaint()!;frame.paint()!;frame.commit()!;
+    }!;
+}
+// Major 2: nodes admitted in prepaint (cached views, container queries).
+Fixture* cache_owner;ls::Listener cache_hover;bool cache_context;int marker;void* seen_context;uint cache_renders;
+fn void? context_tip(el::Frame frame,el::Node tooltip,void* context)
+{
+    seen_context=context;builds++;
+    (void)frame.add(tooltip,el::box((el::Key)9,12).width(el::px(30)))!;
+}
+fn el::Element late_target()=>el::box((el::Key)10,40).width(el::px(100)).tooltip(&context_tip,cache_context ? (void*)&marker : null).listen(cache_hover)!!;
+fn void? cached_render(entity::Context{Model} model,el::ComposeContext builder)
+{
+    cache_renders++;(void)builder.add(late_target())!;
+}
+struct CacheFixture {views::Registry erased;views::AnyView source;views::CacheRegistry caches;views::CachedView cached;}
+fn void? render_cached(Fixture* f,CacheFixture* c)
+{
+    f.tree.@frame({0,0,200,200},root();el::Frame frame)
+    {
+        (void)c.cached.mount(frame,frame.root()!,el::box((el::Key)2,40).width(el::px(100)).column(0,0))!;
+        frame.finish()!;
+    }!;
+}
+fn el::ElementId? late_tooltip(Fixture* f)=>f.tree.find({(el::Key)1,el::TOOLTIP_KEY});
+fn void cached_view_interactions(bool with_context) @noinline
+{
+    Fixture* f=fixture();cache_owner=f;cache_context=with_context;cache_hover=make(f,ls::hover(),6);
+    CacheFixture* c=mem::new(CacheFixture);
+    c.erased.init(&f.app)!!;view::View{Model} typed=view::clone_entity{Model}(&f.app,f.model,&cached_render)!!;c.source=view::erase{Model}(&c.erased,&typed)!!;
+    c.caches.init(&f.app)!!;c.cached=c.caches.cache_clone(c.source)!!;
+    render_cached(f,c)!!;render_cached(f,c)!!;
+    uint hits=(uint)c.cached.info()!!.hits;
+    check(with_context ? hits==0 : hits==1,with_context ? "A tooltip context keeps the view from being snapshotted" : "Cached view replays on the second frame");
+    send(f,mouse(input::Kind.MOVE,10,10));
+    Model model=read(f);
+    check(count_kind(model,ls::Kind.HOVER,6)==1 && model.hovered[0],"on_hover works inside a cached view");
+    advance(f,500);seen_context=null;uint before=builds;
+    render_cached(f,c)!!;
+    check(builds==before+1 && @ok(late_tooltip(f)),"Tooltip inside a cached view shows");
+    check(seen_context==(with_context ? (void*)&marker : null),"Builder receives the current frame's context");
+    // The hover callback wrote the view's model, so that frame missed; the
+    // next quiet frame replays the view and still builds the tooltip.
+    hits=(uint)c.cached.info()!!.hits;before=builds;
+    render_cached(f,c)!!;
+    check(builds==before+1 && @ok(late_tooltip(f)),"Tooltip stays visible across the next frame");
+    check(with_context ? c.cached.info()!!.hits==0 : c.cached.info()!!.hits==(ulong)hits+1,with_context ? "Context-bearing view keeps rendering afresh" : "Tooltip source restored from a cache hit keeps its tooltip");
+    f.tree.close()!!;c.cached.release()!!;c.caches.close()!!;c.source.release()!!;c.erased.close()!!;mem::free(c);
+    cache_hover.dispose();f.listeners.close()!!;f.model.release()!!;f.store.close()!!;f.app.close()!!;mem::free(f);
+}
+macro bool @ok(#expression){if(catch #expression)return false;return true;}
+struct QueryCapture {bool live;}
+fn void QueryCapture.dispose(&self){*self={};}
+fn void? query_render(QueryCapture* value,el::ContainerQueryContext context)
+{
+    context.@children(;el::ComposeContext builder){(void)builder.add(late_target())!;}!;
+}
+fn void? render_query(Fixture* f)
+{
+    f.tree.@frame({0,0,200,200},root();el::Frame frame)
+    {
+        QueryCapture value={true};
+        (void)query::adopt{QueryCapture}(frame,frame.root()!,el::container_query((el::Key)2).width(el::px(100)).height(el::px(40)),&value,&query_render)!;
+        frame.finish()!;
+    }!;
+}
+fn void container_query_interactions() @noinline
+{
+    Fixture* f=fixture();cache_context=false;cache_hover=make(f,ls::hover(),6);
+    render_query(f)!!;
+    send(f,mouse(input::Kind.MOVE,10,10));
+    Model model=read(f);
+    check(count_kind(model,ls::Kind.HOVER,6)==1,"on_hover works inside a container query");
+    advance(f,500);uint before=builds;render_query(f)!!;
+    check(builds==before+1 && @ok(late_tooltip(f)),"Tooltip inside a container query shows");
+    cache_hover.dispose();f.close();
+}
+// Minor 5/6/9 follow-ups.
+fn void scroll_occlusion() @noinline
+{
+    Fixture* f=fixture();
+    el::Element pane=el::box((el::Key)2,40).width(el::px(100)).absolute().left(el::px(0)).top(el::px(0)).column(0,0).scroll_y();
+    f.tree.@frame({0,0,200,200},root();el::Frame frame)
+    {
+        el::Node r=frame.root()!!;el::Node p=frame.add(r,pane)!!;
+        (void)frame.add(p,el::box((el::Key)5,200).width(el::px(100)))!!;
+        (void)frame.add(r,overlay().occlude())!!;
+        frame.finish()!!;
+    }!!;
+    el::ScrollResult2D blocked=f.tree.scroll_by(10,10,{0,20})!!;
+    el::ScrollResult2D open=f.tree.scroll_by(80,10,{0,20})!!;
+    check(blocked.consumed.y==0 && open.consumed.y==20,"scroll_by skips a scroll container behind an occluder");
+    f.close();
+}
+struct Probe {uint dummy;}
+struct Unit {bool ready;}
+el::Hitbox[2] probe_boxes;bool probe_first_hovered,probe_second_hovered;
+fn custom::Layout{Probe,Unit,Unit}? probe_request(Probe* value,el::CustomContext context)=>{{100,40},{true}};
+fn Unit? probe_prepaint(Probe* value,Unit* layout,el::CustomContext context)
+{
+    probe_boxes[0]=context.insert_hitbox({0,0,100,40})!;
+    probe_boxes[1]=context.insert_hitbox({0,0,50,40},el::HitboxBehavior.BLOCK_MOUSE)!;
+    return {true};
+}
+fn void? probe_paint(Probe* value,Unit* layout,Unit* state,el::CustomContext context)
+{
+    probe_first_hovered=context.is_hovered(probe_boxes[0].id)!;probe_second_hovered=context.is_hovered(probe_boxes[1].id)!;
+}
+fn void custom_hitbox_order() @noinline
+{
+    Fixture* f=fixture();
+    send(f,mouse(input::Kind.MOVE,10,10));
+    for(uint pass=0;pass<2;pass++)
+    {
+        f.tree.@frame({0,0,200,200},root();el::Frame frame)
+        {
+            (void)custom::add{Probe,Unit,Unit}(frame,frame.root()!!,el::box((el::Key)2,0).height(el::content()),{},{.request=&probe_request,.prepaint=&probe_prepaint,.paint=&probe_paint})!!;
+            frame.finish()!!;
+        }!!;
+    }
+    check(!probe_first_hovered && probe_second_hovered,"Later custom hitbox occludes the earlier one");
+    check(f.tree.is_hovered_at(probe_boxes[0].id,80,10)!! && !f.tree.is_hovered_at(probe_boxes[0].id,10,10)!!,"Custom hitboxes keep insertion order in the committed test");
+    check(!f.tree.element_hovered(f.tree.find({(el::Key)1,(el::Key)2})!!)!!,"Custom hitboxes paint above their own node hitbox");
+    f.close();
+}
+fn bool painted_color(Fixture* f,float r,float g)
+{
+    foreach(quad:f.tree.quads()!!)if(quad.r==r && quad.g==g && quad.a>0)return true;
+    return false;
+}
+fn void hover_bg_occlusion() @noinline
+{
+    Fixture* f=fixture();
+    send(f,mouse(input::Kind.MOVE,10,10));
+    render(f,target().bg(ui::rgb(0x0000ff)).hover_bg(ui::rgb(0xff0000)),overlay(),false);render(f,target().bg(ui::rgb(0x0000ff)).hover_bg(ui::rgb(0xff0000)),overlay(),false);
+    check(painted_color(f,1,0),"hover_bg paints for the hovered element");
+    render(f,target().bg(ui::rgb(0x0000ff)).hover_bg(ui::rgb(0xff0000)),overlay().occlude().bg(ui::rgb(0x00ff00)));
+    check(!painted_color(f,1,0),"hover_bg does not paint behind an occluder");
+    f.close();
+}
+fn void frame_queries() @noinline
+{
+    Fixture* f=fixture();
+    send(f,mouse(input::Kind.MOVE,10,10));
+    render(f,target(),overlay(),false);
+    bool hovered;el::Hitbox box;bool early_rejected;
+    f.tree.@frame({0,0,200,200},root();el::Frame frame)
+    {
+        el::Node a=frame.add(frame.root()!!,target())!!;
+        early_rejected=@fault_is(frame.hitbox(a),el::WRONG_PHASE);
+        frame.layout()!!;frame.prepaint()!!;
+        box=frame.hitbox(a)!!;hovered=frame.is_hovered(a)!!;
+        frame.paint()!!;frame.commit()!!;
+    }!!;
+    check(early_rejected && hovered && box.bounds.width==100 && f.tree.element_hitbox(a_id(f))!!.id.equals(box.id),"Frame.hitbox/is_hovered report the prepainted hitbox");
+    f.close();
+}
+fn void exit_stop_propagation() @noinline
+{
+    Fixture* f=fixture();
+    ls::Listener exit=make(f,ls::mouse_exit(),7,true);
+    render(f,target().listen(exit)!!,overlay(),false);
+    send(f,mouse(input::Kind.MOVE,10,10));
+    send(f,{.kind=input::Kind.LEAVE});
+    check(count_kind(read(f),ls::Kind.MOUSE_EXIT,7)==1 && !f.tree.element_hovered(a_id(f))!!,"Leave clears the hit test even when mouse_exit stops propagation");
+    exit.dispose();f.close();
+}
+fn void? reserved_key_frame(Fixture* f)
+{
+    f.tree.@frame({0,0,200,200},root();el::Frame frame){(void)frame.add(frame.root()!,el::box(el::TOOLTIP_KEY,10))!;frame.finish()!;}!;
+}
+fn void reserved_tooltip_key() @noinline
+{
+    Fixture* f=fixture();
+    check(@fault_is(reserved_key_frame(f),el::INVALID_ELEMENT),"User content cannot claim the root tooltip key");
+    f.close();
 }
 fn void run()
 {
     occlusion();block_except_scroll();capture_and_out();hover_and_exit();hover_after_layout();tooltips();hoverable_tooltip();close_cancels();
+    tooltip_with_uniform_list();cached_view_interactions(false);cached_view_interactions(true);container_query_interactions();
+    scroll_occlusion();custom_hitbox_order();hover_bg_occlusion();frame_queries();exit_stop_propagation();reserved_tooltip_key();
     io::printn("Hit test W1.5A: occlusion, capture, out/exit/hover listeners, tooltip timing passed; portable, no OS input");
 }
