@@ -30,7 +30,7 @@ try {
     if($LASTEXITCODE){throw 'SDK owned-HWND close helper compilation failed.'}
     Push-Location -LiteralPath $inputRoot
     try {
-        & "$root/$($backend.compiler)" compile @sources $entry $optimization --safe=yes @($native.CompilerOptions) -o "$output/focused" @($native.Link) -z "$output/host-close-callback.obj"
+        & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) $entry $optimization --safe=yes @($native.CompilerOptions) -o "$output/focused" @($native.Link) -z "$output/host-close-callback.obj"
     } finally {Pop-Location}
     if($LASTEXITCODE){throw 'Native Host should-close callback compilation failed.'}
 } finally {$env:INCLUDE=$previousInclude}

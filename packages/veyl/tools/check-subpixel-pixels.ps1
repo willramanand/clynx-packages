@@ -24,7 +24,7 @@ $focused=@(foreach($path in @('tests/data/font_fixture.c3','tests/renderer/subpi
 $safety=if($Unchecked){'--safe=no'}else{'--safe=yes'}
 Push-Location -LiteralPath $compileRoot
 try{
-    & "$root/$($target.compiler)" compile @sources @focused -O1 $safety @($native.CompilerOptions) -o "$output/subpixel-pixels" @($native.Link)
+    & "$root/$($target.compiler)" compile @(Get-C3InputArguments $sources) @focused -O1 $safety @($native.CompilerOptions) -o "$output/subpixel-pixels" @($native.Link)
 }finally{Pop-Location}
 if($LASTEXITCODE){throw 'Subpixel pixel compilation failed.'}
 foreach($file in $native.RuntimeFiles){Copy-Item -LiteralPath $file -Destination $output}

@@ -54,11 +54,13 @@ try { & $env:BUILD_PATH_SCRIPT -Target fake -Checks } catch { $failure=$_.Except
                     self.assertEqual(len(invocations), 1 if fail == 'yes' else 2)
                     for invocation in invocations:
                         self.assertEqual(Path(invocation['location']), root)
-                        args = invocation['arguments']
-                        inputs = [arg for arg in args if arg.endswith('.c3')]
+                        # Inline @(...) arrays reach a .ps1 fake nested; a native compiler sees them flattened.
+                        args = [arg for value in invocation['arguments'] for arg in (value if isinstance(value, list) else [value])]
+                        inputs = [arg for arg in args if arg.endswith('.c3') or (root / arg).is_dir()]
                         self.assertTrue(inputs)
                         self.assertTrue(all(not Path(arg).is_absolute() for arg in inputs))
-                        self.assertIn('src/main.c3', [arg.replace('\\', '/') for arg in inputs])
+                        # Complete directories collapse to one argument; c3c expands them.
+                        self.assertIn('src', [arg.replace('\\', '/') for arg in inputs])
                         self.assertIn('-O1', args)
                         self.assertIn('--safe=yes', args)
                         self.assertIn('--wincrt=dynamic', args)

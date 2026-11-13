@@ -39,7 +39,7 @@ $priorPath=$env:PATH
 $env:PATH=(Split-Path $manifestTool -Parent)+[IO.Path]::PathSeparator+$env:PATH
 Push-Location -LiteralPath $inputRoot
 try {
-    & "$root/$($backend.compiler)" compile @sources @examples -O1 $safety @profileFlags @($nativeResult.CompilerOptions) -z '/MANIFEST:EMBED' -z "/MANIFESTINPUT:$inputRoot/examples/windows-prototype/prototype.manifest" -o "$output/prototype-timing" @($nativeResult.Link)
+    & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) @examples -O1 $safety @profileFlags @($nativeResult.CompilerOptions) -z '/MANIFEST:EMBED' -z "/MANIFESTINPUT:$inputRoot/examples/windows-prototype/prototype.manifest" -o "$output/prototype-timing" @($nativeResult.Link)
     if($LASTEXITCODE){throw 'Timing observation compilation failed.'}
     & $manifestTool '-nologo' "-inputresource:$output/prototype-timing.exe;#1" "-out:$output/embedded.manifest"
     if($LASTEXITCODE){throw 'Timing manifest extraction failed.'}

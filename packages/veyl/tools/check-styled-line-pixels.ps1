@@ -20,7 +20,7 @@ $compileLocationPushed=$false
 try {
     if ($waveState) { Push-Location -LiteralPath $waveState.InputRoot; $compileLocationPushed=$true }
     else { Push-Location -LiteralPath $root; $compileLocationPushed=$true }
-    & "$root/$($backend.compiler)" compile @sources @focused -O1 $safety @($native.CompilerOptions) -o "$output/styled-line-pixels" @($native.Link)
+    & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) @focused -O1 $safety @($native.CompilerOptions) -o "$output/styled-line-pixels" @($native.Link)
 } finally { if ($compileLocationPushed) { Pop-Location } }
 # END SCOPED VERIFICATION COMPILE
 if ($LASTEXITCODE) { throw 'Styled glyph-line pixel compilation failed.' }

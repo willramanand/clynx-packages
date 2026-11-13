@@ -64,7 +64,7 @@ $priorPath=$env:PATH
 $env:PATH=(Split-Path $manifestTool -Parent)+[IO.Path]::PathSeparator+$env:PATH
 Push-Location -LiteralPath $inputRoot
 try {
-    & "$root/$($backend.compiler)" compile @sources $optimization $safety @profileFlags @($nativeDeps.CompilerOptions) -z '/MANIFEST:EMBED' -z "/MANIFESTINPUT:$inputRoot/$manifest" -o "$output/gpui-c3-prototype" @($nativeDeps.Link)
+    & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) $optimization $safety @profileFlags @($nativeDeps.CompilerOptions) -z '/MANIFEST:EMBED' -z "/MANIFESTINPUT:$inputRoot/$manifest" -o "$output/gpui-c3-prototype" @($nativeDeps.Link)
     if($LASTEXITCODE){throw 'Windows prototype compilation failed.'}
     & $manifestTool '-nologo' "-inputresource:$output/gpui-c3-prototype.exe;#1" "-out:$output/embedded.manifest"
     if($LASTEXITCODE){throw 'Prototype embedded manifest extraction failed.'}

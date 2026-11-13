@@ -2,6 +2,7 @@ param([switch]$Unchecked, [string]$Wave, [string]$Entry, [switch]$Fast)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/lib/verification-wave.ps1"
+. "$PSScriptRoot/lib/project.ps1"
 $waveState=Get-VerificationWave $root $Wave
 if ($Entry -and $Entry -notmatch '^tests/focused/[A-Za-z0-9_-]+\.c3$') { throw 'Focused entry must be a C3 file directly inside tests/focused.' }
 $compiler = "$root/.local/toolchain/c3/c3c.exe"
@@ -46,7 +47,7 @@ try {
     if ($waveState) { Push-Location -LiteralPath $waveState.InputRoot; $compileLocationPushed=$true }
     else { Push-Location -LiteralPath $root; $compileLocationPushed=$true }
     $optimization=if ($Fast) { '-O0' } else { '-O1' }
-    & $compiler compile @sources $optimization $safety --wincrt=dynamic -o "$output/core-ui-checks" @link
+    & $compiler compile @(Get-C3InputArguments $sources) $optimization $safety --wincrt=dynamic -o "$output/core-ui-checks" @link
 } finally { if ($compileLocationPushed) { Pop-Location } }
 # END SCOPED VERIFICATION COMPILE
 if ($LASTEXITCODE) { throw 'Portable core/UI compilation failed.' }

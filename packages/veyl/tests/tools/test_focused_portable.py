@@ -22,6 +22,7 @@ class FocusedPortable(unittest.TestCase):
         (tools / 'lib').mkdir(parents=True)
         (tools / 'build').mkdir()
         (tools / 'check-portable.ps1').write_text(self.script, encoding='utf-8')
+        shutil.copy(ROOT / 'tools/lib/project.ps1', tools / 'lib/project.ps1')
         (tools / 'lib/verification-wave.ps1').write_text(
             'function Get-VerificationWave { return $null }\n', encoding='utf-8')
         (tools / 'build/layout.ps1').write_text(
@@ -57,7 +58,7 @@ class FocusedPortable(unittest.TestCase):
             '# END SCOPED VERIFICATION COMPILE', 1)[0]
         fake = self.root / 'fake-compiler.ps1'
         fake.write_text("""if ($env:FOCUSED_FAKE_FAIL -eq 'yes') { throw 'fixture compiler failure' }
-[ordered]@{location=(Get-Location).Path; arguments=@($args)} | ConvertTo-Json -Compress
+[ordered]@{location=(Get-Location).Path; arguments=@($args | ForEach-Object { $_ })} | ConvertTo-Json -Compress
 """, encoding='utf-8')
         caller = self.root / 'caller'
         caller.mkdir()
@@ -69,7 +70,7 @@ class FocusedPortable(unittest.TestCase):
             for wave in (False, True):
                 with self.subTest(fast=fast, wave=wave):
                     command = """$ErrorActionPreference='Stop';
-$root=$env:FOCUSED_ROOT; $compiler=$env:FOCUSED_COMPILER;
+$root=$env:FOCUSED_ROOT; $compiler=$env:FOCUSED_COMPILER; . (Join-Path $root 'tools/lib/project.ps1');
 $sources=@('tests/focused/fixture.c3'); $safety='--safe=yes'; $output='fixture-output'; $link=@();
 $Fast=FAST_VALUE; $waveState=WAVE_VALUE;
 $before=(Get-Location).Path;

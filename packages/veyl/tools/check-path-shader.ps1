@@ -14,7 +14,7 @@ $link = $native.Link
 $options = $native.CompilerOptions
 Push-Location -LiteralPath $root
 try {
-    & "$root/$($backend.compiler)" compile @sources "$root/tests/renderer/path_shader.c3" -O1 --safe=yes @options -o "$output/path-shader" @link
+    & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) "$root/tests/renderer/path_shader.c3" -O1 --safe=yes @options -o "$output/path-shader" @link
 } finally { Pop-Location }
 if ($LASTEXITCODE) { throw 'Headless shader check compilation failed.' }
 foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }

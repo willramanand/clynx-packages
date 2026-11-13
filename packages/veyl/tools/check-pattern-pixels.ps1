@@ -25,7 +25,7 @@ foreach ($name in $programs.Keys) {
     # BEGIN SCOPED VERIFICATION COMPILE
     Push-Location -LiteralPath $inputRoot
     try {
-        & "$root/$($backend.compiler)" compile @sources @focused -O1 $safety @($native.CompilerOptions) -o "$output/$name" @($native.Link)
+        & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) @focused -O1 $safety @($native.CompilerOptions) -o "$output/$name" @($native.Link)
     } finally { Pop-Location }
     # END SCOPED VERIFICATION COMPILE
     if ($LASTEXITCODE) { throw "Pattern pixel check compilation failed: $name." }
