@@ -9,13 +9,16 @@ import ui, input, std::math, gpui @public, gpui::deferred_app, ui::anchored, ui:
 import input::listeners @public;
 alias listeners=module input::listeners;
 // Builds the tooltip body under `tooltip`, an anchored column container that
-// paints above all other content. `context` is borrowed from the element
-// description and must stay valid until that frame's layout returns.
+// paints above all other content. Runs during Frame.prepaint (pinned
+// prepaint_tooltip). `context` is borrowed from the element description and
+// must stay valid until that frame's prepaint returns; a cached view whose
+// subtree holds a tooltip context is never snapshotted, so it renders afresh.
 alias TooltipBuilder = fn void?(Frame frame, Node tooltip, void* context);
 const uint DEFAULT_TOOLTIP_DELAY_MS = 500;
 const uint HOVERABLE_TOOLTIP_HIDE_DELAY_MS = 500;
 const uint TOOLTIP_DELAY_LIMIT_MS = 60000;
-// Reserved child key of the root container for the tooltip overlay.
+// Reserved child key of the root container for the tooltip overlay; Frame.add
+// refuses it under the root outside tooltip construction.
 const Key TOOLTIP_KEY = (Key)0xFFFF_FFFF_FFFF_FF01;
 const uint TOOLTIP_PRIORITY = uint::max;
 const ulong INTERACTION_STATE_KEY = 0x6870_7472_6163_74;
@@ -60,10 +63,12 @@ fn InteractionState* interaction_state(ElementStateRef handle) @private
     if (catch entry) return null;
     return (InteractionState*)entry.value;
 }
+// Owners move into the draft listener bank at node admission.
 fn bool node_has_listener(State* state, uint index, listeners::Kind kind) @private
 {
     if (!state.listeners) return false;
-    foreach (listener : state.listeners.draft.nodes[index].owners.items[:state.listeners.draft.nodes[index].owners.count])
+    listeners::Set* set=&state.listeners.draft.nodes[index].owners;
+    foreach (listener : set.items[:set.count])
     {
         listeners::Spec? spec=listener.spec();
         if (try spec) if (spec.kind == kind) return true;
@@ -82,8 +87,11 @@ fn bool listener_pending(State* state, ElementId id) @private
     foreach (node : state.listeners.current.nodes) if (node.id.slot && node.id.equals(id)) return node.pending;
     return false;
 }
-// Runs once at layout start: attach keyed interaction state, then build the
-// visible tooltip (pinned prepaint_tooltip) as a deferred anchored overlay.
+// Runs once per frame in Frame.prepaint, after cached views and container
+// queries have materialized their nodes: attach keyed interaction state to
+// every node, then build the visible tooltip (pinned prepaint_tooltip) as a
+// deferred anchored overlay. Layout re-entry (uniform/variable lists) happens
+// before this point, so the overlay is added exactly once per frame.
 fn void? prepare_interactions(Frame frame) @private
 {
     State* state=frame.tree.state;
@@ -105,16 +113,33 @@ fn void? prepare_interactions(Frame frame) @private
         if (!owner.style.tooltip_builder || !node_displayed(state,i-1)) continue;
         InteractionState* active=interaction_state(owner.interaction);
         if (!active || (active.tooltip != TooltipPhase.VISIBLE && active.tooltip != TooltipPhase.WAITING_FOR_HIDE)) continue;
-        anchored::Options options=anchored::anchored().at({active.anchor_x,active.anchor_y});
-        options.offset={1,1};
-        Element body=box(TOOLTIP_KEY,0).height(content()).column(6,4).bg(ui::rgb(0x2b2b2b)).border(1,ui::rgb(0x5a5a5a)).rounded(4);
-        Node tooltip=frame.anchored({frame,0},body,options)!;
-        frame.defer_draw(tooltip,{.priority=TOOLTIP_PRIORITY})!;
-        store.tooltip_node=tooltip.index+1; store.tooltip_owner=i;
-        TooltipBuilder builder=owner.style.tooltip_builder;
-        builder(frame,tooltip,owner.style.tooltip_context)!;
+        build_tooltip(frame,state,store,i-1,active)!;
         return;
     }
+}
+// Adds and lays out the overlay subtree like a cache-miss render: temporary
+// BUILD admission, node content, natural size, then the anchored placement in
+// prepare_regions positions it at mouse + (1,1).
+fn void? build_tooltip(Frame frame, State* state, HitboxStore* store, uint owner_index, InteractionState* active) @private
+{
+    Phase prior=state.phase; state.phase=Phase.BUILD; store.building_tooltip=true;
+    defer { state.phase=prior; store.building_tooltip=false; }
+    uint start=state.node_count;
+    anchored::Options options=anchored::anchored().at({active.anchor_x,active.anchor_y});
+    options.offset={1,1};
+    Element body=box(TOOLTIP_KEY,0).height(content()).column(6,4).bg(ui::rgb(0x2b2b2b)).border(1,ui::rgb(0x5a5a5a)).rounded(4);
+    Node tooltip=frame.anchored({frame,0},body,options)!;
+    frame.defer_draw(tooltip,{.priority=TOOLTIP_PRIORITY})!;
+    store.tooltip_node=tooltip.index+1; store.tooltip_owner=owner_index+1;
+    NodeData* owner=&state.nodes[owner_index];
+    TooltipBuilder builder=owner.style.tooltip_builder;
+    builder(frame,tooltip,owner.style.tooltip_context)!;
+    prepare_customs(state)!;
+    for (uint index=start;index<state.node_count;index++) prepare_node_content(state,index)!;
+    solve_frame_subtree(state,tooltip.index,true)!;
+    NodeData* node=&state.nodes[tooltip.index];
+    solve_frame_subtree(state,tooltip.index,false,true,{0,0,node.intrinsic_width,node.intrinsic_height})!;
+    finish_frame_subtree(state,tooltip.index)!;
 }
 fn void? schedule_tooltip(State* state, ElementStateRef handle, InteractionState* active, TooltipPhase phase, uint delay) @private
 {
@@ -195,6 +220,15 @@ fn void commit_interactions(State* state, HitboxStore* store) @private
     store.interactions=store.draft_interactions; store.interaction_count=store.draft_interaction_count;
     store.tooltip_present=store.draft_tooltip_present; store.tooltip_bounds=store.draft_tooltip_bounds;
     store.tooltip_source=store.draft_tooltip_source;
+    schedule_hover_delivery(state,store);
+}
+fn void retry_hover_delivery(State* state) @private
+{
+    HitboxStore* store=state.hitboxes;
+    if (store && store.hover_retry) schedule_hover_delivery(state,store);
+}
+fn void schedule_hover_delivery(State* state, HitboxStore* store) @private
+{
     // Pinned paint: a hover change caused by layout under a still pointer is
     // delivered through window.defer after the frame.
     if (store.hover_delivery.app) return;
@@ -206,7 +240,7 @@ fn void commit_interactions(State* state, HitboxStore* store) @private
         bool hovered=!drag_active(state) && hitbox_hovered(state,node.hitbox);
         if (hovered == active.was_hovered) continue;
         gpui::Deferred? token=deferred_app::schedule{HoverDelivery}(state.owner.app,{state.owner,state.owner.identity},&deliver_hover);
-        if (try token) store.hover_delivery=token;
+        if (try token) { store.hover_delivery=token; store.hover_retry=false; }
         return;
     }
 }
@@ -247,8 +281,13 @@ fn void? deliver_hover(deferred_app::View{HoverDelivery} view, gpui::App* app) @
     Tree* tree=delivery.tree;
     if (!tree || tree.identity != delivery.identity || !tree.state) return;
     State* state=validate_tree(tree)!;
-    if (state.hitboxes) state.hitboxes.hover_delivery={};
-    if (!state.listeners || state.active || listener_tree_busy(tree)) return;
+    if (!state.hitboxes) return;
+    state.hitboxes.hover_delivery={};
+    if (!state.listeners) return;
+    // A frame or dispatch in progress: retry once it ends (frame commit
+    // re-checks; dispatch calls retry_hover_delivery).
+    if (state.active || listener_tree_busy(tree)) { state.hitboxes.hover_retry=true; return; }
+    state.hitboxes.hover_retry=false;
     uint guard=enter_listener_tree(tree)!; defer leave_listener_tree(guard);
     ListenerBank* bank=state.listeners.current;
     listeners::Routing route={.propagate=true};

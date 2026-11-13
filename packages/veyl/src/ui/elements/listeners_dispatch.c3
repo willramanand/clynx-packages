@@ -64,14 +64,20 @@ fn void? mouse_click_step(State* state,ListenerNode* node,input::Event event,lis
 }
 // Pinned Div gates mouse listeners with hitbox.is_hovered (scroll with
 // should_handle_scroll), so occluding hitboxes hide listeners behind them.
+// LEAVE carries no coordinates: the fallback probes the last pointer position.
+fn bool listener_fallback_hit(State* state,ListenerNode* node,input::Event event) @private
+{
+    if(event.kind==input::Kind.LEAVE)return node.hit.contains(state.pointer.x,state.pointer.y);
+    return node.hit.contains(event.x,event.y);
+}
 fn bool listener_hovered(State* state,ListenerNode* node,input::Event event) @private
 {
-    if(!state.hitboxes || !node.hitbox.present())return node.hit.contains(event.x,event.y);
+    if(!state.hitboxes || !node.hitbox.present())return listener_fallback_hit(state,node,event);
     return hitbox_hovered(state,node.hitbox);
 }
 fn bool listener_scroll_target(State* state,ListenerNode* node,input::Event event) @private
 {
-    if(!state.hitboxes || !node.hitbox.present())return node.hit.contains(event.x,event.y);
+    if(!state.hitboxes || !node.hitbox.present())return listener_fallback_hit(state,node,event);
     return hitbox_scroll_target(state,node.hitbox);
 }
 fn void? invoke_kind(ListenerNode* node,input::Event event,listeners::Routing* route,listeners::Kind kind,listeners::Phase phase) @private
@@ -253,10 +259,10 @@ fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_ap
     ui::drag::Registry* drag_dispatch;
     if(event.kind==input::Kind.MOVE||event.kind==input::Kind.PRESS||event.kind==input::Kind.RELEASE)drag_dispatch=ui::drag::begin_dispatch(self.app)!;
     defer ui::drag::end_dispatch(drag_dispatch,event.kind==input::Kind.RELEASE);
-    track_hit_event(state,event)!;
-    defer finish_hit_event(state,event);
     if(!has_event_listeners(state))
     {
+        track_hit_event(state,event)!;
+        defer finish_hit_event(state,event);
         track_cursor_event(state,event)!;
         dispatch_tooltips(state,event)!;
         ui::Action action;
@@ -267,6 +273,8 @@ fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_ap
     if(state.layout_dirty && (event.kind==input::Kind.PRESS || event.kind==input::Kind.RELEASE || event.kind==input::Kind.MOVE || event.kind==input::Kind.WHEEL || event.kind==input::Kind.WHEEL_HORIZONTAL || event.kind==input::Kind.KEY_DOWN || event.kind==input::Kind.KEY_UP || event.kind==input::Kind.MODIFIERS_CHANGED || event.kind==input::Kind.MODIFIERS_SYNC))return STALE_LAYOUT~;
     ListenerTree* runtime=state.listeners;
     if(runtime.serial==ulong::max)return GENERATION_EXHAUSTED~;
+    track_hit_event(state,event)!;
+    defer finish_hit_event(state,event);
     uint guard=enter_listener_tree(self)!;defer leave_listener_tree(guard);
     defer catch {runtime.token={};runtime.token_used=true;cancel_listener_pending(state);cancel_held(state);}
     track_cursor_event(state,event)!;

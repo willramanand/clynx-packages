@@ -710,6 +710,7 @@ fn Node? Frame.add(self, Node parent, Element element)
     {
         if (state.nodes[child - 1].style.key == element.key) return DUPLICATE_KEY~;
     }
+    if (!parent.index && element.key == TOOLTIP_KEY && !(state.hitboxes && state.hitboxes.building_tooltip)) return INVALID_ELEMENT~;
     if (state.node_count == LIMIT || owner.path.depth == DEPTH || element.text.len > state.text.len - state.text_count || element.shadow_styles.len>state.shadow_styles.len-state.shadow_count) return CAPACITY~;
     ScrollHandle tracker;
     if (element.has_tracker)
@@ -808,6 +809,7 @@ fn void? Frame.prepaint(self)
     foreach (index,node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && ((node.uniform && !node.uniform_ready) || (node.variable && !node.variable_ready))) return WRONG_PHASE~;
     ui::views::resolve_cache_roots(self)!;
     materialize_container_queries(state)!;
+    prepare_interactions(self)!;
     clear_nondisplayed_layout(state);
     prepare_candidates(self)!;
     for (uint n = 0; n < state.node_count; n++)

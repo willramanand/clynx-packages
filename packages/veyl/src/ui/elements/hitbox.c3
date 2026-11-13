@@ -37,6 +37,7 @@ struct HitboxStore @private
     ui::Rect tooltip_bounds, draft_tooltip_bounds;
     bool tooltip_present, draft_tooltip_present;
     gpui::Deferred hover_delivery;
+    bool hover_retry, building_tooltip;
 }
 fn HitboxStore* ensure_hitboxes(State* state) @private
 {
@@ -203,7 +204,16 @@ fn void? track_hit_event(State* state, input::Event event) @private
 // Pinned: an active capture ends after the MouseUp that follows it.
 fn void finish_hit_event(State* state, input::Event event) @private
 {
-    if (state.hitboxes && event.kind == input::Kind.RELEASE) state.hitboxes.captured={};
+    if (!state.hitboxes) return;
+    if (event.kind == input::Kind.RELEASE) state.hitboxes.captured={};
+    // Leave clears the hit test even when a listener stopped propagation and
+    // the default pointer_leave did not run.
+    if (event.kind == input::Kind.LEAVE)
+    {
+        state.pointer.x=-float::max; state.pointer.y=-float::max;
+        refresh_mouse_test(state);
+    }
+    retry_hover_delivery(state);
 }
 
 fn bool? Tree.is_hovered(&self, HitboxId id)
