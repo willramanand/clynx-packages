@@ -108,4 +108,80 @@ Status: design 2026-11-13 (build lane 1.5H). Unblocks FW-D/FW-F (100k mounted no
   - Full `pwsh tools/check-runtime.ps1`.
 
 ## Implementation notes
-(filled in when done)
+Done 2026-11-13 on `w15/15h`.
+
+**As built**
+- `storage.c3`: VM-reserved stable buffers, as designed. Macros: `@stable_reserve/commit/ensure/clear/swap/release`.
+  Node-domain growth also grows the per-node side stores and the sibling-key index. `stable_commit_count()` counts
+  page commits so tests can check that warm frames commit nothing.
+- Defaults: `DEFAULT_TREE_LIMITS = {NODE_MAX 1<<17, DEPTH 256, 64 MiB}`. `LEGACY_TREE_LIMITS = {64,16,4096}` is
+  available for callers that want the old caps. `Tree.init(app, limits = DEFAULT)` and
+  `Registry.create(..., limits)` validate limits (INVALID_ELEMENT).
+- Sibling-key admission: an (owner, key) open-addressing table with a per-frame stamp replaces the O(fanout)
+  duplicate scan in `Frame.add`. Without it, a flat 20k fanout was O(NÂ²) and the default-cap fill hung.
+- Layout pass scratch lives in State: `layout_ids/included/source/arena/styles`. The arena holds 3 Ã— children + 2
+  entries per level; levels on one recursion chain are disjoint (`layout_arena_capacity`).
+- Native layout: `LIMIT = 1<<19`. `copy_out` checks the output capacity before it writes. ABI revision 5 adds field
+  4 = LIMIT and field 5 = DEPTH_LIMIT; `backend.c3` refuses a mismatch.
+- `ui::layout::Data` records and children are heap buffers that grow geometrically. A pending-parent mark
+  (restored by `defer catch`) replaces the `bool[NODE_LIMIT]` seen array.
+
+**Stack depth**
+- The depth cap is bounded by the 1 MB Windows main-thread stack. Every tree walk recurses once per level
+  (layout request/finish, prepare_regions, paint, semantic projection).
+- Before this step, at checked -O0 (`--safe=yes`), the per-level frames were about 25 KB (request_frame_node) and
+  20â€“25 KB (semantic projection), because each bounds check reserves its own message slots. Depth 33+ overflowed.
+- Fix: each recursive function keeps only scalars plus the child loop. Per-node work moved into `@noinline`
+  helpers (`open_frame_node`, `add_frame_child`, `request_frame_layout`, `node_layout_style`, `finish_frame_node`,
+  `admit_frame_child`, `finish_frame_scroll`, `prepare_region_node`, `paint_node_open/own/focus`,
+  `project_semantic_self`, `finish_semantic_node`).
+- Measured: a 10k-node tree at depth 256 (the max) completes layout, prepaint, paint and commit at -O0 and at -O1.
+  Iterative walks with explicit stacks would remove the stack bound entirely. Not needed at DEPTH 256.
+
+**Linear-time fixes found by the perf probe**
+- `inherited_opacity` scanned every node for each painted node: O(NÂ²Â·depth), 5.0 s of paint at 10k. Paint now
+  passes the ancestors' opacity product down the walk. Only deferred paint roots use the O(N) `ancestor_opacity`.
+- `variable_retained_focus_node` scanned every node for each off-screen node (prepare_regions) and in
+  `complete_tab_order`: 390 ms of prepaint plus 420 ms of paint at 10k. Prepaint now computes
+  `has_retained_focus_rows` once. Without a retained variable row the check is O(1).
+- Still O(NÂ²) only behind feature flags: hidden/no-display ancestry (`node_visible/displayed`), a retained focus row,
+  tab-group registration (O(depthÂ·N) per focusable), and `drop_subtree_hitboxes` (deferred).
+
+**Perf** (-O1 `--safe=yes`, Windows x64; a chain to depth 200 with leaves spread across its levels; best warm frame,
+then the last frame's split)
+
+| nodes | cold | warm best | build | layout | prepaint | paint | commit |
+|---|---|---|---|---|---|---|---|
+| 1k | 18.9 ms | 7.0 ms | 4.3 | 1.9 | 0.9 | 0.2 | 0.1 |
+| 10k | 185 ms | 85.7 ms | 44.6 | 24.8 | 13.1 | 2.4 | 1.3 |
+| 100k | 1874 ms | 906 ms | 455 | 237 | 154 | 41 | 19 |
+
+- Scaling is linear: about 9 Âµs per node per frame. Build costs 4.5 Âµs per node, mostly the 53 KB `NodeData` write
+  per node.
+- **100k ceiling**: `NodeData` is 53 136 B (Element 3224, Path 4104 at DEPTH 256, and the inline text-run arrays).
+  100k nodes commit about 5.3 GB for nodes alone; the observed working set was 5.8 GB. Memory, not time, limits
+  100k. The fix is **1.5H2** (NodeData slimming: inline runs and Path move to side tables). The default node cap
+  (131072) is accepted at init, but filling it needs about 7 GB until then.
+- Allocations: TrackingAllocator `total_allocation_count` and `stable_commit_count` deltas over 3 warm 10k/depth-200
+  frames are 0 and 0.
+
+**Deviations**
+- `gpui::FOCUS_PATH_LIMIT` keeps a fixed cap. A deeper focus path faults CAPACITY.
+- `WHEEL_BATCH_LIMIT = DEPTH`, and `UNIFORM_SIZING_PASSES = 64` stays a fixed iteration bound.
+- The tab bank is sized to `candidate_focus_count`, not node_count: a TabEntry holds `int[DEPTH+1]`.
+- Manual layout trees and uniform sample trees use the parent's or the default limits.
+- No default-cap node fill test (memory, 1.5H2). The node fault path is tested at small limits and at 20k.
+
+**Security-relevant bounds (native layout)**
+- count â‰¤ LIMIT is checked before any caller memory is read.
+- Output capacity â‰¥ count is checked before writing; `copy_out` checks the length.
+- Every parent index must be lower than its child's index.
+- Depth must be â‰¤ DEPTH_LIMIT.
+- ABI fields 4/5 must equal the C3 constants.
+- Tests: `node_limit_and_output_capacity_are_checked_before_access` and `trees_above_former_cap_solve`. The
+  second fails with the old LIMIT=4096.
+
+**Old-code evidence** (master at 4704a61, `--safe=yes` -O0)
+- A probe faults `elements::CAPACITY` for the 10k/depth-200 frame, for 65 flat nodes and for a depth-17 chain.
+- `tests/unit/tree_capacity.c3` does not compile on master: `TreeLimits`, `Tree.init(app, limits)` and
+  `stable_commit_count` are missing.
