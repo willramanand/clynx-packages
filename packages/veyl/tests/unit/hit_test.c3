@@ -1,6 +1,6 @@
 module hit_test_checks;
 import input,input::listeners @public,input::listeners::capture,gpui @public,gpui::entity @public;
-import ui,ui::elements @public,ui::views @public,ui::view,ui::custom,ui::container_query,ui::list @public,gpu,std::io,libc;
+import ui,ui::elements @public,ui::views @public,ui::view,ui::custom,ui::container_query,ui::list @public,ui::anchored,gpu,std::io,libc;
 alias views=module ui::views;alias view=module ui::view;alias custom=module ui::custom;alias query=module ui::container_query;
 alias li=module ui::list;alias el=module ui::elements;alias entity=module gpui::entity;alias lc=module input::listeners::capture;alias ls=module input::listeners;
 fn void check(bool value,String message){if(!value){io::eprintfn("HIT TEST FAILED: %s",message);libc::exit(1);}}
@@ -468,7 +468,7 @@ fn void reserved_tooltip_key() @noinline
 // Verifier blocker: list and cache builders need layout re-entry or cache
 // resolution that the prepaint-time tooltip body never gets. They are refused
 // with TOOLTIP_UNSUPPORTED and the failed tooltip resets so later frames work.
-enum TipBody { UNIFORM, VARIABLE, CACHED, CONTAINER_QUERY, FAIL_ONCE, PREPAINT_FAIL, PAINT_FAIL }
+enum TipBody { UNIFORM, VARIABLE, CACHED, CONTAINER_QUERY, OUTER_ADD, LAYOUT, OUTER_ANCHOR, FAIL_ONCE, PREPAINT_FAIL, PAINT_FAIL }
 TipBody tip_body;fault tip_fault;uint tip_failures;
 el::ScrollHandle tip_handle;li::State tip_model;CacheFixture* tip_cache;
 fn custom::Layout{Probe,Unit,Unit}? failing_request(Probe* value,el::CustomContext context)=>{{20,10},{true}};
@@ -495,6 +495,13 @@ fn void? body_tip(el::Frame frame,el::Node tooltip,void* context)
         case CONTAINER_QUERY:
             QueryCapture value={true};
             if(catch err=query::adopt{QueryCapture}(frame,tooltip,el::container_query((el::Key)20).width(el::px(50)).height(el::px(20)),&value,&tip_query_render)){tip_fault=err;return err~;}
+        case OUTER_ADD:
+            if(catch err=frame.add(frame.root()!,el::box((el::Key)30,10).width(el::px(10)))){tip_fault=err;return err~;}
+        case LAYOUT:
+            (void)frame.add(tooltip,el::box((el::Key)9,12).width(el::px(30)))!;
+            if(catch err=frame.layout()){tip_fault=err;return err~;}
+        case OUTER_ANCHOR:
+            if(catch err=frame.set_anchor(frame.root()!,ui::anchored::anchored())){tip_fault=err;return err~;}
         case FAIL_ONCE:
             if(tip_failures++==0)return el::INVALID_ELEMENT~;
             (void)frame.add(tooltip,el::box((el::Key)9,12).width(el::px(30)))!;
@@ -518,7 +525,8 @@ fn void tooltip_body_case(TipBody body,String refused,String recovered) @noinlin
     c.caches.init(&f.app)!!;c.cached=c.caches.cache_clone(c.source)!!;
     render_tip(f)!!;
     send(f,mouse(input::Kind.MOVE,10,10));advance(f,500);
-    if(body==TipBody.UNIFORM || body==TipBody.VARIABLE || body==TipBody.CACHED || body==TipBody.CONTAINER_QUERY)
+    if(body==TipBody.UNIFORM || body==TipBody.VARIABLE || body==TipBody.CACHED || body==TipBody.CONTAINER_QUERY ||
+        body==TipBody.OUTER_ADD || body==TipBody.LAYOUT || body==TipBody.OUTER_ANCHOR)
     {
         check(@fault_is(render_tip(f),el::TOOLTIP_UNSUPPORTED) && tip_fault==el::TOOLTIP_UNSUPPORTED,refused);
     }
@@ -550,6 +558,9 @@ fn void tooltip_bodies() @noinline
     tooltip_body_case(TipBody.VARIABLE,"variable_list inside a tooltip faults TOOLTIP_UNSUPPORTED","Refused variable_list tooltip resets; next frame succeeds");
     tooltip_body_case(TipBody.CACHED,"CachedView.mount inside a tooltip faults TOOLTIP_UNSUPPORTED","Refused cached-view tooltip resets; next frame succeeds");
     tooltip_body_case(TipBody.CONTAINER_QUERY,"container query inside a tooltip faults TOOLTIP_UNSUPPORTED","Refused container-query tooltip resets; next frame succeeds");
+    tooltip_body_case(TipBody.OUTER_ADD,"Tooltip builder add under the outer root faults TOOLTIP_UNSUPPORTED","Refused outer add resets; next frame succeeds");
+    tooltip_body_case(TipBody.LAYOUT,"Frame.layout inside a tooltip builder faults TOOLTIP_UNSUPPORTED","Refused layout resets; next frame succeeds");
+    tooltip_body_case(TipBody.OUTER_ANCHOR,"set_anchor on an outer node faults TOOLTIP_UNSUPPORTED","Refused outer set_anchor resets; next frame succeeds");
     tooltip_body_case(TipBody.FAIL_ONCE,"Tooltip builder fault fails the frame","Failed tooltip build resets the tooltip to hidden");
     tooltip_body_case(TipBody.PREPAINT_FAIL,"Tooltip body prepaint fault fails the frame","Failed tooltip prepaint resets the tooltip to hidden");
     tooltip_body_case(TipBody.PAINT_FAIL,"Tooltip body paint fault fails the frame","Failed tooltip paint resets the tooltip to hidden");
