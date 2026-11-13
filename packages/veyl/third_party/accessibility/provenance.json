@@ -59,7 +59,9 @@
           "path": "third_party/accessibility/accesskit_windows-0.34.0/LICENSE-APACHE",
           "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
         }
-      ]
+      ],
+      "vendored_path": "native/accessibility/vendor/accesskit_windows-0.34.0",
+      "local_changes": "native/accessibility/vendor/accesskit_windows-0.34.0/PROVENANCE.md"
     },
     {
       "package": "enumn",

@@ -271,3 +271,13 @@ collection/source ownership and the original bold TrueType fixture are project
 work. No external font or new native runtime dependency is incorporated.
 
 T201 rich clipboard hashing adapts SeaHash4.1.0 streaming rounds, with exact GPUI string framing independently checked. The verified package declares MIT and authors ticki and Tom Almeida; package checksum, VCS identity and preserved declaration/terms provenance are recorded in [SeaHash attribution](../third_party/seahash/README.md). No runtime Rust dependency is introduced. ClipboardItem and Windows clipboard behavior follow the already pinned Apache-2.0 GPUI source; source headers retain attribution.
+
+The private Windows accessibility bridge (`native/accessibility`) uses AccessKit
+`accesskit` 0.24.1, `accesskit_consumer` 0.38.0 and `accesskit_windows` 0.34.0
+(The AccessKit Authors, MIT OR Apache-2.0) plus their pinned registry graph; exact
+identities and retained licenses are in [accessibility dependency notices](../third_party/accessibility/README.md).
+`accesskit_windows` 0.34.0 is **vendored and locally patched** in
+`native/accessibility/vendor/accesskit_windows-0.34.0` (`[patch.crates-io]`): UIA COM
+entry points reject malformed or oversized client input with an error instead of
+panicking across the COM boundary. Archive checksum, upstream commit and the exact
+list of local changes are in its `PROVENANCE.md`; licenses are retained unchanged.
