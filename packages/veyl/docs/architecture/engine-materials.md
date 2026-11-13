@@ -312,4 +312,18 @@ R4 [S] RGBA16F chain (if banding is shown) + mirror edge mode.
 - Any copied code → lead adds a notice (`third-party-notices.md`).
 
 ## Implementation notes
-(filled when done)
+- M2 (`render/material_math.c3` module `render::material`, twin `tests/data/material_reference.c3`, checks
+  `tests/unit/material_math.c3`, focused `tests/focused/material_math.c3`):
+  - V table = closed forms V_down(k) = (4^k − 1)/4, V_up(k) = 4^k/3; twin (double, phase-averaged impulse) re-derives
+    them to 1e-9.
+  - Deviations, each measured in the twin:
+    - k = 0 tier for σ_d < 1.756 (k = 1 chain floor is σ 1.44; σ 1 was unreachable with k ≥ 1). At k = 0 the
+      composite reads the texel directly, V_up(0) = 0 (B-spline at integer phase gave σ 1 error 18.5%). M3 needs a
+      uniform branch in `fs_backdrop`.
+    - Gaussian radius ⌈4σ_r⌉, not ⌈3σ_r⌉: still ≤ 8 pairs (σ_r ≤ 4). 3σ cut the tail; 8-bit step edge reached
+      2.74/255 encoded near black at σ 128, 4σ gives ≤ 0.93.
+    - Pair weights are variance-matched (spread solved so the truncated discrete kernel variance = σ_r² exactly).
+  - Step-edge gate: encoded sRGB units vs Φ with Sheppard-corrected σ (√(σ² − 1/12), since σ = discrete kernel
+    variance). Linear light is only gated unquantised (≤ 0.5/255): near white one 8-bit sRGB code = 2.27/255 linear.
+  - Measured (8-bit per level, all phases): σ error ≤ 0.33%; edge ≤ 0.93/255 encoded, ≤ 2.01/255 linear.
+    Dropping the variance subtraction → 24: 3.34%, 36: 5.58% (red; in-suite guard).
