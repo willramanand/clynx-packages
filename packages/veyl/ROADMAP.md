@@ -123,7 +123,7 @@ Conditional, uncounted: FW-H AOT (only if FW-F/FW-G profiling shows VM cost).
 G-F
 - [ ] Frozen `gate-f`: check-runtime -Wave, check-portable -Unchecked -Wave, build-prototype -Wave --headless
   --hidden-verify, check-native-close-callback -Wave, compile_fail, tests/tools, Vulkan + D3D12 pixels,
-  check-layers, check-fp-math
+  check-layers, check-fp-math, check-framework -O1 (skipped by -Wave runs)
 - [ ] 100k-node budget (node-storage.md) + 100k-quad DX12 pixels (scene-capacity.md) green
 - [ ] 4B numbers recorded: startup, idle wakes/CPU, private/WS/GPU memory, frame p50/p95
 - [ ] Manual: user sets thresholds (C4); Q2 recorded; unqualified list reviewed
