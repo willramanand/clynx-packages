@@ -67,7 +67,10 @@ Status: design 2026-11-13 (build lane 1.5H). Unblocks FW-D/FW-F (100k mounted no
    enforced at runtime. Native count checks run before any slice creation or write.
 7. **Snapshot semantics unchanged**:
    - Commit copies candidate→committed for `count` entries, not the whole committed buffer.
-   - Text double buffer: commit swaps `text`/`committed_text` slices and regions, so no byte copy happens.
+   - Text: commit copies `text_count` bytes `text` -> `committed_text` (not a swap). Committed nodes keep reading
+     `text` until the next frame rewrites it, so after commit both arenas must hold this frame's bytes. A swap left
+     `text` stale and broke TYPOGRAPHY V232; `tree_capacity::committed_text` guards it (fails on the swap). Growth
+     commits both arenas to the same target.
    - Abort leaves committed buffers untouched; candidate buffers are scratch.
    - A failed frame (cap fault anywhere) aborts through the existing `@frame` defer, so the previous committed
      snapshot (hits, slots, text, scene) stays published.
@@ -152,6 +155,12 @@ Done 2026-11-13 on `w15/15h`.
   crashing. Depth up to 256 is opt-in: about 420 KB of C3 walk stack at -O0 plus the caller's frame.
 - Measured: a bare chain at depth 256 (`max_depth`) and 10k nodes at depth 200 (opt-in limits) complete layout,
   prepaint, paint and commit at -O0 and at -O1.
+- Text measurement also uses the caller's stack: one rich paragraph measure/prepare needs about 380-400 KB at -O1
+  (`Layout.open_styled` about 61 KB, `TextRuns.canonical` about 16 KB, plus StyledParagraph/WrappedStyledLine
+  values). Inside a solve it runs on the fiber (covered by HEADROOM 512 KB); in finish/prepaint it runs on the main
+  stack beside the C3 walk. The depth-126 color-text chain needs about 750 KB of the 1 MB stack, so callers must not
+  hold large frames under a frame (the color-text check builds its deep chain in its own `@noinline` function: the
+  shared `frames()` frame is 374 KB at -O1 and overflowed). Slimming text frames is a text-lane follow-up.
 - Iterative walks with explicit stacks (or running the frame phases on a sized fiber) would remove the C3 bound
   and allow a 256 default. Follow-up **1.5H4**.
 
