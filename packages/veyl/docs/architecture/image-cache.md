@@ -18,7 +18,7 @@ C3:
 - `image::Registry` and `rgba`/`from_frames` are main-thread bound (`src/assets/image.c3:31-36,55-68`,
   `animation.c3:17-41`). Limits: 4096 px per dimension, 256 frames, 64 MiB frame pixels, 80 MiB encoded
   (`image.c3:11`, `animation.c3:5-6`, `decode.c3:4`).
-- Decoders: QOI via std (`qoi.c3`), PNG/JPEG via WIC (`platform/windows/wic.c3:50-94`), GIF/WebP via native ABI
+- Decoders: QOI original from-spec decoder (`qoi.c3`; std codec diverges from the spec), PNG/JPEG via WIC (`platform/windows/wic.c3:50-94`), GIF/WebP via native ABI
   (`codec.c3:11-35`, `native/image/src/lib.rs:4-7`).
 - WIC keeps mutable globals `live_objects, live_com_scopes, fail_at` (`wic.c3:20,58-59`): not safe off main thread.
 - Atlas rebuilt every frame: reset in `begin` (`tree.c3:604`), `prepare` at `Frame.add` (`:719`). 64 cached images per
@@ -180,6 +180,9 @@ Lead-only: `tests/unit/runner.c3`, `tests/support/main.c3`, `config/targets.json
   file size before read; 4096² dims, 256 frames, 64 MiB pixels checked before allocation; SVG 1 MiB / 16384 nodes / no
   external refs (existing); cache entry + byte caps; in-flight cap ≤ 8 (app has 64 task slots); decode deadline; step 2
   path rules.
+- Cancel is cooperative: QOI polls per row, codec per frame, WIC/SVG between stages. It cannot interrupt the native
+  GIF/WebP decode inside `codec::open`, the SVG parse/raster calls or WIC `CopyPixels`; those run under the hard caps
+  (4096² dims, 256 frames, 64 MiB pixels, 1 MiB SVG) before tighter Limits apply.
 - Hung decoder cannot be killed: deadline only fails the entry. Dedicated thread keeps shared pool free; queue cap
   prevents pile-up.
 
@@ -215,3 +218,17 @@ image panel. 4B profiles load bursts.
 - D10: no URI/HTTP source (no HTTP client); extensions list only real decoders.
 - D11: no GPU drop_image; atlas per frame → dropping = releasing Owner.
 - D12: svg path/data rasterize synchronously at paint (pinned parity, bounded); only external async.
+
+## Implementation notes
+- Step 1 (decode seam): `image::decode_pixels(bytes, Limits, Cancel*) -> Decoded` + `image::publish(Registry*,
+  Decoded*)` in `src/assets/decode_pixels.c3`; `decode()` = both. `image::magic(bytes)` names the format; clipboard
+  PNG/JPEG entries must match it. Test hook `image::cancel_at_poll` (tlocal, wic `fail_at` pattern) cancels at an
+  exact checkpoint. Deviations:
+  - QOI rewritten from the spec (std codec diverges: index updates); std differential oracle dropped.
+  - `publish` moves decoded pixels into the Resource (no copy); on failure the caller keeps ownership.
+  - SVG clamp snaps the long side exactly to the limit and computes short = short × limit / long once; pinned
+    multiplies both by a float scale and can truncate to limit − 1 (square 2215² → 4096×4095).
+  - `Resource.density` set by every constructor (`rgba`, `from_frames` = 1; SVG bytes = 2).
+  - Native GIF/WebP (Rust ABI), SVG and WIC decode inside the native call before Limits/Cancel apply; only C3
+    output allocations are bounded by Limits first.
+  - WIC `CopyPixels` stays one call (no striping); backlog: measure 4096² JPEG in step 7, stripe 256 rows if > 100 ms.
