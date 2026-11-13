@@ -1,5 +1,5 @@
 module ui::windows;
-import gpui @public, ui::views @public, ui::elements @public, ui, gpu, input,image,ui::window_frame,gpui::deferred_app,gpui::deferred_values;
+import gpui @public, ui::views @public, ui::elements @public, ui, gpu, input,image;
 alias views=module ui::views;
 alias el=module ui::elements;
 fn Context? begin_context(AnyWindowHandle handle, gpui::App* app=null) @private
@@ -64,67 +64,19 @@ fn bool? render_window_body(AnyWindowHandle self,ModalAccess* permit=null) @priv
     return true;
 }
 // Pinned AnimationElement calls window.request_animation_frame (or a max_fps
-// timer) while it runs. The committed tree request becomes at most one pending
-// refresh per Window; a running delivery may schedule its successor.
+// timer) while it runs; pinned's request cannot fail. The committed tree
+// request becomes the Window's single reserved refresh deadline: no App timer
+// or next-frame slot, so no capacity fault, retry or cancel path. A sooner
+// request replaces a later one; App.wait_ms and flush see it via the sink.
 fn void? schedule_animation_frame(AnyWindowHandle self,Record* record) @private
 {
     el::AnimationFrameRequest request=record.tree.animation_frame_request()!;
-    if(!request.requested)return;
-    gpui::App* app=self.registry.app;
-    if(catch error=request_animation_refresh(self,record,app,request.wait_ms))
-    {
-        if(error!=gpui::CAPACITY&&error!=gpui::GLOBAL_BUSY)return error~;
-        schedule_animation_retry(self,record,app,request.wait_ms);
-    }
-}
-struct AnimationRetry @private { AnyWindowHandle window; }
-fn void? retry_animation_frame(deferred_values::View{AnimationRetry} capture,gpui::App* app) @private
-{
-    AnimationRetry retry=capture.read()!;
-    if(catch error=retry.window.refresh()){if(error==STALE_WINDOW||error==REGISTRY_CLOSED)return;return error~;}
-}
-// Frame slots full or globals busy: refresh again once the paced interval
-// passes rather than re-rendering every host turn.
-fn void schedule_animation_retry(AnyWindowHandle self,Record* record,gpui::App* app,uint wait_ms) @private
-{
-    if(record.animation_retry.app)
-    {
-        if(try status=record.animation_retry.status())
-        {if(status.phase==gpui::DeferredPhase.PENDING||status.phase==gpui::DeferredPhase.WAITING)return;}
-    }
-    uint delay=wait_ms<gpui::DEFAULT_FRAME_INTERVAL_MS?gpui::DEFAULT_FRAME_INTERVAL_MS:wait_ms;
-    gpui::Deferred? retry=deferred_app::after{AnimationRetry}(app,delay,{self},&retry_animation_frame);
-    // Each pending next frame holds an App timer, so full frame slots usually
-    // mean no timer either. Never wake the App now (that re-renders every host
-    // turn): the window is starved until one of its next frames is delivered
-    // or cancelled, which wakes it, or until any other invalidation.
-    if(catch retry){record.animation_starved=true;return;}
-    record.animation_retry=retry;
-}
-fn void? request_animation_refresh(AnyWindowHandle self,Record* record,gpui::App* app,uint wait_ms) @private
-{
-    ulong now=app.now()!;
-    ulong deadline=now>ulong::max-wait_ms?ulong::max:now+wait_ms;
-    if(record.animation_frame.origin.owner)
-    {
-        if(try status=record.animation_frame.status())
-        {
-            if(status.phase==gpui::FramePhase.READY)return;
-            if(status.phase==gpui::FramePhase.WAITING)
-            {
-                // Keep one pending refresh; replace it only when due later.
-                if(record.animation_deadline<=deadline)return;
-                record.animation_frame.cancel()!;
-            }
-        }
-    }
-    record.animation_frame=window_frame::schedule{NextFrameRefresh}(self.frame_scheduler()!,{},&refresh_next_frame,wait_ms)!;
-    record.animation_deadline=deadline;record.animation_starved=false;
-}
-fn void wake_starved_animation(Record* record,gpui::App* app) @private
-{
-    if(!record.animation_starved)return;
-    record.animation_starved=false;record.dirty=true;app.dirty=true;
+    // A frame without a running animation retires any pending refresh.
+    if(!request.requested){record.animation_pending=false;return;}
+    ulong now=self.registry.app.now()!;
+    ulong deadline=now>ulong::max-request.wait_ms?ulong::max:now+request.wait_ms;
+    if(record.animation_pending&&record.animation_deadline<=deadline)return;
+    record.animation_deadline=deadline;record.animation_pending=true;
 }
 fn bool? render_window(AnyWindowHandle self,ModalAccess* permit=null) @private
 {

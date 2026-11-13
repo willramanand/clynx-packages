@@ -48,9 +48,18 @@ fn void cancel_waiting_timers(App* app) @private
         cancel_deferred(app, first);
     }
 }
+fn ulong sink_deadline(App* app) @private => app.window_deadline ? app.window_deadline(app) : ulong::max;
+fn void? promote_sink_deadlines(App* app) @private
+{
+    if (sink_deadline(app) == ulong::max) return;
+    ulong now = timer_time(app)!;
+    app.timer_clock = now; app.timer_clock_started = true;
+    app.window_promote(app, now);
+}
 fn void? promote_timers(App* app) @private
 {
     validate_timers(app)!;
+    promote_sink_deadlines(app)!;
     bool waiting = false;
     foreach (slot : app.deferred) { if (slot.waiting) waiting = true; }
     if (!waiting) return;
@@ -81,7 +90,8 @@ fn void? promote_timers(App* app) @private
 fn uint? App.timer_wait(&self)
 {
     validate_app(self)!; validate_timers(self)!;
-    bool waiting = false; ulong earliest = ulong::max;
+    ulong earliest = sink_deadline(self);
+    bool waiting = earliest != ulong::max;
     foreach (slot : self.deferred)
     {
         if (slot.waiting) { waiting = true; if (slot.deadline_ms < earliest) earliest = slot.deadline_ms; }

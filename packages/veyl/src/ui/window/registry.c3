@@ -25,7 +25,9 @@ struct Record @private
     desktop::Attachment desktop;preferences::FrameBinding frame_preferences;
     WindowPropertyStore* properties;
     NextFrameState* next_frames;
-    NextFrameHandle animation_frame; ulong animation_deadline; gpui::Deferred animation_retry; bool animation_starved;
+    // Framework-owned animation refresh: one deadline per Window, outside the
+    // App timer and next-frame pools, so requesting it cannot fail.
+    ulong animation_deadline; bool animation_pending;
     CloseState* close_state;
     KeyDispatchState* key_dispatch;
     input::typed_bindings::Keymap* typed_keymap;
@@ -72,6 +74,34 @@ fn void invalidate(void* payload, gpui::ChangeKind kind, gpui::EntityId entity, 
         if (slot.record && gpui::matches_dependency(&slot.record.dependencies,kind,entity,global_type)) slot.record.dirty=true;
     }
 }
+// App wait/flush hooks over every open Registry's reserved refreshes.
+fn ulong animation_deadline(gpui::App* app) @private
+{
+    ulong earliest=ulong::max;
+    foreach (sink : app.window_sinks)
+    {
+        if (!sink.state || sink.invalidate!=&invalidate) continue;
+        Registry* registry=sink.state;
+        foreach (slot : registry.slots)
+            if (slot.record && slot.record.animation_pending && slot.record.animation_deadline<earliest) earliest=slot.record.animation_deadline;
+    }
+    return earliest;
+}
+// A due animation refresh invalidates only its own Window.
+fn void promote_animation(gpui::App* app, ulong now) @private
+{
+    foreach (sink : app.window_sinks)
+    {
+        if (!sink.state || sink.invalidate!=&invalidate) continue;
+        Registry* registry=sink.state;
+        foreach (slot : registry.slots)
+        {
+            Record* record=slot.record;
+            if (!record || !record.animation_pending || record.animation_deadline>now) continue;
+            record.animation_pending=false; record.dirty=true; app.dirty=true;
+        }
+    }
+}
 fn void? Registry.init(&self, gpui::App* app)
 {
     gpui::validate_app(app)!;
@@ -83,6 +113,7 @@ fn void? Registry.init(&self, gpui::App* app)
     gpui::attach_resource(app)!;
     self.anchor=self; self.app=app; self.app_identity=app.identity; self.identity=next_registry++; self.sink=free;
     app.window_sinks[free]={self,&invalidate};
+    app.window_deadline=&animation_deadline; app.window_promote=&promote_animation;
     app.creation_bridge=&dispatch_creation;
 }
 fn void? Registry.close(&self)

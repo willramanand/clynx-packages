@@ -1,5 +1,5 @@
 module element_state_checks;
-import gpui @public,gpui::entity,gpui::desktop @public,ui,ui::elements @public,ui::animation,ui::view,ui::views @public,ui::windows @public,ui::window_frame;
+import gpui @public,gpui::entity,gpui::desktop @public,ui,ui::elements @public,ui::animation,ui::view,ui::views @public,ui::windows @public,ui::window_frame,gpui::deferred_app,gpui::deferred_values;
 import platform::desktop @public,platform::wake @public,input,gpu,std::io,libc;
 alias host=module gpui::desktop;alias driver=module platform::desktop;alias windows=module ui::windows;
 alias el=module ui::elements;
@@ -438,8 +438,9 @@ fn void window_animation()
     check(window_renders==settled,"No render after completion without invalidation");
     window.remove()!!;desktop.close()!!;erased.close()!!;model.release()!!;models.close()!!;app.close()!!;
 }
-// Refresh policy: scheduling failure retries, sooner requests replace a later
-// pending refresh, extra renders keep one pending, removal while WAITING.
+// Refresh policy: the reserved refresh ignores full frame slots and App
+// timers, honors max_fps, survives scheduler.clear, keeps the sooner of two
+// requests and retires with its Window.
 struct Dummy { uint id; }
 fn void? noop_frame(frames::View{Dummy} capture,windows::Context window,gpui::FrameTick tick){}
 uint policy_fps;
@@ -465,30 +466,110 @@ fn void window_refresh_policy()
     foreach(&handle:fillers)*handle=frames::schedule{Dummy}(window.frame_scheduler()!!,{},&noop_frame,60000)!!;
     fault failed=@catch(desktop.draw());
     check(!failed && window_renders==1,"Full frame slots do not fail the draw");
-    // Fillers also hold every App timer: no retry timer, and no immediate wake.
     (void)app.flush()!!;
-    check(app.wait_ms()!!>16,"Failed refresh scheduling does not wake the App at once");
-    (void)desktop.draw()!!;
-    check(window_renders==1,"Retry does not spin a render every host turn");
-    fillers[0].cancel()!!;
-    check(app.wait_ms()!!==0,"A freed frame slot wakes the starved animation");
-    for(uint i=1;i<windows::NEXT_FRAME_LIMIT;i++)fillers[i].cancel()!!;
-    (void)app.flush()!!;(void)desktop.draw()!!;
-    check(window_renders==2 && app.wait_ms()!!>500,"Retry schedules the throttled refresh");
+    uint wait=app.wait_ms()!!;
+    check(wait>900 && wait<=1000,"Full frame slots still leave the max_fps refresh pending");
+    fake_now+=500;(void)app.flush()!!;(void)desktop.draw()!!;
+    check(window_renders==1,"Refresh waits for its max_fps deadline instead of spinning");
+    fake_now+=500;(void)app.flush()!!;(void)desktop.draw()!!;
+    check(window_renders==2,"Due refresh renders while every frame slot is held");
+    foreach(&handle:fillers)handle.cancel()!!;
+    window.frame_scheduler()!!.clear()!!;
+    fake_now+=1000;(void)app.flush()!!;(void)desktop.draw()!!;
+    check(window_renders==3,"User scheduler.clear does not cancel the animation refresh");
     policy_fps=0;window.refresh()!!;(void)desktop.draw()!!;
-    check(window_renders==3 && app.wait_ms()!!<=16,"Sooner request replaces a later pending refresh");
-    for(uint i=0;i<2;i++){window.refresh()!!;(void)desktop.draw()!!;}
-    check(window_renders==5,"Extra renders ran");
-    for(uint i=0;i<windows::NEXT_FRAME_LIMIT-1;i++)fillers[i]=frames::schedule{Dummy}(window.frame_scheduler()!!,{},&noop_frame,60000)!!;
-    check(@catch(frames::schedule{Dummy}(window.frame_scheduler()!!,{},&noop_frame,60000))==gpui::CAPACITY,"Extra renders keep exactly one pending refresh");
-    for(uint i=0;i<windows::NEXT_FRAME_LIMIT-1;i++)fillers[i].cancel()!!;
+    check(window_renders==4 && app.wait_ms()!!<=16,"Sooner request replaces a later pending refresh");
+    policy_fps=1;window.refresh()!!;(void)desktop.draw()!!;
+    check(window_renders==5 && app.wait_ms()!!<=16,"A later request keeps the sooner pending refresh");
     window.remove()!!;
     fake_now+=100;(void)app.flush()!!;(void)desktop.draw()!!;
     check(app.wait_ms()!!==uint::max && !app.needs_work()!!,"Removed window leaves no pending animation refresh");
     desktop.close()!!;erased.close()!!;model.release()!!;models.close()!!;app.close()!!;
 }
+// Reserved refresh isolation (verifier probes W1-W5): removal and Registry
+// close retire it, and exhausted App timers or frame slots, from this Window,
+// a peer or scheduler.clear, never stall a running animation.
+struct Tick { uint id; }
+fn void? noop_deferred(deferred_values::View{Tick} capture,gpui::App* app){}
+fn void? render_still(entity::Context{Model} model,el::ComposeContext context){(void)context.add(el::box((el::Key)3,20).width(el::px(40)))!;}
+fn windows::AnyWindowHandle open_window(gpui::App* app,entity::Entity{Model} model,views::Registry* erased,windows::Registry* registry,bool animated)
+{
+    view::View{Model} typed=view::clone_entity{Model}(app,model,animated?&render_policy:&render_still)!!;
+    views::AnyView root=view::erase_clone{Model}(erased,typed)!!;
+    windows::AnyWindowHandle window=registry.create(&root,{0,0,100,80})!!;
+    root.dispose();typed.release()!!;
+    return window;
+}
+fn uint resumed_renders(gpui::App* app,windows::AnyWindowHandle window)
+{
+    uint before=window_renders;
+    for(uint i=0;i<5;i++){fake_now+=20;(void)app.flush()!!;(void)app.take_redraw()!!;(void)window.render()!!;}
+    return window_renders-before;
+}
+fn void window_refresh_isolation()
+{
+    fake_now=20000;window_renders=0;policy_fps=0;
+    gpui::App* app=mem::new(gpui::App);defer mem::free(app);app.init(&fake_clock)!!;
+    entity::Store{Model} models;models.init(app)!!;entity::Entity{Model} model=models.new({})!!;
+    views::Registry erased;erased.init(app)!!;
+    windows::NextFrameHandle[windows::NEXT_FRAME_LIMIT] fillers;
+    {
+        windows::Registry* registry=mem::new(windows::Registry);registry.init(app)!!;
+        windows::AnyWindowHandle window=open_window(app,model,&erased,registry,true);
+        foreach(&handle:fillers)*handle=frames::schedule{Dummy}(window.frame_scheduler()!!,{},&noop_frame,0)!!;
+        (void)app.flush()!!;(void)window.render()!!;
+        foreach(&handle:fillers)handle.cancel()!!;
+        window.remove()!!;
+        (void)app.flush()!!;(void)app.take_redraw()!!;
+        check(app.wait_ms()!!==uint::max,"Window removal retires its animation refresh");
+        windows::AnyWindowHandle second=open_window(app,model,&erased,registry,true);
+        (void)second.render()!!;second.remove()!!;registry.close()!!;
+        // Reused storage of a closed Registry must never be reached.
+        char* junk=(char*)registry;for(usz i=0;i<windows::Registry::size;i++)junk[i]=0;*(usz*)junk=1;
+        fake_now+=100;
+        check(!@catch(app.flush()),"A closed Registry leaves nothing that touches its storage");
+        mem::free(registry);
+    }
+    {
+        windows::Registry registry;registry.init(app)!!;
+        windows::AnyWindowHandle window=open_window(app,model,&erased,&registry,true);
+        gpui::Deferred[64] timers;uint held=0;
+        for(uint i=0;i<64;i++){gpui::Deferred? timer=deferred_app::after{Tick}(app,60000,{i},&noop_deferred);if(catch timer)break;timers[held++]=timer;}
+        check(@catch(deferred_app::after{Tick}(app,60000,{99},&noop_deferred))==gpui::CAPACITY,"Every App timer is held");
+        window_renders=0;(void)window.render()!!;
+        check(resumed_renders(app,window)==5,"Animation keeps refreshing while every App timer is held");
+        (void)app.flush()!!;(void)app.take_redraw()!!;(void)window.render()!!;uint settled=window_renders;
+        (void)app.flush()!!;(void)app.take_redraw()!!;(void)window.render()!!;
+        check(window_renders==settled,"A pending refresh does not render before its deadline");
+        foreach(&timer:timers[:held])timer.cancel()!!;
+        window.remove()!!;registry.close()!!;
+    }
+    {
+        windows::Registry registry;registry.init(app)!!;
+        windows::AnyWindowHandle animated=open_window(app,model,&erased,&registry,true);
+        windows::AnyWindowHandle peer=open_window(app,model,&erased,&registry,false);
+        (void)peer.render()!!;
+        uint count=0;
+        foreach(&handle:fillers){windows::NextFrameHandle? next=frames::schedule{Dummy}(peer.frame_scheduler()!!,{},&noop_frame,60000);if(catch next)break;*handle=next;count++;}
+        (void)animated.render()!!;
+        check(resumed_renders(app,animated)==5,"Peer frame slots holding App timers do not stall the animation");
+        foreach(&handle:fillers[:count])handle.cancel()!!;
+        animated.remove()!!;peer.remove()!!;registry.close()!!;
+    }
+    {
+        windows::Registry registry;registry.init(app)!!;
+        windows::AnyWindowHandle window=open_window(app,model,&erased,&registry,true);
+        foreach(&handle:fillers)*handle=frames::schedule{Dummy}(window.frame_scheduler()!!,{},&noop_frame,60000)!!;
+        (void)window.render()!!;
+        check(resumed_renders(app,window)==5,"Own full frame slots do not stall the animation");
+        window.frame_scheduler()!!.clear()!!;
+        check(resumed_renders(app,window)==5,"scheduler.clear does not stall the animation");
+        window.remove()!!;registry.close()!!;
+    }
+    erased.close()!!;model.release()!!;models.close()!!;app.close()!!;
+}
 fn void run()
 {
-    persistence();identities();handles();close_guards();limits();animations();cache_reuse();cached_animation();window_animation();window_refresh_policy();
+    persistence();identities();handles();close_guards();limits();animations();cache_reuse();cached_animation();window_animation();window_refresh_policy();window_refresh_isolation();
     io::printn("element state checks passed");
 }
