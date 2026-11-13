@@ -2,7 +2,7 @@ module waypoint;
 import gpui @public, gpui::desktop, gpui::entity, gpui::tasks, gpui::background, gpu, ui, ui::elements @public, ui::text_input;
 import image, input, text, text::composition, text::editing, platform, platform::clipboard, platform::windowing, platform::services, std::io, std::math, libc;
 import ui::view,ui::views,ui::windows @public,platform::application,platform::application::callbacks,platform::application::callback_values;
-import platform::desktop @public,platform::wake @public,input::typed_named_bindings,input::typed_bindings,input::bindings,input::context;
+import platform::desktop @public,platform::wake @public,input::typed_named_bindings,input::typed_bindings,input::bindings,input::context,input::keyboard;
 import gpui::typed_action,gpui::desktop::keys,ui::window::typed_actions,ui::window::action_capture;
 import gpui::window_lifecycle_observation,gpui::lifecycle_values;
 import ui::accessibility @public,ui::accessibility::capture,ui::accessibility::window,ui::window @public,accessibility @public;
@@ -201,6 +201,7 @@ fn void? Session.focus_search(&self)
 fn bool? Session.handle(&self,input::Event event,bool* consumed,bool logical=false)
 {
     *consumed=false;
+    if(event.kind==input::Kind.KEYBOARD_LAYOUT || event.kind==input::Kind.FOCUS_IN)(void)self.refresh_key_layout()!;
     if(event.kind==input::Kind.RESIZE)
     {
         // Minimized native windows can report a zero client extent. Retain the
@@ -267,6 +268,35 @@ fn void? Session.bind_shortcut(&self,gpui::ActionType type,input::Key key,input:
     input::bindings::Stroke[1] keys={{key,modifiers}};
     (void)self.keymap.add_binding(keys[..],{.action=value,.condition="Waypoint && enabled"})!;
 }
+fn void? Session.bind_logical_shortcut(&self,gpui::ActionType type,String keys,WorkbenchCommand command)
+{
+    gpui::ActionOwner action=typed_action::create{WorkbenchCommand}(type,command)!;
+    input::typed_bindings::Value value=input::typed_bindings::adopt(&action)!;defer value.release()!!;
+    (void)self.keymap.add_logical_binding(keys,{.action=value,.condition="Waypoint && enabled"},platform::OperatingSystem.WINDOWS)!;
+}
+fn bool? Session.refresh_key_layout(&self)
+{
+    bool changed;
+    if(self.headless)
+    {
+        input::keyboard::Entry[10] entries;String digits="0123456789";String shifted=")!@#$%^&*(";
+        foreach(index,&entry:entries)
+        {*entry={.key=bitcast((uint)input::Key.DIGIT_0+(uint)index,input::Key),.plain=input::keyboard::label(digits[index:1])!, .shifted=input::keyboard::label(shifted[index:1])!};}
+        input::keyboard::Snapshot* snapshot=mem::new(input::keyboard::Snapshot);defer mem::free(snapshot);
+        input::keyboard::snapshot("headless-us",entries[..],snapshot)!;changed=self.keymap.set_keyboard(snapshot)!;
+    }
+    else
+    {
+        ulong revision=self.keymap.routing.revision;bool? result=self.keymap.refresh_keyboard();
+        if(catch error=result)
+        {
+            if(self.keymap.routing.keyboard_enabled || (error!=input::keyboard::UNAVAILABLE && error!=input::keyboard::PLATFORM_FAILED && error!=input::keyboard::INVALID_LAYOUT))return error~;
+            if(self.keymap.routing.revision!=revision)self.app.invalidate()!;return false;
+        }
+        changed=result;
+    }
+    if(changed)self.app.invalidate()!;return changed;
+}
 fn void? Session.init_workbench(&self,platform::desktop::Driver* injected=null,platform::desktop::WindowServices* injected_services=null)
 {
     self.views.init(&self.app)!;self.views_ready=true;
@@ -297,8 +327,11 @@ fn void? Session.init_workbench(&self,platform::desktop::Driver* injected=null,p
     self.scale=self.window.density()!;ui::Rect bounds=self.window.info()!.bounds;
     self.size={(uint)(bounds.width*self.scale),(uint)(bounds.height*self.scale)};
     self.keymap=mem::new(input::typed_named_bindings::NamedKeymap);
+    input::keyboard::Snapshot* keyboard=mem::new(input::keyboard::Snapshot);defer mem::free(keyboard);
+    input::keyboard::snapshot("unavailable",{},keyboard)!;(void)self.keymap.set_keyboard(keyboard)!;(void)self.refresh_key_layout()!;
     gpui::ActionType type=typed_action::declare{WorkbenchCommand}(&self.app,{.name="Command",.namespace_name="waypoint",.no_json=true})!;
-    for(uint screen=0;screen<4;screen++)self.bind_shortcut(type,bitcast((uint)input::Key.DIGIT_1+screen,input::Key),input::CONTROL,{(ui::Action)(screen+1),false})!;
+    String[4] screens={"ctrl-1","ctrl-2","ctrl-3","ctrl-4"};
+    foreach(screen,keys:screens)self.bind_logical_shortcut(type,keys,{(ui::Action)(screen+1),false})!;
     self.bind_shortcut(type,input::Key.F,input::CONTROL,{.search=true})!;self.bind_shortcut(type,input::Key.F6,(input::Modifiers)0,{CHANGE_SKIN,false})!;
     self.bind_shortcut(type,input::Key.K,input::CONTROL,{NAV_LIBRARY,false})!;
     gpui::ActionOwner chord=typed_action::create{WorkbenchCommand}(type,{NAV_SETTINGS,false})!;
@@ -438,6 +471,15 @@ fn void? keyboard_workbench_check()
     (void)probe.route_key(batch.input.storage[0],&consumed,batch)!;batch.input.storage[0].key=input::Key.S;
     (void)probe.route_key(batch.input.storage[0],&consumed,batch)!;
     ensure(consumed && probe.model.read(&probe.app)!.screen==Screen.SETTINGS && probe.typed_commands==2,"Inspector typed chord resolves the longer settings command through its real root");
+    (void)probe.refresh()!;
+    input::keyboard::Snapshot* french=mem::new(input::keyboard::Snapshot);defer mem::free(french);
+    input::keyboard::Entry[1] labels={{.key=input::Key.DIGIT_2,.plain=input::keyboard::label("é")!, .shifted=input::keyboard::label("2")!}};
+    input::keyboard::snapshot("0000040c",labels[..],french)!;(void)probe.keymap.set_keyboard(french)!;
+    (void)probe.route_key({.kind=input::Kind.KEY_DOWN,.key=input::Key.DIGIT_2,.modifiers=input::CONTROL|input::SHIFT},&consumed)!;
+    ensure(consumed && probe.model.read(&probe.app)!.screen==Screen.LIBRARY && probe.typed_commands==3,"Production logical digit follows injected French Shift mapping through issued Host ticket");
+    (void)probe.refresh()!;(void)probe.handle({.kind=input::Kind.FOCUS_IN},&consumed)!;(void)probe.refresh()!;
+    (void)probe.route_key({.kind=input::Kind.KEY_DOWN,.key=input::Key.DIGIT_1,.modifiers=input::CONTROL},&consumed)!;
+    ensure(consumed && probe.model.read(&probe.app)!.screen==Screen.OVERVIEW && probe.typed_commands==4,"Production focus refresh restores current headless layout before the next logical shortcut");
     io::printn("Workbench keyboard passed: inspector named typed expiry/chord updates the shared model.");
 }
 fn void? semantic_workbench_check()

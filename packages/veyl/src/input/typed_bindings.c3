@@ -4,7 +4,7 @@
 // Numeric routing slots are private implementation values, never action types.
 // Assignment retains nothing; use clone/take/release explicitly.
 module input::typed_bindings;
-import gpui,gpui::action,gpui::action_transport,input::bindings;
+import gpui,gpui::action,gpui::action_transport,input::bindings,input::keyboard;
 
 enum ValueKind { NONE, LEGACY, TYPED }
 struct Value { ValueKind kind; action::Id legacy; gpui::ActionOwner typed; }
@@ -40,7 +40,7 @@ fn bool? Value.equals(self,Value other)
 }
 
 struct Keymap { bindings::Keymap routing; Value[bindings::LIMIT] values; }
-struct BindingInfo { bindings::Sequence keys; bindings::Context context; bool repeatable; uint registration; }
+struct BindingInfo { bindings::Sequence keys; bindings::Context context; bool repeatable; uint registration; bindings::LogicalKeys logical; input::keyboard::Policy policy; }
 struct Inspection { BindingInfo[bindings::LIMIT] storage; uint count; ulong revision; }
 fn void? Keymap.validate(&self)
 {
@@ -147,7 +147,7 @@ fn Inspection? Keymap.bindings_for_action(&self,Value action)
     self.validate()!;action.validate()!;Inspection result={.revision=self.routing.revision};
     foreach(i,binding:self.routing.entries[:self.routing.count])
         if(binding.kind==bindings::RuleKind.ACTION && self.values[(uint)binding.action-1].equals(action)!)
-        {result.storage[result.count++]={binding.sequence,binding.context,binding.repeatable,(uint)i};}
+        {result.storage[result.count++]={.keys=binding.sequence,.context=binding.context,.repeatable=binding.repeatable,.registration=(uint)i,.logical=binding.logical,.policy=binding.policy};}
     return result;
 }
 fn Value? Keymap.action_at(&self,uint registration)

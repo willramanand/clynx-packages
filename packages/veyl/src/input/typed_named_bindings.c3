@@ -5,7 +5,7 @@
 // ordered physical resolution reuse the existing input modules.
 // Assignment retains nothing. Explicit clone/take/release; private Window transport below.
 module input::typed_named_bindings;
-import gpui,gpui::action,gpui::action_transport,input::bindings,input::typed_bindings,input::context,platform;
+import gpui,gpui::action,gpui::action_transport,input::bindings,input::bindings_transport,input::typed_bindings,input::context,input::keyboard,platform;
 alias b=module input::bindings;
 alias t=module input::typed_bindings;
 struct Slot @private {t::Value value;String name;bool used;}
@@ -16,7 +16,7 @@ struct NamedKeymap {b::NamedKeymap routing;Slot[b::LIMIT] slots;NamedKeymap* anc
 struct BindingSpec {t::Value action;String condition;uint source;bool repeatable;}
 struct ResolvedKeymap {t::Keymap map;b::ScopePath scopes;b::ContextPath contexts;ulong revision,source_identity;NamedKeymap* source;}
 // Inspection metadata contains no action lease. action_at explicitly clones.
-struct BindingInfo {b::Sequence keys;input::context::Predicate predicate;uint registration,source;bool conditional,repeatable;}
+struct BindingInfo {b::Sequence keys;input::context::Predicate predicate;uint registration,source;bool conditional,repeatable;b::LogicalKeys logical;input::keyboard::Policy policy;}
 struct Inspection {BindingInfo[b::LIMIT] storage;uint count;ulong revision;}
 fn void? NamedKeymap.validate(&self)
 {
@@ -66,12 +66,13 @@ fn void? NamedKeymap.clone(&self,NamedKeymap* output)
 }
 fn uint free_slot(NamedKeymap* map) @private
 {foreach(i,slot:map.slots)if(!slot.used)return (uint)i;return b::LIMIT;}
-fn uint? add_rule(NamedKeymap* map,b::Stroke[] keys,BindingSpec spec,b::RuleKind kind,String target,uint replace=b::LIMIT) @private
+struct Pattern @private {b::Stroke[] keys;String source;platform::OperatingSystem os;input::keyboard::Policy policy;bool logical;}
+fn uint? add_rule(NamedKeymap* map,Pattern pattern,BindingSpec spec,b::RuleKind kind,String target,uint replace=b::LIMIT) @private
 {
     map.validate()!;
     if(replace!=b::LIMIT && replace>=map.routing.count)return b::INVALID_BINDING~;
     if(map.routing.revision==ulong::max)return b::REVISION_EXHAUSTED~;
-    (void)b::sequence(keys)!;
+    if(pattern.logical){(void)b::logical_keys(pattern.source,pattern.os)!;}else{(void)b::sequence(pattern.keys)!;}
     if(kind==b::RuleKind.ACTION)spec.action.validate()!;
     if(kind==b::RuleKind.UNBIND && !target.len)return b::INVALID_BINDING~;
     // Preflight before user clone callbacks. Replacement is newest registration.
@@ -84,8 +85,9 @@ fn uint? add_rule(NamedKeymap* map,b::Stroke[] keys,BindingSpec spec,b::RuleKind
         routing.remove_at(replace)!;
     }
     if(kind!=b::RuleKind.NO_ACTION && slot==b::LIMIT)return b::CAPACITY~;
-    uint index=routing.add_binding(keys,{.action=kind==b::RuleKind.NO_ACTION ? (action::Id)0 : (action::Id)(slot+1),
-        .condition=spec.condition,.kind=kind,.source=spec.source,.repeatable=kind==b::RuleKind.ACTION && spec.repeatable})!;
+    b::BindingSpec rule={.action=kind==b::RuleKind.NO_ACTION ? (action::Id)0 : (action::Id)(slot+1),
+        .condition=spec.condition,.kind=kind,.source=spec.source,.repeatable=kind==b::RuleKind.ACTION && spec.repeatable};
+    uint index=pattern.logical ? routing.add_logical_binding(pattern.source,rule,pattern.os,pattern.policy)! : routing.add_binding(pattern.keys,rule)!;
     // Publish replacement as one mutation, including the revision boundary.
     routing.revision=map.routing.revision+1;
     Slot candidate;defer {if(candidate.value.kind!=t::ValueKind.NONE)candidate.value.release()!!;mem::free(candidate.name);}
@@ -109,13 +111,13 @@ fn uint? add_rule(NamedKeymap* map,b::Stroke[] keys,BindingSpec spec,b::RuleKind
     return index;
 }
 fn uint? NamedKeymap.add_binding(&self,b::Stroke[] keys,BindingSpec spec)
-{return add_rule(self,keys,spec,b::RuleKind.ACTION,"");}
+{return add_rule(self,{.keys=keys},spec,b::RuleKind.ACTION,"");}
 fn uint? NamedKeymap.replace_at(&self,uint index,b::Stroke[] keys,BindingSpec spec)
-{return add_rule(self,keys,spec,b::RuleKind.ACTION,"",index);}
+{return add_rule(self,{.keys=keys},spec,b::RuleKind.ACTION,"",index);}
 fn uint? NamedKeymap.add_unbind(&self,b::Stroke[] keys,String canonical_name,String condition="",uint source=0)
-{return add_rule(self,keys,{.condition=condition,.source=source},b::RuleKind.UNBIND,canonical_name);}
+{return add_rule(self,{.keys=keys},{.condition=condition,.source=source},b::RuleKind.UNBIND,canonical_name);}
 fn uint? NamedKeymap.add_no_action(&self,b::Stroke[] keys,String condition="",uint source=0)
-{return add_rule(self,keys,{.condition=condition,.source=source},b::RuleKind.NO_ACTION,"");}
+{return add_rule(self,{.keys=keys},{.condition=condition,.source=source},b::RuleKind.NO_ACTION,"");}
 fn void? NamedKeymap.remove_at(&self,uint index)
 {
     self.validate()!;if(index>=self.routing.count)return b::INVALID_BINDING~;
@@ -144,12 +146,12 @@ fn void? NamedKeymap.bindings_for_action(&self,t::Value action,Inspection* outpu
         bool hidden=false;
         foreach(&control:self.routing.entries[i+1:self.routing.count-i-1])
         {
-            if(control.kind==b::RuleKind.ACTION || !control.keys.equals(rule.keys))continue;
+            if(control.kind==b::RuleKind.ACTION || !input::bindings_transport::same_rule_keys(&self.routing,control,rule))continue;
             if(control.kind==b::RuleKind.UNBIND && self.slots[(uint)control.action-1].name!=self.slots[(uint)rule.action-1].name)continue;
             if(covers(control,rule)!){hidden=true;break;}
         }
         if(!hidden)result.storage[result.count++]={.keys=rule.keys,.predicate=rule.predicate,.registration=(uint)i,
-            .source=rule.source,.conditional=rule.conditional,.repeatable=rule.repeatable};
+            .source=rule.source,.conditional=rule.conditional,.repeatable=rule.repeatable,.logical=rule.logical,.policy=rule.policy};
     }
     *output=*result;
 }
@@ -179,7 +181,8 @@ fn void? resolve_owned(NamedKeymap* self,b::ScopePath* scopes,ResolvedKeymap* ou
     ResolvedKeymap* stage=mem::new(ResolvedKeymap);defer mem::free(stage);
     defer catch foreach(&value:stage.map.values)if(value.kind!=t::ValueKind.NONE)value.release()!!;
     stage.scopes=*scopes;stage.contexts=named.contexts;stage.revision=self.routing.revision;stage.source=self;stage.source_identity=self.identity;
-    stage.map.routing={.ordered=true,.revision=self.routing.revision,.timeout_policy=self.routing.timeout_policy};
+    stage.map.routing={.ordered=true,.revision=self.routing.revision,.timeout_policy=self.routing.timeout_policy,
+        .keyboard=named.map.keyboard,.has_keyboard=named.map.has_keyboard};
     foreach(binding:named.map.entries[:named.map.count])
     {
         if(binding.kind!=b::RuleKind.UNBIND){append(stage,binding)!;continue;}

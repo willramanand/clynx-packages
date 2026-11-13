@@ -609,6 +609,8 @@ V305: per-Window frames ! lazy bounded checked queue with explicit capture adopt
 
 V306: shared GPU devices ! private thread-owned context owns instance/adapter/device/queue and stable atomic callback mailbox; each Window State owns one explicit reference and separate surface/pipelines/buffers/atlases. Reuse requires equal requested backend/factory/feature policy, healthy context and compatible new surface. Failed construction releases only candidate ownership; last release unlinks and retires GPU callbacks before freeing context. Zero extent skips context access; missing nonzero context fails checked. Diagnostics distinguish unique live contexts from windows/device attempts; offscreen defaults remain isolated. No implicit retain, Arc, cross-thread ownership or measured savings claim without paired evidence.
 
+V307: typed logical bindings ! reuse existing copied keyboard mapper and named predicates/precedence; preserve logical patterns/policy/layout in resolution, inspection and Window transport. Canonical Unbind/NO_ACTION compare normalized logical aliases consistently. Layout refresh does not clone payloads; failed refresh suspends logical matching, physical rules remain. Pending rematch preserves original evidence/packet order/deadline and checked source/payload authority. Failed clone/map admission publishes no partial registration or layout.
+
 ## §T
 
 id|status|task|cites
@@ -942,6 +944,8 @@ T270|x|affine sprites and linear grayscale through page-aware GPU/cache; same pr
 T271|x|checked per-Window pre-composition frame queue, independent scheduling/cancellation/removal/no-replay; full1250input nativechecked/portableunchecked O1 and fake-driver geometry/failure/paused/weak-lifetime checks pass|V175,V305,I.check
 
 T272|x|private shared GPU contexts, stable callback userdata and per-window resources;1264input frozen nativechecked O1, D3D12/Vulkan ownership/pixels, minimized guard and production100frame/hidden lifecycle pass. Samebinary3pairs median sampledprivate37.63% andWS26.50% lower;1vs2devices, forcedfallback3attempts1live; portable794sources/72nativeinputs unchanged. Memory budget/visible/device-recovery qualification open|V175,V263,V264,V265,V306,I.gpu,I.check,I.run
+
+T273|x|connect owned typed actions to logical/layout-aware named bindings, display/controls, Window rematch and production keyboard refresh|V175,V298,V299,V300,V307,I.key_context,I.typed_actions,I.check
 
 ## §B
 
@@ -1590,3 +1594,5 @@ B640|2026-11-12|new shared-device pixel fixture used image Atlas before explicit
 B641|2026-11-12|paired-measurement draft built explicit backend argument from output tag containing isolated suffix|derive backend argument from selection and append isolated flag separately before execution; V306 unchanged
 B642|2026-11-12|new shared GPU error precheck preceded zero/minimized extent admission and dereferenced absent device context in valid native-free skip fixture|restore extent/zero skip first, reject absent context only for nonzero draws; native modal regression preserves GPU-free minimized behavior, V306
 B643|2026-11-12|focused native-modal invocation omitted desktop_checks imported by its existing unit helper|include tests/unit/desktop.c3 before rerun; no source/oracle change, V175 unchanged
+B644|2026-11-12|new typed logical Window fixture omitted preview/decision tickets required for printable digit consumption|supply original-style paired input evidence; retain production consumption guards, V299,V307 unchanged
+B645|2026-11-13|optimized runner invocation passed wave label where existing contract requires manifest path|use explicit published manifest path; no source or invariant change, V175 unchanged

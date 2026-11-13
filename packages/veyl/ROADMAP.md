@@ -1083,3 +1083,10 @@ and fallback costs remain explicit. The GPU matrix passes303frames/8,665,344
 comparisons; production headless passes100frames on its recorded projection.
 No new whole criterion:62%overall/69%Windows. See docs/validation-windows-core.md
 and docs/windows-feature-closure.md for actual scope and next Windows packages.
+
+T273 connects typed logical named bindings to keyboard snapshots, normalized
+controls, display/inspection and pending-chord rematching. Production number
+shortcuts refresh on layout/focus events. Full1,266-input optimized Windows
+checked/portable unchecked suites,100production headlessframes andhidden
+two-window lifecycle pass. Real keyboard/IME/desktop qualification remains;
+fixed62%overall/69%Windows. See docs/validation-typed-logical.md.

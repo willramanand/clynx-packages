@@ -2,7 +2,7 @@ module window_typed_named_key_checks;
 import gpui @public,gpui::typed_action,gpui::entity,gpui::app_keystroke_observation,gpui::app_keystroke_capture,gpui::keystroke_values;
 import ui,ui::windows @public,ui::elements @public,ui::window::keys,ui::window::typed_actions,ui::window::action_capture;
 import gpui::desktop @public,gpui::desktop::keys,platform::desktop,ui::views,ui::view,desktop_checks;
-import input,input::bindings,input::typed_bindings,input::typed_named_bindings,input::context,window_observation_checks,ownership,std::io,libc;
+import input,input::bindings,input::typed_bindings,input::typed_named_bindings,input::context,input::keyboard,platform,window_observation_checks,ownership,std::io,libc;
 alias w=module ui::windows;alias e=module ui::elements;alias b=module input::bindings;alias t=module input::typed_bindings;alias n=module input::typed_named_bindings;
 alias fakes=module window_observation_checks;alias host=module gpui::desktop;alias native=module desktop_checks;
 excuse {CLONE_FAILED,CALLBACK_FAILED}
@@ -155,7 +155,7 @@ fn void? host_render(entity::Context{native::Model} model,e::ComposeContext cont
 {(void)model.read()!;(void)context.add(e::box((e::Key)3,20).on_typed_action(Payload).on_click((ui::Action)42))!;}
 fn void? host_callback(action_capture::View{Trace*} capture,gpui::ActionView action,e::ActionEntry entry,w::ActionControl control,entity::Context{native::Model} model,w::Context window)
 {Trace* trace=capture.read()!;check(entry.typed && !entry.action,"Host typed callback hides slot ID");trace.values[trace.calls++]=typed_action::downcast{Payload}(action)!.read()!.value;if(trace.fail)return CALLBACK_FAILED~;}
-fn void host_tickets()
+fn void host_tickets(bool logical=false)
 {
     gpui::App* app=mem::new(gpui::App);defer mem::free(app);app.init()!!;entity::Store{native::Model} store;store.init(app)!!;ui::views::Registry views;views.init(app)!!;
     entity::Entity{native::Model} model=store.new({12})!!;entity::Entity{native::Model} root_model=model.clone()!!;ui::view::View{native::Model} root=ui::view::adopt{native::Model}(app,&root_model,&host_render)!!;
@@ -163,9 +163,18 @@ fn void host_tickets()
     host::init_driver(&desktop,app,native::ops(driver))!!;w::AnyWindowHandle window=desktop.open(&erased,"Named typed keys",100,80)!!;
     host::RoutedBatch* batch=mem::new(host::RoutedBatch);defer mem::free(batch);(void)desktop.next(batch,false)!!;e::Key[3] path={(e::Key)1,(e::Key)2,(e::Key)3};w::access(window)!!.tree.focus(window.find(path[..])!!)!!;
     Trace trace;gpui::ActionType type=typed_action::declare{Payload}(app,{.name="Payload",.no_json=true})!!;t::Value two=make(type,&trace,2);n::NamedKeymap* map=mem::new(n::NamedKeymap);defer mem::free(map);
-    b::Stroke[1] key={{input::Key.F5,input::CONTROL}};(void)map.add_binding(key[..],{.action=two})!!;
+    if(logical)
+    {
+        input::keyboard::Snapshot* snapshot=mem::new(input::keyboard::Snapshot);defer mem::free(snapshot);
+        input::keyboard::Entry[1] labels={{.key=input::Key.DIGIT_2,.plain=input::keyboard::label("é")!!,.shifted=input::keyboard::label("2")!!}};
+        input::keyboard::snapshot("0000040c",labels[..],snapshot)!!;(void)map.set_keyboard(snapshot)!!;
+        (void)map.add_logical_binding("ctrl-2",{.action=two},platform::OperatingSystem.WINDOWS)!!;
+    }
+    else{b::Stroke[1] key={{input::Key.F5,input::CONTROL}};(void)map.add_binding(key[..],{.action=two})!!;}
     w::ActionBinding binding=typed_actions::on_typed_action{native::Model,Trace*}(window,model,&trace,&host_callback)!!;native::Terminal* terminal=&driver.terminals[0];
-    terminal.events[0]={.kind=input::Kind.KEY_DOWN,.key=input::Key.F5,.modifiers=input::CONTROL,.key_ticket={1,1}};terminal.count=1;(void)desktop.next(batch,false)!!;
+    terminal.events[0]={.kind=input::Kind.KEY_DOWN,.key=input::Key.F5,.modifiers=input::CONTROL,.key_ticket={1,1}};
+    if(logical){terminal.events[0].key=input::Key.DIGIT_2;terminal.events[0].modifiers|=input::SHIFT;terminal.events[0].key_text=input::key_text(input::KeyTextMode.PREVIEW,"2")!!;}
+    terminal.count=1;(void)desktop.next(batch,false)!!;
     w::KeyDispatchResult result=gpui::desktop::keys::@dispatch_typed_when{native::Model}(&desktop,batch,0,model,map,0;w::KeyStep step,w::KeyControl control,entity::Context{native::Model} context,w::Context current){}!!;
     check(result.commands==1 && result.consumed && trace.values[0]==2 && driver.keys==1,"Host routed fake ticket dispatches named payload and settles consumed once");
     check(@fault_is(gpui::desktop::keys::@dispatch_typed_when{native::Model}(&desktop,batch,0,model,map,1;w::KeyStep step,w::KeyControl control,entity::Context{native::Model} context,w::Context current){},input::STALE_KEY) && trace.calls==1,"Duplicate named Host ticket cannot invoke callback twice");
@@ -175,4 +184,4 @@ fn void host_tickets()
     check(gpui::desktop::keys::@expire_typed_when{native::Model}(&desktop,window,model,map,3;w::KeyStep step,w::KeyControl control,entity::Context{native::Model} context,w::Context current){}!!.commands==0,"Host named expiry uses existing scoped consumer without fabricated ticket");
     map.release()!!;two.release()!!;binding.cancel()!!;desktop.close()!!;views.close()!!;model.release()!!;store.close()!!;app.close()!!;
 }
-fn void run(){predicates_candidates_controls();rematch_identity_and_packets();owned_reports();host_tickets();io::printn("Typed named Window/Host attachment checks passed");}
+fn void run(){predicates_candidates_controls();rematch_identity_and_packets();owned_reports();host_tickets();host_tickets(true);io::printn("Typed named Window/Host attachment checks passed");}
