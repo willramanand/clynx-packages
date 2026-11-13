@@ -16,7 +16,7 @@ excuse { TREE_CLOSED, TREE_MOVED, FRAME_BUSY, STALE_FRAME, STALE_NODE,
          GENERATION_EXHAUSTED, STALE_LAYOUT, NOT_SCROLLABLE, NOT_FOCUSABLE, LAYOUT_UNSTABLE }
 typedef Key = ulong;
 enum Phase { BUILD, LAYOUT, PREPAINT, PAINTED }
-enum Sizing { CONTENT, PIXELS, PERCENT }
+enum Sizing { CONTENT, PIXELS, PERCENT, REM }
 enum Align { STRETCH, START, CENTER, END, FLEX_START, FLEX_END }
 enum LineAlign { FLEX_START, FLEX_END, CENTER, STRETCH, SPACE_BETWEEN, SPACE_AROUND, SPACE_EVENLY, START, END }
 enum TextAlign { START, CENTER, END }
@@ -30,6 +30,8 @@ fn Length px(float value) => {.kind = Sizing.PIXELS, .value = value};
 // A fraction: percent(0.5) is half the parent's content dimension.
 fn Length percent(float value) => {.kind = Sizing.PERCENT, .value = value};
 fn Length content() => {};
+// Frame rem base is layout::DEFAULT_OPTIONS.rem_size (16 logical pixels).
+fn Length rem(float value) => {.kind=Sizing.REM,.value=value};
 fn Length Length.between(self, float min, float max)
 {
     self.min = min; self.max = max; self.constrained = true; return self;
@@ -51,6 +53,13 @@ struct Element
     ui::layout::Align grid_align_items,grid_justify_items,grid_align_self,grid_justify_self;
     bool is_grid,is_block;
     Length width_size, height_size;
+    ui::layout::Dimensions minimum_size,maximum_size;
+    ui::layout::Dimension basis_size;
+    ui::layout::MetricEdges padding_lengths,layout_border;
+    ui::layout::MetricSize gap_lengths;
+    ui::layout::Metric scrollbar_thickness;
+    float preferred_aspect;
+    bool has_padding_lengths,has_gap_lengths,has_preferred_aspect,uses_layout_border;
     Margins margin_edges;
     ScrollHandle tracker;
     gpui::FocusHandle focus_tracker;
@@ -71,6 +80,7 @@ struct Element
     ImageFit image_fit;
     image::Owner image_source;
     ui::Color image_tint;
+    bool image_grayscale;
     float font_size;
     text::Font font_face;
     text::LineOptions text_options;
@@ -112,6 +122,18 @@ fn Element Element.row_reverse(self, float padding, float gap) => self.row(paddi
 fn Element Element.column_reverse(self, float padding, float gap) => self.column(padding, gap).reverse();
 fn Element Element.width(self, Length size) { self.width_size = size; return self; }
 fn Element Element.height(self, Length size) { self.height_size = size; return self; }
+fn Element Element.min_width(self,ui::layout::Dimension value) {self.minimum_size.width=value;return self;}
+fn Element Element.min_height(self,ui::layout::Dimension value) {self.minimum_size.height=value;return self;}
+fn Element Element.max_width(self,ui::layout::Dimension value) {self.maximum_size.width=value;return self;}
+fn Element Element.max_height(self,ui::layout::Dimension value) {self.maximum_size.height=value;return self;}
+fn Element Element.flex_basis(self,ui::layout::Dimension value) {self.basis_size=value;return self;}
+fn Element Element.aspect_ratio(self,float value) {self.preferred_aspect=value;self.has_preferred_aspect=true;return self;}
+fn Element Element.clear_aspect_ratio(self) {self.preferred_aspect=0;self.has_preferred_aspect=false;return self;}
+fn Element Element.padding_edges(self,ui::layout::MetricEdges value) {self.padding_lengths=value;self.has_padding_lengths=true;return self;}
+fn Element Element.gaps(self,ui::layout::MetricSize value) {self.gap_lengths=value;self.has_gap_lengths=true;return self;}
+fn Element Element.scrollbar_width(self,ui::layout::Metric value) {self.scrollbar_thickness=value;return self;}
+// GPUI-equivalent layout + paint border. Legacy border()/borders() stay paint-only.
+fn Element Element.layout_borders(self,ui::layout::MetricEdges widths,ui::Color color) {self.layout_border=widths;self.uses_layout_border=true;self.border_color=color;return self;}
 fn Element Element.grow(self, float weight = 1) { self.grow_weight = weight; return self; }
 fn Element Element.shrink(self, float weight = 1) { self.shrink_weight = weight; self.has_shrink_weight=true; return self; }
 // Split siblings before flex distribution; align applies within each line.
@@ -148,13 +170,14 @@ fn Element Element.gradient(self, ui::LinearGradient gradient) { self.gradient_f
 fn Element Element.shadows(self,ui::BoxShadow[] styles) { self.shadow_styles=styles; return self; }
 fn Element Element.rounded(self, float radius) { self.corner_radius = radius; self.has_corners=false; self.corner_radii={}; return self; }
 fn Element Element.corners(self,ui::Corners radii) { self.corner_radii=radii; self.has_corners=true; self.corner_radius=0; return self; }
-fn Element Element.border(self, float width, ui::Color color) { self.border_width = width; self.border_color = color; self.has_border_sides=false; self.border_sides={}; return self; }
-fn Element Element.borders(self,ui::BorderWidths widths,ui::Color color) { self.border_sides=widths; self.border_color=color; self.has_border_sides=true; self.border_width=0; return self; }
+fn Element Element.border(self, float width, ui::Color color) { self.uses_layout_border=false;self.layout_border={}; self.border_width = width; self.border_color = color; self.has_border_sides=false; self.border_sides={}; return self; }
+fn Element Element.borders(self,ui::BorderWidths widths,ui::Color color) { self.uses_layout_border=false;self.layout_border={}; self.border_sides=widths; self.border_color=color; self.has_border_sides=true; self.border_width=0; return self; }
 fn Element Element.border_style(self,ui::BorderStyle style) { self.border_pattern=style; return self; }
 fn Element Element.picture(self, image::Owner source, ImageFit fit = ImageFit.CONTAIN, ui::Color tint = {1, 1, 1, 1})
 {
     self.image_source = source; self.has_image = true; self.image_fit = fit; self.image_tint = tint; return self;
 }
+fn Element Element.picture_grayscale(self,bool enabled=true) {self.image_grayscale=enabled;return self;}
 fn Element Element.hover_bg(self, ui::Color color) { self.hover = color; self.has_hover = true; return self; }
 fn Element Element.pressed_bg(self, ui::Color color) { self.pressed = color; self.has_pressed = true; return self; }
 fn Element Element.on_click(self, ui::Action action) { self.action = action; self.accepts_focus = true; return self; }
@@ -230,7 +253,8 @@ struct NodeData
     float scroll_max, scroll_min, scroll_max_x, scroll_min_x;
     float intrinsic_width, intrinsic_height;
     float content_width, content_height;
-    float layout_padding;
+    float layout_padding; // compatibility value for uniform-list source queries
+    ui::layout::BoxInsets layout_insets;
     text::Run text_run;
     text::FontRuns font_runs;
     text::TextRuns styled_runs;
@@ -281,7 +305,7 @@ struct State @private
     ListenerTree* listeners;
     FileSession* file_drop;
     Tree* owner;
-    bool custom_busy, custom_failed;
+    bool custom_busy, custom_failed, query_materializing;
     ulong custom_serial;
     uint custom_node;
     CustomStep custom_step;
@@ -368,7 +392,7 @@ fn bool finite_rect(ui::Rect r) @private =>
 fn bool finite_color(ui::Color c) @private =>
     math::is_finite(c.r) && math::is_finite(c.g) && math::is_finite(c.b) && math::is_finite(c.a);
 fn bool valid_length(Length length) @private =>
-    length.kind >= Sizing.CONTENT && length.kind <= Sizing.PERCENT &&
+    length.kind >= Sizing.CONTENT && length.kind <= Sizing.REM &&
     math::is_finite(length.value) && length.value >= 0 &&
     math::is_finite(length.min) && length.min >= 0 && math::is_finite(length.max) && length.max >= 0 &&
     (!length.constrained || length.max >= length.min);
@@ -390,7 +414,7 @@ fn bool selection_valid(Element e) @private
     return false;
 }
 fn bool valid_element(Element e) @private =>
-    e.key != (Key)0 && e.mouse_cursor.valid() && ui::valid_opacity(e.paint_opacity) && valid_length(e.width_size) && valid_length(e.height_size) && valid_margins(e.margin_edges) &&
+    e.key != (Key)0 && e.mouse_cursor.valid() && ui::valid_opacity(e.paint_opacity) && valid_length(e.width_size) && valid_length(e.height_size) && valid_layout_extensions(e) && valid_margins(e.margin_edges) &&
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
     math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) &&
     (!e.wrap_reverses || e.wraps) && (!e.reverses || e.is_container) &&
@@ -467,6 +491,7 @@ fn void? Tree.close(&self)
     drop_focus_bindings(state);
     state.layout_engine.release()!; state.layout_registry.close()!;
     mem::free(state.tab_order);
+    state.scene.images.close()!; state.staging.images.close()!;
     mem::free(state.scene); mem::free(state.staging); mem::free(state);
     self.state = null;
     gpui::detach_resource(self.app);
@@ -556,6 +581,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     begin_tree_text(state)!;
     defer catch state.text_transaction.dispose();
     state.staging.images.reset()!;
+    defer catch state.staging.images.reset()!!;
     state.staging.logical_scale=state.device_scale;
     state.staging.atlas.set_raster_scale(state.device_scale)!;
     image::Run image_run;
@@ -598,6 +624,7 @@ fn void abort(Frame frame) @private
     State* state = validate_tree(frame.tree)!!;
     if (state.epoch == frame.epoch)
     {
+        state.staging.images.reset()!!;
         state.text_transaction.dispose();
         abort_semantics(state);
         abort_listeners(state);
@@ -626,6 +653,7 @@ fn Node? Frame.add(self, Node parent, Element element)
 {
     State* state = require_phase(self, Phase.BUILD)!;
     NodeData* owner = validate_node(self, parent)!;
+    if(owner.custom.post_layout && !(state.compose_depth && state.custom_step==CustomStep.POST_LAYOUT && state.custom_node==parent.index && state.compose_stack[state.compose_depth-1].root==parent.index))return WRONG_PHASE~;
     if ((owner.uniform || owner.variable || owner.variable_group) && !state.uniform_wrapper) return WRONG_PHASE~;
     if (owner.uniform_deco_group && !state.uniform_wrapper) return WRONG_PHASE~;
     if (owner.uniform_deco_root && !state.uniform_wrapper && !(state.uniform_build && state.uniform_row == parent.index)) return WRONG_PHASE~;
@@ -706,7 +734,7 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
         {
             ui::Rect clip = node.clip_bounds.intersection(content_bounds(node))!;
             state.candidate_fields[state.candidate_field_count++] = {node.id, clip,
-                text_origin_x(state, node), node.bounds.y + (node.bounds.height - node.text_run.height) / 2,
+                text_origin_x(state, node), content_bounds(node).y + (content_bounds(node).height - node.text_run.height) / 2,
                 node.text_offset, node.text_length, node.style.font_size, node.style.selection.caret,node.style.font_face,node.style.text_options};
         }
     }
@@ -740,6 +768,7 @@ fn void? Frame.prepaint(self)
     if (state.measurement) return WRONG_PHASE~;
     foreach (node : state.nodes[:state.node_count]) if ((node.uniform && !node.uniform_ready) || (node.variable && !node.variable_ready)) return WRONG_PHASE~;
     ui::views::resolve_cache_roots(self)!;
+    materialize_container_queries(state)!;
     prepare_candidates(self)!;
     for (uint n = 0; n < state.node_count; n++)
     {
@@ -836,9 +865,9 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
             else { state.staging.shadow(node.bounds,shadow,node.style.corner_radius)!; }
         }
         paint_image(state, node)!;
-        if (node.style.has_border_sides || ((node.style.has_corners || node.style.border_pattern == ui::BorderStyle.DASHED) && node.style.border_width))
+        if (node.style.uses_layout_border || node.style.has_border_sides || ((node.style.has_corners || node.style.border_pattern == ui::BorderStyle.DASHED) && node.style.border_width))
         {
-            ui::BorderWidths widths=node.style.has_border_sides ? node.style.border_sides : ui::border_widths(node.style.border_width,node.style.border_width,node.style.border_width,node.style.border_width);
+            ui::BorderWidths widths=node.style.uses_layout_border ? ui::border_widths(node.layout_insets.border.left,node.layout_insets.border.top,node.layout_insets.border.right,node.layout_insets.border.bottom) : node.style.has_border_sides ? node.style.border_sides : ui::border_widths(node.style.border_width,node.style.border_width,node.style.border_width,node.style.border_width);
             ui::Corners radii=node.style.has_corners ? node.style.corner_radii : ui::uniform_corners(node.style.corner_radius);
             state.staging.border(node.bounds,node.style.border_color,widths,radii,node.style.border_pattern)!;
         }
@@ -973,6 +1002,9 @@ fn ElementId? Tree.find(&self, Key[] keys)
 fn ulong? Tree.activations(&self, ElementId id) => resolve(self, id)!.activations;
 fn char[]? Tree.text_pixels(&self) => validate_tree(self)!.scene.atlas.data();
 fn char[]? Tree.image_pixels(&self) => validate_tree(self)!.scene.images.data();
+// Borrowed descriptors and pixels expire at successful frame commit or close.
+// Copying the returned slice does not retain page storage.
+fn image::Page[]? Tree.image_pages(&self) => validate_tree(self)!.scene.images.pages();
 fn Hit? Tree.hit(&self, float x, float y)
 {
     State* state = validate_tree(self)!;

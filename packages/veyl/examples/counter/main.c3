@@ -440,7 +440,7 @@ fn void? run(bool smoke)
         (void)gpu::text_input(renderer, tree.text_input(edit_controller.composing)!)!;
         if (changed || smoke)
         {
-            if (gpu::draw(renderer, tree.quads()!, tree.text_pixels()!, tree.image_pixels()!)!) frames++;
+            if (gpu::draw(renderer, tree.quads()!, tree.text_pixels()!, tree.image_pixels()!,tree.image_pages()!)!) frames++;
         }
         if (smoke && frames >= 3) break;
     }

@@ -4,8 +4,8 @@ module ui::elements;
 import ui, ui::layout,gpui @public;
 import ui::path, image, text;
 excuse { CUSTOM_INVALID, CUSTOM_FAILED, STALE_CUSTOM_SCOPE }
-enum CustomStep { REQUEST, MEASURE, PREPAINT, PAINT, DROP }
-struct CustomContext { Frame frame; ulong serial; uint index; CustomStep step; }
+enum CustomStep { REQUEST, MEASURE, POST_LAYOUT, PREPAINT, PAINT, DROP }
+struct CustomContext { Frame frame; ulong serial; uint index; CustomStep step; uint compose_depth; }
 alias CustomRequest @private = fn void?(void* payload, CustomContext context, ui::layout::Size* intrinsic);
 alias CustomMeasure @private = fn ui::layout::Size?(void* payload, CustomContext context, ui::layout::Measurement input);
 alias CustomPhase @private = fn void?(void* payload, CustomContext context);
@@ -17,14 +17,15 @@ struct CustomRecord @private
     CustomMeasure measure;
     CustomPhase prepaint;
     CustomPhase paint;
+    CustomPhase post_layout;
     CustomDrop drop;
     ui::layout::Size intrinsic;
-    bool requested, prepainted, painted;
+    bool requested, post_laid_out, prepainted, painted;
 }
 fn NodeData*? custom_scope(CustomContext context) @private
 {
     State* state=validate_frame(context.frame)!;
-    if (state.compose_depth || !state.custom_busy || state.custom_serial != context.serial || state.custom_node != context.index ||
+    if (state.compose_depth != context.compose_depth || !state.custom_busy || state.custom_serial != context.serial || state.custom_node != context.index ||
         state.custom_step != context.step || context.index >= state.node_count) return STALE_CUSTOM_SCOPE~;
     return &state.nodes[context.index];
 }
@@ -34,12 +35,12 @@ fn CustomContext? begin_custom(State* state, uint index, CustomStep step) @priva
     if (state.custom_failed) return CUSTOM_FAILED~;
     if (state.custom_serial == ulong::max) return GENERATION_EXHAUSTED~;
     state.custom_serial++; state.custom_node=index; state.custom_step=step; state.custom_busy=true;
-    return {{state.owner,state.epoch},state.custom_serial,index,step};
+    return {{state.owner,state.epoch},state.custom_serial,index,step,state.compose_depth};
 }
 fn ui::Rect? CustomContext.bounds(self)
 {
     NodeData* node=custom_scope(self)!;
-    if (self.step != CustomStep.PREPAINT && self.step != CustomStep.PAINT) return WRONG_PHASE~;
+    if (self.step != CustomStep.POST_LAYOUT && self.step != CustomStep.PREPAINT && self.step != CustomStep.PAINT) return WRONG_PHASE~;
     return node.bounds;
 }
 fn ElementId? CustomContext.id(self)
@@ -62,7 +63,7 @@ fn ui::Rect? CustomContext.child_bounds(self, Node child)
 fn ComposeContext? begin_custom_children(CustomContext context) @private
 {
     (void)custom_scope(context)!;
-    if (context.step != CustomStep.REQUEST) return WRONG_PHASE~;
+    if (context.step != CustomStep.REQUEST && context.step != CustomStep.POST_LAYOUT) return WRONG_PHASE~;
     State* state=context.frame.tree.state;
     if (state.compose_depth == DEPTH) return CAPACITY~;
     if (state.compose_serial == ulong::max) return GENERATION_EXHAUSTED~;
@@ -165,13 +166,19 @@ fn void? CustomContext.path(self,ui::path::Path path,ui::path::Point origin,ui::
     self.frame.tree.state.staging.path(path,origin,color)!;
 }
 // Borrows a checked image owner for this call; admitted atlas pixels are copied.
-fn void? CustomContext.sprite(self,image::Owner owner,ui::Rect local,ui::Color tint={1,1,1,1})
+fn void? CustomContext.sprite(self,image::Owner owner,ui::Rect local,ui::Color tint={1,1,1,1},ui::SpriteTransform transform={1,0,0,1,0,0},bool grayscale=false)
 {
     NodeData* node=custom_scope(self)!;
     if (self.step != CustomStep.PAINT) return WRONG_PHASE~;
-    if (!finite_rect(local) || !finite_color(tint)) return CUSTOM_INVALID~;
+    if (!finite_rect(local) || !finite_color(tint) || !transform.valid()) return CUSTOM_INVALID~;
+    if(!transform.is_identity())
+    {
+        // Apply the caller's transform locally, then translate to this node.
+        transform.dx+=node.bounds.x-transform.m11*node.bounds.x-transform.m12*node.bounds.y;
+        transform.dy+=node.bounds.y-transform.m21*node.bounds.x-transform.m22*node.bounds.y;
+    }
     local.x+=node.bounds.x; local.y+=node.bounds.y;
-    self.frame.tree.state.staging.sprite(owner,local,tint)!;
+    self.frame.tree.state.staging.sprite(owner,local,tint,transform,grayscale)!;
 }
 fn void drop_customs(State* state) @private
 {

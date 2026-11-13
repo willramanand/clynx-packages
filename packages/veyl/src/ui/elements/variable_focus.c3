@@ -39,7 +39,7 @@ fn void retain_variable_focus_region(State* state,NodeData* node,ui::Rect empty)
     if(node.style.editable)
     {
         state.candidate_fields[state.candidate_field_count++]={node.id,empty,
-            text_origin_x(state,node),node.bounds.y+(node.bounds.height-node.text_run.height)/2,
+            text_origin_x(state,node),content_bounds(node).y+(content_bounds(node).height-node.text_run.height)/2,
             node.text_offset,node.text_length,node.style.font_size,node.style.selection.caret,node.style.font_face,node.style.text_options};
     }
 }

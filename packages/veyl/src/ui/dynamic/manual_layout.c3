@@ -21,6 +21,7 @@ fn ly::Size? manual_layout_root(Frame frame,Node root,ly::SpaceSize available) @
         NodeData* node=&state.nodes[index]; node.bounds={bounds.x,bounds.y,bounds.width,bounds.height};
         if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
         node.layout_bounds=node.bounds;
+        node.layout_insets=state.layout_engine.box_insets(pass.ids[index])!;
         node.layout_padding=math::max(0.0f,math::ceil(node.style.padding-0.5f));
     }
     finish_frame_subtree(state,root.index)!;

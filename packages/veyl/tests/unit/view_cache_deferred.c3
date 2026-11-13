@@ -147,9 +147,12 @@ fn void atomic_packet_import()
 {
  Fixture* f=mem::new(Fixture);f.init();draw(f)!!;views::CacheSnapshot* snapshot=views::cache_access(f.cached[0])!!.snapshot;
  ui::Scene* probe=mem::new(ui::Scene);defer mem::free(probe);probe.images.x=image::WIDTH-1;probe.images.y=image::HEIGHT-1;probe.atlas.pixels[0]=42;
+ // Deliberately reserve every overflow slot: a full inline shelf now spills
+ // successfully unless the lazy page capacity is exhausted as well.
+ probe.images.extra_count=image::EXTRA_PAGE_LIMIT;
  views::CacheRange[2] overlap={{0,1},{0,1}};views::CachePackets invalid;probe.count=1;check(@fault_is(views::capture_cache_ranges(probe,overlap[..],&invalid),ui::INVALID_RECT)&&!invalid.quads.len,"Overlapping source pieces reject before packet/output allocation");probe.count=0;
  uint tx=probe.atlas.x;uint ty=probe.atlas.y;uint ix=probe.images.x;uint iy=probe.images.y;gpu::Quad[] output;
- check(!views::import_cache_packets(probe,&snapshot.packets,&output)!!&&probe.atlas.x==tx&&probe.atlas.y==ty&&probe.images.x==ix&&probe.images.y==iy&&probe.atlas.pixels[0]==42&&!output.len,"Later deferred RGBA packing failure changes neither earlier normal mask pixels/packing nor output");
+ check(!views::import_cache_packets(probe,&snapshot.packets,&output)!!&&probe.atlas.x==tx&&probe.atlas.y==ty&&probe.images.x==ix&&probe.images.y==iy&&probe.images.extra_count==image::EXTRA_PAGE_LIMIT&&probe.atlas.pixels[0]==42&&!output.len,"Later deferred RGBA/page-capacity failure changes neither earlier normal mask pixels/packing nor output");
  views::CachePiece original=snapshot.pieces[1];snapshot.pieces[1].start++;
  check(@fault_is(draw(f),el::INVALID_ELEMENT)&&views::cache_access(f.cached[0])!!.snapshot==snapshot,"Invalid copied piece admission rejects without replacing snapshot/banks");snapshot.pieces[1]=original;draw(f)!!;
  f.close();mem::free(f);

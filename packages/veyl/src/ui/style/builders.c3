@@ -63,7 +63,7 @@ fn Refinement Refinement.clear_background(self) => self.with_fill({});
 fn Refinement Refinement.margins(self,el::Margins value) => self.with_margin_left(value.left).with_margin_top(value.top).with_margin_right(value.right).with_margin_bottom(value.bottom);
 fn Refinement Refinement.margin(self,el::Margin value) => self.margins({value,value,value,value});
 fn Refinement Refinement.insets(self,el::Insets value) => self.with_inset_left(value.left).with_inset_top(value.top).with_inset_right(value.right).with_inset_bottom(value.bottom);
-fn Refinement Refinement.borders(self,ui::BorderWidths widths,ui::Color color) => self.with_border_left(widths.left).with_border_top(widths.top).with_border_right(widths.right).with_border_bottom(widths.bottom).with_border_color(color);
+fn Refinement Refinement.borders(self,ui::BorderWidths widths,ui::Color color) => self.with_layout_border({}).with_border_left(widths.left).with_border_top(widths.top).with_border_right(widths.right).with_border_bottom(widths.bottom).with_border_color(color);
 fn Refinement Refinement.border(self,float width,ui::Color color) => self.borders(ui::border_widths(width,width,width,width),color);
 fn Refinement Refinement.corners(self,ui::Corners value) => self.with_corner_top_left(value.top_left).with_corner_top_right(value.top_right).with_corner_bottom_right(value.bottom_right).with_corner_bottom_left(value.bottom_left);
 fn Refinement Refinement.rounded(self,float radius) => self.corners(ui::uniform_corners(radius));
@@ -78,3 +78,17 @@ fn Refinement Refinement.default_align_self(self) => self.with_align_self({});
 fn Refinement Refinement.scroll_x(self,bool enabled=true) => self.with_scroll_x(enabled).with_clip(enabled);
 fn Refinement Refinement.scroll_y(self,bool enabled=true) => self.with_scroll_y(enabled).with_clip(enabled);
 fn Refinement Refinement.color_glyphs(self,bool enabled=true,uint palette=0) => self.with_color_glyphs({enabled,enabled ? palette : 0});
+
+// Typed layout fields occupy the extension word; never shift a low word by >=64.
+fn Refinement Refinement.with_min_width(self,ui::layout::Dimension value) {self.values.minimum_size.width=value;self.extended_fields|=1UL<<0;return self;}
+fn Refinement Refinement.with_min_height(self,ui::layout::Dimension value) {self.values.minimum_size.height=value;self.extended_fields|=1UL<<1;return self;}
+fn Refinement Refinement.with_max_width(self,ui::layout::Dimension value) {self.values.maximum_size.width=value;self.extended_fields|=1UL<<2;return self;}
+fn Refinement Refinement.with_max_height(self,ui::layout::Dimension value) {self.values.maximum_size.height=value;self.extended_fields|=1UL<<3;return self;}
+fn Refinement Refinement.with_flex_basis(self,ui::layout::Dimension value) {self.values.flex_basis=value;self.extended_fields|=1UL<<4;return self;}
+fn Refinement Refinement.with_aspect_ratio(self,AspectRatio value) {self.values.aspect_ratio=value;self.extended_fields|=1UL<<5;return self;}
+fn Refinement Refinement.with_padding_edges(self,PaddingEdges value) {self.values.padding_edges=value;self.extended_fields|=1UL<<6;return self;}
+fn Refinement Refinement.with_layout_border(self,LayoutBorder value) {self.values.layout_border=value;self.extended_fields|=1UL<<7;return self;}
+fn Refinement Refinement.with_scrollbar_width(self,ui::layout::Metric value) {self.values.scrollbar_width=value;self.extended_fields|=1UL<<8;return self;}
+fn Refinement Refinement.with_gap_lengths(self,GapLengths value) {self.values.gap_lengths=value;self.extended_fields|=1UL<<9;return self;}
+fn Refinement Refinement.with_image_grayscale(self,bool value=true) {self.values.image_grayscale=value;self.extended_fields|=1UL<<10;return self;}
+fn Refinement Refinement.layout_borders(self,ui::layout::MetricEdges widths,ui::Color color) => self.with_layout_border({widths,true}).with_border_color(color);

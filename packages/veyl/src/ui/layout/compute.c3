@@ -11,6 +11,7 @@ struct Candidate @private
     Bounds[NODE_LIMIT] relative;
     Bounds[NODE_LIMIT] absolute;
     Bounds[NODE_LIMIT] device;
+    BoxInsets[NODE_LIMIT] insets;
     uint[NODE_LIMIT] indices;
     uint[NODE_LIMIT] depth;
     uint count;
@@ -50,7 +51,7 @@ fn void? compute(Engine engine, LayoutId root, SpaceSize available, void* contex
             candidate.depth[next]=candidate.depth[cursor]+1;
         }
     }
-    backend::calculate(candidate.nodes[:candidate.count],device_available,context,measure,options,candidate.relative[:candidate.count])!;
+    backend::calculate(candidate.nodes[:candidate.count],device_available,context,measure,options,candidate.relative[:candidate.count],candidate.insets[:candidate.count])!;
     for (uint index=0; index < candidate.count; index++)
     {
         Bounds value=candidate.relative[index];
@@ -75,6 +76,12 @@ fn void? compute(Engine engine, LayoutId root, SpaceSize available, void* contex
         Bounds absolute={logical_length(near_x,options)!,logical_length(near_y,options)!,
             logical_length(far_x-near_x,options)!,logical_length(far_y-near_y,options)!};
         if (!valid_bounds(absolute)) return INVALID_LAYOUT~;
+        BoxInsets box=candidate.insets[index];
+        if(!nonnegative(box.content.left) || !nonnegative(box.content.top) || !nonnegative(box.content.right) || !nonnegative(box.content.bottom) ||
+            !nonnegative(box.border.left) || !nonnegative(box.border.top) || !nonnegative(box.border.right) || !nonnegative(box.border.bottom))return INVALID_LAYOUT~;
+        box.content={logical_length(box.content.left,options)!,logical_length(box.content.top,options)!,logical_length(box.content.right,options)!,logical_length(box.content.bottom,options)!};
+        box.border={logical_length(box.border.left,options)!,logical_length(box.border.top,options)!,logical_length(box.border.right,options)!,logical_length(box.border.bottom,options)!};
+        candidate.insets[index]=box;
         candidate.absolute[index]=absolute;
         Bounds relative=absolute;
         if (index > 0)
@@ -86,7 +93,7 @@ fn void? compute(Engine engine, LayoutId root, SpaceSize available, void* contex
     for (uint index=0; index < candidate.count; index++)
     {
         Record* item=&data.nodes[candidate.indices[index]];
-        item.relative=candidate.relative[index]; item.absolute=candidate.absolute[index];
+        item.relative=candidate.relative[index]; item.absolute=candidate.absolute[index]; item.insets=candidate.insets[index];
         item.computed_revision=data.revision;
     }
 }

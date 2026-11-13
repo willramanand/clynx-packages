@@ -36,7 +36,7 @@ fn void? capture_preview(waypoint::Session* session,Offscreen* device,char[] rgb
             { quad.shape_width-=(float)x; quad.shape_height-=(float)y; quad.radius-=(float)x; quad.stroke-=(float)y; }
             shifted[i]=quad;
         }
-        device.capture(shifted,tile,session.tree.text_pixels()!,session.tree.image_pixels()!,(color::Linear){0,0,0,1})!;
+        device.capture(shifted,tile,session.tree.text_pixels()!,session.tree.image_pixels()!,(color::Linear){0,0,0,1},session.tree.image_pages()!)!;
         int left=math::max(0,x); int top=math::max(0,y);
         int right=math::min(width,x+TILE); int bottom=math::min(height,y+TILE);
         for (int row=top;row<bottom;row++) for (int col=left;col<right;col++) for (uint channel=0;channel<4;channel++)

@@ -12,7 +12,7 @@ proofs. Other OS parity follows; retain full cross-platform core backlog.
 ## §C
 
 - Separate project; Helios/Vortex unchanged.
-- 2026-11-12 user steering ! up to3 concurrent fresh bounded-task subagents plus orchestrator; keep independent useful work active, no reuse for new tasks, lighter models where suitable; narrow context/results and focused editing checks, full frozen milestone validation.
+- Current supplied AGENTS.md ! no sub-agents; finish existing work/verification in main thread, preserve prior edits.
 - 2026-11-12 user direction ! core engine only, no component-library work/reuse or progress-report discussion. Windows feature-complete prototype first, native-framework vertical slice next, other OS parity later. docs/windows-framework-gate.md defines concrete exit evidence; no broad API-percentage substitute.
 - 2026-11-12 user deadline steering ! use48h Windows-pivot planning target from2026-11-12 23:22UTC to2026-11-14 23:22UTC. Same behavior/qualification gate; target is not guaranteed completion. Source-backed Windows requirements only; three integration/layout/rendering lanes, batch checks+documentation, reserve finalwindow for actual testing/fixes. Missing required behavior stays explicit, never relabelled polish or passed.
 - Supplied native-ui-framework-design.md ! ultimate product target; VeryaOS design ZIP + Helios Vortex launcher ! distinct visual/behavior references, not new tool permissions or authorization to migrate Helios. Reference provenance/deviations/priorities: docs/product-direction.md + docs/reference/sources.json.
@@ -597,6 +597,16 @@ V299: typed keyboard bridge ! existing native ticket/order/replay path delivers 
 
 V300: typed named bindings ! reuse existing named predicate/depth/precedence engine; resolved ordered map owns payloads explicitly. Canonical-name Unbind matches action name across unequal payloads, distinct from semantic inspection equality. NO_ACTION owns no payload, UNBIND controls reference validated action slots; failed expansion/admission leaves source/result unchanged. Owning map address/identity checked before cleanup; explicit clone/take rebind authority and source identity rejects resolved-map ABA after reinit. Pending native integration and logical layouts claimed only after executed.
 
+V301: Element layout authoring ! copied/refined rem/per-edge values, independent min/max, basis/aspect, layout borders/scrollbars reach native Taffy; exact computed padding/border/scrollbar insets publish with bounds, failures preserve committed geometry. Existing paint-only borders unchanged; frame rem defaults16, no persistent-native-tree claim.
+
+V302: paged static images ! maximum4096x4096 RGBA, inline page0 plus at most7 lazy extra pages and64MiB aggregate extra pixels per Atlas; Scene/GPU/cache preserve ordered page selection, sRGB decoding, clips and independent source-close. Failed admission/paint preserves committed pages and retires staging; explicit reset/close frees pages, copied-Atlas cleanup rejects. Larger SVG raster and animation separate; temporary old/candidate GPU copies explicitly bounded.
+
+V303: container queries ! one callback per frame at final prepaint using assigned border-box, never natural/sample/initial-layout measurement; independently laid-out child cannot influence query/sibling size. Nested cached queries converge through bounded resolution; copied capture/phase/reentry/rollback checks retained. Own-content grid absolute line placement uses inner authored grid while preserving measured text intrinsic floor.
+
+V304: sprites ! finite copied affine values, composition other-then-self, clockwise y-down; physical glyph coordinates versus once-scaled logical Scene/SVG coordinates. Hardware parallelograms preserve shared edges/reflections and world clips; degenerate geometry paints nothing, invalid admission changes nothing. Grayscale uses linear RGB .2126/.7152/.0722 before tint/opacity, preserves alpha/page/cache ownership; explicit adaptation, not encoded-domain identity.
+
+V305: per-Window frames ! lazy bounded checked queue with explicit capture adopt/clone/take/cancel/detach and stale-origin rejection; accepted Window-specific signal snapshots callbacks before composition, even when no draw needed. Callback changes affect same frame, draw failure never replays delivered callbacks; paused ready queue has no repeated deadline/draw demand. Retirement releases all captures, weak targets checked; foreground timer pacing, no native display-link claim. Existing App-global presentation callbacks remain separate.
+
 ## §T
 
 id|status|task|cites
@@ -922,9 +932,12 @@ T262|x|connect typed named-context maps to Window/Host dispatch with full scope/
 T263|x|typed opt-in Windows GPU policy with released-before-Auto fallback;3pairs hidden observations,303GPUframes8665344channels0mismatch and100headlessframes pass in identifiedprojections; median sampledprivate13.76%lower, visible qualification remains T220|V263,V264,V175,V1,I.check,I.run
 T264|x|default library/example/validation core-only; frozen1225input fullnative/portable O1 and optimizedcounterbuild pass, reporting concise with historicalledger retained|V33,V175,I.architecture,I.check
 T265|x|draft implementation-ready native framework contract and first bundle/store/CAPI vertical-slice acceptance; provisional choices and unimplemented product layers explicit in docs/framework-contract-draft.md, Windows implementation priority retained|V175,I.architecture
-T266|~|unify Windows workbench on actual typed Host/Window roots, Runtime, two windows and integrated native services/editor/observations/motion|V175,V299,V300,I.window_actions,I.check,I.run
-T267|~|carry native layout-style capabilities through Element/refinement/copied descriptions/cache and exact native box metadata|V175,I.layout,I.styles,I.check
-T268|~|support realistically sized static images with lazy page-aware Scene/GPU/cache ownership and transactional cleanup|V175,I.images,I.check
+T266|x|typed two-Window Host/Runtime workbench; optimized635input production build,100headlessframes and hidden close-either lifecycle pass; full1250input nativechecked/portableunchecked O1 pass, visible qualification remains|V175,V299,V300,I.window_actions,I.check,I.run
+T267|x|Element/refinement/copied descriptions/cache carry native layout fields and exact insets; focused and full1250input nativechecked/portableunchecked O1 pass|V175,V301,I.layout,I.styles,I.check
+T268|x|bounded lazy image pages through Scene/GPU/cache and checked rollback/cleanup; full1250input native/portable O1 pass, independent6capture56channel page pixels and earlier focused projections identified separately|V175,V302,I.images,I.check
+T269|x|final-prepaint container queries and own-content grid absolute placement; nested cache/virtual-row/geometry regressions plus full1250input nativechecked/portableunchecked O1 pass|V175,V301,V303,I.layout,I.check
+T270|x|affine sprites and linear grayscale through page-aware GPU/cache; same production source,13captures32808channels0mismatch each Vulkan/D3D12, full1250input native/portable O1 pass|V175,V302,V304,I.gpu,I.check
+T271|x|checked per-Window pre-composition frame queue, independent scheduling/cancellation/removal/no-replay; full1250input nativechecked/portableunchecked O1 and fake-driver geometry/failure/paused/weak-lifetime checks pass|V175,V305,I.check
 
 ## §B
 
@@ -1560,3 +1573,10 @@ B627|2026-11-12|rejected typed-prefix raw default retired retained suffix throug
 B628|2026-11-12|Window bridge called cross-module private typed map pin helper, rejected by C3 visibility checks|internal transport module exposes checked C3 pin operation without public reexport or raw ABI; V299
 B629|2026-11-12|PixelBackend gained disable_subpixel while restricted-backend fixtures retained positional two-field selectors|named backend/factory initializers preserve false policy, no oracle/tolerance change; fixture migration, V265 unchanged
 B630|2026-11-12|local combined-results helper passed WindowsPath objects to JSON encoder|serialize evidence paths explicitly as strings before publishing; metadata-only correction, V175 unchanged
+B631|2026-11-12|expanded Library semantic description exceeded default debug stack through Frame.add/valid_element, confirmed0xC00000FD in own hidden debugger|bounded noinline search-builder helper, retain1MiB stack and semantic handlers; V175
+B632|2026-11-12|migrated workbench injected Ctrl+digit without issued Host ticket/preview evidence, so guarded typed input correctly refused callback|fake poll adapter publishes real routed ticket and per-stroke preview; no shortcut bypass, V299
+B633|2026-11-12|Host migration set Window bounds every repaint and queued observer effects even when extent unchanged|update bounds only on extent change, preserve idle invalidation behavior; V263,V299
+B634|2026-11-12|optional paged-image Driver callback left two legacy test adapters with short positional initializers; frozen full portable/native compile rejected|migrate both fixtures to named fields, derive unchanged-membership replacement wave, rerun full gates; V175 unchanged
+B635|2026-11-12|local snapshot staging helper appended text newline to newly added binary PNG|preserve binary bytes exactly when staging/verifying, restage captured fixture and require exact binary equality; V175 unchanged
+B636|2026-11-12|old deferred-cache failure fixture assumed full inline image shelf must reject; lazy paging now succeeds and reaches deliberately poisoned text atlas|exhaust overflow capacity too, preserve original transactional mask/packing/output assertions; V302,V175 unchanged
+B637|2026-11-12|cursor/typography fixtures equated legacy60-bit mask with total field count after explicit64–74 extension|assert preserved legacy IDs/low mask plus new extended identities/count; add fast full portable development preflight with separate outputs, optimized gates remain required; V301,V304,V175 unchanged

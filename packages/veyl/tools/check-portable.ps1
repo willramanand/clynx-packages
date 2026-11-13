@@ -3,7 +3,6 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/lib/verification-wave.ps1"
 $waveState=Get-VerificationWave $root $Wave
-if ($Fast -and !$Entry) { throw '-Fast requires an explicit focused entry; the complete suite remains optimized.' }
 if ($Entry -and $Entry -notmatch '^tests/focused/[A-Za-z0-9_-]+\.c3$') { throw 'Focused entry must be a C3 file directly inside tests/focused.' }
 $compiler = "$root/.local/toolchain/c3/c3c.exe"
 . "$PSScriptRoot/build/layout.ps1"
@@ -28,6 +27,7 @@ else {
 $safety = if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
 $mode = if ($Unchecked) { 'unchecked' } else { 'checked' }
 $case='portable'; $liveOutput='build/portable-checks'
+if ($Fast -and !$Entry) { $case='portable-fast'; $liveOutput='build/portable-fast-checks' }
 if ($Entry) {
     $sources=@($sources | Where-Object { ($_ -replace '\\','/') -ne 'tests/support/main.c3' })
     $sources+=Resolve-VerificationInput $root $waveState $Entry -Relative
@@ -52,3 +52,4 @@ foreach ($file in ($layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.
 & "$output/core-ui-checks.exe"
 if ($LASTEXITCODE) { throw 'Portable core/UI checks failed.' }
 if ($Entry) { Write-Host "Focused portable entry passed: $Entry ($optimization $safety); full-suite qualification is separate." }
+elseif ($Fast) { Write-Host 'Fast full portable development preflight passed; optimized milestone verification remains required.' }

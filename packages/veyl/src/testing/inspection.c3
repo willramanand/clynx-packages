@@ -41,7 +41,9 @@ fn usz? Visual.copy_text(self,el::ElementId id,char[] output)
 fn SceneInfo? Visual.scene_info(self)
 {
     Inspection read=begin_inspection(self)!;defer end_inspection(read);
-    return {el::validate_tree(read.tree)!.committed_epoch,(uint)read.tree.quads()!.len,read.tree.text_pixels()!.len,read.tree.image_pixels()!.len};
+    usz image_bytes=(usz)read.tree.image_pixels()!.len;
+    foreach(page:read.tree.image_pages()!)image_bytes+=(usz)page.pixels.len;
+    return {el::validate_tree(read.tree)!.committed_epoch,(uint)read.tree.quads()!.len,read.tree.text_pixels()!.len,image_bytes};
 }
 fn uint? Visual.copy_quads(self,gpu::Quad[] output)
 {

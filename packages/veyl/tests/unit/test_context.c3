@@ -1,7 +1,7 @@
 module test_context_checks;
 import testing @public,testing::view,gpui @public,gpui::entity @public,gpui::frame,gpui::background @public,gpui::tasks;
 import gpui::event_subscription,gpui::emission,gpui::event_values,ui,ui::elements @public,ui::view,ui::views,ui::window;
-import ui::text_input,text,text::editing,input,ownership,platform,gpu,std::io,libc;
+import image,ui::text_input,text,text::editing,input,ownership,platform,gpu,std::io,libc;
 alias testview=module testing::view;
 alias entity=module gpui::entity;
 alias el=module ui::elements;
@@ -14,12 +14,18 @@ struct Message {uint amount;}
 struct FrameData {testing::Context* test;uint* calls;bool fail;}
 fn void check(bool value,String message){if(!value){io::eprintfn("TEST CONTEXT FAILED: %s",message);libc::exit(1);}}
 macro bool @fault_is(#expression,fault expected){if(catch error=#expression)return error==expected;return false;}
+// Borrowed test source; only image_metrics owns/releases its explicit lease.
+image::Owner inspection_image;
 fn void? render(entity::Context{Model} context,el::ComposeContext builder)
 {
     Model model=context.read()!;
     (void)builder.add(el::box((el::Key)10,24).width(el::px(80)).bg(ui::rgb(model.count ? 0xff0000:0x0000ff)).on_click((ui::Action)7))!;
     Editor* editor=model.editor;
     (void)builder.add(el::box((el::Key)20,28).width(el::px(150)).text_field((ui::Action)8,editor.buffer.value()!,16,editor.buffer.selection()!,ui::rgb(0xffffff)).bg(ui::rgb(0x101010)).font(model.font))!;
+    if(inspection_image.registry){
+        (void)builder.add(el::box((el::Key)30,24).picture(inspection_image))!;
+        (void)builder.add(el::box((el::Key)40,24).picture(inspection_image))!;
+    }
     if(model.redraw)context.notify()!;
     if(model.fail_render)return RENDER_FAILURE~;
 }
@@ -148,4 +154,18 @@ fn void event_background_cleanup() @noinline
     check(@fault_is(f.test.close(),ownership::OWNERS_REMAIN) && !f.test.status()!!.busy,"App preflight detects external task owner before either owned registry closes");task.release()!!;
     f.test.close()!!;check(@fault_is(f.visual.info(),testing::CONTEXT_CLOSED),"Non-retaining Visual rejects after explicit Context close");mem::free(f.editor);mem::free(f);
 }
-fn void run(){clocks_and_owners();real_ui();steps_and_frames();event_background_cleanup();io::printn("Portable test Context checks passed: independent virtual clocks, real counter/editor/events/background/frame scheduling, committed inspection, failed-step recovery and ownership; no native window");}
+fn void image_metrics()
+{
+    Fixture* f=mem::new(Fixture);defer mem::free(f);f.init();
+    usz baseline=f.visual.scene_info()!!.image_bytes;
+    check(baseline==(usz)image::WIDTH*image::HEIGHT*4,"Default inspection image-byte metric preserves compact shared page zero");
+    image::Registry images;images.init()!!;
+    char[] pixels=mem::new_array(char,640*600*4);defer mem::free(pixels);
+    image::Owner source=image::rgba(&images,640,600,pixels)!!;inspection_image=source;
+    f.visual.handle()!!.refresh()!!;(void)f.test.run_until_parked()!!;
+    check(f.visual.scene_info()!!.image_bytes==baseline+640*600*4,"Scene inspection counts one owned large page once when two elements share its image identity");
+    inspection_image={};f.visual.handle()!!.refresh()!!;(void)f.test.run_until_parked()!!;
+    check(f.visual.scene_info()!!.image_bytes==baseline,"Following shared-only scene removes retired extra page bytes from inspection");
+    source.release()!!;images.close()!!;f.close();
+}
+fn void run(){clocks_and_owners();real_ui();steps_and_frames();event_background_cleanup();image_metrics();io::printn("Portable test Context checks passed: independent virtual clocks, real counter/editor/events/background/frame scheduling, committed inspection, failed-step recovery and ownership; no native window");}

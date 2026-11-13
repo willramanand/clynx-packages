@@ -8,13 +8,18 @@ platform interfaces remain separate now. Current fixed planning estimates are
 62% overall and69% Windows. The framework authoring/runtime layers have their
 own exit criteria and are not represented by those percentages. See
 [Windows and framework gates](docs/windows-framework-gate.md).
+T266–T271 now pass the combined optimized Windows/portable runtime gate,
+100-frame production workbench checks, hidden two-window lifecycle checks and
+Vulkan/D3D12 sprite pixels. This adds native style authoring, image pages,
+container/grid geometry and per-window callbacks; visible Windows and memory
+qualification remain open. See [feature evidence](docs/validation-windows-feature-wave.md).
 The [framework contract draft](docs/framework-contract-draft.md) now defines
 provisional ABI/store/bundle/VM/reload boundaries and a script-free first slice;
 it is a reviewable design, not an implemented runtime or frozen API.
 
 Current execution target:48hours to the same Windows gate (2026-11-14 23:22UTC),
-not a promise or permission to mark missing behavior complete. Use three cohesive
-implementation lanes and batch verification; keep documentation/API bookkeeping
+not a promise or permission to mark missing behavior complete. Finish cohesive
+implementation packages and batch verification; keep documentation/API bookkeeping
 off the critical path.
 
 Latest verified milestones: T151–T154 close the common-context milestone with

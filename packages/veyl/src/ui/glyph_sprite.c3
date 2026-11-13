@@ -27,7 +27,7 @@ fn GlyphPlacement? glyph_placement(float logical_x,float logical_y,float scale=1
     double quarters=glyph_round(x*4); double integer=math::floor(quarters/4);
     return {(int)integer,(int)glyph_round(y),{(uint)(quarters-integer*4),0},scale};
 }
-fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity,gpu::Quad[] staged,sz* used,text::SubpixelSettings settings={.contrast=1},GlyphPaintPolicy paint=GlyphPaintPolicy.FOREGROUND,GlyphPaintBatch* batch=null) @private
+fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity,gpu::Quad[] staged,sz* used,text::SubpixelSettings settings={.contrast=1},GlyphPaintPolicy paint=GlyphPaintPolicy.FOREGROUND,GlyphPaintBatch* batch=null,SpriteTransform transform={1,0,0,1,0,0}) @private
 {
     text::GlyphAtlasEntry* entry=text::glyph_sprite_resource(&self.atlas,sprite)!;
     if (!foreground.bounded() || !math::is_finite(opacity) || opacity<0 || opacity>1 || (uint)paint>1 ||
@@ -38,7 +38,7 @@ fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement 
         math::abs((long)placement.device_x)>1000000 || math::abs((long)placement.device_y)>1000000) return INVALID_RECT~;
     if (self.count<0 || self.count>self.quads.len) return SCENE_FULL~;
     if (entry.info.raster.layers>text::GLYPH_RASTER_LAYER_LIMIT) return text::INVALID_TEXT~;
-    if (!settings.valid()) return INVALID_RECT~;
+    if (!settings.valid() || !transform.valid() || (paint==GlyphPaintPolicy.EMOJI && !transform.is_identity())) return INVALID_RECT~;
     bool subpixel=entry.info.raster.kind==text::GlyphRasterKind.SUBPIXEL;
     // Pinned emoji OUTLINE/NOCOLOR wraps raw black RGBA, bypassing correction.
     // Successful COLR planes still receive correction for their resolved ink.
@@ -68,7 +68,7 @@ fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement 
         long left=(long)placement.device_x+b.x; long top=(long)placement.device_y+b.y;
         if(math::abs(left)>1000000 || math::abs(top)>1000000 || math::abs(left+b.width)>1000000 || math::abs(top+b.height)>1000000) return INVALID_RECT~;
         Rect original={(float)left,(float)top,(float)b.width,(float)b.height};
-        Rect bounds=self.clipping ? original.intersection(scene_device_clip(self))! : original;
+        Rect bounds=self.clipping && transform.is_identity() ? original.intersection(scene_device_clip(self))! : original;
         if(!bounds.width || !bounds.height) return;
         if(count==staged.len) return SCENE_FULL~;
         // A null transaction validates unused styled packets without creating
@@ -90,9 +90,8 @@ fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement 
         long right=left+(long)layer.bounds.width; long bottom=top+(long)layer.bounds.height;
         if (math::abs(left)>1000000 || math::abs(top)>1000000 || math::abs(right)>1000000 || math::abs(bottom)>1000000) return INVALID_RECT~;
         Rect original={(float)left,(float)top,(float)layer.bounds.width,(float)layer.bounds.height};
-        Rect bounds=self.clipping ? original.intersection(scene_device_clip(self))! : original;
+        Rect bounds=self.clipping && transform.is_identity() ? original.intersection(scene_device_clip(self))! : original;
         if (!bounds.width || !bounds.height) continue;
-        if (count==staged.len) return SCENE_FULL~;
         Color current=paint==GlyphPaintPolicy.EMOJI ? (Color){0,0,0,1} : foreground;
         Color ink=layer.foreground ? current : layer.color; ink.a*=opacity;
         gpu::Quad quad={.x=bounds.x,.y=bounds.y,.width=bounds.width,.height=bounds.height,
@@ -108,15 +107,17 @@ fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement 
             quad.image_mode=8; quad.color1_r=settings.gamma_ratios[0]; quad.color1_g=settings.gamma_ratios[1]; quad.color1_b=settings.gamma_ratios[2]; quad.color1_a=settings.gamma_ratios[3];
             quad.gradient_x=settings.grayscale_contrast;
         }
+        if(!transform.is_identity() && !transform_sprite_quad(&quad,original,transform,scene_device_clip(self),self.clipping)!)continue;
+        if (count==staged.len) return SCENE_FULL~;
         staged[count++]=quad;
     }
     *used=count;
 }
-fn void? Scene.glyph_sprite(&self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity=1,text::SubpixelSettings settings={.contrast=1})
+fn void? Scene.glyph_sprite(&self,text::GlyphSprite sprite,GlyphPlacement placement,Color foreground,float opacity=1,text::SubpixelSettings settings={.contrast=1},SpriteTransform transform={1,0,0,1,0,0})
 {
     if (self.count<0 || self.count>self.quads.len) return SCENE_FULL~;
     gpu::Quad[] staged=mem::new_array(gpu::Quad,(sz)math::min((sz)text::GLYPH_RASTER_LAYER_LIMIT,self.quads.len-self.count)); defer mem::free(staged);
-    sz count=0; stage_glyph_sprite(self,sprite,placement,foreground,opacity,staged,&count,settings)!;
+    sz count=0; stage_glyph_sprite(self,sprite,placement,foreground,opacity,staged,&count,settings,GlyphPaintPolicy.FOREGROUND,null,transform)!;
     foreach (i,quad : staged[:count]) { self.quads[self.count+i]=quad; self.device_quads[self.count+i]=true; }
     self.count+=count;
 }

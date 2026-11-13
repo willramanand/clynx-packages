@@ -1,5 +1,5 @@
 module waypoint;
-import ui, ui::elements, ui::text_input, text, text::editing, text::composition, platform::services, image, input, std::io, std::math;
+import ui, ui::elements @public, ui::text_input, text, text::editing, text::composition, platform::services, image, input,input::context, std::io, std::math;
 alias el=module ui::elements;
 alias edit=module text::editing;
 struct Palette { ui::Color canvas,panel,raised,text,muted,accent,line,hover; float radius; String heading; }
@@ -18,7 +18,7 @@ fn void? button(el::Frame frame,el::Node parent,el::Key key,ui::Action action,St
 {
     if(strength<0)strength=active?1:0;
     el::Element element=el::box(key,42).inset(12).rounded(p.radius/2).border(1,motion_color(p.line,p.accent,strength))
-        .bg(motion_color(p.panel,p.raised,strength)).hover_bg(p.hover).pressed_bg(p.line).focus_ring(p.accent).on_click(action).shaped_label(title,14.5f,motion_color(p.text,p.accent,strength));
+        .bg(motion_color(p.panel,p.raised,strength)).hover_bg(p.hover).pressed_bg(p.line).focus_ring(p.accent).on_click(action).on_action(action).shaped_label(title,14.5f,motion_color(p.text,p.accent,strength));
     if(width)element=element.width(el::px(width));
     (void)frame.add(parent,element)!;
 }
@@ -56,16 +56,24 @@ fn void? overview(el::Frame frame,el::Node parent,Model value,Palette p,image::O
         (void)frame.add(parent,el::box((el::Key)64,8).width(el::percent(value.reduced_motion?1:motion.progress.value[0])).bg(value.reduced_motion?p.line:p.accent).rounded(4))!;
     }
 }
-fn void? library(el::Frame frame,el::Node parent,Model value,Palette p,image::Owner art,bool narrow,ui::text_input::Controller* controller,Motion* motion)
+fn void? search_field(el::Frame frame,el::Node parent,Model value,Palette p,ui::text_input::Controller* controller) @noinline
 {
     text::composition::Preview preview;
     String query=value.search.value()!; edit::Selection selection=value.search.selection()!;
     if(controller.composition.active){preview=controller.composition.preview(&value.search)!;query=preview.value()!;selection=preview.selected;}
     el::Element field=el::box((el::Key)50,46).inset(12).bg(p.canvas).border(1,p.line).rounded(p.radius/2).focus_ring(p.accent)
-        .text_field(SEARCH,query,16,selection,p.text);
+        .text_field(SEARCH,query,16,selection,p.text).accessible_editor("Search sample library").accessibility_id("waypoint-search");
+    field=field.a11y_handlers(value.session.semantic_edits[..])!;
     if(controller.composition.active)field=field.marked_text(preview.marked);
     (void)frame.add(parent,field)!;
     label(frame,parent,(el::Key)51,query.len?"Search results / Ctrl+A to replace, Escape to leave":"Search samples above / Ctrl+F to focus",12.5f,p.muted,20)!;
+}
+fn void? library(el::Frame frame,el::Node parent,Model value,Palette p,image::Owner art,bool narrow,ui::text_input::Controller* controller,Motion* motion)
+{
+    search_field(frame,parent,value,p,controller)!;
+    text::composition::Preview preview;
+    String query=value.search.value()!;
+    if(controller.composition.active){preview=controller.composition.preview(&value.search)!;query=preview.value()!;}
     el::Node content=frame.add(parent,narrow?el::box((el::Key)70,0).height(el::content()).column(0,14):el::box((el::Key)70,0).height(el::content()).row(0,18))!;
     el::Node list=frame.add(content,el::box((el::Key)1,narrow?250:390).width(narrow?el::percent(1):el::px(0)).grow().column(0,8).scroll_y())!;
     uint found=0;
@@ -128,17 +136,19 @@ fn void? settings(el::Frame frame,el::Node parent,Model value,Palette p)
     (void)frame.add(panel,el::box((el::Key)6,78).shaped_label("This local workbench prepares embedded sample data. No account, network download, external installation or game process is used.",14,p.muted).text_wrap().line_height(22))!;
     label(frame,parent,(el::Key)91,"KEYBOARD / Tab · Enter · Ctrl+F · Ctrl+1–4 · F6",13,p.accent,32)!;
 }
-fn void? render(Session* session)
+fn void? render_root(ModelContext model,el::ComposeContext context)
 {
-    Model value=session.model.read(&session.app)!;Palette p=palette(value.skin);
-    float logical_width=(float)session.size.width/session.scale;
-    float logical_height=(float)session.size.height/session.scale;
+    Model value=model.read()!;Session* session=value.session;Palette p=palette(value.skin);
+    ui::Rect viewport=context.frame.tree.state.nodes[0].bounds;
+    float logical_width=viewport.width;
+    float logical_height=viewport.height;
     bool narrow=logical_width<760;
-    el::Element root=el::box((el::Key)1,0).bg(p.canvas);
+    el::Element root=el::box((el::Key)1,logical_height).width(el::px(logical_width)).bg(p.canvas).on_typed_action(WorkbenchCommand);
     root=narrow?root.column(0,0):root.row(0,0);
-    session.tree.@frame({0,0,logical_width,logical_height},root;el::Frame frame)
-    {
-        el::Node base=frame.root()!;
+    el::Frame frame=context.frame;
+    el::Node base=context.add(root)!;
+    input::context::KeyContext key_context=input::context::parse_context("Waypoint enabled")!;
+    frame.named_context(base,&key_context)!;
         el::Element nav=narrow?el::box((el::Key)2,58).width(el::percent(1)).row(10,6):el::box((el::Key)2,0).height(el::percent(1)).width(el::px(194)).column(18,10);
         el::Node sidebar=frame.add(base,nav.bg(p.panel))!;
         if(!narrow){label(frame,sidebar,(el::Key)1,"WAYPOINT",19,p.accent,48)!;label(frame,sidebar,(el::Key)2,value.skin==Skin.GLACIER?"GLACIER EDITION":"COPPER EDITION",10.5f,p.muted,30)!;}
@@ -161,6 +171,18 @@ fn void? render(Session* session)
             case Screen.ACTIVITY:activity_screen(frame,main,value,p)!;
             case Screen.SETTINGS:settings(frame,main,value,p)!;
         }
-        frame.finish()!;
-    }!;
+}
+fn void? render_inspector(ModelContext model,el::ComposeContext context)
+{
+    Model value=model.read()!;Palette p=palette(value.skin);
+    el::Frame frame=context.frame;
+    el::Node panel=context.add(el::box((el::Key)1,0).height(el::percent(1)).width(el::percent(1)).column(18,10).bg(p.canvas).on_typed_action(WorkbenchCommand))!;
+    input::context::KeyContext keys=input::context::parse_context("Waypoint enabled Inspector")!;frame.named_context(panel,&keys)!;
+    label(frame,panel,(el::Key)1,"WORKSPACE INSPECTOR",20,p.accent,36)!;
+    label(frame,panel,(el::Key)2,screen_name(value.screen),18,p.text,28)!;
+    label(frame,panel,(el::Key)3,CATALOG[value.selected].title,16,p.text,40)!;
+    char[160] status;label(frame,panel,(el::Key)4,(String)io::bprintf(&status,"%d%% verified / %d previews / %d desktop requests",value.progress,value.opened,value.service_requests)!,13,p.muted,54)!;
+    button(frame,panel,(el::Key)5,CHANGE_SKIN,"Switch shared appearance",p)!;
+    button(frame,panel,(el::Key)6,NAV_SETTINGS,"Show workspace settings",p)!;
+    label(frame,panel,(el::Key)7,"Both windows observe the same explicitly owned model.",13,p.muted,64)!;
 }

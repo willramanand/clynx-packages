@@ -1,5 +1,5 @@
 module ui::windows;
-import gpui @public, ui::views @public, ui::elements @public, ui, gpu, input;
+import gpui @public, ui::views @public, ui::elements @public, ui, gpu, input,image;
 alias views=module ui::views;
 alias el=module ui::elements;
 fn Context? begin_context(AnyWindowHandle handle, gpui::App* app=null) @private
@@ -21,7 +21,7 @@ fn void end_context(Context context) @private
 {
     Record* record=context_data(context)!!;
     gpui::pop_window_route(record.route_scope); record.route_scope={}; record.access=Access.NONE;
-    if (record.remove_requested && !record.desktop_busy && !record.focus_dispatching) context.handle.remove()!!;
+    if (record.remove_requested && !record.desktop_busy && !record.focus_dispatching && !(record.next_frames&&record.next_frames.delivering)) context.handle.remove()!!;
 }
 macro void? AnyWindowHandle.@update(self, gpui::App* app; @body(Context window))
 {
@@ -80,6 +80,7 @@ fn bool? AnyWindowHandle.render(self)=>render_window(self);
 fn gpu::Quad[]? AnyWindowHandle.quads(self) => access(self)!.tree.quads();
 fn char[]? AnyWindowHandle.text_pixels(self) => access(self)!.tree.text_pixels();
 fn char[]? AnyWindowHandle.image_pixels(self) => access(self)!.tree.image_pixels();
+fn image::Page[]? AnyWindowHandle.image_pages(self) => access(self)!.tree.image_pages();
 fn el::ElementId? AnyWindowHandle.find(self, el::Key[] keys) => access(self)!.tree.find(keys);
 fn el::Hit? AnyWindowHandle.hit(self, float x, float y) => access(self)!.tree.hit(x,y);
 fn ui::Action? AnyWindowHandle.dispatch(self,input::Event event) => self.dispatch_event(event)!.action;

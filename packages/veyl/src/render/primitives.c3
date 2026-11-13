@@ -1,6 +1,9 @@
 module gpu;
 import std::math, input, text, image;
 
+// Typed application policy; raw backend values remain private to adapters.
+enum BackendPreference : uint { AUTO, WINDOWS_D3D12_FIRST }
+
 excuse { INITIALIZATION_FAILED, RENDER_FAILED, INVALID_SCENE, WRONG_THREAD }
 // Eight float4 attributes: rect, color0, atlas/payload, original shape,
 // radius/stroke/modes, color1, gradient direction/stops and corner radii.
@@ -13,15 +16,20 @@ excuse { INITIALIZATION_FAILED, RENDER_FAILED, INVALID_SCENE, WRONG_THREAD }
 // independent grayscale contrast. Generic mode0 masks keep raw coverage.
 // Shape coordinates remain in client pixels when rect
 // coordinates are converted to clip space by the renderer.
+// Sprite paint_mode3: actual transformed origin, X edge, Y edge occupy
+// shape4 + radius/stroke; corner4 is world clip left/top/right/bottom.
+// Image paint_mode4: linear sampled RGB luma before tint; mode5 combines both.
 struct Quad
 {
     float x, y, width, height, r, g, b, a, u, v, uw, vh;
     float shape_x, shape_y, shape_width, shape_height, radius, stroke, image_mode, paint_mode;
     float color1_r,color1_g,color1_b,color1_a,gradient_x,gradient_y,stop0,stop1;
     float corner_tl,corner_tr,corner_br,corner_bl;
+    // CPU batch selector, outside the eight shader attributes.
+    uint image_page;
 }
-$assert Quad::size == 128 && $reflect(Quad.r).offset == 16 && $reflect(Quad.u).offset == 32 &&
-    $reflect(Quad.shape_x).offset == 48 && $reflect(Quad.radius).offset == 64 && $reflect(Quad.color1_r).offset == 80 && $reflect(Quad.gradient_x).offset == 96 && $reflect(Quad.corner_tl).offset == 112 : "Quad must match eight shader float4 attributes";
+$assert Quad::size == 132 && $reflect(Quad.r).offset == 16 && $reflect(Quad.u).offset == 32 &&
+    $reflect(Quad.shape_x).offset == 48 && $reflect(Quad.radius).offset == 64 && $reflect(Quad.color1_r).offset == 80 && $reflect(Quad.gradient_x).offset == 96 && $reflect(Quad.corner_tl).offset == 112 && $reflect(Quad.image_page).offset == 128 : "Quad retains eight shader float4 attributes followed by CPU page selector";
 alias Input = input::Batch;
 const QUAD_CAPACITY = 8192;
 // Shared UI/renderer admission: bound derived f32 phase and reciprocal width,
@@ -65,6 +73,23 @@ fn bool valid_shadow(Quad q) @private
 
 fn bool valid_shape(Quad q) @private
 {
+    if(q.paint_mode==3 || q.paint_mode==5)
+    {
+        if((q.image_mode!=0 && q.image_mode!=1 && q.image_mode!=7 && q.image_mode!=8) || (q.paint_mode==5 && q.image_mode!=1))return false;
+        float[10] values={q.shape_x,q.shape_y,q.shape_width,q.shape_height,q.radius,q.stroke,q.corner_tl,q.corner_tr,q.corner_br,q.corner_bl};
+        foreach(value:values)if(!math::is_finite(value) || math::abs(value)>float::max/16)return false;
+        if(q.corner_tl!=q.x || q.corner_tr!=q.y || q.corner_br<q.corner_tl || q.corner_bl<q.corner_tr)return false;
+        double area=(double)q.shape_width*q.stroke-(double)q.shape_height*q.radius;
+        if(!area)return false;
+        q.shape_x=0;q.shape_y=0;q.shape_width=0;q.shape_height=0;q.radius=0;q.stroke=0;
+        q.corner_tl=0;q.corner_tr=0;q.corner_br=0;q.corner_bl=0;q.paint_mode=0;
+        return valid_shape(q);
+    }
+    if(q.paint_mode==4)
+    {
+        if(q.image_mode!=1)return false;
+        q.paint_mode=0;return valid_shape(q);
+    }
     if (!math::is_finite(q.shape_x) || !math::is_finite(q.shape_y) ||
         !math::is_finite(q.shape_width) || !math::is_finite(q.shape_height) ||
         !math::is_finite(q.radius) || !math::is_finite(q.stroke) || !valid_corners(q)) return false;
@@ -122,18 +147,31 @@ fn bool valid_quad(Quad q) @private =>
     q.width >= 0 && q.height >= 0 && math::is_finite(q.x + q.width) && math::is_finite(q.y + q.height) &&
     math::is_finite(q.r) && math::is_finite(q.g) && math::is_finite(q.b) && math::is_finite(q.a) &&
     math::is_finite(q.u) && math::is_finite(q.v) && math::is_finite(q.uw) && math::is_finite(q.vh) &&
-    ((q.image_mode == 4 || q.image_mode == 5 || q.image_mode == 6) || (q.u >= 0 && q.v >= 0 && q.u < ((q.image_mode && q.image_mode!=8) ? image::WIDTH : text::WIDTH) && q.v < ((q.image_mode && q.image_mode!=8) ? image::HEIGHT : text::HEIGHT) &&
-    q.uw >= 0 && q.vh >= 0 && q.u + q.uw <= ((q.image_mode && q.image_mode!=8) ? image::WIDTH : text::WIDTH) &&
-    q.v + q.vh <= ((q.image_mode && q.image_mode!=8) ? image::HEIGHT : text::HEIGHT))) && valid_shape(q);
-fn void? validate_scene(Quad[] quads, char[] pixels = {}, char[] image_pixels = {})
+    ((q.image_mode == 4 || q.image_mode == 5 || q.image_mode == 6) || (q.u >= 0 && q.v >= 0 && q.u < ((q.image_mode && q.image_mode!=8) ? (q.image_page ? image::MAX_DIMENSION : image::WIDTH) : text::WIDTH) && q.v < ((q.image_mode && q.image_mode!=8) ? (q.image_page ? image::MAX_DIMENSION : image::HEIGHT) : text::HEIGHT) &&
+    q.uw >= 0 && q.vh >= 0 && q.u + q.uw <= ((q.image_mode && q.image_mode!=8) ? (q.image_page ? image::MAX_DIMENSION : image::WIDTH) : text::WIDTH) &&
+    q.v + q.vh <= ((q.image_mode && q.image_mode!=8) ? (q.image_page ? image::MAX_DIMENSION : image::HEIGHT) : text::HEIGHT))) && valid_shape(q);
+fn void? validate_scene(Quad[] quads, char[] pixels = {}, char[] image_pixels = {}, image::Page[] image_pages = {})
 {
     if (quads.len > QUAD_CAPACITY) return INVALID_SCENE~;
     if (pixels.len && pixels.len != text::WIDTH * text::HEIGHT) return INVALID_SCENE~;
     if (pixels.len && pixels[0] != 255) return INVALID_SCENE~;
     if (image_pixels.len && image_pixels.len != image::WIDTH * image::HEIGHT * image::CHANNELS) return INVALID_SCENE~;
+    if (image_pages.len>image::EXTRA_PAGE_LIMIT) return INVALID_SCENE~;
+    sz extra_bytes=0;
+    foreach (page : image_pages)
+    {
+        if (!page.width || !page.height || page.width>image::MAX_DIMENSION || page.height>image::MAX_DIMENSION || page.pixels.len!=(sz)page.width*page.height*4 || page.pixels.len>image::EXTRA_PAGE_BYTES-extra_bytes) return INVALID_SCENE~;
+        extra_bytes+=page.pixels.len;
+    }
     foreach (quad : quads)
     {
-        if (!valid_quad(quad) || ((quad.image_mode == 1 || quad.image_mode == 7) && !image_pixels.len) ||
+        if (quad.image_page)
+        {
+            if (quad.image_mode!=1 || quad.image_page>image_pages.len) return INVALID_SCENE~;
+            image::Page page=image_pages[quad.image_page-1];
+            if (quad.u+quad.uw>page.width || quad.v+quad.vh>page.height) return INVALID_SCENE~;
+        }
+        if (!valid_quad(quad) || ((quad.image_mode == 1 || quad.image_mode == 7) && !quad.image_page && !image_pixels.len) ||
             ((!quad.image_mode || quad.image_mode==8) && !pixels.len && (quad.image_mode==8 || quad.u || quad.v || quad.uw || quad.vh))) return INVALID_SCENE~;
     }
 }

@@ -3,7 +3,7 @@ module ui::layout::backend @private;
 import ui::layout @public;
 import layout::taffy::raw @public;
 alias ly=module ui::layout;
-struct Scratch @private { raw::Node[ly::NODE_LIMIT] nodes; raw::Bounds[ly::NODE_LIMIT] bounds; }
+struct Scratch @private { raw::Node[ly::NODE_LIMIT] nodes; raw::BoxBounds[ly::NODE_LIMIT] bounds; }
 struct Invocation @private { ly::ComputeNode[] nodes; void* context; ly::MeasureCall measure; ly::LayoutOptions options; fault error; }
 fn void? deliver(Invocation* invocation, raw::Measurement* packet, raw::MeasuredSize* output) @private
 {
@@ -56,28 +56,31 @@ fn raw::Style pack(ly::Style s) @private
         .grid_enabled=(uint)s.grid.enabled,.grid_flow=(uint)s.grid.flow,.justify_items=(uint)s.justify_items,.justify_self=(uint)s.justify_self,
         .column_start=placement(s.grid_column.start),.column_end=placement(s.grid_column.end),.row_start=placement(s.grid_row.start),.row_end=placement(s.grid_row.end)};
 }
-fn void? calculate(ly::ComputeNode[] nodes, ly::SpaceSize available, void* context, ly::MeasureCall measure, ly::LayoutOptions options, ly::Bounds[] output)
+fn void? calculate(ly::ComputeNode[] nodes, ly::SpaceSize available, void* context, ly::MeasureCall measure, ly::LayoutOptions options, ly::Bounds[] output,ly::BoxInsets[] insets)
 {
-    if (!nodes.len || nodes.len > ly::NODE_LIMIT || output.len < nodes.len) return ly::INVALID_LAYOUT~;
+    if (!nodes.len || nodes.len > ly::NODE_LIMIT || output.len < nodes.len || insets.len < nodes.len) return ly::INVALID_LAYOUT~;
     Scratch* scratch=mem::new(Scratch); defer mem::free(scratch);
     uptr base=(uptr)&scratch.nodes[0];
     if (raw::abi(0) != 2 || raw::abi(1) != raw::Node::size || raw::abi(2) != raw::Node::alignment || raw::abi(3) != raw::Style::size ||
         raw::abi(4) != (uptr)&scratch.nodes[0].style-base || raw::abi(5) != (uptr)&scratch.nodes[0].style.width-base ||
         raw::abi(6) != (uptr)&scratch.nodes[0].style.padding-base || raw::abi(7) != (uptr)&scratch.nodes[0].style.column_start-base ||
         raw::abi(8) != raw::Measurement::size || raw::abi(9) != raw::Space::size || raw::abi(10) != raw::Bounds::size || raw::abi(11)!=raw::Track::size || raw::abi(12)!=raw::Tracks::size ||
-        raw::abi(13)!=(uptr)&scratch.nodes[0].style.grid_columns-base || raw::abi(14)!=(uptr)&scratch.nodes[0].style.justify_self-base) return ly::ABI_MISMATCH~;
+        raw::abi(13)!=(uptr)&scratch.nodes[0].style.grid_columns-base || raw::abi(14)!=(uptr)&scratch.nodes[0].style.justify_self-base || raw::abi(15)!=raw::BoxBounds::size ||
+        raw::abi(16)!=(uptr)&scratch.bounds[0].content-(uptr)&scratch.bounds[0] || raw::abi(17)!=(uptr)&scratch.bounds[0].border-(uptr)&scratch.bounds[0]) return ly::ABI_MISMATCH~;
     foreach (index, node : nodes)
     {
         scratch.nodes[index]={node.parent,pack(node.style)};
     }
     raw::Space space={(uint)available.width.kind,(uint)available.height.kind,available.width.pixels,available.height.pixels};
     Invocation invocation={nodes,context,measure,options,{}};
-    int code=raw::compute(2,&scratch.nodes[0],(uint)nodes.len,&space,&invoke,&invocation,&scratch.bounds[0],(uint)nodes.len);
+    int code=raw::compute_boxes(3,&scratch.nodes[0],(uint)nodes.len,&space,&invoke,&invocation,&scratch.bounds[0],(uint)nodes.len);
     if (invocation.error) return invocation.error~;
     if (code) return ly::BACKEND_FAILED~;
     foreach (index, node : nodes)
     {
-        raw::Bounds bounds=scratch.bounds[index];
+        raw::BoxBounds box=scratch.bounds[index];
+        raw::Bounds bounds=box.bounds;
+        insets[index]={{box.content.left,box.content.top,box.content.right,box.content.bottom},{box.border.left,box.border.top,box.border.right,box.border.bottom}};
         output[index]={bounds.x,bounds.y,bounds.width,bounds.height};
     }
 }

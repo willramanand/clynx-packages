@@ -9,7 +9,7 @@ excuse { CACHE_BUSY,CACHE_ALREADY_BOUND,INVALID_CACHE_STYLE,CACHE_IDENTITY_EXHAU
 const CACHE_NODE_LIMIT=64;
 const CACHE_QUAD_LIMIT=512;
 const CACHE_PATCH_LIMIT=512;
-const CACHE_PATCH_BYTES=1024*1024;
+const CACHE_PATCH_BYTES=16*1024*1024;
 enum CacheSkip : uint { NONE,VOLATILE,UNSUPPORTED,NODE_BUDGET,QUAD_BUDGET,PIXEL_BUDGET,ATLAS_FULL,CHANGED_DURING_CAPTURE }
 // Cached callbacks must derive output from recorded entity/global reads and
 // copied style. Custom phase callbacks are skipped on reuse: they must be pure
@@ -37,7 +37,7 @@ struct CacheRegistry
 // The source AnyView is retained explicitly. Font descriptors keep their existing
 // borrowed source lifetime; this facade does not retain an unowned font source.
 struct CachedView { CacheRegistry* registry; CacheOwner token; }
-struct CacheAncestor @private { ui::Rect bounds; float padding; bool clip,scroll_x,scroll_y; float opacity;ui::GlyphTextRenderingMode text_rendering_mode;bool has_text_rendering_mode; }
+struct CacheAncestor @private { ui::Rect bounds; float padding; ui::layout::BoxInsets insets; bool clip,scroll_x,scroll_y; float opacity;ui::GlyphTextRenderingMode text_rendering_mode;bool has_text_rendering_mode; }
 struct CacheKey @private
 {
     ui::Rect bounds,viewport; float scale; el::Path path;
@@ -46,7 +46,7 @@ struct CacheKey @private
 }
 struct CacheRange @private {uint first,last;}
 struct CachePiece @private {uint node,start,count;}
-struct CachePatch @private { uint x,y,width,height,offset; bool image; }
+struct CachePatch @private { uint x,y,width,height,offset; bool image; uint page; bool coverage; }
 struct CachePackets @private
 {
     gpu::Quad[] quads; CachePatch[] patches; char[] bytes;

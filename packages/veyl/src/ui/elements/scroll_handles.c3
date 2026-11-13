@@ -35,7 +35,7 @@ struct ScrollData @private
     bool variable;
     ui::list::Data* variable_data;
     ui::list::Weak variable_model;
-    ui::Rect list_bounds;float list_padding;
+    ui::Rect list_bounds;float list_padding;ui::layout::BoxEdges list_insets;
     bool list_dragging,list_callback_busy;
     double list_drag_height;ulong list_drag_reset,list_drag_identity;
     ListAlignment list_alignment;
@@ -355,7 +355,7 @@ fn void publish_scrolls(Tree* tree) @private
         if(node.variable)
         {
             data.variable_model=node.variable_capture.owner.downgrade()!!;
-            data.list_bounds=node.bounds;data.list_padding=node.layout_padding;data.list_alignment=node.variable_options.alignment;
+            data.list_bounds=node.bounds;data.list_padding=node.layout_padding;data.list_insets=node.layout_insets.content;data.list_alignment=node.variable_options.alignment;
             if(data.list_drag_identity!=node.variable_capture.data.identity || data.list_drag_reset!=node.variable_capture.data.reset_revision)data.list_dragging=false;
             data.list_reveal_anchor_known=retain_reveal;
             if(retain_reveal)

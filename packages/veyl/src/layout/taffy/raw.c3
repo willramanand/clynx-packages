@@ -22,6 +22,8 @@ struct Style
 }
 struct Node { uint parent; Style style; }
 struct Bounds { float x; float y; float width; float height; }
+struct BoxEdges { float left,top,right,bottom; }
+struct BoxBounds { Bounds bounds; BoxEdges content,border; }
 struct Space { uint width_kind; uint height_kind; float width; float height; }
 struct Measurement
 {
@@ -32,3 +34,5 @@ struct MeasuredSize { float width; float height; }
 alias MeasureFn=fn int(Measurement* input, MeasuredSize* output, void* context);
 extern fn uint abi(uint field) @cname("gpui_c3_layout_abi");
 extern fn int compute(uint version,Node* nodes, uint count, Space* space, MeasureFn measure, void* context, Bounds* output, uint capacity) @cname("gpui_c3_layout_compute_v2");
+
+extern fn int compute_boxes(uint version,Node* nodes,uint count,Space* space,MeasureFn measure,void* context,BoxBounds* output,uint capacity) @cname("gpui_c3_layout_compute_v3");

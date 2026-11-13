@@ -120,13 +120,18 @@ fn void placement_and_containing(el::Tree* tree)
         f.layout()!!;near(f.bounds(a)!!.width,50,"owncontent overlay preserves authored grid flow");near(f.bounds(b)!!.x,65,"owncontent preserves authored grid gaps");near(f.bounds(over)!!.x,183,"mixed content absolute anchor remains outer padding box");
         f.prepaint()!!;f.paint()!!;f.commit()!!;
     }!!;
-    sz quads=tree.quads()!!.len;
     tree.@frame({0,0,200,100},mixed;el::Frame f)
     {
-        (void)f.add(f.root()!!,cell(2).absolute().grid_place({ly::grid_line(1),ly::grid_line(2)})!!)!!;
-        check(@fault_is(f.layout(),el::INVALID_ELEMENT),"mixed owncontent rejects synthetic-wrapper absolute line placement");
+        el::Node flow=f.add(f.root()!!,cell(2))!!;
+        el::Node over=f.add(f.root()!!,cell(3).absolute().left(el::px(0)).right(el::px(0)).top(el::px(0)).bottom(el::px(0)).grid_place({ly::grid_line(2),ly::grid_line(3)},{ly::grid_line(2),ly::grid_line(3)})!!)!!;
+        f.layout()!!;
+        near(f.bounds(flow)!!.x,10,"own content keeps authored flow origin");
+        near(f.bounds(over)!!.x,65,"mixed own content absolute uses authored grid column and gap");
+        near(f.bounds(over)!!.y,45,"mixed own content absolute uses authored row and gap");
+        near(f.bounds(over)!!.width,50,"mixed authored grid containing block width");
+        near(f.bounds(over)!!.height,30,"mixed authored grid containing block height");
+        f.prepaint()!!;f.paint()!!;f.commit()!!;
     }!!;
-    check(tree.quads()!!.len==quads,"mixed absolute-line failure preserves committed paint");
 }
 fn void track_sizing(gpui::App* app)
 {
@@ -149,6 +154,21 @@ fn void track_sizing(gpui::App* app)
     near(engine.bounds(left)!!.width,8.0f/1.5f,"absolute fractional track rounds in device space once");
     ly::Info before=engine.info()!!;style.grid.columns.count=17;
     check(@fault_is(engine.set_style(root,style),ly::INVALID_STYLE),"forged copied count rejects before engine mutation");check(engine.info()!!.revision==before.revision,"invalid tracks preserve engine revision");
+}
+fn void mixed_intrinsic_floor(el::Tree* tree)
+{
+    el::Element mixed=cell(2).grid(ly::grid_repeat(2,ly::track_pixels(50))!!,ly::grid_repeat(1,ly::track_pixels(10))!!,5,0)!!.inset(10).label("01234567890123456789",2,ui::rgb(0xffffff));
+    tree.@frame({0,0,400,100},cell(1).column(0,0).align(el::Align.START);el::Frame f)
+    {
+        el::Node grid=f.add(f.root()!!,mixed)!!;
+        el::Node over=f.add(grid,cell(3).absolute().left(el::px(0)).right(el::px(0)).top(el::px(0)).bottom(el::px(0)).grid_place({ly::grid_line(2),ly::grid_line(3)},{ly::grid_line(1),ly::grid_line(2)})!!)!!;
+        f.layout()!!;
+        near(f.bounds(grid)!!.width,260,"mixed grid retains own-content intrinsic width floor plus padding");
+        near(f.bounds(grid)!!.height,34,"mixed grid retains max own-content and flow intrinsic height");
+        near(f.bounds(over)!!.x,65,"intrinsically sized mixed grid keeps authored absolute containing column");
+        near(f.bounds(over)!!.width,50,"absolute child does not resize authored track");
+        f.prepaint()!!;f.paint()!!;f.commit()!!;
+    }!!;
 }
 fn void block_and_input(el::Tree* tree)
 {
@@ -199,6 +219,6 @@ fn void run()
     values();gpui::App app;app.init()!!;defer app.close()!!;el::Tree tree;tree.init(&app)!!;defer tree.close()!!;geometry(&tree);
     responsive(&tree,350,90,180);responsive(&tree,260,80,100);alignment(&tree);
     auto_flow(&tree,ly::GridFlow.ROW);auto_flow(&tree,ly::GridFlow.ROW_DENSE);auto_flow(&tree,ly::GridFlow.COLUMN);auto_flow(&tree,ly::GridFlow.COLUMN_DENSE);
-    placement_and_containing(&tree);track_sizing(&app);block_and_input(&tree);copied_description(&app,&tree);
+    placement_and_containing(&tree);mixed_intrinsic_floor(&tree);track_sizing(&app);block_and_input(&tree);copied_description(&app,&tree);
     io::printfn("Grid Element checks passed: copied tracks/refinement/ownership, nested responsive minmax/fit/rem/percent geometry, implicit dense flows, placement/containing blocks, DPI/scroll/hit/focus and atomic failure");
 }

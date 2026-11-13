@@ -88,7 +88,7 @@ fn bool? text_input(void* user, void* target, input::TextInput settings)
 {
     Trace* trace=user; trace.texts++; return false;
 }
-fn driver::Driver ops(Trace* trace) => {trace,&open,&close,&poll,&draw,&key,&text_input,null};
+fn driver::Driver ops(Trace* trace) => {trace,&open,&close,&poll,&draw,&key,&text_input,null,null};
 fn void? render(entity::Context{Model} value, el::ComposeContext context)
 {
     Model model=value.read()!;

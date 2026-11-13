@@ -78,7 +78,7 @@ fn backend::Decoded? decode(char[] bytes, backend::Format format)
     if (!acquired(status, frame) || fail_at == 7) return image::DECODE_FAILED~;
     uint width, height;
     if (((GetSize)frame.table[s::IWICBITMAPSOURCE_GETSIZE])(frame, &width, &height) < 0) return image::DECODE_FAILED~;
-    if (!width || !height || width > image::WIDTH || height > image::HEIGHT) return image::INVALID_IMAGE~;
+    if (!width || !height || width > image::MAX_DIMENSION || height > image::MAX_DIMENSION) return image::INVALID_IMAGE~;
     profile(factory, frame)!;
     if (fail_at == 8) return image::DECODE_FAILED~;
     status = ((Create)factory.table[s::IWICIMAGINGFACTORY_CREATEFORMATCONVERTER])(factory, &converter);

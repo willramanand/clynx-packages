@@ -18,7 +18,7 @@ fn driver::ModalPaint? repaint(void* value,parent::ModalTick tick) @private
     if(!window.visible||window.minimized||!window.bounds.width||!window.bounds.height)return{};
     parent::ModalScene scene=invocation.prepare(invocation.payload,app,window,tick.native_dirty)!;
     if(!scene.ready)return{};
-    bool presented=gpu::draw(invocation.renderer,scene.quads,scene.text,scene.images)!;
+    bool presented=gpu::draw(invocation.renderer,scene.quads,scene.text,scene.images,scene.image_pages)!;
     if(presented)(void)gpui::deliver_frame_callbacks(app)!;
     return{presented,false};
 }

@@ -51,7 +51,7 @@ fn controls::State? query(void* user,void* target)
     controls::State result={.bounds={0,0,100,80},.restore_bounds={0,0,100,80},.dpi=96,.scale=1,.awareness=controls::DpiAwareness.PER_MONITOR_V2,.active=terminal.active};
     if(fake.invalid)result.scale=0;return result;
 }
-fn native::Driver ops(Fake* fake)=>{fake,&open,&close,&poll,&draw,&key,&text_input,null};
+fn native::Driver ops(Fake* fake)=>{.user=fake,.open=&open,.close=&close,.poll=&poll,.draw=&draw,.key=&key,.text=&text_input};
 fn void? render(gpui::entity::Context{Model} model,e::ComposeContext builder)
 {
     Model value=model.read()!;gpui::FocusHandle focus=value.focus.upgrade()!;defer focus.release()!!;

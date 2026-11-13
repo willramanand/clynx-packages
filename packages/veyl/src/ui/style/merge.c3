@@ -65,22 +65,33 @@ fn Style overwrite(Style base,Refinement next) @private
     if(next.fields&(1UL<<57))base.opacity=next.values.opacity;
     if(next.fields&(1UL<<58))base.mouse_cursor=next.values.mouse_cursor;
     if(next.fields&(1UL<<59))base.text_rendering=next.values.text_rendering;
+    if(next.extended_fields&(1UL<<0))base.minimum_size.width=next.values.minimum_size.width;
+    if(next.extended_fields&(1UL<<1))base.minimum_size.height=next.values.minimum_size.height;
+    if(next.extended_fields&(1UL<<2))base.maximum_size.width=next.values.maximum_size.width;
+    if(next.extended_fields&(1UL<<3))base.maximum_size.height=next.values.maximum_size.height;
+    if(next.extended_fields&(1UL<<4))base.flex_basis=next.values.flex_basis;
+    if(next.extended_fields&(1UL<<5))base.aspect_ratio=next.values.aspect_ratio;
+    if(next.extended_fields&(1UL<<6))base.padding_edges=next.values.padding_edges;
+    if(next.extended_fields&(1UL<<7))base.layout_border=next.values.layout_border;
+    if(next.extended_fields&(1UL<<8))base.scrollbar_width=next.values.scrollbar_width;
+    if(next.extended_fields&(1UL<<9))base.gap_lengths=next.values.gap_lengths;
+    if(next.extended_fields&(1UL<<10))base.image_grayscale=next.values.image_grayscale;
     return base;
 }
 fn void? Refinement.validate(self) => el::validate_style_refinement(self);
 fn Refinement? Refinement.merge(self,Refinement later)
 {
-    if ((self.fields|later.fields)&~ALL_FIELDS) return INVALID_REFINEMENT~;
-    Refinement result={overwrite(self.values,later),self.fields|later.fields};
+    if (!self.valid_fields() || !later.valid_fields()) return INVALID_REFINEMENT~;
+    Refinement result={overwrite(self.values,later),self.fields|later.fields,self.extended_fields|later.extended_fields};
     result.validate()!; return result;
 }
 fn Refinement? Refinement.inherit(self,Refinement parent)
 {
-    if ((self.fields|parent.fields)&~ALL_FIELDS) return INVALID_REFINEMENT~;
-    parent.fields&=TEXT_FIELDS; return parent.merge(self);
+    if (!self.valid_fields() || !parent.valid_fields()) return INVALID_REFINEMENT~;
+    parent.fields&=TEXT_FIELDS; parent.extended_fields=0; return parent.merge(self);
 }
 fn Style? Refinement.resolve(self,Style base=style())
 { self.validate()!; Style result=overwrite(base,self); result.validate()!; return result; }
 fn Style? Style.refine(self,Refinement next) => next.resolve(self);
-fn Refinement Style.refinement(self) => {self,ALL_FIELDS};
+fn Refinement Style.refinement(self) => {self,ALL_FIELDS,EXTENDED_FIELDS};
 fn void? Style.validate(self) => self.refinement().validate();

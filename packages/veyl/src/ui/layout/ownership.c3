@@ -15,6 +15,9 @@ struct Engine { Registry* registry; Owner token; }
 struct WeakEngine { Registry* registry; WeakToken token; }
 struct LayoutId { ulong owner; ulong epoch; uint index; }
 struct Bounds { float x; float y; float width; float height; }
+struct BoxEdges { float left,top,right,bottom; }
+// Native resolved content insets include padding, border and reserved scrollbars.
+struct BoxInsets { BoxEdges content,border; }
 struct Info { uint nodes; ulong revision; ulong epoch; bool busy; }
 struct Record @private
 {
@@ -25,6 +28,7 @@ struct Record @private
     bool measured;
     Bounds relative;
     Bounds absolute;
+    BoxInsets insets;
     ulong computed_revision;
 }
 struct Data @private
@@ -158,4 +162,11 @@ fn Bounds? Engine.relative_bounds(self, LayoutId id)
     Data* data=access(self)!; Record* record=node(data,id)!;
     if (record.computed_revision != data.revision) return STALE_GEOMETRY~;
     return record.relative;
+}
+
+fn BoxInsets? Engine.box_insets(self,LayoutId id)
+{
+    Data* data=access(self)!;Record* record=node(data,id)!;
+    if(record.computed_revision!=data.revision)return STALE_GEOMETRY~;
+    return record.insets;
 }

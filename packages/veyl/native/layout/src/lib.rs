@@ -111,8 +111,18 @@ fn solve(nodes: &[Node], available: Size<AvailableSpace>, callback: MeasureFn,
     solve_tree(&parents, &styles, &intrinsic, available, callback, callback_context)
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct BoxEdges { left:f32, top:f32, right:f32, bottom:f32 }
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct BoxBounds { bounds:Bounds, content:BoxEdges, border:BoxEdges }
 fn solve_tree(parents: &[u32], styles: &[Style], intrinsic: &[Size<f32>],
     available: Size<AvailableSpace>, callback: MeasureFn, callback_context: *mut c_void) -> Result<Vec<Bounds>, i32> {
+    Ok(solve_tree_boxes(parents,styles,intrinsic,available,callback,callback_context)?.into_iter().map(|b|b.bounds).collect())
+}
+fn solve_tree_boxes(parents: &[u32], styles: &[Style], intrinsic: &[Size<f32>],
+    available: Size<AvailableSpace>, callback: MeasureFn, callback_context: *mut c_void) -> Result<Vec<BoxBounds>, i32> {
     if parents.is_empty() || parents.len() > LIMIT || styles.len() != parents.len() || intrinsic.len() != parents.len() { return Err(1); }
     let mut depths = vec![0; parents.len()];
     let mut children = vec![Vec::new(); parents.len()];
@@ -167,7 +177,11 @@ fn solve_tree(parents: &[u32], styles: &[Style], intrinsic: &[Size<f32>],
         let layout = tree.layout(id.unwrap()).map_err(|_| 2)?;
         if ![layout.location.x, layout.location.y].iter().all(|v| v.is_finite())
             || !nonnegative(layout.size.width) || !nonnegative(layout.size.height) { return Err(2); }
-        output.push(Bounds { x: layout.location.x, y: layout.location.y, width: layout.size.width, height: layout.size.height });
+        let border=BoxEdges{left:layout.border.left,top:layout.border.top,right:layout.border.right,bottom:layout.border.bottom};
+        let content=BoxEdges{left:border.left+layout.padding.left,top:border.top+layout.padding.top,
+            right:border.right+layout.padding.right+layout.scrollbar_size.width,bottom:border.bottom+layout.padding.bottom+layout.scrollbar_size.height};
+        if ![content.left,content.top,content.right,content.bottom,border.left,border.top,border.right,border.bottom].iter().all(|v|nonnegative(*v)){return Err(2);}
+        output.push(BoxBounds{bounds:Bounds { x: layout.location.x, y: layout.location.y, width: layout.size.width, height: layout.size.height },content,border});
     }
     Ok(output)
 }

@@ -17,6 +17,11 @@ fn void? Scene.scale_output(&self,float scale)
     {
         if (self.device_quads[i]) continue;
         if (!math::is_finite(q.x*scale) || !math::is_finite(q.y*scale) || !math::is_finite(q.width*scale) || !math::is_finite(q.height*scale)) return INVALID_RECT~;
+        if(q.paint_mode==3 || q.paint_mode==5)
+        {
+            float[10] geometry={q.shape_x,q.shape_y,q.shape_width,q.shape_height,q.radius,q.stroke,q.corner_tl,q.corner_tr,q.corner_br,q.corner_bl};
+            foreach(value:geometry)if(!math::is_finite(value*scale) || math::abs(value*scale)>float::max/16)return INVALID_RECT~;
+        }
     }
     foreach (i,&q : self.quads[:self.count])
     {

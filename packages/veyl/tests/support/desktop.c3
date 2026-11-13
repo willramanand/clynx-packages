@@ -1,2 +1,3 @@
 module platform::desktop;
-fn Driver system_driver() => {};
+import gpu;
+fn Driver system_driver(gpu::BackendPreference preference=gpu::BackendPreference.AUTO) => {};

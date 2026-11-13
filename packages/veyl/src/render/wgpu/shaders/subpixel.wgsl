@@ -22,6 +22,9 @@ struct Out {
         vec2f(0,1), vec2f(1,0), vec2f(1,1));
     var result: Out;
     result.position = vec4f(rect.xy + corners[index] * rect.zw, 0, 1);
+    if (style.w == 3) {
+        result.position = vec4f(shape.xy + corners[index].x * shape.zw + corners[index].y * style.xy, 0, 1);
+    }
     result.color = color;
     result.uv = uv.xy + corners[index] * uv.zw;
     result.shape = shape;
@@ -55,6 +58,7 @@ fn corrected_alpha(sample: vec3f, linear_ink: vec3f, contrast: f32, ratios: vec4
     return alpha + alpha * (vec3f(1) - alpha) * correction;
 }
 @fragment fn fs(in: Out) -> DualSource {
+    if (in.style.w == 3 && (any(in.position.xy < in.radii.xy) || any(in.position.xy >= in.radii.zw))) { discard; }
     var sample = textureLoad(coverage, vec2i(floor(in.uv)), 0).rgb;
     if (in.gradient.y == 1) { sample = sample.bgr; }
     let alpha = corrected_alpha(sample, in.color.rgb, in.gradient.x, in.color1);

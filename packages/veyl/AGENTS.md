@@ -13,13 +13,7 @@ sandboxing from these conventions. Main-thread ownership first; no Arc claim.
 Fast iteration: build/run + small ownership regression checks; broad platform,
 performance, IME and accessibility qualification deferred, never reported passed.
 Preserve upstream attribution when adapting source.
-Use at most three concurrent sub-agents, plus the orchestrator. Create fresh
-sub-agents for each bounded task; do not reuse agents across new tasks. Keep
-useful independent work assigned while available; do not manufacture busywork.
-Prefer lighter models for well-scoped work, stronger reasoning for hard reviews.
-Give each agent narrow context and explicit file ownership; do not revert peers.
-Require concise results and verification evidence; no nested delegation beyond
-the three-agent limit.
+No sub-agents. Preserve existing work and finish verification in the main thread.
 
 Efficiency: Windows behavior first; retain cross-platform boundaries/backlog.
 Port cohesive slices from pinned source; avoid speculative redesign.

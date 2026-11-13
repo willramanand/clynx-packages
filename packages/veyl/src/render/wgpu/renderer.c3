@@ -9,9 +9,6 @@ import accessibility,gpui::desktop,platform::preferences @public;
 import std::atomic, std::io, std::math, libc, input, text, render::color, image;
 import gpu::backend @public;
 
-// Explicit Windows policy. AUTO keeps the native library's ordinary selection.
-enum BackendPreference : uint { AUTO, WINDOWS_D3D12_FIRST }
-
 const char[*] SUBPIXEL_SHADER = $embed("shaders/subpixel.wgsl");
 const char[*] SHADER = $embed("shaders/quad.wgsl");
 fn w::WGPUCompositeAlphaMode? surface_alpha(w::WGPUCompositeAlphaMode[] modes) @private
@@ -44,6 +41,8 @@ struct State @private
     w::WGPUTexture image_atlas;
     w::WGPUTextureView image_view, coverage_view;
     w::WGPUBindGroup atlas_group;
+    w::WGPUBindGroupLayout atlas_layout;
+    ExtraImagePage[image::EXTRA_PAGE_LIMIT] extra_images;
     w::WGPUSurfaceConfiguration config;
     Atomic{uint} errors;
     bool configured,modal_polling;platform::preferences::FrameBinding frame_preferences;
@@ -91,7 +90,9 @@ fn void destroy(State* state) @private
     if (state.buffer) w::wgpuBufferRelease(state.buffer);
     if (state.pipeline) w::wgpuRenderPipelineRelease(state.pipeline);
     if (state.subpixel_pipeline) w::wgpuRenderPipelineRelease(state.subpixel_pipeline);
+    foreach (&page : state.extra_images) close_image_page(page);
     if (state.atlas_group) w::wgpuBindGroupRelease(state.atlas_group);
+    if (state.atlas_layout) w::wgpuBindGroupLayoutRelease(state.atlas_layout);
     if (state.coverage_view) w::wgpuTextureViewRelease(state.coverage_view);
     if (state.image_view) w::wgpuTextureViewRelease(state.image_view);
     if (state.image_atlas) w::wgpuTextureRelease(state.image_atlas);
@@ -240,7 +241,7 @@ fn void? create_pipeline(State* state) @private
     group_desc.entryCount = 3; group_desc.entries = &entries[0];
     w::WGPUBindGroupLayout group = w::wgpuDeviceCreateBindGroupLayout(state.device, &group_desc);
     if (!group) return INITIALIZATION_FAILED~;
-    defer w::wgpuBindGroupLayoutRelease(group);
+    state.atlas_layout=group;
     w::WGPUPipelineLayoutDescriptor pipeline_layout_desc = w::init_pipeline_layout_descriptor();
     pipeline_layout_desc.bindGroupLayoutCount = 1;
     pipeline_layout_desc.bindGroupLayouts = &group;
@@ -443,7 +444,7 @@ fn bool? poll_signal(RendererOwner owner, Input* input, bool wait, uint timeout_
 
 // Shared production path for surface drawing and explicit offscreen diagnostics.
 // Caller validates scene and nonzero dimensions before any native upload.
-fn void upload_scene(State* state,uint width,uint height,Quad[] quads,char[] pixels,char[] image_pixels) @private
+fn void upload_scene(State* state,uint width,uint height,Quad[] quads,char[] pixels,char[] image_pixels,image::Page[] image_pages={}) @private
 {
     w::WGPUTexelCopyTextureInfo destination = w::init_texel_copy_texture_info();
     destination.texture = state.atlas;
@@ -461,6 +462,7 @@ fn void upload_scene(State* state,uint width,uint height,Quad[] quads,char[] pix
     char[4] white_rgba = {255, 255, 255, 255};
     w::wgpuQueueWriteTexture(state.queue, &destination, image_pixels.len ? image_pixels.ptr : &white_rgba[0],
         image_pixels.len ? (usz)image_pixels.len : 4, &copy_layout, &copy_size);
+    upload_image_pages(state,image_pages);
     foreach (index, quad : quads)
     {
         state.staging[index] = quad;
@@ -468,6 +470,17 @@ fn void upload_scene(State* state,uint width,uint height,Quad[] quads,char[] pix
         state.staging[index].y = 1.0f - quad.y * 2.0f / (float)height;
         state.staging[index].width = quad.width * 2.0f / (float)width;
         state.staging[index].height = -quad.height * 2.0f / (float)height;
+        if(quad.paint_mode==3 || quad.paint_mode==5)
+        {
+            // Actual affine vertices use the same clip conversion as rect;
+            // corner4 remains the unchanged client-pixel fragment clip.
+            state.staging[index].shape_x=quad.shape_x*2.0f/(float)width-1;
+            state.staging[index].shape_y=1-quad.shape_y*2.0f/(float)height;
+            state.staging[index].shape_width=quad.shape_width*2.0f/(float)width;
+            state.staging[index].shape_height=-quad.shape_height*2.0f/(float)height;
+            state.staging[index].radius=quad.radius*2.0f/(float)width;
+            state.staging[index].stroke=-quad.stroke*2.0f/(float)height;
+        }
     }
     if (quads.len) w::wgpuQueueWriteBuffer(state.queue, state.buffer, 0, &state.staging[0], (usz)quads.len * Quad::size);
 }
@@ -496,8 +509,10 @@ fn void? encode_pass(State* state,Frame* frame,Quad[] quads,render::color::Linea
     while (first<(uint)quads.len)
     {
         bool subpixel=quads[first].image_mode==7;
+        uint page=quads[first].image_page;
         uint end=first+1;
-        while (end<(uint)quads.len && (quads[end].image_mode==7)==subpixel) end++;
+        while (end<(uint)quads.len && (quads[end].image_mode==7)==subpixel && quads[end].image_page==page) end++;
+        w::wgpuRenderPassEncoderSetBindGroup(frame.pass,0,page ? state.extra_images[page-1].group : state.atlas_group,0,null);
         w::wgpuRenderPassEncoderSetPipeline(frame.pass,subpixel ? state.subpixel_pipeline : state.pipeline);
         w::wgpuRenderPassEncoderDraw(frame.pass,6,end-first,0,first);
         first=end;
@@ -512,15 +527,16 @@ fn void? submit_frame(State* state,Frame* frame) @private
     w::wgpuQueueSubmit(state.queue, 1, &frame.commands);
 }
 
-fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] image_pixels = {}) @nodiscard
+fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] image_pixels = {},image::Page[] image_pages={}) @nodiscard
 {
     State* state = state_for(owner)!;
-    validate_scene(quads, pixels, image_pixels)!;
+    validate_scene(quads, pixels, image_pixels,image_pages)!;
     validate_subpixel_support(state,quads,state.background.requested==windowing::BackgroundAppearance.OPAQUE)!;
     input::Size actual=refresh_surface_extent(state)!;
     uint width = actual.width;
     uint height = actual.height;
     if (!width || !height) return false;
+    prepare_image_pages(state,image_pages)!;
     RendererOwner preference_pin;
     if(state.frame_preferences.policy==platform::preferences::FollowPolicy.FOLLOW_SYSTEM&&state.frame_preferences.dirty)preference_pin=owner.clone()!;
     defer if(preference_pin.registry)preference_pin.release()!!;
@@ -552,7 +568,7 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] imag
         return RENDER_FAILED~;
     }
     state.retries = 0;
-    upload_scene(state,width,height,quads,pixels,image_pixels);
+    upload_scene(state,width,height,quads,pixels,image_pixels,image_pages);
     render::color::Linear clear=background_clear(state)!;
     encode_pass(state,&frame,quads,clear)!;
     submit_frame(state,&frame)!;

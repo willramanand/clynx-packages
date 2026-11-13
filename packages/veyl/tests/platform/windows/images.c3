@@ -59,7 +59,7 @@ fn void run()
     for (sz i = 0; i + 9 < oversized.len; i++)
     {
         if (oversized[i] != 255 || oversized[i + 1] != 192) continue;
-        oversized[i + 7] = 2; oversized[i + 8] = 1; found = true; break;
+        oversized[i + 7] = (char)((image::MAX_DIMENSION+1)>>8); oversized[i + 8] = (char)(image::MAX_DIMENSION+1); found = true; break;
     }
     check(found && @fault_is(image::decode(&registry, oversized), image::INVALID_IMAGE), "Native JPEG dimensions reject before RGBA conversion allocation");
     image::Owner[64] owners;

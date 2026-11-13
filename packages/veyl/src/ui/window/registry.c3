@@ -24,6 +24,7 @@ struct Record @private
     input::Size desktop_size; bool dpi_known;
     desktop::Attachment desktop;preferences::FrameBinding frame_preferences;
     WindowPropertyStore* properties;
+    NextFrameState* next_frames;
     KeyDispatchState* key_dispatch;
     input::typed_bindings::Keymap* typed_keymap;
     input::typed_named_bindings::NamedKeymap* typed_named_source;ulong typed_named_identity;
@@ -152,8 +153,9 @@ fn AnyWindowHandle? AnyWindowHandle.replace_root(self, views::AnyView* source)
 fn void? AnyWindowHandle.remove(self)
 {
     Record* record=access(self)!; Registry* registry=self.registry;
-    if (record.access != Access.NONE || record.desktop_busy || record.focus_dispatching || registry.mutating || record.tree.state.active || el::listener_tree_busy(&record.tree)) return WINDOW_BUSY~;
+    if (record.access != Access.NONE || record.desktop_busy || record.focus_dispatching || (record.next_frames&&record.next_frames.delivering) || registry.mutating || record.tree.state.active || el::listener_tree_busy(&record.tree)) return WINDOW_BUSY~;
     registry.mutating=true; defer registry.mutating=false;
+    retire_next_frames(self,record);
     gpui::retire_focus_observers(registry.app,window_route(self));
     gpui::retire_window_lifecycle(registry.app,window_route(self));
     gpui::retire_current_window_route(registry.app,window_route(self));
@@ -168,7 +170,7 @@ fn void? Registry.remove_all(&self)
 {
     registry_ok(self)!;
     if (self.mutating) return WINDOW_BUSY~;
-    foreach (slot : self.slots) if (slot.record && (slot.record.access != Access.NONE || slot.record.desktop_busy || slot.record.focus_dispatching || slot.record.tree.state.active || el::listener_tree_busy(&slot.record.tree))) return WINDOW_BUSY~;
+    foreach (slot : self.slots) if (slot.record && (slot.record.access != Access.NONE || slot.record.desktop_busy || slot.record.focus_dispatching || (slot.record.next_frames&&slot.record.next_frames.delivering) || slot.record.tree.state.active || el::listener_tree_busy(&slot.record.tree))) return WINDOW_BUSY~;
     while (self.count)
     {
         uint index=64; ulong latest=0;

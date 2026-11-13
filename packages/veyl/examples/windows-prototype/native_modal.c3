@@ -13,7 +13,7 @@ fn desktop::ModalScene? prepare_native_modal(Session* session,gpui::App* app,win
     {session.maximized=window.maximized;session.fullscreen=window.fullscreen;session.app.invalidate()!;}
     if(native_dirty)session.app.invalidate()!;
     bool repaint=session.refresh()!;
-    return{.quads=session.tree.quads()!,.text=session.tree.text_pixels()!,.images=session.tree.image_pixels()!,.ready=repaint};
+    return{.quads=session.tree.quads()!,.text=session.tree.text_pixels()!,.images=session.tree.image_pixels()!,.ready=repaint,.image_pages=session.tree.image_pages()!};
 }
 fn void? check_native_modal(Session* session)
 {

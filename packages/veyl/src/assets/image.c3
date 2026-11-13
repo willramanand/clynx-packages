@@ -7,6 +7,10 @@ excuse { INVALID_IMAGE, CAPACITY, WRONG_THREAD, REGISTRY_CLOSED, REGISTRY_MOVED,
 const WIDTH = 512;
 const HEIGHT = 512;
 const CHANNELS = 4;
+// Static resource bound is independent of the compact shared glyph/image page.
+const MAX_DIMENSION = 4096;
+const EXTRA_PAGE_LIMIT = 7;
+const EXTRA_PAGE_BYTES = 64 * 1024 * 1024;
 struct Size { uint width, height; }
 struct Resource @private { char[] pixels; Size size; uint thread; ulong identity; }
 fn void Resource.dispose(&self)
@@ -49,7 +53,7 @@ fn void? Registry.close(&self)
 fn Owner? rgba(Registry* registry, uint width, uint height, char[] pixels)
 {
     registry_ok(registry)!;
-    if (!width || !height || width > WIDTH || height > HEIGHT || pixels.len != (sz)width * height * CHANNELS) return INVALID_IMAGE~;
+    if (!width || !height || width > MAX_DIMENSION || height > MAX_DIMENSION || pixels.len != (sz)width * height * CHANNELS) return INVALID_IMAGE~;
     if (next_image_identity == ulong::max) return IDENTITY_EXHAUSTED~;
     Resource candidate = {.pixels = mem::new_array(char, pixels.len), .size = {width, height},
         .thread = registry.thread, .identity = next_image_identity};

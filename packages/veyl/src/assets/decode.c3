@@ -1,6 +1,6 @@
 module image;
 import image::backend @public, std::hash::crc32;
-const MAX_ENCODED = 4 * 1024 * 1024;
+const MAX_ENCODED = 80 * 1024 * 1024;
 
 fn bool chunk_letter(char byte) @private => (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z');
 fn void? png_preflight(char[] bytes) @private
@@ -29,7 +29,7 @@ fn void? png_preflight(char[] bytes) @private
                 if (header || length != 13) return INVALID_IMAGE~;
                 uint width = big32(bytes, start);
                 uint height = big32(bytes, start + 4);
-                if (!width || !height || width > WIDTH || height > HEIGHT) return INVALID_IMAGE~;
+                if (!width || !height || width > MAX_DIMENSION || height > MAX_DIMENSION) return INVALID_IMAGE~;
                 depth = bytes[start + 8]; color = bytes[start + 9];
                 bool valid = (color == 0 && (depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16)) ||
                     (color == 3 && (depth == 1 || depth == 2 || depth == 4 || depth == 8)) ||

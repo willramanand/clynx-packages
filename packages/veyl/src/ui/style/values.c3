@@ -16,9 +16,16 @@ struct OptionalColor { ui::Color color; bool enabled; }
 struct Shrink { float weight; bool enabled; }
 struct SelfAlign { el::Align value; bool enabled; }
 struct ColorGlyphs { bool enabled; uint palette; }
-enum Field : uint { WIDTH, HEIGHT, MARGIN_LEFT, INSET_LEFT, MARGIN_TOP, INSET_TOP, MARGIN_RIGHT, INSET_RIGHT, MARGIN_BOTTOM, INSET_BOTTOM, CONTAINER, REVERSE, WRAP, PADDING, GAP, LINE_GAP, GROW, SHRINK, ALIGN, ALIGN_SELF, ALIGN_CONTENT, JUSTIFY, POSITION, CLIP, SCROLL_X, SCROLL_Y, FILL, HOVER, PRESSED, FOCUS, BORDER_LEFT, BORDER_TOP, BORDER_RIGHT, BORDER_BOTTOM, BORDER_COLOR, BORDER_STYLE, CORNER_TOP_LEFT, CORNER_TOP_RIGHT, CORNER_BOTTOM_RIGHT, CORNER_BOTTOM_LEFT, TEXT_COLOR, FONT, FONT_SIZE, LINE_HEIGHT, LETTER_SPACING, TEXT_WRAP, TEXT_ALIGN, TEXT_OVERFLOW, LINE_CLAMP, COLOR_GLYPHS, GRID_OPTIONS, GRID_COLUMN, GRID_ROW, GRID_ALIGN_ITEMS, GRID_JUSTIFY_ITEMS, GRID_ALIGN_SELF, GRID_JUSTIFY_SELF, OPACITY, CURSOR, TEXT_RENDERING }
-const FIELD_COUNT=60;
-const ALL_FIELDS=(1UL<<FIELD_COUNT)-1;
+struct PaddingEdges { ui::layout::MetricEdges edges; bool enabled; }
+struct GapLengths { ui::layout::MetricSize lengths; bool enabled; }
+struct LayoutBorder { ui::layout::MetricEdges edges; bool enabled; }
+struct AspectRatio { float ratio; bool enabled; }
+enum Field : uint { WIDTH, HEIGHT, MARGIN_LEFT, INSET_LEFT, MARGIN_TOP, INSET_TOP, MARGIN_RIGHT, INSET_RIGHT, MARGIN_BOTTOM, INSET_BOTTOM, CONTAINER, REVERSE, WRAP, PADDING, GAP, LINE_GAP, GROW, SHRINK, ALIGN, ALIGN_SELF, ALIGN_CONTENT, JUSTIFY, POSITION, CLIP, SCROLL_X, SCROLL_Y, FILL, HOVER, PRESSED, FOCUS, BORDER_LEFT, BORDER_TOP, BORDER_RIGHT, BORDER_BOTTOM, BORDER_COLOR, BORDER_STYLE, CORNER_TOP_LEFT, CORNER_TOP_RIGHT, CORNER_BOTTOM_RIGHT, CORNER_BOTTOM_LEFT, TEXT_COLOR, FONT, FONT_SIZE, LINE_HEIGHT, LETTER_SPACING, TEXT_WRAP, TEXT_ALIGN, TEXT_OVERFLOW, LINE_CLAMP, COLOR_GLYPHS, GRID_OPTIONS, GRID_COLUMN, GRID_ROW, GRID_ALIGN_ITEMS, GRID_JUSTIFY_ITEMS, GRID_ALIGN_SELF, GRID_JUSTIFY_SELF, OPACITY, CURSOR, TEXT_RENDERING, RESERVED60, RESERVED61, RESERVED62, RESERVED63, MIN_WIDTH, MIN_HEIGHT, MAX_WIDTH, MAX_HEIGHT, FLEX_BASIS, ASPECT_RATIO, PADDING_EDGES, LAYOUT_BORDER, SCROLLBAR_WIDTH, GAP_LENGTHS, IMAGE_GRAYSCALE }
+// Low-word authoring remains compatible; 60..63 stay reserved and rejected.
+const FIELD_COUNT=75;
+const LOW_FIELD_COUNT=60;
+const EXTENDED_FIELDS=(1UL<<11)-1;
+const ALL_FIELDS=(1UL<<LOW_FIELD_COUNT)-1;
 const TEXT_FIELDS=(1UL<<40)|(1UL<<41)|(1UL<<42)|(1UL<<43)|(1UL<<44)|(1UL<<45)|(1UL<<46)|(1UL<<47)|(1UL<<48)|(1UL<<49)|(1UL<<59);
 struct Style
 {
@@ -78,11 +85,28 @@ struct Style
     ui::layout::GridOptions grid_options;
     ui::layout::GridRange grid_column,grid_row;
     ui::layout::Align grid_align_items,grid_justify_items,grid_align_self,grid_justify_self;
+    ui::layout::Dimensions minimum_size,maximum_size;
+    ui::layout::Dimension flex_basis;
+    PaddingEdges padding_edges;
+    GapLengths gap_lengths;
+    LayoutBorder layout_border;
+    AspectRatio aspect_ratio;
+    ui::layout::Metric scrollbar_width;
+    bool image_grayscale;
 }
-struct Refinement { Style values; ulong fields; }
+struct Refinement { Style values; ulong fields; ulong extended_fields; }
 fn Style style() => {.opacity=1,.font_size=16,.text_color={0,0,0,1}};
 fn Refinement refinement() => {};
+fn bool Refinement.valid_fields(self) => !(self.fields&~ALL_FIELDS) && !(self.extended_fields&~EXTENDED_FIELDS);
+fn bool valid_field(Field field) @private => (uint)field<LOW_FIELD_COUNT || ((uint)field>=64 && (uint)field<FIELD_COUNT);
 fn bool? Refinement.has(self,Field field)
-{ if ((self.fields&~ALL_FIELDS) || (uint)field>=FIELD_COUNT) return INVALID_REFINEMENT~; return (self.fields&(1UL<<(uint)field))!=0; }
+{
+    if(!self.valid_fields() || !valid_field(field))return INVALID_REFINEMENT~;
+    return (uint)field<64 ? (self.fields&(1UL<<(uint)field))!=0 : (self.extended_fields&(1UL<<((uint)field-64)))!=0;
+}
 fn Refinement? Refinement.unset(self,Field field)
-{ if ((self.fields&~ALL_FIELDS) || (uint)field>=FIELD_COUNT) return INVALID_REFINEMENT~; self.fields&=~(1UL<<(uint)field); return self; }
+{
+    if(!self.valid_fields() || !valid_field(field))return INVALID_REFINEMENT~;
+    if((uint)field<64){self.fields&=~(1UL<<(uint)field);}else{self.extended_fields&=~(1UL<<((uint)field-64));}
+    return self;
+}

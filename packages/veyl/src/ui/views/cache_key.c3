@@ -22,7 +22,7 @@ fn CacheKey cache_key(el::State* state,uint root) @private
     foreach(&node : state.nodes[:state.node_count])
     {
         if(!el::path_ancestor(node.path,key.path))continue;
-        key.ancestors[key.count++]={node.layout_bounds,node.layout_padding,node.style.clips,node.style.scrolls_x,node.style.scrolls,node.style.has_opacity ? node.style.paint_opacity:1,node.style.text_rendering_mode,node.style.has_text_rendering_mode};
+        key.ancestors[key.count++]={node.layout_bounds,node.layout_padding,node.layout_insets,node.style.clips,node.style.scrolls_x,node.style.scrolls,node.style.has_opacity ? node.style.paint_opacity:1,node.style.text_rendering_mode,node.style.has_text_rendering_mode};
     }
     return key;
 }

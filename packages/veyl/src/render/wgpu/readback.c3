@@ -1,7 +1,7 @@
 // Internal, opt-in GPU diagnostic. No window, surface or presentation.
 // Native mapping follows pinned wgpu-native v29.0.1.1 src/lib.rs callbacks.
 module gpu;
-import wgpu::raw @public, platform,platform::windowing, render::color, std::atomic, std::io;
+import image,wgpu::raw @public, platform,platform::windowing, render::color, std::atomic, std::io;
 alias w = module wgpu::raw;
 
 struct MapMailbox @private
@@ -67,16 +67,17 @@ fn void? Offscreen.close(&self)
 }
 // sRGB attachment bytes: RGB contains encoded premultiplied linear color when
 // the clear alpha is zero. This is deliberately not a straight-alpha PNG API.
-fn void? Offscreen.capture_background(&self,platform::windowing::BackgroundAppearance appearance,Quad[] quads,char[] output,char[] pixels={},char[] image_pixels={})
-{self.capture(quads,output,pixels,image_pixels,appearance.clear_color()!)!;}
-fn void? Offscreen.capture(&self,Quad[] quads,char[] output,char[] pixels={},char[] image_pixels={},color::Linear clear={0,0,0,1})
+fn void? Offscreen.capture_background(&self,platform::windowing::BackgroundAppearance appearance,Quad[] quads,char[] output,char[] pixels={},char[] image_pixels={},image::Page[] image_pages={})
+{self.capture(quads,output,pixels,image_pixels,appearance.clear_color()!,image_pages)!;}
+fn void? Offscreen.capture(&self,Quad[] quads,char[] output,char[] pixels={},char[] image_pixels={},color::Linear clear={0,0,0,1},image::Page[] image_pages={})
 {
     self.validate()!;
     if (output.len != (sz)self.width*self.height*4 || !clear.bounded() || self.captures==64) return INVALID_SCENE~;
-    validate_scene(quads,pixels,image_pixels)!;
+    validate_scene(quads,pixels,image_pixels,image_pages)!;
     State* state=self.state;
     validate_subpixel_support(state,quads)!;
     if (state.errors.load()) return RENDER_FAILED~;
+    prepare_image_pages(state,image_pages)!;
     Frame frame;
     defer close_frame(&frame);
     w::WGPUTextureDescriptor target=w::init_texture_descriptor();
@@ -92,7 +93,7 @@ fn void? Offscreen.capture(&self,Quad[] quads,char[] output,char[] pixels={},cha
     w::WGPUBuffer buffer=w::wgpuDeviceCreateBuffer(state.device,&descriptor);
     if (!buffer) return RENDER_FAILED~;
     defer w::wgpuBufferRelease(buffer);
-    upload_scene(state,self.width,self.height,quads,pixels,image_pixels);
+    upload_scene(state,self.width,self.height,quads,pixels,image_pixels,image_pages);
     encode_pass(state,&frame,quads,clear)!;
     w::WGPUTexelCopyTextureInfo source=w::init_texel_copy_texture_info(); source.texture=frame.texture;
     w::WGPUTexelCopyBufferInfo destination=w::init_texel_copy_buffer_info(); destination.buffer=buffer;

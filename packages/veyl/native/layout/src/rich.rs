@@ -169,6 +169,28 @@ pub unsafe extern "C" fn gpui_c3_layout_compute_v2(version:u32,nodes: *const Ric
         Err(_) => 3,
     }
 }
+/// Fixed-layout private packets and borrowed callbacks; output is success-only.
+#[no_mangle]
+pub unsafe extern "C" fn gpui_c3_layout_compute_v3(version:u32,nodes: *const RichNode, count: u32, space: *const Space,
+    callback: MeasureFn, context: *mut c_void, output: *mut BoxBounds, capacity: u32) -> i32 {
+    if version!=3 {return 1;}
+    if nodes.is_null() || output.is_null() || space.is_null() || callback.is_none() || context.is_null()
+        || count == 0 || count as usize > LIMIT || capacity < count { return 1; }
+    let width = match decode_space((*space).width_kind,(*space).width) { Ok(value) => value, Err(code) => return code };
+    let height = match decode_space((*space).height_kind,(*space).height) { Ok(value) => value, Err(code) => return code };
+    match catch_unwind(AssertUnwindSafe(|| -> Result<Vec<BoxBounds>,i32> {
+        let nodes = std::slice::from_raw_parts(nodes,count as usize);
+        let mut parents = Vec::with_capacity(nodes.len());
+        let mut styles = Vec::with_capacity(nodes.len());
+        for node in nodes { parents.push(node.parent); styles.push(style(&node.style)?); }
+        let intrinsic = vec![Size::ZERO;nodes.len()];
+        solve_tree_boxes(&parents,&styles,&intrinsic,Size { width,height },callback,context)
+    })) {
+        Ok(Ok(bounds)) => { std::ptr::copy_nonoverlapping(bounds.as_ptr(),output,bounds.len()); 0 },
+        Ok(Err(code)) => code,
+        Err(_) => 3,
+    }
+}
 #[no_mangle]
 pub extern "C" fn gpui_c3_layout_abi(field: u32) -> u32 {
     use std::mem::{size_of,align_of,offset_of};
@@ -183,6 +205,9 @@ pub extern "C" fn gpui_c3_layout_abi(field: u32) -> u32 {
         11 => size_of::<Track>() as u32, 12 => size_of::<Tracks>() as u32,
         13 => (offset_of!(RichNode,style)+offset_of!(RichStyle,grid_columns)) as u32,
         14 => (offset_of!(RichNode,style)+offset_of!(RichStyle,justify_self)) as u32,
+        15 => size_of::<BoxBounds>() as u32,
+        16 => offset_of!(BoxBounds,content) as u32,
+        17 => offset_of!(BoxBounds,border) as u32,
         _ => 0,
     }
 }

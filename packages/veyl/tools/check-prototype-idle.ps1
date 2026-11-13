@@ -87,13 +87,27 @@ try {
     $content=Read-IdleLog $stdout
     $components=[regex]::Match($content,'(?m)^MEMORY_COMPONENTS (.+)$').Groups[1].Value|ConvertFrom-Json
     $stages=@([regex]::Matches($content,'(?m)^MEMORY_STAGE (.+)$')|ForEach-Object{$_.Groups[1].Value|ConvertFrom-Json})
-    $adapter=[regex]::Match($content,'(?m)^ADAPTER (.+)$').Groups[1].Value|ConvertFrom-Json
+    $adapters=@([regex]::Matches($content,'(?m)^ADAPTER (.+)$')|ForEach-Object{$_.Groups[1].Value|ConvertFrom-Json})
+    $adapter=if($adapters.Count){$adapters[0]}else{$null}
     $stageNames=@('before_session','session_initialized','native_window_created','instance_created','surface_created','adapter_selected','device_created','surface_configured','pipeline_created','gpu_opened','first_composed','first_presented','settled_idle','renderer_released','session_released')
     if($BackendSelection -eq 'D3D12Fallback'){$stageNames=@('before_session','session_initialized','native_window_created','instance_created','surface_created','adapter_selected','device_created','preferred_attempt_released')+$stageNames[2..14]}
+    $hostWorkbench=$components.window_count -eq 2
+    if($hostWorkbench) {
+        $gpuStages=@('native_window_created','instance_created','surface_created','adapter_selected','device_created','surface_configured','pipeline_created')
+        if($BackendSelection -eq 'D3D12Fallback'){$gpuStages=@('native_window_created','instance_created','surface_created','adapter_selected','device_created','preferred_attempt_released')+$gpuStages}
+        $stageNames=@('before_session','session_initialized')+$gpuStages+$gpuStages+@('gpu_opened','first_composed','first_presented','settled_idle','host_released','session_released')
+        if($adapters.Count -ne 2 -or $adapters[0].window -ne 1 -or $adapters[1].window -ne 2 -or $components.live_gpu_devices -ne 2){throw 'Workbench requires two observed Host windows and two live GPU devices.'}
+        $gpuRecords=@($stages|Where-Object {$_.stage -in $gpuStages})
+        if(($gpuRecords.window -join ',') -cne ((@(1)*$gpuStages.Count+@(2)*$gpuStages.Count) -join ',')){throw 'GPU memory stages must stay grouped by their owning Host window.'}
+    }
     if(!$adapter -or (($stages.stage -join ',') -cne ($stageNames -join ','))){throw 'Missing or out-of-order memory stage/adapter observations.'}
-    if($BackendSelection -eq 'D3D12First' -and $adapter.backend -ne 4){throw 'Preferred backend did not initialize on this adapter; no D3D12 reduction case.'}
+    if($BackendSelection -eq 'D3D12First' -and @($adapters|Where-Object {$_.backend -ne 4}).Count){throw 'Preferred backend did not initialize on every adapter; no D3D12 reduction case.'}
     $observed=[regex]::Match($content,'(?m)^IDLE_RESULT (.+)$').Groups[1].Value|ConvertFrom-Json
     if(!$observed -or $samples.Count -lt 2){throw 'Missing idle observation or process samples.'}
+    if($hostWorkbench) {
+        $attempts=if($BackendSelection -eq 'D3D12Fallback'){4}else{2}
+        if($observed.window_count -ne 2 -or $observed.live_gpu_devices -ne 2 -or $observed.device_creation_attempts -ne $attempts){throw 'Workbench window/device ownership or creation attempts differ from the selected policy.'}
+    }
     if($observed.visible -or $observed.active -or $observed.rapid_polls_under_5ms -or $observed.input_batches -or $observed.events -or $observed.redraws -or $observed.frames -or $observed.zero_waits){throw 'Hidden settled-idle invariants failed.'}
     $first=$samples[0];$last=$samples[$samples.Count-1];$seconds=$last.elapsed_s-$first.elapsed_s;$cpu=$last.cpu_s-$first.cpu_s
     if($seconds -le 0 -or $cpu -lt 0){throw 'Invalid process CPU sample interval.'}
@@ -101,7 +115,8 @@ try {
     foreach($sample in $samples){$peakWorking=[Math]::Max($peakWorking,[long]$sample['working_set_bytes']);$peakPrivate=[Math]::Max($peakPrivate,[long]$sample['private_bytes'])}
     if($peakWorking -le 0 -or $peakPrivate -le 0){throw 'Missing process memory counters.'}
     foreach($record in $records){if((Get-FileHash "$inputRoot/$($record.path)" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $record.sha256){throw "Idle observation input changed during measurement: $($record.path)"}}
-    $report=[ordered]@{requested_backend=$BackendSelection;wave_manifest_sha256=$manifestHash;measurement_script_sha256=(Get-FileHash $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();scope='Hidden owned window; one initial GPU presentation, no visible/active window; not visible-compositor qualification';binary_sha256=(Get-FileHash "$output/prototype-idle.exe" -Algorithm SHA256).Hash.ToLowerInvariant();logical_processors=[Environment]::ProcessorCount;sample_seconds=$seconds;cpu_seconds=$cpu;cpu_percent_one_core=100*$cpu/$seconds;cpu_percent_normalized=100*$cpu/$seconds/[Environment]::ProcessorCount;peak_sampled_working_set_bytes=$peakWorking;peak_sampled_private_bytes=$peakPrivate;components=$components;adapter=$adapter;memory_stages=$stages;observed=$observed;samples=$samples}
+    $scope=if($hostWorkbench){'Two hidden Host-owned workbench windows, shared model/root ownership, two live GPU devices and initial presentations; host_released includes native GPU targets plus retained Window trees/roots; not comparable to the historical single-window footprint or visible-compositor qualification.'}else{'Historical hidden owned window; one initial GPU presentation, no visible/active window; not visible-compositor qualification'}
+    $report=[ordered]@{requested_backend=$BackendSelection;wave_manifest_sha256=$manifestHash;measurement_script_sha256=(Get-FileHash $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();scope=$scope;binary_sha256=(Get-FileHash "$output/prototype-idle.exe" -Algorithm SHA256).Hash.ToLowerInvariant();logical_processors=[Environment]::ProcessorCount;sample_seconds=$seconds;cpu_seconds=$cpu;cpu_percent_one_core=100*$cpu/$seconds;cpu_percent_normalized=100*$cpu/$seconds/[Environment]::ProcessorCount;peak_sampled_working_set_bytes=$peakWorking;peak_sampled_private_bytes=$peakPrivate;components=$components;adapter=$adapter;adapters=$adapters;memory_stages=$stages;observed=$observed;samples=$samples}
     [IO.File]::WriteAllText("$output/idle-report-$tag.json",($report|ConvertTo-Json -Depth 8))
     if($BackendSelection -eq 'Auto'){Copy-Item -LiteralPath "$output/idle-report-$tag.json" -Destination "$output/idle-report.json" -Force}
     $report.Remove('samples');$report|ConvertTo-Json -Depth 5

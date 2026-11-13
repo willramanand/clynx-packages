@@ -8,11 +8,11 @@ fn uint big32(char[] bytes, sz offset) @private =>
     ((uint)bytes[offset] << 24) | ((uint)bytes[offset + 1] << 16) | ((uint)bytes[offset + 2] << 8) | bytes[offset + 3];
 fn Size? qoi_preflight(char[] bytes) @private
 {
-    if (bytes.len < 23 || bytes.len > (sz)WIDTH * HEIGHT * 5 + 22) return INVALID_IMAGE~;
+    if (bytes.len < 23 || bytes.len > (sz)MAX_DIMENSION * MAX_DIMENSION * 5 + 22) return INVALID_IMAGE~;
     if (bytes[0] != 'q' || bytes[1] != 'o' || bytes[2] != 'i' || bytes[3] != 'f') return INVALID_IMAGE~;
     uint width = big32(bytes, 4);
     uint height = big32(bytes, 8);
-    if (!width || !height || width > WIDTH || height > HEIGHT || (bytes[12] != 3 && bytes[12] != 4) || bytes[13] > 1) return INVALID_IMAGE~;
+    if (!width || !height || width > MAX_DIMENSION || height > MAX_DIMENSION || (bytes[12] != 3 && bytes[12] != 4) || bytes[13] > 1) return INVALID_IMAGE~;
     if (bytes[13] == 1) return UNSUPPORTED_FORMAT~;
     sz remaining = (sz)width * height;
     sz end = bytes.len - 8;

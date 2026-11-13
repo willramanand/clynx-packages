@@ -1,5 +1,5 @@
 module ui::dynamic;
-import ui,ui::elements @public,ui::layout,gpui @public,gpu,std::math;
+import ui,ui::elements @public,ui::layout,gpui @public,gpu,image,std::math;
 alias el=module ui::elements;
 alias ly=module ui::layout;
 fn Data*? manual_data(ManualElement element,bool mutating=true) @private
@@ -183,6 +183,8 @@ fn el::Tree*? manual_output(ManualElement owner) @private
 fn gpu::Quad[]? ManualElement.quads(self) => manual_output(self)!.quads();
 fn char[]? ManualElement.text_pixels(self) => manual_output(self)!.text_pixels();
 fn char[]? ManualElement.image_pixels(self) => manual_output(self)!.image_pixels();
+// Borrowed until the next successful manual commit or final release.
+fn image::Page[]? ManualElement.image_pages(self) => manual_output(self)!.image_pages();
 fn el::Hit? ManualElement.hit(self,float x,float y) => manual_output(self)!.hit(x,y);
 fn ui::Rect? ManualElement.committed_bounds(self)
 {

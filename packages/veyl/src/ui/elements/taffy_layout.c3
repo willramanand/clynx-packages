@@ -159,7 +159,7 @@ fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
     uint flow_count=0;
     uint layer_count=2;
     bool list=node.uniform || node.variable;
-    if (!list)
+    if (!list && !node.custom.post_layout)
     {
         double grow=0; double shrink=0;
         for (uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)
@@ -168,7 +168,7 @@ fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
             if (child_style.placement != Placement.ABSOLUTE) { grow+=child_style.grow_weight; shrink+=child_style.shrink_weight; }
             frame_ly::LayoutId child_id=request_frame_node(pass,child-1)!;
             children[count++]=child_id;
-            if (child_style.placement == Placement.ABSOLUTE) { layers[layer_count++]=child_id; }
+            if (child_style.placement == Placement.ABSOLUTE && !(node.style.is_grid && has_grid_placement(child_style))) { layers[layer_count++]=child_id; }
             else { flow_children[flow_count++]=child_id; }
         }
         // The native algorithm uses f32 coefficient sums. Reject values outside
@@ -177,14 +177,9 @@ fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
     }
     bool content=node.content_width > 0 || node.content_height > 0 ||
         (node.custom.payload && (!count || node.custom.measure));
-    // Mixed own content uses the existing one-cell overlay wrapper. Its absolute
-    // children keep the outer padding box, but cannot name authored grid lines
-    // that belong to the nested flow grid. Reject before any geometry commits.
-    if(content && count && node.style.is_grid)
-    {
-        for(uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)
-        {Element e=state.nodes[child-1].style;if(e.placement==Placement.ABSOLUTE && has_grid_placement(e))return INVALID_ELEMENT~;}
-    }
+    // Line-placed absolute children belong to the authored grid below. Ordinary
+    // absolute children retain the outer padding-box containing block. The
+    // overlay still preserves max(own content, flow) intrinsic sizing.
     bool inferred=(node.uniform && node.uniform_options.sizing == UniformSizing.INFER) || (node.variable && node.variable_options.sizing == ListSizing.INFER);
     // GPUI's inferred content viewport participates in ordinary flex shrinking.
     // Preserve this default without changing fixed-size C3 elements; an explicit
@@ -196,7 +191,7 @@ fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
         // Content and child flow share the same content box. Grid gives their
         // maximum natural extent without adding a fake text row to child flow.
         frame_ly::Style flow={.direction=style.direction,.wrap=style.wrap,.align_items=style.align_items,
-            .align_content=style.align_content,.justify_content=style.justify_content,.gap=style.gap,
+            .align_content=style.align_content,.justify_content=style.justify_content,.gap=style.gap,.gap_lengths=style.gap_lengths,.has_gap_lengths=style.has_gap_lengths,
             .grid_column={.start=frame_ly::grid_line(1)},.grid_row={.start=frame_ly::grid_line(1)},
             .min_size={frame_ly::pixels(0),frame_ly::pixels(0)}};
         if(node.style.is_grid || node.style.is_block)
@@ -207,7 +202,7 @@ fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
         frame_ly::LayoutId own_id=state.layout_engine.request_measured(own)!;
         pass.source[own_id.index]=index+1;
         layers[0]=flow_id; layers[1]=own_id;
-        style.display=frame_ly::Display.GRID; style.columns=1; style.rows=1; style.grid={}; style.gap={};
+        style.display=frame_ly::Display.GRID; style.columns=1; style.rows=1; style.grid={}; style.gap={};style.gap_lengths={};style.has_gap_lengths=false;
         style.align_items=frame_ly::Align.STRETCH; style.justify_items=frame_ly::Align.STRETCH; style.align_content=frame_ly::ContentAlign.STRETCH; style.justify_content=frame_ly::ContentAlign.STRETCH;
         id=state.layout_engine.request(style,layers[:layer_count])!;
     }
@@ -217,10 +212,10 @@ fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
     pass.ids[index]=id; pass.included[index]=true;
     return id;
 }
-fn void? solve_frame_subtree(State* state, uint index, bool natural=false) @private
+fn void? solve_frame_subtree(State* state, uint index, bool natural=false, bool manual_root=false, ui::Rect allocation={}) @private
 {
     state.layout_engine.clear()!;
-    LayoutPass pass={.state=state,.natural=natural,.root=index,.allocation=state.nodes[index].bounds};
+    LayoutPass pass={.state=state,.natural=natural,.manual_root=manual_root,.root=index,.allocation=manual_root ? allocation : state.nodes[index].bounds};
     frame_ly::LayoutId root=request_frame_node(&pass,index)!;
     frame_ly::SpaceSize available=natural ? (frame_ly::SpaceSize){frame_ly::max_content(),frame_ly::max_content()} :
         (frame_ly::SpaceSize){frame_ly::definite(pass.allocation.width),frame_ly::definite(pass.allocation.height)};
@@ -236,9 +231,10 @@ fn void? solve_frame_subtree(State* state, uint index, bool natural=false) @priv
         NodeData* node=&state.nodes[i];
         if (natural) { node.intrinsic_width=value.width; node.intrinsic_height=value.height; continue; }
         node.bounds={value.x+pass.allocation.x,value.y+pass.allocation.y,value.width,value.height};
-        if (i == index) node.bounds=pass.allocation;
+        if (i == index && !manual_root) node.bounds=pass.allocation;
         if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
         node.layout_bounds=node.bounds;
+        node.layout_insets=state.layout_engine.box_insets(pass.ids[i])!;
         // Frame coordinates currently use a 1x logical scale; match GPUI's
         // authored half-toward-zero padding resolution used by DEFAULT_OPTIONS.
         node.layout_padding=math::ceil(node.style.padding-0.5f);
@@ -317,6 +313,7 @@ fn void? finish_text_content(State* state,NodeData* node,ui::Rect area) @noinlin
 fn void? finish_frame_subtree(State* state, uint index) @private
 {
     NodeData* node=&state.nodes[index];
+    finish_container_query(state,index)!;
     ui::Rect area=content_bounds(node);
     if (!finite_rect(area)) return INVALID_ELEMENT~;
     if (node.style.hard_text || node.style.wrap_text || responsive_text(node.style)) finish_text_content(state,node,area)!;

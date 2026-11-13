@@ -22,6 +22,9 @@ struct Out {
         vec2f(0,1), vec2f(1,0), vec2f(1,1));
     var result: Out;
     result.position = vec4f(rect.xy + corners[index] * rect.zw, 0, 1);
+    if (style.w == 3 || style.w == 5) {
+        result.position = vec4f(shape.xy + corners[index].x * shape.zw + corners[index].y * style.xy, 0, 1);
+    }
     result.color = color;
     result.uv = uv.xy + corners[index] * uv.zw;
     result.shape = shape;
@@ -253,6 +256,8 @@ fn grayscale_glyph(in: Out) -> vec4f {
     return vec4f(in.color.rgb, clamp(y * in.color.a, 0.0, 1.0));
 }
 @fragment fn fs(in: Out) -> @location(0) vec4f {
+    let transformed = in.style.w == 3 || in.style.w == 5;
+    if (transformed && (any(in.position.xy < in.radii.xy) || any(in.position.xy >= in.radii.zw))) { discard; }
     if (in.style.z == 8) { return grayscale_glyph(in); }
     if (in.style.z == 6) { return vec4f(in.color.rgb, in.color.a * underline_mask(in)); }
     if (in.style.z == 3 || in.style.z == 4) { return vec4f(in.color.rgb, in.color.a * shadow_mask(in)); }
@@ -267,15 +272,19 @@ fn grayscale_glyph(in: Out) -> vec4f {
     }
     if (in.style.z == 1) {
         // RGBA8 sRGB sampling decodes RGB once; source alpha stays linear.
-        var color = textureLoad(images, vec2i(floor(in.uv)), 0) * in.color;
-        if (any(in.radii != vec4f(0))) { color.a *= rounded_mask(in.shape, in.radii, in.position.xy); }
+        var sample = textureLoad(images, vec2i(floor(in.uv)), 0);
+        // GPUI polychrome coefficients in C3's sampled linear RGB domain.
+        // Alpha is untouched; tint follows luma conversion.
+        if (in.style.w == 4 || in.style.w == 5) { sample = vec4f(vec3f(dot(sample.rgb, vec3f(0.2126, 0.7152, 0.0722))), sample.a); }
+        var color = sample * in.color;
+        if (!transformed && any(in.radii != vec4f(0))) { color.a *= rounded_mask(in.shape, in.radii, in.position.xy); }
         return color;
     }
     var color = in.color;
     var coverage = 1.0;
-    if (in.style.w == 0) { coverage = textureLoad(atlas, vec2i(floor(in.uv)), 0).r; }
+    if (in.style.w == 0 || transformed) { coverage = textureLoad(atlas, vec2i(floor(in.uv)), 0).r; }
     else { color = gradient_color(in); }
-    if (in.style.x > 0 || in.style.y > 0 || any(in.radii != vec4f(0))) {
+    if (!transformed && (in.style.x > 0 || in.style.y > 0 || any(in.radii != vec4f(0)))) {
         let half_size = in.shape.zw * 0.5;
         let point = in.position.xy - in.shape.xy - half_size;
         let radius = pick_radius(source_radii(in), point);

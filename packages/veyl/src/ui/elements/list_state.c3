@@ -24,11 +24,11 @@ fn ScrollRequest list_request(NodeData* node,ScrollData* scroll) @private
         (scroll.list_request_identity!=node.variable_capture.data.identity || scroll.list_request_reset!=node.variable_capture.data.reset_revision))return ScrollRequest.NONE;
     return scroll.request;
 }
-fn ui::list::Position? source_reveal_position(ui::list::Data* model,ui::list::Position top,uint index,ui::Rect bounds,float padding) @private
+fn ui::list::Position? source_reveal_position(ui::list::Data* model,ui::list::Position top,uint index,ui::Rect bounds,float leading,float trailing) @private
 {
     if(index<=top.index)return {math::min(index,model.count),0};
-    double bottom=variable_prefix(model,index>=model.count ? model.count:index+1)+(double)padding;
-    double goal=math::max(0.0,bottom-bounds.height+(double)padding);
+    double bottom=variable_prefix(model,index>=model.count ? model.count:index+1)+(double)trailing;
+    double goal=math::max(0.0,bottom-bounds.height+(double)leading);
     if(!math::is_finite(goal)||goal>(double)math::FLOAT_MAX)return INVALID_ELEMENT~;
     uint start=0;
     while(start<model.count && variable_prefix(model,start+1)<goal)start++;
@@ -42,7 +42,7 @@ fn ui::list::Position? resolve_list_reveal(NodeData* node,ScrollData* scroll) @p
     // No source model has ever been bound: source last_layout_bounds/padding
     // are absent. Resolve against the captured cache, not invented viewport.
     ui::list::Position top={node.variable_options.alignment==ListAlignment.BOTTOM ? model.count:0,0};
-    return source_reveal_position(model,top,scroll.index,{},0);
+    return source_reveal_position(model,top,scroll.index,{},0,0);
 }
 fn bool retained_list_anchor(ScrollData* scroll,ui::list::Data* fresh,ui::list::Position* output) @private
 {
@@ -120,7 +120,7 @@ fn void? ScrollHandle.list_scroll_to_reveal_item(self,uint index)
     if(data.bound_tree && !data.variable)return NOT_VARIABLE_LIST~;
     ListView view;if(data.variable_model.registry)view=list_view(self)!;defer view.dispose();
     ui::list::Position position;
-    if(view.model)position=source_reveal_position(view.model,list_position(&view),index,data.list_bounds,data.list_padding)!;
+    if(view.model)position=source_reveal_position(view.model,list_position(&view),index,data.list_bounds,data.list_insets.top,data.list_insets.bottom)!;
     bool following=data.variable_behavior.following;
     queue_scroll(self,ScrollRequest.LIST_REVEAL,{0,(float)position.offset},view.model ? position.index:index)!;
     data.variable_behavior.following=following;
@@ -173,7 +173,7 @@ fn void? ScrollHandle.set_offset_from_scrollbar(self,ScrollDelta point)
     if(!math::is_finite(point.x)||!math::is_finite(point.y))return INVALID_ELEMENT~;
     ListView view=list_view(self)!;defer view.dispose();request_room(view.scroll)!;
     double height=dragging(&view) ? view.scroll.list_drag_height:view.model.tree[1].summary.height;
-    double maximum=math::max(0.0,height+2*(double)view.scroll.list_padding-view.scroll.list_bounds.height);
+    double maximum=math::max(0.0,height+(double)view.scroll.list_insets.top+view.scroll.list_insets.bottom-view.scroll.list_bounds.height);
     double target=math::clamp(-(double)point.y,0.0,maximum);
     if(maximum>0 && target>=math::max(0.0,maximum-1) && view.scroll.variable_behavior.mode==ListFollowMode.TAIL)
     {self.list_scroll_to_end()!;view.scroll.variable_behavior.following=true;return;}
@@ -188,7 +188,7 @@ fn ui::Rect? ScrollHandle.list_viewport_bounds(self)
 fn ListBool? ScrollHandle.is_scrolled_to_end(self)
 {
     ListView view=list_view(self)!;defer view.dispose();if(view.model.tree[1].summary.unknown)return {};
-    double maximum=math::max(0.0,view.model.tree[1].summary.height+2*(double)view.scroll.list_padding-view.scroll.list_bounds.height);
+    double maximum=math::max(0.0,view.model.tree[1].summary.height+(double)view.scroll.list_insets.top+view.scroll.list_insets.bottom-view.scroll.list_bounds.height);
     if(maximum<=0)return {};ui::list::Position top=list_position(&view);
     return {true,variable_prefix(view.model,top.index)+top.offset>=maximum};
 }
@@ -200,8 +200,8 @@ fn ListBounds? ScrollHandle.bounds_for_list_item(self,uint index)
     // and horizontal viewport insets, regardless of unconstrained row width.
     double y=(double)view.scroll.list_bounds.y+variable_prefix(view.model,index)-variable_prefix(view.model,top.index)-top.offset;
     if(!math::is_finite(y)||y>(double)math::FLOAT_MAX||y<-(double)math::FLOAT_MAX)return INVALID_ELEMENT~;
-    float left=view.scroll.list_bounds.x+view.scroll.list_padding;
-    float right=(view.scroll.list_bounds.x+view.scroll.list_bounds.width)-view.scroll.list_padding;
+    float left=view.scroll.list_bounds.x+view.scroll.list_insets.left;
+    float right=(view.scroll.list_bounds.x+view.scroll.list_bounds.width)-view.scroll.list_insets.right;
     float top_y=(float)y;float bottom_y=top_y+view.model.items[index].size.height;
     float width=right-left;float height=bottom_y-top_y;
     if(!math::is_finite(left)||!math::is_finite(right)||!math::is_finite(bottom_y)||!math::is_finite(width)||!math::is_finite(height))return INVALID_ELEMENT~;

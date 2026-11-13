@@ -1,6 +1,6 @@
 // Desktop lifecycle over the retained window registry and a private driver.
 module gpui::desktop;
-import gpui @public, ui::windows @public, ui::views, ui, input, platform::desktop @public, platform::wake @public, text::unicode,text;
+import gpui @public, ui::windows @public, ui::views, ui, input, platform::desktop @public, platform::wake @public, text::unicode,text,gpu;
 alias windows=module ui::windows;
 alias backend=module platform::desktop;
 excuse { HOST_CLOSED, HOST_MOVED, HOST_BUSY, INVALID_OPTIONS }
@@ -22,7 +22,11 @@ fn State*? host_state(Host* host) @private
     if (host.state.busy) return HOST_BUSY~;
     return host.state;
 }
-fn void? Host.init(&self, gpui::App* app) => init_driver(self,app,backend::system_driver(),backend::system_window_services());
+fn void? Host.init(&self, gpui::App* app,gpu::BackendPreference preference=gpu::BackendPreference.AUTO)
+{
+    if(preference!=gpu::BackendPreference.AUTO && preference!=gpu::BackendPreference.WINDOWS_D3D12_FIRST)return INVALID_OPTIONS~;
+    init_driver(self,app,backend::system_driver(preference),backend::system_window_services(preference))!;
+}
 fn void? init_driver(Host* host, gpui::App* app, backend::Driver driver,backend::WindowServices services={}) @private
 {
     gpui::validate_app(app)!;
@@ -249,6 +253,8 @@ fn uint? Host.draw(&self)
         // extent. A consumed native batch or nonempty set_bounds resumes it.
         if(!record.bounds.width || !record.bounds.height)continue;
         DpiSnapshot geometry=current_dpi(state,handle,record.desktop_size)!;
+        if(geometry.device.width && geometry.device.height)(void)windows::accept_next_frame(handle)!;
+        if(record.remove_requested){handle.remove()!;continue;}
         prepare_accessibility_demand(state,handle)!;
         (void)prepare_dpi_layout(state,handle,geometry,true)!;
         if(record.remove_requested){handle.remove()!;continue;}
@@ -259,7 +265,7 @@ fn uint? Host.draw(&self)
         apply_tree_cursor(state,record)!;
         if (record.desktop.needs_present)
         {
-            if (record.desktop.driver.draw(record.desktop.driver.user,record.desktop.target,handle.quads()!,handle.text_pixels()!,handle.image_pixels()!)!)
+            if (record.desktop.driver.draw_scene(record.desktop.target,handle.quads()!,handle.text_pixels()!,handle.image_pixels()!,handle.image_pages()!)!)
             { record.desktop.needs_present=false; presented++; }
         }
         if (record.dirty || record.desktop.needs_present) app.dirty=true;

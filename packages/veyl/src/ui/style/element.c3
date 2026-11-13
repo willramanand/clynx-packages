@@ -67,11 +67,22 @@ fn Element apply_style_values(Element self,style::Refinement patch) @private
     if(patch.fields&(1UL<<57)){self.paint_opacity=value.opacity;self.has_opacity=true;}
     if(patch.fields&(1UL<<58))self.mouse_cursor=value.mouse_cursor;
     if(patch.fields&(1UL<<59)){self.text_rendering_mode=value.text_rendering;self.has_text_rendering_mode=true;}
+    if(patch.extended_fields&(1UL<<0))self.minimum_size.width=value.minimum_size.width;
+    if(patch.extended_fields&(1UL<<1))self.minimum_size.height=value.minimum_size.height;
+    if(patch.extended_fields&(1UL<<2))self.maximum_size.width=value.maximum_size.width;
+    if(patch.extended_fields&(1UL<<3))self.maximum_size.height=value.maximum_size.height;
+    if(patch.extended_fields&(1UL<<4))self.basis_size=value.flex_basis;
+    if(patch.extended_fields&(1UL<<5)){self.preferred_aspect=value.aspect_ratio.ratio;self.has_preferred_aspect=value.aspect_ratio.enabled;}
+    if(patch.extended_fields&(1UL<<6)){self.padding_lengths=value.padding_edges.edges;self.has_padding_lengths=value.padding_edges.enabled;}
+    if(patch.extended_fields&(1UL<<7)){self.layout_border=value.layout_border.edges;self.uses_layout_border=value.layout_border.enabled;}
+    if(patch.extended_fields&(1UL<<8))self.scrollbar_thickness=value.scrollbar_width;
+    if(patch.extended_fields&(1UL<<9)){self.gap_lengths=value.gap_lengths.lengths;self.has_gap_lengths=value.gap_lengths.enabled;}
+    if(patch.extended_fields&(1UL<<10))self.image_grayscale=value.image_grayscale;
     return self;
 }
 fn void? validate_style_refinement(style::Refinement patch) @private
 {
-    if (patch.fields&~style::ALL_FIELDS) return style::INVALID_REFINEMENT~;
+    if (!patch.valid_fields()) return style::INVALID_REFINEMENT~;
     style::Style value=patch.values;
     if((patch.fields&(1UL<<59)) && (uint)value.text_rendering>2)return style::INVALID_REFINEMENT~;
     if ((patch.fields&(1UL<<(uint)style::Field.CONTAINER)) && (uint)value.container>4) return style::INVALID_REFINEMENT~;
@@ -95,6 +106,11 @@ fn style::Style? Element.style_values(self)
 {
     if (!valid_element(self)) return INVALID_ELEMENT~;
     style::Style value;
+    value.minimum_size=self.minimum_size;value.maximum_size=self.maximum_size;value.flex_basis=self.basis_size;
+    value.padding_edges={self.padding_lengths,self.has_padding_lengths};value.gap_lengths={self.gap_lengths,self.has_gap_lengths};
+    value.layout_border={self.layout_border,self.uses_layout_border};value.aspect_ratio={self.preferred_aspect,self.has_preferred_aspect};
+    value.scrollbar_width=self.scrollbar_thickness;
+    value.image_grayscale=self.image_grayscale;
     value.width=self.width_size;
     value.height=self.height_size;
     value.margin_left=self.margin_edges.left;

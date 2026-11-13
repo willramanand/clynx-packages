@@ -90,11 +90,11 @@ fn void? Scene.gradient_corners(&self,Rect original,LinearGradient gradient,Corn
     sz prior=self.count; self.gradient(original,gradient)!;
     if (self.count>prior) pack_corners(&self.quads[prior],radii);
 }
-fn void? Scene.sprite_run_masked(&self,image::Run run,Rect image_bounds,Rect mask,Corners radii,Color tint={1,1,1,1})
+fn void? Scene.sprite_run_masked(&self,image::Run run,Rect image_bounds,Rect mask,Corners radii,Color tint={1,1,1,1},bool grayscale=false)
 {
     radii=radii.clamped(mask)!;
     sz prior=self.count;
-    self.@clip(mask) { self.sprite_run(run,image_bounds,tint)!; }!;
+    self.@clip(mask) { self.sprite_run(run,image_bounds,tint,{1,0,0,1,0,0},grayscale)!; }!;
     if (self.count>prior)
     {
         gpu::Quad* quad=&self.quads[prior];

@@ -20,6 +20,7 @@ const Item[8] CATALOG={
 struct Activity { uint item; ActivityKind kind; uint checksum; }
 struct Model
 {
+    Session* session; // Borrowed address-stable application owner; roots retire first.
     Screen screen; Skin skin; uint selected,job_item,progress,checksum,opened;
     bool[8] ready; bool running,dense,reduced_motion,preview;
     edit::Buffer search;

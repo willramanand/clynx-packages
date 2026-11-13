@@ -174,7 +174,7 @@ fn void host_retirement()
  for(uint attempt=0;attempt<2;attempt++)
  {
   Fixture* f=mem::new(Fixture);f.init();host::Host desktop;NativeFake fake={.dirty=true};
-  host::init_driver(&desktop,&f.app,{&fake,&fake_open,&fake_close,&fake_poll,&fake_draw,&fake_key,&fake_text,null})!!;
+  host::init_driver(&desktop,&f.app,{.user=&fake,.open=&fake_open,.close=&fake_close,.poll=&fake_poll,.draw=&fake_draw,.key=&fake_key,.text=&fake_text})!!;
   views::AnyView root=f.window.root_clone()!!;windows::AnyWindowHandle window=desktop.open(&root)!!;
   host::RoutedBatch* output=mem::new(host::RoutedBatch);defer mem::free(output);(void)desktop.next(output,false)!!;
   Trace trace;trace.remove=true;trace.fail=attempt==1;

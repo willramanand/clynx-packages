@@ -1,5 +1,6 @@
 module platform::desktop;
-fn WindowServices system_window_services() => {};
+import gpu;
+fn WindowServices system_window_services(gpu::BackendPreference preference=gpu::BackendPreference.AUTO) => {};
 
 module platform::windowing;
 fn DpiAwareness current_awareness() => DpiAwareness.UNKNOWN;

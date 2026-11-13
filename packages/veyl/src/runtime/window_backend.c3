@@ -3,7 +3,7 @@ module platform::desktop;
 import gpui::desktop;
 import gpu @public, input, platform::wake @public;
 import platform::windowing;
-import accessibility;
+import accessibility,image;
 struct Target @private { gpu::RendererRegistry registry; gpu::RendererOwner renderer; }
 fn void*? open_target(void* user, String title, uint width, uint height) @private
 {
@@ -11,6 +11,8 @@ fn void*? open_target(void* user, String title, uint width, uint height) @privat
     target.renderer=gpu::open_named(&target.registry,title,width,height)!;
     return target;
 }
+fn void*? open_preferred_target(void* user,String title,uint width,uint height) @private
+{return open_preferred_options_target(user,windowing::options(title,width,height)!);}
 fn void close_target(void* user, void* value) @private
 {
     Target* target=value; target.renderer.release()!!; target.registry.close()!!; mem::free(target);
@@ -23,6 +25,8 @@ fn bool? draw_target(void* user, void* value, gpu::Quad[] quads, char[] text, ch
 {
     Target* target=value; return gpu::draw(target.renderer,quads,text,images);
 }
+fn bool? draw_pages_target(void* user,void* value,gpu::Quad[] quads,char[] text,char[] images,image::Page[] pages) @private
+{Target* target=value;return gpu::draw(target.renderer,quads,text,images,pages);}
 fn void? key_target(void* user, void* value, input::KeyTicket ticket, bool consumed) @private
 {
     Target* target=value; gpu::key_decision(target.renderer,ticket,consumed)!;
@@ -33,11 +37,16 @@ fn bool? text_target(void* user, void* value, input::TextInput settings) @privat
 }
 fn gpui::desktop::ModalResult? poll_repaint_target(void* user,void* value,input::Batch* output,bool wait,uint timeout,wake::Signal signal,ModalRepaintFn repaint,void* context) @private
 {Target* target=value;return gpu::poll_modal_signal(target.renderer,output,wait,timeout,signal,repaint,context);}
-fn Driver system_driver() => {.open=&open_target,.close=&close_target,.poll=&poll_target,.draw=&draw_target,.key=&key_target,.text=&text_target,.poll_repaint=&poll_repaint_target};
+fn Driver system_driver(gpu::BackendPreference preference=gpu::BackendPreference.AUTO) => {.open=preference==gpu::BackendPreference.WINDOWS_D3D12_FIRST?&open_preferred_target:&open_target,.close=&close_target,.poll=&poll_target,.draw=&draw_target,.key=&key_target,.text=&text_target,.poll_repaint=&poll_repaint_target,.draw_pages=&draw_pages_target};
 fn void*? open_options_target(void* user,windowing::Options options) @private
 {
     Target* target=mem::new(Target); defer catch mem::free(target);
     target.renderer=gpu::open_with_options(&target.registry,options)!; return target;
+}
+fn void*? open_preferred_options_target(void* user,windowing::Options options) @private
+{
+    Target* target=mem::new(Target);defer catch mem::free(target);
+    target.renderer=gpu::open_with_options(&target.registry,options,gpu::BackendPreference.WINDOWS_D3D12_FIRST)!;return target;
 }
 fn windowing::State? query_target(void* user,void* value) @private
 { Target* target=value; return gpu::window_state(target.renderer); }
@@ -81,5 +90,5 @@ fn windowing::BackgroundStatus? background_query_target(void* user,void* value) 
 {Target* target=value;return gpu::background_appearance(target.renderer);}
 fn TextRenderingCapabilities? text_rendering_target(void* user,void* value) @private
 {Target* target=value;return {gpu::supports_subpixel(target.renderer)!,gpu::background_appearance(target.renderer)!.requested==windowing::BackgroundAppearance.OPAQUE};}
-fn WindowServices system_window_services() => {&open_options_target,&query_target,&command_target,&title_target,&resize_target,&close_decision_target,&cursor_target,&cursor_query_target,
+fn WindowServices system_window_services(gpu::BackendPreference preference=gpu::BackendPreference.AUTO) => {preference==gpu::BackendPreference.WINDOWS_D3D12_FIRST?&open_preferred_options_target:&open_options_target,&query_target,&command_target,&title_target,&resize_target,&close_decision_target,&cursor_target,&cursor_query_target,
     &a11y_publish_target,&a11y_status_target,&a11y_clear_target,&a11y_drain_target,&a11y_install_target,&chrome_set_target,&chrome_query_target,&frame_set_target,&frame_query_target,&file_drop_target,&file_drop_query_target,&background_set_target,&background_query_target,&text_rendering_target};

@@ -86,8 +86,8 @@ fn void? Session.sync_motion(&self,Model value)
 }
 fn void? Session.presented(&self,bool success)
 {
-    // The native loop calls this only after gpu::draw's successful return.
-    // Headless supplies a copied success/failure without opening a window.
+    // Production Host.draw delivers presentation callbacks itself. Headless
+    // motion checks supply copied presentation success/failure here.
     if(success)(void)self.app.frame_scheduler()!.presented()!;
 }
 fn void? Session.check_motion(&self)

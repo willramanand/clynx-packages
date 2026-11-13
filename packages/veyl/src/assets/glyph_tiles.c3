@@ -26,7 +26,7 @@ fn Run? reserve_glyph_tile(GlyphTileBatch* plan,uint width,uint height) @private
     if (w>WIDTH || h>HEIGHT) return CAPACITY~;
     if (w>WIDTH-plan.x) { plan.x=0; plan.y+=plan.shelf; plan.shelf=0; }
     if (h>HEIGHT-plan.y) return CAPACITY~;
-    Run result={plan.x+1,plan.y+1,width,height,plan.identity,plan.epoch};
+    Run result={plan.x+1,plan.y+1,width,height,plan.identity,plan.epoch,0};
     plan.x+=w; plan.shelf=math::max(plan.shelf,h); return result;
 }
 fn void commit_glyph_tiles(GlyphTileBatch* plan) @private
@@ -42,6 +42,6 @@ fn void commit_glyph_tiles(GlyphTileBatch* plan) @private
 fn void? validate_glyph_tile(Atlas* atlas,Run run) @private
 {
     atlas_ok(atlas)!;
-    if (run.atlas!=atlas.identity || run.epoch!=atlas.epoch || run.x>WIDTH || run.y>HEIGHT ||
+    if (run.page || run.atlas!=atlas.identity || run.epoch!=atlas.epoch || run.x>WIDTH || run.y>HEIGHT ||
         run.width>WIDTH-run.x || run.height>HEIGHT-run.y) return STALE_RUN~;
 }

@@ -9,7 +9,7 @@ fn int main(){
  for(uint pass=0;pass<4;pass++){
   float density=densities[pass];f.tree.set_scale(density)!!;checks::frame(f)!!;uint width=(uint)(100*density);uint height=(uint)(80*density);
   Offscreen device;device.open(width,height)!!;defer device.close()!!;char[] pixels=mem::new_array(char,(sz)width*height*4);defer mem::free(pixels);
-  device.capture(f.tree.quads()!!,pixels,f.tree.text_pixels()!!,f.tree.image_pixels()!!,{0,0,0,0})!!;
+  device.capture(f.tree.quads()!!,pixels,f.tree.text_pixels()!!,f.tree.image_pixels()!!,{0,0,0,0},f.tree.image_pages()!!)!!;
   pixel(pixels,width,(uint)(1*density),(uint)(1*density),255,0,0,255);pixel(pixels,width,(uint)(3*density),(uint)(3*density),255,255,0,255);pixel(pixels,width,(uint)(30*density),(uint)(20*density),255,0,0,255);
   uint bright=0;for(uint y=0;y<(uint)(25*density);y++)for(uint x=(uint)(10*density);x<(uint)(30*density);x++){sz i=((sz)y*width+x)*4;if(pixels[i]>200&&pixels[i+1]>200&&pixels[i+2]>200)bright++;}
   checks::check(bright>0,"Actual density-specific text glyph mask is visible through GPU preview texture upload");
@@ -18,7 +18,7 @@ fn int main(){
   io::printfn("Internal drag GPU: scale%f, %dx%d, visiblewhiteglyph%d, terminal color samples exact, %s, no window",density,width,height,bright,output);
  }
  (void)f.tree.dispatch_event(checks::move(99,79))!!;f.tree.set_scale(1.5)!!;checks::frame(f)!!;Offscreen edge;edge.open(150,120)!!;defer edge.close()!!;char[] pixels=mem::new_array(char,150*120*4);defer mem::free(pixels);
- edge.capture(f.tree.quads()!!,pixels,f.tree.text_pixels()!!,f.tree.image_pixels()!!,{0,0,0,0})!!;pixel(pixels,150,141,118,0,0,0,0);pixel(pixels,150,145,118,255,0,0,255);
+ edge.capture(f.tree.quads()!!,pixels,f.tree.text_pixels()!!,f.tree.image_pixels()!!,{0,0,0,0},f.tree.image_pages()!!)!!;pixel(pixels,150,141,118,0,0,0,0);pixel(pixels,150,145,118,255,0,0,255);
  char[] encoded=png::encode_png_owned(150,120,pixels)!!;defer mem::free(encoded);file::save(".local/t213-draft/gpu/drag-edge144.png",encoded)!!;
  checks::cleanup(f);io::printn("Internal drag offscreen GPU preview PASS: terminal layer/owned View/text/native density/viewport clip/return96; no native windows or user input");return 0;
 }

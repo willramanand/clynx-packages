@@ -41,7 +41,7 @@ fn void run()
     copy(bytes, source);
     bytes[16] ^= 1;
     check(@fault_is(image::decode(&registry, bytes), image::INVALID_IMAGE), "PNG CRC corruption rejects before backend access");
-    copy(bytes, source); put32(bytes, 16, 513); checksum(bytes, 8);
+    copy(bytes, source); put32(bytes, 16, image::MAX_DIMENSION+1); checksum(bytes, 8);
     check(@fault_is(image::decode(&registry, bytes), image::INVALID_IMAGE), "Oversized PNG dimensions reject even with valid CRC");
     put32(bytes, 16, 0); checksum(bytes, 8);
     check(@fault_is(image::decode(&registry, bytes), image::INVALID_IMAGE), "Zero PNG dimension rejects before native allocation");

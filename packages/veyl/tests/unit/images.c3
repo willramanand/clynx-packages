@@ -63,7 +63,7 @@ fn void atlases()
     image::Registry registry; registry.init()!!;
     image::Atlas* atlas = mem::new(image::Atlas);
     image::Atlas* copied = mem::new(image::Atlas);
-    defer { mem::free(copied); mem::free(atlas); }
+    defer { atlas.close()!!; mem::free(copied); mem::free(atlas); }
     atlas.reset()!!;
     char[8] pixels = {255, 0, 0, 255, 0, 255, 0, 128};
     image::Owner source = image::rgba(&registry, 2, 1, pixels[..])!!;
@@ -97,8 +97,9 @@ fn void atlases()
     image::Run complete = atlas.prepare(large)!!;
     large.release()!!;
     extra = image::rgba(&registry, 2, 1, pixels[..])!!;
-    check(@fault_is(atlas.prepare(extra), image::CAPACITY) && atlas.count == 1 && atlas.data()!![0] == 91,
-        "Shelf exhaustion preserves the previously copied full-size image");
+    image::Run overflow=atlas.prepare(extra)!!;
+    check(overflow.page==1 && atlas.count==2 && atlas.data()!![0]==91 && atlas.pages()!![0].pixels[0]==255,
+        "Shelf exhaustion allocates one lazy page and preserves shared pixels");
     atlas.validate(complete)!!;
     uint thread = atlas.thread;
     atlas.thread++;

@@ -32,13 +32,17 @@ fn modal_driver::ModalPaint? host_modal_repaint(void* value,ModalTick tick) @pri
         DpiSnapshot geometry=current_dpi(state,handle,current ? tick.size : record.desktop_size)!;
         (void)apply_dpi(state,handle,geometry)!;
         if(!geometry.device.width||!geometry.device.height)continue;
+        if(current)modal_windows::modal_updates(permit,true)!;
+        (void)modal_windows::accept_next_frame(handle)!;
+        if(current)modal_windows::modal_updates(permit,false)!;
+        if(record.remove_requested){if(current)return{.stop=true};handle.remove()!;continue;}
         if(current&&tick.native_dirty)record.desktop.needs_present=true;
         bool rendered=current ? modal_windows::render_modal(permit)! : handle.render()!;
         if(record.remove_requested){if(current)return{.stop=true};handle.remove()!;continue;}
         if(rendered)record.desktop.needs_present=true;
         if(record.desktop.needs_present){
             bool busy=record.desktop_busy;record.desktop_busy=true;defer record.desktop_busy=busy;
-            if(record.desktop.driver.draw(record.desktop.driver.user,record.desktop.target,handle.quads()!,handle.text_pixels()!,handle.image_pixels()!)!){record.desktop.needs_present=false;presented++;if(current)active_presented=true;}
+            if(record.desktop.driver.draw_scene(record.desktop.target,handle.quads()!,handle.text_pixels()!,handle.image_pixels()!,handle.image_pages()!)!){record.desktop.needs_present=false;presented++;if(current)active_presented=true;}
         }
         if(record.dirty||record.desktop.needs_present)app.dirty=true;
     }

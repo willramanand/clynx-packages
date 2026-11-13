@@ -87,7 +87,7 @@ fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot*
     for(uint index=0;index<count;index++)
     {
         NodeData* node=&state.nodes[source[index]];
-        if(node.variable || node.variable_group || !cache_scroll_settled(state,node) || (!index && (node.anchored.enabled || node.deferred.enabled)) || !node.cache.description)return cv::CacheSkip.UNSUPPORTED;
+        if(node.custom.post_layout || node.variable || node.variable_group || !cache_scroll_settled(state,node) || (!index && (node.anchored.enabled || node.deferred.enabled)) || !node.cache.description)return cv::CacheSkip.UNSUPPORTED;
     }
     output.nodes=mem::new_array(cv::CacheSavedNode,count);
     for(uint index=0;index<count;index++)

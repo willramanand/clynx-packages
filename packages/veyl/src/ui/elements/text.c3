@@ -11,7 +11,7 @@ fn text::TextAlignment wrapped_alignment(TextAlign alignment) @private
     }
 }
 fn float text_origin_x(State* state, NodeData* node) @private =>
-    node.bounds.x + node.style.padding - state.candidate[node.id.slot - 1].text_scroll;
+    content_bounds(node).x - state.candidate[node.id.slot - 1].text_scroll;
 fn void? update_text_scroll(State* state, NodeData* node) @private
 {
     Slot* slot = &state.candidate[node.id.slot - 1];
@@ -34,10 +34,10 @@ fn void? paint_text(State* state, NodeData* node) @private
 {
     if (!node.text_length && !node.style.editable) return;
     String value = (String)state.text[node.text_offset:node.text_length];
-    float x = node.style.wrap_text || node.style.hard_text || responsive_text(node.style) ? content_bounds(node).x : node.bounds.x + node.style.padding;
+    float x = node.style.wrap_text || node.style.hard_text || responsive_text(node.style) ? content_bounds(node).x : content_bounds(node).x;
     float height = node.style.shaped ? node.text_run.height : 7 * node.style.scale;
     float width = node.style.shaped ? node.text_run.width : (float)node.text_length * 6 * node.style.scale;
-    float y = node.bounds.y + (node.bounds.height - height) / 2;
+    float y = content_bounds(node).y + (content_bounds(node).height - height) / 2;
     if (!node.style.editable && !node.style.wrap_text && !node.style.hard_text && !responsive_text(node.style))
     {
         double space = (double)content_bounds(node).width - width;
