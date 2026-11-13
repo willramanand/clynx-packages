@@ -256,3 +256,20 @@ Steps 1, 3, 4 touch only GPUI-core files → can run before FW-D. Steps 5-8 ride
 - A10: AT text edits rejected during IME composition; displayed text includes preview.
 - A11: UIA probe in C++ (extends existing `IUIAutomation` harness; no global Python/pip installs).
 - A12: `debug_a11y_dump` appended to FW-A table (minor), dev and test only.
+
+## Implementation notes
+- 1.5S (SetValue hardening, 2026-11-13): `accesskit_windows` 0.34.0 vendored at
+  `native/accessibility/vendor/accesskit_windows-0.34.0` (`[patch.crates-io]`, pristine import commit `d1f8c23`,
+  provenance + full change list + swept-unchanged reasoning in its `PROVENANCE.md`). SetValue scans ≤ 2048+1 UTF-16
+  units of the `PCWSTR` (IDL `LPCWSTR`, not a guaranteed BSTR → no `SysStringLen`), `from_utf16`, else `E_INVALIDARG`
+  + `RejectedRequests` counter → bridge adds to `Status.unsupported`; provider cap == `REQUEST_TEXT` (const assert).
+  Sweep also fixed stale pattern getters, `ClientToScreen` after destroy, `Move(i32::MIN)`, two text unwraps.
+- Evidence: native smoke (`tests/native-smoke/provider.cpp`) surrogate / 1 MiB / 2049-unit → each `0x80070057`,
+  unsupported +3, nothing queued, child alive. Unpatched crate: surrogate → child abort `0xC0000409` (panic
+  `node.rs:1350`); 1 MiB → `S_OK`.
+- Open: `text.rs` `as_impl()` on client-supplied range providers (memory-safety assumption, upstream);
+  poisoned tree lock → later UIA calls abort (needs fallible `read_tree`). COM/RPC still marshals the full client
+  string into the process before the provider's cap. Upstream PR draft: `docs/upstream/accesskit-setvalue-pr.md`
+  (not sent).
+- Wave freeze rejects a worktree whose `.local` is a junction (`gpu_instance.c` includes `.local/wgpu`), so worktree
+  runs of `check-provider.ps1` need the main tree or a non-wave runner.
