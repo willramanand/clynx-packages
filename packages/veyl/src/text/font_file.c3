@@ -42,7 +42,9 @@ fn FontFile? font_bytes(FontRegistry* registry,char[] bytes) => open_font_file(r
 // Borrows `bytes` without any copy. Only for immutable bytes that stay valid for
 // the rest of the process, e.g. `$embed` constants: the platform text service
 // may keep reading them after every FontFile and the registry are released.
-// Nothing checks that lifetime; pass heap or stack buffers to font_bytes.
+// Windows checks the bytes lie in image-backed read-only memory (heap/stack
+// buffers reject with INVALID_FONT_FILE); that narrows misuse but does not
+// prove lifetime (a module can still unload). Use font_bytes for buffers.
 fn FontFile? font_static_bytes(FontRegistry* registry,char[] bytes) => open_font_file(registry,bytes,true);
 fn FontFile? open_font_file(FontRegistry* registry,char[] bytes,bool borrow) @private
 {

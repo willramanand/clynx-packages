@@ -11,6 +11,27 @@ alias StringLength=fn int(Object*,uint,uint*);
 alias LocalizedString=fn int(Object*,uint,ushort*,uint);
 alias LocaleIndex=fn int(Object*,ushort*,uint*,int*);
 extern fn int from_utf16(uint codepage,uint flags,ushort* source,int length,char* output,int capacity,char* fallback,int* substituted) @cname("WideCharToMultiByte");
+struct MemoryRegion { void* base; void* allocation_base; uint allocation_protect; ushort partition; usz size; uint state, protect, type; }
+extern fn usz query_memory(void* address,MemoryRegion* info,usz length) @cname("VirtualQuery");
+// Borrowed bytes must sit in committed, image-backed (loaded module), read-only
+// pages: rejects heap/stack buffers and writable data. Images can still be
+// unloaded (FreeLibrary), so this narrows misuse without proving lifetime.
+fn bool image_read_only(char[] bytes)
+{
+    usz cursor=(usz)bytes.ptr; usz end=cursor+bytes.len;
+    if (end<cursor) return false;
+    while (cursor<end)
+    {
+        MemoryRegion info;
+        if (query_memory((void*)cursor,&info,MemoryRegion::size)!=MemoryRegion::size) return false;
+        if (info.state!=0x1000 || info.type!=0x1000000) return false; // MEM_COMMIT, MEM_IMAGE
+        if (info.protect & 0x100 || (info.protect & 0xff)!=0x02 && (info.protect & 0xff)!=0x20) return false; // no PAGE_GUARD; READONLY or EXECUTE_READ only
+        usz region_end=(usz)info.base+info.size;
+        if (region_end<=cursor) return false;
+        cursor=region_end;
+    }
+    return true;
+}
 Guid factory5_guid={0x958db99a,0xbe2a,0x4f09,{0xaf,0x7d,0x65,0x18,0x98,0x03,0xd1,0xd3}};
 // IUnknown owner passed to CreateInMemoryFontFileReference so DirectWrite
 // borrows the bytes instead of copying them. DirectWrite AddRefs it per file
@@ -79,6 +100,7 @@ fn void FontCollection.close(&self)
 fn bool FontCollection.open(&self,char[] bytes,bool borrow=false)
 {
     if (self.factory || !bytes.len || bytes.len > 16*1024*1024) return false;
+    if (borrow && !image_read_only(bytes)) return false;
     Object* file; Object* builder; Object* set; FontBytesOwner* owner;
     defer { release(&set); release(&builder); release(&file); if (owner) (void)owner_release(owner); }
     int status=create_factory(0,&factory5_guid,&self.factory); // shared text/loader context; per-resource registration lifetime

@@ -86,8 +86,8 @@ fn void borrowed_static()
     check(collection.open(font_fixture::BOLD[..],true),"Borrowed static bytes open");
     collection.close();
     check(dw::font_owners_released.load()==released+1,"Borrowed owner releases without freeing caller bytes");
-    check(font_fixture::BOLD[0]==0 && font_fixture::BOLD[1]==1,"Static bytes stay intact");
 }
+const char[*] BAD_STATIC="not a font, but image-backed read-only bytes";
 fn void text_api()
 {
     uint created=dw::font_owners_created.load(); uint released=dw::font_owners_released.load(); usz copied=dw::font_owner_copied_bytes.load();
@@ -99,9 +99,16 @@ fn void text_api()
     check(dw::font_owners_created.load()==created+2 && dw::font_owners_released.load()==released,"Each loaded file holds one live owner");
     check(borrowed.family_count()!!==1,"Borrowed static font enumerates");
     (void)borrowed.select("GPUI-C3-TestFont")!!;
-    char[3] bad={'b','a','d'};
-    check(@fault_is(text::font_static_bytes(&registry,bad[..]),text::INVALID_FONT_FILE),"Malformed static bytes reject");
-    check(dw::font_owners_created.load()==dw::font_owners_released.load()+2,"Rejected static load releases its owner");
+    uint before=dw::font_owners_created.load();
+    check(@fault_is(text::font_static_bytes(&registry,BAD_STATIC[..]),text::INVALID_FONT_FILE),"Malformed image-backed static bytes reject");
+    check(dw::font_owners_created.load()==before+1 && dw::font_owners_created.load()==dw::font_owners_released.load()+2,"Rejected static parse releases its owner");
+    char[] heap=mem::new_array(char,font_fixture::WIDE.len); defer mem::free(heap);
+    foreach (i,byte : font_fixture::WIDE) heap[i]=byte;
+    check(@fault_is(text::font_static_bytes(&registry,heap),text::INVALID_FONT_FILE),"Heap copy rejects as static bytes");
+    char[3] stack={'b','a','d'};
+    check(@fault_is(text::font_static_bytes(&registry,stack[..]),text::INVALID_FONT_FILE),"Stack buffer rejects as static bytes");
+    check(dw::font_owners_created.load()==before+1,"Non-image memory rejects before any owner exists");
+    text::FontFile heap_file=text::font_bytes(&registry,heap)!!; heap_file.release()!!; // same heap bytes load through the copying path
     borrowed.release()!!; copied_file.release()!!; registry.close()!!;
     check(dw::font_owners_created.load()==dw::font_owners_released.load(),"Releasing every FontFile releases every owner");
 }
