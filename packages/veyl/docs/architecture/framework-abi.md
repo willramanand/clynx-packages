@@ -138,7 +138,8 @@ covering slots, events, models, records (D10). Template/style changes leave it u
 host code. Detects mismatch only, not authentication. `bundle_reload(app, PtahBytes, flags, PtahReloadReport*)`
 validates candidate aside (contract §Reload), counts preserved/reset/dropped slots. Held instance with changed
 interface hash → reload `SCHEMA_MISMATCH` naming slot; dev flag `ALLOW_INTERFACE_CHANGE` instead makes those
-instances return `SCHEMA_MISMATCH` on use and emits `PTAH_EVENT_RELOADED{new_hash}`. Failed reload keeps committed generation.
+instances return `SCHEMA_MISMATCH` on use and emits `PTAH_EVENT_RELOADED{new_hash}`. Failed reload keeps committed
+generation.
 
 **Plugins (F11).** → engine-abi.md "Plugins (F11)" (registry, descriptor, caps, name rules, `BUSY`, drop; D9).
 Framework keeps only the bundle side: import resolves by name + hash through the engine's plugin lookup, absent →
