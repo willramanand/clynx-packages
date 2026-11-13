@@ -92,6 +92,8 @@ Touch/trackpad gestures, external drag payloads and per-element caption areas.
 ## 6. Styled and style-refinement builders
 Fluent style authoring: C3 has Refinement/TextRefinement and typed builders, not the full Tailwind-like Styled surface.
 
+- [partial] styled::Styled::bg: bg takes Color only; gradient separate; no pattern fill on Element
+- [partial] styled::Styled::col_span_full: no col_span_full/row_span_full builder; negative end line untested
 - [partial] styled::Styled::content_normal: no content_normal (cannot clear align_content on an Element)
 - [partial] styled::Styled::flex_1: no flex_1/auto/initial/none shorthand; compose grow+shrink+flex_basis
 - [partial] styled::Styled::flex_auto: no flex_1/auto/initial/none shorthand; compose grow+shrink+flex_basis
@@ -100,6 +102,7 @@ Fluent style authoring: C3 has Refinement/TextRefinement and typed builders, not
 - [partial] styled::Styled::items_baseline: no baseline alignment on Element.align/align_self (layout engine supports it)
 - [partial] styled::Styled::justify_around: no justify space-around / space-evenly on Element.justify
 - [partial] styled::Styled::justify_evenly: no justify space-around / space-evenly on Element.justify
+- [partial] styled::Styled::row_span_full: no col_span_full/row_span_full builder; negative end line untested
 - [partial] styled::Styled::self_baseline: no baseline alignment on Element.align/align_self (layout engine supports it)
 
 ## 9. Element lifecycle hooks and rendering internals
@@ -116,4 +119,5 @@ Per-element request_layout/prepaint/paint/compute_style protocol and image cachi
 ## Out of scope (not ranked)
 Pinned items cfg-gated to other OSes, test-only, or not part of the Windows prototype surface. Recorded for completeness; no work implied.
 
+- debug_assertions-only overlay (debug, debug_below) (2): styled::Styled::debug, styled::Styled::debug_below
 - test or debug-assertions only helper (debug_selector) (2): elements::div::InteractiveElement::debug_selector, elements::div::InteractiveElement::debug_selector

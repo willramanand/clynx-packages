@@ -14436,6 +14436,1278 @@
           "detail": "line alignment"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::content_between",
+      "status": "adapted",
+      "reason": "Element.align_content(LineAlign) with CENTER/FLEX_START/FLEX_END/SPACE_BETWEEN/SPACE_AROUND/SPACE_EVENLY/STRETCH for wrapped lines.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.align_content / enum LineAlign"
+        },
+        {
+          "path": "src/ui/elements/layout_style.c3",
+          "detail": "LineAlign to ContentAlign mapping"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/line_alignment.c3",
+          "detail": "line alignment"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::content_around",
+      "status": "adapted",
+      "reason": "Element.align_content(LineAlign) with CENTER/FLEX_START/FLEX_END/SPACE_BETWEEN/SPACE_AROUND/SPACE_EVENLY/STRETCH for wrapped lines.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.align_content / enum LineAlign"
+        },
+        {
+          "path": "src/ui/elements/layout_style.c3",
+          "detail": "LineAlign to ContentAlign mapping"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/line_alignment.c3",
+          "detail": "line alignment"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::content_evenly",
+      "status": "adapted",
+      "reason": "Element.align_content(LineAlign) with CENTER/FLEX_START/FLEX_END/SPACE_BETWEEN/SPACE_AROUND/SPACE_EVENLY/STRETCH for wrapped lines.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.align_content / enum LineAlign"
+        },
+        {
+          "path": "src/ui/elements/layout_style.c3",
+          "detail": "LineAlign to ContentAlign mapping"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/line_alignment.c3",
+          "detail": "line alignment"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::content_stretch",
+      "status": "adapted",
+      "reason": "Element.align_content(LineAlign) with CENTER/FLEX_START/FLEX_END/SPACE_BETWEEN/SPACE_AROUND/SPACE_EVENLY/STRETCH for wrapped lines.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.align_content / enum LineAlign"
+        },
+        {
+          "path": "src/ui/elements/layout_style.c3",
+          "detail": "LineAlign to ContentAlign mapping"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/line_alignment.c3",
+          "detail": "line alignment"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::aspect_ratio",
+      "status": "adapted",
+      "reason": "Element.aspect_ratio(float) (square is 1) and clear_aspect_ratio().",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.aspect_ratio/clear_aspect_ratio"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/layout_authoring.c3",
+          "detail": "aspect ratio layout"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::aspect_square",
+      "status": "adapted",
+      "reason": "Element.aspect_ratio(float) (square is 1) and clear_aspect_ratio().",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.aspect_ratio/clear_aspect_ratio"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/layout_authoring.c3",
+          "detail": "aspect ratio layout"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::bg",
+      "status": "partial",
+      "reason": "Element.bg(Color) solid and Element.gradient(LinearGradient) paint fills; pattern fills (slash/checkerboard) exist only on Scene.pattern, so bg(impl Into<Fill>) is split across methods and misses patterns.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.bg / gradient"
+        },
+        {
+          "path": "src/ui/pattern.c3",
+          "detail": "Scene.pattern (not reachable from Element.bg)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/gradients.c3",
+          "detail": "solid and gradient fill"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::border_dashed",
+      "status": "adapted",
+      "reason": "Element.border_style(ui::BorderStyle.DASHED) and Refinement.with_border_style.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.border_style"
+        },
+        {
+          "path": "src/ui/border_dash.c3",
+          "detail": "BorderStyle"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/border_dash.c3",
+          "detail": "dashed coverage"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_style",
+      "status": "adapted",
+      "reason": "TextRefinement value replaces &mut TextStyleRefinement: builders, merge, inherit and resolve against a base TextStyle; applied with Element.typography.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "TextRefinement merge/inherit/resolve"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_color",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::font_weight",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_bg",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_size",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_xs",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_sm",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_base",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_lg",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_xl",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_2xl",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_3xl",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::italic",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::not_italic",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::underline",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::line_through",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_decoration_none",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_decoration_color",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_decoration_solid",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_decoration_wavy",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_decoration_0",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_decoration_1",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_decoration_2",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_decoration_4",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::text_decoration_8",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::font_family",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::font_features",
+      "status": "adapted",
+      "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. Sizes are rem/px TextSize; weight is a uint; decoration uses text::Decoration with thickness/wavy/colour.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement text/font/decoration builders"
+        },
+        {
+          "path": "src/ui/typography/element.c3",
+          "detail": "Element.typography"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "size, weight, slant, decoration resolve"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "refinement merge"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::font",
+      "status": "adapted",
+      "reason": "Element.font(text::Font) and TextRefinement.font(Font).",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.font"
+        },
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement.font"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "font refinement"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::line_height",
+      "status": "adapted",
+      "reason": "TextRefinement.line_height(LineHeight) and Element.line_height(float).",
+      "implementation": [
+        {
+          "path": "src/ui/typography/builders.c3",
+          "detail": "TextRefinement.line_height"
+        },
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.line_height"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/typography.c3",
+          "detail": "line height pixels/rems"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::opacity",
+      "status": "adapted",
+      "reason": "Element.opacity(float) / clear_opacity and Refinement field; composition follows ui::opacity rules.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.opacity"
+        },
+        {
+          "path": "src/ui/elements/opacity.c3",
+          "detail": "opacity layers"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/opacity.c3",
+          "detail": "opacity composition"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::grid_cols",
+      "status": "adapted",
+      "reason": "ui::layout::grid_repeat(count, track_fr()) with Element.grid(columns, rows); repeat count is bounded by GRID_TRACK_LIMIT (16), not u16.",
+      "implementation": [
+        {
+          "path": "src/ui/layout/grid.c3",
+          "detail": "grid_repeat"
+        },
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "bounded repeat of fr tracks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::grid_cols_min_content",
+      "status": "adapted",
+      "reason": "grid_repeat(count, track_min_content()/track_max_content()) feeds Element.grid; bounded to 16 tracks.",
+      "implementation": [
+        {
+          "path": "src/ui/layout/grid.c3",
+          "detail": "grid_repeat / track_min_content / track_max_content"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "repeat and track kinds"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::grid_cols_max_content",
+      "status": "adapted",
+      "reason": "grid_repeat(count, track_min_content()/track_max_content()) feeds Element.grid; bounded to 16 tracks.",
+      "implementation": [
+        {
+          "path": "src/ui/layout/grid.c3",
+          "detail": "grid_repeat / track_min_content / track_max_content"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "repeat and track kinds"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::grid_rows",
+      "status": "adapted",
+      "reason": "ui::layout::grid_repeat(count, track_fr()) with Element.grid(columns, rows); repeat count is bounded by GRID_TRACK_LIMIT (16), not u16.",
+      "implementation": [
+        {
+          "path": "src/ui/layout/grid.c3",
+          "detail": "grid_repeat"
+        },
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "bounded repeat of fr tracks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::grid_rows_min_content",
+      "status": "adapted",
+      "reason": "grid_repeat(count, track_min_content()/track_max_content()) feeds Element.grid; bounded to 16 tracks.",
+      "implementation": [
+        {
+          "path": "src/ui/layout/grid.c3",
+          "detail": "grid_repeat / track_min_content / track_max_content"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "repeat and track kinds"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::grid_rows_max_content",
+      "status": "adapted",
+      "reason": "grid_repeat(count, track_min_content()/track_max_content()) feeds Element.grid; bounded to 16 tracks.",
+      "implementation": [
+        {
+          "path": "src/ui/layout/grid.c3",
+          "detail": "grid_repeat / track_min_content / track_max_content"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "repeat and track kinds"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::col_start",
+      "status": "adapted",
+      "reason": "Element.grid_place(GridRange column, GridRange row) with grid_line/grid_span/auto placements; line indices and spans are int, not i16/u16.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid_place"
+        },
+        {
+          "path": "src/ui/layout/style.c3",
+          "detail": "GridPlacement grid_line/grid_span/auto"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "placement lines and spans"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::col_start_auto",
+      "status": "adapted",
+      "reason": "Element.grid_place(GridRange column, GridRange row) with grid_line/grid_span/auto placements; line indices and spans are int, not i16/u16.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid_place"
+        },
+        {
+          "path": "src/ui/layout/style.c3",
+          "detail": "GridPlacement grid_line/grid_span/auto"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "placement lines and spans"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::col_end",
+      "status": "adapted",
+      "reason": "Element.grid_place(GridRange column, GridRange row) with grid_line/grid_span/auto placements; line indices and spans are int, not i16/u16.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid_place"
+        },
+        {
+          "path": "src/ui/layout/style.c3",
+          "detail": "GridPlacement grid_line/grid_span/auto"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "placement lines and spans"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::col_end_auto",
+      "status": "adapted",
+      "reason": "Element.grid_place(GridRange column, GridRange row) with grid_line/grid_span/auto placements; line indices and spans are int, not i16/u16.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid_place"
+        },
+        {
+          "path": "src/ui/layout/style.c3",
+          "detail": "GridPlacement grid_line/grid_span/auto"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "placement lines and spans"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::col_span",
+      "status": "adapted",
+      "reason": "Element.grid_place(GridRange column, GridRange row) with grid_line/grid_span/auto placements; line indices and spans are int, not i16/u16.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid_place"
+        },
+        {
+          "path": "src/ui/layout/style.c3",
+          "detail": "GridPlacement grid_line/grid_span/auto"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "placement lines and spans"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::col_span_full",
+      "status": "partial",
+      "reason": "Full-span is expressible as grid_line(1) to grid_line(-1) through grid_place, but no named builder or test covers negative lines.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid_place"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "placement (negative end line untested)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::row_start",
+      "status": "adapted",
+      "reason": "Element.grid_place(GridRange column, GridRange row) with grid_line/grid_span/auto placements; line indices and spans are int, not i16/u16.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid_place"
+        },
+        {
+          "path": "src/ui/layout/style.c3",
+          "detail": "GridPlacement grid_line/grid_span/auto"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "placement lines and spans"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::row_start_auto",
+      "status": "adapted",
+      "reason": "Element.grid_place(GridRange column, GridRange row) with grid_line/grid_span/auto placements; line indices and spans are int, not i16/u16.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid_place"
+        },
+        {
+          "path": "src/ui/layout/style.c3",
+          "detail": "GridPlacement grid_line/grid_span/auto"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "placement lines and spans"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::row_end",
+      "status": "adapted",
+      "reason": "Element.grid_place(GridRange column, GridRange row) with grid_line/grid_span/auto placements; line indices and spans are int, not i16/u16.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid_place"
+        },
+        {
+          "path": "src/ui/layout/style.c3",
+          "detail": "GridPlacement grid_line/grid_span/auto"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "placement lines and spans"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::row_end_auto",
+      "status": "adapted",
+      "reason": "Element.grid_place(GridRange column, GridRange row) with grid_line/grid_span/auto placements; line indices and spans are int, not i16/u16.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid_place"
+        },
+        {
+          "path": "src/ui/layout/style.c3",
+          "detail": "GridPlacement grid_line/grid_span/auto"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "placement lines and spans"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::row_span",
+      "status": "adapted",
+      "reason": "Element.grid_place(GridRange column, GridRange row) with grid_line/grid_span/auto placements; line indices and spans are int, not i16/u16.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid_place"
+        },
+        {
+          "path": "src/ui/layout/style.c3",
+          "detail": "GridPlacement grid_line/grid_span/auto"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "placement lines and spans"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::row_span_full",
+      "status": "partial",
+      "reason": "Full-span is expressible as grid_line(1) to grid_line(-1) through grid_place, but no named builder or test covers negative lines.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/grid.c3",
+          "detail": "Element.grid_place"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/grid_element.c3",
+          "detail": "placement (negative end line untested)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::debug",
+      "status": "out_of_scope",
+      "reason": "Pinned items are cfg(debug_assertions) debug-border overlays; no C3 counterpart claimed.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: debug_assertions-only overlay (debug, debug_below)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/styled.rs::Styled::method::debug_below",
+      "status": "out_of_scope",
+      "reason": "Pinned items are cfg(debug_assertions) debug-border overlays; no C3 counterpart claimed.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: debug_assertions-only overlay (debug, debug_below)"
+        }
+      ]
     }
   ]
 }
