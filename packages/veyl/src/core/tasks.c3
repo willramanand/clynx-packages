@@ -300,25 +300,28 @@ fn void? App.cancel_tasks(&self)
 // Foreground lanes. Pinned ForegroundExecutor::spawn_with_priority ignores
 // priority (executor.rs:385-396); only spawn_when_idle reaches the Windows
 // main-thread queue at Priority::Low (platform.rs:1505-1513, Windows dispatcher
-// keeps that default). C3 runs each flush batch's task polls FIFO, with idle
-// polls after the batch's other polls: deterministic, no weighted coin flip.
+// keeps that default). C3 keeps every other effect of a flush batch in FIFO
+// order and moves idle task polls after the batch's other effects (stable
+// partition): deterministic, no weighted coin flip.
 fn void order_task_effects(App* app, Effect[] batch) @private
 {
     if (!app.tasks) return;
-    uint[LIMIT] positions; uint[LIMIT] normal; uint[LIMIT] idle;
-    uint count, normal_count, idle_count;
-    foreach (position, effect : batch)
+    Effect[LIMIT] idle; uint idle_count, kept;
+    foreach (effect : batch)
     {
-        if (effect.kind != EffectKind.TASK) continue;
-        if (count == LIMIT || effect.index >= LIMIT) return;
-        positions[count++] = (uint)position;
-        if (app.tasks.slots[effect.index].idle) { idle[idle_count++] = effect.index; }
-        else { normal[normal_count++] = effect.index; }
+        if (effect.kind == EffectKind.TASK && effect.index < LIMIT && app.tasks.slots[effect.index].idle)
+        {
+            if (idle_count == LIMIT) return;
+            idle[idle_count++] = effect;
+        }
     }
-    if (!idle_count || !normal_count) return;
-    uint next = 0;
-    foreach (index : normal[:normal_count]) batch[positions[next++]].index = index;
-    foreach (index : idle[:idle_count]) batch[positions[next++]].index = index;
+    if (!idle_count) return;
+    foreach (effect : batch)
+    {
+        if (effect.kind == EffectKind.TASK && effect.index < LIMIT && app.tasks.slots[effect.index].idle) continue;
+        batch[kept++] = effect;
+    }
+    foreach (effect : idle[:idle_count]) batch[kept++] = effect;
 }
 fn void? configure_task(TaskToken token, typeid result_type, bool idle, WindowRoute* window = null) @private
 {
@@ -343,6 +346,10 @@ fn void retire_window_tasks(App* app, WindowRoute route) @private
 // App-thread run loop: flush, then wait on background completions or timers.
 // Native monotonic deadline, independent of the injected timer clock, as in
 // App.shutdown. Timeout leaves the task pending and still owned by the caller.
+// At least one flush runs before the deadline is checked, so timeout 0 still
+// finishes ready work. Each flush delivers all pending effects: an unrelated
+// observer error ends the block with that error. No native message pumping:
+// work that needs the Win32 message loop does not progress while blocked.
 fn void? block_task(TaskToken token, typeid result_type, ulong timeout_ms) @private
 {
     App* app = token.app;
@@ -353,12 +360,10 @@ fn void? block_task(TaskToken token, typeid result_type, ulong timeout_ms) @priv
     {
         slot = task_slot(token, result_type)!;
         if (slot.phase != TaskPhase.PENDING && slot.phase != TaskPhase.RUNNING) return;
-        ulong elapsed = (ulong)started.to_now() / 1_000_000;
-        if (elapsed >= timeout_ms) return TASK_TIMED_OUT~;
         (void)app.flush()!;
         slot = task_slot(token, result_type)!;
         if (slot.phase != TaskPhase.PENDING && slot.phase != TaskPhase.RUNNING) return;
-        elapsed = (ulong)started.to_now() / 1_000_000;
+        ulong elapsed = (ulong)started.to_now() / 1_000_000;
         if (elapsed >= timeout_ms) return TASK_TIMED_OUT~;
         if (app.effect_count) continue;
         ulong remaining = timeout_ms - elapsed;
