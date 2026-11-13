@@ -25,7 +25,7 @@ struct Record @private
     desktop::Attachment desktop;preferences::FrameBinding frame_preferences;
     WindowPropertyStore* properties;
     NextFrameState* next_frames;
-    NextFrameHandle animation_frame;
+    NextFrameHandle animation_frame; ulong animation_deadline;
     CloseState* close_state;
     KeyDispatchState* key_dispatch;
     input::typed_bindings::Keymap* typed_keymap;

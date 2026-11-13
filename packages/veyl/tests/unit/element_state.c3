@@ -1,10 +1,10 @@
 module element_state_checks;
-import gpui @public,gpui::entity,gpui::desktop @public,ui,ui::elements @public,ui::animation,ui::view,ui::views @public,ui::windows @public;
+import gpui @public,gpui::entity,gpui::desktop @public,ui,ui::elements @public,ui::animation,ui::view,ui::views @public,ui::windows @public,ui::window_frame;
 import platform::desktop @public,platform::wake @public,input,gpu,std::io,libc;
 alias host=module gpui::desktop;alias driver=module platform::desktop;alias windows=module ui::windows;
 alias el=module ui::elements;
 alias entity=module gpui::entity;alias view=module ui::view;alias views=module ui::views;
-alias anim=module ui::animation;
+alias anim=module ui::animation;alias frames=module ui::window_frame;
 fn void check(bool yes,String message){if(!yes){io::eprintfn("ELEMENT STATE FAILED: %s",message);libc::exit(1);}}
 macro bool @fault_is(#expression,fault expected){if(catch error=#expression)return error==expected;return false;}
 uint disposed;
@@ -74,9 +74,13 @@ fn void identities()
 {
     gpui::App app;app.init(&fake_clock)!!;el::Tree tree;tree.init(&app)!!;
     el::StateKey integer=el::state_id(5);
-    el::StateKey location={.kind=el::StateKeyKind.CODE_LOCATION,.value=5,.file="x.c3"};
+    el::StateKey location=el::@state_here();
     el::StateKey name=el::state_name("five")!!;
     check(!integer.equals(location) && !location.equals(name) && name.equals(el::state_name("five")!!),"Key kinds never collide (pinned ElementId variants)");
+    el::StateKey elsewhere=location;elsewhere.location^=1;
+    el::StateKey next_line=el::@state_here();
+    check(location.valid() && !location.equals(elsewhere) && !location.equals(next_line) && location.equals(location),"Code locations key by path hash and line");
+    check(!(el::StateKey){}.equals((el::StateKey){}) && !(el::StateKey){.kind=el::StateKeyKind.CODE_LOCATION}.equals((el::StateKey){.kind=el::StateKeyKind.CODE_LOCATION}),"Invalid keys never compare equal");
     check(@fault_is(el::state_name(""),el::INVALID_STATE_KEY) && @fault_is(el::state_name("0123456789012345678901234567890123"),el::INVALID_STATE_KEY),"Name bounds are checked");
     uint fresh_count;
     for(uint pass=0;pass<2;pass++)
@@ -122,22 +126,22 @@ fn void identities()
 fn void handles()
 {
     gpui::App app;app.init(&fake_clock)!!;el::Tree tree;tree.init(&app)!!;
-    el::ElementState first,second,third;
+    el::ElementState{Counter} first,second,third;
     for(uint pass=0;pass<2;pass++)
     {
         tree.@frame({0,0,100,100},root();el::Frame frame)
         {
             el::Node node=frame.root()!!;
-            el::ElementState keyed=frame.@use_keyed_state(node,el::state_id(1),Counter,(Counter){5})!!;
-            el::ElementState a=frame.@use_state(node,Counter,(Counter){50})!!;
-            el::ElementState b=frame.@use_state(node,Counter,(Counter){60})!!;
+            el::ElementState{Counter} keyed=frame.@use_keyed_state(node,el::state_id(1),Counter,(Counter){5})!!;
+            el::ElementState{Counter} a=frame.@use_state(node,Counter,(Counter){50})!!;
+            el::ElementState{Counter} b=frame.@use_state(node,Counter,(Counter){60})!!;
             if(pass==0){first=keyed;second=a;third=b;}
-            else {check(keyed.generation==first.generation && a.generation==second.generation && b.generation==third.generation,"Handles stay stable across frames");}
-            keyed.get(Counter)!!.value++;
+            else {check(keyed.ref.generation==first.ref.generation && a.ref.generation==second.ref.generation && b.ref.generation==third.ref.generation,"Handles stay stable across frames");}
+            keyed.get()!!.value++;
             // Reentrant access to the same (id,type) is rejected (pinned panics).
             frame.@with_element_state(node,el::state_id(1),Counter,(Counter){0};Counter* state,bool fresh)
             {
-                check(@fault_is(keyed.get(Counter),el::ELEMENT_STATE_BUSY),"Handle access inside scope is busy");
+                check(@fault_is(keyed.get(),el::ELEMENT_STATE_BUSY),"Handle access inside scope is busy");
                 bool nested_ran;
                 fault nested=@catch(frame.@with_element_state(node,el::state_id(1),Counter,(Counter){0};Counter* inner,bool again){nested_ran=true;});
                 check(nested==el::ELEMENT_STATE_BUSY && !nested_ran,"Reentrant with_element_state fails");
@@ -145,13 +149,13 @@ fn void handles()
             frame.finish()!!;
         }!!;
     }
-    check(first.get(Counter)!!.value==7 && second.get(Counter)!!.value==50 && third.get(Counter)!!.value==60,"use_state call sites are distinct and init lazily once");
-    check(@fault_is(first.get(Other),el::ELEMENT_STATE_TYPE),"Wrong handle type is detected at runtime");
+    check(first.get()!!.value==7 && second.get()!!.value==50 && third.get()!!.value==60,"use_state call sites are distinct and init lazily once");
+    check(@fault_is(first.erase().get(Other),el::ELEMENT_STATE_TYPE),"Wrong erased handle type is detected at runtime");
     // Render without the states: they drop and the handle goes stale.
     tree.@frame({0,0,100,100},root();el::Frame frame){(void)frame.root()!!;frame.finish()!!;}!!;
-    check(!first.alive() && @fault_is(first.get(Counter),el::STALE_ELEMENT_STATE),"Dropped state invalidates handles");
+    check(!first.alive() && @fault_is(first.get(),el::STALE_ELEMENT_STATE),"Dropped state invalidates handles");
     tree.close()!!;
-    check(@fault_is(second.get(Counter),el::STALE_ELEMENT_STATE) || @fault_is(second.get(Counter),el::TREE_CLOSED),"Closed tree invalidates handles");
+    check(@fault_is(second.get(),el::STALE_ELEMENT_STATE) || @fault_is(second.get(),el::TREE_CLOSED),"Closed tree invalidates handles");
     app.close()!!;
 }
 float last_value;uint last_stage;
@@ -212,6 +216,13 @@ fn void animations()
     
     (void)animate_frame(&tree,4000,throttled[..],true,12)!!;
     check(tree.animation_frame_request()!!.wait_ms==100,"max_fps becomes the requested frame delay");
+    // Shrinking a running chain clamps its stage index (pinned re-reads stages).
+    anim::Animation[3] long_chain={anim::animation(100),anim::animation(100),anim::animation(100)};
+    for(ulong at=5000;at<5600 && (at==5000 || last_stage<2);at+=60)(void)animate_frame(&tree,at,long_chain[..],true,13)!!;
+    check(last_stage==2,"Chain reached its third stage");
+    anim::Animation[2] short_chain={anim::animation(100),anim::animation(100)};
+    (void)animate_frame(&tree,5610,short_chain[..],true,13)!!;
+    check(last_stage==1 && last_value>=0 && last_value<=1,"Shrunk chain clamps to its last stage");
     app.frame_scheduler()!!.set_reduce_motion(true)!!;
     (void)animate_frame(&tree,4010,throttled[..],true,12)!!;
     check(near(last_value,1) && !tree.animation_frame_request()!!.requested,"Reduced motion renders the final value statically");
@@ -242,6 +253,107 @@ fn void cache_reuse()
     check(disposed==0,"Cached subtree keeps element state its skipped render did not touch");
     tree.@frame({0,0,100,80},el::box((el::Key)1,0).column(0,0);el::Frame frame){frame.finish()!!;}!!;
     check(disposed==1,"Unmounted cached view drops its element state");
+    tree.close()!!;cached.release()!!;cache.close()!!;erased_view.release()!!;erased.close()!!;model.release()!!;models.close()!!;app.close()!!;
+}
+// Closing the tree must not free a value that is still borrowed or whose
+// dispose() is running (reviewer item 1).
+el::Tree* closing_tree;fault close_fault;uint closer_drops;
+struct Closer { uint value; }
+fn void Closer.dispose(&self){closer_drops++;close_fault=@catch(closing_tree.close());}
+fn void close_guards()
+{
+    gpui::App app;app.init(&fake_clock)!!;el::Tree tree;tree.init(&app)!!;closing_tree=&tree;
+    fault inside;
+    tree.@frame({0,0,100,100},root();el::Frame frame)
+    {
+        el::Node node=frame.root()!!;
+        frame.@with_element_state(node,el::state_id(1),Counter,(Counter){0};Counter* state,bool fresh)
+        {
+            frame.finish()!!;
+            inside=@catch(tree.close());
+            state.value++;
+        }!!;
+    }!!;
+    check(inside==el::FRAME_BUSY,"Tree close inside a state borrow is busy");
+    tree.@frame({0,0,100,100},root();el::Frame frame)
+    {
+        el::Node node=frame.root()!!;
+        el::ElementState{Counter} handle=frame.@use_keyed_state(node,el::state_id(1),Counter,(Counter){0})!!;
+        check(handle.get()!!.value==1,"Borrow survived the refused close");
+        frame.@with_element_state(node,el::state_id(2),Closer,(Closer){0};Closer* state,bool fresh){}!!;
+        frame.finish()!!;
+    }!!;
+    // The next frame drops Closer; its dispose() tries to close the tree.
+    close_fault={};closer_drops=0;
+    tree.@frame({0,0,100,100},root();el::Frame frame){(void)frame.root()!!;frame.finish()!!;}!!;
+    check(closer_drops==1 && close_fault==el::FRAME_BUSY,"Tree close from a dispose during commit is busy");
+    tree.@frame({0,0,100,100},root();el::Frame frame)
+    {
+        el::Node node=frame.root()!!;
+        frame.@with_element_state(node,el::state_id(3),Closer,(Closer){0};Closer* state,bool fresh){}!!;
+        frame.finish()!!;
+    }!!;
+    close_fault={};closer_drops=0;
+    tree.close()!!;
+    check(closer_drops==1 && close_fault==el::FRAME_BUSY,"Tree close from a dispose during close is busy");
+    app.close()!!;
+}
+struct Wide @align(32) { int value; }
+fn void? nest_state_ids(el::Frame frame,el::Node node,uint depth,uint* reached)
+{
+    if(!depth)return;
+    frame.@with_state_id(el::state_id(depth)){*reached+=1;nest_state_ids(frame,node,depth-1,reached)!;}!;
+}
+fn void limits()
+{
+    gpui::App app;app.init(&fake_clock)!!;el::Tree tree;tree.init(&app)!!;
+    tree.@frame({0,0,100,100},root();el::Frame frame)
+    {
+        el::Node node=frame.root()!!;
+        for(uint i=0;i<el::ELEMENT_STATE_LIMIT;i++)
+        {frame.@with_element_state(node,el::state_id(i),Other,(Other){i};Other* state,bool fresh){}!!;}
+        check(@catch(frame.@with_element_state(node,el::state_id(9999),Other,(Other){0};Other* state,bool fresh){})==el::CAPACITY,"State 257 is refused with CAPACITY");
+        uint reached;
+        check(!@catch(nest_state_ids(frame,node,el::STATE_ID_DEPTH,&reached)) && reached==el::STATE_ID_DEPTH,"Eight nested state ids fit");
+        reached=0;
+        check(@catch(nest_state_ids(frame,node,el::STATE_ID_DEPTH+1,&reached))==el::CAPACITY && reached==el::STATE_ID_DEPTH,"Ninth nested state id is refused with CAPACITY");
+        check(@catch(frame.@with_element_state(node,el::state_id(1),Wide,(Wide){0};Wide* state,bool fresh){})==el::INVALID_STATE_KEY,"Over-aligned state type is refused");
+        frame.finish()!!;
+    }!!;
+    tree.close()!!;app.close()!!;
+}
+// A running animation inside a cached view must keep re-rendering it (pinned
+// request_animation_frame notifies the current view; reviewer item 2).
+uint cached_animation_renders;
+fn void? render_cached_animation(entity::Context{Model} model,el::ComposeContext context)
+{
+    cached_animation_renders++;
+    anim::Animation[1] stages={anim::animation(100)};
+    (void)context.frame.with_animation(context.root()!,el::state_id(41),el::box((el::Key)3,20).width(el::px(40)),stages[0],&width_animator)!;
+}
+fn void cached_animation()
+{
+    fake_now=7000;cached_animation_renders=0;
+    gpui::App app;app.init(&fake_clock)!!;entity::Store{Model} models;models.init(&app)!!;entity::Entity{Model} model=models.new({})!!;
+    view::View{Model} typed=view::clone_entity{Model}(&app,model,&render_cached_animation)!!;views::Registry erased;erased.init(&app)!!;views::AnyView erased_view=view::erase{Model}(&erased,&typed)!!;
+    views::CacheRegistry cache;cache.init(&app)!!;views::CachedView cached=cache.cache_clone(erased_view)!!;el::Tree tree;tree.init(&app)!!;
+    float[4] values;
+    for(uint turn=0;turn<4;turn++)
+    {
+        fake_now=7000+(ulong)turn*40;
+        tree.@frame({0,0,100,80},el::box((el::Key)1,0).column(0,0);el::Frame frame)
+        {(void)cached.mount(frame,frame.root()!!,el::box((el::Key)2,30).width(el::px(50)).column(0,0))!!;frame.finish()!!;}!!;
+        values[turn]=last_value;
+    }
+    check(cached_animation_renders==4 && near(values[1],0.4f) && near(values[2],0.8f) && near(values[3],1),"Running animation re-renders its cached view each frame");
+    ulong hits=cached.info()!!.hits;
+    for(uint turn=0;turn<3;turn++)
+    {
+        fake_now=7400+(ulong)turn*100;
+        tree.@frame({0,0,100,80},el::box((el::Key)1,0).column(0,0);el::Frame frame)
+        {(void)cached.mount(frame,frame.root()!!,el::box((el::Key)2,30).width(el::px(50)).column(0,0))!!;frame.finish()!!;}!!;
+    }
+    check(cached.info()!!.hits>hits && cached_animation_renders<7 && !tree.animation_frame_request()!!.requested,"Completed animation lets the cached view hit again");
     tree.close()!!;cached.release()!!;cache.close()!!;erased_view.release()!!;erased.close()!!;model.release()!!;models.close()!!;app.close()!!;
 }
 // Window host: a running animation keeps exactly one refresh pending and stops
@@ -284,8 +396,51 @@ fn void window_animation()
     check(window_renders==settled,"No render after completion without invalidation");
     window.remove()!!;desktop.close()!!;erased.close()!!;model.release()!!;models.close()!!;app.close()!!;
 }
+// Refresh policy: scheduling failure retries, sooner requests replace a later
+// pending refresh, extra renders keep one pending, removal while WAITING.
+struct Dummy { uint id; }
+fn void? noop_frame(frames::View{Dummy} capture,windows::Context window,gpui::FrameTick tick){}
+uint policy_fps;
+fn void? render_policy(entity::Context{Model} model,el::ComposeContext context)
+{
+    window_renders++;
+    anim::Animation stage=anim::animation(5000);
+    if(policy_fps)stage=stage.with_max_fps(policy_fps);
+    (void)context.frame.with_animation(context.root()!,el::state_id(32),el::box((el::Key)3,20).width(el::px(40)),stage,&width_animator)!;
+}
+fn void window_refresh_policy()
+{
+    fake_now=9000;window_renders=0;policy_fps=1;
+    gpui::App* app=mem::new(gpui::App);defer mem::free(app);app.init(&fake_clock)!!;
+    entity::Store{Model} models;models.init(app)!!;entity::Entity{Model} model=models.new({})!!;
+    views::Registry erased;erased.init(app)!!;host::Host desktop;Terminal terminal;
+    host::init_driver(&desktop,app,{&terminal,&open_target,&close_target,&poll_target,&draw_target,&key_target,&text_target,null,null})!!;
+    view::View{Model} typed=view::clone_entity{Model}(app,model,&render_policy)!!;
+    views::AnyView root=view::erase_clone{Model}(&erased,typed)!!;
+    windows::AnyWindowHandle window=desktop.open(&root,"policy",100,80)!!;
+    root.dispose();typed.release()!!;
+    windows::NextFrameHandle[windows::NEXT_FRAME_LIMIT] fillers;
+    foreach(&handle:fillers)*handle=frames::schedule{Dummy}(window.frame_scheduler()!!,{},&noop_frame,60000)!!;
+    fault failed=@catch(desktop.draw());
+    check(!failed && window_renders==1,"Full frame slots do not fail the draw");
+    check(app.wait_ms()!!==0,"Failed refresh scheduling retries on the next turn");
+    foreach(&handle:fillers)handle.cancel()!!;
+    (void)app.flush()!!;(void)desktop.draw()!!;
+    check(window_renders==2 && app.wait_ms()!!>500,"Retry schedules the throttled refresh");
+    policy_fps=0;window.refresh()!!;(void)desktop.draw()!!;
+    check(window_renders==3 && app.wait_ms()!!<=16,"Sooner request replaces a later pending refresh");
+    for(uint i=0;i<2;i++){window.refresh()!!;(void)desktop.draw()!!;}
+    check(window_renders==5,"Extra renders ran");
+    for(uint i=0;i<windows::NEXT_FRAME_LIMIT-1;i++)fillers[i]=frames::schedule{Dummy}(window.frame_scheduler()!!,{},&noop_frame,60000)!!;
+    check(@catch(frames::schedule{Dummy}(window.frame_scheduler()!!,{},&noop_frame,60000))==gpui::CAPACITY,"Extra renders keep exactly one pending refresh");
+    for(uint i=0;i<windows::NEXT_FRAME_LIMIT-1;i++)fillers[i].cancel()!!;
+    window.remove()!!;
+    fake_now+=100;(void)app.flush()!!;(void)desktop.draw()!!;
+    check(app.wait_ms()!!==uint::max && !app.needs_work()!!,"Removed window leaves no pending animation refresh");
+    desktop.close()!!;erased.close()!!;model.release()!!;models.close()!!;app.close()!!;
+}
 fn void run()
 {
-    persistence();identities();handles();animations();cache_reuse();window_animation();
+    persistence();identities();handles();close_guards();limits();animations();cache_reuse();cached_animation();window_animation();window_refresh_policy();
     io::printn("element state checks passed");
 }

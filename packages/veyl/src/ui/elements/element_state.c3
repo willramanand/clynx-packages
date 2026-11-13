@@ -9,7 +9,7 @@
 // an Entity: there is no observe/notify of the current view, and handles are
 // checked weak references that go stale when the state is dropped.
 module ui::elements;
-import std::math, ui::element_state_value;
+import ui::element_state_value;
 excuse { ELEMENT_STATE_TYPE, ELEMENT_STATE_BUSY, STALE_ELEMENT_STATE, INVALID_STATE_KEY }
 const ELEMENT_STATE_LIMIT = 256;
 const STATE_ID_DEPTH = 8;
@@ -18,8 +18,11 @@ const usz ELEMENT_STATE_SIZE_LIMIT = 1u << 20;
 // Pinned ElementId variants used for keyed state. Distinct kinds never collide
 // even when their payloads match (pinned enum discriminant).
 enum StateKeyKind : char { NONE, INTEGER, NAME, CODE_LOCATION }
-// CODE_LOCATION borrows a compile-time $$FILE literal; NAME copies its bytes.
-struct StateKey { StateKeyKind kind; uint name_len; ulong value; String file; char[STATE_NAME_LIMIT] name; }
+// NAME copies its bytes. CODE_LOCATION stores the line in value and two
+// compile-time 32-bit hashes of $$FILEPATH (full path, not the basename) in
+// location; build it only through @state_here/@use_state. C3 has no column
+// builtin, so two calls on one line share a key.
+struct StateKey { StateKeyKind kind; uint name_len; ulong value, location; char[STATE_NAME_LIMIT] name; }
 fn StateKey state_id(ulong value) => {.kind=StateKeyKind.INTEGER,.value=value};
 fn StateKey? state_name(String name)
 {
@@ -28,9 +31,10 @@ fn StateKey? state_name(String name)
     foreach (i,c : name) key.name[i]=c;
     return key;
 }
-// Pinned use_state keys by #[track_caller] Location; C3 macros expand $$FILE and
-// $$LINE at the caller. Two calls on one line share a key (no column).
-macro StateKey @state_here() => {.kind=StateKeyKind.CODE_LOCATION,.value=$$LINE,.file=$$FILE};
+// Pinned use_state keys by #[track_caller] Location; C3 macros expand
+// $$FILEPATH and $$LINE at the caller.
+macro ulong @state_location_hash(String $path) => ((ulong)@str_hash($path) << 32) | (ulong)@str_hash($path +++ "#state");
+macro StateKey @state_here() => {.kind=StateKeyKind.CODE_LOCATION,.value=$$LINE,.location=@state_location_hash($$FILEPATH)};
 fn bool same_bytes(char[] a, char[] b) @private
 {
     if (a.len != b.len) return false;
@@ -39,11 +43,12 @@ fn bool same_bytes(char[] a, char[] b) @private
 }
 fn bool StateKey.equals(self, StateKey other)
 {
+    if (!self.valid() || !other.valid()) return false;
     if (self.kind != other.kind || self.value != other.value) return false;
     switch (self.kind)
     {
         case NAME: return self.name_len == other.name_len && same_bytes(self.name[:self.name_len],other.name[:other.name_len]);
-        case CODE_LOCATION: return same_bytes(self.file,other.file);
+        case CODE_LOCATION: return self.location == other.location;
         default: return true;
     }
 }
@@ -53,7 +58,7 @@ fn bool StateKey.valid(self)
     {
         case INTEGER: return true;
         case NAME: return self.name_len > 0 && self.name_len <= STATE_NAME_LIMIT;
-        case CODE_LOCATION: return self.file.len > 0;
+        case CODE_LOCATION: return self.value > 0 && self.location != 0;
         default: return false;
     }
 }
@@ -69,14 +74,20 @@ struct StateStore @private
     StateEntry[ELEMENT_STATE_LIMIT] entries;
     StateKey[STATE_ID_DEPTH] scope; uint scope_depth;
     ulong generation;
+    // busy_count: borrowed state pointers outstanding; dropping: a drop loop
+    // runs user dispose(). Either blocks Tree.close and new state access.
+    uint busy_count; bool dropping;
     // Pinned request_animation_frame: drafted while a frame builds and
     // published only when that frame commits.
     ulong frame_draft_epoch; uint frame_draft_wait_ms;
     bool frame_requested; uint frame_wait_ms;
 }
-// Checked weak handle returned by use_keyed_state/use_state. Copying it retains
-// nothing; get() fails once the state was dropped or its tree closed.
-struct ElementState { Tree* tree; ulong tree_identity, generation; uint slot; typeid type; }
+// Checked weak handle. Copying it retains nothing; get() fails once the state
+// was dropped or its tree closed. ElementStateRef is the erased form with a
+// runtime type check; ElementState{Type} is the typed handle that
+// use_keyed_state/use_state return (pinned Entity<S>).
+struct ElementStateRef { Tree* tree; ulong tree_identity, generation; uint slot; typeid type; }
+struct ElementState <Type> { ElementStateRef ref; }
 struct AnimationFrameRequest { bool requested; uint wait_ms; }
 
 fn StateStore* ensure_state_store(State* state) @private
@@ -95,17 +106,23 @@ fn void close_element_states(State* state) @private
 {
     StateStore* store=state.element_states;
     if (!store) return;
+    store.dropping=true;
     foreach (&entry : store.entries) if (entry.alive) drop_state_entry(entry);
     mem::free(store); state.element_states=null;
 }
-fn bool state_entry_reused(State* state, StateEntry* entry) @private
+fn bool element_states_busy(State* state) @private
+{
+    StateStore* store=state.element_states;
+    return store && (store.busy_count || store.dropping);
+}
+fn bool state_entry_reused(State* state, uint[] reused, StateEntry* entry) @private
 {
     // Pinned reuse_prepaint/reuse_paint extend accessed_element_states with the
     // cached range; here a cache hit keeps states under the reused subtree.
-    foreach (&node : state.nodes[:state.node_count])
+    foreach (index : reused)
     {
-        if (!node.cache.data || !(node.cache.hit || node.cache.replay_only)) continue;
-        if (path_equals(node.path,entry.path) || path_ancestor(node.path,entry.path)) return true;
+        Path path=state.nodes[index].path;
+        if (path_equals(path,entry.path) || path_ancestor(path,entry.path)) return true;
     }
     return false;
 }
@@ -117,10 +134,18 @@ fn void commit_element_states(State* state, ulong epoch) @private
     if (!store) return;
     store.frame_requested=store.frame_draft_epoch == epoch;
     store.frame_wait_ms=store.frame_requested ? store.frame_draft_wait_ms : 0;
+    // Collect reused cache roots once instead of rescanning nodes per entry.
+    uint[LIMIT] reused; uint reused_count;
+    foreach (index, &node : state.nodes[:state.node_count])
+    {
+        if (node.cache.data && (node.cache.hit || node.cache.replay_only)) reused[reused_count++]=(uint)index;
+    }
+    store.dropping=true;
+    defer store.dropping=false;
     foreach (&entry : store.entries)
     {
         if (!entry.alive || entry.accessed_epoch == epoch) continue;
-        if (state_entry_reused(state,entry)) { entry.accessed_epoch=epoch; continue; }
+        if (state_entry_reused(state,reused[:reused_count],entry)) { entry.accessed_epoch=epoch; continue; }
         drop_state_entry(entry);
     }
 }
@@ -150,6 +175,7 @@ fn StateEntry*? element_state_entry(Frame frame, Node node, StateKey key, typeid
     if (!key.valid()) return INVALID_STATE_KEY~;
     if (!size || size > ELEMENT_STATE_SIZE_LIMIT || alignment > 16) return INVALID_STATE_KEY~;
     StateStore* store=ensure_state_store(state);
+    if (store.dropping) return ELEMENT_STATE_BUSY~;
     StateEntry* free_entry;
     foreach (&entry : store.entries)
     {
@@ -169,7 +195,13 @@ fn StateEntry*? element_state_entry(Frame frame, Node node, StateKey key, typeid
     *fresh=true;
     return free_entry;
 }
-fn void end_element_state(StateEntry* entry) @private { entry.busy=false; }
+fn StateStore* begin_element_state(StateEntry* entry, Frame frame) @private
+{
+    StateStore* store=frame.tree.state.element_states;
+    entry.busy=true; store.busy_count++;
+    return store;
+}
+fn void end_element_state(StateStore* store, StateEntry* entry) @private { entry.busy=false; store.busy_count--; }
 
 // Pinned with_element_state: the body sees the state carried from the previous
 // frame (fresh=false) or the lazily evaluated init (fresh=true). The state stays
@@ -181,9 +213,10 @@ macro void? Frame.@with_element_state(self, Node node, StateKey key, $Type, #ini
 {
     bool fresh;
     StateEntry* entry=element_state_entry(self,node,key,$Type::typeid,$Type::size,$Type::alignment,&ui::element_state_value::release{$Type},&fresh)!;
-    entry.busy=true;
-    defer end_element_state(entry);
     // Busy while init runs too: init cannot reenter its own (id,type).
+    // busy_count keeps Tree.close from freeing the borrowed value.
+    StateStore* store=begin_element_state(entry,self);
+    defer end_element_state(store,entry);
     if (fresh) *($Type*)entry.value=#init;
     @body(($Type*)entry.value,fresh);
 }
@@ -216,27 +249,33 @@ macro void? Frame.@with_state_id(self, StateKey key; @body())
 }
 // Pinned use_keyed_state: returns a handle to state that lives while the node
 // path + key is accessed by consecutive committed frames.
-macro ElementState? Frame.@use_keyed_state(self, Node node, StateKey key, $Type, #init)
+// Like pinned, use_keyed_state and with_element_state with the same key and
+// type share one entry (pinned stores both under (GlobalElementId, TypeId);
+// use_keyed_state wraps S in an Entity, so pinned callers never collide by
+// accident). Here the shared entry is intentional: a handle and a scoped borrow
+// observe the same value, and the busy check rejects overlapping access.
+macro Frame.@use_keyed_state(self, Node node, StateKey key, $Type, #init)
 {
     bool fresh;
     StateEntry* entry=element_state_entry(self,node,key,$Type::typeid,$Type::size,$Type::alignment,&ui::element_state_value::release{$Type},&fresh)!;
+    StateStore* store=self.tree.state.element_states;
     if (fresh)
     {
-        entry.busy=true;
-        defer end_element_state(entry);
+        (void)begin_element_state(entry,self);
+        defer end_element_state(store,entry);
         *($Type*)entry.value=#init;
     }
-    StateStore* store=self.tree.state.element_states;
     uint slot=(uint)(entry-&store.entries[0]);
-    return {self.tree,self.tree.identity,entry.generation,slot+1,$Type::typeid};
+    ElementState{$Type} handle={{self.tree,self.tree.identity,entry.generation,slot+1,$Type::typeid}};
+    return handle;
 }
 // Pinned use_state: keyed by the caller's code location.
-macro ElementState? Frame.@use_state(self, Node node, $Type, #init)
+macro Frame.@use_state(self, Node node, $Type, #init)
 {
-    StateKey key={.kind=StateKeyKind.CODE_LOCATION,.value=$$LINE,.file=$$FILE};
+    StateKey key={.kind=StateKeyKind.CODE_LOCATION,.value=$$LINE,.location=@state_location_hash($$FILEPATH)};
     return self.@use_keyed_state(node,key,$Type,#init);
 }
-fn StateEntry*? resolve_element_state(ElementState handle, typeid type) @private
+fn StateEntry*? resolve_element_state(ElementStateRef handle, typeid type) @private
 {
     // The Tree storage itself must outlive the handle (as for every Tree query).
     if (!handle.tree || !handle.slot) return STALE_ELEMENT_STATE~;
@@ -250,9 +289,12 @@ fn StateEntry*? resolve_element_state(ElementState handle, typeid type) @private
     if (entry.busy) return ELEMENT_STATE_BUSY~;
     return entry;
 }
-fn bool ElementState.alive(self) { if (catch resolve_element_state(self,self.type)) return false; return true; }
+fn bool ElementStateRef.alive(self) { if (catch resolve_element_state(self,self.type)) return false; return true; }
 // Borrowed until the next frame commit, tree close, or reentrant access.
-macro ElementState.get(self, $Type) => ($Type*)resolve_element_state(self,$Type::typeid)!.value;
+macro ElementStateRef.get(self, $Type) => ($Type*)resolve_element_state(self,$Type::typeid)!.value;
+fn bool ElementState.alive(self) => self.ref.alive();
+fn ElementStateRef ElementState.erase(self) => self.ref;
+fn Type*? ElementState.get(self) => (Type*)resolve_element_state(self.ref,Type::typeid)!.value;
 
 module ui::element_state_value <Type>;
 fn void release(void* value)

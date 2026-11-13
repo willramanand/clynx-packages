@@ -484,6 +484,9 @@ fn void? Tree.close(&self)
 {
     State* state = validate_tree(self)!;
     if (state.active || state.key_consumer || listener_tree_busy(self)) return FRAME_BUSY~;
+    // A borrowed element state value or a running state dispose() must not
+    // see its storage freed underneath it.
+    if (element_states_busy(state)) return FRAME_BUSY~;
     if(state.pending_input_source)
     {
         uint guard=enter_listener_tree(self)!;defer leave_listener_tree(guard);

@@ -70,12 +70,34 @@ fn void? schedule_animation_frame(AnyWindowHandle self,Record* record) @private
 {
     el::AnimationFrameRequest request=record.tree.animation_frame_request()!;
     if(!request.requested)return;
+    gpui::App* app=self.registry.app;
+    if(catch error=request_animation_refresh(self,record,app,request.wait_ms))
+    {
+        // Retry on the next draw rather than freezing a running animation.
+        record.dirty=true;app.dirty=true;
+        if(error==gpui::CAPACITY||error==gpui::GLOBAL_BUSY)return;
+        return error~;
+    }
+}
+fn void? request_animation_refresh(AnyWindowHandle self,Record* record,gpui::App* app,uint wait_ms) @private
+{
+    ulong now=app.now()!;
+    ulong deadline=now>ulong::max-wait_ms?ulong::max:now+wait_ms;
     if(record.animation_frame.origin.owner)
     {
         if(try status=record.animation_frame.status())
-        {if(status.phase==gpui::FramePhase.WAITING||status.phase==gpui::FramePhase.READY)return;}
+        {
+            if(status.phase==gpui::FramePhase.READY)return;
+            if(status.phase==gpui::FramePhase.WAITING)
+            {
+                // Keep one pending refresh; replace it only when due later.
+                if(record.animation_deadline<=deadline)return;
+                record.animation_frame.cancel()!;
+            }
+        }
     }
-    record.animation_frame=window_frame::schedule{NextFrameRefresh}(self.frame_scheduler()!,{},&refresh_next_frame,request.wait_ms)!;
+    record.animation_frame=window_frame::schedule{NextFrameRefresh}(self.frame_scheduler()!,{},&refresh_next_frame,wait_ms)!;
+    record.animation_deadline=deadline;
 }
 fn bool? render_window(AnyWindowHandle self,ModalAccess* permit=null) @private
 {
