@@ -72,7 +72,12 @@ No stdx lease (2.7x slower than registry when few live).
 - 1.5B input state queries: mouse_position, modifiers, capslock, is_window_hovered (tier 5 subset) + content-mask/element-offset/text-style/rem-size stacks (tier 4; coordinate with 2A cascade).
 - 1.5C async bridge: to_async (Window/App/ApplicationHandle), spawn/spawn_with_priority (tier 2; merge with 2C executor gaps).
 - Tier 3 chrome/window actions (window_controls, decorations, insets, start_window_move/resize, show_window_menu, request_attention) → fold into 2B. Tiers 6-10 → re-rank after audit batch 2; tier 11 macOS → OOS.
-- Audit continues one Sonnet slot when free: batch 2 = div, styled, geometry, platform.
+- Batch 2 (`docs/api-audit/missing-batch2.md`, div/styled/geometry/platform, 1235 mappings total) folds in:
+  1.5A += div hover/tooltip family, on_mouse_down_out/up_out/exit, `.id()`/Stateful + occlusion;
+  1.5B += group/group_hover/group_active/group_drag_over, in_focus/focus_visible, scroll anchors + restrict_scroll_to_axis;
+  1.5D (new) IME handler gaps: set_selected_text_range, text_length_utf16, text_input_editable_range, paste;
+  2B += toasts, restart, set_app_identity (AUMID), on_open_urls/register_url_scheme, jump list, request_attention, system bell, prevent_idle_sleep, power_mode/thermal_state, native Win32 menu bar, BUTTON_LAYOUT emit;
+  geometry missing (73) → batch with 2A as helper sweep. Next audit batch: element/elements/text_system/input.
 
 **W2** 2A text-style cascade (LAYOUT-07) · 2B App facade per pinned Windows table (CORE-10, WINDOW-04; security: bound OS-supplied URL/jump-list args) · 2C executor gaps (ASYNC-10).
 
