@@ -274,3 +274,30 @@ image panel. 4B profiles load bursts.
     UNC final-path rejection; CreateFile flags cannot stop that (needs host policy, e.g. outbound NTLM
     restriction, or a root the attacker cannot write to); a path outside root is opened (never read) before the
     containment check.
+- Step 3 (cache + loader, CPU): `src/assets/image_cache/{keys,loader,cache}.c3`, module `image_cache`.
+  `Cache.init(app, &images, source = {}, CacheLimits = {}, Policy = LRU, files::Reader reader = {}, root = "")`;
+  `load/peek/remove/clear/len/is_empty/stats/pump/end_frame/close`, `Handle.get()`. Deviations / calls:
+  - Completion: per-cache foreground collector future (`gpui::future`) woken by each job task
+    (`Task.register_waker`); its poll harvests, publishes, applies deadline, dispatches queue, one
+    `App.invalidate()` per poll. Completes when idle, respawned on next dispatch. `pump()` = same, explicit.
+  - Decode thread: tlocal per-App table holds the one `Dedicated` lease, shared by caches; last cache close
+    releases it (joins thread; stuck native decode blocks close).
+  - Job input/cache share `JobShared` (atomic refcount: cancel token, encoded bytes, path/root copies); worker
+    takes input, reads (PATH, `files::Reader`), decodes, disposes late result on worker if cancel requested.
+  - Bytes charge = decoded bytes of every frame + BYTES key copy + encoded bytes until harvest (PATH: 0 until
+    read). Orphaned job's encoded bytes leave the charge at drop (bounded by in-flight x encoded cap).
+  - LRU entry overrun bounded: table = 2 x entries cap; past it load -> FAILED(CAPACITY) uncached, `rejected`.
+    Completion re-checks bytes only (entry overruns counted once at admission).
+  - Deadline from admission (queue wait included); checked in `load`, `pump`, collector polls. No timer: a hung
+    job with no frame and no other completion stays LOADING until next load/pump (step 5 frames drive it).
+  - Timed-out / removed jobs keep their in-flight slot until they really end (hung decoder cannot pile up jobs).
+  - Eviction/remove/clear never invalidate (evicted = unused this frame); timeouts/completions do.
+  - Invalid inputs rejected before copy, uncached, counted: BYTES > encoded cap, PATH failing `files::check_path`,
+    EMBEDDED name > 256 bytes. OWNER passes through uncached.
+  - `peek` = no LRU touch; NOT_CACHED when absent. `set_clock` test hook; tlocal `force_hash` test hook.
+  - `Cache` must be closed before its memory is freed; Handle cannot detect free-without-close.
+  - `CustomLoad` not built: injectable `files::Reader` covers tests; add with Img (step 5) if needed.
+  - Production PATH reader: portable module cannot name `files::system()`; app wiring (step 5) passes it.
+  - Mutations (focused, each fails a check): exact byte compare dropped -> `exact_key_no_hash_collision`;
+    this-frame protection dropped -> `lru_evicts_oldest_not_this_frame`; invalidate dropped ->
+    `invalidates_app_on_complete`; first frame only charged -> `byte_cap_counts_frames`.
