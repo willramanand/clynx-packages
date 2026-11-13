@@ -34,9 +34,29 @@ buffers, `TreeLimits`). Line refs = master unless marked 15h; builder re-greps a
 - DX renderer: per-kind instance buffers starting small (quads 64, mono/subpixel 512, poly 16, paths 32,
   shadows/underlines 4; `crates/gpui_windows/src/directx_renderer.rs:944-998`), grow `next_power_of_two`, capped
   `MAX_INSTANCE_BUFFER_SIZE` 256 MiB per kind (`:30,1130-1161`); over → `ensure!` error, draw fails. Never shrinks.
-- Since pin: scene.rs 5 commits (`docs/reviews/upstream-drift-2026-11-13.md:41`). Known #66809 (path tiles, blob
-  458301fd), #66810 (drops `paint_layer` bounds); perf PRs #66806/07/11/98 unchecked. `crates/gpui_wgpu` not indexed.
-  Step 1 records which commits touch Vec/order/batch/buffer policy.
+- Since pin (checked 2026-11-13, f0d896f2 → 83df5df6): scene.rs commits = #66809, #66810, #66811, #66898, #66896
+  (#66806/#66807 shader-only).
+  - #66809 path tiles: `paths` → `PaintedPath` {order, bounds, `Rc<PathTiles>`, paint}; `append_to` flattens to paints/
+    curves/tiles (`scene.rs#L1063-L1153` @83df5df6). Port → separate growable arrays reserved together (1.5P), not Quad array.
+  - #66810 batching: `Layer` ranges, `push_layer()` no bounds, primitives cloned into kind Vecs at outermost pop, one
+    BoundsTree insert per layer, `max_shared_kind` order reuse (`#L41-L64`, `#L141-L198`). No cap impact (no BoundsTree here).
+  - #66811 depth overdraw: `quad_depth` (≤ 2^24−1 quads, `#L345-L353`); `insert_quad` splits rounded/bordered quad into
+    1 interior + 4 strips (window.rs `#L5078-L5165`) → up to 5 quads per paint_quad if ported; size `QUAD_LIMIT` then.
+  - #66898 sort: `(u64 key, u32 index)` sort + cycle permute in `finish` (`#L247-L342`). No impact (paint order, no sort).
+  - #66896 SVG animation: `animations` side table, `advance_animations` mutates presented sprites without rebuild
+    (`#L86-L128`) → trim must never touch presented Scene (staging-only, §6 holds); replay must carry side table if ported.
+  - Unchanged: `clear` keeps capacity; primitive stored twice (paint_operations + kind Vec); no Scene caps.
+- gpui_wgpu (pin = head except path reserve): ONE shared instance buffer for all kinds (`wgpu_renderer.rs#L1592-L1630`),
+  initial 2 MiB, max = min(`max_buffer_size`, `max_storage_buffer_binding_size`, 256 MiB) (`#L19`, `#L1227-L1245`);
+  growth max(2×cap, pow2(req)) clamped, new buffer mid-frame, no copy (`#L2024-L2064`); path paints/curves/tiles
+  reserved together (`#L1786-L1793`); over cap → `ensure!` error, frame not presented, fails every frame, not a device
+  error (`#L1374-L1388`); never shrinks. WebGPU default `maxStorageBufferBindingSize` 128 MiB: our 132,000,000 B fits
+  (matters if moving vertex → storage buffer).
+- gpui_windows DX head: still per-kind pow2, 256 MiB/kind, `checked_mul` guard added (`StructuredBuffer::ensure_capacity`
+  `#L1104-L1166`); path buffers → path_tile 64 / curves 256 / paints 64; opaque pass reuses quad buffer.
+- Perf PR claims (not re-measured): #66806 vertex-shader clipping (no number); #66807 −15% M4 Max painting; #66810 batches
+  20 → 4; #66811 HD 4600 GPU −47..−70%; #66898 `finish` −50..−55%; #66809 painting −79% GPU, strokes 2–8× CPU slower.
+  → W4B candidates; #66811 biggest.
 - Divergences kept: unified Quad array; paint order, no `BoundsTree`/sort; replay copies quads. Per-kind split/reorder
   → W4B only if measured.
 
