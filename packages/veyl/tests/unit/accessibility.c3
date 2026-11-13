@@ -130,6 +130,11 @@ fn void failures_and_activation() @noinline
     check(@fault_is(frame.number(ax::ROOT,ax::NumberProperty.VALUE,nan),ax::INVALID_PROPERTY),"Nonfinite property rejects before publication"); frame.abort()!!;
     frame=store.begin_frame("Bad character split")!!; (void)frame.leaf(RUN,ax::Role.TEXT_RUN,true)!!; frame.text(RUN,ax::StringProperty.VALUE,"\r\n")!!;
     char[2] split={1,1}; check(@fault_is(frame.character_lengths(RUN,split[..]),ax::INVALID_PROPERTY),"A CRLF hard break cannot be split into two authored characters"); frame.abort()!!;
+    frame=store.begin_frame("Valueless run")!!; (void)frame.leaf(RUN,ax::Role.TEXT_RUN,true)!!;
+    check(@fault_is(frame.commit(),ax::INVALID_SNAPSHOT),"A TextRun without characters cannot publish"); frame.abort()!!;
+    frame=store.begin_frame("Run child")!!; (void)frame.push(RUN,ax::Role.TEXT_RUN,true)!!; frame.text(RUN,ax::StringProperty.VALUE,"a")!!;
+    char[1] one={1}; frame.character_lengths(RUN,one[..])!!; (void)frame.leaf(BUTTON,ax::Role.BUTTON)!!; frame.pop()!!;
+    check(@fault_is(frame.commit(),ax::INVALID_SNAPSHOT),"A TextRun is a leaf"); frame.abort()!!;
     frame=store.begin_frame("Unbalanced")!!; (void)frame.push(BUTTON,ax::Role.BUTTON)!!;
     check(@fault_is(frame.commit(),ax::UNBALANCED_FRAME),"Unbalanced scoped builder cannot publish partial hierarchy"); frame.abort()!!;
     frame=store.begin_frame("Full")!!;

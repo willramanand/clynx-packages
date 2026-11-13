@@ -82,10 +82,13 @@ fn bool data_valid(Data* data,bool assigned=true) @private
     foreach (i,&node : data.nodes[:data.count])
     {
         if (!node_valid(data,node,assigned)) return false;
+        // The native AccessKit bridge unwraps a TextRun value and stops text
+        // traversal at a run: a TextRun carries characters and is a leaf.
+        if (node.role==Role.TEXT_RUN && !node.characters.present) return false;
         for (uint j=0;j<i;j++) if (data.nodes[j].id==node.id) return false;
         if (i)
         {
-            uint parent=find(data,node.parent); if (!parent || parent>(uint)i) return false;
+            uint parent=find(data,node.parent); if (!parent || parent>(uint)i || data.nodes[parent-1].role==Role.TEXT_RUN) return false;
             uint depth=1; NodeId cursor=node.parent;
             while (cursor!=ROOT) { if (++depth>DEPTH_LIMIT) return false; uint index=find(data,cursor); if (!index) return false; cursor=data.nodes[index-1].parent; }
         }

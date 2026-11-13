@@ -273,8 +273,19 @@ Steps 1, 3, 4 touch only GPUI-core files → can run before FW-D. Steps 5-8 ride
   unsupported +3, nothing queued, child alive. 1025 × U+00E9 (≤ 2048 UTF-16 units, 2050 UTF-8 bytes) → provider
   `S_OK`, bridge `normalize` rejects → unsupported +1 (total 4), nothing queued. Unpatched crate: surrogate → child abort `0xC0000409` (panic
   `node.rs:1350`); 1 MiB → `S_OK`.
-- Open: `accesskit_consumer` 0.38.0 not swept (`text_position_at_point`, range move helpers reachable from
-  clients); poisoned tree lock → later UIA calls abort (needs fallible `read_tree`). COM/RPC still marshals the full client
+- 1.5S2 consumer guards (sweep `docs/reviews/accesskit-consumer-sweep-2026-11-13.md`): vendored `upgrade_range`
+  rejects a range whose endpoint run left its root → `UIA_E_ELEMENTNOTAVAILABLE` (local change 9); `move_position`
+  capped at `MAX_TEXT_MOVE_STEPS` (16384, bridge const-asserts ≥ CHARACTERS + NODES + 1), stops on no progress or
+  index past run (change 10); `move_forward_to_end` keeps its start when the consumer returns an index past an
+  empty run, so ExpandToEnclosingUnit / Move never store an invalid end (change 11). Bridge `validate`: TextRun ⇒
+  characters + leaf; empty TextRun only last run (preorder) in every text-root ancestor. C3 `data_valid` mirrors
+  characters + leaf. Empty-run rule: C3 editor projection (`plan_editor_runs`) omits each empty editor run that a
+  later run follows inside a shared Label/Document/Terminal/input ancestor; editor node + VALUE stay, its text
+  selection drops, editor actions compare against empty text. Bridge still rejects that shape (`INVALID` →
+  `PROVIDER_FAILED`) from any other producer. Tests: `text::gpui_c3_consumer_guard_tests`, bridge `text_run_*` /
+  `empty_text_run_*` / `c3_editor_shapes_*` (consumer navigation under 10 s timeout), `custom_editor_semantics`
+  (sibling / nested / trailing empty editors; real bridge `gc_a11y_create` accepts each projection).
+- Open: poisoned tree lock → later UIA calls abort (needs fallible `read_tree`). COM/RPC still marshals the full client
   string into the process before the provider's cap. Upstream PR draft: `docs/upstream/accesskit-setvalue-pr.md`
   (not sent; user decision 2026-11-13: no upstream PR, fix stays vendored).
 - Wave freeze rejects a worktree whose `.local` is a junction (`gpu_instance.c` includes `.local/wgpu`), so worktree
