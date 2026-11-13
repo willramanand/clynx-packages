@@ -157,6 +157,19 @@ fn move_forward_to_start(pos: Position, unit: TextUnit) -> Result<Position> {
 }
 
 fn move_forward_to_end(pos: Position, unit: TextUnit) -> Result<Position> {
+    // gpui-c3 local patch (see PROVENANCE.md): from the end of a run that a
+    // trailing empty run follows, the consumer returns an index past that
+    // empty run. ExpandToEnclosingUnit and Move stored it as a range end, so
+    // every later call failed. Keep `pos` (an empty unit) instead.
+    let end = move_forward_to_end_unchecked(pos, unit)?;
+    if end.to_raw().character_index > end.inner_node().data().character_lengths().len() {
+        Ok(pos)
+    } else {
+        Ok(end)
+    }
+}
+
+fn move_forward_to_end_unchecked(pos: Position, unit: TextUnit) -> Result<Position> {
     match unit {
         TextUnit_Character => Ok(pos.forward_to_character_end()),
         TextUnit_Format => Ok(pos.forward_to_format_end()),
@@ -1021,6 +1034,42 @@ mod gpui_c3_consumer_guard_tests {
         });
         assert!(index <= length, "index {index} > length {length}");
         assert!(moved < 8, "moved {moved}");
+    }
+
+    // A bridge-accepted trailing empty run: the end of the previous run is not
+    // the document end, so ExpandToEnclosingUnit and Move take a unit end
+    // from there. That end must stay inside its run, or the stored range
+    // fails the next upgrade (UIA_E_ELEMENTNOTAVAILABLE).
+    #[test]
+    fn move_forward_to_end_stays_in_run() {
+        let tree = document(vec![run("ab"), run("")]);
+        let mut pos = tree.state().root().document_start();
+        let mut checked = 0;
+        for _ in 0..8 {
+            if pos.is_document_end() {
+                break;
+            }
+            for unit in [
+                TextUnit_Character,
+                TextUnit_Format,
+                TextUnit_Word,
+                TextUnit_Line,
+                TextUnit_Paragraph,
+                TextUnit_Page,
+            ] {
+                let end = move_forward_to_end(pos, unit).unwrap();
+                let length = end.inner_node().data().character_lengths().len();
+                let index = end.to_raw().character_index;
+                assert!(index <= length, "unit {unit:?}: index {index} > length {length}");
+                checked += 1;
+            }
+            let next = move_forward_to_end(pos, TextUnit_Character).unwrap();
+            if next == pos {
+                break;
+            }
+            pos = next;
+        }
+        assert!(checked >= 18, "checked {checked}");
     }
 
     // Valid documents keep upstream counts in both directions.

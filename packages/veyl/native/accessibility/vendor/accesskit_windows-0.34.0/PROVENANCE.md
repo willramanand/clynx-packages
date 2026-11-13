@@ -88,6 +88,12 @@ UIA worker threads.
     `CHARACTERS + NODES + 1` (more steps than a bounded document has positions), so valid
     moves keep upstream counts. Tests: `text::gpui_c3_consumer_guard_tests::move_position_*`
     (no-progress and invalid-index cases under a 10 s timeout).
+11. **Unit end inside its run** (`src/text.rs` `move_forward_to_end`): before a trailing empty
+    run (a shape the bridge accepts), the end of the previous run is not the document end, and
+    the consumer's unit end from there is an index past the empty run. `ExpandToEnclosingUnit`
+    and `Move` stored it as the range end, so the next call on that range failed with
+    `UIA_E_ELEMENTNOTAVAILABLE` (no panic or hang). Now such an end is replaced by the start
+    position (an empty unit). Test: `text::gpui_c3_consumer_guard_tests::move_forward_to_end_stays_in_run`.
 
 ## Swept, not changed (reasoning)
 
