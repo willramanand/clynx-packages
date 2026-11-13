@@ -18067,6 +18067,858 @@
           "detail": "out-of-scope table row: not overridden by pinned gpui_windows (trait default); no Windows behavior to match"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::update_jump_list",
+      "status": "missing",
+      "reason": "No jump list: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::on_app_menu_action",
+      "status": "adapted",
+      "reason": "CallbackKind.COMMAND delivers the selected menu command.",
+      "implementation": [
+        {
+          "path": "src/platform/application/callbacks.c3",
+          "detail": "subscribe COMMAND"
+        },
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "Runtime.dispatch_command"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/application.c3",
+          "detail": "command delivery"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::on_will_open_app_menu",
+      "status": "adapted",
+      "reason": "CallbackKind.WILL_OPEN_MENU delivers before a menu opens (Runtime.prepare_menu).",
+      "implementation": [
+        {
+          "path": "src/platform/application/callbacks.c3",
+          "detail": "subscribe WILL_OPEN_MENU"
+        },
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "Runtime.prepare_menu"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/application.c3",
+          "detail": "will-open delivery"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::on_validate_app_menu_command",
+      "status": "adapted",
+      "reason": "CallbackKind.VALIDATE_COMMAND answers enabled state (Runtime.validate_command).",
+      "implementation": [
+        {
+          "path": "src/platform/application/callbacks.c3",
+          "detail": "subscribe VALIDATE_COMMAND"
+        },
+        {
+          "path": "src/platform/application/menus.c3",
+          "detail": "Runtime.validate_command"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/application.c3",
+          "detail": "validate delivery"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::thermal_state",
+      "status": "missing",
+      "reason": "No thermal state: grep of src/ finds none (pinned Windows returns Nominal).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::on_thermal_state_change",
+      "status": "missing",
+      "reason": "No thermal state: grep of src/ finds none (pinned Windows returns Nominal).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::prevent_idle_sleep",
+      "status": "missing",
+      "reason": "No idle-sleep prevention: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::power_mode",
+      "status": "missing",
+      "reason": "No power mode query: grep of src/ finds none; only sleep/wake callbacks exist.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::on_power_mode_change",
+      "status": "missing",
+      "reason": "No power mode query: grep of src/ finds none; only sleep/wake callbacks exist.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::set_app_identity",
+      "status": "missing",
+      "reason": "No app identity (AppUserModelID/name) API: grep of src/ finds none; app_identity in C3 names the runtime owner, not the OS identity.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::show_system_notification",
+      "status": "missing",
+      "reason": "No system notifications: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::dismiss_system_notification",
+      "status": "missing",
+      "reason": "No system notifications: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::on_system_notification_response",
+      "status": "missing",
+      "reason": "No system notifications: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::compositor_name",
+      "status": "out_of_scope",
+      "reason": "Linux compositor naming and graphical environment: trait defaults / Linux-only detection.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/FreeBSD windowing environment detection (GraphicalEnvironment)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::graphical_environment",
+      "status": "out_of_scope",
+      "reason": "Linux compositor naming and graphical environment: trait defaults / Linux-only detection.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/FreeBSD windowing environment detection (GraphicalEnvironment)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::app_path",
+      "status": "adapted",
+      "reason": "App.app_path resolves the running executable path.",
+      "implementation": [
+        {
+          "path": "src/core/app_path.c3",
+          "detail": "App.app_path"
+        },
+        {
+          "path": "src/platform/windows/services/app_path.c3",
+          "detail": "Windows executable path"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/application_path.c3",
+          "detail": "application path"
+        },
+        {
+          "path": "tests/platform/windows/application_path.c3",
+          "detail": "Windows app path"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::path_for_auxiliary_executable",
+      "status": "missing",
+      "reason": "No auxiliary executable resolution: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::set_cursor_style",
+      "status": "adapted",
+      "reason": "Host.set_cursor / cursor_style set and read the window cursor from the CursorStyle enum.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.set_cursor / cursor_style"
+        },
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "enum CursorStyle"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "cursor set"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "window controls"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::hide_cursor_until_mouse_moves",
+      "status": "adapted",
+      "reason": "cursor::Service.hide_until_mouse_moves hides the pointer until movement.",
+      "implementation": [
+        {
+          "path": "src/platform/cursor.c3",
+          "detail": "Service.hide_until_mouse_moves"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/cursor_visibility.c3",
+          "detail": "cursor visibility"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::is_cursor_visible",
+      "status": "adapted",
+      "reason": "cursor::Service.is_visible queries pointer visibility.",
+      "implementation": [
+        {
+          "path": "src/platform/cursor.c3",
+          "detail": "Service.is_visible"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/cursor_visibility.c3",
+          "detail": "cursor visibility"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::should_auto_hide_scrollbars",
+      "status": "missing",
+      "reason": "No scrollbar auto-hide preference: grep of src/ finds none (Windows reads a system setting).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::read_from_clipboard",
+      "status": "adapted",
+      "reason": "ItemService.read loads the Windows clipboard as a typed Item (text, images, files).",
+      "implementation": [
+        {
+          "path": "src/platform/clipboard_items/item.c3",
+          "detail": "ItemService.read"
+        },
+        {
+          "path": "src/platform/clipboard_items/values.c3",
+          "detail": "Item values"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/clipboard_items.c3",
+          "detail": "clipboard item read"
+        },
+        {
+          "path": "tests/platform/windows/clipboard_items.c3",
+          "detail": "Windows clipboard items"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::write_to_clipboard",
+      "status": "adapted",
+      "reason": "ItemService.write publishes an Item to the Windows clipboard with a WriteResult.",
+      "implementation": [
+        {
+          "path": "src/platform/clipboard_items/item.c3",
+          "detail": "ItemService.write"
+        },
+        {
+          "path": "src/platform/clipboard_items/values.c3",
+          "detail": "WriteResult"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/clipboard_items.c3",
+          "detail": "clipboard item write"
+        },
+        {
+          "path": "tests/platform/windows/clipboard_items.c3",
+          "detail": "Windows clipboard items"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::read_from_clipboard_async",
+      "status": "partial",
+      "reason": "Clipboard reads are synchronous (ItemService.read); no Task-returning read or ClipboardReadError.",
+      "implementation": [
+        {
+          "path": "src/platform/clipboard_items/item.c3",
+          "detail": "ItemService.read (sync)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/clipboard_items.c3",
+          "detail": "clipboard item read"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::read_from_primary",
+      "status": "out_of_scope",
+      "reason": "X11/Wayland primary selection is cfg(linux/freebsd).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::write_to_primary",
+      "status": "out_of_scope",
+      "reason": "X11/Wayland primary selection is cfg(linux/freebsd).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::read_from_find_pasteboard",
+      "status": "out_of_scope",
+      "reason": "macOS find pasteboard / keychain-only conditional write: cfg(target_os = \"macos\").",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::write_to_find_pasteboard",
+      "status": "out_of_scope",
+      "reason": "macOS find pasteboard / keychain-only conditional write: cfg(target_os = \"macos\").",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::write_credentials",
+      "status": "adapted",
+      "reason": "core credentials.write stores a target/user/password via Windows Credential Manager on a background job.",
+      "implementation": [
+        {
+          "path": "src/core/credentials.c3",
+          "detail": "write"
+        },
+        {
+          "path": "src/platform/windows/credentials.c3",
+          "detail": "write"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/credentials.c3",
+          "detail": "credential write"
+        },
+        {
+          "path": "tests/platform/windows/credentials.c3",
+          "detail": "Windows credentials"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::write_credentials_if_not_exists",
+      "status": "out_of_scope",
+      "reason": "macOS find pasteboard / keychain-only conditional write: cfg(target_os = \"macos\").",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::read_credentials",
+      "status": "adapted",
+      "reason": "core credentials.read returns a ReadResult for a target.",
+      "implementation": [
+        {
+          "path": "src/core/credentials.c3",
+          "detail": "read"
+        },
+        {
+          "path": "src/platform/windows/credentials.c3",
+          "detail": "read"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/credentials.c3",
+          "detail": "credential read"
+        },
+        {
+          "path": "tests/platform/windows/credentials.c3",
+          "detail": "Windows credentials"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::delete_credentials",
+      "status": "adapted",
+      "reason": "core credentials.delete removes a stored target.",
+      "implementation": [
+        {
+          "path": "src/core/credentials.c3",
+          "detail": "delete"
+        },
+        {
+          "path": "src/platform/windows/credentials.c3",
+          "detail": "delete"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/credentials.c3",
+          "detail": "credential delete"
+        },
+        {
+          "path": "tests/platform/windows/credentials.c3",
+          "detail": "Windows credentials"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::keyboard_layout",
+      "status": "adapted",
+      "reason": "keyboard::capture snapshots the Windows keyboard layout id and key entries.",
+      "implementation": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "capture / Snapshot"
+        },
+        {
+          "path": "src/platform/windows/keyboard.c3",
+          "detail": "Windows capture"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/keyboard.c3",
+          "detail": "keyboard snapshot"
+        },
+        {
+          "path": "tests/platform/windows/keyboard.c3",
+          "detail": "Windows keyboard layout"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::keyboard_mapper",
+      "status": "partial",
+      "reason": "Snapshot.map/matches resolve keystrokes against a captured layout under a Policy; no PlatformKeyboardMapper object.",
+      "implementation": [
+        {
+          "path": "src/input/keyboard.c3",
+          "detail": "Snapshot.map / matches"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/keyboard.c3",
+          "detail": "layout keystroke mapping"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Platform::method::on_keyboard_layout_change",
+      "status": "missing",
+      "reason": "No layout-change callback: grep of src/ finds none; layouts are captured on demand.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDisplay::method::id",
+      "status": "adapted",
+      "reason": "Snapshot.id(index) mints a snapshot-scoped DisplayId for an entry.",
+      "implementation": [
+        {
+          "path": "src/platform/displays.c3",
+          "detail": "Snapshot.id"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/displays.c3",
+          "detail": "display ids"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDisplay::method::uuid",
+      "status": "missing",
+      "reason": "No stable cross-session display UUID: DisplayId is snapshot-scoped and Info has no uuid.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDisplay::method::bounds",
+      "status": "adapted",
+      "reason": "Info.bounds holds the monitor rectangle.",
+      "implementation": [
+        {
+          "path": "src/platform/displays.c3",
+          "detail": "Info.bounds"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/displays.c3",
+          "detail": "display bounds"
+        },
+        {
+          "path": "tests/platform/windows/displays.c3",
+          "detail": "Windows displays"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDisplay::method::refresh_interval",
+      "status": "adapted",
+      "reason": "Info.refresh_interval_known/refresh_interval_ns carry the display refresh interval.",
+      "implementation": [
+        {
+          "path": "src/platform/displays.c3",
+          "detail": "Info.refresh_interval_ns"
+        },
+        {
+          "path": "src/platform/windows/display_refresh.c3",
+          "detail": "Windows refresh query"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_properties.c3",
+          "detail": "refresh interval in properties"
+        },
+        {
+          "path": "tests/platform/windows/displays.c3",
+          "detail": "Windows displays"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDisplay::method::visible_bounds",
+      "status": "adapted",
+      "reason": "Info.work_area holds the visible (non-taskbar) area.",
+      "implementation": [
+        {
+          "path": "src/platform/displays.c3",
+          "detail": "Info.work_area"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/displays.c3",
+          "detail": "work area"
+        },
+        {
+          "path": "tests/platform/windows/displays.c3",
+          "detail": "Windows displays"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDisplay::method::default_bounds",
+      "status": "missing",
+      "reason": "No display-relative default window bounds: Options default to 960x640 unpositioned; batch 1 notes automatic centering as open.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::ScreenCaptureSource::method::metadata",
+      "status": "missing",
+      "reason": "No screen-capture types: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::ScreenCaptureSource::method::stream",
+      "status": "missing",
+      "reason": "No screen-capture types: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::ScreenCaptureStream::method::metadata",
+      "status": "missing",
+      "reason": "No screen-capture types: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::DisplayId::method::new",
+      "status": "partial",
+      "reason": "DisplayId is a plain {snapshot,index} value minted by Snapshot.id/primary; there is no public u64 constructor because ids are snapshot-scoped.",
+      "implementation": [
+        {
+          "path": "src/platform/displays.c3",
+          "detail": "struct DisplayId / Snapshot.id"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/displays.c3",
+          "detail": "display ids"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::WindowButton::method::id",
+      "status": "out_of_scope",
+      "reason": "Window button identifiers belong to the Linux client-side button layout.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::WindowButtonLayout::method::linux_default",
+      "status": "out_of_scope",
+      "reason": "Layout string parse/default/format are cfg(linux/freebsd) (format also cfg(test)).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::WindowButtonLayout::method::parse",
+      "status": "out_of_scope",
+      "reason": "Layout string parse/default/format are cfg(linux/freebsd) (format also cfg(test)).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::WindowButtonLayout::method::format",
+      "status": "out_of_scope",
+      "reason": "Layout string parse/default/format are cfg(linux/freebsd) (format also cfg(test)).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Tiling::method::tiled",
+      "status": "out_of_scope",
+      "reason": "Tiled-window edge state is a Linux/Wayland concept.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::Tiling::method::is_tiled",
+      "status": "out_of_scope",
+      "reason": "Tiled-window edge state is a Linux/Wayland concept.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformFrameSignal::method::new",
+      "status": "missing",
+      "reason": "No platform frame-request signal: the FrameScheduler tracks handles and epochs but not request Instants and sources.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformFrameSignal::method::capture",
+      "status": "missing",
+      "reason": "No platform frame-request signal: the FrameScheduler tracks handles and epochs but not request Instants and sources.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformFrameSignal::method::record",
+      "status": "missing",
+      "reason": "No platform frame-request signal: the FrameScheduler tracks handles and epochs but not request Instants and sources.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformFrameSignal::method::take",
+      "status": "missing",
+      "reason": "No platform frame-request signal: the FrameScheduler tracks handles and epochs but not request Instants and sources.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
     }
   ]
 }
