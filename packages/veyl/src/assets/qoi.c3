@@ -43,7 +43,7 @@ fn Decoded? decode_qoi_pixels(char[] bytes, Limits limits, Cancel* cancel) @priv
     Size size = qoi_preflight(bytes)!;
     if (size.width > limits.max_dimension || size.height > limits.max_dimension) return CAPACITY~;
     sz total = (sz)size.width * size.height;
-    if (total > limits.max_pixel_bytes / CHANNELS) return CAPACITY~;
+    if ((usz)total > limits.max_pixel_bytes / CHANNELS) return CAPACITY~;
     poll_cancel(cancel)!;
     char[] pixels = mem::new_array(char, total * CHANNELS);
     bool adopted;

@@ -108,7 +108,7 @@ fn Decoded? decode_png_pixels(char[] bytes, Limits limits, Cancel* cancel) @priv
 {
     Size size = png_preflight(bytes)!;
     if (size.width > limits.max_dimension || size.height > limits.max_dimension ||
-        (sz)size.width * size.height > limits.max_pixel_bytes / CHANNELS) return CAPACITY~;
+        (usz)size.width * size.height > limits.max_pixel_bytes / CHANNELS) return CAPACITY~;
     return decode_native_pixels(bytes, backend::Format.PNG, limits, cancel);
 }
 fn Decoded? decode_jpeg_pixels(char[] bytes, Limits limits, Cancel* cancel) @private

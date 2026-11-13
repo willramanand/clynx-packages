@@ -69,8 +69,7 @@ fn Owner? rgba(Registry* registry, uint width, uint height, char[] pixels)
 }
 fn Size? Owner.size(self,uint frame=0)
 {Resource* source=resource(self)!;if(!frame)return source.size;if(frame>source.frames.len)return INVALID_FRAME~;return source.frames[frame-1].size;}
-// Zero (constructors predating density) reads as 1.
-fn uint? Owner.density(self) { uint density = resource(self)!.density; return density ? density : 1; }
+fn uint? Owner.density(self) => resource(self)!.density;
 fn sz? Owner.copy_rgba(self, char[] destination,uint frame=0)
 {
     Resource* source = resource(self)!;

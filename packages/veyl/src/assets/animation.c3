@@ -28,7 +28,7 @@ fn Owner? from_frames(Registry* registry,Frame[] frames)
     // Reserve one contiguous cache identity per frame without growing every
     // inline Atlas cache entry. The resource owner still has one checked lease.
     if((ulong)frames.len>ulong::max-next_image_identity)return IDENTITY_EXHAUSTED~;
-    Resource candidate={.size=frames[0].size,.delay=frames[0].delay,.thread=registry.thread,.identity=next_image_identity};
+    Resource candidate={.size=frames[0].size,.delay=frames[0].delay,.thread=registry.thread,.identity=next_image_identity,.density=1};
     bool published=false;defer {if(!published)candidate.dispose();}
     if(frames.len>1)candidate.frames=mem::new_array(Frame,frames.len-1);
     foreach(i,frame:frames)

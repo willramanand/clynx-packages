@@ -54,5 +54,18 @@ fn void run()
     check(rejected == ROUNDS, "Main-thread fail_at injects only on its own thread");
     check(failures.load() == 0, "Concurrent worker decodes are unaffected by main-thread fail_at and byte-exact");
     check(!w::live_objects && !w::live_com_scopes, "WIC live object and COM scope counters balanced after two-thread decode");
-    io::printfn("WIC thread checks passed: 2 workers x %d PNG+JPEG decodes concurrent with main-thread injected failures; counters balanced", ROUNDS);
+    // Cancel at every WIC-path checkpoint releases every COM object and scope.
+    foreach (test : (image_fixtures::Case[]){png, image_fixtures::CASES[image_fixtures::CASES.len - 2]})
+    {
+        for (uint at = 1; at <= 6; at++)
+        {
+            image::Cancel cancel;
+            image::cancel_at_poll = at;
+            bool cancelled = @catch(image::decode_pixels(test.encoded, {}, &cancel)) == image::CANCELLED;
+            image::cancel_at_poll = 0;
+            check(cancelled && cancel.poll_count() == at, "WIC decode cancels at each checkpoint");
+            check(!w::live_objects && !w::live_com_scopes, "Cancelled WIC decode releases every COM object and scope");
+        }
+    }
+    io::printfn("WIC thread checks passed: 2 workers x %d PNG+JPEG decodes concurrent with main-thread injected failures; counters balanced; cancel at 6 WIC-path checkpoints releases COM", ROUNDS);
 }

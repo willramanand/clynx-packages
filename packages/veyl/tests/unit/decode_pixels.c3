@@ -151,7 +151,44 @@ fn sz allocations(char[] bytes, image::Limits limits)
     };
     return tracker.total_allocation_count();
 }
-struct Job { char[] bytes; image::Cancel* cancel; }
+// Deterministic cancel at every checkpoint via the thread-local hook: each
+// cancelled run returns CANCELLED at exactly that poll with no live C3
+// allocation left (partial frames/rows freed); the run past the last
+// checkpoint succeeds. Returns the checkpoint count.
+fn uint cancel_sweep(String name, char[] bytes)
+{
+    for (uint at = 1; ; at++)
+    {
+        check(at < 10_000, "Cancel sweep terminates");
+        image::Cancel cancel;
+        TrackingAllocator tracker; tracker.init(mem);
+        bool cancelled;
+        image::cancel_at_poll = at;
+        mem::@scoped(&tracker)
+        {
+            image::Decoded? value = image::decode_pixels(bytes, {}, &cancel);
+            if (catch error = value)
+            {
+                if (error != image::CANCELLED) io::eprintfn("%s cancel at %d: %s", name, at, error);
+                check(error == image::CANCELLED, "Hooked checkpoint reports CANCELLED");
+                cancelled = true;
+            }
+            else
+            {
+                value.dispose();
+            }
+        };
+        image::cancel_at_poll = 0;
+        if (cancelled)
+        {
+            check(cancel.poll_count() == at, "Decoder stops at the hooked checkpoint");
+            check(tracker.allocation_count() == 0, "Cancelled decode frees every partial C3 allocation");
+        }
+        tracker.free();
+        if (!cancelled) return at - 1;
+    }
+}
+struct Job { char[] bytes; image::Cancel* cancel; uint cancel_at; }
 uint main_thread;
 Atomic{uint} worker_thread;
 fn void? decode_job(background::Context{Job, image::Decoded} context)
@@ -165,7 +202,9 @@ fn void? decode_job(background::Context{Job, image::Decoded} context)
 fn void? cancel_job(background::Context{Job, uint} context)
 {
     Job job = context.read()!;
+    image::cancel_at_poll = job.cancel_at;
     image::Decoded? value = image::decode_pixels(job.bytes, {}, job.cancel);
+    image::cancel_at_poll = 0;
     if (catch error = value) { context.complete(error == image::CANCELLED ? 1 : 2)!; return; }
     value.dispose();
     context.complete(0)!;
@@ -183,6 +222,7 @@ fn void finish_flag(gpui::App* app, Flag task)
 const String SVG_SMALL = "\xEF\xBB\xBF \r\n\t<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"6\"><rect width=\"10\" height=\"6\" fill=\"#ff0000\" fill-opacity=\"0.5\"/></svg>";
 const String SVG_WIDE = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10000\" height=\"5000\"><rect width=\"10000\" height=\"5000\" fill=\"#00ff00\"/></svg>";
 const String SVG_TALL = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"3000\" height=\"9000\"><rect width=\"3000\" height=\"9000\" fill=\"#0000ff\"/></svg>";
+const String SVG_SQUARE = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2215\" height=\"2215\"><rect width=\"2215\" height=\"2215\" fill=\"#808080\"/></svg>";
 fn void run()
 {
     main_thread = platform::thread_id();
@@ -213,6 +253,15 @@ fn void run()
         value.dispose();
         check(@fault_is(image::publish(&registry, null), image::INVALID_FRAME) && @fault_is(image::publish(&registry, &value), image::INVALID_FRAME), "publish rejects null and empty Decoded");
         foreach (&owner : owners) owner.release()!!;
+        // Identity exhaustion: 4 frames need 4 identities, only 2 remain.
+        value = image::decode_pixels(gif)!!;
+        image::next_image_identity = ulong::max - 1;
+        check(@fault_is(image::publish(&registry, &value), image::IDENTITY_EXHAUSTED) && value.frames.len == 4 &&
+            value.frames[3].pixels.len == 8 && image::next_image_identity == ulong::max - 1, "IDENTITY_EXHAUSTED publish keeps frames caller-owned");
+        image::next_image_identity = identity;
+        image::Owner late = image::publish(&registry, &value)!!;
+        check(!value.frames.len && image::next_image_identity == identity + 4, "Same Decoded publishes after identities recover");
+        late.release()!!;
         registry.close()!!;
     }
     io::printn("decode_pixels: byte_identical_vs_decode_{png,jpeg,qoi,gif,webp} passed");
@@ -256,7 +305,12 @@ fn void run()
         foreach (i, byte : qoi_small) huge[i] = byte;
         put32(huge, 4, image::MAX_DIMENSION + 1);
         check(rejects_without_alloc(huge, {}, image::INVALID_IMAGE), "dims: hard 4096 ceiling rejects before allocation");
-        check(rejects_without_alloc(huge, {.max_dimension = 1 << 20}, image::INVALID_IMAGE), "dims: limits cannot loosen the hard ceiling");
+    }
+    {
+        // A loose limit must not lift the SVG clamp past the hard 4096 ceiling.
+        image::Decoded loose = image::decode_pixels((char[])SVG_WIDE, {.max_dimension = 1 << 20, .max_pixel_bytes = usz::max, .max_encoded = usz::max})!!;
+        check(loose.frames[0].size.width == 4096 && loose.frames[0].size.height == 2048, "dims: limits cannot loosen the hard 4096 ceiling");
+        loose.dispose();
     }
     check(rejects_without_alloc(gif, {.max_frames = 3}, image::CAPACITY), "frames: GIF frame count over max_frames rejects before frame allocation");
     check(allocations(gif, {.max_frames = 4}) > 0 && allocations(gif, {.max_pixel_bytes = 2 * 1 * 4 * 4}) > 0, "frames/bytes: exact GIF budgets accepted");
@@ -273,23 +327,30 @@ fn void run()
         image::Cancel rows;
         image::Decoded value = image::decode_pixels(qoi_small, {}, &rows)!!; value.dispose();
         check(rows.poll_count() >= 8 && !rows.requested(), "QOI polls Cancel at least once per output row");
+        // 1 entry + 1 pre-allocation + 8 rows; every one cancels cleanly.
+        check(cancel_sweep("qoi", qoi_small) == 10, "QOI: entry, pre-allocation and every row are cancel checkpoints");
         char[] big = qoi_stream(4096, 4096, 3, true, true);
         defer mem::free(big);
         gpui::App* app = mem::new(gpui::App); app.init()!!;
         gpui::Dedicated session = gpui::open_dedicated(app)!!;
         image::Cancel stop;
-        Flag task = background::spawn_on{Job, uint}(session, {.bytes = big, .cancel = &stop}, &cancel_job)!!;
-        for (uint spin = 0; stop.poll_count() < 16; spin++)
-        {
-            check(spin < 100_000_000, "Decoder reached row checkpoints"); thread::yield();
-        }
-        stop.request();
+        // Cancel lands on the worker at checkpoint 100 = row 98 of 4096.
+        Flag task = background::spawn_on{Job, uint}(session, {.bytes = big, .cancel = &stop, .cancel_at = 100}, &cancel_job)!!;
         finish_flag(app, task);
         uint outcome = task.take_result()!!;
-        uint polls = stop.poll_count();
-        check(outcome == 1, "Cancel requested mid-decode returns CANCELLED");
-        check(polls < 4096, "QOI stopped at a row checkpoint well before the last row");
+        check(outcome == 1, "Cancel mid-decode on a Dedicated worker returns CANCELLED");
+        check(stop.poll_count() == 100, "QOI stops at the row checkpoint where cancel lands");
+        check(image::cancel_at_poll == 0, "Cancel hook is thread-local to the worker");
         task.release()!!; session.release()!!; app.close()!!; mem::free(app);
+    }
+    // Codec frames, SVG stages and (native) WIC stages: deterministic cancel
+    // at each checkpoint with partial-frame cleanup.
+    check(cancel_sweep("gif", gif) == 7, "GIF: entry, pre-open, pre-allocation and 4 per-frame checkpoints");
+    check(cancel_sweep("webp", webp) == 5, "WebP: entry, pre-open, pre-allocation and 2 per-frame checkpoints");
+    check(cancel_sweep("svg", (char[])SVG_SMALL) == 4, "SVG: entry, pre-open, pre-raster and post-raster checkpoints");
+    if (platform::capabilities().native_image_decode)
+    {
+        check(cancel_sweep("png", png) == 6 && cancel_sweep("jpeg", jpeg) == 6, "WIC: entry, pre-backend, post-size, pre-copy, post-copy and adoption checkpoints");
     }
     io::printn("decode_pixels: cancel_stops_qoi passed");
 
@@ -310,6 +371,9 @@ fn void run()
         image::Decoded tall = image::decode_pixels((char[])SVG_TALL)!!;
         check(tall.frames[0].size.width == 1365 && tall.frames[0].size.height == 4096, "Tall SVG clamps proportionally to 4096 (truncating short side)");
         tall.dispose();
+        image::Decoded square = image::decode_pixels((char[])SVG_SQUARE)!!;
+        check(square.frames[0].size.width == 4096 && square.frames[0].size.height == 4096, "Square SVG over the limit stays square at 4096x4096");
+        square.dispose();
         image::Decoded limited = image::decode_pixels((char[])SVG_WIDE, {.max_dimension = 512})!!;
         check(limited.frames[0].size.width == 512 && limited.frames[0].size.height == 256, "SVG clamp follows a tighter max_dimension");
         limited.dispose();
@@ -321,5 +385,5 @@ fn void run()
         registry.close()!!;
     }
     io::printn("decode_pixels: svg_bytes_density2_clamped_4096 passed");
-    io::printn("Decode pixels checks passed: byte identity x5 formats, dedicated-thread decode, limits before allocation, QOI row cancel, SVG density 2 clamp");
+    io::printn("Decode pixels checks passed: byte identity x5 formats, dedicated-thread decode, limits before allocation, deterministic cancel at every checkpoint, SVG density 2 clamp");
 }

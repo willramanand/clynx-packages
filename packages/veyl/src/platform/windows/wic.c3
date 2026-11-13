@@ -83,7 +83,7 @@ fn backend::Decoded? decode(char[] bytes, backend::Format format, image::Limits 
     if (((GetSize)frame.table[s::IWICBITMAPSOURCE_GETSIZE])(frame, &width, &height) < 0) return image::DECODE_FAILED~;
     if (!width || !height || width > image::MAX_DIMENSION || height > image::MAX_DIMENSION) return image::INVALID_IMAGE~;
     image::Limits bound = limits.effective();
-    if (width > bound.max_dimension || height > bound.max_dimension || (sz)width * height > bound.max_pixel_bytes / image::CHANNELS) return image::CAPACITY~;
+    if (width > bound.max_dimension || height > bound.max_dimension || (usz)width * height > bound.max_pixel_bytes / image::CHANNELS) return image::CAPACITY~;
     image::poll_cancel(cancel)!;
     profile(factory, frame)!;
     if (fail_at == 8) return image::DECODE_FAILED~;

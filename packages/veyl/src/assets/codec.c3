@@ -8,9 +8,11 @@ extern fn uint abi(uint field) @cname("gpui_c3_image_abi");
 extern fn int open(uint version,char* bytes,ulong length,void** output,Info* info) @cname("gpui_c3_image_decode");
 extern fn int copy(uint version,void* decoder,uint frame,FrameInfo* info,char* output,ulong capacity) @cname("gpui_c3_image_frame");
 extern fn void close(void* decoder) @cname("gpui_c3_image_close");
-// Thread-agnostic. The native adapter decodes under its own hard caps (same
-// values as image::); effective Limits are checked from Info before any C3
-// frame allocation, and Cancel is polled once per copied frame.
+// Thread-agnostic. The native adapter fully decodes inside open() under its
+// own hard caps (same values as image::: 4096 px sides, 256 frames, 64 MiB);
+// Cancel cannot interrupt that call and tighter Limits apply only afterwards.
+// Effective Limits are checked from Info before any C3 frame allocation, and
+// Cancel is polled before open, before allocation and once per copied frame.
 fn image::Decoded? decode_pixels(char[] bytes,image::Limits limits,image::Cancel* cancel)
 {
     FrameInfo probe;
@@ -26,7 +28,7 @@ fn image::Decoded? decode_pixels(char[] bytes,image::Limits limits,image::Cancel
     sz size=(sz)info.width*info.height*image::CHANNELS;
     if(size>image::MAX_FRAME_BYTES/info.frames)return image::CAPACITY~;
     if(info.frames>limits.max_frames || info.width>limits.max_dimension || info.height>limits.max_dimension ||
-        size>limits.max_pixel_bytes/info.frames)return image::CAPACITY~;
+        (usz)size>limits.max_pixel_bytes/info.frames)return image::CAPACITY~;
     image::poll_cancel(cancel)!;
     image::Decoded result={.frames=mem::new_array(image::Frame,info.frames),.density=1};
     bool adopted;defer {if(!adopted)result.dispose();}
