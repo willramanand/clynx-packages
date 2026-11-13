@@ -70,6 +70,24 @@ UIA worker threads.
    acquire may block behind a queued writer (std documents recursive read as possibly
    deadlocking). `Compare` now returns `TRUE` for the same object and `CompareEndpoints`
    reads both endpoints under one guard.
+9. **Stale range root** (`src/text.rs` `upgrade_range`): `WeakTextRange::upgrade` resolves
+   each endpoint's run by id but never checks it is still under the range root. A client
+   keeps a range while an update moves that same-id `TextRun` into another text root;
+   every later call that compares positions (`GetText`, `Move*`, `CompareEndpoints`,
+   `ExpandToEnclosingUnit`, `GetAttributeValue`, `GetBoundingRectangles`) reached
+   `accesskit_consumer` `node.rs:980` `parent_and_index().unwrap()` → abort. Now a range
+   whose start or end run is not a descendant of its root → `UIA_E_ELEMENTNOTAVAILABLE`.
+   Test: `text::gpui_c3_consumer_guard_tests::upgrade_range_rejects_run_moved_out_of_root`.
+10. **Bounded text moves** (`src/text.rs` `move_position`, `MAX_TEXT_MOVE_STEPS = 16384` in
+    `src/lib.rs`): steps capped at `min(|count|, MAX_TEXT_MOVE_STEPS)`; the loop stops
+    (without counting) when a consumer step returns the same position or a character index
+    past its run. Upstream `MoveEndpointByUnit(End, Format, i32::MAX)` over two runs with
+    different language spun 2^31 no-progress steps (~8-16 min) holding the tree read lock;
+    empty-run shapes stored indices past the run (`usize::MAX` after an underflow in
+    release). The bridge asserts at compile time that the cap is at least
+    `CHARACTERS + NODES + 1` (more steps than a bounded document has positions), so valid
+    moves keep upstream counts. Tests: `text::gpui_c3_consumer_guard_tests::move_position_*`
+    (no-progress and invalid-index cases under a 10 s timeout).
 
 ## Swept, not changed (reasoning)
 
@@ -105,11 +123,25 @@ from a COM entry point with client-controlled input.
 
 **Fixed:** the former open `as_impl()` type confusion is local change 7.
 
-**Not swept (open):** `accesskit_consumer` 0.38.0 is a registry dependency, not vendored,
-and was not audited. Client-controlled input reaches it through `RangeFromPoint` →
-`text_position_at_point` and the range move helpers (`Move`, `MoveEndpointByUnit`,
-`ExpandToEnclosingUnit` → `TextPosition` forward/backward-to-unit functions). A panic there
-would also abort. Follow-up: sweep it and, if needed, vendor it the same way.
+**Consumer swept (2026-11-13):** `accesskit_consumer` 0.38.0 stays a registry dependency
+(not vendored). `docs/reviews/accesskit-consumer-sweep-2026-11-13.md` traces every COM entry
+point into it. Guards sit at our choke points instead of patching the consumer:
+
+- D (stale range root → `node.rs:980` unwrap): local change 9.
+- C/B2-B4 (count-bounded spins, invalid stored indices): local change 10.
+- A (`TextRun` without value → `text.rs:72`/`:696` unwrap) and B1 (empty run before another
+  run of the same text root → `backward_to_paragraph_start` never returns, holding the
+  tree read lock so the next app update blocks): rejected before any adapter sees the tree
+  by the bridge's `model.rs` `validate` — a `TextRun` must carry characters (hence a value)
+  and be a leaf, and an empty `TextRun` must be the last run, in preorder, within every
+  text-root ancestor (`Label`, `Document`, `Terminal`, text inputs; consumer
+  `Node::supports_text_ranges`). Tests in the bridge's `src/tests.rs` project each shape
+  and, if accepted, run consumer navigation under a 10 s timeout.
+- Latent, unreachable because the bridge never sets the property: `next_on_line` /
+  `previous_on_line` unwraps and cycles, `character_positions` / `character_widths`
+  length, `word_starts` truncation and order. Validate before the bridge projects them.
+- Residual: `GetText` ignores `maxLength` (bounded by the 64 KiB text cap); release builds
+  run without overflow checks; a poisoned tree lock still aborts later calls (above).
 
 **Open (upstream hang risk):** change 8 removes the recursive read lock on the same range;
 `MoveEndpointByRange` with `other == self` drops the read guard before taking the write lock,
