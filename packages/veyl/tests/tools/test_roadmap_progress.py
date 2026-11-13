@@ -130,6 +130,11 @@ class RoadmapProgress(unittest.TestCase):
         result = self.run_cli(fixture(replace={'- [ ] A2 open': '- [x] A2 open'}), '--check')
         self.assertEqual(result.returncode, 1)
 
+    def test_repository_roadmap_header_is_current(self):
+        result = subprocess.run([sys.executable, '-I', str(SCRIPT), '--check'],
+                                capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
