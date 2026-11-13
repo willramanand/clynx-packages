@@ -216,7 +216,7 @@ Depends on E-R, E-A1, 5C. If approved → G-W item.
   `:5`. [drop from ROADMAP / gate doc; SPEC.md is user-owned → lead asks]
 - K9: `framework-direction.md:78` "FW-D/FW-F still wait for the gate" ↔ G-F / G-W split. [FW-D waits for G-F only]
 - K10: C3 (user: implement RTL / vertical / blend, no rescope) ↔ foundation test (no FW-F or proof-app consumer for
-  RTL / vertical). [KEEP per user, G-W, not G-F; user may move them to LATER]
+  RTL / vertical). [KEEP per user, G-W, not G-F; user may move them to LATER] → user 2026-11-13: postponed (LATER)
 - K11: `accessibility.md:230-234` Q12-Q14 ↔ backlog Q12 (image) / Q13 (App facade). [renumber Q14, Q14a, Q14b, Q15,
   Q16]
 - K12: C7 "keep 64-object capacities" ↔ E-A growable handle table. [C7 = internal stdx lease registries only]

@@ -11,6 +11,7 @@ class ProgressBaseline(unittest.TestCase):
         progress = json.loads((ROOT/'docs/port-progress.json').read_text(encoding='utf-8'))
         milestones = [m for d in progress['domains'] for m in d['milestones']]
         self.assertEqual(progress['baseline_version'], 1)
+        self.assertEqual(progress['status'], 'historical; frozen 2026-11-13; progress = ROADMAP.md boxes')
         self.assertEqual(len(milestones), 100)
         self.assertEqual(len({m['id'] for m in milestones}), 100)
         self.assertIn('excludes Kit', progress['scope'])
