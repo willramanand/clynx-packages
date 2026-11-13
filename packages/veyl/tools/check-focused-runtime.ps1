@@ -8,6 +8,8 @@ $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/lib/verification-wave.ps1"
 . "$PSScriptRoot/lib/project.ps1"
 $waveState=Get-VerificationWave $root $Wave
+# Frozen waves were layer-gated at freeze (manifest stamp checked above).
+if(!$waveState){Invoke-LayerBoundaryCheck $root}
 $config=if($waveState){$waveState.Config}else{Get-Content "$root/config/targets.json" -Raw|ConvertFrom-Json}
 $backend=Get-VerificationBackend $root $waveState $config.targets.'windows-x64'
 . "$PSScriptRoot/build/windows.ps1"

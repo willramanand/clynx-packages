@@ -34,7 +34,7 @@ Status: design 2026-11-13 (research lane). Fork direction applied (`31f8b78`): i
 | 1.5E StyledText with_highlights / default_highlights (`text.rs:394,409`) | LATER | search-highlight overlay; static spans already via `styled_label` (`tree.c3:212`) |
 | 1.5E with_font_family_overrides (`text.rs:464`) | DROP | per-run fonts already via `Element.font_runs` (`tree.c3:211`) |
 | 1.5E line_layouts / line_layout_for_index / wrapped_text / paint_bg/fg (`text.rs:899,922,961,779,784`) | DROP | expose internal layout objects; T1 queries cover the uses |
-| 1.5G Hsla + conversions + blend/fade/opacity/grayscale/constants, Rgba blend/opacity, hex parse (`color.rs:58,95,126,194-222,224,334,424-484,525-680`) | KEEP G1 | FW-B `hsl()`/hex values in the C3 compiler (`framework-language.md:196`, `src/framework/style/css_parse.c3`); host theme tints |
+| 1.5G Hsla + conversions + blend/fade/opacity/grayscale/constants, Rgba blend/opacity, hex parse (`color.rs:58,95,126,194-222,224,334,424-484,525-680`) | KEEP G1 | FW-B `hsl()`/hex values in the C3 compiler (`framework-language.md:196`, planned `framework/compiler/style/css_parse.c3`); host theme tints |
 | 1.5G Background/ColorStop opacity, `colors::Colors`, Style::has_opaque_background (`style.rs:621`) | DROP | layer opacity covers; tokens replace Colors; has_opaque_background has no pinned caller |
 
 ## Approach (KEEP)
@@ -207,4 +207,4 @@ Lead-only: `tests/unit/runner.c3`, `tests/support/main.c3`, `docs/windows-gate-w
 drag_over / group_drag_over · mouse_position / is_window_hovered queries · content-mask / element-offset for plugin paint · OngoingScroll dominant-axis lock (3A) · IME reconversion / DOCUMENTFEED / TSF (1.5D items + security note) · per-range tooltips · range highlights · lower `hover_bg`/`pressed_bg`/`focus_ring` onto state styles · selectable static text (copy) on T1.
 
 ## Implementation notes
-(filled in when done)
+- G1 (branch `w15/g1`): `src/render/color_hsla.c3`; tests `tests/unit/color_hsla.c3` + `tests/focused/color_hsla.c3`. Constants are uppercase (`BLACK/WHITE/RED/GREEN/BLUE/TRANSPARENT_BLACK`, C3 const rule); `GREEN` is pure green (h 1/3, s 1, l 0.5), not upstream's darker `green()`. `hsla()` clamps all components to 0..1 (NaN becomes 0). Methods return new values (`fade_out/opacity/alpha/grayscale/blend` do not mutate). `a.blend(b)` = b over a, via a private sRGB-encoded straight-alpha `Encoded`; Hsla and Linear blend share it. `parse_hex` needs a leading `#`; fault is `render::color::INVALID_COLOR`; RGB bytes are sRGB-decoded to linear, alpha stays unencoded, so it equals `srgb()`. No upstream checkout in-tree, so the maths follows `color.rs` as described in this doc. Mutation (swap r/b in `Hsla.to_linear`) turned `primaries` red, restored.

@@ -24,10 +24,18 @@ class FocusedPortable(unittest.TestCase):
         (tools / 'check-portable.ps1').write_text(self.script, encoding='utf-8')
         shutil.copy(ROOT / 'tools/lib/project.ps1', tools / 'lib/project.ps1')
         (tools / 'check-fp-math.ps1').write_text('', encoding='utf-8')  # IR guard needs c3c
+        # Stub wave lib: -Wave yields a fake frozen state; the layer gate records
+        # its call and throws when FOCUSED_LAYER_FAIL is set.
         (tools / 'lib/verification-wave.ps1').write_text(
-            'function Get-VerificationWave { return $null }\n', encoding='utf-8')
+            'function Get-VerificationWave($Root, $Manifest) { if ($Manifest) { return @{InputRoot=$Root} } return $null }\n'
+            'function Invoke-LayerBoundaryCheck($Root) {\n'
+            "    Set-Content -LiteralPath (Join-Path $Root 'layer-checked') -Value yes\n"
+            "    if ($env:FOCUSED_LAYER_FAIL) { throw 'fixture layer violation' }\n"
+            '}\n', encoding='utf-8')
+        # build-started records whether the layer gate ran before any native build.
         (tools / 'build/layout.ps1').write_text(
-            "Set-Content -LiteralPath (Join-Path $PSScriptRoot '../../build-started') -Value yes; "
+            "$gated=Test-Path -LiteralPath (Join-Path $PSScriptRoot '../../layer-checked'); "
+            "Set-Content -LiteralPath (Join-Path $PSScriptRoot '../../build-started') -Value \"gated=$gated\"; "
             "throw 'fixture reached native build'\n", encoding='utf-8')
 
     def run_ps(self, *arguments, **kwargs):
@@ -44,7 +52,33 @@ class FocusedPortable(unittest.TestCase):
         result=self.run_ps('-File',str(self.root/'tools/check-portable.ps1'),'-Fast')
         self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
         self.assertIn('fixture reached native build',result.stderr)
-        self.assertTrue((self.root/'build-started').exists())
+        self.assertEqual((self.root/'build-started').read_text().strip(),'gated=True')
+
+    def test_live_run_gates_layers_before_build(self):
+        for arguments in (['-Fast'], ['-Fast', '-Entry', 'tests/focused/fixture.c3']):
+            with self.subTest(arguments=arguments):
+                for marker in ('layer-checked', 'build-started'):
+                    (self.root / marker).unlink(missing_ok=True)
+                result = self.run_ps('-File', str(self.root / 'tools/check-portable.ps1'), *arguments)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('fixture reached native build', result.stderr)
+                self.assertEqual((self.root / 'build-started').read_text().strip(), 'gated=True')
+
+    def test_layer_violation_stops_before_build(self):
+        result = self.run_ps('-File', str(self.root / 'tools/check-portable.ps1'), '-Fast',
+                             env=dict(os.environ, FOCUSED_LAYER_FAIL='yes'))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('fixture layer violation', result.stderr)
+        self.assertTrue((self.root / 'layer-checked').exists())
+        self.assertFalse((self.root / 'build-started').exists())
+
+    def test_frozen_wave_skips_live_layer_scan(self):
+        result = self.run_ps('-File', str(self.root / 'tools/check-portable.ps1'), '-Fast',
+                             '-Wave', 'build/verification-waves/fixture/manifest.json')
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('fixture reached native build', result.stderr)
+        self.assertFalse((self.root / 'layer-checked').exists())
+        self.assertEqual((self.root / 'build-started').read_text().strip(), 'gated=False')
 
     def test_invalid_entry_paths_reject_before_native_build(self):
         for entry in ('../outside.c3', 'tests/focused/../outside.c3',
@@ -96,6 +130,57 @@ try { & {COMPILE_BLOCK} } catch { $failure=$_.Exception.Message }
                     self.assertEqual(observed['after_success'], observed['before'])
                     self.assertEqual(observed['after_failure'], observed['before'])
                     self.assertIn('fixture compiler failure', observed['failure'])
+
+
+@unittest.skipUnless(POWERSHELL, 'PowerShell 7 is required for focused runtime fixture tests')
+class FocusedRuntimeLayerGate(unittest.TestCase):
+    """check-focused-runtime gates layers on live runs only, before the native build."""
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='gpui-focused-runtime-fixture-')
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        tools = self.root / 'tools'
+        (tools / 'lib').mkdir(parents=True)
+        (tools / 'build').mkdir()
+        (self.root / 'config').mkdir()
+        shutil.copy(ROOT / 'tools/check-focused-runtime.ps1', tools / 'check-focused-runtime.ps1')
+        (tools / 'lib/project.ps1').write_text('', encoding='utf-8')
+        (self.root / 'config/targets.json').write_text('{"targets":{"windows-x64":{}}}', encoding='utf-8')
+        (tools / 'lib/verification-wave.ps1').write_text(
+            'function Get-VerificationWave($Root, $Manifest) { if ($Manifest) { return @{InputRoot=$Root; Config=@{targets=@{\'windows-x64\'=@{}}}} } return $null }\n'
+            'function Get-VerificationBackend($Root, $Wave, $Backend) { return $Backend }\n'
+            'function Invoke-LayerBoundaryCheck($Root) {\n'
+            "    Set-Content -LiteralPath (Join-Path $Root 'layer-checked') -Value yes\n"
+            "    if ($env:FOCUSED_LAYER_FAIL) { throw 'fixture layer violation' }\n"
+            '}\n', encoding='utf-8')
+        (tools / 'build/windows.ps1').write_text(
+            "$gated=Test-Path -LiteralPath (Join-Path $PSScriptRoot '../../layer-checked'); "
+            "Set-Content -LiteralPath (Join-Path $PSScriptRoot '../../build-started') -Value \"gated=$gated\"; "
+            "throw 'fixture reached native build'\n", encoding='utf-8')
+
+    def run_entry(self, *extra, env=None):
+        return subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-File',
+                               str(self.root / 'tools/check-focused-runtime.ps1'),
+                               '-Entry', 'tests/focused/fixture.c3', '-Fast', *extra],
+                              capture_output=True, text=True, env=env)
+
+    def test_live_run_gates_before_build(self):
+        result = self.run_entry()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('fixture reached native build', result.stderr)
+        self.assertEqual((self.root / 'build-started').read_text().strip(), 'gated=True')
+
+    def test_layer_violation_stops_before_build(self):
+        result = self.run_entry(env=dict(os.environ, FOCUSED_LAYER_FAIL='yes'))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('fixture layer violation', result.stderr)
+        self.assertFalse((self.root / 'build-started').exists())
+
+    def test_frozen_wave_skips_live_layer_scan(self):
+        result = self.run_entry('-Wave', 'build/verification-waves/fixture/manifest.json')
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('fixture reached native build', result.stderr)
+        self.assertFalse((self.root / 'layer-checked').exists())
 
 
 if __name__ == '__main__':

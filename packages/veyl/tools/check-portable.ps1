@@ -5,6 +5,8 @@ $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/lib/project.ps1"
 $waveState=Get-VerificationWave $root $Wave
 if ($Entry -and $Entry -notmatch '^tests/focused/[A-Za-z0-9_-]+\.c3$') { throw 'Focused entry must be a C3 file directly inside tests/focused.' }
+# Frozen waves were layer-gated at freeze (manifest stamp checked above).
+if (!$waveState) { Invoke-LayerBoundaryCheck $root }
 $compiler = "$root/.local/toolchain/c3/c3c.exe"
 & "$PSScriptRoot/check-fp-math.ps1"
 . "$PSScriptRoot/build/layout.ps1"

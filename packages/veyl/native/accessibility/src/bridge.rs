@@ -8,6 +8,8 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 // string within our UTF-8 cap never exceeds it in UTF-16 units, so the provider
 // cap must equal ours: no false rejects, no larger conversion.
 const _:()=assert!(accesskit_windows::MAX_SET_VALUE_UTF16_UNITS==p::REQUEST_TEXT);
+// One text move step per position suffices: a document has at most one position per character plus one per run.
+const _:()=assert!(accesskit_windows::MAX_TEXT_MOVE_STEPS as usize>=p::CHARACTERS+p::NODES+1);
 fn lock<T>(mutex:&Mutex<T>)->MutexGuard<'_,T>{mutex.lock().unwrap_or_else(|poison|poison.into_inner())}
 struct QueueState {
     model:Option<Arc<Projection>>,queue:VecDeque<p::Request>,active:bool,closed:bool,faulted:bool,

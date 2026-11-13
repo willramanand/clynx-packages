@@ -5,7 +5,7 @@ alias a11y=module accessibility;alias sem=module ui::accessibility;
 struct SemanticEntry @private
 {
     sem::Owned* description;ElementId element;Path path;ui::Rect bounds;
-    a11y::NodeId node,text_run;uint[] offsets;bool exposed,editable,disabled;
+    a11y::NodeId node,text_run;uint[] offsets;bool exposed,editable,disabled,run_omitted;
 }
 // `entries` is reserved to limits.nodes and committed through node_capacity
 // (grow_side_stores); `used` bounds the entries ever written.

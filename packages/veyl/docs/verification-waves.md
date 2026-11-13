@@ -17,6 +17,11 @@ publishes `manifest.json` last. A safe simple name contains letters, digits,
 underscores or hyphens, starts with a letter/digit, and is at most 64 characters.
 An existing directory is refused, including an interrupted unpublished wave.
 The command never removes or overwrites a previous wave.
+It runs `tools/check-layers.py` on the workspace before capture and on the
+captured `inputs/` before publishing, and publishes nothing on a violation; the
+manifest records `layer_check: "passed"`, and suites refuse a wave without it
+(waves frozen before this gate must be refrozen). The stamp is a local staleness
+marker that anyone can edit by hand, not a trust boundary.
 
 Run one or more suites against that manifest:
 

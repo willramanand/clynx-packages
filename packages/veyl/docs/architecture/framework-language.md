@@ -183,7 +183,7 @@ Conditions: interaction states, toggles (own + ancestor `class:`), media prefs. 
 | `opacity`, `visibility`, `cursor` | ✓ | Refinement OPACITY/VISIBILITY/CURSOR |
 | `outline` / focus ring | ◐ | color only (`tree.c3:191`); Lumen `focus-ring` = 2-ring shadow → via `box-shadow` once state shadows exist |
 | state styling on any property | ◐ | only hover/pressed bg + focus color today (`tree.c3:186-191`) → needs general conditional Refinement merge |
-| `material:` (ours) / `backdrop-filter` | ✗ | no ordered backdrop sampling; window-level Mica/blur only (`window_background.c3:5`); blend-layers B2. Fallback always taken (D9) |
+| `material:` (ours) / `backdrop-filter` | ✗ | no ordered backdrop sampling; window-level Mica/blur only (`window_background.c3:5`); blend-layers B2 → [engine-materials.md](engine-materials.md). Fallback always taken (D9) until E-M M5 ships; not lifted yet |
 | `transition` | ✗ | needs style transitions over Timeline/easing/springs (`animation/values.c3:7`, `easing.c3:6`, `spring_values.c3:8`) |
 | `transform`/`translate`/`scale`/`rotate` | ✗ | sprites only (`sprite_transform.c3`); "lift 2px" → `position: relative; top: -2px` |
 | `mix-blend-mode`, `filter`, `z-index`, `direction`, `writing-mode` | ✗ | designs exist (blend-layers, layout-direction, writing-modes); filter = image grayscale only (`tree.c3:185`) |
@@ -215,7 +215,9 @@ spacing `p-* px-* py-* m-* gap-*` (space tokens), `w-* h-* min-w-0 grow shrink-0
   `transparency: full|reduced` (Lumen Lite; OS preference not read today → needs work). Per-mode values; missing mode → base.
 - Theme = token file set. Swap loads a new table at runtime; no recompile, no host change.
 - Material policy: engine takes `fallback` (solid tint) when backdrop capability absent, transparency reduced, or blur budget
-  exceeded; reports which via inspector + diagnostic. Layout never changes between material and fallback.
+  exceeded; reports which via inspector + diagnostic. Layout never changes between material and fallback. Fallback
+  stays always-taken (D9) until E-M M5 ships (B2 superseded by [engine-materials.md](engine-materials.md)); not
+  lifted yet.
 - Motion:
   - `transition: <prop> var(--motion-x)` for animatable fields: colors, opacity, shadows, lengths. Lengths re-layout per
     frame → flagged in inspector.
@@ -366,7 +368,8 @@ markup primitive; backdrop blur (B2); text cascade 2A; tree capacity (1.5H; `tre
 - D6: bindables `text-input.value`, `scroll.offset-x/-y`, `popover.open`; `@state` targets only.
 - D7: markup never writes rows or props.
 - D8: layers design-system < component < utilities; no `!important`; no `dark:` variant.
-- D9: `backdrop-filter` rejected → `material:` with mandatory fallback; fallback always taken until B2 ships.
+- D9: `backdrop-filter` rejected → `material:` with mandatory fallback; fallback always taken until B2 ships
+  (until E-M M5 ships; B2 superseded by engine-materials.md; not lifted yet).
 - D10: classes resolved at compile time; token values late-bound by index (theme swap without recompile).
 - D11: compiler in C3, one `ui` binary (CLI, later LSP/dev server), embeddable in dev runtime.
 - D12: DTCG-shaped token JSON + `$modes`; Lumen importer. Unverified: whether DTCG 2025.10 has native modes.

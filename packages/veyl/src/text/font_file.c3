@@ -1,5 +1,5 @@
-// Immutable font bytes are copied by the selected backend. Selectors are weak
-// borrowed identities, never implicit owners. Registry storage must outlive use.
+// font_bytes copies input once; font_static_bytes borrows process-lifetime
+// bytes. Selectors are weak borrowed identities, never implicit owners. Registry storage must outlive use.
 module text;
 import ownership, ownership::lease @public, platform, text::backend @public;
 struct FontResource @private { backend::FontData data; }
@@ -38,14 +38,22 @@ fn void? FontRegistry.close(&self)
     mem::free(self.sets); self.sets=null; self.closed=true;
     mem::free(self.names); self.names=null;
 }
-fn FontFile? font_bytes(FontRegistry* registry,char[] bytes)
+fn FontFile? font_bytes(FontRegistry* registry,char[] bytes) => open_font_file(registry,bytes,false);
+// Borrows `bytes` without any copy. Only for immutable bytes that stay valid for
+// the rest of the process, e.g. `$embed` constants: the platform text service
+// may keep reading them after every FontFile and the registry are released.
+// Windows checks the bytes lie in image-backed read-only memory (heap/stack
+// buffers reject with INVALID_FONT_FILE); that narrows misuse but does not
+// prove lifetime (a module can still unload). Use font_bytes for buffers.
+fn FontFile? font_static_bytes(FontRegistry* registry,char[] bytes) => open_font_file(registry,bytes,true);
+fn FontFile? open_font_file(FontRegistry* registry,char[] bytes,bool borrow) @private
 {
     font_registry_ok(registry)!;
     if (!bytes.len || bytes.len > MAX_FONT_BYTES) return INVALID_FONT_FILE~;
     FontResource value;
     bool published=false;
     defer { if (!published) value.dispose(); }
-    if (!value.data.open(bytes)) return INVALID_FONT_FILE~;
+    if (!value.data.open(bytes,borrow)) return INVALID_FONT_FILE~;
     FontOwner token=registry.leases.new(value)!;
     published=true;
     return {registry,token};

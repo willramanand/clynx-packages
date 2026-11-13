@@ -165,7 +165,7 @@ note for 32-bit/wasm). 1.5H drift.
 
 ## Interactions
 1.5H2: shares `stable_buffer.c3`, touches `tree.c3`/`storage.c3` → one lane at a time; reuse `process_memory.c`.
-1.5P (`path-coverage.md:114-119,173,262-263`): path tiles via `reserve`; `Scene.path_curves` stable buffer (cap 131072,
+1.5P (`path-coverage.md:114-119,175,265-266`): path tiles via `reserve`; `Scene.path_curves` stable buffer (cap 131072,
 `SCENE_FULL`); curve storage buffer pow2 growth ≤ `maxStorageBufferBindingSize`; 1.5P steps 4-5 after step 5 here.
 2.5B (`blend-layers.md:67-68`): `Group[64]` ranges index grown array; after this phase. W4B: perf PRs, dirty-range
 upload, atlas re-upload, per-kind buffers/reorder from step 7 numbers.
