@@ -286,6 +286,12 @@ const WGPUDeviceLostReason DEVICE_LOST_REASON_CALLBACK_CANCELLED = (WGPUDeviceLo
 const WGPUDeviceLostReason DEVICE_LOST_REASON_FAILED_CREATION = (WGPUDeviceLostReason)4;
 const WGPUDeviceLostReason DEVICE_LOST_REASON_FORCE32 = (WGPUDeviceLostReason)2147483647;
 
+typedef WGPUErrorFilter = uint;
+const WGPUErrorFilter ERROR_FILTER_VALIDATION = (WGPUErrorFilter)1;
+const WGPUErrorFilter ERROR_FILTER_OUT_OF_MEMORY = (WGPUErrorFilter)2;
+const WGPUErrorFilter ERROR_FILTER_INTERNAL = (WGPUErrorFilter)3;
+const WGPUErrorFilter ERROR_FILTER_FORCE32 = (WGPUErrorFilter)2147483647;
+
 typedef WGPUErrorType = uint;
 const WGPUErrorType ERROR_TYPE_NO_ERROR = (WGPUErrorType)1;
 const WGPUErrorType ERROR_TYPE_VALIDATION = (WGPUErrorType)2;
@@ -475,6 +481,22 @@ struct WGPUPipelineLayoutDescriptor
     WGPUBindGroupLayout* bindGroupLayouts;
     uint immediateSize;
 }
+
+alias WGPUPopErrorScopeCallback = fn void(WGPUPopErrorScopeStatus, WGPUErrorType, WGPUStringView, void*, void*);
+struct WGPUPopErrorScopeCallbackInfo
+{
+    WGPUChainedStruct* nextInChain;
+    WGPUCallbackMode mode;
+    WGPUPopErrorScopeCallback callback;
+    void* userdata1;
+    void* userdata2;
+}
+
+typedef WGPUPopErrorScopeStatus = uint;
+const WGPUPopErrorScopeStatus POP_ERROR_SCOPE_STATUS_SUCCESS = (WGPUPopErrorScopeStatus)1;
+const WGPUPopErrorScopeStatus POP_ERROR_SCOPE_STATUS_CALLBACK_CANCELLED = (WGPUPopErrorScopeStatus)2;
+const WGPUPopErrorScopeStatus POP_ERROR_SCOPE_STATUS_ERROR = (WGPUPopErrorScopeStatus)3;
+const WGPUPopErrorScopeStatus POP_ERROR_SCOPE_STATUS_FORCE32 = (WGPUPopErrorScopeStatus)2147483647;
 
 typedef WGPUPowerPreference = uint;
 const WGPUPowerPreference POWER_PREFERENCE_UNDEFINED = (WGPUPowerPreference)0;
@@ -1104,6 +1126,7 @@ fn WGPUFragmentState init_fragment_state() => { .nextInChain = null, .module_ = 
 fn WGPUMultisampleState init_multisample_state() => { .nextInChain = null, .count = 1, .mask = 0xFFFFFFFF, .alphaToCoverageEnabled = 0 };
 fn WGPUOrigin3D init_origin3_d() => { .x = 0, .y = 0, .z = 0 };
 fn WGPUPipelineLayoutDescriptor init_pipeline_layout_descriptor() => { .nextInChain = null, .label = init_string_view(), .bindGroupLayoutCount = 0, .bindGroupLayouts = null, .immediateSize = 0 };
+fn WGPUPopErrorScopeCallbackInfo init_pop_error_scope_callback_info() => { .nextInChain = null, .mode = (WGPUCallbackMode)0, .callback = null, .userdata1 = null, .userdata2 = null };
 fn WGPUPrimitiveState init_primitive_state() => { .nextInChain = null, .topology = PRIMITIVE_TOPOLOGY_UNDEFINED, .stripIndexFormat = INDEX_FORMAT_UNDEFINED, .frontFace = FRONT_FACE_UNDEFINED, .cullMode = CULL_MODE_UNDEFINED, .unclippedDepth = 0 };
 fn WGPUQueueDescriptor init_queue_descriptor() => { .nextInChain = null, .label = init_string_view() };
 fn WGPURenderPassColorAttachment init_render_pass_color_attachment() => { .nextInChain = null, .view = (WGPUTextureView)null, .depthSlice = uint::max, .resolveTarget = (WGPUTextureView)null, .loadOp = LOAD_OP_UNDEFINED, .storeOp = STORE_OP_UNDEFINED, .clearValue = init_color() };
@@ -1185,3 +1208,5 @@ extern fn void wgpuRenderPassEncoderSetBindGroup(WGPURenderPassEncoder renderPas
 extern fn void wgpuBindGroupRelease(WGPUBindGroup bindGroup) @cname("wgpuBindGroupRelease");
 extern fn void wgpuBindGroupLayoutRelease(WGPUBindGroupLayout bindGroupLayout) @cname("wgpuBindGroupLayoutRelease");
 extern fn void wgpuPipelineLayoutRelease(WGPUPipelineLayout pipelineLayout) @cname("wgpuPipelineLayoutRelease");
+extern fn void wgpuDevicePushErrorScope(WGPUDevice device, WGPUErrorFilter filter) @cname("wgpuDevicePushErrorScope");
+extern fn WGPUFuture wgpuDevicePopErrorScope(WGPUDevice device, WGPUPopErrorScopeCallbackInfo callbackInfo) @cname("wgpuDevicePopErrorScope");

@@ -106,7 +106,9 @@
     "wgpuRenderPassEncoderSetBindGroup",
     "wgpuBindGroupRelease",
     "wgpuBindGroupLayoutRelease",
-    "wgpuPipelineLayoutRelease"
+    "wgpuPipelineLayoutRelease",
+    "wgpuDevicePushErrorScope",
+    "wgpuDevicePopErrorScope"
   ],
   "types": [
     "WGPUAdapter",
@@ -150,6 +152,7 @@
     "WGPUDeviceLostCallback",
     "WGPUDeviceLostCallbackInfo",
     "WGPUDeviceLostReason",
+    "WGPUErrorFilter",
     "WGPUErrorType",
     "WGPUExtent3D",
     "WGPUFeatureLevel",
@@ -174,6 +177,9 @@
     "WGPUPassTimestampWrites",
     "WGPUPipelineLayout",
     "WGPUPipelineLayoutDescriptor",
+    "WGPUPopErrorScopeCallback",
+    "WGPUPopErrorScopeCallbackInfo",
+    "WGPUPopErrorScopeStatus",
     "WGPUPowerPreference",
     "WGPUPresentMode",
     "WGPUPrimitiveState",
@@ -258,6 +264,7 @@
     "WGPU_MULTISAMPLE_STATE_INIT",
     "WGPU_ORIGIN_3D_INIT",
     "WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT",
+    "WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT",
     "WGPU_PRIMITIVE_STATE_INIT",
     "WGPU_QUEUE_DESCRIPTOR_INIT",
     "WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT",
@@ -284,6 +291,6 @@
     "WGPU_VERTEX_BUFFER_LAYOUT_INIT",
     "WGPU_VERTEX_STATE_INIT"
   ],
-  "abi_facts": 951,
-  "default_fields": 288
+  "abi_facts": 970,
+  "default_fields": 293
 }
