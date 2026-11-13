@@ -24,8 +24,10 @@ struct TreeLimits
 const DEFAULT_DEPTH = 128;
 // 131072 elements covers the 100k mounted-node target with headroom; three
 // layout nodes per element stay under ui::layout::NODE_LIMIT. DEPTH equals the
-// Path capacity and ui::layout::DEPTH_LIMIT. 64 MiB text is ~512 B per element.
+// Path capacity; ui::layout::DEPTH_LIMIT covers 2 * DEPTH + 1 layout levels
+// (content + children wrap). 64 MiB text is ~512 B per element.
 const TreeLimits DEFAULT_TREE_LIMITS = {NODE_MAX, DEFAULT_DEPTH, (sz)64 * 1024 * 1024};
+$assert ui::layout::DEPTH_LIMIT >= 2 * DEPTH + 1;
 // The pre-1.5H fixed caps, for checks that pin behavior at those bounds.
 const TreeLimits LEGACY_TREE_LIMITS = {64, 16, 4096};
 
@@ -34,7 +36,11 @@ fn bool TreeLimits.valid(self) =>
     self.text_bytes >= 1 && self.text_bytes <= TEXT_MAX;
 
 // Committed-range growth events across all trees; steady-state frames add none.
-ulong stable_commits;
+ulong stable_commits @private;
+// Test seam: when nonzero, the commit that would make stable_commits reach this
+// value fails with OUT_OF_MEMORY (simulated commit failure; one compare in
+// production, where it stays zero).
+ulong stable_commit_failure @private;
 fn ulong stable_commit_count() @private => stable_commits;
 
 <*
@@ -71,6 +77,7 @@ macro void? @stable_commit(#slice, sz count, sz capacity) @private
     sz bytes = mem::aligned_offset(count * $Elem::size, mem::os_pagesize());
     sz reserved = vm::aligned_alloc_size(capacity * $Elem::size);
     if (bytes > reserved) bytes = reserved;
+    if (stable_commit_failure && stable_commits + 1 == stable_commit_failure) return mem::OUT_OF_MEMORY~;
     vm::commit(#slice.ptr, bytes)!;
     stable_commits++;
     #slice = #slice.ptr[:count];
@@ -252,9 +259,12 @@ fn void? grow_node_domain(State* state, uint count) @private
     @stable_commit(state.scratch_x, next, limit)!;
     @stable_commit(state.scratch_y, next, limit)!;
     @stable_commit(state.scratch_flag, next, limit)!;
-    state.node_capacity = (uint)next;
+    // Capacity is published only after every dependent store grew: a failed
+    // grow leaves node_capacity at the old value, so the next attempt retries
+    // all of them (each commit is idempotent for already-committed ranges).
     grow_sibling_keys(state, next)!;
     grow_side_stores(state, next)!;
+    state.node_capacity = (uint)next;
 }
 fn void? grow_slot_domain(State* state, uint count) @private
 {

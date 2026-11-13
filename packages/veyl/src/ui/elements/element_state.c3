@@ -122,8 +122,8 @@ fn bool state_entry_reused(State* state, uint[] reused, StateEntry* entry) @priv
     // cached range; here a cache hit keeps states under the reused subtree.
     foreach (index : reused)
     {
-        Path path=state.nodes[index].path;
-        if (path_equals(&path,&entry.path) || path_ancestor(&path,&entry.path)) return true;
+        Path* path=&state.nodes[index].path;
+        if (path_equals(path,&entry.path) || path_ancestor(path,&entry.path)) return true;
     }
     return false;
 }

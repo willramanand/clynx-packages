@@ -347,6 +347,9 @@ struct State @private
     ulong compose_serial, namespace_serial;
     bool compose_failed;
     Namespace[] namespaces, namespace_candidates;
+    // Admitted namespaces are a dense prefix (admission appends; nothing is
+    // removed mid-frame), so lookups and commit touch only these counts.
+    uint namespace_count, namespace_candidate_count;
     ui::layout::Registry layout_registry;
     ui::layout::Engine layout_engine;
     bool active, layout_dirty, measurement, measure_max_width;
@@ -359,8 +362,8 @@ struct State @private
     ulong epoch, committed_epoch;
     NodeData[] nodes;
     uint node_count;
-    // Text arenas hold limits.text_bytes; commit swaps them, so the committed
-    // arena keeps the last published frame's bytes.
+    // Text arenas hold limits.text_bytes; commit copies text_count bytes into
+    // committed_text, so both hold the last published frame's bytes.
     char[] text;
     char[] committed_text;
     sz text_count;
@@ -673,7 +676,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     reset_listener_draft(state,&listeners,&input_handler)!;
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
     state.custom_failed=false;
-    state.compose_failed=false; state.compose_depth=0; @stable_clear(state.namespace_candidates,state.namespace_candidates.len);
+    state.compose_failed=false; state.compose_depth=0; @stable_clear(state.namespace_candidates,state.namespace_candidate_count); state.namespace_candidate_count=0;
     state.drag_preview_root=0;state.drag_preview_registry=null;
     begin_sibling_keys(state);
     state.node_count = 1; state.text_count = 0; state.shadow_count=0; state.uniform_build = false; state.uniform_wrapper = false;
@@ -1069,7 +1072,9 @@ fn void? Frame.commit(self)
     drop_customs(state);
     if(state.text_transaction.active)state.text_transaction.preflight_commit()!;
     if(state.text_transaction.active)state.text_transaction.commit()!!;
-    state.namespaces[:state.namespace_candidates.len]=state.namespace_candidates[..];
+    uint namespace_count=state.namespace_candidate_count;
+    state.namespaces[:namespace_count]=state.namespace_candidates[:namespace_count];
+    state.namespace_count=namespace_count;
     foreach (index, &slot : state.candidate[:state.slot_capacity])
     {
         if (slot.alive && slot.generation == state.slots[index].generation &&

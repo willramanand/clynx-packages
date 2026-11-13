@@ -96,8 +96,9 @@ fn void? prepare_candidates(Frame frame,uint scope_root=uint::max) @private
     foreach (&node : state.nodes[:state.node_count])
     {
         if (node.id.slot) continue;
-        uint? found=next_free_slot(state);
-        if (catch found) return CAPACITY~;
+        // The slot cap faults CAPACITY inside grow_slot_domain; a failed page
+        // commit keeps its own fault (OUT_OF_MEMORY) instead of reading as a cap.
+        uint found=next_free_slot(state)!;
         Slot* slot=&state.candidate[found];
         *slot={.generation=++state.issued[found],.alive=true};
         state.candidate_fresh[found]=true;

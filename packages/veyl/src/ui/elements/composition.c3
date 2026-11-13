@@ -12,18 +12,19 @@ fn bool same_namespace(Namespace value, NamespaceKind kind, typeid value_type, g
     value.alive && value.kind == kind && value.value_type == value_type && value.entity.equals(entity);
 fn NamespaceAdmission? prepare_namespace(State* state, NamespaceKind kind, typeid value_type, gpui::EntityId entity) @private
 {
-    foreach (i,value : state.namespace_candidates)
+    // O(distinct namespaces) per admission: live prefixes only, not the
+    // node-capacity-sized stores (tree-capacity.md, linear-time fixes).
+    foreach (i,value : state.namespace_candidates[:state.namespace_candidate_count])
     {
         if (same_namespace(value,kind,value_type,entity)) return {value,(uint)i};
     }
     Namespace value={.value_type=value_type,.entity=entity,.kind=kind,.alive=true};
-    foreach (&prior : state.namespaces)
+    foreach (&prior : state.namespaces[:state.namespace_count])
     {
         if (same_namespace(*prior,kind,value_type,entity)) { value.token=prior.token; break; }
     }
-    uint index=uint::max;
-    foreach (i,candidate : state.namespace_candidates) if (!candidate.alive) { index=(uint)i; break; }
-    if (index == uint::max) return CAPACITY~;
+    uint index=state.namespace_candidate_count;
+    if (index >= state.namespace_candidates.len) return CAPACITY~;
     if (!value.token)
     {
         if (state.namespace_serial == ulong::max) return GENERATION_EXHAUSTED~;
@@ -39,6 +40,7 @@ fn ComposeContext? begin_composition(Frame frame, Node parent, Element descripti
     NamespaceAdmission admission=prepare_namespace(state,kind,value_type,entity)!;
     Node root=frame.add(parent,description)!;
     state.namespace_candidates[admission.index]=admission.value;
+    if (admission.index == state.namespace_candidate_count) state.namespace_candidate_count++;
     NodeData* node=&state.nodes[root.index];
     node.path.namespaces[node.path.depth-1]=admission.value.token;
     ulong serial=++state.compose_serial;

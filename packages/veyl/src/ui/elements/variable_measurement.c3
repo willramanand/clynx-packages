@@ -1,6 +1,10 @@
 // Shared sample/visible builder with transactional measured-height feedback.
 module ui::elements;
 import ui::list @public;
+// Visible-only discovery samples per layout: the pre-1.5H element cap, kept
+// fixed so a distant physical offset stays bounded work instead of scaling
+// with TreeLimits.nodes (ALL mode uses its own ITEM_LIMIT * 2 budget).
+const uint VARIABLE_SAMPLE_BUDGET @private = 64;
 
 macro void? @sample_variable(Frame source, Node list, uint item_index, float width; @body(Frame frame, uint index, Node row)) @private
 {
@@ -37,7 +41,7 @@ macro void? Frame.@measured_variable_rows(self, Node list; @body(Frame frame, ui
     VariableGoal goal=variable_goal(self,list)!;
     uint focused=node.variable_behavior.focused_index;
     bool[ui::list::ITEM_LIMIT] sampled; float previous_width=-1; uint samples=0;
-    uint budget=all ? ui::list::ITEM_LIMIT*2 : source.limits.nodes;
+    uint budget=all ? ui::list::ITEM_LIMIT*2 : VARIABLE_SAMPLE_BUDGET;
     for (uint pass=0;pass<=budget;pass++)
     {
         plan_variable(self,list)!;
