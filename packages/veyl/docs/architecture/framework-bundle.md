@@ -391,7 +391,8 @@ Each item has a test.
 Files: `framework/bundle/{format,bytes,strings,sections}.c3`, one module `fw::bundle` (std only; CRC =
 `std::hash::crc32`, IEEE, stdlib, not engine `src/assets`). Tests `tests/framework/bundle/{main,support}.c3`,
 `container/{container_checks,corrupt_cases}.c3`, `strings/strings_checks.c3` (module `fw::tests::bundle_checks`).
-Runner `tools/check-framework-bundle.ps1 [-Fast] [-Unchecked] [-Mutation]`.
+Runner `tools/check-framework-bundle.ps1 [-Fast] [-Unchecked] [-Mutation]`; sources = `config/targets.json`
+`frameworkTargets.bundle-checks`; `tools/check-portable.ps1` runs it (non-mutation) after the compiler checks.
 - API: `read_container(src, allocator, &Container, &Diag) → LoadStatus {OK, BUNDLE_INVALID, UNSUPPORTED,
   OUT_OF_MEMORY}`; `Container.section(id)`, `SectionView.sub(id)`, `SubtableView.record(i)`, `StringTable.get`,
   `ConstTable.get_i64/get_f64`, `Container.free()`. Writer: `StringPool` / `ConstPool` (sort, dedup, remap) →

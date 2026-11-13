@@ -61,6 +61,8 @@ if ($LASTEXITCODE) { throw 'Portable core/UI checks failed.' }
 if (!$Entry -and !$waveState) {
     & "$PSScriptRoot/check-framework.ps1" -Fast:$Fast -Unchecked:$Unchecked
     if ($LASTEXITCODE) { throw 'Framework compiler checks failed.' }
+    & "$PSScriptRoot/check-framework-bundle.ps1" -Fast:$Fast -Unchecked:$Unchecked
+    if ($LASTEXITCODE) { throw 'fw::bundle checks failed.' }
 }
 if ($Entry) { Write-Host "Focused portable entry passed: $Entry ($optimization $safety); full-suite qualification is separate." }
 elseif ($Fast) { Write-Host 'Fast full portable development preflight passed; optimized milestone verification remains required.' }
