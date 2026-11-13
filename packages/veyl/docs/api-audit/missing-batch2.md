@@ -89,6 +89,19 @@ Touch/trackpad gestures, external drag payloads and per-element caption areas.
 - [missing] elements::div::StatefulInteractiveElement::external_drag_payload: no external drag-payload resolver (only ExternalPaths via on_file_drop)
 - [partial] elements::div::DragMoveEvent::dragged_item: no &dyn Any dragged_item; typed Ref only
 
+## 6. Styled and style-refinement builders
+Fluent style authoring: C3 has Refinement/TextRefinement and typed builders, not the full Tailwind-like Styled surface.
+
+- [partial] styled::Styled::content_normal: no content_normal (cannot clear align_content on an Element)
+- [partial] styled::Styled::flex_1: no flex_1/auto/initial/none shorthand; compose grow+shrink+flex_basis
+- [partial] styled::Styled::flex_auto: no flex_1/auto/initial/none shorthand; compose grow+shrink+flex_basis
+- [partial] styled::Styled::flex_initial: no flex_1/auto/initial/none shorthand; compose grow+shrink+flex_basis
+- [partial] styled::Styled::flex_none: no flex_1/auto/initial/none shorthand; compose grow+shrink+flex_basis
+- [partial] styled::Styled::items_baseline: no baseline alignment on Element.align/align_self (layout engine supports it)
+- [partial] styled::Styled::justify_around: no justify space-around / space-evenly on Element.justify
+- [partial] styled::Styled::justify_evenly: no justify space-around / space-evenly on Element.justify
+- [partial] styled::Styled::self_baseline: no baseline alignment on Element.align/align_self (layout engine supports it)
+
 ## 9. Element lifecycle hooks and rendering internals
 Per-element request_layout/prepaint/paint/compute_style protocol and image caching.
 

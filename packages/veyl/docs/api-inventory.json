@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "592af3f10da08232e0b1cf42fd1ff42da6a52dc2e8b043ef4baaa2a6b7deffb7",
+  "parity_map_digest": "6d19e8f466f9da51e2aef85997c221f4fab5df0cce87b83b26327ec5de661e75",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -92992,7 +92992,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::block",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.block(padding) selects block display; Refinement.with_container(Container.BLOCK).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/grid.c3",
+            "detail": "Element.block"
+          },
+          {
+            "path": "src/ui/style/builders.c3",
+            "detail": "Refinement.with_container"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/grid_element.c3",
+            "detail": "block container layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93222,7 +93241,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::content_center",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.align_content(LineAlign) with CENTER/FLEX_START/FLEX_END/SPACE_BETWEEN/SPACE_AROUND/SPACE_EVENLY/STRETCH for wrapped lines.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align_content / enum LineAlign"
+          },
+          {
+            "path": "src/ui/elements/layout_style.c3",
+            "detail": "LineAlign to ContentAlign mapping"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/line_alignment.c3",
+            "detail": "line alignment"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93245,7 +93283,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::content_end",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.align_content(LineAlign) with CENTER/FLEX_START/FLEX_END/SPACE_BETWEEN/SPACE_AROUND/SPACE_EVENLY/STRETCH for wrapped lines.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align_content / enum LineAlign"
+          },
+          {
+            "path": "src/ui/elements/layout_style.c3",
+            "detail": "LineAlign to ContentAlign mapping"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/line_alignment.c3",
+            "detail": "line alignment"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93291,7 +93348,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::content_normal",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "No reset to the unset content alignment: LineAlign has no DEFAULT/normal value, so an explicit align_content cannot be cleared on an element (a Refinement may leave the field unset).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align_content"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/line_alignment.c3",
+            "detail": "line alignment values"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93314,7 +93386,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::content_start",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.align_content(LineAlign) with CENTER/FLEX_START/FLEX_END/SPACE_BETWEEN/SPACE_AROUND/SPACE_EVENLY/STRETCH for wrapped lines.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align_content / enum LineAlign"
+          },
+          {
+            "path": "src/ui/elements/layout_style.c3",
+            "detail": "LineAlign to ContentAlign mapping"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/line_alignment.c3",
+            "detail": "line alignment"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93408,7 +93499,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Flex display is the default container: Element.row()/column() (or Refinement.with_container) choose the flex direction; no direction-neutral flex() builder.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.row / Element.column"
+          },
+          {
+            "path": "src/ui/style/builders.c3",
+            "detail": "Refinement.row/column"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "row/column flex layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93431,7 +93541,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_1",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "No shorthand builder: compose grow(w), shrink(w) and flex_basis(Dimension) (auto_size/percent) per Rust flex_1/auto/initial/none values; each primitive exists and is tested but the named composition is not provided.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.grow / shrink / flex_basis"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "flex_basis and grow authoring"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93454,7 +93579,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_auto",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "No shorthand builder: compose grow(w), shrink(w) and flex_basis(Dimension) (auto_size/percent) per Rust flex_1/auto/initial/none values; each primitive exists and is tested but the named composition is not provided.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.grow / shrink / flex_basis"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "flex_basis and grow authoring"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93477,7 +93617,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_basis",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.flex_basis(Dimension) with auto/pixels/percent/rem; resize reapplies rem.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.flex_basis"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "rem basis and grow on resize"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93500,7 +93655,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_col",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.column/row(padding, gap) and column_reverse/row_reverse select direction; padding and gap are mandatory arguments (no zero-arg builder).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.column/row/column_reverse/row_reverse"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/reverse.c3",
+            "detail": "reverse directions"
+          },
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "row/column"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93523,7 +93697,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_col_reverse",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.column/row(padding, gap) and column_reverse/row_reverse select direction; padding and gap are mandatory arguments (no zero-arg builder).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.column/row/column_reverse/row_reverse"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/reverse.c3",
+            "detail": "reverse directions"
+          },
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "row/column"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93546,7 +93739,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_grow",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.grow(weight) (default 1); 0/1 are explicit weights.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.grow"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "grow authoring"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93569,7 +93777,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_grow_0",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.grow(weight) (default 1); 0/1 are explicit weights.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.grow"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "grow authoring"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93592,7 +93815,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_grow_1",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.grow(weight) (default 1); 0/1 are explicit weights.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.grow"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "grow authoring"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93615,7 +93853,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_initial",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "No shorthand builder: compose grow(w), shrink(w) and flex_basis(Dimension) (auto_size/percent) per Rust flex_1/auto/initial/none values; each primitive exists and is tested but the named composition is not provided.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.grow / shrink / flex_basis"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "flex_basis and grow authoring"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93638,7 +93891,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_none",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "No shorthand builder: compose grow(w), shrink(w) and flex_basis(Dimension) (auto_size/percent) per Rust flex_1/auto/initial/none values; each primitive exists and is tested but the named composition is not provided.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.grow / shrink / flex_basis"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "flex_basis and grow authoring"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93661,7 +93929,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_nowrap",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.wrap(line_gap), wrap_reverse(line_gap), no_wrap().",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.wrap/wrap_reverse/no_wrap"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/wrap_reverse.c3",
+            "detail": "wrap reverse"
+          },
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "wrapped alignment"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93684,7 +93971,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_row",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.column/row(padding, gap) and column_reverse/row_reverse select direction; padding and gap are mandatory arguments (no zero-arg builder).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.column/row/column_reverse/row_reverse"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/reverse.c3",
+            "detail": "reverse directions"
+          },
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "row/column"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93707,7 +94013,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_row_reverse",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.column/row(padding, gap) and column_reverse/row_reverse select direction; padding and gap are mandatory arguments (no zero-arg builder).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.column/row/column_reverse/row_reverse"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/reverse.c3",
+            "detail": "reverse directions"
+          },
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "row/column"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93730,7 +94055,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_shrink",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.shrink(weight) records an explicit shrink weight (has_shrink_weight).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.shrink"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/frame_layout.c3",
+            "detail": "shrink weights in frame layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93753,7 +94093,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_shrink_0",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.shrink(weight) records an explicit shrink weight (has_shrink_weight).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.shrink"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/frame_layout.c3",
+            "detail": "shrink weights in frame layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93776,7 +94131,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_shrink_1",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.shrink(weight) records an explicit shrink weight (has_shrink_weight).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.shrink"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/frame_layout.c3",
+            "detail": "shrink weights in frame layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93799,7 +94169,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_wrap",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.wrap(line_gap), wrap_reverse(line_gap), no_wrap().",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.wrap/wrap_reverse/no_wrap"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/wrap_reverse.c3",
+            "detail": "wrap reverse"
+          },
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "wrapped alignment"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93822,7 +94211,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::flex_wrap_reverse",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.wrap(line_gap), wrap_reverse(line_gap), no_wrap().",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.wrap/wrap_reverse/no_wrap"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/wrap_reverse.c3",
+            "detail": "wrap reverse"
+          },
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "wrapped alignment"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -93937,7 +94345,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::grid",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.grid(columns, rows, column_gap, row_gap) enables the grid container with explicit bounded GridTracks (GRID_TRACK_LIMIT 16) instead of a bare display flip.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/grid.c3",
+            "detail": "Element.grid / valid_grid_element"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/grid_element.c3",
+            "detail": "grid track layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94098,7 +94521,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::hidden",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Rust hidden is Display::None: Element.display_none(bool) / Refinement.with_display_none; Element.hidden is the separate Visibility::Hidden (name differs in meaning).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/visibility.c3",
+            "detail": "Element.display_none"
+          },
+          {
+            "path": "src/ui/style/builders.c3",
+            "detail": "Refinement.with_display_none"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/display_none.c3",
+            "detail": "display none removes subtree"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94144,7 +94586,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::items_baseline",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "ui::layout::Align has BASELINE but the Element-level Align enum (STRETCH, START, CENTER, END, FLEX_START, FLEX_END) has no baseline value, so Element.align/align_self cannot request baseline alignment.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/layout_style.c3",
+            "detail": "Element Align to layout Align mapping"
+          },
+          {
+            "path": "src/ui/layout/style.c3",
+            "detail": "Align.BASELINE (layout level only)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "non-baseline alignment tests"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94167,7 +94628,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::items_center",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.align(Align.FLEX_START/FLEX_END/CENTER/STRETCH): item alignment on the cross axis.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align / enum Align"
+          },
+          {
+            "path": "src/ui/elements/layout_style.c3",
+            "detail": "align mapping to ui::layout"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "start/center/end alignment"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94190,7 +94670,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::items_end",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.align(Align.FLEX_START/FLEX_END/CENTER/STRETCH): item alignment on the cross axis.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align / enum Align"
+          },
+          {
+            "path": "src/ui/elements/layout_style.c3",
+            "detail": "align mapping to ui::layout"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "start/center/end alignment"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94213,7 +94712,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::items_start",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.align(Align.FLEX_START/FLEX_END/CENTER/STRETCH): item alignment on the cross axis.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align / enum Align"
+          },
+          {
+            "path": "src/ui/elements/layout_style.c3",
+            "detail": "align mapping to ui::layout"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "start/center/end alignment"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94236,7 +94754,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::items_stretch",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.align(Align.FLEX_START/FLEX_END/CENTER/STRETCH): item alignment on the cross axis.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align / enum Align"
+          },
+          {
+            "path": "src/ui/elements/layout_style.c3",
+            "detail": "align mapping to ui::layout"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "start/center/end alignment"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94259,7 +94796,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::justify_around",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Element Justify enum is START, CENTER, END, SPACE_BETWEEN only; ui::layout ContentAlign has SPACE_AROUND/SPACE_EVENLY but Element.justify cannot select them.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.justify / enum Justify (4 values)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout.c3",
+            "detail": "justify values covered"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94282,7 +94834,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::justify_between",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.justify(Justify.START/END/CENTER/SPACE_BETWEEN).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.justify / enum Justify"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout.c3",
+            "detail": "justify in layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94305,7 +94872,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::justify_center",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.justify(Justify.START/END/CENTER/SPACE_BETWEEN).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.justify / enum Justify"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout.c3",
+            "detail": "justify in layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94328,7 +94910,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::justify_end",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.justify(Justify.START/END/CENTER/SPACE_BETWEEN).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.justify / enum Justify"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout.c3",
+            "detail": "justify in layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94351,7 +94948,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::justify_evenly",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Element Justify enum is START, CENTER, END, SPACE_BETWEEN only; ui::layout ContentAlign has SPACE_AROUND/SPACE_EVENLY but Element.justify cannot select them.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.justify / enum Justify (4 values)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout.c3",
+            "detail": "justify values covered"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94374,7 +94986,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::justify_start",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.justify(Justify.START/END/CENTER/SPACE_BETWEEN).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.justify / enum Justify"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout.c3",
+            "detail": "justify in layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94397,7 +95024,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::line_clamp",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. TextRefinement.line_clamp(lines) (clip + clamp) and Element.line_clamp(lines); zero lines is an explicit present clamp.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/builders.c3",
+            "detail": "TextRefinement.line_clamp"
+          },
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.line_clamp"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/typography.c3",
+            "detail": "clamp zero and clear"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94650,7 +95296,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::scrollbar_width",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.scrollbar_width(Metric) reserves layout scrollbar thickness (px/percent/rem).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.scrollbar_width"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_authoring.c3",
+            "detail": "scrollbar width authoring and layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94673,7 +95334,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::self_baseline",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "ui::layout::Align has BASELINE but the Element-level Align enum (STRETCH, START, CENTER, END, FLEX_START, FLEX_END) has no baseline value, so Element.align/align_self cannot request baseline alignment.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/layout_style.c3",
+            "detail": "Element Align to layout Align mapping"
+          },
+          {
+            "path": "src/ui/layout/style.c3",
+            "detail": "Align.BASELINE (layout level only)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "non-baseline alignment tests"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94696,7 +95376,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::self_center",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.align_self(Align.START/END/FLEX_START/FLEX_END/CENTER/STRETCH).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align_self"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "align_self start/center/end"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94719,7 +95414,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::self_end",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.align_self(Align.START/END/FLEX_START/FLEX_END/CENTER/STRETCH).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align_self"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "align_self start/center/end"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94742,7 +95452,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::self_flex_end",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.align_self(Align.START/END/FLEX_START/FLEX_END/CENTER/STRETCH).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align_self"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "align_self start/center/end"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94765,7 +95490,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::self_flex_start",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.align_self(Align.START/END/FLEX_START/FLEX_END/CENTER/STRETCH).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align_self"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "align_self start/center/end"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94788,7 +95528,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::self_start",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.align_self(Align.START/END/FLEX_START/FLEX_END/CENTER/STRETCH).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align_self"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "align_self start/center/end"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94811,7 +95566,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::self_stretch",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.align_self(Align.START/END/FLEX_START/FLEX_END/CENTER/STRETCH).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.align_self"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "align_self start/center/end"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94834,7 +95604,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::style",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No &mut StyleRefinement accessor on Element: authors build a style::Refinement value (with_* builders, merge/inherit) and apply it with Element.refine(patch).",
+        "implementation": [
+          {
+            "path": "src/ui/style/builders.c3",
+            "detail": "Refinement.with_* builders"
+          },
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.refine / struct Element"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/style_refinement.c3",
+            "detail": "Refinement merge/inherit and Element.refine"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94903,7 +95692,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::text_align",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. TextAlign START/CENTER/END (logical) via TextRefinement.text_align and Element.text_align.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/builders.c3",
+            "detail": "TextRefinement.text_align/text_left/center/right"
+          },
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.text_align"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/typography.c3",
+            "detail": "text align resolve"
+          },
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "alignment layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -94972,7 +95784,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::text_center",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. TextAlign START/CENTER/END (logical) via TextRefinement.text_align and Element.text_align.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/builders.c3",
+            "detail": "TextRefinement.text_align/text_left/center/right"
+          },
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.text_align"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/typography.c3",
+            "detail": "text align resolve"
+          },
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "alignment layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -95225,7 +96060,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::text_ellipsis",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. TruncateFrom END/START/MIDDLE ellipsis via TextRefinement.text_overflow / Element.text_overflow.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/builders.c3",
+            "detail": "TextRefinement.text_ellipsis*/text_overflow"
+          },
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.text_overflow"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/typography.c3",
+            "detail": "ellipsis from START/MIDDLE"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -95248,7 +96102,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::text_ellipsis_middle",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. TruncateFrom END/START/MIDDLE ellipsis via TextRefinement.text_overflow / Element.text_overflow.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/builders.c3",
+            "detail": "TextRefinement.text_ellipsis*/text_overflow"
+          },
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.text_overflow"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/typography.c3",
+            "detail": "ellipsis from START/MIDDLE"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -95271,7 +96144,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::text_ellipsis_start",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. TruncateFrom END/START/MIDDLE ellipsis via TextRefinement.text_overflow / Element.text_overflow.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/builders.c3",
+            "detail": "TextRefinement.text_ellipsis*/text_overflow"
+          },
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.text_overflow"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/typography.c3",
+            "detail": "ellipsis from START/MIDDLE"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -95294,7 +96186,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::text_left",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. TextAlign START/CENTER/END (logical) via TextRefinement.text_align and Element.text_align.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/builders.c3",
+            "detail": "TextRefinement.text_align/text_left/center/right"
+          },
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.text_align"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/typography.c3",
+            "detail": "text align resolve"
+          },
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "alignment layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -95340,7 +96255,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::text_overflow",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. TruncateFrom END/START/MIDDLE ellipsis via TextRefinement.text_overflow / Element.text_overflow.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/builders.c3",
+            "detail": "TextRefinement.text_ellipsis*/text_overflow"
+          },
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.text_overflow"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/typography.c3",
+            "detail": "ellipsis from START/MIDDLE"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -95363,7 +96297,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::text_right",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. TextAlign START/CENTER/END (logical) via TextRefinement.text_align and Element.text_align.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/builders.c3",
+            "detail": "TextRefinement.text_align/text_left/center/right"
+          },
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.text_align"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/typography.c3",
+            "detail": "text align resolve"
+          },
+          {
+            "path": "tests/unit/alignment.c3",
+            "detail": "alignment layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -95501,7 +96458,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::truncate",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. TextRefinement.truncate() = clip + nowrap + ellipsis as in Rust.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/builders.c3",
+            "detail": "TextRefinement.truncate"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/typography.c3",
+            "detail": "truncated style clip/nowrap/ellipsis"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -95547,7 +96519,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::whitespace_normal",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. TextRefinement.whitespace_normal/whitespace_nowrap set WhiteSpace; Element.text_wrap(bool) toggles at element level.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/builders.c3",
+            "detail": "TextRefinement.whitespace_normal/nowrap"
+          },
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.text_wrap"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/typography.c3",
+            "detail": "white_space resolve"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -95570,7 +96561,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/styled.rs::Styled::method::whitespace_nowrap",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text properties are set on a TextRefinement value (typography builders) and applied with Element.typography(TextStyle*) or resolved by TextRefinement.resolve; no Styled trait chained on any element and no implicit StyleRefinement. TextRefinement.whitespace_normal/whitespace_nowrap set WhiteSpace; Element.text_wrap(bool) toggles at element level.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/builders.c3",
+            "detail": "TextRefinement.whitespace_normal/nowrap"
+          },
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "Element.text_wrap"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/typography.c3",
+            "detail": "white_space resolve"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -161041,13 +162051,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 687,
+    "reviewed_items": 745,
     "statuses": {
-      "adapted": 339,
+      "adapted": 388,
       "missing": 229,
       "out_of_scope": 27,
-      "partial": 92,
-      "unreviewed": 4490
+      "partial": 101,
+      "unreviewed": 4432
     },
     "skipped_records": 1579,
     "unresolved_records": 2156
