@@ -47,7 +47,7 @@ Header, 64 B at offset 0:
 | 52 | u32 crc32 | `std::hash::crc32` (already used `src/assets/decode.c3:2`) over all bytes, field zeroed; corruption only |
 | 56 | u64 reserved | 0 |
 
-- Section table at 64: entries 16 B `{u32 id, u32 flags(bit0 REQUIRED), u32 offset, u32 length}`.
+- Section table at `header_size` (64 in 1.0): entries 16 B `{u32 id, u32 flags(bit0 REQUIRED), u32 offset, u32 length}`.
   - Sorted, unique ids. Offset 8-aligned and ≥ end of table. Checked u64 add ≤ total. No overlap. Gaps zero.
   - Unknown id: REQUIRED → `UNSUPPORTED`; otherwise skipped without parsing.
 - Section payload = `u32 sub_count (≤ 16), u32 0` + subtable dir 16 B `{u16 sub_id, u16 rec_size, u32 count,
@@ -224,6 +224,7 @@ the C stack.
 | item | cap | source |
 |---|---|---|
 | bundle | 64 MiB | contract `:106` |
+| header_size | 4,096 (8-aligned, ≤ file) | here (step 1) |
 | sections / subtables per section | 32 / 16 | here |
 | strings / string bytes / one string | 262,144 / 16 MiB / 1 MiB | literal 64 KiB at compile (`:94`) |
 | constants (I64 + F64) | 65,536 | u16 operand |
@@ -385,6 +386,55 @@ Each item has a test.
   keys excluded → metadata minors keep the hash). FW-A golden `0x5c1fa3d2e8b47706` (`framework-abi.md:153,170`) is
   illustrative: no key subset of the golden JSON hashes to it (full object → `0xb9929e8149313e4d`). Regenerate in
   FW-C step 3.
+
+## Implementation notes — step 1 (container core)
+Files: `framework/bundle/{format,bytes,strings,sections}.c3`, one module `fw::bundle` (std only; CRC =
+`std::hash::crc32`, IEEE, stdlib, not engine `src/assets`). Tests `tests/framework/bundle/{main,support}.c3`,
+`container/{container_checks,corrupt_cases}.c3`, `strings/strings_checks.c3` (module `fw::tests::bundle_checks`).
+Runner `tools/check-framework-bundle.ps1 [-Fast] [-Unchecked] [-Mutation]`.
+- API: `read_container(src, allocator, &Container, &Diag) → LoadStatus {OK, BUNDLE_INVALID, UNSUPPORTED,
+  OUT_OF_MEMORY}`; `Container.section(id)`, `SectionView.sub(id)`, `SubtableView.record(i)`, `StringTable.get`,
+  `ConstTable.get_i64/get_f64`, `Container.free()`. Writer: `StringPool` / `ConstPool` (sort, dedup, remap) →
+  `SectionSpec` → `write_container(&ContainerSpec, allocator)`; `restamp_crc`.
+- Diag `{status, code, section, sub, record, field}` + text `UI51xx msg`; field = byte offset in record/header; text
+  ASCII, `\` and non-printables → `\\` / `\xNN`, ≤ 160 B, no addresses. Codes: 5100 size, 5101 magic, 5102 format
+  version, 5103 isa, 5104 header field, 5105 total_length, 5106 features, 5107 kind, 5108 crc, 5110 section table,
+  5111 section range, 5112 gap, 5113 unknown required, 5114 subtable dir, 5115 subtable range, 5116 record tail,
+  5117 record size, 5120 strings, 5121 UTF-8, 5122 constant, 5130 cap, 5199 OOM.
+- Calls taken (step 1):
+  - Check order: magic → major → total_length → CRC → minor/isa/features/kind/reserved → header_size. Major before CRC:
+    another major may move every field.
+  - Section table sits at `header_size` (64 in 1.0); bytes 64..header_size zero else `UNSUPPORTED`. New cap
+    `MAX_HEADER_SIZE` 4096, 8-aligned.
+  - Canonical layout required: section offsets ascend in id order, subtable offsets ascend in sub_id order → overlap
+    check linear. Writer emits exactly that.
+  - Nonzero reserved / unknown field (header reserved, header tail, payload `u32 0`, subtable `u32 0`, record tail,
+    unknown section flag bit) → `UNSUPPORTED`. Nonzero padding gap → `BUNDLE_INVALID`.
+  - Blob subtables (STRS BYTES, CODE BYTES) need rec_size == 1. Sub ids = 1-based in §Sections listing order
+    (`KNOWN_SUBTABLES` in `format.c3`). Unknown sub_id in a known section: range + gap checked, never read.
+  - Known id the 1.0 writer flags REQUIRED (1-6, 9-15) stored without the flag → `BUNDLE_INVALID` (UI5110; lead call).
+  - Subtable rec_size 0 → own check + message (UI5117). Writer refuses an empty spec (`WRITE_INVALID_SPEC`):
+    section_count ≥ 1. `StringPool.init` OOM stays sticky; `build()` → `WRITE_OUT_OF_MEMORY`.
+  - Open call: STRS allows embedded NUL (valid UTF-8). NUL policy for strings crossing the C ABI as ZString —
+    decide in steps 5/8.
+  - Writer enforces no caps (pools excepted): FW-C step 7 runs the reader over its own output.
+  - `Container` holds fixed `SectionView[32]` × `SubtableView[16]` (~21 KiB); heap-allocate if stack matters.
+- Red proof: every check has a `CheckId`; `active(id)` folds to `true` unless built with `-D FW_BUNDLE_MUTATION`
+  (`tools/check-framework-bundle.ps1 -Mutation`), which disables one check per fixture and requires the outcome
+  (status, code, text) to change. 61 fixtures + the every-prefix sweep (TOTAL_LENGTH off) → 62/62 red. The normal
+  build carries no hook.
+- Deviation: test target not in `config/targets.json` — R9 (`check-layers.py`) rejects any framework path there, so
+  the runner script holds its roots. Lead: fold into the FW-C framework runner.
+- Gates (2026-11-13): `-Fast` 151/151 (90 direct + 61 fixtures); `-O1 --safe=yes` 151/151; `-O1 --safe=no`
+  151/151; mutation `-O0` + `-O1` 62/62 red; `check-portable -Fast` pass; `check-layers` 0; `tests/tools` 165 OK.
+
+| Security item | Mitigation | Test |
+|---|---|---|
+| S1 size cap | len > 64 MiB or < 64 rejected before any alloc; copy, then validate the copy | `bundle_oversize_rejected_before_alloc` (tracking allocator: 0 allocations at 64 MiB + 1), `bundle cap 64 MiB accepted`, `bundle_truncated_each_prefix`, same with total_length + CRC restamped (never OK, no leak; safe yes + no), `header_size past end 4096` |
+| S2 checked math | `add_u64` / `mul_u64` on every offset, span, table end, constant total | `count_times_size_overflow` (0x2000_0001 × 8 wraps in u32), `offset_plus_len_wrap (len)` + `(u32 wrap)`, `section end = total + 8`, `checked_math` edges |
+| S8 diag text | sanitize + bound, numbers only from the reader | `diag_control_chars_escaped`, `diag text bounded`, `utf8 diag text escaped` |
+| S11 unknown optional | id not known + REQUIRED clear → bounds-checked, payload never read | `unknown_optional_section_skipped` (0xFF payload), `unknown REQUIRED section` → `UNSUPPORTED`, `known required section without REQUIRED flag` → `BUNDLE_INVALID` |
+| OOM | `malloc_try` / `realloc_try`; all-or-nothing free; sticky pool OOM | `read OOM → OUT_OF_MEMORY`, writer OOM at each allocation (strings, constants incl. `build_words`, container) until an allocation-free pass: no leak, `StringPool init OOM` |
 
 ## Edits for lead (with this doc)
 - `ROADMAP.md:80` tick FW-BD on approval; add box "FW-BD impl steps 1-6, 8 (framework-bundle.md, B7)"; FW-C box notes
