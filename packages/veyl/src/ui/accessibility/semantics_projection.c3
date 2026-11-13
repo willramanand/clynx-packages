@@ -28,7 +28,7 @@ fn void? project_semantic_node(State* state,uint index) @private
     if(!node_displayed(state,index))return;
     SemanticTree* runtime=state.semantics;SemanticEntry* entry=&runtime.draft.entries[index];NodeData* source=&state.nodes[index];
     sem::Semantics properties;if(entry.description)properties=entry.description.value;
-    a11y::Role role=properties.has_role ? properties.role : a11y::Role.GENERIC_CONTAINER;
+    a11y::Role role=semantic_role(entry);
     if(properties.has_editor_text && (source.style.editable || (role!=a11y::Role.TEXT_INPUT && role!=a11y::Role.MULTILINE_TEXT_INPUT)))return sem::INVALID_SEMANTICS~;
     a11y::Frame frame=runtime.frame;entry.exposed=frame.push(entry.node,role)!;
     if(entry.exposed)
@@ -80,7 +80,7 @@ fn void? prepare_semantics(State* state) @private
     runtime.draft.epoch=state.epoch;prepare_semantic_entries(state)!;
     if(runtime.frame.store)
     {
-        project_semantic_node(state,0)!;
+        plan_editor_runs(state)!;project_semantic_node(state,0)!;
         ElementId focused=painted_semantic_focus(state);
         foreach(entry:runtime.draft.entries)if(entry.exposed && entry.element.equals(focused)){runtime.frame.focus(entry.node)!;break;}
         foreach(entry:runtime.draft.entries)

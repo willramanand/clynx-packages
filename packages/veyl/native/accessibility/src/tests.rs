@@ -199,6 +199,19 @@ fn rejected_or_navigable(packet:&p::Snapshot) {
     // Every text-root ancestor: inputs are fine alone, not inside one Document.
     rejected_or_navigable(&text_packet(&[(1,0,Document,None),(2,1,TextInput,None),(3,2,TextRun,Some("")),(4,1,TextInput,None),(5,4,TextRun,Some("cd"))]));
 }
+// C3 projection (semantics_editor_projection.c3 plan_editor_runs) omits an empty editor
+// run that another run follows in a shared text root; the shapes it then emits navigate.
+#[test]fn c3_editor_shapes_without_omitted_runs_navigate() {
+    use accesskit::Role::{Document,TextInput,TextRun};
+    // Document with two editors, first empty (run omitted): Document + second editor have runs.
+    // Nested editors, inner empty (run omitted): only the outer editor has a run.
+    for (roots,spec) in [(2,&[(1,0,Document,None),(2,1,TextInput,None),(3,1,TextInput,None),(4,3,TextRun,Some("cd"))][..]),
+        (1,&[(1,0,TextInput,None),(2,1,TextInput,None),(3,1,TextRun,Some("cd"))][..])] {
+        let projection=model::project(&text_packet(spec),None).unwrap();assert_eq!(navigate(projection.update),roots);
+    }
+    // The unomitted forms remain rejected for producers other than the C3 projection.
+    rejected_or_navigable(&text_packet(&[(1,0,TextInput,None),(2,1,TextInput,None),(3,2,TextRun,Some("")),(4,1,TextRun,Some("cd"))]));
+}
 #[test]fn text_run_is_a_leaf() {
     use accesskit::Role::{Document,TextRun};
     let packet=text_packet(&[(1,0,Document,None),(2,1,TextRun,Some("ab")),(3,2,TextRun,Some("cd"))]);

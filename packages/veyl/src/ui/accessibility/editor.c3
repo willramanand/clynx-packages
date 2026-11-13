@@ -1,6 +1,9 @@
 module ui::accessibility;
 import accessibility,ui::elements @public,ui::text_input,text::editing @public,gpui;
 alias el=module ui::elements;alias a11y=module accessibility;alias edit=module text::editing;
+// Projection omits an empty run another run follows in a shared text root.
+fn String? published_value(el::SemanticEntry* entry,a11y::Snapshot* snapshot) @private
+{return entry.run_omitted ? "" : snapshot.string(entry.text_run,a11y::StringProperty.VALUE);}
 fn el::SemanticEntry*? checked_editor(Registry* registry,String expected_value) @private
 {
     a11y::ActionRequest request=*registry.request;
@@ -18,7 +21,7 @@ fn el::SemanticEntry*? checked_editor(Registry* registry,String expected_value) 
         case a11y::Action.SET_TEXT_SELECTION:break;
         default:return a11y::INVALID_REQUEST~;
     }
-    if(snapshot.string(entry.text_run,a11y::StringProperty.VALUE)! != expected_value)return ui::text_input::STALE_TEXT~;
+    if(published_value(entry,snapshot)! != expected_value)return ui::text_input::STALE_TEXT~;
     return entry;
 }
 // Custom editors stage their own history/composition. This checks the current
@@ -32,7 +35,7 @@ fn edit::Selection? Control.selection(self,String expected_value)
     a11y::ActionRequest request=*registry.request;
     if(request.action!=a11y::Action.SET_TEXT_SELECTION)return a11y::INVALID_REQUEST~;
     a11y::TextPosition anchor=request.data.selection.anchor; a11y::TextPosition focus=request.data.selection.focus;
-    if(anchor.node!=entry.text_run || focus.node!=entry.text_run || anchor.character>=entry.offsets.len || focus.character>=entry.offsets.len)return a11y::INVALID_REQUEST~;
+    if(entry.run_omitted || anchor.node!=entry.text_run || focus.node!=entry.text_run || anchor.character>=entry.offsets.len || focus.character>=entry.offsets.len)return a11y::INVALID_REQUEST~;
     return {entry.offsets[anchor.character],entry.offsets[focus.character]};
 }
 fn edit::Change? Control.edit(self,ui::text_input::Controller* controller,edit::Buffer* buffer)
@@ -43,7 +46,7 @@ fn edit::Change? Control.edit(self,ui::text_input::Controller* controller,edit::
     a11y::ActionRequest request=*registry.request;el::SemanticEntry* entry=el::semantic_target(registry.tree,request)!;
     if(!entry.editable || entry.disabled || (entry.description && entry.description.value.flags & ((1U<<(uint)a11y::Flag.READ_ONLY)|(1U<<(uint)a11y::Flag.DISABLED))))return a11y::INVALID_REQUEST~;
     a11y::Snapshot* snapshot=registry.tree.state.semantics.store.state.current;
-    if(snapshot.string(entry.text_run,a11y::StringProperty.VALUE)! != buffer.value()!)return ui::text_input::STALE_TEXT~;
+    if(published_value(entry,snapshot)! != buffer.value()!)return ui::text_input::STALE_TEXT~;
     edit::History* staged=mem::new(edit::History);defer mem::free(staged);
     if(controller.target.equals(entry.element))*staged=controller.history;
     edit::validate_history(staged,buffer)!;
@@ -57,7 +60,7 @@ fn edit::Change? Control.edit(self,ui::text_input::Controller* controller,edit::
             change=staged.replace(&candidate,(String)request.data.value[:request.data.length])!;
         case a11y::Action.SET_TEXT_SELECTION:
             a11y::TextPosition anchor=request.data.selection.anchor; a11y::TextPosition focus=request.data.selection.focus;
-            if(anchor.node!=entry.text_run || focus.node!=entry.text_run || anchor.character>=entry.offsets.len || focus.character>=entry.offsets.len)return a11y::INVALID_REQUEST~;
+            if(entry.run_omitted || anchor.node!=entry.text_run || focus.node!=entry.text_run || anchor.character>=entry.offsets.len || focus.character>=entry.offsets.len)return a11y::INVALID_REQUEST~;
             change=candidate.select(entry.offsets[anchor.character],entry.offsets[focus.character])!;
         default:return a11y::INVALID_REQUEST~;
     }

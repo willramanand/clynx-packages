@@ -69,9 +69,79 @@ fn void copy_fixture_snapshot(a11y::Snapshot* snapshot)
     sem::Semantics properties;properties.editor_text(VALUE,{9,3})!!;draw(&tree,&properties)!!;tree.copy_accessibility_snapshot(snapshot)!!;
     tree.close()!!;app.close()!!;mem::free(app);
 }
-fn void run() @noinline
+// Native bridge rule B: an empty TextRun may only be the last run of every
+// text-root ancestor. Projection omits a non-trailing empty editor run.
+enum EditorShape {SIBLINGS,NESTED,TRAILING}
+fn el::Element editor_box(el::Key key,sem::Semantics* properties)
+=>el::box(key,20).width(el::px(80)).column(0,0).semantics(properties).role(a11y::Role.TEXT_INPUT).focusable();
+fn void? draw_editors(el::Tree* tree,EditorShape shape,sem::Handler* handler=null)
 {
-    gpui::App* app=mem::new(gpui::App);app.init()!!;authoring_and_copy(app);
+    sem::Semantics empty;empty.editor_text("",{0,0})!;if(handler){empty.handlers[0]=*handler;empty.handler_count=1;}sem::Semantics full;full.editor_text("cd",{2,0})!;
+    tree.@frame({0,0,100,100},el::box((el::Key)1,100).column(0,0);el::Frame frame){
+        switch(shape)
+        {
+            case SIBLINGS:
+                el::Node document=frame.add(frame.root()!,el::box((el::Key)5,60).column(0,0).role(a11y::Role.DOCUMENT))!;
+                (void)frame.add(document,editor_box((el::Key)6,&empty))!;(void)frame.add(document,editor_box((el::Key)7,&full))!;
+            case NESTED:
+                el::Node outer=frame.add(frame.root()!,editor_box((el::Key)6,&full))!;(void)frame.add(outer,editor_box((el::Key)7,&empty))!;
+            case TRAILING:
+                el::Node trailing=frame.add(frame.root()!,el::box((el::Key)5,60).column(0,0).role(a11y::Role.DOCUMENT))!;
+                (void)frame.add(trailing,editor_box((el::Key)6,&full))!;(void)frame.add(trailing,editor_box((el::Key)7,&empty))!;
+        }
+        frame.finish()!;
+    }!;
+}
+fn void copy_editor_shape(EditorShape shape,a11y::Snapshot* snapshot)
+{
+    gpui::App* app=mem::new(gpui::App);app.init()!!;el::Tree tree;tree.init(app)!!;
+    tree.enable_accessibility("Editor shapes")!!;(void)tree.request_accessibility(true)!!;
+    draw_editors(&tree,shape)!!;tree.copy_accessibility_snapshot(snapshot)!!;
+    tree.close()!!;app.close()!!;mem::free(app);
+}
+// Editors in preorder, with each one's own TextRun (ROOT if none).
+fn uint editor_runs(a11y::Snapshot* snapshot,a11y::Node[2]* editors,a11y::NodeId[2]* runs)
+{
+    uint count;
+    foreach(node:snapshot.data.nodes[:snapshot.data.count])if(node.role==a11y::Role.TEXT_INPUT && count<2)(*editors)[count++]=node;
+    for(uint i=0;i<count;i++){(*runs)[i]=a11y::ROOT;foreach(node:snapshot.data.nodes[:snapshot.data.count])if(node.role==a11y::Role.TEXT_RUN && node.parent==(*editors)[i].id)(*runs)[i]=node.id;}
+    return count;
+}
+fn void empty_editor_runs()
+{
+    a11y::Snapshot* snapshot=mem::new(a11y::Snapshot);defer mem::free(snapshot);a11y::Node[2] editors;a11y::NodeId[2] runs;
+    // (a) first of two editors in one Document is empty; (c) its selection pointed into that run.
+    copy_editor_shape(EditorShape.SIBLINGS,snapshot);
+    check(snapshot.valid()!! && editor_runs(snapshot,&editors,&runs)==2,"Document with two editors publishes both editors");
+    check(runs[0]==a11y::ROOT && !editors[0].has_selection && snapshot.string(editors[0].id,a11y::StringProperty.VALUE)!!=="","Empty editor before another run keeps its node and VALUE, loses run and the selection into it");
+    check(runs[1]!=a11y::ROOT && editors[1].has_selection && editors[1].selection.anchor.node==runs[1] && editors[1].selection.anchor.character==2,"Following editor keeps its run and selection");
+    // (b) nested editors, inner one empty: the outer run follows inside the outer root.
+    copy_editor_shape(EditorShape.NESTED,snapshot);
+    check(snapshot.valid()!! && editor_runs(snapshot,&editors,&runs)==2 && editors[1].parent==editors[0].id,"Nested editors publish both editors");
+    check(runs[0]!=a11y::ROOT && editors[0].has_selection && runs[1]==a11y::ROOT && !editors[1].has_selection,"Empty inner editor run is omitted; outer run and selection stay");
+    // A trailing empty run is still navigable and stays.
+    copy_editor_shape(EditorShape.TRAILING,snapshot);
+    check(snapshot.valid()!! && editor_runs(snapshot,&editors,&runs)==2 && runs[0]!=a11y::ROOT && runs[1]!=a11y::ROOT && editors[1].has_selection,"Trailing empty editor run and its selection are kept");
+}
+fn void? empty_action(sc::View{Model,uint} capture,entity::Context{Model} context,sem::Control control,sem::Event event)
+{control.validate_editor("")!;Model value=context.read()!;value.accepted++;context.set(value)!;}
+// Editor actions compare against empty published text when the run is omitted.
+fn void empty_editor_action(gpui::App* app)
+{
+    entity::Store{Model} models;models.init(app)!!;entity::Entity{Model} model=models.new({})!!;
+    sem::Registry registry;registry.init(app)!!;
+    sem::Handler handler=sc::bind{Model,uint}(&registry,a11y::Action.SET_VALUE,model.downgrade()!!,0,&empty_action)!!;
+    el::Tree tree;tree.init(app)!!;tree.enable_accessibility("Editor shapes")!!;(void)tree.request_accessibility(true)!!;
+    draw_editors(&tree,EditorShape.SIBLINGS,&handler)!!;
+    a11y::Snapshot* snapshot=mem::new(a11y::Snapshot);defer mem::free(snapshot);tree.copy_accessibility_snapshot(snapshot)!!;
+    a11y::Node[2] editors;a11y::NodeId[2] runs;(void)editor_runs(snapshot,&editors,&runs);
+    a11y::ActionRequest request={snapshot.stamp(editors[0].id)!!,a11y::Action.SET_VALUE,a11y::value_data("x")!!};
+    check(runs[0]==a11y::ROOT && tree.dispatch_accessibility(request)!!.delivered && model.read(app)!!.accepted==1,"Value action on an editor without its omitted empty run validates against empty text");
+    tree.close()!!;handler.dispose();registry.close()!!;model.release()!!;models.close()!!;
+}
+fn void run() @noinline{
+    empty_editor_runs();
+    gpui::App* app=mem::new(gpui::App);app.init()!!;authoring_and_copy(app);empty_editor_action(app);
     entity::Store{Model} models;models.init(app)!!;entity::Entity{Model} model=models.new({})!!;
     sem::Registry registry;registry.init(app)!!;sem::Handler[3] handlers;
     a11y::Action[3] actions={a11y::Action.SET_TEXT_SELECTION,a11y::Action.SET_VALUE,a11y::Action.REPLACE_SELECTED_TEXT};
