@@ -232,3 +232,32 @@ image panel. 4B profiles load bursts.
   - Native GIF/WebP (Rust ABI), SVG and WIC decode inside the native call before Limits/Cancel apply; only C3
     output allocations are bounded by Limits first.
   - WIC `CopyPixels` stays one call (no striping); backlog: measure 4096² JPEG in step 7, stripe 256 rows if > 100 ms.
+- Step 2 (bounded file read): seam `platform::files` in `src/platform/services/files.c3` (file map said
+  `src/platform/files.c3`; services dir is already in common + portable source lists, so `config/targets.json`
+  untouched). `Reader{ReadFn}.read(path, root = "", image::Limits, image::Cancel*, Allocator) -> char[]` (caller
+  frees). Rules run in common code before dispatch; `Reader{}` → UNSUPPORTED (POSIX until a backend lands); Windows
+  `files::system()` in `src/platform/windows/file_read.c3`. Cap `encoded_cap(Limits)`: 0 → 32 MiB, else
+  min(value, 80 MiB). Mitigation → test (`tests/unit/file_read.c3` portable, `tests/platform/windows/file_read.c3`
+  native temp tree, removed after; junctions via `cmd /c mklink /J`, no admin):
+  - drive-absolute only (relative, `C:x`, `\x`, UNC, `\\?\`, `\\.\`), `.`/`..`/empty segments, ADS `:`, DOS
+    devices (CON/PRN/AUX/NUL/COM0-9/LPT0-9/superscripts/CONIN$/CONOUT$, any extension, `NUL .png`), trailing
+    dot/space, `*?"<>|`, control bytes, invalid UTF-8, > 4096 bytes → REJECTED table, INVALID_PATH, native never
+    called; root same rules + one trailing separator → INVALID_ROOT.
+  - one open (GENERIC_READ, FILE_SHARE_READ, no BACKUP_SEMANTICS, no OPEN_REPARSE_POINT: it only affects the last
+    component and would read the reparse point); all checks on that handle, bytes from that handle.
+  - GetFileType != DISK → NOT_FILE (`NUL` via private `read_validated`, rules bypassed); directory → NOT_FILE.
+  - root opened by handle (attributes only, no FILE_SHARE_DELETE: cannot be renamed during the read); final paths
+    of both via GetFinalPathNameByHandleW; file must be `\\?\X:\` (no UNC final) and strictly below root at a
+    separator boundary → junction escape, sibling `rootx`, junction root, in-root junction tests.
+  - exact (case-sensitive) compare: both sides are normalized handle paths; case-insensitive admitted `a` under
+    `A` in a case-sensitive dir (fsutil test, explicit SKIP if unavailable). Deviation from "case-insensitive".
+  - link count must be 1 under a root (hard link reports the in-root name) → hard-link test. Rootless: allowed.
+  - size from handle before allocation (TrackingAllocator: 0 allocations) → 32 MiB+1 default and tightened cap.
+  - any growth/shrink during read fails (TOO_LARGE past cap, else CHANGED); production share mode blocks the
+    writer (asserted, error 32); tlocal `share_write_for_test` + `after_chunk` hook prove the check.
+  - Cancel polled before open, before every 1 MiB chunk and after; partial buffer freed (`defer catch`).
+  - Mutations (focused native run): no-op `check_path`, drop root compare, drop link check, drop boundary, drop
+    GetFileType, drop size cap, drop growth probe, drop in-loop poll, case-insensitive compare → each fails a check.
+  - Residual: long paths > MAX_PATH fail (no `\\?\` prefixing); volumes without a drive letter fail closed;
+    mapped network drives rejected (UNC final); a file whose sole link is inside root stays readable while held
+    open by us even if moved (read is of the opened file).
