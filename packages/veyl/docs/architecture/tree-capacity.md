@@ -43,7 +43,8 @@ Status: design 2026-11-13 (build lane 1.5H). Unblocks FW-D/FW-F (100k mounted no
 2. **Caps** (`TreeLimits {nodes, depth, text_bytes}`), passed to `Tree.init(app, limits)` and
    `window::Registry.create(..., limits)`. Uniform measurement sample trees inherit the parent's limits. Defaults:
    - nodes 1<<17 (131072): above the 100k target; layout needs ≤3 layout nodes/element, under the layout cap.
-   - depth 256: equals `ui::layout::DEPTH_LIMIT` and the compile-time `Path` capacity `DEPTH`.
+   - depth 128 (`DEFAULT_DEPTH`). The maximum, `DEPTH` = 256, equals `ui::layout::DEPTH_LIMIT` and the
+     compile-time `Path` capacity; it is opt-in through `TreeLimits.depth` (see Stack depth).
    - text 64 MiB: about 640 bytes per node at the cap.
    - Configured limits are validated at init. Zero or above the maximum gives INVALID_ELEMENT.
 3. **Faults**: all three caps report the existing `ui::elements::CAPACITY` at the first item past the cap. Node cap:
@@ -118,7 +119,7 @@ Done 2026-11-13 on `w15/15h`.
   available for callers that want the old caps. `Tree.init(app, limits = DEFAULT)` and
   `Registry.create(..., limits)` validate limits (INVALID_ELEMENT).
 - Sibling-key admission: an (owner, key) open-addressing table with a per-frame stamp replaces the O(fanout)
-  duplicate scan in `Frame.add`. Without it, a flat 20k fanout was O(NÂ²) and the default-cap fill hung.
+  duplicate scan in `Frame.add`. Without it, a flat 20k fanout was O(N²) and the default-cap fill hung.
 - Layout pass scratch lives in State: `layout_ids/included/source/arena/styles`. The arena holds 3 Ã— children + 2
   entries per level; levels on one recursion chain are disjoint (`layout_arena_capacity`).
 - Native layout: `LIMIT = 1<<19`. `copy_out` checks the output capacity before it writes. ABI revision 5 adds field
@@ -130,22 +131,38 @@ Done 2026-11-13 on `w15/15h`.
 - The depth cap is bounded by the 1 MB Windows main-thread stack. Every tree walk recurses once per level
   (layout request/finish, prepare_regions, paint, semantic projection).
 - Before this step, at checked -O0 (`--safe=yes`), the per-level frames were about 25 KB (request_frame_node) and
-  20â€“25 KB (semantic projection), because each bounds check reserves its own message slots. Depth 33+ overflowed.
+  20–25 KB (semantic projection), because each bounds check reserves its own message slots. Depth 33+ overflowed.
 - Fix: each recursive function keeps only scalars plus the child loop. Per-node work moved into `@noinline`
   helpers (`open_frame_node`, `add_frame_child`, `request_frame_layout`, `node_layout_style`, `finish_frame_node`,
   `admit_frame_child`, `finish_frame_scroll`, `prepare_region_node`, `paint_node_open/own/focus`,
   `project_semantic_self`, `finish_semantic_node`).
-- Measured: a 10k-node tree at depth 256 (the max) completes layout, prepaint, paint and commit at -O0 and at -O1.
-  Iterative walks with explicit stacks would remove the stack bound entirely. Not needed at DEPTH 256.
+- After the split, the C3 walks cost about 1.6 KB per level at checked -O0 (stack margin measured with a stack
+  burn probe: 128 extra levels consume about 200 KB).
+- Native Taffy recursion costs about 3.3 KB per level in the release DLL (same at -O0 and -O1 C3, measured from
+  committed stack pages). At depth 256 that alone is about 850 KB. `native/layout/src/stack.rs` now checks the
+  remaining stack (`GetCurrentThreadStackLimits`) before each solve. When `depth × 8 KB + 512 KB` does not fit,
+  the solve runs on a temporary Win32 fiber with that reserve. The fiber belongs to the calling thread, so
+  measurement callbacks still run on the C3 main thread. No crate is added (stacker/psm would need new registry
+  archives). Panics resume on the caller. Other targets call directly (deferred with non-Windows parity).
+  Regression: `depth_limit_chain_solves_on_a_short_stack` (DEPTH_LIMIT chain on a 256 KB thread) overflows
+  without the fiber path (STATUS_STACK_OVERFLOW) and passes with it.
+- Default depth is 128. At checked -O0 a test function that builds many `Element` values (3224 B each) inline
+  can hold a 300+ KB frame. A depth-256 frame under such a caller overflowed the 1 MB main stack in the C3 walks
+  (the action-route deep chain). 128 levels need about 210 KB, so a deeper frame faults CAPACITY instead of
+  crashing. Depth up to 256 is opt-in: about 420 KB of C3 walk stack at -O0 plus the caller's frame.
+- Measured: a bare chain at depth 256 (`max_depth`) and 10k nodes at depth 200 (opt-in limits) complete layout,
+  prepaint, paint and commit at -O0 and at -O1.
+- Iterative walks with explicit stacks (or running the frame phases on a sized fiber) would remove the C3 bound
+  and allow a 256 default. Follow-up **1.5H4**.
 
 **Linear-time fixes found by the perf probe**
-- `inherited_opacity` scanned every node for each painted node: O(NÂ²Â·depth), 5.0 s of paint at 10k. Paint now
+- `inherited_opacity` scanned every node for each painted node: O(N²·depth), 5.0 s of paint at 10k. Paint now
   passes the ancestors' opacity product down the walk. Only deferred paint roots use the O(N) `ancestor_opacity`.
 - `variable_retained_focus_node` scanned every node for each off-screen node (prepare_regions) and in
   `complete_tab_order`: 390 ms of prepaint plus 420 ms of paint at 10k. Prepaint now computes
   `has_retained_focus_rows` once. Without a retained variable row the check is O(1).
-- Still O(NÂ²) only behind feature flags: hidden/no-display ancestry (`node_visible/displayed`), a retained focus row,
-  tab-group registration (O(depthÂ·N) per focusable), and `drop_subtree_hitboxes` (deferred).
+- Still O(N²) only behind feature flags: hidden/no-display ancestry (`node_visible/displayed`), a retained focus row,
+  tab-group registration (O(depth·N) per focusable), and `drop_subtree_hitboxes` (deferred).
 
 **Perf** (-O1 `--safe=yes`, Windows x64; a chain to depth 200 with leaves spread across its levels; best warm frame,
 then the last frame's split)
@@ -156,7 +173,7 @@ then the last frame's split)
 | 10k | 185 ms | 85.7 ms | 44.6 | 24.8 | 13.1 | 2.4 | 1.3 |
 | 100k | 1874 ms | 906 ms | 455 | 237 | 154 | 41 | 19 |
 
-- Scaling is linear: about 9 Âµs per node per frame. Build costs 4.5 Âµs per node, mostly the 53 KB `NodeData` write
+- Scaling is linear: about 9 µs per node per frame. Build costs 4.5 µs per node, mostly the 53 KB `NodeData` write
   per node.
 - **100k ceiling**: `NodeData` is 53 136 B (Element 3224, Path 4104 at DEPTH 256, and the inline text-run arrays).
   100k nodes commit about 5.3 GB for nodes alone; the observed working set was 5.8 GB. Memory, not time, limits
@@ -171,12 +188,17 @@ then the last frame's split)
 - The tab bank is sized to `candidate_focus_count`, not node_count: a TabEntry holds `int[DEPTH+1]`.
 - Manual layout trees and uniform sample trees use the parent's or the default limits.
 - No default-cap node fill test (memory, 1.5H2). The node fault path is tested at small limits and at 20k.
+- Default depth 128, not 256 (Stack depth). Checks that pinned old `DEPTH` = 16 as "the default maximum" now use
+  `DEFAULT_DEPTH` (actions, platform text checks). The conditional-bindings maximum-scope check now chains
+  `input::bindings::CONTEXT_LIMIT` (16) named contexts: that cap was equal to the old DEPTH, and stays 16. A
+  focused element with more than 16 named key contexts on its path faults CAPACITY from `key_scopes`.
+- Checks that pin the pre-1.5H caps (64 nodes, depth 16, 4 KiB text) init with `LEGACY_TREE_LIMITS`.
 
 **Security-relevant bounds (native layout)**
-- count â‰¤ LIMIT is checked before any caller memory is read.
-- Output capacity â‰¥ count is checked before writing; `copy_out` checks the length.
+- count ≤ LIMIT is checked before any caller memory is read.
+- Output capacity ≥ count is checked before writing; `copy_out` checks the length.
 - Every parent index must be lower than its child's index.
-- Depth must be â‰¤ DEPTH_LIMIT.
+- Depth must be ≤ DEPTH_LIMIT.
 - ABI fields 4/5 must equal the C3 constants.
 - Tests: `node_limit_and_output_capacity_are_checked_before_access` and `trees_above_former_cap_solve`. The
   second fails with the old LIMIT=4096.
