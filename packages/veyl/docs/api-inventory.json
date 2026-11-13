@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "cc6609998a8bbf7efec709281e4aaeb89a1c7865551ec0618528f242cb9d37ab",
+  "parity_map_digest": "deb2a23436b451cc23ef8aa244672d62309492abd0e19c86e49f6556ad70ecb7",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -99357,7 +99357,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::ArenaClearNeeded::method::clear",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Rust-only must_use token for the element arena clear after draw. C3 has no element arena and no unwinding; per-frame storage is retired inside Tree/frame retirement with no public token.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "internal frame storage retirement; no public clear token"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/frame_retirement.c3",
+            "detail": "frame retirement checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -99397,7 +99412,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::ContentMask::method::intersect",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No ContentMask type or content_mask identifier exists in src/. Clipping is handled internally by element Tree painting; there is no public mask value, scale or intersect.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "src/ui/elements/custom.c3",
+            "detail": "CustomContext paint primitives; no content mask value exposed"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -99417,7 +99442,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::ContentMask::method::scale",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No ContentMask type or content_mask identifier exists in src/. Clipping is handled internally by element Tree painting; there is no public mask value, scale or intersect.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "src/ui/elements/custom.c3",
+            "detail": "CustomContext paint primitives; no content mask value exposed"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -99517,7 +99552,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::DispatchPhase::method::bubble",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "C3 uses enum input::listeners::Phase{CAPTURE,BUBBLE} (and ui::elements ActionPhase); callers compare enum values, no predicate methods. Capture/bubble ordering is the adapted behaviour.",
+        "implementation": [
+          {
+            "path": "src/input/listeners/values.c3",
+            "detail": "Phase enum carried by every listener Spec"
+          },
+          {
+            "path": "src/ui/elements/listeners_dispatch.c3",
+            "detail": "capture then bubble delivery"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/element_listeners.c3",
+            "detail": "capture and bubble listener ordering checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -99537,7 +99591,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::DispatchPhase::method::capture",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "C3 uses enum input::listeners::Phase{CAPTURE,BUBBLE} (and ui::elements ActionPhase); callers compare enum values, no predicate methods. Capture/bubble ordering is the adapted behaviour.",
+        "implementation": [
+          {
+            "path": "src/input/listeners/values.c3",
+            "detail": "Phase enum carried by every listener Spec"
+          },
+          {
+            "path": "src/ui/elements/listeners_dispatch.c3",
+            "detail": "capture then bubble delivery"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/element_listeners.c3",
+            "detail": "capture and bubble listener ordering checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -100746,7 +100819,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Focusable::method::focus_handle",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Rust trait returning FocusHandle is replaced by a compile-time convention: a state type provides focus_handle_weak(&self) returning a checked WeakFocusHandle, asserted by $assert in the visual-context focus macro. No trait or generic Focusable bound exists.",
+        "implementation": [
+          {
+            "path": "src/ui/window/visual_context.c3",
+            "detail": "focus_projection requires focus_handle_weak(&self) via $assert"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/visual_context.c3",
+            "detail": "visual-context focus projection checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101354,7 +101442,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Hitbox::method::is_hovered",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No first-class Hitbox/HitboxId/TooltipId type: grep of src/ finds hitbox only in README/cursor docs and src/ui/elements/cursors.c3 comments. Hit-testing and hover are internal to Tree (Tree.hit, hover_bg) with no public hitbox handle, hover query or scroll-handling query.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "src/ui/elements/cursors.md",
+            "detail": "documents cursor hitbox limits; shows no public Hitbox API"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101374,7 +101472,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Hitbox::method::is_hovered_at",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No first-class Hitbox/HitboxId/TooltipId type: grep of src/ finds hitbox only in README/cursor docs and src/ui/elements/cursors.c3 comments. Hit-testing and hover are internal to Tree (Tree.hit, hover_bg) with no public hitbox handle, hover query or scroll-handling query.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "src/ui/elements/cursors.md",
+            "detail": "documents cursor hitbox limits; shows no public Hitbox API"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101394,7 +101502,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Hitbox::method::should_handle_scroll",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No first-class Hitbox/HitboxId/TooltipId type: grep of src/ finds hitbox only in README/cursor docs and src/ui/elements/cursors.c3 comments. Hit-testing and hover are internal to Tree (Tree.hit, hover_bg) with no public hitbox handle, hover query or scroll-handling query.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "src/ui/elements/cursors.md",
+            "detail": "documents cursor hitbox limits; shows no public Hitbox API"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101474,7 +101592,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::HitboxId::method::is_hovered",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No first-class Hitbox/HitboxId/TooltipId type: grep of src/ finds hitbox only in README/cursor docs and src/ui/elements/cursors.c3 comments. Hit-testing and hover are internal to Tree (Tree.hit, hover_bg) with no public hitbox handle, hover query or scroll-handling query.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "src/ui/elements/cursors.md",
+            "detail": "documents cursor hitbox limits; shows no public Hitbox API"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101516,7 +101644,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::HitboxId::method::placeholder",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Pinned item is cfg(feature = \"test-support\") test-only; C3 has no HitboxId at all.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "see Hitbox/HitboxId rows; test-only constructor not needed"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101536,7 +101674,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::HitboxId::method::should_handle_scroll",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No first-class Hitbox/HitboxId/TooltipId type: grep of src/ finds hitbox only in README/cursor docs and src/ui/elements/cursors.c3 comments. Hit-testing and hover are internal to Tree (Tree.hit, hover_bg) with no public hitbox handle, hover query or scroll-handling query.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "src/ui/elements/cursors.md",
+            "detail": "documents cursor hitbox limits; shows no public Hitbox API"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101928,7 +102076,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::PendingInputStatus::method::keystrokes",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "C3 returns a plain copied PendingInputSnapshot struct (keystrokes[SEQUENCE_LIMIT], count, duration_ms, remaining_ms, has_timeout, paused) filled via Context.pending_input(now, &out) instead of a borrowed status view; remaining is computed against an explicit now value instead of &App. Here: keystrokes[:count].",
+        "implementation": [
+          {
+            "path": "src/input/pending_snapshot.c3",
+            "detail": "PendingInputSnapshot fields and valid()"
+          },
+          {
+            "path": "src/ui/window/pending_input.c3",
+            "detail": "Context/AnyWindowHandle.pending_input"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/pending_input.c3",
+            "detail": "resolver_values/window_values checks of snapshot fields"
+          },
+          {
+            "path": "tests/unit/paused_timeout.c3",
+            "detail": "paused remaining_ms accounting"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101948,7 +102119,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::PendingInputStatus::method::timeout",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "C3 returns a plain copied PendingInputSnapshot struct (keystrokes[SEQUENCE_LIMIT], count, duration_ms, remaining_ms, has_timeout, paused) filled via Context.pending_input(now, &out) instead of a borrowed status view; remaining is computed against an explicit now value instead of &App. Here: has_timeout flag plus duration/remaining fields.",
+        "implementation": [
+          {
+            "path": "src/input/pending_snapshot.c3",
+            "detail": "PendingInputSnapshot fields and valid()"
+          },
+          {
+            "path": "src/ui/window/pending_input.c3",
+            "detail": "Context/AnyWindowHandle.pending_input"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/pending_input.c3",
+            "detail": "resolver_values/window_values checks of snapshot fields"
+          },
+          {
+            "path": "tests/unit/paused_timeout.c3",
+            "detail": "paused remaining_ms accounting"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -102008,7 +102202,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::PendingInputTimeoutStatus::method::duration",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "C3 returns a plain copied PendingInputSnapshot struct (keystrokes[SEQUENCE_LIMIT], count, duration_ms, remaining_ms, has_timeout, paused) filled via Context.pending_input(now, &out) instead of a borrowed status view; remaining is computed against an explicit now value instead of &App. Here: duration_ms.",
+        "implementation": [
+          {
+            "path": "src/input/pending_snapshot.c3",
+            "detail": "PendingInputSnapshot fields and valid()"
+          },
+          {
+            "path": "src/ui/window/pending_input.c3",
+            "detail": "Context/AnyWindowHandle.pending_input"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/pending_input.c3",
+            "detail": "resolver_values/window_values checks of snapshot fields"
+          },
+          {
+            "path": "tests/unit/paused_timeout.c3",
+            "detail": "paused remaining_ms accounting"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -102028,7 +102245,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::PendingInputTimeoutStatus::method::is_paused",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "C3 returns a plain copied PendingInputSnapshot struct (keystrokes[SEQUENCE_LIMIT], count, duration_ms, remaining_ms, has_timeout, paused) filled via Context.pending_input(now, &out) instead of a borrowed status view; remaining is computed against an explicit now value instead of &App. Here: paused flag.",
+        "implementation": [
+          {
+            "path": "src/input/pending_snapshot.c3",
+            "detail": "PendingInputSnapshot fields and valid()"
+          },
+          {
+            "path": "src/ui/window/pending_input.c3",
+            "detail": "Context/AnyWindowHandle.pending_input"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/pending_input.c3",
+            "detail": "resolver_values/window_values checks of snapshot fields"
+          },
+          {
+            "path": "tests/unit/paused_timeout.c3",
+            "detail": "paused remaining_ms accounting"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -102048,7 +102288,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::PendingInputTimeoutStatus::method::remaining",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "C3 returns a plain copied PendingInputSnapshot struct (keystrokes[SEQUENCE_LIMIT], count, duration_ms, remaining_ms, has_timeout, paused) filled via Context.pending_input(now, &out) instead of a borrowed status view; remaining is computed against an explicit now value instead of &App. Here: remaining_ms against explicit now.",
+        "implementation": [
+          {
+            "path": "src/input/pending_snapshot.c3",
+            "detail": "PendingInputSnapshot fields and valid()"
+          },
+          {
+            "path": "src/ui/window/pending_input.c3",
+            "detail": "Context/AnyWindowHandle.pending_input"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/pending_input.c3",
+            "detail": "resolver_values/window_values checks of snapshot fields"
+          },
+          {
+            "path": "tests/unit/paused_timeout.c3",
+            "detail": "paused remaining_ms accounting"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -102068,7 +102331,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::TooltipId::method::is_hovered",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No first-class Hitbox/HitboxId/TooltipId type: grep of src/ finds hitbox only in README/cursor docs and src/ui/elements/cursors.c3 comments. Hit-testing and hover are internal to Tree (Tree.hit, hover_bg) with no public hitbox handle, hover query or scroll-handling query.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "src/ui/elements/cursors.md",
+            "detail": "documents cursor hitbox limits; shows no public Hitbox API"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -103045,7 +103318,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::blur",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Context method on the scoped window context (plus AnyWindowHandle wrapper that opens a short Context); operates on the element Tree focus state and then calls refresh(). Focus handles are explicit checked FocusHandle/WeakFocusHandle values; there is no &mut App argument.",
+        "implementation": [
+          {
+            "path": "src/ui/window/focus.c3",
+            "detail": "Context.focus/blur/focus_next/focus_prev/disable_focus/focused/focus_lost_restore_target and AnyWindowHandle wrappers"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/focus_observations.c3",
+            "detail": "blur transitions"
+          },
+          {
+            "path": "tests/unit/tab_groups.c3",
+            "detail": "blur in tab-group checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -103471,7 +103763,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::disable_focus",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Context method on the scoped window context (plus AnyWindowHandle wrapper that opens a short Context); operates on the element Tree focus state and then calls refresh(). Focus handles are explicit checked FocusHandle/WeakFocusHandle values; there is no &mut App argument.",
+        "implementation": [
+          {
+            "path": "src/ui/window/focus.c3",
+            "detail": "Context.focus/blur/focus_next/focus_prev/disable_focus/focused/focus_lost_restore_target and AnyWindowHandle wrappers"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/focus_observations.c3",
+            "detail": "disable_focus check"
+          },
+          {
+            "path": "tests/unit/focus_actions.c3",
+            "detail": "disable_focus with actions"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -103734,7 +104045,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::focus",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Context method on the scoped window context (plus AnyWindowHandle wrapper that opens a short Context); operates on the element Tree focus state and then calls refresh(). Focus handles are explicit checked FocusHandle/WeakFocusHandle values; there is no &mut App argument.",
+        "implementation": [
+          {
+            "path": "src/ui/window/focus.c3",
+            "detail": "Context.focus/blur/focus_next/focus_prev/disable_focus/focused/focus_lost_restore_target and AnyWindowHandle wrappers"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/focus_observations.c3",
+            "detail": "focus transitions and observers"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -103754,7 +104080,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::focus_lost_restore_target",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Context method on the scoped window context (plus AnyWindowHandle wrapper that opens a short Context); operates on the element Tree focus state and then calls refresh(). Focus handles are explicit checked FocusHandle/WeakFocusHandle values; there is no &mut App argument. FocusQuery of the restore target after focus loss.",
+        "implementation": [
+          {
+            "path": "src/ui/window/focus.c3",
+            "detail": "Context.focus/blur/focus_next/focus_prev/disable_focus/focused/focus_lost_restore_target and AnyWindowHandle wrappers"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/focus_observations.c3",
+            "detail": "focus_lost_restore_target checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -103774,7 +104115,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::focus_next",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Context method on the scoped window context (plus AnyWindowHandle wrapper that opens a short Context); operates on the element Tree focus state and then calls refresh(). Focus handles are explicit checked FocusHandle/WeakFocusHandle values; there is no &mut App argument. Tab-group order is the explicit tree tab order.",
+        "implementation": [
+          {
+            "path": "src/ui/window/focus.c3",
+            "detail": "Context.focus/blur/focus_next/focus_prev/disable_focus/focused/focus_lost_restore_target and AnyWindowHandle wrappers"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/focus_observations.c3",
+            "detail": "focus_next check"
+          },
+          {
+            "path": "tests/unit/tab_groups.c3",
+            "detail": "tab order checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -103794,7 +104154,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::focus_prev",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Context method on the scoped window context (plus AnyWindowHandle wrapper that opens a short Context); operates on the element Tree focus state and then calls refresh(). Focus handles are explicit checked FocusHandle/WeakFocusHandle values; there is no &mut App argument. Tab-group order is the explicit tree tab order.",
+        "implementation": [
+          {
+            "path": "src/ui/window/focus.c3",
+            "detail": "Context.focus/blur/focus_next/focus_prev/disable_focus/focused/focus_lost_restore_target and AnyWindowHandle wrappers"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/focus_observations.c3",
+            "detail": "focus_prev check"
+          },
+          {
+            "path": "tests/unit/tab_groups.c3",
+            "detail": "tab order checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -103814,7 +104193,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::focused",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Context method on the scoped window context (plus AnyWindowHandle wrapper that opens a short Context); operates on the element Tree focus state and then calls refresh(). Focus handles are explicit checked FocusHandle/WeakFocusHandle values; there is no &mut App argument. FocusQuery result (found/absent) instead of Option<FocusHandle>.",
+        "implementation": [
+          {
+            "path": "src/ui/window/focus.c3",
+            "detail": "Context.focus/blur/focus_next/focus_prev/disable_focus/focused/focus_lost_restore_target and AnyWindowHandle wrappers"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/focus_observations.c3",
+            "detail": "focused queries after focus changes"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -104452,7 +104846,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::is_maximized",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Host.window_state(handle).maximized reads copied native State (visible/active/minimized/maximized/fullscreen) on Windows; it is a host query rather than a Window method and is not available from windows::Context.",
+        "implementation": [
+          {
+            "path": "src/ui/window/desktop_controls.c3",
+            "detail": "Host.window_state"
+          },
+          {
+            "path": "src/platform/windowing.c3",
+            "detail": "State.maximized"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/window_controls.c3",
+            "detail": "window_state values through Host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -104532,7 +104945,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::is_visible",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "No is_visible helper; callers compare Context.window_visibility()==WindowVisibility.VISIBLE, which is the pinned WindowVisibility::is_visible definition.",
+        "implementation": [
+          {
+            "path": "src/ui/window/window_properties.c3",
+            "detail": "window_properties/window_visibility/window_appearance/window_display accessors and *_changed publishers"
+          },
+          {
+            "path": "src/ui/window/WINDOW_PROPERTIES.md",
+            "detail": "Windows property sampling design"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/window_properties.c3",
+            "detail": "copied property state, queued observer delivery, cancel/retire checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -104952,7 +105384,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::observe_button_layout_changed",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Typed-capture observer in window_property_observation (adopt_/observe_/clone_ variants) delivering a copied WindowPropertyChange on the main thread after flush, with explicit Subscription cancel; the callback receives entity/window Contexts instead of (&mut Window,&mut App). Kind: button_layout. Limits of host sampling stay documented in WINDOW_PROPERTIES.md.",
+        "implementation": [
+          {
+            "path": "src/core/window_property_observation.c3",
+            "detail": "adopt_/observe_/clone_ visibility, appearance, display, button_layout"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/window_properties.c3",
+            "detail": "copied property state, queued observer delivery, cancel/retire checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -105012,7 +105459,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::observe_window_appearance",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Typed-capture observer in window_property_observation (adopt_/observe_/clone_ variants) delivering a copied WindowPropertyChange on the main thread after flush, with explicit Subscription cancel; the callback receives entity/window Contexts instead of (&mut Window,&mut App). Kind: appearance. Limits of host sampling stay documented in WINDOW_PROPERTIES.md.",
+        "implementation": [
+          {
+            "path": "src/core/window_property_observation.c3",
+            "detail": "adopt_/observe_/clone_ visibility, appearance, display, button_layout"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/window_properties.c3",
+            "detail": "copied property state, queued observer delivery, cancel/retire checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -105032,7 +105494,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::observe_window_display",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Typed-capture observer in window_property_observation (adopt_/observe_/clone_ variants) delivering a copied WindowPropertyChange on the main thread after flush, with explicit Subscription cancel; the callback receives entity/window Contexts instead of (&mut Window,&mut App). Kind: display; WindowDisplay copies monitor bounds, work area, DPI awareness and refresh data.",
+        "implementation": [
+          {
+            "path": "src/core/window_property_observation.c3",
+            "detail": "adopt_/observe_/clone_ visibility, appearance, display, button_layout"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/window_properties.c3",
+            "detail": "copied property state, queued observer delivery, cancel/retire checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -105052,7 +105529,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::observe_window_visibility",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Typed-capture observer in window_property_observation (adopt_/observe_/clone_ variants) delivering a copied WindowPropertyChange on the main thread after flush, with explicit Subscription cancel; the callback receives entity/window Contexts instead of (&mut Window,&mut App). Kind: visibility. Limits of host sampling stay documented in WINDOW_PROPERTIES.md.",
+        "implementation": [
+          {
+            "path": "src/core/window_property_observation.c3",
+            "detail": "adopt_/observe_/clone_ visibility, appearance, display, button_layout"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/window_properties.c3",
+            "detail": "copied property state, queued observer delivery, cancel/retire checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -105928,7 +106420,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::refresh",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Context.refresh() requests invalidation of the window through the scoped context; stale contexts return a checked fault.",
+        "implementation": [
+          {
+            "path": "src/ui/window/context.c3",
+            "detail": "Context.refresh"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/context_facade.c3",
+            "detail": "refresh through context facade"
+          },
+          {
+            "path": "tests/unit/window_frames.c3",
+            "detail": "refresh drives frame invalidation"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -106028,7 +106539,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::remove_window",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Context.remove_window() only sets remove_requested on the scoped record; the actual removal and close-callback arbitration run after the scope ends, with explicit AnyWindowHandle.remove for out-of-scope callers.",
+        "implementation": [
+          {
+            "path": "src/ui/window/context.c3",
+            "detail": "Context.remove_window"
+          },
+          {
+            "path": "src/ui/window/registry.c3",
+            "detail": "AnyWindowHandle.remove"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/close_callback.c3",
+            "detail": "remove request and close-callback checks"
+          },
+          {
+            "path": "tests/unit/window_lifecycle.c3",
+            "detail": "window removal lifecycle"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -106092,7 +106626,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::replace_root",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "AnyWindowHandle.replace_root(AnyView* source) and the @replace_root_view visual-context macro swap the root with explicit adopt of a view; no build_view closure receiving &mut Window, and the previous root is released explicitly.",
+        "implementation": [
+          {
+            "path": "src/ui/window/registry.c3",
+            "detail": "AnyWindowHandle.replace_root"
+          },
+          {
+            "path": "src/ui/window/visual_context.c3",
+            "detail": "@replace_root_view"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/app_windows.c3",
+            "detail": "replace_root checks"
+          },
+          {
+            "path": "tests/unit/context_facade.c3",
+            "detail": "replace_root through context origins"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -106172,7 +106729,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::request_decorations",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Pinned gpui_windows does not override this (trait default no-op on Windows). C3 offers the distinct Host.set_window_chrome(ChromeLayout) client-chrome API instead of a Server/Client decoration request.",
+        "implementation": [
+          {
+            "path": "src/ui/window/desktop_chrome.c3",
+            "detail": "Host.set_window_chrome"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/window_chrome.c3",
+            "detail": "chrome layout checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -106354,7 +106926,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::root",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Context.root_clone()/AnyWindowHandle.root_clone() and typed WindowHandle.root_clone() return an explicitly owned clone of the root AnyView/View; no Option<Option<Entity<E>>> downcast result and no borrow.",
+        "implementation": [
+          {
+            "path": "src/ui/window/context.c3",
+            "detail": "Context.root_clone"
+          },
+          {
+            "path": "src/ui/window/typed.c3",
+            "detail": "WindowHandle.root_clone"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/desktop.c3",
+            "detail": "root_clone through desktop host windows"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -106538,7 +107129,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::set_exclusive_edge",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Pinned item is cfg(all(target_os = \"linux\", feature = \"wayland\")) layer-shell only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "OS-specific row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -106558,7 +107159,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::set_exclusive_zone",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No exclusive-zone API in src/ (grep exclusive_zone, exclusive_edge and layer_shell in src/ finds nothing). Pinned gpui_windows leaves it a trait-default no-op; only Wayland layer shell implements it.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "low-priority row"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -107128,7 +107739,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::text_style",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Only the root default text_style() (black, 1rem, relative 1.618 line height) and TextRefinement.resolve(base) exist. There is no Window text-style stack query returning the combined current style during element drawing.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/values.c3",
+            "detail": "text_style default"
+          },
+          {
+            "path": "src/ui/typography/refinement.c3",
+            "detail": "TextRefinement.resolve"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch1.md",
+            "detail": "records the with_text_style/text_style gap"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -107148,7 +107778,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::text_system",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Only a paint-scoped accessor exists: Frame.text_system() in ui::elements returns the WindowTextSystem bound to the App text system. There is no Context/Window-level text_system() and no Rc handle; callers outside element painting cannot reach it from a window Context.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/text_service.c3",
+            "detail": "Frame.text_system"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/frame_text_cache.c3",
+            "detail": "frame text system use"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -107430,7 +108075,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::visibility",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "AnyWindowHandle/Context.window_visibility() returns cached copied WindowVisibility{VISIBLE,HIDDEN}; value is host-sampled and published via visibility_changed, not queried live from the platform window.",
+        "implementation": [
+          {
+            "path": "src/ui/window/window_properties.c3",
+            "detail": "window_properties/window_visibility/window_appearance/window_display accessors and *_changed publishers"
+          },
+          {
+            "path": "src/ui/window/WINDOW_PROPERTIES.md",
+            "detail": "Windows property sampling design"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/window_properties.c3",
+            "detail": "copied property state, queued observer delivery, cancel/retire checks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -107530,7 +108194,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window.rs::Window::method::window_handle",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Context.window_handle() returns the AnyWindowHandle (registry+slot+generation id, checked on each access).",
+        "implementation": [
+          {
+            "path": "src/ui/window/visual_origin.c3",
+            "detail": "Context.window_handle"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/visual_context.c3",
+            "detail": "window_handle through VisualOrigin"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -152292,11 +152971,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 104,
+    "reviewed_items": 146,
     "statuses": {
-      "adapted": 86,
-      "partial": 18,
-      "unreviewed": 5073
+      "adapted": 115,
+      "missing": 9,
+      "out_of_scope": 2,
+      "partial": 20,
+      "unreviewed": 5031
     },
     "skipped_records": 1579,
     "unresolved_records": 2156
