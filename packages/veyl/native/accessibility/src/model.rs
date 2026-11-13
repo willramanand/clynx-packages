@@ -45,12 +45,15 @@ pub fn validate(packet:&p::Snapshot)->Result<()> {
         require(node.incarnation!=0&&Role::n(u8::try_from(node.role).map_err(|_|p::INVALID)?).is_some()&&node.actions&!0x3fffff==0&&node.flags&!0x3ffff==0&&
             node.number_mask&!0x7ff==0&&node.index_mask&!0x1ff==0&&node.geometry<=1&&node.characters<=1&&node.selection<=1)?;
         require(!nodes[..i].iter().any(|old|old.id==node.id))?;
-        if i>0 {let parent=index_by_id(packet,node.parent).ok_or(p::INVALID)?;require(parent<i)?;}
+        // TextRun is a leaf (consumer text traversal stops at an included run).
+        if i>0 {let parent=index_by_id(packet,node.parent).ok_or(p::INVALID)?;require(parent<i&&nodes[parent].role!=1)?;}
         for (value,max) in node.states.into_iter().zip([1,1,2,1,2,3]) {require(value==p::ABSENT||value<=max)?;}
         for (j,value) in node.numbers.iter().enumerate() {require(value.is_finite()&&(node.number_mask&(1<<j)!=0||*value==0.))?;}
         for (j,value) in node.indices.iter().enumerate() {require(node.index_mask&(1<<j)!=0||*value==0)?;usize::try_from(*value).map_err(|_|p::INVALID)?;}
         for range in node.strings {text(packet,range)?;}
         require(if node.geometry==1 {finite_rect(node.bounds)}else{node.bounds==[0.;4]})?;
+        // Consumer unwrap()s a TextRun value (sweep A); characters imply a value.
+        require(node.role!=1||node.characters==1)?;
         if node.characters==1 {
             require(node.role==1)?;let value=text(packet,node.strings[2])?.ok_or(p::INVALID)?;
             let end=(node.character_offset as usize).checked_add(node.character_count as usize).ok_or(p::INVALID)?;
@@ -64,8 +67,35 @@ pub fn validate(packet:&p::Snapshot)->Result<()> {
         else{require(node.anchor==0&&node.anchor_character==0&&node.focus==0&&node.focus_character==0)?;}
     }
     require(index_by_id(packet,packet.focus).is_some())?;
+    empty_runs_last(packet)?;
     for relation in &packet.relations[..packet.relation_count as usize] {require(relation.kind<5&&index_by_id(packet,relation.source).is_some()&&index_by_id(packet,relation.target).is_some())?;}
     Ok(())
+}
+// Consumer 0.38 text-range roots (Node::supports_text_ranges, node.rs:545).
+fn text_root(role:u32)->bool {
+    use Role::*;
+    matches!(Role::n(role as u8),Some(Label|Document|Terminal|TextInput|MultilineTextInput|SearchInput|DateInput|DateTimeInput|WeekInput|MonthInput|
+        TimeInput|EmailInput|NumberInput|PasswordInput|PhoneNumberInput|UrlInput|EditableComboBox|SpinButton))
+}
+// Sweep B: consumer navigation hangs or stores invalid indices around an empty
+// TextRun followed by another run of the same text root. Allow an empty run only
+// as the last run, in preorder, within every text-root ancestor. O(n*depth).
+fn empty_runs_last(packet:&p::Snapshot)->Result<()> {
+    let nodes=&packet.nodes[..packet.node_count as usize];let count=nodes.len();
+    // validate: every parent is present and earlier, so index 0 roots one tree.
+    let parent:Vec<usize>=nodes.iter().map(|node|if node.id==0{0}else{index_by_id(packet,node.parent).unwrap_or(0)}).collect();
+    let mut children=vec![Vec::new();count];for i in 1..count {children[parent[i]].push(i);}
+    let (mut order,mut stack)=(Vec::with_capacity(count),vec![0usize]);
+    while let Some(i)=stack.pop() {order.push(i);stack.extend(children[i].iter().rev());}
+    let mut pre=vec![0usize;count];for (k,&i) in order.iter().enumerate() {pre[i]=k;}
+    let mut size=vec![1usize;count];for i in (1..count).rev() {size[parent[i]]+=size[i];}
+    // next_run[k]: first preorder slot after k holding a TextRun (count if none).
+    let mut next_run=vec![count;count+1];for k in (0..count).rev() {next_run[k]=if k+1<count&&nodes[order[k+1]].role==1 {k+1}else{next_run[k+1]};}
+    for (i,node) in nodes.iter().enumerate() {
+        if node.role!=1||node.character_count!=0 {continue}
+        let mut ancestor=i;
+        while ancestor!=0 {ancestor=parent[ancestor];if text_root(nodes[ancestor].role) {require(next_run[pre[i]]>=pre[ancestor]+size[ancestor])?;}}
+    }Ok(())
 }
 fn source_key(packet:&p::Snapshot,node:&p::Node)->Key {Key{tree:packet.tree,id:node.id,incarnation:node.incarnation}}
 fn set_strings(node:&mut Node,packet:&p::Snapshot,source:&p::Node)->Result<()> {

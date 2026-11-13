@@ -138,3 +138,69 @@ fn request(shared:&Shared,action:Action,data:Option<ActionData>)->ActionRequest 
     let mut packet=packet();packet.abi=1;assert_eq!(model::project(&packet,None).err(),Some(p::INVALID));
     assert_eq!(crate::ffi::gc_a11y_fact(0),2);
 }
+// Consumer sweep 2026-11-13 (docs/reviews/accesskit-consumer-sweep-2026-11-13.md):
+// text shapes accesskit_consumer 0.38 cannot navigate are rejected before any UIA client sees them.
+type Spec<'a>=(u64,u64,accesskit::Role,Option<&'a str>);
+fn text_packet(spec:&[Spec])->Box<p::Snapshot> {
+    let mut packet=p::Snapshot::empty_box();packet.tree=100;packet.revision=1;packet.node_count=spec.len() as u32+1;
+    packet.nodes[0]=p::Node{role:133,..Default::default()};let (mut text,mut characters)=(0usize,0usize);
+    for (i,&(id,parent,role,value)) in spec.iter().enumerate() {
+        let mut node=p::Node{id,parent,role:role as u32,..Default::default()};
+        if let Some(value)=value {
+            packet.text[text..text+value.len()].copy_from_slice(value.as_bytes());node.strings[2]=p::Range{offset:text as u32,length:value.len() as u32,present:1};
+            node.characters=1;node.character_offset=characters as u32;node.character_count=value.len() as u32;
+            packet.characters[characters..characters+value.len()].fill(1);text+=value.len();characters+=value.len();
+        }
+        packet.nodes[i+1]=node;
+    }
+    packet.text_count=text as u32;packet.character_count=characters as u32;packet
+}
+fn within<T:Send+'static>(name:&str,f:impl FnOnce()->T+Send+'static)->T {
+    let (sender,receiver)=std::sync::mpsc::channel();std::thread::spawn(move||{let _=sender.send(f());});
+    match receiver.recv_timeout(std::time::Duration::from_secs(10)) {Ok(value)=>value,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout)=>panic!("{name} hung for 10 s"),Err(_)=>panic!("{name} panicked")}
+}
+// Runs paragraph/character navigation over every text root; hangs (B1) or panics (A) on a bad shape.
+fn navigate(update:accesskit::TreeUpdate)->usize {
+    within("text navigation",move||{
+        let tree=accesskit_consumer::Tree::new(update,false);let mut stack=vec![tree.state().root()];let mut roots=0;
+        while let Some(node)=stack.pop() {
+            stack.extend(node.children());if !node.supports_text_ranges(){continue}roots+=1;
+            let _=node.document_range().text();let mut pos=node.document_end();
+            for _ in 0..64 {let _=pos.backward_to_paragraph_start();if pos.is_document_start(){break}pos=pos.backward_to_character_start();}
+        }roots
+    })
+}
+fn rejected_or_navigable(packet:&p::Snapshot) {
+    let result=model::project(packet,None);
+    if let Ok(projection)=&result {navigate(projection.update.clone());}
+    assert_eq!(result.err(),Some(p::INVALID));
+}
+#[test]fn text_run_requires_characters() {
+    use accesskit::Role::{Document,TextRun};
+    let mut packet=text_packet(&[(1,0,Document,None),(2,1,TextRun,Some("ab")),(3,1,TextRun,Some("x")),(4,1,TextRun,Some("cd"))]);
+    assert!(model::project(&packet,None).is_ok());
+    // Sweep A: a middle run without value or characters; GetText unwrap()s its value.
+    let node=&mut packet.nodes[3];(node.characters,node.character_offset,node.character_count)=(0,0,0);node.strings[2]=p::Range::default();
+    rejected_or_navigable(&packet);
+}
+#[test]fn empty_text_run_only_last_in_each_text_root() {
+    use accesskit::Role::{Document,GenericContainer,Label,TextInput,TextRun};
+    // Sole and trailing empty runs navigate (sweep E1/E4).
+    for spec in [&[(1,0,Document,None),(2,1,TextRun,Some(""))][..],&[(1,0,Document,None),(2,1,TextRun,Some("ab\n")),(3,1,TextRun,Some(""))][..],
+        &[(1,0,GenericContainer,None),(2,1,TextInput,None),(3,2,TextRun,Some("")),(4,1,TextInput,None),(5,4,TextRun,Some("cd"))][..]] {
+        let projection=model::project(&text_packet(spec),None).unwrap();assert!(navigate(projection.update)>0);
+    }
+    // B1: an empty run before another run of the same text root hangs paragraph navigation.
+    rejected_or_navigable(&text_packet(&[(1,0,Document,None),(2,1,TextRun,Some("ab")),(3,1,TextRun,Some("")),(4,1,TextRun,Some("cd"))]));
+    rejected_or_navigable(&text_packet(&[(1,0,Document,None),(2,1,TextRun,Some("")),(3,1,TextRun,Some("cd"))]));
+    // Preorder, not packet order: the trailing packet entry is the first run of the Label.
+    rejected_or_navigable(&text_packet(&[(1,0,Label,None),(2,1,GenericContainer,None),(3,1,TextRun,Some("cd")),(4,2,TextRun,Some(""))]));
+    // Every text-root ancestor: inputs are fine alone, not inside one Document.
+    rejected_or_navigable(&text_packet(&[(1,0,Document,None),(2,1,TextInput,None),(3,2,TextRun,Some("")),(4,1,TextInput,None),(5,4,TextRun,Some("cd"))]));
+}
+#[test]fn text_run_is_a_leaf() {
+    use accesskit::Role::{Document,TextRun};
+    let packet=text_packet(&[(1,0,Document,None),(2,1,TextRun,Some("ab")),(3,2,TextRun,Some("cd"))]);
+    assert_eq!(model::project(&packet,None).err(),Some(p::INVALID));
+}
