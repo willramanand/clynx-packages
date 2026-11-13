@@ -113,7 +113,7 @@ struct FacadeState @private
     QuitMode quit_mode; CursorHideMode cursor_hide_mode;
     char[RESTART_PATH_BYTES] restart_path; uint restart_path_length;
     char[RESTART_ENCODED_BYTES] restart_arguments; uint restart_arguments_length;
-    gpui::Deferred restart_deferred; bool restart_pending;
+    gpui::Deferred restart_deferred; bool restart_pending,restart_due,restart_observers_due;
     char[RESTART_PATH_BYTES] pending_path; uint pending_path_length;
     char[RESTART_ENCODED_BYTES] pending_arguments; uint pending_arguments_length;
     char[APP_ID_BYTES] app_id; char[APP_NAME_BYTES] app_name; uint app_id_length,app_name_length;

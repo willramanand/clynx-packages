@@ -80,6 +80,13 @@ static wchar_t* facade_wide(const char* text,uint32_t length,uint32_t limit){
     for(int i=0;i<units;i++)if(!output[i]){free(output);return NULL;}
     return output;
 }
+// Same as facade_wide but bounded in UTF-16 units (C3 counts toast XML in units).
+static wchar_t* facade_wide_units(const char* text,uint32_t length,uint32_t unit_limit){
+    if(length>unit_limit*3u)return NULL;
+    wchar_t* output=facade_wide(text,length,unit_limit*3u);
+    if(output&&wcslen(output)>unit_limit){free(output);return NULL;}
+    return output;
+}
 static HSTRING facade_hstring(const wchar_t* text){
     HSTRING value=NULL;size_t length=wcslen(text);
     if(length>FACADE_TEXT_UNITS||FAILED(WindowsCreateString(text,(UINT32)length,&value)))return NULL;
@@ -251,7 +258,8 @@ static __FITypedEventHandler_2_Windows__CUI__CNotifications__CToastNotification_
 // Pinned registers HKCU AppUserModelId DisplayName for unpackaged toasts;
 // only reached from explicit show_system_notification. 1 ready, <=0 failure.
 int platform_toast_open(int packaged,const char* identifier,uint32_t identifier_length,const char* name,uint32_t name_length){
-    if(toast_notifier)return 1;
+    // One notifier owner thread: its STA holds the notifier and receives wakes.
+    if(toast_notifier)return toast_owner==GetCurrentThreadId()?1:-1;
     if(!facade_com())return -2;
     wchar_t* id=facade_wide(identifier,identifier_length,1024);wchar_t* display=facade_wide(name,name_length,1024);
     HSTRING class_name=facade_hstring(L"Windows.UI.Notifications.ToastNotificationManager");HSTRING hid=NULL;
@@ -278,7 +286,7 @@ done:
 // Returns a retained IToastNotification for hide/release, or NULL.
 void* platform_toast_show(const char* xml,uint32_t xml_length,const char* tag){
     if(!toast_notifier||!tag)return NULL;
-    wchar_t* wide=facade_wide(xml,xml_length,FACADE_TEXT_UNITS-1);wchar_t wide_tag[17];
+    wchar_t* wide=facade_wide_units(xml,xml_length,FACADE_TEXT_UNITS-1);wchar_t wide_tag[17];
     for(int i=0;i<16;i++)wide_tag[i]=(wchar_t)(unsigned char)tag[i];wide_tag[16]=0;
     HSTRING document_class=facade_hstring(L"Windows.Data.Xml.Dom.XmlDocument"),toast_class=facade_hstring(L"Windows.UI.Notifications.ToastNotification"),content=wide?facade_hstring(wide):NULL,htag=facade_hstring(wide_tag);
     IInspectable* instance=NULL;__x_ABI_CWindows_CData_CXml_CDom_CIXmlDocumentIO* io=NULL;__x_ABI_CWindows_CData_CXml_CDom_CIXmlDocument* document=NULL;
@@ -359,11 +367,12 @@ void* platform_jump_list_begin(JumpRemovedPacket* removed){
         if(removed->count==FACADE_JUMP_REMOVED_LIMIT){removed->overflow=1;break;}
         IShellLinkW* link=NULL;
         if(FAILED(items->lpVtbl->GetAt(items,i,&facade_shell_link_iid,(void**)&link))){removed->overflow=1;continue;}
-        wchar_t* buffer=(wchar_t*)removed->units[removed->count];
-        if(SUCCEEDED(link->lpVtbl->GetDescription(link,buffer,(int)FACADE_JUMP_DESCRIPTION_UNITS))){
-            size_t length=wcsnlen(buffer,FACADE_JUMP_DESCRIPTION_UNITS);
-            if(length<FACADE_JUMP_DESCRIPTION_UNITS){removed->lengths[removed->count]=(uint32_t)length;removed->count++;}
-            else{memset(buffer,0,FACADE_JUMP_DESCRIPTION_UNITS*sizeof(wchar_t));removed->overflow=1;}
+        // One spare unit: a description the packet cannot hold fills it and is rejected.
+        wchar_t buffer[FACADE_JUMP_DESCRIPTION_UNITS+1];memset(buffer,0,sizeof(buffer));
+        if(SUCCEEDED(link->lpVtbl->GetDescription(link,buffer,(int)FACADE_JUMP_DESCRIPTION_UNITS+1))){
+            size_t length=wcsnlen(buffer,FACADE_JUMP_DESCRIPTION_UNITS+1);
+            if(length<FACADE_JUMP_DESCRIPTION_UNITS){memcpy(removed->units[removed->count],buffer,length*sizeof(wchar_t));removed->lengths[removed->count]=(uint32_t)length;removed->count++;}
+            else removed->overflow=1;
         }else removed->overflow=1;
         link->lpVtbl->Release(link);
     }

@@ -28,6 +28,15 @@ static int power_saving_status(LPARAM lp){
     DWORD data;memcpy(&data,setting->Data,sizeof(data));
     return data==0?0:data==1?1:-1;
 }
+// Test hook: builds a broadcast packet (0 saving GUID, 1 other GUID) and decodes it.
+int platform_power_saving_decode(uint32_t other_guid,uint32_t data_length,uint32_t data){
+    union { POWERBROADCAST_SETTING setting; unsigned char bytes[sizeof(POWERBROADCAST_SETTING)+8]; } packet;
+    memset(&packet,0,sizeof(packet));
+    packet.setting.PowerSetting=power_saving_status_guid;
+    if(other_guid)packet.setting.PowerSetting.Data1^=1u;
+    packet.setting.DataLength=data_length;memcpy(packet.setting.Data,&data,sizeof(data));
+    return power_saving_status((LPARAM)&packet.setting);
+}
 static LRESULT CALLBACK power_window_proc(HWND window,UINT message,WPARAM wp,LPARAM lp) {
     PowerSource* source=(PowerSource*)GetWindowLongPtrW(window,GWLP_USERDATA);
     if(message==WM_NCCREATE){source=(PowerSource*)((CREATESTRUCTW*)lp)->lpCreateParams;SetWindowLongPtrW(window,GWLP_USERDATA,(LONG_PTR)source);}

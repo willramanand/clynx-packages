@@ -21,7 +21,7 @@ struct MenuSnapshot { MenuModel model; ulong runtime,revision; }
 enum Phase : uint { CREATED, STARTING, RUNNING, FINISHING, FINISHED, FAILED }
 enum CallbackKind : uint { LAUNCH, QUIT, WILL_OPEN_MENU, VALIDATE_COMMAND, COMMAND, SYSTEM_SLEEP, SYSTEM_WAKE,
     KEYBOARD_LAYOUT_CHANGE, POWER_MODE_CHANGE, RESTART, OPEN_URLS, NOTIFICATION_RESPONSE }
-const CALLBACK_COUNT @private=12;
+const CALLBACK_COUNT @private=CallbackKind::values.len;
 struct Event { CallbackKind kind; gpui::action::Id action; }
 struct Status { Phase phase; bool quit_requested,quit_posted; fault last_error; ulong menu_revision; }
 // Keep address-stable Runtime/App storage alive through close and any checked

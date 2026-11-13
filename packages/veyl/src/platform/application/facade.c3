@@ -18,8 +18,12 @@ fn void open_facade(State* state,FacadeDriver driver) @private
     facade.driver=driver; facade.cursor_hide_mode=CursorHideMode.ON_TYPING_AND_ACTION;
     if (driver.packaged) facade.packaged=driver.packaged();
     if (driver.layout_serial) facade.layout_serial=driver.layout_serial();
+    if (driver.shutdown) facade_users++;
     state.facade=facade;
 }
+// The native notifier, response queue and apartment are shared by every
+// Runtime in the process (main thread); only the last open facade shuts them.
+uint facade_users @private;
 // Close never hides posted toasts (pinned drops handles); it releases every
 // native handle and power request this Runtime still owns.
 fn void? close_facade(State* state) @private
@@ -29,14 +33,20 @@ fn void? close_facade(State* state) @private
     FacadeDriver driver=facade.driver;
     foreach (&slot : facade.idle) { if (slot.request && driver.idle_close) driver.idle_close(slot.request); *slot={}; }
     foreach (&toast : facade.toasts) { if (toast.toast && driver.toast_release) driver.toast_release(toast.toast); *toast={}; }
-    if (driver.shutdown) driver.shutdown();
+    if (driver.shutdown)
+    {
+        if (facade_users) facade_users--;
+        if (!facade_users) driver.shutdown();
+    }
     mem::free(facade); state.facade=null;
 }
 
 fn void? cancel_restart(State* state) @private
 {
     if (!state.facade) return;
-    state.facade.restart_deferred.cancel()!; state.facade.restart_pending=false;
+    FacadeState* facade=state.facade;
+    facade.restart_deferred.cancel()!;
+    facade.restart_pending=false; facade.restart_due=false; facade.restart_observers_due=false;
 }
 // Quit policy. QuitMode.DEFAULT is LAST_WINDOW_CLOSED off macOS (app.rs:3294-3297).
 fn void? Runtime.set_quit_mode(&self,QuitMode mode)
@@ -154,11 +164,22 @@ fn void? IdleSleepGuard.release(&self)
 }
 
 // Restart (app.rs:2069-2093): RESTART observers, take path/arguments, then a
-// deferred spawn (W:633-692) followed by the native quit post.
+// deferred spawn (W:633-692) followed by the native quit post. Callable from
+// any callback: observers that cannot run inside the active callback run at
+// the spawn, and a spawn flushed inside a callback finishes on the next poll.
+fn bool ends_with_exe(String path) @private
+{
+    if (path.len<4) return false;
+    String tail=path[path.len-4..];
+    return tail[0]=='.' && (tail[1]|0x20)=='e' && (tail[2]|0x20)=='x' && (tail[3]|0x20)=='e';
+}
+// Only .exe targets: Start-Process on .cmd/.bat hands the arguments to cmd.exe,
+// which re-parses `&`/`|` inside the quoted list (command injection).
 fn void? Runtime.set_restart_path(&self,String path)
 {
     FacadeState* facade=facade_state(self)!;
     admit_line(path,RESTART_PATH_BYTES)!;
+    if (path.len && !ends_with_exe(path)) return INVALID_ARGUMENT~;
     foreach (i,c : path) facade.restart_path[i]=c;
     facade.restart_path_length=(uint)path.len;
 }
@@ -170,15 +191,22 @@ fn void? Runtime.set_restart_arguments(&self,String[] arguments)
     facade.restart_arguments[:length]=scratch[:length];
     facade.restart_arguments_length=(uint)length;
 }
-fn void? spawn_restart(deferred_values::View{QuitCapture} capture,gpui::App* app) @private
+fn void? run_restart(Runtime* runtime,State* state) @private
 {
-    QuitCapture value=capture.read()!;
-    State* state=runtime_state(value.runtime)!;
-    if (value.identity!=value.runtime.identity || value.runtime.app!=app) return CLOSED~;
-    FacadeState* facade=state.facade; if (!facade) return CLOSED~;
-    facade.restart_deferred={}; facade.restart_pending=false;
-    if (state.busy) { state.last_error=BUSY; return BUSY~; }
+    FacadeState* facade=state.facade;
+    bool observers=facade.restart_observers_due;
+    facade.restart_due=false; facade.restart_observers_due=false;
+    defer facade.restart_pending=false;
     if (state.phase!=Phase.STARTING && state.phase!=Phase.RUNNING) return INVALID_PHASE~;
+    if (observers)
+    {
+        if (catch error=invoke(runtime,{CallbackKind.RESTART,(gpui::action::Id)0})) { state.last_error=error; return error~; }
+    }
+    facade.pending_path[:facade.restart_path_length]=facade.restart_path[:facade.restart_path_length];
+    facade.pending_path_length=facade.restart_path_length;
+    facade.pending_arguments[:facade.restart_arguments_length]=facade.restart_arguments[:facade.restart_arguments_length];
+    facade.pending_arguments_length=facade.restart_arguments_length;
+    facade.restart_path_length=0; facade.restart_arguments_length=0;
     String path=(String)facade.pending_path[:facade.pending_path_length];
     String arguments=(String)facade.pending_arguments[:facade.pending_arguments_length];
     if (catch error=facade.driver.restart(path,arguments)) { state.last_error=error; return error~; }
@@ -186,22 +214,38 @@ fn void? spawn_restart(deferred_values::View{QuitCapture} capture,gpui::App* app
     if (catch error=state.quit()) { state.last_error=error; return error~; }
     state.quit_posted=true;
 }
+fn void? spawn_restart(deferred_values::View{QuitCapture} capture,gpui::App* app) @private
+{
+    QuitCapture value=capture.read()!;
+    State* state=runtime_state(value.runtime)!;
+    if (value.identity!=value.runtime.identity || value.runtime.app!=app) return CLOSED~;
+    FacadeState* facade=state.facade; if (!facade) return CLOSED~;
+    facade.restart_deferred={};
+    // Flushed inside a callback: keep the restart and finish on the next poll.
+    if (state.busy) { facade.restart_due=true; return; }
+    run_restart(value.runtime,state)!;
+}
 fn bool? Runtime.restart(&self)
 {
     State* state=runtime_state(self)!;
     FacadeState* facade=facade_state(self)!;
-    if (state.busy) return BUSY~;
     if (state.phase!=Phase.STARTING && state.phase!=Phase.RUNNING) return INVALID_PHASE~;
     if (facade.restart_pending || state.quit_posted) return false;
     if (!facade.driver.restart) return UNSUPPORTED~;
-    (void)invoke(self,{CallbackKind.RESTART,(gpui::action::Id)0})!;
-    facade.pending_path[:facade.restart_path_length]=facade.restart_path[:facade.restart_path_length];
-    facade.pending_path_length=facade.restart_path_length;
-    facade.pending_arguments[:facade.restart_arguments_length]=facade.restart_arguments[:facade.restart_arguments_length];
-    facade.pending_arguments_length=facade.restart_arguments_length;
-    facade.restart_path_length=0; facade.restart_arguments_length=0;
-    facade.restart_deferred=deferred_app::schedule{QuitCapture}(self.app,{self,self.identity},&spawn_restart)!;
-    facade.restart_pending=true; return true;
+    // Pending first: an observer that calls restart again coalesces.
+    facade.restart_pending=true;
+    if (state.busy)
+    {
+        facade.restart_observers_due=true;
+    }
+    else if (catch error=invoke(self,{CallbackKind.RESTART,(gpui::action::Id)0}))
+    {
+        facade.restart_pending=false; return error~;
+    }
+    gpui::Deferred? deferred=deferred_app::schedule{QuitCapture}(self.app,{self,self.identity},&spawn_restart);
+    if (catch error=deferred) { facade.restart_pending=false; facade.restart_observers_due=false; return error~; }
+    facade.restart_deferred=deferred;
+    return true;
 }
 
 // System notifications (system_notifications.rs). Registry write (HKCU
@@ -513,6 +557,7 @@ fn uint? poll_facade(Runtime* runtime,State* state) @private
 {
     FacadeState* facade=state.facade; if (!facade) return 0;
     uint delivered;
+    if (facade.restart_due) run_restart(runtime,state)!;
     if (facade.driver.layout_serial)
     {
         ulong serial=facade.driver.layout_serial();
