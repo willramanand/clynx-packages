@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 18/53 · G-F 3/16 · G-W 1/21 · Framework 0/9 · Qual 0/15.
+Progress (`tools/roadmap-progress.py`): Engine 19/54 · G-F 4/17 · G-W 1/21 · Framework 0/9 · Qual 0/15.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages.
 
@@ -40,9 +40,10 @@ user run recorded. LATER = Backlog, no box. No percentages.
 ### E2 boundary (G-F)
 - [ ] E-L layer-boundary check
 - [ ] E-R rename gpui_c3 → ptah
-- [ ] E-A engine API boundary design — engine-abi.md (planned)
-- [ ] E-A1 export, ptah_get_api, handles, status, threads/post, callbacks, strings, diag
-- [ ] E-A2 app/window/pump, plugin registry, provider seam
+- [x] E-A engine API boundary design — engine-abi.md
+- [ ] E-A1 export spike, ptah_get_api, handles, app core, status, diag, strings, callbacks, post — engine-abi.md steps 1-3
+- [ ] E-A2 windows/run, provider seam, plugin registry, allowlist abi::*, C3 host — engine-abi.md steps 4-6
+- [ ] E-A3 public C3 surface snapshot + module sweeps, allowlist fill (before FW-D) — engine-abi.md steps 7-9
 ### E3 proof-app engine features (G-W)
 - [x] 3B-3 ImageCache
 - [ ] GAP-S4 Refinement SHADOW

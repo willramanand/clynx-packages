@@ -1,6 +1,8 @@
 # Framework C ABI — FW-A (PROPOSAL)
 
-Status: design proposal 2026-11-13 (research lane). Not approved API. Inputs: F1-F15
+Status: split 2026-11-13; engine half (discovery, handles, status, threads/post, callbacks, strings, diag,
+app/window/pump, plugins) = engine-abi.md, which wins on conflict; full rescope per engine-abi.md §Edits pending.
+Design proposal 2026-11-13 (research lane). Not approved API. Inputs: F1-F15
 ([framework-direction.md](framework-direction.md)), [contract draft](../framework-contract-draft.md) §C ABI, §Store,
 §Bundle, §Reload, §First slice (still the base), [precedents](../research/framework-precedents.md) ABI recs 1-9.
 Bundle format, VM and store internals belong to FW-D; markup and `@bind` grammar to FW-B. This doc fixes only the
