@@ -27,7 +27,7 @@ $safety=if($Unchecked){'--safe=no'}else{'--safe=yes'}
 $optimization=if($Fast){'-O0'}else{'-O1'}
 Push-Location -LiteralPath $inputRoot
 try {
-    & "$root/$($backend.compiler)" compile @sources @focused $optimization $safety @($native.CompilerOptions) -o "$output/backend-pixels" @($native.Link)
+    & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) @focused $optimization $safety @($native.CompilerOptions) -o "$output/backend-pixels" @($native.Link)
     if($LASTEXITCODE){throw 'Backend pixel matrix compilation failed.'}
     foreach($record in $records){if((Get-FileHash "$inputRoot/$($record.path)" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $record.sha256){throw "Backend pixel input changed: $($record.path)"}}
     foreach($file in $native.RuntimeFiles){Copy-Item -LiteralPath $file -Destination $output -Force}

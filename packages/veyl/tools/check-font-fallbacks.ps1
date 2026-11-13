@@ -19,7 +19,7 @@ $sources=@(Get-ProjectSources $root $config $backend | ForEach-Object { [IO.Path
 $safety=if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
 Push-Location -LiteralPath $root
 try {
-    & "$root/$($backend.compiler)" compile @sources "$root/tests/data/font_fixture.c3" "$root/tests/platform/windows/dwrite_abi.c3" "$root/tests/unit/font_fallbacks.c3" "$root/tests/platform/windows/font_fallbacks.c3" "$root/tests/renderer/font_fallbacks.c3" -O1 $safety @($native.CompilerOptions) -o "$output/font-fallbacks" @($native.Link) -z "$output/dwrite.obj"
+    & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) "$root/tests/data/font_fixture.c3" "$root/tests/platform/windows/dwrite_abi.c3" "$root/tests/unit/font_fallbacks.c3" "$root/tests/platform/windows/font_fallbacks.c3" "$root/tests/renderer/font_fallbacks.c3" -O1 $safety @($native.CompilerOptions) -o "$output/font-fallbacks" @($native.Link) -z "$output/dwrite.obj"
 } finally { Pop-Location }
 if ($LASTEXITCODE) { throw 'Font fallback check compilation failed.' }
 foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }

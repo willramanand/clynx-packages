@@ -21,7 +21,7 @@ $records=@(foreach($path in $hashed | Sort-Object -Unique){@{path=$path;sha256=(
 $nativeResult=Build-WindowsNative $root $output $backend $false $false
 Push-Location -LiteralPath $root
 try {
-    & "$root/$($backend.compiler)" compile @sources @examples -O1 $safety @($nativeResult.CompilerOptions) -o "$output/prototype-preview" @($nativeResult.Link)
+    & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) @examples -O1 $safety @($nativeResult.CompilerOptions) -o "$output/prototype-preview" @($nativeResult.Link)
     if($LASTEXITCODE){throw 'Prototype preview compilation failed.'}
     foreach($record in $records){if((Get-FileHash "$root/$($record.path)" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $record.sha256){throw "Prototype preview input changed during compilation: $($record.path)"}}
     foreach($file in $nativeResult.RuntimeFiles){Copy-Item -LiteralPath $file -Destination $output}

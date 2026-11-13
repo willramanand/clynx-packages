@@ -7,6 +7,11 @@ archives. The three AccessKit archives omit root license files; those files are
 copied from their exact `.cargo_vcs_info.json` source revisions. Source URLs,
 archive checksums and copied notice hashes are in [provenance.json](provenance.json).
 
+`accesskit_windows` 0.34.0 is vendored from the same checksum-verified archive into
+[native/accessibility/vendor/accesskit_windows-0.34.0](../../native/accessibility/vendor/accesskit_windows-0.34.0/PROVENANCE.md)
+and wired with `[patch.crates-io]`; local security patches are listed in its
+`PROVENANCE.md`. Its notices remain those below.
+
 AccessKit Authors retain upstream attribution. The C3 ownership/packet adapter
 is original and keeps the raw Windows/AccessKit ABI private. Disabled cross-target
 lockfile packages are not asserted to be compiled into this Windows bridge.

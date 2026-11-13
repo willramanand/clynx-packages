@@ -174,7 +174,7 @@ Push-Location -LiteralPath $root
 try {
     foreach ($fixture in $fixtures) {
         $sources = @($fixture.Sources | ForEach-Object { Get-VerificationRelativePath $root $_ })
-        $result = & $compiler compile-only @sources "tests/compile_fail/$($fixture.File)" --obj-out "$output/compile-fail" 2>&1
+        $result = & $compiler compile-only @(Get-C3InputArguments $sources) "tests/compile_fail/$($fixture.File)" --fp-math=strict --obj-out "$output/compile-fail" 2>&1
         if (!$LASTEXITCODE -or ($result -join "`n") -notmatch [regex]::Escape($fixture.Diagnostic)) {
             throw "Compile-fail fixture did not produce its intended diagnostic: $($fixture.File): $result"
         }

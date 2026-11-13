@@ -25,7 +25,7 @@ $compileLocationPushed=$false
 try {
     if ($waveState) { Push-Location -LiteralPath $waveState.InputRoot; $compileLocationPushed=$true }
     else { Push-Location -LiteralPath $root; $compileLocationPushed=$true }
-    & "$root/$($backend.compiler)" compile @sources @focused -O1 $safety @($native.CompilerOptions) -o "$output/text-system" @($native.Link) -z "$output/dwrite.obj"
+    & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) @focused -O1 $safety @($native.CompilerOptions) -o "$output/text-system" @($native.Link) -z "$output/dwrite.obj"
 } finally { if ($compileLocationPushed) { Pop-Location } }
 # END SCOPED VERIFICATION COMPILE
 if ($LASTEXITCODE) { throw 'Retained text check compilation failed.' }

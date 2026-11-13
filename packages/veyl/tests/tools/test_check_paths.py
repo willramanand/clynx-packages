@@ -15,7 +15,7 @@ POWERSHELL = shutil.which('pwsh')
 def compile_scripts():
     for script in sorted((ROOT / 'tools').glob('check-*.ps1')):
         text = script.read_text(encoding='utf-8')
-        if re.search(r'compile @sources', text) and 'Get-ProjectSources' in text:
+        if re.search(r'compile @\(Get-C3InputArguments', text) and 'Get-ProjectSources' in text:
             yield script, text
 
 
@@ -33,6 +33,21 @@ class CheckScriptPaths(unittest.TestCase):
                                      'live project sources must be passed root-relative')
                 self.assertRegex(text, r'Push-Location -LiteralPath (\$root|\$compileRoot|\$inputRoot)',
                                  'relative sources need the compile to run from the root')
+
+    def test_compile_file_lists_collapse_to_directories(self):
+        # Expanded file lists outgrow Windows' 32,767-char command line; every
+        # project/test source list must reach c3c through Get-C3InputArguments.
+        checked = 0
+        for script in sorted((ROOT / 'tools').glob('*.ps1')):
+            if script.name == 'check-taffy.ps1':
+                continue  # six absolute bridge-probe files, no project list
+            for number, line in enumerate(script.read_text(encoding='utf-8').splitlines(), 1):
+                if re.search(r'\bcompile(-only)?\s', line) and re.search(r'@(sources|tests)\b|Get-C3InputArguments', line):
+                    checked += 1
+                    with self.subTest(script=script.name, line=number):
+                        self.assertNotRegex(line, r'compile(-only)? @(sources|tests)\b')
+                        self.assertIn('Get-C3InputArguments', line)
+        self.assertGreaterEqual(checked, 25)
 
     def test_native_builder_tools_never_leak_into_return_pipeline(self):
         # A builder function returns its link hashtable; any unpiped native tool
@@ -84,9 +99,9 @@ try { & $env:CHECK_RUNTIME_SCRIPT -Target fake } catch { $failure=$_.Exception.M
             # Inline @(...) arrays reach a .ps1 fake nested; a native compiler sees them flattened.
             args = [str(arg).replace('\\', '/') for value in invocations[0]['arguments']
                     for arg in (value if isinstance(value, list) else [value])]
-            inputs = [arg for arg in args if arg.endswith('.c3')]
-            self.assertIn('src/main.c3', inputs)
-            self.assertIn('tests/unit/check.c3', inputs)
+            inputs = [arg for arg in args if arg.endswith('.c3') or (root / arg).is_dir()]
+            # Complete directories collapse to one argument; c3c expands them.
+            self.assertEqual(inputs, ['src', 'tests/unit', 'tests/main.c3'])
             self.assertTrue(all(not Path(arg).is_absolute() for arg in inputs), inputs)
             self.assertIn(str(root / 'native.lib').replace('\\', '/'), args)
 

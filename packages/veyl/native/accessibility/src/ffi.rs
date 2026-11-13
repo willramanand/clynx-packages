@@ -32,7 +32,7 @@ fn aligned<T>(pointer:*const T)->bool {!pointer.is_null()&&(pointer as usize).is
         match result {Ok(result)=>result,Err(_)=>{provider.shared.fault();Err(p::FAILED)}}})
 }
 #[unsafe(no_mangle)] pub unsafe extern "C" fn gc_a11y_status(raw:*const c_void,out:*mut p::Status)->i32 {
-    boundary(||{let provider=unsafe{hold(raw)}?;if !aligned(out){return Err(p::INVALID)}unsafe{*out=provider.shared.status()};Ok(())})
+    boundary(||{let provider=unsafe{hold(raw)}?;if !aligned(out){return Err(p::INVALID)}unsafe{*out=provider.status()};Ok(())})
 }
 #[unsafe(no_mangle)] pub unsafe extern "C" fn gc_a11y_drain(raw:*const c_void,out:*mut p::Request,capacity:u32,count:*mut u32)->i32 {
     boundary(||{let provider=unsafe{hold(raw)}?;if !aligned(count)||capacity as usize>p::QUEUE||(capacity>0&&!aligned(out)){return Err(p::INVALID)}
