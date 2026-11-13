@@ -105,8 +105,9 @@ native calls, JS calls, mutation and backward branches in binding bytecode.
 
 Initial configurable ceilings, provisional: 64 MiB bundle, 16,384 slots, 100,000
 mounted nodes, 64 VM stack values, 4,096 instructions per expression evaluation,
-1 MiB resulting string and 100,000 instructions per update. Account list expansion
-and allocations separately; exceeding any limit reports the responsible binding.
+1 MiB resulting string and, per update, 4,000,000 units + 32 MiB arena (configurable per app desc;
+framework-bundle.md B3). Account list expansion and allocations separately; exceeding any limit reports the
+responsible binding.
 Stage store and tree changes together. Validation, evaluation or allocation
 failure discards that transaction and retains the last committed UI; malformed
 initial mount leaves no partial component. Suspend a repeatedly failing update

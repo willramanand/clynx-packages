@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 21/56 · G-F 6/19 · G-W 1/21 · Framework 1/10 · Qual 0/15.
+Progress (`tools/roadmap-progress.py`): Engine 21/60 · G-F 6/20 · G-W 1/23 · Framework 2/11 · Qual 0/15.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages.
 
@@ -37,6 +37,7 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] 2A text-style cascade — text-style-cascade.md
 - [x] 1.5M no-copy in-memory fonts
 - [ ] E-SB-A startup/idle measurement: trace, wake counters, GPU memory, floor probes, harness, baseline — engine-startup-idle-budgets.md SB1-SB6 (before 4B)
+- [ ] E-SB-L4a wgpu maxNonSamplerBindings in engine + floor probe, A/B (−30 MiB; no patch; after E-R) — engine-startup-idle-budgets.md L4a
 - [ ] 4B memory/frame cost, profile scopes, budget proposal
 ### E2 boundary (G-F)
 - [x] E-L layer-boundary check
@@ -57,6 +58,9 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] E-T style transitions — engine-css-transitions.md phase B
 - [ ] E-CSS gradients multi-stop/radial, per-side border colour, justify around/evenly, baseline — engine-css-transitions.md phase A
 - [ ] 1.5P path coverage renderer — path-coverage.md
+- [ ] E-RHI design: own thin GPU layer, Slang offline shaders, pipeline caches; Vulkan vs D3D12 floor probes — gpu-rhi.md
+- [ ] E-RHI1 native D3D12 backend beside wgpu, in parallel with 1.5P / 2.5B / E-M (user 2026-11-13: start early);
+  pixel suites match wgpu oracle
 - [ ] 1.5V Levien shadow, placement on active display
 - [ ] 1.5T complex-script line breaks
 ### E4 hardening + release (G-W)
@@ -65,11 +69,13 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] E-A11Y1 UIA actions (5A), a11y capacity, platform seam, publish measure
 - [ ] E-A11Y2 UIA text pattern + UIA probe on workbench
 - [ ] 5C packaging + third-party notices
-- [ ] E-D single ptah.dll: one Rust crate → wgpu from source (D3D12 + Vulkan only) → static ptah.dll (§E-D)
+- [ ] E-D single ptah.dll: one Rust crate → static ptah.dll (§E-D); wgpu-from-source + MemoryHints backport (L4)
+  dropped 2026-11-13 (user: no working around wgpu) → E-RHI1 replaces
 - [ ] E-SB-B budget ladder (only if over) + wgpu verdict rule V1-V5 — engine-startup-idle-budgets.md SB7-SB13
 - [ ] 4A workbench exercises every KEEP feature
 ### E5 non-gate (before second OS)
 - [ ] 1.5L Linux portable lane
+- [ ] E-RHI2 Vulkan backend (Linux, macOS via MoltenVK) vs wgpu oracle; then retire wgpu or keep as fallback
 - [ ] TXT text stack S1-S8 — text-stack.md
 ### Gates
 - [ ] G-F framework-runtime gate → unlocks FW-D
@@ -77,8 +83,10 @@ user run recorded. LATER = Backlog, no box. No percentages.
 
 ## Framework track
 - [x] FW-B language spec approved — framework-language.md (user 2026-11-13, U1-U7 defaults)
-- [ ] FW-BD bundle format doc framework-bundle.md: sections, ISA, validation caps (U5; research lane, before FW-C 8)
-- [ ] FW-C compiler front end + bundle writer (early; after FW-B, E-L)
+- [x] FW-BD bundle format doc framework-bundle.md: sections, ISA, validation caps (U5; research lane, before FW-C 8)
+- [ ] FW-C compiler front end + bundle writer (early; after FW-B, E-L; step 8 = framework-bundle.md step 7)
+- [ ] FW-BI bundle impl: container, vocab, ISA verifier, VM, tables, styles/tokens, load + fuzz — framework-bundle.md
+  steps 1-6, 8 (early, B7)
 - [ ] FW-E generators C/C3/C++ (early; after FW-B, E-A design)
 - [ ] FW-A host surface over engine ABI — framework-abi.md (after E-A2)
 - [ ] FW-D runtime: validation, VM, store, keyed patches, a11y N5-N7 (after G-F)
@@ -115,7 +123,7 @@ Conditional, uncounted: FW-H AOT (only if FW-F/FW-G profiling shows VM cost).
 G-F
 - [ ] Frozen `gate-f`: check-runtime -Wave, check-portable -Unchecked -Wave, build-prototype -Wave --headless
   --hidden-verify, check-native-close-callback -Wave, compile_fail, tests/tools, Vulkan + D3D12 pixels,
-  check-layers, check-fp-math
+  check-layers, check-fp-math, check-framework -O1 (skipped by -Wave runs)
 - [ ] 100k-node budget (node-storage.md) + 100k-quad DX12 pixels (scene-capacity.md) green
 - [ ] 4B numbers recorded: startup, idle wakes/CPU, private/WS/GPU memory, frame p50/p95
 - [ ] Manual: user sets thresholds (C4); Q2 recorded; unqualified list reviewed
