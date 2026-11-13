@@ -61,6 +61,7 @@ class VerificationWave(unittest.TestCase):
         }
         (self.root / 'config').mkdir()
         self.write_config()
+        (self.root / 'config/engine-public-modules.json').write_text('{"version":1,"modules":[]}\n', encoding='utf-8')
         self.git('init', '-q')
         self.git('add', '.')
         self.git('-c', 'user.name=Wave Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
@@ -106,7 +107,7 @@ class VerificationWave(unittest.TestCase):
         self.assertEqual(manifest['original_git_head'], self.git('rev-parse', 'HEAD'))
         self.assertEqual(manifest['schema'], 1)
         entries = {entry['path']: entry for entry in manifest['files']}
-        expected = ['config/targets.json', 'tests/renderer/text_system.c3', 'tests/renderer/color_pixels.c3',
+        expected = ['config/targets.json', 'config/engine-public-modules.json', 'tests/renderer/text_system.c3', 'tests/renderer/color_pixels.c3',
                     'tests/renderer/wrapped_pixels.c3', 'tests/data/fonts/sample.ttf', 'src/assets/pattern.bin',
                     'src/platform/windows/native/native.h', 'src/platform/windows/native/window.c',
                     'tests/abi/dwrite.cpp', 'tests/platform/windows/packet.c']
@@ -144,6 +145,23 @@ class VerificationWave(unittest.TestCase):
         result = self.freeze('invalid-config', success=False)
         self.assertIn('escapes workspace', result.stderr)
         self.assertFalse((self.root / 'build/verification-waves/invalid-config/manifest.json').exists())
+
+    def test_layer_violation_blocks_freeze_and_unstamped_wave_rejected(self):
+        bad = self.root / 'src/common/framework_leak.c3'
+        bad.write_text('module fixture_leak;\nimport fw;\n', encoding='utf-8')
+        result = self.freeze('leak', success=False)
+        self.assertIn('R2', result.stdout)
+        self.assertIn('Layer-boundary check failed', result.stderr)
+        self.assertFalse((self.root / 'build/verification-waves/leak').exists())
+        bad.unlink()
+        self.freeze()
+        self.manifest.chmod(stat.S_IWRITE | stat.S_IREAD)
+        manifest = json.loads(self.manifest.read_text(encoding='utf-8'))
+        self.assertEqual(manifest['layer_check'], 'passed')
+        del manifest['layer_check']
+        self.manifest.write_text(json.dumps(manifest), encoding='utf-8')
+        result = self.helper('Get-VerificationWave $root $env:WAVE_TEST_MANIFEST | Out-Null', success=False)
+        self.assertIn('layer-boundary gate', result.stderr)
 
     def test_hash_mutation_and_membership_mutation_detected(self):
         self.freeze()

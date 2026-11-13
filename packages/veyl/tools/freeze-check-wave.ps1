@@ -7,6 +7,8 @@ if ($Name -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' -or $Name -match '^(?i:CO
 $root=[IO.Path]::GetFullPath($WorkspaceRoot)
 $destination=Resolve-VerificationWorkspacePath $root "build/verification-waves/$Name"
 if (Test-Path -LiteralPath $destination) { throw "Verification wave already exists; choose a new name: $Name" }
+# Gate before capture: a wave that breaks the engine/framework/host boundary is never published.
+Invoke-LayerBoundaryCheck $root
 $configPath=Resolve-VerificationWorkspacePath $root 'config/targets.json' -MustExist
 $configHash=(Get-FileHash -Algorithm SHA256 -LiteralPath $configPath).Hash.ToLowerInvariant()
 $config=Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
@@ -14,6 +16,8 @@ $head=(& git -C $root rev-parse HEAD).Trim()
 if ($LASTEXITCODE -or $head -notmatch '^[0-9a-f]{40}$') { throw 'A Git HEAD is required for a verification wave' }
 $all=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $all.Add('config/targets.json') | Out-Null
+# Captured so the post-capture layer scan of inputs/ sees the same allowlist.
+$all.Add('config/engine-public-modules.json') | Out-Null
 $runtime=[ordered]@{}
 foreach ($property in $config.targets.PSObject.Properties | Sort-Object Name) {
     $backend=$property.Value
@@ -105,8 +109,12 @@ foreach ($record in $records) {
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath $snapshot).Hash.ToLowerInvariant() -ne $record.sha256) { throw "Input changed during verification freeze: $($record.path); incomplete wave kept unpublished" }
     [IO.File]::SetAttributes($snapshot,([IO.File]::GetAttributes($snapshot) -bor [IO.FileAttributes]::ReadOnly))
 }
+# Rescan the captured bytes: closes the window between the workspace gate and
+# capture. inputs/ holds only selected sources, so this is a subset check; the
+# workspace gate above covers framework/host trees the wave never captures.
+Invoke-LayerBoundaryCheck (Join-Path $destination 'inputs')
 $portableLists=[ordered]@{sources=$portable}
-$manifest=[ordered]@{ schema=1; name=$Name; original_git_head=$head; config_path='config/targets.json'; membership_sha256=(Get-VerificationMembershipHash $runtime $portableLists $auxiliary $native); runtime=$runtime; portable=$portableLists; auxiliary_c3=$auxiliary; native_inputs=$native; files=$records; scope='Project inputs, including available path/layout/accessibility kernel sources and locks; original workspace OS/toolchain/SDK and registry caches remain external. Selected builders use captured kernel sources when present; older waves retain their original external-kernel scope.' }
+$manifest=[ordered]@{ schema=1; name=$Name; original_git_head=$head; layer_check='passed'; config_path='config/targets.json'; membership_sha256=(Get-VerificationMembershipHash $runtime $portableLists $auxiliary $native); runtime=$runtime; portable=$portableLists; auxiliary_c3=$auxiliary; native_inputs=$native; files=$records; scope='Project inputs, including available path/layout/accessibility kernel sources and locks; original workspace OS/toolchain/SDK and registry caches remain external. Selected builders use captured kernel sources when present; older waves retain their original external-kernel scope.' }
 $pendingManifest=Join-Path $destination '.manifest-pending.json'
 [IO.File]::WriteAllText($pendingManifest,($manifest | ConvertTo-Json -Depth 40)+"`n",[Text.UTF8Encoding]::new($false))
 $manifestPath=Join-Path $destination 'manifest.json'

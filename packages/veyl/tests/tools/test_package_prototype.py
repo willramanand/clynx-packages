@@ -29,7 +29,7 @@ class PackagePrototype(unittest.TestCase):
             snapshot.parent.mkdir(parents=True, exist_ok=True)
             snapshot.write_bytes(value)
             self.files.append(dict(path=path, snapshot='inputs/' + path, sha256=hashlib.sha256(value).hexdigest()))
-        self.manifest = dict(schema=1, name='fixture', original_git_head='a' * 40,
+        self.manifest = dict(schema=1, name='fixture', original_git_head='a' * 40, layer_check='passed',
                              config_path='config/targets.json', runtime={}, portable={},
                              auxiliary_c3=[], native_inputs=[], files=self.files)
         result = subprocess.run([PWSH, '-NoProfile', '-Command',
