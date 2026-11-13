@@ -227,6 +227,28 @@ fn void run()
         cleanup_files[file_count++] = hard;
         check(@fault_is(reader.read(hard, root), files::OUTSIDE_ROOT), "multi-link file rejected under root");
     }
+    // case_sensitive_sibling: in a case-sensitive directory "a" is not "A";
+    // containment must compare final paths exactly. Needs the per-directory
+    // case flag (no admin on this host); unavailable -> explicit SKIP.
+    {
+        String cs = mkdir(join(base, "cs"));
+        String command = string::tformat("fsutil file setCaseSensitiveInfo \"%s\" enable >NUL 2>&1", cs);
+        if (libc::system(command.zstr_tcopy()) != 0)
+        {
+            io::eprintn("SKIP file_read case-sensitive sibling check: fsutil setCaseSensitiveInfo unavailable");
+        }
+        else
+        {
+            String upper = mkdir(join(cs, "A"));
+            String lower = mkdir(join(cs, "a"));
+            String inside = write_file(join(upper, "in.bin"), 8);
+            String other = write_file(join(lower, "x.bin"), 8);
+            check(@fault_is(reader.read(other, upper), files::OUTSIDE_ROOT), "case-sensitive sibling dir is outside root");
+            char[] bytes = reader.read(inside, upper)!!;
+            check(bytes.len == 8, "file in case-sensitive root accepted");
+            mem::free(bytes);
+        }
+    }
     // cancel: polled before the first chunk and between chunks; buffer freed.
     {
         TrackingAllocator tracker; tracker.init(mem);
