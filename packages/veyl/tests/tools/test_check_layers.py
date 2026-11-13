@@ -51,6 +51,9 @@ class FixtureTests(unittest.TestCase):
     def test_r8_c_host_includes_resolved_against_engine_dirs(self):
         self.assert_reported('r8', ['apps/c/main.c:3', 'apps/c/main.c:4'])
 
+    def test_r9_dot_glob_and_fixture_paths(self):
+        self.assert_reported('r9', ['config/targets.json:12', 'config/targets.json:15', 'config/targets.json:18'])
+
     def test_r7_root_embed_and_multi_arg_exec(self):
         self.assert_reported('r7', ['framework/fw/a.c3:6', 'framework/fw/a.c3:7', 'framework/fw/a.c3:8'])
 

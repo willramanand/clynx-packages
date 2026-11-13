@@ -512,10 +512,20 @@ class Checker:
                 for v in node:
                     visit(v)
             elif isinstance(node, str):
-                parts = [p for p in node.replace('\\', '/').split('/') if p not in ('', '.')]
+                norm = node.replace('\\', '/')
+                parts = [p for p in norm.split('/') if p not in ('', '.')]
+                why = None
                 if parts[:1] == ['framework'] or parts[:2] == ['tests', 'framework']:
+                    why = 'lists framework path'
+                elif parts[:3] == ['tests', 'tools', 'layers']:
+                    why = 'lists layer-check fixture path'
+                elif norm.strip() in ('.', './') or parts == ['tests']:
+                    why = 'lists a directory containing framework code'
+                elif any(c in norm for c in '*?['):
+                    why = 'uses a glob (may match framework code)'
+                if why:
                     line = next((k + 1 for k, l in enumerate(lines) if json.dumps(node) in l), 1)
-                    self.report(TARGETS, line, 'R9', f'engine target lists framework path {node}')
+                    self.report(TARGETS, line, 'R9', f'engine target {why}: {node}')
         visit(data)
 
 
