@@ -53,8 +53,8 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] 2B-2 custom window chrome
 - [ ] 2.5B blend modes + layer groups — blend-layers.md
 - [ ] E-M materials (backdrop blur/saturate, fallback, reduced transparency)
-- [ ] E-T style transitions
-- [ ] E-CSS gradients multi-stop/radial, per-side border colour, justify around/evenly, baseline
+- [ ] E-T style transitions — engine-css-transitions.md phase B
+- [ ] E-CSS gradients multi-stop/radial, per-side border colour, justify around/evenly, baseline — engine-css-transitions.md phase A
 - [ ] 1.5P path coverage renderer — path-coverage.md
 - [ ] 1.5V Levien shadow, placement on active display
 - [ ] 1.5T complex-script line breaks
