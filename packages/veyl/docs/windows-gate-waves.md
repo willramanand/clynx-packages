@@ -84,7 +84,13 @@ No stdx lease (2.7x slower than registry when few live).
   1.5E (new) text element API: InteractiveText (per-range click/hover/tooltip, after 1.5A), TextLayout accessors, StyledText font-family overrides + range highlights;
   1.5F (new) keymap: KeyContext extend/clear/primary/secondary/new_with_defaults, KeyBinding meta + action_input, Action::name_for_type, KeyBinding::load parse trace;
   3A += touch_event/kind_name; 3B += image_cache (12), Img fallback/loading + ObjectFit ScaleDown/None, Svg element data/external path/transformation.
-  Next audit batch: remaining modules (scene/color/assets/executor/subscription/keystroke/util).
+- Batch 4 (`missing-batch4.md`, async/app/executor/keystroke/scene/color/style, 1854 mappings total) folds in:
+  1.5B += OngoingScroll::filter (dominant-axis lock);
+  1.5F += Modifiers secondary/secondary_key/is_subset_of/number_of_modifiers, KeybindingKeystroke, Keystroke is_modifier_key/with_simulated_ime;
+  1.5G (new) Hsla color type + conversions/blend/fade/opacity helpers (19 missing), colors partials, Style::has_opaque_background;
+  2B += PromptHandle::with_view, Context::on_app_restart; 2C += executor scoped/scoped_priority/Scope, ForegroundExecutor::to_send, Subscription::join/new;
+  3B += ObjectFit ScaleDown/None (dup of batch 3).
+  Audit remaining: 254 test/bench support methods (likely OOS), 77 profiler methods (decision), 1981 non-method items (fields/variants/types) unreviewed. Audit lane paused: framework review (pending user) ranks audit below product work.
 
 **W2** 2A text-style cascade (LAYOUT-07; doc `docs/architecture/text-style-cascade.md`, 7 steps, carries inherited context for 2.5A/C) · 2B App facade per pinned Windows table (CORE-10, WINDOW-04; security: bound OS-supplied URL/jump-list args) · 2C executor gaps (ASYNC-10).
 
