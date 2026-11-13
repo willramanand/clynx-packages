@@ -6,6 +6,7 @@
 // each recursive descent (so recursion never exceeds the cap), attributes per element, string length, handler size.
 // Resource caps stop the parse (fatal); syntax errors resync at declaration / element / statement boundaries.
 // No index is used unchecked: byte reads go through `byte()` or explicit `< src.len` tests.
+// Designed not to trap on any input; fuzzed under --safe=yes (corpus prefixes + mutations), not proven.
 module fw::compiler::lang;
 
 enum Term : char
@@ -37,7 +38,7 @@ struct Parser
     Span[MAX_TEMPLATE_DEPTH] open_names;
 }
 
-<* Parses one `.uix` source into `ast` (initialized with the same source) and `diags`. Never traps on any input. *>
+<* Parses one `.uix` source into `ast` (initialized with the same source) and `diags`. Designed not to trap; fuzzed under --safe=yes. *>
 fn void parse(String source, Ast* ast, Diags* diags)
 {
     Parser p = { .src = source, .ast = ast, .diags = diags };
@@ -118,6 +119,13 @@ fn void Parser.error(&self, DiagCode code, uint start, uint end, String note)
     if (self.fatal) return;
     self.clamp(&start, &end);
     if (!self.diags.add(code, start, end, note)) self.stop();
+}
+
+fn void Parser.warn(&self, DiagCode code, uint start, uint end, String note)
+{
+    if (self.fatal) return;
+    self.clamp(&start, &end);
+    if (!self.diags.add_warning(code, start, end, note)) self.stop();
 }
 
 fn void Parser.error_related(&self, DiagCode code, uint start, uint end, String note, uint rs, uint re)
@@ -201,7 +209,8 @@ fn void Parser.advance(&self)
 
 fn String Parser.tok_text(&self) => self.slice(self.tok.start, self.tok.end);
 
-fn bool Parser.tok_is(&self, String word) => self.tok.kind == IDENT && self.tok_text() == word;
+<* Current token is the identifier `word` (in declaration mode: on the same line). *>
+fn bool Parser.tok_is(&self, String word) => self.tok.kind == IDENT && !self.nl_stop() && self.tok_text() == word;
 
 fn bool Parser.accept(&self, Tok kind)
 {
@@ -379,7 +388,7 @@ fn uint Parser.binary(&self, int min)
 
 fn uint Parser.unary(&self)
 {
-    if (self.tok.kind != BANG && self.tok.kind != MINUS) return self.postfix();
+    if ((self.tok.kind != BANG && self.tok.kind != MINUS) || self.nl_stop()) return self.postfix();
     uint start = self.tok.start;
     Op op = self.tok.kind == BANG ? NOT : NEG;
     self.advance();
@@ -400,7 +409,7 @@ fn uint Parser.postfix(&self)
     {
         NodeKind kind = self.tok.kind == DOT ? MEMBER : OPT_MEMBER;
         self.advance();
-        if (self.tok.kind != IDENT)
+        if (self.tok.kind != IDENT || self.nl_stop())
         {
             self.error_tok("expected field name");
             break;

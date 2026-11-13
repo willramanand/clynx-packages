@@ -16,7 +16,7 @@ file @0..467
     interp @104..118
       ident and @107..110
   element text @128..155
-    text "lone" @143..148
+    text "lone" @134..148
   if @158..191
     error @162..162
     block @165..191

@@ -52,6 +52,7 @@ fn uint run(String root, bool update)
     goldens(root, update);
     corpus_fuzz(root);
     caps();
+    deep_nesting();
     diag_cap();
     unit_cases();
     io::printfn("parse checks: %d", checks);
@@ -437,6 +438,28 @@ fn void caps()
     }
 }
 
+<* Hostile nesting far past each cap: the recursion guards (`enter()`, handler nesting skip) must stop it with the
+   cap code before the stack runs out; node-height checks alone run only after recursion returns. *>
+fn void deep_nesting()
+{
+    deep_case("expression recursion (500k parens)", "@ui 1\n@derived i64 x = ", "(", "1", "", 500_000, EXPR_TOO_DEEP);
+    deep_case("expression recursion (500k unary)", "@ui 1\n@derived bool x = ", "!", "x", "", 500_000, EXPR_TOO_DEEP);
+    deep_case("expression recursion (template)", "@ui 1\n<text>@(", "-", "1", ")</text>", 500_000, EXPR_TOO_DEEP);
+    deep_case("handler nesting (100k if)", "@ui 1\n<button on:click=\"", "if (c) { ", "a", "\"/>", 100_000,
+              STMT_TOO_DEEP);
+}
+
+fn void deep_case(String what, String head, String unit, String leaf, String tail, uint n, DiagCode code)
+{
+    DString s = new_text();
+    defer s.free();
+    s.append_string(head);
+    s.append_string_repeat(unit, n);
+    s.append_string(leaf);
+    s.append_string(tail);
+    expect_cap(what, s.str_view(), true, code);
+}
+
 fn void cap_pair_expr(String what, String open, String leaf, String close, uint levels)
 {
     DString a = new_text();
@@ -536,6 +559,47 @@ fn void unit_cases()
     expect_codes("plugin hash length", "@ui 1\n@import plugin acme.Chart 12ab\n", { SYNTAX });
     expect_codes("format spec", "@ui 1\n<text>@(x:q)</text>", { INVALID_FORMAT });
     expect_codes("lone at", "@ui 1\n<text>@ x</text>", { SYNTAX });
+    // Declaration mode: an operator, member name or keyword argument never continues onto the next line.
+    expect_codes("unary operand on next line", "@ui 1\n@state i64 n =\n-1\n", { SYNTAX });
+    expect_codes("field name on next line", "@ui 1\n@derived i64 x = a.\nb\n", { SYNTAX });
+    expect_codes("slot default on next line", "@ui 1\n@slot\ndefault\n", { SYNTAX });
+    expect_dump("text split by a comment keeps one space", "@ui 1\n<text>Hello @* c *@ world</text>",
+        "file @0..38\n"
+        "  pragma 1.0 @0..5\n"
+        "  element text @6..38\n"
+        "    text \"Hello world\" @12..31\n"
+        "-- diagnostics\n");
+    expect_dump("blank split by a comment between interpolations", "@ui 1\n<text>@a @* c *@ @b</text>",
+        "file @0..32\n"
+        "  pragma 1.0 @0..5\n"
+        "  element text @6..32\n"
+        "    interp @12..14\n"
+        "      ident a @13..14\n"
+        "    text \" \" @14..23\n"
+        "    interp @23..25\n"
+        "      ident b @24..25\n"
+        "-- diagnostics\n");
+    expect_dump("misspelled declaration warns", "@ui 1\n<box/>\n@componnet X\n",
+        "file @0..26\n"
+        "  pragma 1.0 @0..5\n"
+        "  element box / @6..12\n"
+        "  interp @13..23\n"
+        "    ident componnet @14..23\n"
+        "  text \" X\" @23..26\n"
+        "-- diagnostics\n"
+        "UI1031 3:1-3:11 warning: line looks like a declaration but is read as template content: "
+        "declarations come before the first markup and are spelled exactly\n");
+    expect_dump("late declaration warns", "@ui 1\n<box/>\n@state i64 n\n",
+        "file @0..26\n"
+        "  pragma 1.0 @0..5\n"
+        "  element box / @6..12\n"
+        "  interp @13..19\n"
+        "    ident state @14..19\n"
+        "  text \" i64 n\" @19..26\n"
+        "-- diagnostics\n"
+        "UI1031 3:1-3:7 warning: line looks like a declaration but is read as template content: "
+        "declarations come before the first markup and are spelled exactly\n");
+    expect_codes("interpolation mid-line does not warn", "@ui 1\n<box/> @stat\n", {});
     expect_dump("U2 interpolated attribute shape", "@ui 1\n<a b=\"@(\"x)\" + y)\"/>",
         "file @0..26\n"
         "  pragma 1.0 @0..5\n"

@@ -113,6 +113,22 @@ fn void Parser.text_run(&self, uint parent, Term term, bool force)
     uint p = s;
     uint mark = (uint)self.ast.strings.len();
     bool space = false;
+    // A run split only by a comment (or a recovered error) continues the previous TEXT node, so whitespace on
+    // both sides collapses to one space instead of doubling or being dropped as blank.
+    uint merge = self.ast.at(parent).last;
+    if (merge && self.ast.at(merge).kind == TEXT && self.ast.at(merge).text.start + self.ast.at(merge).text.len == mark)
+    {
+        mark = self.ast.at(merge).text.start;
+        if (self.ast.at(merge).text.len && self.ast.strings[(sz)self.ast.strings.len() - 1] == ' ')
+        {
+            self.ast.strings.pop()!!;
+            space = true;
+        }
+    }
+    else
+    {
+        merge = 0;
+    }
     while (p < self.len)
     {
         char c = self.src[p];
@@ -151,6 +167,13 @@ fn void Parser.text_run(&self, uint parent, Term term, bool force)
     }
     if (space) self.push_byte(' ');
     if (p == s) p = s + 1;   // defensive: every caller guarantees progress
+    if (merge)
+    {
+        self.ast.at(merge).text = { mark, (uint)self.ast.strings.len() - mark };
+        self.ast.at(merge).end = p;
+        self.pos = p;
+        return;
+    }
     uint n = self.ast.add(TEXT, s, p);
     self.ast.at(n).text = { mark, (uint)self.ast.strings.len() - mark };
     self.ast.append(parent, n);
@@ -193,11 +216,58 @@ fn void Parser.at_code(&self, uint parent)
             self.foreach_block(parent);
             return;
         }
+        if (self.ast.at(parent).kind == FILE) self.check_stray_decl(s);
         self.path_interp(parent);
         return;
     }
     self.error(SYNTAX, s, s + 1, "expected an expression, 'if' or 'foreach' after '@' (write @@ for a literal '@')");
     self.pos = s + 1;
+}
+
+<* A top-level `@word` that starts a line and is within edit distance 2 of a declaration keyword is most likely a
+   misspelled or misplaced declaration (`@componnet`, `@state` after markup): warn, then parse it as an interpolation. *>
+fn void Parser.check_stray_decl(&self, uint s)
+{
+    uint b = s;
+    while (b > 0 && (self.src[b - 1] == ' ' || self.src[b - 1] == '\t')) b--;
+    if (b > 0 && self.src[b - 1] != '\n') return;
+    uint e = s + 1;
+    while (e < self.len && is_ident_char(self.src[e])) e++;
+    String w = (String)self.src[s + 1:e - s - 1];
+    foreach (k : DECL_WORDS)
+    {
+        if (edit_distance_le2(w, k))
+        {
+            self.warn(DECL_IN_TEMPLATE, s, e, "declarations come before the first markup and are spelled exactly");
+            return;
+        }
+    }
+}
+
+const String[] DECL_WORDS = { "component", "import", "record", "prop", "state", "derived", "event", "slot" };
+
+<* Levenshtein distance <= 2, on words of at most 16 bytes (longer words never match a keyword within 2). *>
+fn bool edit_distance_le2(String a, String b)
+{
+    if (a.len > 16 || b.len > 16) return false;
+    if ((a.len > b.len ? a.len - b.len : b.len - a.len) > 2) return false;
+    uint[17] prev;
+    uint[17] cur;
+    for (uint j = 0; j <= b.len; j++) prev[j] = j;
+    for (uint i = 1; i <= a.len; i++)
+    {
+        cur[0] = i;
+        for (uint j = 1; j <= b.len; j++)
+        {
+            uint cost = a[i - 1] == b[j - 1] ? 0 : 1;
+            uint v = prev[j - 1] + cost;
+            if (prev[j] + 1 < v) v = prev[j] + 1;
+            if (cur[j - 1] + 1 < v) v = cur[j - 1] + 1;
+            cur[j] = v;
+        }
+        prev = cur;
+    }
+    return prev[b.len] <= 2;
 }
 
 <* `@(expr [: spec])` at self.pos. *>
@@ -868,6 +938,11 @@ fn void Parser.attr_string(&self, uint n, uint v)
             p = self.entity(p);
             continue;
         }
+        if (c == '\r' && self.byte(p + 1) == '\n')   // CRLF source: values keep LF only
+        {
+            p++;
+            continue;
+        }
         self.push_byte(c);
         p++;
     }
@@ -1059,8 +1134,11 @@ fn void Parser.normalize(&self, uint parent)
         {
             keep = prev && self.ast.at(prev).kind == INTERP && next && self.ast.at(next).kind == INTERP;
         }
-        if (is_template_kind(self.ast.at(c).kind)) prev = c;
-        if (keep) self.ast.append(parent, c);
+        if (keep)
+        {
+            if (is_template_kind(self.ast.at(c).kind)) prev = c;
+            self.ast.append(parent, c);
+        }
         c = next;
     }
     uint first = 0;

@@ -33,6 +33,7 @@ enum DiagCode : char (ushort number, String message)
     STRAY_CLOSE         { 1028, "closing tag without an open element" },
     UNCLOSED_BLOCK      { 1029, "unclosed '{' block" },
     INVALID_FORMAT      { 1030, "invalid format spec" },
+    DECL_IN_TEMPLATE    { 1031, "line looks like a declaration but is read as template content" },   // warning
     FILE_TOO_LARGE      { 1901, "file exceeds 4 MiB" },
     TOO_MANY_TOKENS     { 1902, "file exceeds 1000000 tokens" },
     TEMPLATE_TOO_DEEP   { 1903, "template nesting exceeds 64" },
@@ -107,6 +108,17 @@ fn sz Diags.count(&self, DiagCode code)
 <* Adds a diagnostic; once MAX_DIAGS are held, adds UI1999 and reports false (caller stops). *>
 fn bool Diags.add(&self, DiagCode code, uint start, uint end, String note)
 {
+    return self.add_with(code, ERROR, start, end, note);
+}
+
+<* Adds a warning; counts toward MAX_DIAGS like an error. *>
+fn bool Diags.add_warning(&self, DiagCode code, uint start, uint end, String note)
+{
+    return self.add_with(code, WARNING, start, end, note);
+}
+
+fn bool Diags.add_with(&self, DiagCode code, Severity severity, uint start, uint end, String note)
+{
     if (self.capped) return false;
     if (self.items.len() >= MAX_DIAGS)
     {
@@ -114,7 +126,7 @@ fn bool Diags.add(&self, DiagCode code, uint start, uint end, String note)
         self.capped = true;
         return false;
     }
-    self.items.push({ .code = code, .severity = ERROR, .start = start, .end = end, .note = note });
+    self.items.push({ .code = code, .severity = severity, .start = start, .end = end, .note = note });
     return true;
 }
 
@@ -128,7 +140,8 @@ fn void Diags.render(&self, String source, DString* out)
     {
         LineCol a = map.line_col(d.start);
         LineCol b = map.line_col(d.end);
-        out.appendf("UI%d %d:%d-%d:%d %s", d.code.number, a.line, a.col, b.line, b.col, d.code.message);
+        out.appendf("UI%d %d:%d-%d:%d %s%s", d.code.number, a.line, a.col, b.line, b.col,
+                    d.severity == WARNING ? "warning: " : "", d.code.message);
         if (d.note.len) out.appendf(": %s", d.note);
         if (d.has_related)
         {
