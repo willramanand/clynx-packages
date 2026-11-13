@@ -123,13 +123,16 @@ Extends E-D D0 (`single-dll.md:116-121`, metrics M1-M6 `:185-196`); no second ha
 - L4a no patch, before D2a: `WGPUNativeLimits.maxNonSamplerBindings` (default 1M → one 30.5 MiB shader-visible
   heap) chained on `requiredLimits` at `renderer.c3:316-329`; value from live descriptor count (16384 ≈ +0.5 MiB vs
   2048); probe mirrors engine. Heap full → bind-group create fails → check in the A/B.
+- L5/L6 MOOT (2026-11-13): offline Slang DXIL/SPIR-V (gpu-rhi.md §3). L7 → gpu-rhi.md R2.5/R3. Kept for record:
 - L5 persistent DXBC cache in vendored wgpu-hal dx12 (← D2a):
   - key SHA-256(naga HLSL, entry, profile, flags, d3dcompiler_47 version, wgpu commit);
   - file `%LOCALAPPDATA%\Ptah\<app-id>\shader-cache-v1.bin`; miss → FXC.
 - L6 DXC A/B spike (KD4 conflict: + dxcompiler / dxil DLLs; SDK copy for spike only). User OK to adopt.
 - L7 Vulkan pipeline cache (fallback backend; needs C API patch). LATER.
 
-## wgpu verdict criteria (decision rule, not decision)
+## wgpu verdict criteria — SUPERSEDED 2026-11-13
+User chose own GPU layer (gpu-rhi.md). V1-V5 become R1.7 regression guards: RHI must not exceed the wgpu label on
+V1/V2; V3 by construction. Spike `d3d12-backend.md` (never written) → see gpu-rhi.md. Original rule kept for record:
 - Inputs: label after L1 / L4 / L5, post E-D D2b, at G-W pipeline count. Dev box + Q17 second machine (iGPU).
   Never on N=1 or one machine.
 - Revisit trigger = any, after ladder:

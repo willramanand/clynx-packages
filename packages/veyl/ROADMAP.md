@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 21/60 · G-F 6/20 · G-W 1/23 · Framework 2/11 · Qual 0/15.
+Progress (`tools/roadmap-progress.py`): Engine 22/61 · G-F 6/20 · G-W 2/24 · Framework 2/11 · Qual 0/15.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages.
 
@@ -58,9 +58,11 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] E-T style transitions — engine-css-transitions.md phase B
 - [ ] E-CSS gradients multi-stop/radial, per-side border colour, justify around/evenly, baseline — engine-css-transitions.md phase A
 - [ ] 1.5P path coverage renderer — path-coverage.md
-- [ ] E-RHI design: own thin GPU layer, Slang offline shaders, pipeline caches; Vulkan vs D3D12 floor probes — gpu-rhi.md
-- [ ] E-RHI1 native D3D12 backend beside wgpu, in parallel with 1.5P / 2.5B / E-M (user 2026-11-13: start early);
-  pixel suites match wgpu oracle
+- [x] E-RHI design: own thin GPU layer, Slang, D3D12 + DComp; Vulkan vs D3D12 floor probes — gpu-rhi.md
+- [ ] E-RHI1 core: Slang toolchain + migration, D3D12 device, DComp present, quad/sprite/subpixel, recovery; pixels =
+  wgpu oracle — gpu-rhi.md R1.1-R1.7 (parallel with 1.5P / 2.5B / E-M; user 2026-11-13: start early)
+- [ ] E-RHI1b feature pipelines (1.5P, 2.5B, E-M as each lands), timestamps, cache-if-over, ship switch (wgpu →
+  test-only on Windows) — gpu-rhi.md R2.1-R2.6
 - [ ] 1.5V Levien shadow, placement on active display
 - [ ] 1.5T complex-script line breaks
 ### E4 hardening + release (G-W)
@@ -71,11 +73,12 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] 5C packaging + third-party notices
 - [ ] E-D single ptah.dll: one Rust crate → static ptah.dll (§E-D); wgpu-from-source + MemoryHints backport (L4)
   dropped 2026-11-13 (user: no working around wgpu) → E-RHI1 replaces
-- [ ] E-SB-B budget ladder (only if over) + wgpu verdict rule V1-V5 — engine-startup-idle-budgets.md SB7-SB13
+- [ ] E-SB-B budget ladder L1-L3 + L4a (only if over); verdict V1-V5 superseded by E-RHI (user 2026-11-13) → R1.7
+  regression guards — engine-startup-idle-budgets.md SB7-SB13
 - [ ] 4A workbench exercises every KEEP feature
 ### E5 non-gate (before second OS)
 - [ ] 1.5L Linux portable lane
-- [ ] E-RHI2 Vulkan backend (Linux, macOS via MoltenVK) vs wgpu oracle; then retire wgpu or keep as fallback
+- [ ] E-RHI2 Vulkan backend (Linux, macOS via MoltenVK) vs wgpu oracle; then wgpu test-only everywhere — gpu-rhi.md R3
 - [ ] TXT text stack S1-S8 — text-stack.md
 ### Gates
 - [ ] G-F framework-runtime gate → unlocks FW-D
@@ -128,7 +131,8 @@ G-F
 - [ ] 4B numbers recorded: startup, idle wakes/CPU, private/WS/GPU memory, frame p50/p95
 - [ ] Manual: user sets thresholds (C4); Q2 recorded; unqualified list reviewed
 G-W
-- [ ] Frozen `gate-w`: all G-F commands + check-native-accessibility + UIA probe + package-prototype
+- [ ] Frozen `gate-w`: all G-F commands + check-native-accessibility + UIA probe + package-prototype + check-rhi
+  (incl. RemoveDevice recovery case)
 - [ ] Budgets within thresholds vs G-F baseline
 - [ ] Manual: Q1, Q3, Q5-Q7, Q9, Q11-Q13 recorded; workbench visible review; platform-boundary decision recorded;
   unqualified list explicit
