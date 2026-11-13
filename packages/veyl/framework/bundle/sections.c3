@@ -409,6 +409,10 @@ fn LoadStatus validate_table(Container* c, Diag* d) @private
 		{
 			return d.fail(UNSUPPORTED, UI5113_UNKNOWN_REQUIRED, id, NONE, i, 4, "unknown required section");
 		}
+		if (active(KNOWN_REQUIRED_FLAG) && known && section_required_by_default(id) && !(flags & SECTION_REQUIRED))
+		{
+			return d.fail(BUNDLE_INVALID, UI5110_SECTION_TABLE, id, NONE, i, 4, "required section without REQUIRED flag");
+		}
 		if (c.section_count == MAX_SECTIONS) continue;  // only with SECTION_COUNT disabled (mutation build)
 		SectionView* s = &c.sections[c.section_count++];
 		*s = { .id = id, .flags = flags, .offset = off, .length = len };

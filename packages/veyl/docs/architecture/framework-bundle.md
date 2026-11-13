@@ -411,24 +411,24 @@ Runner `tools/check-framework-bundle.ps1 [-Fast] [-Unchecked] [-Mutation]`.
     unknown section flag bit) → `UNSUPPORTED`. Nonzero padding gap → `BUNDLE_INVALID`.
   - Blob subtables (STRS BYTES, CODE BYTES) need rec_size == 1. Sub ids = 1-based in §Sections listing order
     (`KNOWN_SUBTABLES` in `format.c3`). Unknown sub_id in a known section: range + gap checked, never read.
-  - Known section REQUIRED flag not enforced (flag only matters for unknown ids). Absent STRS → only id 0 = "".
+  - Known id the 1.0 writer flags REQUIRED (1-6, 9-15) stored without the flag → `BUNDLE_INVALID` (UI5110; lead call).
   - Writer enforces no caps (pools excepted): FW-C step 7 runs the reader over its own output.
   - `Container` holds fixed `SectionView[32]` × `SubtableView[16]` (~21 KiB); heap-allocate if stack matters.
 - Red proof: every check has a `CheckId`; `active(id)` folds to `true` unless built with `-D FW_BUNDLE_MUTATION`
   (`tools/check-framework-bundle.ps1 -Mutation`), which disables one check per fixture and requires the outcome
-  (status, code, text) to change. 53 fixtures + the every-prefix sweep (TOTAL_LENGTH off) → 54/54 red. The normal
+  (status, code, text) to change. 54 fixtures + the every-prefix sweep (TOTAL_LENGTH off) → 55/55 red. The normal
   build carries no hook.
 - Deviation: test target not in `config/targets.json` — R9 (`check-layers.py`) rejects any framework path there, so
   the runner script holds its roots. Lead: fold into the FW-C framework runner.
-- Gates (2026-11-13): `-Fast` 137/137 (84 direct + 53 fixtures); `-O1 --safe=yes` 137/137; `-O1 --safe=no`
-  137/137; mutation `-O0` + `-O1` 54/54 red; `check-portable -Fast` pass; `check-layers` 0; `tests/tools` pass.
+- Gates (2026-11-13): `-Fast` 138/138 (84 direct + 54 fixtures); `-O1 --safe=yes` 138/138; `-O1 --safe=no`
+  138/138; mutation `-O0` + `-O1` 55/55 red; `check-portable -Fast` pass; `check-layers` 0; `tests/tools` 165 OK.
 
 | Security item | Mitigation | Test |
 |---|---|---|
 | S1 size cap | len > 64 MiB or < 64 rejected before any alloc; copy, then validate the copy | `bundle_oversize_rejected_before_alloc` (tracking allocator: 0 allocations at 64 MiB + 1), `bundle cap 64 MiB accepted`, `bundle_truncated_each_prefix` |
 | S2 checked math | `add_u64` / `mul_u64` on every offset, span, table end, constant total | `count_times_size_overflow` (0x2000_0001 × 8 wraps in u32), `offset_plus_len_wrap (len)` + `(u32 wrap)`, `checked_math` edges |
 | S8 diag text | sanitize + bound, numbers only from the reader | `diag_control_chars_escaped`, `diag text bounded`, `utf8 diag text escaped` |
-| S11 unknown optional | id not known + REQUIRED clear → bounds-checked, payload never read | `unknown_optional_section_skipped` (0xFF payload), `unknown REQUIRED section` → `UNSUPPORTED` |
+| S11 unknown optional | id not known + REQUIRED clear → bounds-checked, payload never read | `unknown_optional_section_skipped` (0xFF payload), `unknown REQUIRED section` → `UNSUPPORTED`, `known required section without REQUIRED flag` → `BUNDLE_INVALID` |
 | OOM | `malloc_try` / `realloc_try`; all-or-nothing free | `read OOM → OUT_OF_MEMORY`, writer OOM at each allocation: no leak |
 
 ## Edits for lead (with this doc)

@@ -30,6 +30,7 @@ fn void container_cases(CaseList* l)
 	l.add("nonzero gap before section", &c_gap, SECTION_GAP, BUNDLE_INVALID, bundle::UI5112_GAP);
 	l.add("nonzero bytes after last section", &c_tail_gap, SECTION_GAP, BUNDLE_INVALID, bundle::UI5112_GAP);
 	l.add("unknown REQUIRED section", &c_unknown_required, UNKNOWN_REQUIRED, UNSUPPORTED, bundle::UI5113_UNKNOWN_REQUIRED);
+	l.add("known required section without REQUIRED flag", &c_known_unflagged, KNOWN_REQUIRED_FLAG, BUNDLE_INVALID, bundle::UI5110_SECTION_TABLE);
 	l.add("known section shorter than payload head", &c_short_payload, PAYLOAD_HEAD, BUNDLE_INVALID, bundle::UI5114_SUBTABLE_DIR);
 	l.add("subtables cap+1 17", &c_subs17, SUB_COUNT, BUNDLE_INVALID, bundle::UI5130_CAP);
 	l.add("payload reserved nonzero", &c_payload_reserved, SUB_RESERVED, UNSUPPORTED, bundle::UI5114_SUBTABLE_DIR);
@@ -70,6 +71,7 @@ fn char[] c_count0() => patched(fn (char[] b) { bundle::wr32(b, bundle::OFF_SECT
 fn char[] c_dup_section() => patched(fn (char[] b) { bundle::wr32(b, 64 + 16, bundle::rd32(b, 64)); });
 fn char[] c_section_flag() => patched(fn (char[] b) { bundle::wr32(b, sec_entry(b, RAW_ID) + 4, 2); });
 fn char[] c_unknown_required() => patched(fn (char[] b) { bundle::wr32(b, sec_entry(b, RAW_ID) + 4, bundle::SECTION_REQUIRED); });
+fn char[] c_known_unflagged() => patched(fn (char[] b) { bundle::wr32(b, sec_entry(b, bundle::SECTION_STRS) + 4, 0); });
 
 <* CRC: one string byte changed, CRC not restamped ("hello" → "hellp" stays valid UTF-8). *>
 fn char[] c_crc()
