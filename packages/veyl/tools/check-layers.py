@@ -465,9 +465,11 @@ class Checker:
                 name = angle.group(1).strip()
             norm = name.replace('\\', '/')
             first = norm.split('/', 1)[0]
-            local = (self.root / Path(rel).parent / norm)
+            # Build systems may add engine/framework dirs to the include path: resolve against each.
+            bases = (self.root / Path(rel).parent, self.root / 'src', self.root / 'native', self.root / 'framework')
+            hits = [b / norm for b in bases if (b / norm).is_file()]
             bad = '..' in norm.split('/') or first in ('src', 'native', 'framework', 'tests', 'third_party') \
-                or (local.is_file() and not _inside(local, self.root / 'include/ptah'))
+                or any(not _inside(h, self.root / 'include/ptah') for h in hits)
             if bad:
                 self.report(rel, lexed.line(m.start()), 'R8', f'host includes {name}; only include/ptah/*.h')
 

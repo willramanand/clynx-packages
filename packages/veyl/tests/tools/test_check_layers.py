@@ -48,6 +48,9 @@ class FixtureTests(unittest.TestCase):
     def test_r8_c3_host_module_and_paths(self):
         self.assert_reported('r8', ['bindings/c3/shim.c3:1', 'bindings/c3/shim.c3:2'])
 
+    def test_r8_c_host_includes_resolved_against_engine_dirs(self):
+        self.assert_reported('r8', ['apps/c/main.c:3', 'apps/c/main.c:4'])
+
     def test_r7_root_embed_and_multi_arg_exec(self):
         self.assert_reported('r7', ['framework/fw/a.c3:6', 'framework/fw/a.c3:7', 'framework/fw/a.c3:8'])
 
