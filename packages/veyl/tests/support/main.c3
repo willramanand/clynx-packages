@@ -76,6 +76,7 @@ import view_cache_metadata_checks;
 import hit_test_checks;
 import decode_pixels_checks;
 import file_read_checks;
+import image_cache_checks;
 import focus_action_checks,tab_group_checks;
 import view_cache_nested_checks;
 import view_cache_list_checks,view_cache_decoration_checks;
@@ -227,6 +228,7 @@ fn int main()
     hit_test_checks::run();
     decode_pixels_checks::run();
     file_read_checks::run();
+    image_cache_checks::run();
     list_state_checks::run();
     clipboard_item_checks::run();
     typography_checks::run(); test_context_checks::run(); window_chrome_checks::run();
