@@ -20,7 +20,8 @@ imports no engine module (D22); std only (stdx allowed, unused so far).
   capture, whitespace normalization (extra file vs spec map: keeps parser.c3 reviewable).
 - Tests: `tests/framework/compiler/main.c3`, `tests/framework/compiler/parse/{parse_checks.c3,*.uix,*.ast}`.
 - Runner: `tools/check-framework.ps1` (`-Fast` → `-O0`, else `-O1`; `--safe=yes` unless `-Unchecked`; `-Update`
-  rewrites goldens), called by `tools/check-portable.ps1` after the engine suite (not for `-Entry` / `-Wave`).
+  rewrites goldens), called by `tools/check-portable.ps1` after the engine suite (not for `-Entry` / `-Wave`), followed
+  by `tools/check-framework-bundle.ps1` (target `frameworkTargets.bundle-checks`).
   Target = `config/targets.json` `frameworkTargets.compiler-checks`; R9 (`tools/check-layers.py`) keeps engine targets
   free of framework paths and framework targets free of engine paths.
 
@@ -136,10 +137,10 @@ with the named test:
 | stray-declaration warning removed | misspelled / late declaration warns |
 
 ### Verification (FW-C1)
-- `tools/check-framework.ps1 -Fast` (-O0 --safe=yes) and `tools/check-framework.ps1` (-O1 --safe=yes): 95 checks
-  green (7 goldens; 6,897 prefixes + 89,570 byte mutations under invariants; 17 cap ±1 pairs; diag cap; 28 unit
-  cases). -O1 run ≈ 5 s.
-- `tools/check-portable.ps1 -Fast`: engine suite + framework checks green.
-- `python -I tools/check-layers.py` clean; `python -I -m unittest discover -s tests/tools`: 157 OK (adds R9
+- `tools/check-framework.ps1 -Fast` (-O0 --safe=yes) and `tools/check-framework.ps1` (-O1 --safe=yes): 107 checks
+  green (7 goldens; 6,949 prefixes + 90,246 byte mutations under invariants; 17 cap ±1 pairs; 4 deep-nesting runs; diag cap;
+  36 unit cases). -O1 run ≈ 5 s.
+- `tools/check-portable.ps1 -Fast`: engine suite + framework compiler + bundle checks green.
+- `python -I tools/check-layers.py` clean; `python -I -m unittest discover -s tests/tools`: 166 OK (adds R9
   framework-target test).
 - Not claimed: LSP/UTF-16 columns, import/manifest caps (FW-C6), fuzzing beyond the corpus mutations.
