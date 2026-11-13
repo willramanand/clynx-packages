@@ -98,8 +98,11 @@ stmts     = stmt { ";" stmt } ;  stmt = ID "=" expr | "if" "(" expr ")" "{" stmt
 - Optionals: `T?` used as `T` = `UI2104`. Use `x ?? d`, `x?.f` (→ optional), `has(x)`. No flow narrowing in v1 (D4).
 - Interpolation in text and attribute strings: `Hi @user.name`, `@(n:,d)`. Spec mini-language: i64 `d ,d 0Nd x X`;
   f64 `.Nf .N%`; strings none. N ≤ 64. Invariant output (`.` decimal, `,` grouping); locale later (D16). bool → `true`/`false`.
+  `str(f64)` and bare f64 interpolation = shortest round-trip, `.` decimal, no grouping, exponent form outside
+  [1e-6, 1e21) (ECMAScript Number::toString; framework-bundle.md B2).
 - Builtins (fixed, deterministic, pure; additions need decision entry, F3):
-  `min max clamp abs round floor ceil` (num) · `f64(i) i64(f) str(x)` · `len empty trim contains starts_with ends_with`
+  `min max clamp abs round floor ceil` (num; `round` = half away from zero, f64→f64; `clamp` lo > hi → hi, B2) ·
+  `f64(i) i64(f) str(x)` · `len empty trim contains starts_with ends_with`
   (string; `len` = Unicode scalars, D14) · `len empty` (list/model) · `has` · `fmt(x, "spec")` · `plural(n, one, other)`.
 - Totality (D3): every well-typed expression yields a value, never traps.
   - i64 `+ - *`, unary `-` saturate to i64 range.
@@ -364,7 +367,8 @@ New (framework layer, modules under `fw` only, R1; K5 `two-track-plan.md:233`):
 - `framework/compiler/style/{css_parse,support_table,selectors,cascade,utilities,tokens,programs}.c3`
 - `framework/compiler/lang/ir.c3` (logical bundle input)
 - `framework/cli/main.c3` (`ptah check|build|migrate`; LSP later in FW-F/G)
-- `framework/compiler/lang/primitives.json` (built-in element + a11y schemas + initial styles, plugin metadata shape)
+- `framework/bundle/primitives.json` (built-in element + a11y schemas + initial styles, plugin metadata shape; shared
+  by compiler + runtime, framework-bundle.md B9)
 
 Compiler imports no engine module (D22): support table names engine fields as data, FW-D maps them;
 `tools/check-support-table.py` (stdlib, `python -I`) diffs names vs `src/ui/style/values.c3:23`.
