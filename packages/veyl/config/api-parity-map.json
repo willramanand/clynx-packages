@@ -19921,6 +19921,735 @@
           "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::titlebar_double_click",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_move_tab_to_new_window",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_merge_all_windows",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_select_previous_tab",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_select_next_tab",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_toggle_tab_bar",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::merge_all_windows",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::move_tab_to_new_window",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::toggle_window_tab_overview",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_tabbing_identifier",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::native_window_state",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::restore_native_window_state",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::get_raw_handle",
+      "status": "out_of_scope",
+      "reason": "Public raw HWND access is withheld by design: AGENTS.md keeps raw platform ABI private.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: raw HWND kept private by design (AGENTS.md: raw platform ABI stays private)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::inner_window_bounds",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::request_decorations",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::show_window_menu",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::start_window_move",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::can_start_external_drag",
+      "status": "out_of_scope",
+      "reason": "Pinned gpui_windows uses the trait defaults (false); no Windows source-side OS drag.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: not overridden by pinned gpui_windows (trait default); no Windows behavior to match"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::start_external_drag",
+      "status": "out_of_scope",
+      "reason": "Pinned gpui_windows uses the trait defaults (false); no Windows source-side OS drag.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: not overridden by pinned gpui_windows (trait default); no Windows behavior to match"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::start_window_resize",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_exclusive_zone",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_exclusive_edge",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_input_region",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::window_decorations",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_app_id",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::map_window",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::window_controls",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_client_inset",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_client_corner_radii",
+      "status": "out_of_scope",
+      "reason": "Linux/Wayland client-side decoration, layer-shell, input-region and app-id hooks; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::gpu_specs",
+      "status": "partial",
+      "reason": "The Windows backend selects a D3D12 instance (gpu_backend) and wgpu adapter; no GpuSpecs value (device/driver names) is exposed.",
+      "implementation": [
+        {
+          "path": "src/platform/windows/gpu_backend.c3",
+          "detail": "D3D12 instance preference"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/abi/wgpu.c3",
+          "detail": "wgpu capabilities"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::update_ime_position",
+      "status": "adapted",
+      "reason": "Host.sync_text_input and AnyWindowHandle.text_caret place the IME candidate window at the caret.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_dpi.c3",
+          "detail": "sync_text_input / text_caret"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/desktop_dpi.c3",
+          "detail": "text caret"
+        },
+        {
+          "path": "tests/platform/windows/composing_field.c3",
+          "detail": "composing field"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::insets",
+      "status": "out_of_scope",
+      "reason": "Mobile safe-area, back gesture and soft-keyboard hooks (Android/iOS).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: mobile/web only (insets, soft keyboard, back, viewport, app lifecycle)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_insets_changed",
+      "status": "out_of_scope",
+      "reason": "Mobile safe-area, back gesture and soft-keyboard hooks (Android/iOS).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: mobile/web only (insets, soft keyboard, back, viewport, app lifecycle)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_back_handler",
+      "status": "out_of_scope",
+      "reason": "Mobile safe-area, back gesture and soft-keyboard hooks (Android/iOS).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: mobile/web only (insets, soft keyboard, back, viewport, app lifecycle)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_back_enabled",
+      "status": "out_of_scope",
+      "reason": "Mobile safe-area, back gesture and soft-keyboard hooks (Android/iOS).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: mobile/web only (insets, soft keyboard, back, viewport, app lifecycle)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::show_soft_keyboard",
+      "status": "out_of_scope",
+      "reason": "Mobile safe-area, back gesture and soft-keyboard hooks (Android/iOS).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: mobile/web only (insets, soft keyboard, back, viewport, app lifecycle)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::hide_soft_keyboard",
+      "status": "out_of_scope",
+      "reason": "Mobile safe-area, back gesture and soft-keyboard hooks (Android/iOS).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: mobile/web only (insets, soft keyboard, back, viewport, app lifecycle)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::text_input_state_changed",
+      "status": "out_of_scope",
+      "reason": "Mobile safe-area, back gesture and soft-keyboard hooks (Android/iOS).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: mobile/web only (insets, soft keyboard, back, viewport, app lifecycle)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::play_system_bell",
+      "status": "missing",
+      "reason": "No system bell: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::a11y_init",
+      "status": "adapted",
+      "reason": "WindowServices.a11y_install registers the UIA provider with typed Semantics sources.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "AccessibilityInstallFn"
+        },
+        {
+          "path": "src/platform/windows/accessibility/window.c3",
+          "detail": "Windows UIA window"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/accessibility.c3",
+          "detail": "accessibility install"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::a11y_tree_update",
+      "status": "adapted",
+      "reason": "WindowServices.a11y_publish publishes a typed semantics frame to the provider.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "AccessibilityPublishFn"
+        },
+        {
+          "path": "src/platform/windows/accessibility/window.c3",
+          "detail": "Windows UIA window"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/accessibility.c3",
+          "detail": "accessibility publish"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::a11y_update_window_bounds",
+      "status": "partial",
+      "reason": "Window bounds reach UIA through the published frame; there is no standalone update_window_bounds call.",
+      "implementation": [
+        {
+          "path": "src/platform/windows/accessibility/window.c3",
+          "detail": "Windows UIA window"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/accessibility.c3",
+          "detail": "accessibility publish"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::as_test",
+      "status": "out_of_scope",
+      "reason": "cfg(test / test-support / bench-support) hooks.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: test-support only (cfg test / test-support / bench-support)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::render_to_image",
+      "status": "out_of_scope",
+      "reason": "cfg(test / test-support / bench-support) hooks.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: test-support only (cfg test / test-support / bench-support)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformHeadlessRenderer::method::render_scene_to_image",
+      "status": "out_of_scope",
+      "reason": "cfg(test / test-support) headless renderer trait.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: test-support only (cfg test / test-support / bench-support)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformHeadlessRenderer::method::render_scene",
+      "status": "out_of_scope",
+      "reason": "cfg(test / test-support) headless renderer trait.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: test-support only (cfg test / test-support / bench-support)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformHeadlessRenderer::method::sprite_atlas",
+      "status": "out_of_scope",
+      "reason": "cfg(test / test-support) headless renderer trait.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: test-support only (cfg test / test-support / bench-support)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDispatcher::method::is_main_thread",
+      "status": "missing",
+      "reason": "No public main-thread query: runtime thread checks are internal (clock/thread_id helpers in the backend).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDispatcher::method::dispatch",
+      "status": "partial",
+      "reason": "App background jobs run on a worker pool with BackgroundPriority; no raw runnable dispatch API.",
+      "implementation": [
+        {
+          "path": "src/core/background.c3",
+          "detail": "background pool"
+        },
+        {
+          "path": "src/core/background_priority.c3",
+          "detail": "BackgroundPriority"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/background.c3",
+          "detail": "background jobs"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDispatcher::method::dispatch_on_main_thread",
+      "status": "partial",
+      "reason": "Background results and deferred work are delivered on the main thread through App wake/pump; no arbitrary-runnable main-thread dispatch.",
+      "implementation": [
+        {
+          "path": "src/core/background.c3",
+          "detail": "pump_background / waker"
+        },
+        {
+          "path": "src/platform/wake.c3",
+          "detail": "wake Signal"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/background.c3",
+          "detail": "main-thread delivery"
+        },
+        {
+          "path": "tests/support/wake.c3",
+          "detail": "wake support"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDispatcher::method::dispatch_after",
+      "status": "partial",
+      "reason": "Deferred.reschedule_after and background timers fire after a delay on the main loop; no runnable dispatch_after.",
+      "implementation": [
+        {
+          "path": "src/core/timers.c3",
+          "detail": "Deferred.reschedule_after / timers"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/timers.c3",
+          "detail": "timers"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDispatcher::method::dispatch_on_main_thread_when_idle",
+      "status": "missing",
+      "reason": "No idle-queue dispatch, idle budget, public monotonic now or timer-resolution guard: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDispatcher::method::idle_time_remaining",
+      "status": "missing",
+      "reason": "No idle-queue dispatch, idle budget, public monotonic now or timer-resolution guard: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDispatcher::method::spawn_realtime",
+      "status": "partial",
+      "reason": "open_dedicated runs a dedicated thread job with cancel/status; it is not elevated to real-time priority.",
+      "implementation": [
+        {
+          "path": "src/core/dedicated.c3",
+          "detail": "open_dedicated / Dedicated"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/dedicated.c3",
+          "detail": "dedicated thread"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformDispatcher::method::now",
+      "status": "missing",
+      "reason": "No idle-queue dispatch, idle budget, public monotonic now or timer-resolution guard: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
     }
   ]
 }
