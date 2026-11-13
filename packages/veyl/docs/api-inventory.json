@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "ed61670dc45599f26cbb06fce1ff2a39ea6c5c23208eaa1ebe861d3cd04e95d3",
+  "parity_map_digest": "29f8e86ec84d2bc2c6954479353ab3e2a7b37c64227142e129f93085b4d779dd",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -24277,7 +24277,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/debug_overlay.rs::DebugFrameOverlayMode::method::next",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No frame-time debug overlay.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -48838,7 +48848,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gestures.rs::OngoingScroll::method::filter",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No dominant-axis scroll filter; input::ScrollEvent carries raw delta and touch_phase.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -48858,7 +48878,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gestures.rs::PlatformGestures::method::native_recognizers",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Trait default (empty); gpui_windows does not implement PlatformGestures.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -48878,7 +48908,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gestures.rs::PlatformGestures::method::tuning",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Trait default; gpui_windows does not implement PlatformGestures.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -48978,7 +49018,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gestures.rs::ScrollPhysics::method::android",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Android-only scroll physics preset.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -48998,7 +49048,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/gestures.rs::ScrollPhysics::method::ios",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "iOS-only scroll physics preset.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -53596,7 +53656,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/inspector.rs::FunctionReflection::method::invoke",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Inspector reflection helper (developer tool).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -53644,7 +53714,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/inspector.rs::Inspector::method::active_element_id",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Inspector developer tool; not part of the shipped Windows app.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -53692,7 +53772,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/inspector.rs::Inspector::method::is_picking",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Inspector developer tool.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -53740,7 +53830,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/inspector.rs::Inspector::method::render_inspector_states",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Inspector developer tool.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -53812,7 +53912,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/inspector.rs::Inspector::method::start_picking",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Inspector developer tool.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -111714,7 +111824,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/svg_renderer.rs::SvgRenderer::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "svg::Registry.init and Cache init create the renderer state.",
+        "implementation": [
+          {
+            "path": "src/assets/svg/document.c3",
+            "detail": "document.c3:18 struct Registry { Registry* anchor; Leases leases; uint thread; b"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/assets/svg/document.c3",
+            "detail": "document.c3:18 struct Registry { Registry* anchor; Leases leases; uint thread; b"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -111734,7 +111859,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/svg_renderer.rs::SvgRenderer::method::parse_svg",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "svg::parse(registry, bytes) yields a Document.",
+        "implementation": [
+          {
+            "path": "src/assets/svg/document.c3",
+            "detail": "document.c3:38 fn Document? parse(Registry* registry,String bytes)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/assets/svg/document.c3",
+            "detail": "document.c3:38 fn Document? parse(Registry* registry,String bytes)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -111774,7 +111914,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/svg_renderer.rs::SvgRenderer::method::render_parsed",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Document.rasterize(images, size, mode).",
+        "implementation": [
+          {
+            "path": "src/assets/svg/document.c3",
+            "detail": "document.c3:61 fn image::Owner? Document.rasterize(self,image::Registry* images,"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/assets/svg/document.c3",
+            "detail": "document.c3:61 fn image::Owner? Document.rasterize(self,image::Registry* images,"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -111794,7 +111949,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/svg_renderer.rs::SvgRenderer::method::render_single_frame",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Cache.rasterize(path, size, mode) renders one frame with caching.",
+        "implementation": [
+          {
+            "path": "src/assets/svg/cache.c3",
+            "detail": "cache.c3:98 fn image::Owner? Cache.rasterize(&self,String path,image::Size size,"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/assets/svg/cache.c3",
+            "detail": "cache.c3:98 fn image::Owner? Cache.rasterize(&self,String path,image::Size size,"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -112274,7 +112444,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/taffy.rs::AvailableSpace::method::min_size",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "layout min_size() yields the min-content SpaceSize.",
+        "implementation": [
+          {
+            "path": "src/ui/layout/measurement.c3",
+            "detail": "measurement.c3:18 fn SpaceSize min_size() => {min_content(),min_content()};"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/layout/measurement.c3",
+            "detail": "measurement.c3:18 fn SpaceSize min_size() => {min_content(),min_content()};"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -119885,7 +120070,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/util.rs::FluentBuilder::method::map",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No closure-based builder combinator; C3 callers branch with plain if.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -119905,7 +120100,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/util.rs::FluentBuilder::method::when",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No closure-based conditional builder; plain if.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -119925,7 +120130,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/util.rs::FluentBuilder::method::when_else",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No closure-based conditional builder; plain if/else.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -119945,7 +120160,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/util.rs::FluentBuilder::method::when_none",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No Option-based conditional builder.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -119965,7 +120190,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/util.rs::FluentBuilder::method::when_some",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No Option-based conditional builder.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -119985,7 +120220,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/util.rs::FutureExt::method::with_timeout",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Task.block_with_timeout and Context.sleep_until bound waits; no future combinator.",
+        "implementation": [
+          {
+            "path": "src/core/task_values.c3",
+            "detail": "task_values.c3:123 fn ResultType? Task.block_with_timeout(self, ulong timeout_ms"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/task_values.c3",
+            "detail": "task_values.c3:123 fn ResultType? Task.block_with_timeout(self, ulong timeout_ms"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -135361,7 +135611,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window/a11y.rs::A11ySubtreeBuilder::method::parent_node",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "accessibility Frame.push opens the parent node; no mutable parent accessor.",
+        "implementation": [
+          {
+            "path": "src/accessibility/frame.c3",
+            "detail": "frame.c3:21 fn bool? Frame.push(self,NodeId id,Role role,bool synthetic=false)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/accessibility/frame.c3",
+            "detail": "frame.c3:21 fn bool? Frame.push(self,NodeId id,Role role,bool synthetic=false)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -135381,7 +135646,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window/a11y.rs::A11ySubtreeBuilder::method::push_child",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Frame.push/leaf with synthetic=true adds a synthetic child node.",
+        "implementation": [
+          {
+            "path": "src/accessibility/frame.c3",
+            "detail": "frame.c3:42 fn bool? Frame.leaf(self,NodeId id,Role role,bool synthetic=false)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/accessibility/frame.c3",
+            "detail": "frame.c3:42 fn bool? Frame.leaf(self,NodeId id,Role role,bool synthetic=false)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -135401,7 +135681,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window/a11y.rs::A11ySubtreeBuilder::method::synthetic_node_id",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "synthetic_id(parent, key) derives a stable child id.",
+        "implementation": [
+          {
+            "path": "src/accessibility/lifetime.c3",
+            "detail": "lifetime.c3:87 fn NodeId synthetic_id(NodeId parent,ulong key) => derive_id(pare"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/accessibility/lifetime.c3",
+            "detail": "lifetime.c3:87 fn NodeId synthetic_id(NodeId parent,ulong key) => derive_id(pare"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -135990,7 +136285,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/window/prompts.rs::PromptHandle::method::with_view",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "Only native PromptOptions prompts; no custom prompt view handle.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -177379,13 +177684,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 1828,
+    "reviewed_items": 1854,
     "statuses": {
-      "adapted": 886,
-      "missing": 486,
-      "out_of_scope": 175,
-      "partial": 281,
-      "unreviewed": 3349
+      "adapted": 892,
+      "missing": 494,
+      "out_of_scope": 184,
+      "partial": 284,
+      "unreviewed": 3323
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

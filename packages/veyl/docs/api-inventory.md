@@ -23,7 +23,7 @@ The [JSON inventory](api-inventory.json) retains every item, source identity, sk
 |---|---:|
 | lexical items | 5177 |
 | review eligible candidates | 4166 |
-| reviewed items | 1828 |
+| reviewed items | 1854 |
 | skipped records | 1579 |
 | unresolved records | 2156 |
 
@@ -43,16 +43,7 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::app::headless_app_context` | 14 | 18 |
 | `gpui::profiler::actions` | 9 | 18 |
 | `gpui::profiler::hang` | 8 | 48 |
-| `gpui::util` | 6 | 17 |
-| `gpui::gestures` | 5 | 63 |
-| `gpui::inspector::conditional` | 4 | 17 |
-| `gpui::svg_renderer` | 4 | 15 |
-| `gpui::window::a11y` | 3 | 38 |
 | `gpui::platform::visual_test` | 2 | 3 |
-| `gpui::debug_overlay` | 1 | 13 |
-| `gpui::inspector::inspector_reflection` | 1 | 6 |
-| `gpui::taffy` | 1 | 15 |
-| `gpui::window::prompts` | 1 | 15 |
 
 ## Reviewed seed mappings
 
@@ -379,6 +370,7 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `Colors::get_global` | partial | Theme is a plain value; no global Colors accessor. [src/kit/theme.c3](../src/kit/theme.c3), [src/kit/theme.c3](../src/kit/theme.c3) |
 | `Colors::light` | partial | kit::theme light() Theme. [src/kit/theme.c3](../src/kit/theme.c3), [src/kit/theme.c3](../src/kit/theme.c3) |
 | `DefaultColors::default_colors` | partial | No DefaultColors trait; Theme defaults only. [src/kit/theme.c3](../src/kit/theme.c3), [src/kit/theme.c3](../src/kit/theme.c3) |
+| `DebugFrameOverlayMode::next` | missing | No frame-time debug overlay. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
 | `AnyElement::downcast_mut` | missing | AnyElement type-erased borrow is private (begin_borrow); only value_type() is public. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
 | `AnyElement::layout_as_root` | adapted | ManualElement.layout_as_root. [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3), [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3) |
 | `AnyElement::paint` | adapted | ManualElement.paint. [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3), [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3) |
@@ -829,6 +821,11 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `Size::scale` | missing | C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none. [docs/api-audit/missing-batch2.md](../docs/api-audit/missing-batch2.md) |
 | `Size::to_device_pixels` | missing | C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No Pixels/DevicePixels newtypes: Size is converted inside layout resolution (LayoutOptions scale, snap) with no public conversion. [docs/api-audit/missing-batch2.md](../docs/api-audit/missing-batch2.md) |
 | `Size::to_pixels` | missing | C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No Pixels/DevicePixels newtypes: Size is converted inside layout resolution (LayoutOptions scale, snap) with no public conversion. [docs/api-audit/missing-batch2.md](../docs/api-audit/missing-batch2.md) |
+| `OngoingScroll::filter` | missing | No dominant-axis scroll filter; input::ScrollEvent carries raw delta and touch_phase. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `PlatformGestures::native_recognizers` | out_of_scope | Trait default (empty); gpui_windows does not implement PlatformGestures. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `PlatformGestures::tuning` | out_of_scope | Trait default; gpui_windows does not implement PlatformGestures. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `ScrollPhysics::android` | out_of_scope | Android-only scroll physics preset. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `ScrollPhysics::ios` | out_of_scope | iOS-only scroll physics preset. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
 | `ReadGlobal::global` | adapted | globals::get{T}(app) copy read or @read scope. [src/core/global_values.c3](../src/core/global_values.c3), [src/core/global_values.c3](../src/core/global_values.c3) |
 | `UpdateGlobal::set_global` | adapted | globals::set{T}(app, value). [src/core/global_values.c3](../src/core/global_values.c3), [src/core/global_values.c3](../src/core/global_values.c3) |
 | `UpdateGlobal::update_global` | adapted | globals::@update{T}(app) scoped body. [src/core/global_values.c3](../src/core/global_values.c3), [src/core/global_values.c3](../src/core/global_values.c3) |
@@ -868,6 +865,11 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `EntityInputHandler::text_input_editable_range` | missing | No editable-range request kind. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
 | `EntityInputHandler::text_length_utf16` | missing | No text-length request kind. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
 | `EntityInputHandler::unmark_text` | adapted | Kind.UNMARK. [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3), [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3) |
+| `FunctionReflection::invoke` | out_of_scope | Inspector reflection helper (developer tool). [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Inspector::active_element_id` | out_of_scope | Inspector developer tool; not part of the shipped Windows app. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Inspector::is_picking` | out_of_scope | Inspector developer tool. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Inspector::render_inspector_states` | out_of_scope | Inspector developer tool. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Inspector::start_picking` | out_of_scope | Inspector developer tool. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
 | `ClickEvent::click_count` | adapted | Click.down.click_count. [src/input/listeners/values.c3](../src/input/listeners/values.c3), [src/input/listeners/values.c3](../src/input/listeners/values.c3) |
 | `ClickEvent::first_focus` | missing | No first_focus flag on click events. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
 | `ClickEvent::is_keyboard` | adapted | Click.source == ClickSource.KEYBOARD. [src/input/listeners/values.c3](../src/input/listeners/values.c3), [src/input/listeners/values.c3](../src/input/listeners/values.c3) |
@@ -1531,6 +1533,11 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `Subscription::detach` | adapted | Subscription.detach clears the handle while the registration stays live. [src/core/window_observer_activation.c3](../src/core/window_observer_activation.c3), [src/core/window_observer_activation.c3](../src/core/window_observer_activation.c3) |
 | `Subscription::join` | missing | No combine-two-subscriptions helper. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
 | `Subscription::new` | missing | Handles come only from registrations; no callback-on-cancel constructor. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `SvgRenderer::new` | adapted | svg::Registry.init and Cache init create the renderer state. [src/assets/svg/document.c3](../src/assets/svg/document.c3), [src/assets/svg/document.c3](../src/assets/svg/document.c3) |
+| `SvgRenderer::parse_svg` | adapted | svg::parse(registry, bytes) yields a Document. [src/assets/svg/document.c3](../src/assets/svg/document.c3), [src/assets/svg/document.c3](../src/assets/svg/document.c3) |
+| `SvgRenderer::render_parsed` | adapted | Document.rasterize(images, size, mode). [src/assets/svg/document.c3](../src/assets/svg/document.c3), [src/assets/svg/document.c3](../src/assets/svg/document.c3) |
+| `SvgRenderer::render_single_frame` | adapted | Cache.rasterize(path, size, mode) renders one frame with caching. [src/assets/svg/cache.c3](../src/assets/svg/cache.c3), [src/assets/svg/cache.c3](../src/assets/svg/cache.c3) |
+| `AvailableSpace::min_size` | adapted | layout min_size() yields the min-content SpaceSize. [src/ui/layout/measurement.c3](../src/ui/layout/measurement.c3), [src/ui/layout/measurement.c3](../src/ui/layout/measurement.c3) |
 | `Font::bold` | partial | Font weight field and font(weight) ctor; no bold() builder. [src/text/font.c3](../src/text/font.c3), [src/text/font.c3](../src/text/font.c3) |
 | `Font::italic` | partial | Slant.ITALIC via font(slant); no italic() builder. [src/text/font.c3](../src/text/font.c3), [src/text/font.c3](../src/text/font.c3) |
 | `FontMetrics::ascent` | adapted | FontMetrics.at_size scales ascent. [src/text/metrics.c3](../src/text/metrics.c3), [src/text/metrics.c3](../src/text/metrics.c3) |
@@ -1612,6 +1619,12 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `LineWrapper::truncate_line` | adapted | Use cached isolated widths; START removes through next scalar boundary, END trims trailing whitespace/punctuation, MIDDLE budgets remaining content2:1 front/back; splice affix and update TextRun lengths/styles. Copied bounded outputs and explicit checked handle release replace borrowed iterators/Cow/Drop. Scalar truncation semantics are distinct from grapheme-safe wrap and from final shaped-fit Atlas safeguards. No selected-operation gap under copied bounded output/exclusive cache adaptations. Worker reports all four final focused live O1 modes passed; broader platform/performance/IME/accessibility qualification remains deferred. [src/text/wrapper/truncate.c3](../src/text/wrapper/truncate.c3), [src/text/wrapper/plans.c3](../src/text/wrapper/plans.c3), [src/platform/windows/wrapper_width.c3](../src/platform/windows/wrapper_width.c3), [tests/unit/line_wrapper.c3](../tests/unit/line_wrapper.c3), [tests/support/line_wrapper.c3](../tests/support/line_wrapper.c3), [tests/platform/windows/line_wrapper.c3](../tests/platform/windows/line_wrapper.c3), [docs/validation-history.md](../docs/validation-history.md), [docs/text-service-parity-review.json](../docs/text-service-parity-review.json) |
 | `LineWrapper::truncate_wrapped_line` | adapted | For <=1 lines or START delegate flat width*max-lines; MIDDLE delegates one width; otherwise track word-wrap boundaries, source indent and final-line affix cut, then splice text/styles. Copied bounded outputs and explicit checked handle release replace borrowed iterators/Cow/Drop. Scalar truncation semantics are distinct from grapheme-safe wrap and from final shaped-fit Atlas safeguards. No selected-operation gap under copied bounded output/exclusive cache adaptations. Worker reports all four final focused live O1 modes passed; broader platform/performance/IME/accessibility qualification remains deferred. [src/text/wrapper/truncate.c3](../src/text/wrapper/truncate.c3), [src/text/wrapper/plans.c3](../src/text/wrapper/plans.c3), [src/platform/windows/wrapper_width.c3](../src/platform/windows/wrapper_width.c3), [tests/unit/line_wrapper.c3](../tests/unit/line_wrapper.c3), [tests/support/line_wrapper.c3](../tests/support/line_wrapper.c3), [tests/platform/windows/line_wrapper.c3](../tests/platform/windows/line_wrapper.c3), [docs/validation-history.md](../docs/validation-history.md), [docs/text-service-parity-review.json](../docs/text-service-parity-review.json) |
 | `LineWrapper::wrap_line` | adapted | Concatenate text and inline-element placeholders; walk Unicode breaks/grapheme boundaries using cached isolated scalar widths plus explicit element widths; yield UTF8 boundaries with continuation indentation. Copied bounded outputs and explicit checked handle release replace borrowed iterators/Cow/Drop. Scalar truncation semantics are distinct from grapheme-safe wrap and from final shaped-fit Atlas safeguards. No selected-operation gap under copied bounded output/exclusive cache adaptations. Worker reports all four final focused live O1 modes passed; broader platform/performance/IME/accessibility qualification remains deferred. [src/text/wrapper/wrap.c3](../src/text/wrapper/wrap.c3), [src/text/wrapper/plans.c3](../src/text/wrapper/plans.c3), [src/platform/windows/wrapper_width.c3](../src/platform/windows/wrapper_width.c3), [tests/unit/line_wrapper.c3](../tests/unit/line_wrapper.c3), [tests/support/line_wrapper.c3](../tests/support/line_wrapper.c3), [tests/platform/windows/line_wrapper.c3](../tests/platform/windows/line_wrapper.c3), [docs/validation-history.md](../docs/validation-history.md), [docs/text-service-parity-review.json](../docs/text-service-parity-review.json) |
+| `FluentBuilder::map` | missing | No closure-based builder combinator; C3 callers branch with plain if. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `FluentBuilder::when` | missing | No closure-based conditional builder; plain if. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `FluentBuilder::when_else` | missing | No closure-based conditional builder; plain if/else. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `FluentBuilder::when_none` | missing | No Option-based conditional builder. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `FluentBuilder::when_some` | missing | No Option-based conditional builder. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `FutureExt::with_timeout` | partial | Task.block_with_timeout and Context.sleep_until bound waits; no future combinator. [src/core/task_values.c3](../src/core/task_values.c3), [src/core/task_values.c3](../src/core/task_values.c3) |
 | `AnyView::cached` | partial | CachedView/CacheDependencies track view-cache reuse; no AnyView.cached style toggle. [src/ui/views/cache_lifetime.c3](../src/ui/views/cache_lifetime.c3), [src/ui/views/cache_lifetime.c3](../src/ui/views/cache_lifetime.c3) |
 | `AnyView::downcast` | partial | AnyView carries Info.value_type; typed access validates the concrete type. [src/ui/view/any.c3](../src/ui/view/any.c3), [src/ui/view/any.c3](../src/ui/view/any.c3) |
 | `AnyView::downgrade` | adapted | AnyView.downgrade yields AnyWeakView. [src/ui/view/any.c3](../src/ui/view/any.c3), [src/ui/view/any.c3](../src/ui/view/any.c3) |
@@ -1886,6 +1899,10 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `WindowHandle::read_with` | adapted | Same scoped WindowHandle.@read macro: the body receives the readonly entity Context, with output via captured variables. [src/ui/window/typed.c3](../src/ui/window/typed.c3), [tests/unit/windows.c3](../tests/unit/windows.c3) |
 | `WindowHandle::root` | out_of_scope | Pinned item is cfg(any(test, feature = "test-support")) test-only; WindowHandle.root_clone covers the production need. [docs/api-audit/missing-batch1.md](../docs/api-audit/missing-batch1.md) |
 | `WindowHandle::update` | adapted | WindowHandle.@update(app){ body(model, window) } scoped macro gives entity and window Contexts with checked generation; no closure and no generic AppContext C. [src/ui/window/typed.c3](../src/ui/window/typed.c3), [tests/unit/current_window.c3](../tests/unit/current_window.c3), [tests/unit/windows.c3](../tests/unit/windows.c3) |
+| `A11ySubtreeBuilder::parent_node` | partial | accessibility Frame.push opens the parent node; no mutable parent accessor. [src/accessibility/frame.c3](../src/accessibility/frame.c3), [src/accessibility/frame.c3](../src/accessibility/frame.c3) |
+| `A11ySubtreeBuilder::push_child` | partial | Frame.push/leaf with synthetic=true adds a synthetic child node. [src/accessibility/frame.c3](../src/accessibility/frame.c3), [src/accessibility/frame.c3](../src/accessibility/frame.c3) |
+| `A11ySubtreeBuilder::synthetic_node_id` | adapted | synthetic_id(parent, key) derives a stable child id. [src/accessibility/lifetime.c3](../src/accessibility/lifetime.c3), [src/accessibility/lifetime.c3](../src/accessibility/lifetime.c3) |
+| `PromptHandle::with_view` | missing | Only native PromptOptions prompts; no custom prompt view handle. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
 
 ## Unreviewed candidate methods
 
@@ -2101,17 +2118,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/app/visual_test_context.rs:354](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/visual_test_context.rs#L354) | `VisualTestAppContext::wait_for` | module gpui::app::visual_test_context: cfg ( all ( target_os = "macos" , any ( test , feature = "test-support" ) ) ) |
 | [crates/gpui/src/app/visual_test_context.rs:384](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/visual_test_context.rs#L384) | `VisualTestAppContext::capture_screenshot` | module gpui::app::visual_test_context: cfg ( all ( target_os = "macos" , any ( test , feature = "test-support" ) ) ); cfg ( any ( test , feature = "test-support" ) ) |
 | [crates/gpui/src/app/visual_test_context.rs:390](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/visual_test_context.rs#L390) | `VisualTestAppContext::wait_for_animations` | module gpui::app::visual_test_context: cfg ( all ( target_os = "macos" , any ( test , feature = "test-support" ) ) ) |
-| [crates/gpui/src/debug_overlay.rs:22](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/debug_overlay.rs#L22) | `DebugFrameOverlayMode::next` | module gpui::debug_overlay: cfg ( feature = "profiler" ) |
-| [crates/gpui/src/gestures.rs:55](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gestures.rs#L55) | `OngoingScroll::filter` | unconditional lexical declaration |
-| [crates/gpui/src/gestures.rs:173](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gestures.rs#L173) | `ScrollPhysics::ios` | unconditional lexical declaration |
-| [crates/gpui/src/gestures.rs:185](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gestures.rs#L185) | `ScrollPhysics::android` | unconditional lexical declaration |
-| [crates/gpui/src/gestures.rs:479](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gestures.rs#L479) | `PlatformGestures::tuning` | unconditional lexical declaration |
-| [crates/gpui/src/gestures.rs:484](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gestures.rs#L484) | `PlatformGestures::native_recognizers` | unconditional lexical declaration |
-| [crates/gpui/src/inspector.rs:117](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/inspector.rs#L117) | `Inspector::active_element_id` | module gpui::inspector::conditional: cfg ( any ( feature = "inspector" , debug_assertions ) ); owner Inspector: cfg ( any ( feature = "inspector" , debug_assertions ) ); cfg ( any ( feature = "inspector" , debug_assertions ) ) |
-| [crates/gpui/src/inspector.rs:148](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/inspector.rs#L148) | `Inspector::start_picking` | module gpui::inspector::conditional: cfg ( any ( feature = "inspector" , debug_assertions ) ); owner Inspector: cfg ( any ( feature = "inspector" , debug_assertions ) ); cfg ( any ( feature = "inspector" , debug_assertions ) ) |
-| [crates/gpui/src/inspector.rs:153](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/inspector.rs#L153) | `Inspector::is_picking` | module gpui::inspector::conditional: cfg ( any ( feature = "inspector" , debug_assertions ) ); owner Inspector: cfg ( any ( feature = "inspector" , debug_assertions ) ); cfg ( any ( feature = "inspector" , debug_assertions ) ) |
-| [crates/gpui/src/inspector.rs:158](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/inspector.rs#L158) | `Inspector::render_inspector_states` | module gpui::inspector::conditional: cfg ( any ( feature = "inspector" , debug_assertions ) ); owner Inspector: cfg ( any ( feature = "inspector" , debug_assertions ) ); cfg ( any ( feature = "inspector" , debug_assertions ) ) |
-| [crates/gpui/src/inspector.rs:263](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/inspector.rs#L263) | `FunctionReflection::invoke` | module gpui::inspector::inspector_reflection: cfg ( any ( feature = "inspector" , debug_assertions ) ); owner FunctionReflection: cfg ( any ( feature = "inspector" , debug_assertions ) ); cfg ( any ( feature = "inspector" , debug_assertions ) ) |
 | [crates/gpui/src/platform/visual_test.rs:44](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/visual_test.rs#L44) | `VisualTestPlatform::new` | module gpui::platform::visual_test: cfg ( all ( target_os = "macos" , any ( test , feature = "test-support" ) ) ) |
 | [crates/gpui/src/platform/visual_test.rs:62](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/visual_test.rs#L62) | `VisualTestPlatform::dispatcher` | module gpui::platform::visual_test: cfg ( all ( target_os = "macos" , any ( test , feature = "test-support" ) ) ) |
 | [crates/gpui/src/profiler.rs:108](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/profiler.rs#L108) | `TaskTiming::placeholder` | unconditional lexical declaration |
@@ -2235,21 +2241,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/randomized_element_tree.rs:742](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/randomized_element_tree.rs#L742) | `RandomizedElementTree::insert_child` | module gpui::randomized_element_tree: cfg ( any ( test , feature = "bench-support" ) ) |
 | [crates/gpui/src/randomized_element_tree.rs:750](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/randomized_element_tree.rs#L750) | `RandomizedElementTree::remove_child` | module gpui::randomized_element_tree: cfg ( any ( test , feature = "bench-support" ) ) |
 | [crates/gpui/src/randomized_element_tree.rs:903](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/randomized_element_tree.rs#L903) | `RandomizedElementTree::recolor_children` | module gpui::randomized_element_tree: cfg ( any ( test , feature = "bench-support" ) ) |
-| [crates/gpui/src/svg_renderer.rs:124](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/svg_renderer.rs#L124) | `SvgRenderer::new` | unconditional lexical declaration |
-| [crates/gpui/src/svg_renderer.rs:190](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/svg_renderer.rs#L190) | `SvgRenderer::parse_svg` | unconditional lexical declaration |
-| [crates/gpui/src/svg_renderer.rs:195](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/svg_renderer.rs#L195) | `SvgRenderer::render_parsed` | unconditional lexical declaration |
-| [crates/gpui/src/svg_renderer.rs:222](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/svg_renderer.rs#L222) | `SvgRenderer::render_single_frame` | unconditional lexical declaration |
-| [crates/gpui/src/taffy.rs:713](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/taffy.rs#L713) | `AvailableSpace::min_size` | unconditional lexical declaration |
-| [crates/gpui/src/util.rs:13](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/util.rs#L13) | `FluentBuilder::map` | unconditional lexical declaration |
-| [crates/gpui/src/util.rs:21](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/util.rs#L21) | `FluentBuilder::when` | unconditional lexical declaration |
-| [crates/gpui/src/util.rs:29](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/util.rs#L29) | `FluentBuilder::when_else` | unconditional lexical declaration |
-| [crates/gpui/src/util.rs:42](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/util.rs#L42) | `FluentBuilder::when_some` | unconditional lexical declaration |
-| [crates/gpui/src/util.rs:55](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/util.rs#L55) | `FluentBuilder::when_none` | unconditional lexical declaration |
-| [crates/gpui/src/util.rs:67](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/util.rs#L67) | `FutureExt::with_timeout` | unconditional lexical declaration |
-| [crates/gpui/src/window/a11y.rs:335](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/window/a11y.rs#L335) | `A11ySubtreeBuilder::synthetic_node_id` | unconditional lexical declaration |
-| [crates/gpui/src/window/a11y.rs:346](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/window/a11y.rs#L346) | `A11ySubtreeBuilder::push_child` | unconditional lexical declaration |
-| [crates/gpui/src/window/a11y.rs:364](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/window/a11y.rs#L364) | `A11ySubtreeBuilder::parent_node` | unconditional lexical declaration |
-| [crates/gpui/src/window/prompts.rs:34](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/window/prompts.rs#L34) | `PromptHandle::with_view` | unconditional lexical declaration |
 
 ## Unresolved and skipped records
 
