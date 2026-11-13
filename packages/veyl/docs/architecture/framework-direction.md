@@ -21,11 +21,15 @@ transactions, bundle/VM validation, keyed patches, reload, first-slice tests, bu
 | F3 | Expressions = small typed native language evaluated by the engine: literals, field access, arithmetic, comparison, short-circuit logic, ternary, string format/concat, small deterministic builtin table. No user functions, no loops beyond `@foreach` over models, no mutation, no host calls in bindings. Anything more → host callback or host-set computed property. |
 | F4 | App logic = host-language code-behind. Only property changes, list-model edits and events cross the ABI; no per-frame FFI calls. |
 | F5 | Reactivity resolved at compile time: static dependency graph per binding; a property change re-evaluates only dependent bindings (contract draft "Store, dependencies and retained patches"). |
-| F6 | Two execution modes, one semantics: dev = validated bytecode bundle interpreted by engine (hot reload, state kept when slot names/types match); release = same bundle, optionally AOT-lowered to native code linked into the engine. Bytecode path stays the reference; AOT must pass the same tests. |
+| F6 | Two execution modes, one semantics: dev = validated bytecode bundle interpreted by engine (hot reload, state kept when slot names/types match); release = same bundle. AOT lowering only if profiling shows VM cost matters (QML precedent: AOT paid off in startup, not frame rate); bytecode stays the reference and AOT must pass the same tests. |
 | F7 | Per-component typed bindings generated from the component interface (props, events, slots, models). First hosts: **C++** and **C3** (user's design-system apps). C header is the ground truth; C++ = generated header-only RAII wrappers (move-only handles, `std::string_view` in, callable trampolines with userdata); C3 = generated module over the C ABI (typed handles, slices, optionals, explicit release) — not engine internals, so C3 hosts prove the ABI. C# and others later, same generator. |
 | F8 | Styling = component-scoped CSS subset + utility classes. Both compile to the same typed native style tables. CSS subset: classes, compound classes, bounded descendant selectors, hover/active/focus/focus-visible/disabled variants, deterministic source order, no `!important`. Typed design tokens (color, length, font, material, motion) are first-class and theme-swappable, so Lumen and Ember & Ash stay distinct design systems over one engine. Utility classes are a built-in shorthand vocabulary (spacing, flex/grid, typography, color via tokens), resolved at compile time. Publish a CSS support table; unsupported selectors/properties are compile errors. |
 | F9 | Lists cross the ABI as models with keyed diff edits (insert/remove/move/update ranges), virtualized rows pulled lazily; never whole-list copies per change. |
 | F10 | Engine stays C3 over the GPUI port; GPUI core work continues unchanged. |
+| F11 | Behavior sharing: engine ships a small set of native behavior primitives usable from markup in every host language — text input/editor, scroll area, virtual list, popover/overlay, focus trap/scope, drag source/target, tooltip. Third-party components with behavior ship as plugins over the same C ABI (plugin = metadata + native implementation registered under a qualified name), so no host-language community has to rebuild widgets. No styled widget catalog (design systems own appearance). |
+| F12 | Two-way binding rules (`@bind`): engine owns the edit buffer during interaction; host writes during an active edit or IME composition are queued and applied after commit/blur (or rejected with a diagnostic, per binding policy); engine never re-emits a change event for a value the host just set (echo suppression by revision); caret/selection preserved when the committed value is unchanged. Spec'd in FW-B, tested in FW-F. |
+| F13 | Slot kinds fixed at compile time: `state` (host or inline handler writes), `prop` (parent supplies), `derived` (bound, read-only). Writing a derived slot = compile error or `READ_ONLY` ABI status; never a silent binding break (Slint/QML lesson, `docs/research/framework-precedents.md`). |
+| F14 | ABI is generic and component-agnostic (mount, set/get slot, events, batches, list models). Compiler emits per-component metadata JSON + schema hash; generators build typed veneers from it. Mount/reload pass the schema hash; mismatch → `SCHEMA_MISMATCH` naming the slot, never a crash. |
 
 ## Example
 
@@ -72,11 +76,14 @@ defer c.release();
 3. FW-C compiler front end (parse, type check, dependency graph) + bytecode bundle writer.
 4. FW-D engine runtime: bundle validation, VM, store, keyed patches over GPUI elements.
 5. FW-E C header + generated C3 module + generated C++ wrappers.
-6. FW-F vertical slice: counter, text input, conditional, 10k-row virtual keyed list, theme-token switch; driven from
-   C3 and from C++. Gates: binding-evaluation counters prove dependent-only updates; startup, private/working-set/GPU
-   memory and idle wake budgets measured and gate-blocking.
-7. FW-G dev loop: hot reload, error overlay, inspector, CLI.
-8. FW-H AOT lowering behind the same tests; LSP.
+6. FW-F vertical slice: counter, `@bind` text input (F12 rules incl. IME composition), conditional, 10k-row
+   host-pulled virtual keyed list, theme-token switch, one plugin-registered behavior (F11); driven from C3 and from
+   C++. Dev tooling in the slice: compiler diagnostics with source ranges, in-window error overlay, minimal LSP
+   (diagnostics + completion from component interfaces/tokens). Gates: binding-evaluation counters prove
+   dependent-only updates; FFI crossings per scroll frame; startup, private/working-set/GPU memory and idle wake
+   budgets measured and gate-blocking.
+7. FW-G dev loop: hot reload, inspector (tree, styles, layout boxes, binding counters), CLI scaffold, LSP go-to-def.
+8. FW-H AOT lowering — only if FW-F/FW-G profiling shows VM cost; same tests.
 9. FW-I design proofs: Lumen and Ember & Ash screens on their own tokens/fonts/assets.
 
 ## Risks
@@ -85,3 +92,7 @@ defer c.release();
 - ABI cost on lists → F9 model/diff API designed and measured in the slice, not later.
 - Per-language generators → keep generators thin over one interface description.
 - Memory: engine idle footprint is the dominant cost (fonts, atlas, swapchain); slice budgets are blocking.
+- New language = tooling burden; diagnostics/LSP/overlay land with the slice, not after.
+- Hot reload covers markup only; host code-behind changes need a rebuild (documented, as in Blazor).
+- Overlap with Slint: differentiators = stable public C ABI, GPUI text/rendering, design-system fidelity
+  (materials, backdrop blur, distinct token sets), owned stack. Decide our runtime/compiler license early.
