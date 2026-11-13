@@ -245,19 +245,32 @@ image panel. 4B profiles load bursts.
     called; root same rules + one trailing separator → INVALID_ROOT.
   - one open (GENERIC_READ, FILE_SHARE_READ, no BACKUP_SEMANTICS, no OPEN_REPARSE_POINT: it only affects the last
     component and would read the reparse point); all checks on that handle, bytes from that handle.
+  - every CreateFileW (file + root) via `open_handle` adds SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION: a
+    junction + object-manager symlink (`\RPC Control`) can redirect the open to a named pipe, which connects
+    before GetFileType rejects it; the pipe server gets identification only → test opens own pipe server through
+    `open_handle`, ImpersonateNamedPipeClient level == SecurityIdentification; `read_validated` on the pipe →
+    NOT_FILE.
   - GetFileType != DISK → NOT_FILE (`NUL` via private `read_validated`, rules bypassed); directory → NOT_FILE.
-  - root opened by handle (attributes only, no FILE_SHARE_DELETE: cannot be renamed during the read); final paths
-    of both via GetFinalPathNameByHandleW; file must be `\\?\X:\` (no UNC final) and strictly below root at a
-    separator boundary → junction escape, sibling `rootx`, junction root, in-root junction tests.
+  - root opened by handle (attributes only; the handle does not pin its name, containment never relies on it);
+    final paths of both via GetFinalPathNameByHandleW; file must be `\\?\X:\` (no UNC final) and strictly below
+    root at a separator boundary → junction escape, sibling `rootx`, junction root, in-root junction, drive-root
+    root (`X:\`, trailing-separator branch), file path in other case and 8.3 short name (accepted) tests.
   - exact (case-sensitive) compare: both sides are normalized handle paths; case-insensitive admitted `a` under
     `A` in a case-sensitive dir (fsutil test, explicit SKIP if unavailable). Deviation from "case-insensitive".
   - link count must be 1 under a root (hard link reports the in-root name) → hard-link test. Rootless: allowed.
   - size from handle before allocation (TrackingAllocator: 0 allocations) → 32 MiB+1 default and tightened cap.
   - any growth/shrink during read fails (TOO_LARGE past cap, else CHANGED); production share mode blocks the
-    writer (asserted, error 32); tlocal `share_write_for_test` + `after_chunk` hook prove the check.
+    writer (asserted, error 32); tlocal `share_write_for_test` + `after_chunk` hook prove the check. Two
+    redundant detectors: 1-byte probe read past the expected size and final GetFileSizeEx compare.
   - Cancel polled before open, before every 1 MiB chunk and after; partial buffer freed (`defer catch`).
   - Mutations (focused native run): no-op `check_path`, drop root compare, drop link check, drop boundary, drop
-    GetFileType, drop size cap, drop growth probe, drop in-loop poll, case-insensitive compare → each fails a check.
+    GetFileType, drop size cap, drop both growth detectors (`if (extra || final_size != size)` → `if (false)`;
+    dropping only one is still caught by the other), drop in-loop poll, case-insensitive compare, drop SQOS flags
+    → each fails a check.
   - Residual: long paths > MAX_PATH fail (no `\\?\` prefixing); volumes without a drive letter fail closed;
     mapped network drives rejected (UNC final); a file whose sole link is inside root stays readable while held
-    open by us even if moved (read is of the opened file).
+    open by us even if moved (read is of the opened file); a planted junction + object-manager symlink aimed at
+    `\??\UNC\host\share` makes CreateFileW contact the host and send outbound authentication (NTLM) before the
+    UNC final-path rejection; CreateFile flags cannot stop that (needs host policy, e.g. outbound NTLM
+    restriction, or a root the attacker cannot write to); a path outside root is opened (never read) before the
+    containment check.
