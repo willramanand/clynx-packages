@@ -73,10 +73,11 @@ fn void? restore_cache_nodes(Frame frame,uint root,cv::CacheSnapshot* snapshot) 
     }
     foreach(value : snapshot.namespaces)
     {
-        bool found=false;foreach(candidate : state.namespace_candidates)if(candidate.alive && candidate.token==value.token)found=true;
+        // Candidates are a dense prefix of namespace_candidate_count entries.
+        bool found=false;foreach(candidate : state.namespace_candidates[:state.namespace_candidate_count])if(candidate.alive && candidate.token==value.token)found=true;
         if(found)continue;
-        bool admitted=false;foreach(&candidate : state.namespace_candidates)if(!candidate.alive){*candidate=value;admitted=true;break;}
-        if(!admitted)return CAPACITY~;
+        if(state.namespace_candidate_count>=state.namespace_candidates.len)return CAPACITY~;
+        state.namespace_candidates[state.namespace_candidate_count++]=value;
     }
 }
 fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot* output) @private
@@ -121,10 +122,10 @@ fn cv::CacheSkip? snapshot_cache_nodes(State* state,uint root,cv::CacheSnapshot*
     }
     // Two passes (count, then copy) instead of a node-limit-sized local array.
     uint namespaces=0;
-    foreach(&value : state.namespace_candidates)if(cache_namespace_used(output,value))namespaces++;
+    foreach(&value : state.namespace_candidates[:state.namespace_candidate_count])if(cache_namespace_used(output,value))namespaces++;
     output.namespaces=mem::new_array(Namespace,namespaces);
     uint written=0;
-    foreach(&value : state.namespace_candidates)if(cache_namespace_used(output,value))output.namespaces[written++]=*value;
+    foreach(&value : state.namespace_candidates[:state.namespace_candidate_count])if(cache_namespace_used(output,value))output.namespaces[written++]=*value;
     return cv::CacheSkip.NONE;
 }
 fn bool cache_namespace_used(cv::CacheSnapshot* output,Namespace* value) @private

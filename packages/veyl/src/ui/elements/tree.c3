@@ -1074,6 +1074,9 @@ fn void? Frame.commit(self)
     if(state.text_transaction.active)state.text_transaction.commit()!!;
     uint namespace_count=state.namespace_candidate_count;
     state.namespaces[:namespace_count]=state.namespace_candidates[:namespace_count];
+    // Retire namespaces past the new count so the committed store holds no
+    // stale live entries beyond its prefix.
+    if (state.namespace_count > namespace_count) mem::clear(&state.namespaces[namespace_count], (sz)(state.namespace_count - namespace_count) * Namespace::size);
     state.namespace_count=namespace_count;
     foreach (index, &slot : state.candidate[:state.slot_capacity])
     {
