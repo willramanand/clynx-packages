@@ -45,7 +45,7 @@ struct State @private
     Phase phase; fault last_error;
     CallbackRecord[CALLBACK_COUNT] callbacks; Invocation invocation;
     ulong callback_generation,invocation_generation;
-    bool busy,closing,mutating,quit_requested,quit_posted;
+    bool busy,closing,mutating,quit_requested,quit_posted,quit_due;
     gpui::Deferred quit_deferred; QuitFn quit;
     PowerDriver power_driver; void* power_source;
     FacadeState* facade;

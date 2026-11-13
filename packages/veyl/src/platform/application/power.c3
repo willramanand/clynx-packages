@@ -33,6 +33,7 @@ fn uint? Runtime.poll_events(&self)
     State* state=runtime_state(self)!;
     if (state.busy) return BUSY~;
     if (state.phase!=Phase.RUNNING) return INVALID_PHASE~;
+    if (state.quit_due) run_quit(state)!;
     if (!state.power_source) return poll_facade(self,state)!;
     uint count;
     uint? pending=state.power_driver.count(state.power_source);

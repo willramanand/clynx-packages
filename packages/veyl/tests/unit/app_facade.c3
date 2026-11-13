@@ -94,7 +94,7 @@ fn app::FacadeDriver driver() => {
     &fake_jump_begin,&fake_jump_commit,&fake_jump_abort,&fake_shutdown,&power_mode };
 fn app::PowerDriver power() => {&power_open,&power_close,&power_count,&power_next};
 
-struct Trace { app::CallbackKind[16] kinds; gpui::action::Id[16] actions; uint count; app::NotificationResponse response; bool fail,restart_in_handler,flush_in_handler,restarted; }
+struct Trace { app::CallbackKind[16] kinds; gpui::action::Id[16] actions; uint count; app::NotificationResponse response; bool fail,restart_in_handler,quit_in_handler,flush_in_handler,restarted,quit; }
 Trace trace;
 struct Probe { Trace* trace; }
 fn bool? on_event(callback_values::View{Probe} view,app::Runtime* runtime,app::Event event)
@@ -103,6 +103,7 @@ fn bool? on_event(callback_values::View{Probe} view,app::Runtime* runtime,app::E
     t.kinds[t.count]=event.kind; t.actions[t.count++]=event.action;
     if (event.kind==app::CallbackKind.NOTIFICATION_RESPONSE) t.response=runtime.notification_response()!;
     if (t.restart_in_handler && event.kind!=app::CallbackKind.RESTART) { t.restarted=runtime.restart()!; if (t.flush_in_handler) (void)runtime.app.flush()!; }
+    if (t.quit_in_handler) { t.quit=runtime.request_quit()!; if (t.flush_in_handler) (void)runtime.app.flush()!; }
     if (t.fail) { t.fail=false; return FAKE_FAILURE~; }
     return false;
 }
@@ -218,6 +219,19 @@ fn void restart()
     check(runtime.restart()!!,"Restart scheduled before facade close");
     app::close_facade(runtime.state)!!;
     check(!@fault_is(core.flush(),app::CLOSED) && !fake.restarts && fake.shutdowns==1,"Facade close cancels the pending restart (no stale spawn)");
+    shut(&core,&runtime);
+}
+// Pinned App::quit works from any action handler, even when effects flush inside it.
+fn void quit_in_callback()
+{
+    gpui::App core; app::Runtime runtime; open(&core,&runtime); subscribe(&runtime,app::CallbackKind.COMMAND);
+    app::DockMenuItem[1] menu={{"Quit",(gpui::action::Id)4}};
+    runtime.update_jump_list(menu[..],{})!!; runtime.start()!!;
+    trace.quit_in_handler=true; trace.flush_in_handler=true; runtime.perform_dock_menu_action(0)!!;
+    check(runtime.poll_events()!!==1 && trace.quit && !fake.quits && runtime.status()!!.quit_requested,"Quit flushed inside a COMMAND callback is kept, not dropped");
+    trace.quit_in_handler=false;
+    (void)runtime.poll_events()!!;
+    check(fake.quits==1 && runtime.status()!!.quit_posted && !runtime.status()!!.quit_requested,"Kept quit posts on the next poll");
     shut(&core,&runtime);
 }
 fn void shared_shutdown()
@@ -482,6 +496,6 @@ fn void refresh()
 }
 fn void run()
 {
-    encoding(); utf16(); restart(); shared_shutdown(); layout(); identity_and_toasts(); toast_limits(); packaged(); jump_list(); idle(); policy(); refresh();
+    encoding(); utf16(); restart(); quit_in_callback(); shared_shutdown(); layout(); identity_and_toasts(); toast_limits(); packaged(); jump_list(); idle(); policy(); refresh();
     io::printn("App facade checks passed: restart encoding, bounded OS input, toasts, jump list, idle guards, policy, refresh");
 }
