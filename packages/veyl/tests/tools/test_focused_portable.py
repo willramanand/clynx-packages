@@ -23,6 +23,7 @@ class FocusedPortable(unittest.TestCase):
         (tools / 'build').mkdir()
         (tools / 'check-portable.ps1').write_text(self.script, encoding='utf-8')
         shutil.copy(ROOT / 'tools/lib/project.ps1', tools / 'lib/project.ps1')
+        (tools / 'check-fp-math.ps1').write_text('', encoding='utf-8')  # IR guard needs c3c
         (tools / 'lib/verification-wave.ps1').write_text(
             'function Get-VerificationWave { return $null }\n', encoding='utf-8')
         (tools / 'build/layout.ps1').write_text(
