@@ -3,7 +3,16 @@ module ui::layout::backend @private;
 import ui::layout @public;
 import layout::taffy::raw @public;
 alias ly=module ui::layout;
-struct Scratch @private { raw::Node[ly::NODE_LIMIT] nodes; raw::BoxBounds[ly::NODE_LIMIT] bounds; }
+struct Cache { void* native; }
+fn void Cache.close(&self) { if(self.native)raw::cache_destroy(self.native);*self={}; }
+fn void Cache.invalidate(&self) { if(self.native)raw::cache_reset(self.native); }
+fn void? Cache.counters(&self,ulong[] output)
+{
+    if(output.len<7)return ly::INVALID_LAYOUT~;
+    if(!self.native){foreach(&value:output)*value=0;return;}
+    if(raw::cache_stats(1,self.native,output.ptr,(uint)output.len))return ly::BACKEND_FAILED~;
+}
+struct Scratch @private { raw::Node[ly::NODE_LIMIT] nodes; raw::MeasureMeta[ly::NODE_LIMIT] metadata; raw::BoxBounds[ly::NODE_LIMIT] bounds; }
 struct Invocation @private { ly::ComputeNode[] nodes; void* context; ly::MeasureCall measure; ly::LayoutOptions options; fault error; }
 fn void? deliver(Invocation* invocation, raw::Measurement* packet, raw::MeasuredSize* output) @private
 {
@@ -56,7 +65,7 @@ fn raw::Style pack(ly::Style s) @private
         .grid_enabled=(uint)s.grid.enabled,.grid_flow=(uint)s.grid.flow,.justify_items=(uint)s.justify_items,.justify_self=(uint)s.justify_self,
         .column_start=placement(s.grid_column.start),.column_end=placement(s.grid_column.end),.row_start=placement(s.grid_row.start),.row_end=placement(s.grid_row.end)};
 }
-fn void? calculate(ly::ComputeNode[] nodes, ly::SpaceSize available, void* context, ly::MeasureCall measure, ly::LayoutOptions options, ly::Bounds[] output,ly::BoxInsets[] insets)
+fn void? calculate(Cache* cache,ly::ComputeNode[] nodes, ly::SpaceSize available, void* context, ly::MeasureCall measure, ly::LayoutOptions options, ly::Bounds[] output,ly::BoxInsets[] insets)
 {
     if (!nodes.len || nodes.len > ly::NODE_LIMIT || output.len < nodes.len || insets.len < nodes.len) return ly::INVALID_LAYOUT~;
     Scratch* scratch=mem::new(Scratch); defer mem::free(scratch);
@@ -66,14 +75,17 @@ fn void? calculate(ly::ComputeNode[] nodes, ly::SpaceSize available, void* conte
         raw::abi(6) != (uptr)&scratch.nodes[0].style.padding-base || raw::abi(7) != (uptr)&scratch.nodes[0].style.column_start-base ||
         raw::abi(8) != raw::Measurement::size || raw::abi(9) != raw::Space::size || raw::abi(10) != raw::Bounds::size || raw::abi(11)!=raw::Track::size || raw::abi(12)!=raw::Tracks::size ||
         raw::abi(13)!=(uptr)&scratch.nodes[0].style.grid_columns-base || raw::abi(14)!=(uptr)&scratch.nodes[0].style.justify_self-base || raw::abi(15)!=raw::BoxBounds::size ||
-        raw::abi(16)!=(uptr)&scratch.bounds[0].content-(uptr)&scratch.bounds[0] || raw::abi(17)!=(uptr)&scratch.bounds[0].border-(uptr)&scratch.bounds[0]) return ly::ABI_MISMATCH~;
+        raw::abi(16)!=(uptr)&scratch.bounds[0].content-(uptr)&scratch.bounds[0] || raw::abi(17)!=(uptr)&scratch.bounds[0].border-(uptr)&scratch.bounds[0] ||
+        raw::cache_abi(0)!=4 || raw::cache_abi(1)!=raw::MeasureMeta::size || raw::cache_abi(2)!=raw::MeasureMeta::alignment || raw::cache_abi(3)!=(uptr)&scratch.metadata[0].width-(uptr)&scratch.metadata[0]) return ly::ABI_MISMATCH~;
     foreach (index, node : nodes)
     {
         scratch.nodes[index]={node.parent,pack(node.style)};
+        scratch.metadata[index]={(uint)node.measured,node.style.intrinsic.width,node.style.intrinsic.height};
     }
     raw::Space space={(uint)available.width.kind,(uint)available.height.kind,available.width.pixels,available.height.pixels};
     Invocation invocation={nodes,context,measure,options,{}};
-    int code=raw::compute_boxes(3,&scratch.nodes[0],(uint)nodes.len,&space,&invoke,&invocation,&scratch.bounds[0],(uint)nodes.len);
+    if(!cache.native){cache.native=raw::cache_create(1);if(!cache.native)return ly::BACKEND_FAILED~;}
+    int code=raw::compute_cached(4,cache.native,&scratch.nodes[0],&scratch.metadata[0],(uint)nodes.len,&space,options.scale,(uint)options.snap,&invoke,&invocation,&scratch.bounds[0],(uint)nodes.len);
     if (invocation.error) return invocation.error~;
     if (code) return ly::BACKEND_FAILED~;
     foreach (index, node : nodes)

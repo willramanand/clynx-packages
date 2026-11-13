@@ -51,7 +51,10 @@ fn void? compute(Engine engine, LayoutId root, SpaceSize available, void* contex
             candidate.depth[next]=candidate.depth[cursor]+1;
         }
     }
-    backend::calculate(candidate.nodes[:candidate.count],device_available,context,measure,options,candidate.relative[:candidate.count],candidate.insets[:candidate.count])!;
+    // Public rectangles remain transactional; discard native caches too if a
+    // callback or subsequent coordinate admission fails after a native solve.
+    defer catch data.native_cache.invalidate();
+    backend::calculate(&data.native_cache,candidate.nodes[:candidate.count],device_available,context,measure,options,candidate.relative[:candidate.count],candidate.insets[:candidate.count])!;
     for (uint index=0; index < candidate.count; index++)
     {
         Bounds value=candidate.relative[index];

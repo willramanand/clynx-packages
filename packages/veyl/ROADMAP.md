@@ -1090,3 +1090,11 @@ shortcuts refresh on layout/focus events. Full1,266-input optimized Windows
 checked/portable unchecked suites,100production headlessframes andhidden
 two-window lifecycle pass. Real keyboard/IME/desktop qualification remains;
 fixed62%overall/69%Windows. See docs/validation-typed-logical.md.
+
+T274 retains private native layout trees across Engine computes and Frame epochs.
+Unchanged nodes/styles and static measurements are reused; topology, intrinsic,
+device-policy and dynamic-callback changes dirty safely. Full1,269-input optimized
+Windows checked/portable unchecked suites,6captured native release tests with
+150fresh-tree comparisons,100production headlessframes andhidden lifecycle pass.
+Descriptor packing/full topology rewiring andfull facade parity remain; fixed
+62%overall/69%Windows. See docs/validation-retained-layout.md.

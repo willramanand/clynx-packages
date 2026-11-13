@@ -610,6 +610,7 @@ V305: per-Window frames ! lazy bounded checked queue with explicit capture adopt
 V306: shared GPU devices ! private thread-owned context owns instance/adapter/device/queue and stable atomic callback mailbox; each Window State owns one explicit reference and separate surface/pipelines/buffers/atlases. Reuse requires equal requested backend/factory/feature policy, healthy context and compatible new surface. Failed construction releases only candidate ownership; last release unlinks and retires GPU callbacks before freeing context. Zero extent skips context access; missing nonzero context fails checked. Diagnostics distinguish unique live contexts from windows/device attempts; offscreen defaults remain isolated. No implicit retain, Arc, cross-thread ownership or measured savings claim without paired evidence.
 
 V307: typed logical bindings ! reuse existing copied keyboard mapper and named predicates/precedence; preserve logical patterns/policy/layout in resolution, inspection and Window transport. Canonical Unbind/NO_ACTION compare normalized logical aliases consistently. Layout refresh does not clone payloads; failed refresh suspends logical matching, physical rules remain. Pending rematch preserves original evidence/packet order/deadline and checked source/payload authority. Failed clone/map admission publishes no partial registration or layout.
+V308: native layout ! one private retained Taffy tree per checked Engine owner; reconcile copied styles/topology without rebuilding unchanged native nodes, invalidate measured leaves each invocation and intrinsic/scale/snap changes before cache reuse. Frame clear retires public LayoutIds while native storage can reconcile next epoch; callback/context pointers never retained. Native/callback/postprocessing failure clears cached solve state and preserves public geometry; final explicit owner release retires native storage once. Validate private versioned packets before mutation; retain stateless oracle and normal stack.
 
 ## §T
 
@@ -946,6 +947,7 @@ T271|x|checked per-Window pre-composition frame queue, independent scheduling/ca
 T272|x|private shared GPU contexts, stable callback userdata and per-window resources;1264input frozen nativechecked O1, D3D12/Vulkan ownership/pixels, minimized guard and production100frame/hidden lifecycle pass. Samebinary3pairs median sampledprivate37.63% andWS26.50% lower;1vs2devices, forcedfallback3attempts1live; portable794sources/72nativeinputs unchanged. Memory budget/visible/device-recovery qualification open|V175,V263,V264,V265,V306,I.gpu,I.check,I.run
 
 T273|x|connect owned typed actions to logical/layout-aware named bindings, display/controls, Window rematch and production keyboard refresh|V175,V298,V299,V300,V307,I.key_context,I.typed_actions,I.check
+T274|x|retain native layout tree across Engine computes/frame epochs with dirty style/topology/measurement reconciliation and checked retirement|V118,V119,V175,V308,I.layout,I.check
 
 ## §B
 
@@ -1596,3 +1598,5 @@ B642|2026-11-12|new shared GPU error precheck preceded zero/minimized extent adm
 B643|2026-11-12|focused native-modal invocation omitted desktop_checks imported by its existing unit helper|include tests/unit/desktop.c3 before rerun; no source/oracle change, V175 unchanged
 B644|2026-11-12|new typed logical Window fixture omitted preview/decision tickets required for printable digit consumption|supply original-style paired input evidence; retain production consumption guards, V299,V307 unchanged
 B645|2026-11-13|optimized runner invocation passed wave label where existing contract requires manifest path|use explicit published manifest path; no source or invariant change, V175 unchanged
+B646|2026-11-13|retained-tree extraction kept old parents local and treated Taffy child_count usize as fallible|use retained ID length and actual pinned return type; mechanical compiler corrections, V308 unchanged
+B647|2026-11-13|new C3 diagnostic zero-fill assigned integer to foreach pointer instead of pointee|dereference mutable entry; mechanical compiler correction, V308 unchanged

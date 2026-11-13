@@ -149,8 +149,15 @@ fn solve_tree_boxes(parents: &[u32], styles: &[Style], intrinsic: &[Size<f32>],
         }.map_err(|_| 2)?;
         ids[index] = Some(id);
     }
+    let ids: Vec<_> = ids.into_iter().map(Option::unwrap).collect();
+    layout_tree_boxes(&mut tree,&ids,available,callback,callback_context)
+}
+// Shared by stateless oracle and retained adapter: identical measurement and
+// output admission, with no callback stored in the native tree.
+fn layout_tree_boxes(tree: &mut TaffyTree<(u32,Size<f32>)>, ids: &[taffy::tree::NodeId],
+    available: Size<AvailableSpace>, callback: MeasureFn, callback_context: *mut c_void) -> Result<Vec<BoxBounds>,i32> {
     let mut measurement_error = false;
-    tree.compute_layout_with_measure(ids[0].unwrap(), available, |input, _, context, style| {
+    tree.compute_layout_with_measure(ids[0], available, |input, _, context, style| {
         taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, space| {
             let (node, intrinsic) = context.copied().unwrap_or_default();
             let Some(callback) = callback else {
@@ -172,9 +179,9 @@ fn solve_tree_boxes(parents: &[u32], styles: &[Style], intrinsic: &[Size<f32>],
         })
     }).map_err(|_| 2)?;
     if measurement_error { return Err(4); }
-    let mut output = Vec::with_capacity(parents.len());
-    for id in ids {
-        let layout = tree.layout(id.unwrap()).map_err(|_| 2)?;
+    let mut output = Vec::with_capacity(ids.len());
+    for &id in ids {
+        let layout = tree.layout(id).map_err(|_| 2)?;
         if ![layout.location.x, layout.location.y].iter().all(|v| v.is_finite())
             || !nonnegative(layout.size.width) || !nonnegative(layout.size.height) { return Err(2); }
         let border=BoxEdges{left:layout.border.left,top:layout.border.top,right:layout.border.right,bottom:layout.border.bottom};

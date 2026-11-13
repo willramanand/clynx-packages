@@ -6,6 +6,7 @@ import typed_key_consumer_checks, typed_named_binding_checks;
 import window_typed_named_key_checks;
 import typed_logical_binding_checks;
 import layout_authoring_checks;
+import retained_layout_checks;
 import container_query_checks,window_frames_checks;
 import context_facade_checks, focus_scope_checks;
 import display_checks, native_display_checks;
@@ -257,6 +258,7 @@ fn void run()
     typed_key_consumer_checks::run(); typed_named_binding_checks::run();
     window_typed_named_key_checks::run();
     layout_authoring_checks::run();
+    retained_layout_checks::run();
     typed_logical_binding_checks::run();
     container_query_checks::run();
     window_frames_checks::run();
