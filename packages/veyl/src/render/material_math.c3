@@ -45,7 +45,7 @@ struct Plan
     bool clamped;             // feeds the material_clamped counter
     bool copy;                // σ_d < COPY_SIGMA (or NaN / negative): no chain
     int level;                // k down passes
-    double residual_variance; // σ_r² in level texel²; may be negative when unreachable
+    double residual_variance; // σ_r² in level texel²; >= 0.25 for every non-copy plan()
     bool gaussian;            // residual_variance >= SKIP_VARIANCE: run H+V passes
 }
 
@@ -62,7 +62,8 @@ fn int level_for(double sigma_device)
     return MAX_LEVEL;
 }
 
-// σ_r² = (σ_d² - V_down(k) - V_up(k)) / 4^k, in level-k texel².
+// σ_r² = (σ_d² - V_down(k) - V_up(k)) / 4^k, in level-k texel². Negative
+// only when called directly with a level too deep for σ_d.
 <*
  @require level >= 0 && level <= MAX_LEVEL
 *>
@@ -123,8 +124,9 @@ fn GaussPairs gauss_pairs(double variance)
     GaussPairs result;
     result.center = 1;
     if (!(variance > 0)) return result;
-    int radius = (int)math::ceil(RADIUS_SIGMAS * math::sqrt(variance));
-    if (radius > MAX_RADIUS) radius = MAX_RADIUS;
+    // Clamp in double before the cast: a huge or infinite variance must not
+    // overflow the int conversion.
+    int radius = (int)math::min(math::ceil(RADIUS_SIGMAS * math::sqrt(variance)), (double)MAX_RADIUS);
     if (radius < 1) radius = 1;
     double target = variance;
     double limit = (double)(radius * (radius + 1)) / 3; // uniform kernel bound

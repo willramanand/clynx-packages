@@ -47,6 +47,8 @@ fn void pair_weights()
     check(none.count == 0 && none.center == 1, "zero variance is the identity");
     material::GaussPairs invalid = material::gauss_pairs(nan());
     check(invalid.count == 0 && invalid.center == 1, "NaN variance is the identity");
+    material::GaussPairs huge = material::gauss_pairs(inf());
+    check(huge.radius == material::MAX_RADIUS && huge.count == material::MAX_PAIRS, "infinite variance clamps the radius");
     for (int step = 0; step < 64; step++)
     {
         double f = step / 64.0;
@@ -91,13 +93,15 @@ fn void level_table()
         check(near(material::V_DOWN[k], (scale - 1) / 4, 1e-12), "V_down(k) = (4^k - 1) / 4");
         check(near(material::V_UP[k], k ? scale / 3 : 0, 1e-12), "V_up(k) = 4^k / 3, direct read at k 0");
     }
-    // Every chosen plan above the copy floor reaches its residual (no skip below 1.756).
-    for (int step = 9; step <= 1280; step++)
+    // Every plan from the copy floor up runs its residual Gaussian (no skip band).
+    for (int step = 50; step <= 12800; step++)
     {
-        double sigma = step * 0.1;
+        double sigma = step * 0.01;
         material::Plan p = material::plan(sigma, 1);
         check(p.residual_variance <= 16 + 1e-9, "residual sigma_r <= 4 level texels");
-        if (sigma >= 1.0) check(p.gaussian, "sigma >= 1 always runs the residual Gaussian");
+        check(!p.copy && p.gaussian, "sigma >= 0.5 always runs the residual Gaussian");
+        if (sigma < 1.755) check(p.level == 0, "sigma < 1.756 uses the k 0 tier");
+        if (sigma > 1.756) check(p.level >= 1, "sigma > 1.756 downsamples");
     }
 }
 
@@ -183,7 +187,7 @@ fn Measure measure(double sigma, bool drop_subtraction)
     int stride = math::max(1, unit / 8);
     Measure m = { sigma, 0, 0, plan.level, plan.residual_variance };
     int count = 0;
-    for (int phase = 0; phase < unit; phase += stride)
+    for (int phase = 0; phase < unit; phase += stride) // up to 8 phases per level grid
     {
         double error = math::abs(band_sigma(plan, phase, band, true) / sigma - 1);
         m.worst = math::max(m.worst, error);
@@ -200,7 +204,7 @@ fn void effective_sigma()
     {
         Measure m = measure(sigma, false);
         if (m.worst > SIGMA_TOLERANCE) io::eprintfn("sigma %s: worst error %s", sigma, m.worst);
-        check(m.worst <= SIGMA_TOLERANCE, "twin impulse sigma within 3% (8-bit sRGB levels, all phases)");
+        check(m.worst <= SIGMA_TOLERANCE, "twin impulse sigma within 3% (8-bit sRGB levels, up to 8 phases)");
     }
     // Mutation guard: without the chain-variance subtraction, 24 and 36 miss.
     double[*] mutated = { 24, 36 };
@@ -285,7 +289,7 @@ fn Edge edge_error(double sigma, bool quantize = true)
     int unit = 1 << plan.level;
     int margin = margin_for(sigma, plan.level);
     int width = 2 * margin;
-    int stride = math::max(1, unit / 4);
+    int stride = math::max(1, unit / 4); // up to 4 edge phases per level grid
     double parent = math::sqrt(sigma * sigma - 1.0 / 12);
     Edge worst;
     for (int phase = 0; phase < unit; phase += stride)
