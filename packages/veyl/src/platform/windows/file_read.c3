@@ -24,7 +24,6 @@ const uint FLAG_SEQUENTIAL_SCAN = 0x08000000;
 const uint ATTRIBUTE_DIRECTORY = 0x10;
 const uint INVALID_ATTRIBUTES = 0xFFFFFFFF;
 const uint TYPE_DISK = 1;
-const int CSTR_EQUAL = 2;
 const uint FINAL_PATH_LIMIT = 32768;
 const usz CHUNK = 1024 * 1024;
 
@@ -38,7 +37,6 @@ extern fn int native_read(void* handle, void* buffer, uint count, uint* done, vo
 extern fn uint native_type(void* handle) @cname("GetFileType");
 extern fn int native_info(void* handle, FileInfo* info) @cname("GetFileInformationByHandle");
 extern fn uint native_final(void* handle, ushort* output, uint capacity, uint flags) @cname("GetFinalPathNameByHandleW");
-extern fn int native_compare(ushort* left, int left_count, ushort* right, int right_count, int ignore_case) @cname("CompareStringOrdinal");
 extern fn uint native_error() @cname("GetLastError");
 extern fn uint native_attributes(ushort* name) @cname("GetFileAttributesW");
 extern fn int native_to16(uint page, uint flags, char* value, int length, ushort* output, int capacity) @cname("MultiByteToWideChar");
@@ -94,15 +92,18 @@ fn bool local_drive(ushort[] name)
     return name[0] == '\\' && name[1] == '\\' && name[2] == '?' && name[3] == '\\' && letter >= 'a' && letter <= 'z' &&
         name[5] == ':' && name[6] == '\\';
 }
-// name lies strictly below root: separator boundary, then a case-insensitive
-// ordinal compare with the OS uppercase table (CompareStringOrdinal), the rule
-// NTFS uses for default case-insensitive directories.
+// name lies strictly below root: separator boundary, then an exact ordinal
+// compare. Both sides are FILE_NAME_NORMALIZED final paths from handles, so
+// they carry on-disk casing; root input case was already absorbed by opening
+// it. A case-insensitive compare (CompareStringOrdinal) would admit sibling
+// "a" under root "A" inside a case-sensitive directory (setCaseSensitiveInfo).
 fn bool under(ushort[] name, ushort[] root)
 {
     usz count = root.len;
     if (!count || name.len <= count) return false;
     if (root[count - 1] != '\\' && name[count] != '\\') return false;
-    return native_compare(name.ptr, (int)count, root.ptr, (int)count, 1) == CSTR_EQUAL;
+    foreach (i, unit : root) if (name[i] != unit) return false;
+    return true;
 }
 
 struct Root { void* handle; ushort[] name; }
