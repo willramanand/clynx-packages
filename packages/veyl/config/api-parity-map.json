@@ -2,7 +2,7 @@
   "schema": 1,
   "repository": "zed-industries/zed",
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
-  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete. Two selected pending-input Window/Context methods have behavior-reviewed copied/deferred C3 mappings. Selected Context.observe_keystrokes is now reviewed as a bounded deferred typed adaptation; App-only observation and registered interception now have explicit typed-capture adaptations; broader Window routing/API closure remains open. Selected InteractiveElement.on_modifiers_changed now has a typed bubbling C3 listener adaptation; this does not infer all Window listener APIs complete. Selected background enum and Windows portions of background getter/setter/creation are reviewed; remaining OS adapters and visible composition remain explicit gaps. Selected WindowBounds values/accessor and Windows startup/query portions are reviewed; automatic centering and remaining platforms are not inferred complete. App.on_missing_glyphs is reviewed as a bounded typed C3 adaptation with explicit App/TextSystem binding, payload ownership, main-thread delivery and generation-checked ephemeral views; the Windows sink remains a no-op and injected-report tests do not establish glyph detection. Seven selected App action catalog methods now have bounded typed-value/metadata mappings, including four checked metadata facades. Additive typed App/Window delivery and physical keymaps now include opt-in Window/Host typed keyboard delivery and scoped accepted-payload observer views. Typed named maps add canonical-name controls, semantic inspection and standalone ordered physical resolution; Window attachment of ordered named results and logical/layout-aware typed binding construction remain open. Two selected Keymap/KeyBinding methods receive explicitly partial mappings after pinned-source review. Derive/schema generation and broad qualification remain separate. No Action or Keymap API closure is inferred. gpui::window and gpui::app review-eligible methods are now reviewed per method (batch 1), as are gpui::elements::div, gpui::styled, gpui::geometry and gpui::platform review-eligible methods (batch 2); fields, variants, types and pub(crate) items remain unreviewed and no API closure is inferred.",
+  "scope": "Reviewed31 selected text-service methods, four captured-glyph queries and all16 root AppContext/VisualContext methods. Scoped adaptations retain concrete limits; all other lexical items remain unreviewed. No semantic global coverage denominator. Selected public FocusHandle methods and WeakFocusHandle.upgrade now have behavior-reviewed bounded C3 mappings; directly writable Rust tab fields and unrelated Window/global APIs are not inferred complete. Two selected pending-input Window/Context methods have behavior-reviewed copied/deferred C3 mappings. Selected Context.observe_keystrokes is now reviewed as a bounded deferred typed adaptation; App-only observation and registered interception now have explicit typed-capture adaptations; broader Window routing/API closure remains open. Selected InteractiveElement.on_modifiers_changed now has a typed bubbling C3 listener adaptation; this does not infer all Window listener APIs complete. Selected background enum and Windows portions of background getter/setter/creation are reviewed; remaining OS adapters and visible composition remain explicit gaps. Selected WindowBounds values/accessor and Windows startup/query portions are reviewed; automatic centering and remaining platforms are not inferred complete. App.on_missing_glyphs is reviewed as a bounded typed C3 adaptation with explicit App/TextSystem binding, payload ownership, main-thread delivery and generation-checked ephemeral views; the Windows sink remains a no-op and injected-report tests do not establish glyph detection. Seven selected App action catalog methods now have bounded typed-value/metadata mappings, including four checked metadata facades. Additive typed App/Window delivery and physical keymaps now include opt-in Window/Host typed keyboard delivery and scoped accepted-payload observer views. Typed named maps add canonical-name controls, semantic inspection and standalone ordered physical resolution; Window attachment of ordered named results and logical/layout-aware typed binding construction remain open. Two selected Keymap/KeyBinding methods receive explicitly partial mappings after pinned-source review. Derive/schema generation and broad qualification remain separate. No Action or Keymap API closure is inferred. gpui::window and gpui::app review-eligible methods are now reviewed per method (batch 1), as are gpui::elements::div, gpui::styled, gpui::geometry and gpui::platform review-eligible methods (batch 2), and gpui::element, elements (except div), text_system, input, interactive, keymap and action review-eligible methods (batch 3); fields, variants, types and pub(crate) items remain unreviewed and no API closure is inferred.",
   "mappings": [
     {
       "id": "crates/gpui/src/app.rs::App::method::on_missing_glyphs",
@@ -22626,6 +22626,879 @@
         {
           "path": "tests/unit/clipboard_items.c3",
           "detail": "clipboard own-write detection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/action.rs::Action::method::action_json_schema",
+      "status": "partial",
+      "reason": "Schema is fetched by name (ActionSchema.json); no per-type generated schema fn.",
+      "implementation": [
+        {
+          "path": "src/core/action_registry.c3",
+          "detail": "action_registry.c3:261 fn String? ActionSchema.json(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/action_registry.c3",
+          "detail": "action_registry.c3:261 fn String? ActionSchema.json(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/action.rs::Action::method::build",
+      "status": "adapted",
+      "reason": "App.build_action builds an action from name plus params.",
+      "implementation": [
+        {
+          "path": "src/core/action_registry.c3",
+          "detail": "action_registry.c3:198 fn ActionBuildResult? App.build_action(&self,Strin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/action_registry.c3",
+          "detail": "action_registry.c3:198 fn ActionBuildResult? App.build_action(&self,Strin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/action.rs::Action::method::deprecated_aliases",
+      "status": "adapted",
+      "reason": "App.deprecated_actions_to_preferred_actions returns the alias catalog.",
+      "implementation": [
+        {
+          "path": "src/core/action_metadata.c3",
+          "detail": "action_metadata.c3:14 fn ActionMetadataCatalog? App.deprecated_actions_t"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/action_metadata.c3",
+          "detail": "action_metadata.c3:14 fn ActionMetadataCatalog? App.deprecated_actions_t"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/action.rs::Action::method::deprecation_message",
+      "status": "adapted",
+      "reason": "App.action_deprecation_messages catalog facade.",
+      "implementation": [
+        {
+          "path": "src/core/action_metadata.c3",
+          "detail": "action_metadata.c3:16 fn ActionMetadataCatalog? App.action_deprecation_m"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/action_metadata.c3",
+          "detail": "action_metadata.c3:16 fn ActionMetadataCatalog? App.action_deprecation_m"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/action.rs::Action::method::documentation",
+      "status": "adapted",
+      "reason": "App.action_documentation catalog facade.",
+      "implementation": [
+        {
+          "path": "src/core/action_metadata.c3",
+          "detail": "action_metadata.c3:18 fn ActionMetadataCatalog? App.action_documentation"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/action_metadata.c3",
+          "detail": "action_metadata.c3:18 fn ActionMetadataCatalog? App.action_documentation"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/action.rs::Action::method::name",
+      "status": "adapted",
+      "reason": "ActionOwner.name_copy returns the registered name.",
+      "implementation": [
+        {
+          "path": "src/core/action_values.c3",
+          "detail": "action_values.c3:78 fn String? ActionOwner.name_copy(self,Allocator al"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/action_values.c3",
+          "detail": "action_values.c3:78 fn String? ActionOwner.name_copy(self,Allocator al"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/action.rs::Action::method::name_for_type",
+      "status": "partial",
+      "reason": "Name resolves through App.action_type_by_name / owner; no type-level static name fn.",
+      "implementation": [
+        {
+          "path": "src/core/action_registry.c3",
+          "detail": "action_registry.c3:125 fn ActionType? App.action_type_by_name(&self,Strin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/action_registry.c3",
+          "detail": "action_registry.c3:125 fn ActionType? App.action_type_by_name(&self,Strin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::AnyElement::method::downcast_mut",
+      "status": "missing",
+      "reason": "AnyElement type-erased borrow is private (begin_borrow); only value_type() is public.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::AnyElement::method::layout_as_root",
+      "status": "adapted",
+      "reason": "ManualElement.layout_as_root.",
+      "implementation": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "manual.c3:105 fn ly::Size? ManualElement.layout_as_root(self,ly:"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "manual.c3:105 fn ly::Size? ManualElement.layout_as_root(self,ly:"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::AnyElement::method::paint",
+      "status": "adapted",
+      "reason": "ManualElement.paint.",
+      "implementation": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "manual.c3:136 fn void? ManualElement.paint(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "manual.c3:136 fn void? ManualElement.paint(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::AnyElement::method::prepaint",
+      "status": "partial",
+      "reason": "ManualElement.prepaint_at/as_root; no returned focus handle (focus-return not modelled).",
+      "implementation": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "manual.c3:120 fn void? ManualElement.prepaint_at(self,ManualPoin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "manual.c3:120 fn void? ManualElement.prepaint_at(self,ManualPoin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::AnyElement::method::prepaint_as_root",
+      "status": "adapted",
+      "reason": "ManualElement.prepaint_as_root.",
+      "implementation": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "manual.c3:127 fn void? ManualElement.prepaint_as_root(self,Manua"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "manual.c3:127 fn void? ManualElement.prepaint_as_root(self,Manua"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::AnyElement::method::prepaint_at",
+      "status": "adapted",
+      "reason": "ManualElement.prepaint_at.",
+      "implementation": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "manual.c3:120 fn void? ManualElement.prepaint_at(self,ManualPoin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "manual.c3:120 fn void? ManualElement.prepaint_at(self,ManualPoin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::AnyElement::method::request_layout",
+      "status": "adapted",
+      "reason": "ManualElement.request_layout.",
+      "implementation": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "manual.c3:98 fn ManualLayoutId? ManualElement.request_layout(se"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "manual.c3:98 fn ManualLayoutId? ManualElement.request_layout(se"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::Element::method::a11y_role",
+      "status": "adapted",
+      "reason": "Element.role sets typed semantic role.",
+      "implementation": [
+        {
+          "path": "src/ui/accessibility/builders.c3",
+          "detail": "builders.c3:6 fn Element Element.role(self,a11y::Role role){self"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/accessibility/builders.c3",
+          "detail": "builders.c3:6 fn Element Element.role(self,a11y::Role role){self"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::Element::method::a11y_synthetic_children",
+      "status": "partial",
+      "reason": "Typed synthetic id derivation only; no author hook (matches batch 2 a11y_synthetic_children).",
+      "implementation": [
+        {
+          "path": "src/accessibility/lifetime.c3",
+          "detail": "lifetime.c3:87 fn NodeId synthetic_id(NodeId parent,ulong key) =>"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/accessibility/lifetime.c3",
+          "detail": "lifetime.c3:87 fn NodeId synthetic_id(NodeId parent,ulong key) =>"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::Element::method::id",
+      "status": "adapted",
+      "reason": "Element carries a Key identity (ElementId).",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:51 Key key;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:51 Key key;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::Element::method::into_any",
+      "status": "adapted",
+      "reason": "Registry.element erases an Element into AnyElement.",
+      "implementation": [
+        {
+          "path": "src/ui/dynamic/element.c3",
+          "detail": "element.c3:134 fn AnyElement? Registry.element(&self, el::Element"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/dynamic/element.c3",
+          "detail": "element.c3:134 fn AnyElement? Registry.element(&self, el::Element"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::Element::method::paint",
+      "status": "adapted",
+      "reason": "Custom-element paint callback in CustomCallbacks.",
+      "implementation": [
+        {
+          "path": "src/ui/anchored/canvas.c3",
+          "detail": "canvas.c3:19 fn void? paint(Value* value,LayoutState* layout,Pr"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/anchored/canvas.c3",
+          "detail": "canvas.c3:19 fn void? paint(Value* value,LayoutState* layout,Pr"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::Element::method::prepaint",
+      "status": "adapted",
+      "reason": "Custom-element prepaint callback in CustomCallbacks.",
+      "implementation": [
+        {
+          "path": "src/ui/anchored/canvas.c3",
+          "detail": "canvas.c3:17 fn PrepaintState? prepaint(Value* value,LayoutStat"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/anchored/canvas.c3",
+          "detail": "canvas.c3:17 fn PrepaintState? prepaint(Value* value,LayoutStat"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::Element::method::request_layout",
+      "status": "adapted",
+      "reason": "Custom-element request_layout callback in CustomCallbacks.",
+      "implementation": [
+        {
+          "path": "src/ui/anchored/canvas.c3",
+          "detail": "canvas.c3:16 fn CustomLayout? request(Value* value,el::CustomCo"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/anchored/canvas.c3",
+          "detail": "canvas.c3:16 fn CustomLayout? request(Value* value,el::CustomCo"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::Element::method::source_location",
+      "status": "missing",
+      "reason": "No element source-location facility (same as div Interactivity::source_location).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::Element::method::write_a11y_info",
+      "status": "partial",
+      "reason": "Typed Semantics builders; no raw node write hook.",
+      "implementation": [
+        {
+          "path": "src/ui/accessibility/builders.c3",
+          "detail": "builders.c3:6 fn Element Element.role(self,a11y::Role role){self"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/accessibility/builders.c3",
+          "detail": "builders.c3:6 fn Element Element.role(self,a11y::Role role){self"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::IntoElement::method::into_any_element",
+      "status": "adapted",
+      "reason": "Registry.element is the any-element conversion.",
+      "implementation": [
+        {
+          "path": "src/ui/dynamic/element.c3",
+          "detail": "element.c3:134 fn AnyElement? Registry.element(&self, el::Element"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/dynamic/element.c3",
+          "detail": "element.c3:134 fn AnyElement? Registry.element(&self, el::Element"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::IntoElement::method::into_element",
+      "status": "adapted",
+      "reason": "Element is already a plain description value; Frame.add attaches it.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:677 fn Node? Frame.add(self, Node parent, Element elem"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:677 fn Node? Frame.add(self, Node parent, Element elem"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::ParentElement::method::child",
+      "status": "adapted",
+      "reason": "Frame.add(parent, element) adds one child.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:677 fn Node? Frame.add(self, Node parent, Element elem"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:677 fn Node? Frame.add(self, Node parent, Element elem"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::ParentElement::method::children",
+      "status": "adapted",
+      "reason": "Repeated Frame.add; no iterator sugar.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:677 fn Node? Frame.add(self, Node parent, Element elem"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:677 fn Node? Frame.add(self, Node parent, Element elem"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::ParentElement::method::extend",
+      "status": "adapted",
+      "reason": "Frame.add appends AnyElement via AnyElement.attach.",
+      "implementation": [
+        {
+          "path": "src/ui/dynamic/element.c3",
+          "detail": "element.c3:161 fn el::Node? AnyElement.attach(&self, el::Frame fr"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/dynamic/element.c3",
+          "detail": "element.c3:161 fn el::Node? AnyElement.attach(&self, el::Frame fr"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::Render::method::render",
+      "status": "adapted",
+      "reason": "View render callback bound at View adoption.",
+      "implementation": [
+        {
+          "path": "src/ui/view/view.c3",
+          "detail": "view.c3:11 fn View? adopt(gpui::App* app, entity::Entity{Type"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/view/view.c3",
+          "detail": "view.c3:11 fn View? adopt(gpui::App* app, entity::Entity{Type"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/element.rs::RenderOnce::method::render",
+      "status": "adapted",
+      "reason": "Typed eager RenderOnce adaptation.",
+      "implementation": [
+        {
+          "path": "src/ui/component/render.c3",
+          "detail": "render.c3:11 fn el::Node? adopt(el::Frame frame, el::Node paren"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/component/render.c3",
+          "detail": "render.c3:11 fn el::Node? adopt(el::Frame frame, el::Node paren"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::anchor",
+      "status": "adapted",
+      "reason": "Options.with_anchor.",
+      "implementation": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:27 fn Options Options.with_anchor(self,Anchor corner)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:27 fn Options Options.with_anchor(self,Anchor corner)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::attach",
+      "status": "adapted",
+      "reason": "Options.attach(target, corner).",
+      "implementation": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:26 fn Options Options.attach(self,ui::Rect target,Anc"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:26 fn Options Options.attach(self,ui::Rect target,Anc"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::offset",
+      "status": "adapted",
+      "reason": "Options.with_offset.",
+      "implementation": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:28 fn Options Options.with_offset(self,Point offset) "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:28 fn Options Options.with_offset(self,Point offset) "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::position",
+      "status": "adapted",
+      "reason": "Options.at(point).",
+      "implementation": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:25 fn Options Options.at(self,Point point) { self.pla"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:25 fn Options Options.at(self,Point point) { self.pla"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::position_mode",
+      "status": "adapted",
+      "reason": "Options.local selects LOCAL vs WINDOW position mode.",
+      "implementation": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:29 fn Options Options.local(self,bool local=true) { s"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:29 fn Options Options.local(self,bool local=true) { s"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::snap_to_window",
+      "status": "adapted",
+      "reason": "Options.snap.",
+      "implementation": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:30 fn Options Options.snap(self) { self.fit_mode=Fit."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:30 fn Options Options.snap(self) { self.fit_mode=Fit."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::snap_to_window_with_margin",
+      "status": "adapted",
+      "reason": "Options.snap_with_margin.",
+      "implementation": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:31 fn Options Options.snap_with_margin(self,Edges mar"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/anchored/values.c3",
+          "detail": "values.c3:31 fn Options Options.snap_with_margin(self,Edges mar"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/animation.rs::Animation::method::new",
+      "status": "adapted",
+      "reason": "animation(duration_ms) constructor.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/values.c3",
+          "detail": "values.c3:15 fn Animation animation(ulong duration_ms) => {.dur"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/values.c3",
+          "detail": "values.c3:15 fn Animation animation(ulong duration_ms) => {.dur"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/animation.rs::Animation::method::repeat",
+      "status": "adapted",
+      "reason": "Animation.repeat.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/values.c3",
+          "detail": "values.c3:16 fn Animation Animation.repeat(self) { self.repeati"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/values.c3",
+          "detail": "values.c3:16 fn Animation Animation.repeat(self) { self.repeati"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/animation.rs::Animation::method::repeat_synced",
+      "status": "adapted",
+      "reason": "Animation.repeat_synced.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/values.c3",
+          "detail": "values.c3:17 fn Animation Animation.repeat_synced(self) { self."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/values.c3",
+          "detail": "values.c3:17 fn Animation Animation.repeat_synced(self) { self."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/animation.rs::Animation::method::with_easing",
+      "status": "adapted",
+      "reason": "Animation.with_easing takes a canonical Easing value, not a closure.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/values.c3",
+          "detail": "values.c3:18 fn Animation? Animation.with_easing(self,Easing ea"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/values.c3",
+          "detail": "values.c3:18 fn Animation? Animation.with_easing(self,Easing ea"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/animation.rs::Animation::method::with_max_fps",
+      "status": "adapted",
+      "reason": "Animation.with_max_fps.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/values.c3",
+          "detail": "values.c3:19 fn Animation Animation.with_max_fps(self,float max"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/values.c3",
+          "detail": "values.c3:19 fn Animation Animation.with_max_fps(self,float max"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/animation.rs::AnimationElement::method::map_element",
+      "status": "missing",
+      "reason": "No AnimationElement wrapper to map; Frame.with_animation animator is a callback.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/animation.rs::AnimationExt::method::with_animation",
+      "status": "adapted",
+      "reason": "Frame.with_animation.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/animation.c3",
+          "detail": "animation.c3:74 fn Node? Frame.with_animation(self, Node parent, S"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/animation.c3",
+          "detail": "animation.c3:74 fn Node? Frame.with_animation(self, Node parent, S"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/animation.rs::AnimationExt::method::with_animations",
+      "status": "adapted",
+      "reason": "Frame.with_animations (staged).",
+      "implementation": [
+        {
+          "path": "src/ui/elements/animation.c3",
+          "detail": "animation.c3:82 fn Node? Frame.with_animations(self, Node parent, "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/animation.c3",
+          "detail": "animation.c3:82 fn Node? Frame.with_animations(self, Node parent, "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/animation.rs::AnimationExt::method::with_spring",
+      "status": "partial",
+      "reason": "SpringAnimation values and sampling exist; no element-level with_spring wrapper.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig c"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig c"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/animation.rs::SpringAnimationElement::method::map_element",
+      "status": "missing",
+      "reason": "No SpringAnimationElement wrapper.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/deferred.rs::Deferred::method::priority",
+      "status": "adapted",
+      "reason": "DeferredOptions.priority.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/deferred.c3",
+          "detail": "deferred.c3:7 struct DeferredOptions { uint priority; ui::Rect c"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/deferred.c3",
+          "detail": "deferred.c3:7 struct DeferredOptions { uint priority; ui::Rect c"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/deferred.rs::Deferred::method::with_priority",
+      "status": "adapted",
+      "reason": "DeferredOptions.priority via Frame.defer_draw.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/deferred.c3",
+          "detail": "deferred.c3:14 fn void? Frame.defer_draw(self,Node node,DeferredO"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/deferred.c3",
+          "detail": "deferred.c3:14 fn void? Frame.defer_draw(self,Node node,DeferredO"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/image_cache.rs::AnyImageCache::method::load",
+      "status": "missing",
+      "reason": "No image cache entity or async resource loader; images decode explicitly into image::Owner.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/image_cache.rs::ImageCache::method::load",
+      "status": "missing",
+      "reason": "No ImageCache trait; see AnyImageCache.load.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/image_cache.rs::ImageCacheItem::method::get",
+      "status": "missing",
+      "reason": "No ImageCacheItem; explicit decode only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/image_cache.rs::ImageCacheItem::method::new",
+      "status": "missing",
+      "reason": "No ImageCacheItem; explicit decode only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/image_cache.rs::ImageCacheItem::method::use_image",
+      "status": "missing",
+      "reason": "No ImageCacheItem; explicit decode only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
         }
       ]
     }

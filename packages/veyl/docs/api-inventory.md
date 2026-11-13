@@ -23,7 +23,7 @@ The [JSON inventory](api-inventory.json) retains every item, source identity, sk
 |---|---:|
 | lexical items | 5177 |
 | review eligible candidates | 4166 |
-| reviewed items | 1235 |
+| reviewed items | 1289 |
 | skipped records | 1579 |
 | unresolved records | 2156 |
 
@@ -46,7 +46,6 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::elements::text` | 26 | 36 |
 | `gpui::scene` | 25 | 146 |
 | `gpui::app::entity_map` | 23 | 67 |
-| `gpui::element` | 23 | 55 |
 | `gpui::interactive` | 23 | 149 |
 | `gpui::app::async_context` | 22 | 28 |
 | `gpui::color` | 22 | 67 |
@@ -60,9 +59,7 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::platform::app_menu` | 15 | 49 |
 | `gpui::app::headless_app_context` | 14 | 18 |
 | `gpui::text_system` | 14 | 131 |
-| `gpui::elements::image_cache` | 12 | 21 |
 | `gpui::text_system::line_layout` | 11 | 51 |
-| `gpui::elements::animation` | 10 | 20 |
 | `gpui::elements::svg` | 10 | 13 |
 | `gpui::elements::img` | 9 | 31 |
 | `gpui::keymap::binding` | 9 | 18 |
@@ -71,9 +68,8 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::view` | 9 | 17 |
 | `gpui::keymap` | 8 | 14 |
 | `gpui::profiler::hang` | 8 | 48 |
-| `gpui::action` | 7 | 41 |
 | `gpui::assets` | 7 | 17 |
-| `gpui::elements::anchored` | 7 | 20 |
+| `gpui::elements::image_cache` | 7 | 21 |
 | `gpui::text_system::line` | 7 | 33 |
 | `gpui::util` | 6 | 17 |
 | `gpui::colors` | 5 | 20 |
@@ -87,7 +83,6 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::subscription` | 3 | 19 |
 | `gpui::text_system::font_features` | 3 | 7 |
 | `gpui::window::a11y` | 3 | 38 |
-| `gpui::elements::deferred` | 2 | 4 |
 | `gpui::platform::visual_test` | 2 | 3 |
 | `gpui::text_system::font_fallbacks` | 2 | 4 |
 | `gpui::text_system::line_wrapper` | 2 | 31 |
@@ -103,8 +98,15 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 
 | Item | State | Mapping and remaining work |
 |---|---|---|
+| `Action::action_json_schema` | partial | Schema is fetched by name (ActionSchema.json); no per-type generated schema fn. [src/core/action_registry.c3](../src/core/action_registry.c3), [src/core/action_registry.c3](../src/core/action_registry.c3) |
 | `Action::as_any` | adapted | Scoped ActionView and typed_action.downcast{Type} validate the App, lease, scope and concrete identity before copied plain reads or explicit disposable clone_owned. Escaped/wrong-type/stale/thread accesses reject at runtime, including optimized builds. This replaces borrowed Any references with checked scoped C3 access, not a Rust lifetime or memory-safety guarantee. [src/core/action_typed.c3](../src/core/action_typed.c3), [tests/unit/action_values.c3](../tests/unit/action_values.c3), [docs/validation-typed-actions.md](../docs/validation-typed-actions.md) |
 | `Action::boxed_clone` | adapted | ActionOwner.clone pins the source and calls the concrete semantic clone into independent payload storage; private transport pins are separate. Explicit release, finite App-owned capacity and main-thread storage replace Rust boxes/implicit drops; Send/background transfer is not implemented. Checked/unchecked full T254-T258 tests cover concrete clone/drop counts, independent resource strings and transactional clone admission. [src/core/action_values.c3](../src/core/action_values.c3), [tests/unit/action_values.c3](../tests/unit/action_values.c3), [docs/validation-typed-actions.md](../docs/validation-typed-actions.md) |
+| `Action::build` | adapted | App.build_action builds an action from name plus params. [src/core/action_registry.c3](../src/core/action_registry.c3), [src/core/action_registry.c3](../src/core/action_registry.c3) |
+| `Action::deprecated_aliases` | adapted | App.deprecated_actions_to_preferred_actions returns the alias catalog. [src/core/action_metadata.c3](../src/core/action_metadata.c3), [src/core/action_metadata.c3](../src/core/action_metadata.c3) |
+| `Action::deprecation_message` | adapted | App.action_deprecation_messages catalog facade. [src/core/action_metadata.c3](../src/core/action_metadata.c3), [src/core/action_metadata.c3](../src/core/action_metadata.c3) |
+| `Action::documentation` | adapted | App.action_documentation catalog facade. [src/core/action_metadata.c3](../src/core/action_metadata.c3), [src/core/action_metadata.c3](../src/core/action_metadata.c3) |
+| `Action::name` | adapted | ActionOwner.name_copy returns the registered name. [src/core/action_values.c3](../src/core/action_values.c3), [src/core/action_values.c3](../src/core/action_values.c3) |
+| `Action::name_for_type` | partial | Name resolves through App.action_type_by_name / owner; no type-level static name fn. [src/core/action_registry.c3](../src/core/action_registry.c3), [src/core/action_registry.c3](../src/core/action_registry.c3) |
 | `Action::partial_eq` | adapted | ActionOwner.equals pins both inputs, compares concrete C3 type identity then calls concrete semantic equality; no raw-byte comparison or arbitrary numeric ID substitution. Equality callbacks own their semantics. Bounded checked main-thread owners are the documented C3 adaptation; this does not establish Rust Send or full Action closure. [src/core/action_values.c3](../src/core/action_values.c3), [tests/unit/action_values.c3](../tests/unit/action_values.c3), [docs/validation-typed-actions.md](../docs/validation-typed-actions.md) |
 | `App::action_deprecation_messages` | adapted | T257/T258 selected bounded C3 facade: Canonical rows include messages only when present, including explicitly empty messages; nonempty legacy descriptors imply presence. ActionMetadataCatalog owns a checked snapshot lease; entries validate that exact lease and expose allocator-owned name_copy/value_copy strings. Explicit clone/take/release and main-thread identity/generation checks replace borrowed static maps/implicit drop. This review does not close Action/API parity; semantic coverage remains unset. [src/core/action_metadata.c3](../src/core/action_metadata.c3), [src/core/action_registry.c3](../src/core/action_registry.c3), [.local/gpui-pinned/crates/gpui/src/app.rs](../.local/gpui-pinned/crates/gpui/src/app.rs), [.local/gpui-pinned/crates/gpui/src/action.rs](../.local/gpui-pinned/crates/gpui/src/action.rs), [docs/typed-actions.md](../docs/typed-actions.md), [tests/unit/action_metadata.c3](../tests/unit/action_metadata.c3) |
 | `App::action_documentation` | adapted | T257/T258 selected bounded C3 facade: Canonical rows include documentation only when present, including explicitly empty documentation; nonempty legacy descriptors imply presence. ActionMetadataCatalog owns a checked snapshot lease; entries validate that exact lease and expose allocator-owned name_copy/value_copy strings. Explicit clone/take/release and main-thread identity/generation checks replace borrowed static maps/implicit drop. This review does not close Action/API parity; semantic coverage remains unset. [src/core/action_metadata.c3](../src/core/action_metadata.c3), [src/core/action_registry.c3](../src/core/action_registry.c3), [.local/gpui-pinned/crates/gpui/src/app.rs](../.local/gpui-pinned/crates/gpui/src/app.rs), [.local/gpui-pinned/crates/gpui/src/action.rs](../.local/gpui-pinned/crates/gpui/src/action.rs), [docs/typed-actions.md](../docs/typed-actions.md), [tests/unit/action_metadata.c3](../tests/unit/action_metadata.c3) |
@@ -296,6 +298,48 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `SystemWindowTabController::update_tab_title` | missing | macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here. [docs/api-audit/missing-batch1.md](../docs/api-audit/missing-batch1.md) |
 | `Context::observe_keystrokes` | adapted | V253 immediate App-global weak-target typed registration takes no Window; actual scoped consumer completion publishes received keys, preference, accepted Action or none, and copied context paths. Deferred App.flush uses the event Window regardless of target association, respects publication cutoff, and cleans queued/in-flight retirement and faults. Explicit adopt/clone/cancel, finite reservations, captured-layout admission and scoped copied views are C3 adaptations. Interceptor policy/API closure remains T211. T259 accepted typed commands now carry a report-owned semantic payload clone; checked report @with_action and clone_action expose borrowed or explicitly owned payload access. Report authority expires at callback exit; full native/UI qualification remains open. [src/core/keystroke_observation.c3](../src/core/keystroke_observation.c3), [src/core/keystroke_reports.c3](../src/core/keystroke_reports.c3), [src/ui/window/key_consumer.c3](../src/ui/window/key_consumer.c3), [src/core/keystroke_values.c3](../src/core/keystroke_values.c3), [docs/validation-keystroke-observation.md](../docs/validation-keystroke-observation.md), [docs/typed-keyboard.md](../docs/typed-keyboard.md) |
 | `Context::observe_pending_input` | adapted | V250 fixed-Window weak-target subscriptions are immediately active without a fabricated initial callback; real resolver/focus/timeout transitions enqueue independent snapshots with registration cutoff and expiring capture/Window/model scopes. Heap cancellation packet, notice/effect capacity and serial budget are reserved before nonempty publication. Explicit adopt/clone/cancel, bounded capacity and App.flush timing are C3 adaptations; App-global resolved-keystroke observation and scoped consumption remain T211 gaps. [src/core/window_pending_observation.c3](../src/core/window_pending_observation.c3), [src/core/window_pending_packets.c3](../src/core/window_pending_packets.c3), [src/ui/elements/timeout.c3](../src/ui/elements/timeout.c3), [docs/validation-pending-observation.md](../docs/validation-pending-observation.md), [tests/unit/pending_observation.c3](../tests/unit/pending_observation.c3) |
+| `AnyElement::downcast_mut` | missing | AnyElement type-erased borrow is private (begin_borrow); only value_type() is public. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `AnyElement::layout_as_root` | adapted | ManualElement.layout_as_root. [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3), [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3) |
+| `AnyElement::paint` | adapted | ManualElement.paint. [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3), [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3) |
+| `AnyElement::prepaint` | partial | ManualElement.prepaint_at/as_root; no returned focus handle (focus-return not modelled). [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3), [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3) |
+| `AnyElement::prepaint_as_root` | adapted | ManualElement.prepaint_as_root. [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3), [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3) |
+| `AnyElement::prepaint_at` | adapted | ManualElement.prepaint_at. [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3), [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3) |
+| `AnyElement::request_layout` | adapted | ManualElement.request_layout. [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3), [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3) |
+| `Element::a11y_role` | adapted | Element.role sets typed semantic role. [src/ui/accessibility/builders.c3](../src/ui/accessibility/builders.c3), [src/ui/accessibility/builders.c3](../src/ui/accessibility/builders.c3) |
+| `Element::a11y_synthetic_children` | partial | Typed synthetic id derivation only; no author hook (matches batch 2 a11y_synthetic_children). [src/accessibility/lifetime.c3](../src/accessibility/lifetime.c3), [src/accessibility/lifetime.c3](../src/accessibility/lifetime.c3) |
+| `Element::id` | adapted | Element carries a Key identity (ElementId). [src/ui/elements/tree.c3](../src/ui/elements/tree.c3), [src/ui/elements/tree.c3](../src/ui/elements/tree.c3) |
+| `Element::into_any` | adapted | Registry.element erases an Element into AnyElement. [src/ui/dynamic/element.c3](../src/ui/dynamic/element.c3), [src/ui/dynamic/element.c3](../src/ui/dynamic/element.c3) |
+| `Element::paint` | adapted | Custom-element paint callback in CustomCallbacks. [src/ui/anchored/canvas.c3](../src/ui/anchored/canvas.c3), [src/ui/anchored/canvas.c3](../src/ui/anchored/canvas.c3) |
+| `Element::prepaint` | adapted | Custom-element prepaint callback in CustomCallbacks. [src/ui/anchored/canvas.c3](../src/ui/anchored/canvas.c3), [src/ui/anchored/canvas.c3](../src/ui/anchored/canvas.c3) |
+| `Element::request_layout` | adapted | Custom-element request_layout callback in CustomCallbacks. [src/ui/anchored/canvas.c3](../src/ui/anchored/canvas.c3), [src/ui/anchored/canvas.c3](../src/ui/anchored/canvas.c3) |
+| `Element::source_location` | missing | No element source-location facility (same as div Interactivity::source_location). [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `Element::write_a11y_info` | partial | Typed Semantics builders; no raw node write hook. [src/ui/accessibility/builders.c3](../src/ui/accessibility/builders.c3), [src/ui/accessibility/builders.c3](../src/ui/accessibility/builders.c3) |
+| `IntoElement::into_any_element` | adapted | Registry.element is the any-element conversion. [src/ui/dynamic/element.c3](../src/ui/dynamic/element.c3), [src/ui/dynamic/element.c3](../src/ui/dynamic/element.c3) |
+| `IntoElement::into_element` | adapted | Element is already a plain description value; Frame.add attaches it. [src/ui/elements/tree.c3](../src/ui/elements/tree.c3), [src/ui/elements/tree.c3](../src/ui/elements/tree.c3) |
+| `ParentElement::child` | adapted | Frame.add(parent, element) adds one child. [src/ui/elements/tree.c3](../src/ui/elements/tree.c3), [src/ui/elements/tree.c3](../src/ui/elements/tree.c3) |
+| `ParentElement::children` | adapted | Repeated Frame.add; no iterator sugar. [src/ui/elements/tree.c3](../src/ui/elements/tree.c3), [src/ui/elements/tree.c3](../src/ui/elements/tree.c3) |
+| `ParentElement::extend` | adapted | Frame.add appends AnyElement via AnyElement.attach. [src/ui/dynamic/element.c3](../src/ui/dynamic/element.c3), [src/ui/dynamic/element.c3](../src/ui/dynamic/element.c3) |
+| `Render::render` | adapted | View render callback bound at View adoption. [src/ui/view/view.c3](../src/ui/view/view.c3), [src/ui/view/view.c3](../src/ui/view/view.c3) |
+| `RenderOnce::render` | adapted | Typed eager RenderOnce adaptation. [src/ui/component/render.c3](../src/ui/component/render.c3), [src/ui/component/render.c3](../src/ui/component/render.c3) |
+| `Anchored::anchor` | adapted | Options.with_anchor. [src/ui/anchored/values.c3](../src/ui/anchored/values.c3), [src/ui/anchored/values.c3](../src/ui/anchored/values.c3) |
+| `Anchored::attach` | adapted | Options.attach(target, corner). [src/ui/anchored/values.c3](../src/ui/anchored/values.c3), [src/ui/anchored/values.c3](../src/ui/anchored/values.c3) |
+| `Anchored::offset` | adapted | Options.with_offset. [src/ui/anchored/values.c3](../src/ui/anchored/values.c3), [src/ui/anchored/values.c3](../src/ui/anchored/values.c3) |
+| `Anchored::position` | adapted | Options.at(point). [src/ui/anchored/values.c3](../src/ui/anchored/values.c3), [src/ui/anchored/values.c3](../src/ui/anchored/values.c3) |
+| `Anchored::position_mode` | adapted | Options.local selects LOCAL vs WINDOW position mode. [src/ui/anchored/values.c3](../src/ui/anchored/values.c3), [src/ui/anchored/values.c3](../src/ui/anchored/values.c3) |
+| `Anchored::snap_to_window` | adapted | Options.snap. [src/ui/anchored/values.c3](../src/ui/anchored/values.c3), [src/ui/anchored/values.c3](../src/ui/anchored/values.c3) |
+| `Anchored::snap_to_window_with_margin` | adapted | Options.snap_with_margin. [src/ui/anchored/values.c3](../src/ui/anchored/values.c3), [src/ui/anchored/values.c3](../src/ui/anchored/values.c3) |
+| `Animation::new` | adapted | animation(duration_ms) constructor. [src/ui/animation/values.c3](../src/ui/animation/values.c3), [src/ui/animation/values.c3](../src/ui/animation/values.c3) |
+| `Animation::repeat` | adapted | Animation.repeat. [src/ui/animation/values.c3](../src/ui/animation/values.c3), [src/ui/animation/values.c3](../src/ui/animation/values.c3) |
+| `Animation::repeat_synced` | adapted | Animation.repeat_synced. [src/ui/animation/values.c3](../src/ui/animation/values.c3), [src/ui/animation/values.c3](../src/ui/animation/values.c3) |
+| `Animation::with_easing` | adapted | Animation.with_easing takes a canonical Easing value, not a closure. [src/ui/animation/values.c3](../src/ui/animation/values.c3), [src/ui/animation/values.c3](../src/ui/animation/values.c3) |
+| `Animation::with_max_fps` | adapted | Animation.with_max_fps. [src/ui/animation/values.c3](../src/ui/animation/values.c3), [src/ui/animation/values.c3](../src/ui/animation/values.c3) |
+| `AnimationElement::map_element` | missing | No AnimationElement wrapper to map; Frame.with_animation animator is a callback. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `AnimationExt::with_animation` | adapted | Frame.with_animation. [src/ui/elements/animation.c3](../src/ui/elements/animation.c3), [src/ui/elements/animation.c3](../src/ui/elements/animation.c3) |
+| `AnimationExt::with_animations` | adapted | Frame.with_animations (staged). [src/ui/elements/animation.c3](../src/ui/elements/animation.c3), [src/ui/elements/animation.c3](../src/ui/elements/animation.c3) |
+| `AnimationExt::with_spring` | partial | SpringAnimation values and sampling exist; no element-level with_spring wrapper. [src/ui/animation/spring_values.c3](../src/ui/animation/spring_values.c3), [src/ui/animation/spring_values.c3](../src/ui/animation/spring_values.c3) |
+| `SpringAnimationElement::map_element` | missing | No SpringAnimationElement wrapper. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `Deferred::priority` | adapted | DeferredOptions.priority. [src/ui/elements/deferred.c3](../src/ui/elements/deferred.c3), [src/ui/elements/deferred.c3](../src/ui/elements/deferred.c3) |
+| `Deferred::with_priority` | adapted | DeferredOptions.priority via Frame.defer_draw. [src/ui/elements/deferred.c3](../src/ui/elements/deferred.c3), [src/ui/elements/deferred.c3](../src/ui/elements/deferred.c3) |
 | `Div::image_cache` | missing | No per-element image cache provider or dynamic prepaint order hook; image assets use the asset registry and prepaint order follows tree order. [docs/api-audit/missing-batch2.md](../docs/api-audit/missing-batch2.md) |
 | `Div::on_children_prepainted` | missing | No children-prepainted callback: grep of src/ finds none; prepaint results are consumed internally (custom/deferred elements keep their own prepainted flags). [docs/api-audit/missing-batch2.md](../docs/api-audit/missing-batch2.md) |
 | `Div::with_dynamic_prepaint_order` | missing | No per-element image cache provider or dynamic prepaint order hook; image assets use the asset registry and prepaint order follows tree order. [docs/api-audit/missing-batch2.md](../docs/api-audit/missing-batch2.md) |
@@ -456,6 +500,11 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `StatefulInteractiveElement::tooltip` | missing | No hover listener or tooltip: grep of src/ finds no on_hover, HoverListenerMode or tooltip builder; hover is only a background colour and a cursor query. [docs/api-audit/missing-batch2.md](../docs/api-audit/missing-batch2.md) |
 | `StatefulInteractiveElement::tooltip_show_delay` | missing | No hover listener or tooltip: grep of src/ finds no on_hover, HoverListenerMode or tooltip builder; hover is only a background colour and a cursor query. [docs/api-audit/missing-batch2.md](../docs/api-audit/missing-batch2.md) |
 | `StatefulInteractiveElement::track_scroll` | adapted | Element.track_scroll(ScrollHandle) binds a leased ScrollHandle (explicit clone/take/release) to the scroll container. [src/ui/elements/scroll_handles.c3](../src/ui/elements/scroll_handles.c3), [tests/unit/scroll_handles.c3](../tests/unit/scroll_handles.c3) |
+| `AnyImageCache::load` | missing | No image cache entity or async resource loader; images decode explicitly into image::Owner. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `ImageCache::load` | missing | No ImageCache trait; see AnyImageCache.load. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `ImageCacheItem::get` | missing | No ImageCacheItem; explicit decode only. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `ImageCacheItem::new` | missing | No ImageCacheItem; explicit decode only. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `ImageCacheItem::use_image` | missing | No ImageCacheItem; explicit decode only. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
 | `AbsoluteLength::is_zero` | missing | C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none. [docs/api-audit/missing-batch2.md](../docs/api-audit/missing-batch2.md) |
 | `AbsoluteLength::to_pixels` | partial | Metric/Dimension REM values resolve against LayoutOptions.rem_size inside layout (rem_length is private); no public Rems.to_pixels. [src/ui/layout/device.c3](../src/ui/layout/device.c3), [tests/unit/layout_style.c3](../tests/unit/layout_style.c3) |
 | `AbsoluteLength::to_rems` | missing | C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none. [docs/api-audit/missing-batch2.md](../docs/api-audit/missing-batch2.md) |
@@ -1345,13 +1394,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 
 | Source | Owner and method | Conditions |
 |---|---|---|
-| [crates/gpui/src/action.rs:125](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/action.rs#L125) | `Action::name` | unconditional lexical declaration |
-| [crates/gpui/src/action.rs:128](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/action.rs#L128) | `Action::name_for_type` | unconditional lexical declaration |
-| [crates/gpui/src/action.rs:134](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/action.rs#L134) | `Action::build` | unconditional lexical declaration |
-| [crates/gpui/src/action.rs:139](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/action.rs#L139) | `Action::action_json_schema` | unconditional lexical declaration |
-| [crates/gpui/src/action.rs:149](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/action.rs#L149) | `Action::deprecated_aliases` | unconditional lexical declaration |
-| [crates/gpui/src/action.rs:158](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/action.rs#L158) | `Action::deprecation_message` | unconditional lexical declaration |
-| [crates/gpui/src/action.rs:167](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/action.rs#L167) | `Action::documentation` | unconditional lexical declaration |
 | [crates/gpui/src/app/async_context.rs:150](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L150) | `AsyncApp::refresh` | unconditional lexical declaration |
 | [crates/gpui/src/app/async_context.rs:159](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L159) | `AsyncApp::background_executor` | unconditional lexical declaration |
 | [crates/gpui/src/app/async_context.rs:165](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L165) | `AsyncApp::is_test` | unconditional lexical declaration |
@@ -1682,53 +1724,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/colors.rs:73](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/colors.rs#L73) | `Colors::get_global` | unconditional lexical declaration |
 | [crates/gpui/src/colors.rs:95](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/colors.rs#L95) | `DefaultColors::default_colors` | unconditional lexical declaration |
 | [crates/gpui/src/debug_overlay.rs:22](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/debug_overlay.rs#L22) | `DebugFrameOverlayMode::next` | module gpui::debug_overlay: cfg ( feature = "profiler" ) |
-| [crates/gpui/src/element.rs:66](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L66) | `Element::id` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:70](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L70) | `Element::source_location` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:74](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L74) | `Element::request_layout` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:84](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L84) | `Element::prepaint` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:96](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L96) | `Element::paint` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:113](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L113) | `Element::a11y_role` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:121](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L121) | `Element::write_a11y_info` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:132](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L132) | `Element::a11y_synthetic_children` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:140](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L140) | `Element::into_any` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:160](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L160) | `IntoElement::into_element` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:163](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L163) | `IntoElement::into_any_element` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:174](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L174) | `Render::render` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:192](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L192) | `RenderOnce::render` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:199](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L199) | `ParentElement::extend` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:202](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L202) | `ParentElement::child` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:211](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L211) | `ParentElement::children` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:677](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L677) | `AnyElement::downcast_mut` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:683](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L683) | `AnyElement::request_layout` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:689](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L689) | `AnyElement::prepaint` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:702](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L702) | `AnyElement::paint` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:707](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L707) | `AnyElement::layout_as_root` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:718](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L718) | `AnyElement::prepaint_at` | unconditional lexical declaration |
-| [crates/gpui/src/element.rs:729](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/element.rs#L729) | `AnyElement::prepaint_as_root` | unconditional lexical declaration |
-| [crates/gpui/src/elements/anchored.rs:52](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/anchored.rs#L52) | `Anchored::anchor` | unconditional lexical declaration |
-| [crates/gpui/src/elements/anchored.rs:59](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/anchored.rs#L59) | `Anchored::position` | unconditional lexical declaration |
-| [crates/gpui/src/elements/anchored.rs:72](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/anchored.rs#L72) | `Anchored::attach` | unconditional lexical declaration |
-| [crates/gpui/src/elements/anchored.rs:79](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/anchored.rs#L79) | `Anchored::offset` | unconditional lexical declaration |
-| [crates/gpui/src/elements/anchored.rs:88](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/anchored.rs#L88) | `Anchored::position_mode` | unconditional lexical declaration |
-| [crates/gpui/src/elements/anchored.rs:94](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/anchored.rs#L94) | `Anchored::snap_to_window` | unconditional lexical declaration |
-| [crates/gpui/src/elements/anchored.rs:100](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/anchored.rs#L100) | `Anchored::snap_to_window_with_margin` | unconditional lexical declaration |
-| [crates/gpui/src/elements/animation.rs:33](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/animation.rs#L33) | `Animation::new` | unconditional lexical declaration |
-| [crates/gpui/src/elements/animation.rs:44](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/animation.rs#L44) | `Animation::repeat` | unconditional lexical declaration |
-| [crates/gpui/src/elements/animation.rs:50](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/animation.rs#L50) | `Animation::repeat_synced` | unconditional lexical declaration |
-| [crates/gpui/src/elements/animation.rs:60](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/animation.rs#L60) | `Animation::with_easing` | unconditional lexical declaration |
-| [crates/gpui/src/elements/animation.rs:69](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/animation.rs#L69) | `Animation::with_max_fps` | unconditional lexical declaration |
-| [crates/gpui/src/elements/animation.rs:84](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/animation.rs#L84) | `AnimationExt::with_animation` | unconditional lexical declaration |
-| [crates/gpui/src/elements/animation.rs:102](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/animation.rs#L102) | `AnimationExt::with_animations` | unconditional lexical declaration |
-| [crates/gpui/src/elements/animation.rs:124](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/animation.rs#L124) | `AnimationExt::with_spring` | unconditional lexical declaration |
-| [crates/gpui/src/elements/animation.rs:193](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/animation.rs#L193) | `SpringAnimationElement::map_element` | unconditional lexical declaration |
-| [crates/gpui/src/elements/animation.rs:212](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/animation.rs#L212) | `AnimationElement::map_element` | unconditional lexical declaration |
-| [crates/gpui/src/elements/deferred.rs:25](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/deferred.rs#L25) | `Deferred::with_priority` | unconditional lexical declaration |
-| [crates/gpui/src/elements/deferred.rs:84](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/deferred.rs#L84) | `Deferred::priority` | unconditional lexical declaration |
-| [crates/gpui/src/elements/image_cache.rs:46](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L46) | `AnyImageCache::load` | unconditional lexical declaration |
-| [crates/gpui/src/elements/image_cache.rs:171](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L171) | `ImageCacheItem::new` | unconditional lexical declaration |
-| [crates/gpui/src/elements/image_cache.rs:177](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L177) | `ImageCacheItem::get` | unconditional lexical declaration |
-| [crates/gpui/src/elements/image_cache.rs:182](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L182) | `ImageCacheItem::use_image` | unconditional lexical declaration |
-| [crates/gpui/src/elements/image_cache.rs:192](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L192) | `ImageCache::load` | unconditional lexical declaration |
 | [crates/gpui/src/elements/image_cache.rs:204](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L204) | `ImageCacheProvider::provide` | unconditional lexical declaration |
 | [crates/gpui/src/elements/image_cache.rs:226](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L226) | `RetainAllImageCache::new` | unconditional lexical declaration |
 | [crates/gpui/src/elements/image_cache.rs:243](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/elements/image_cache.rs#L243) | `RetainAllImageCache::load` | unconditional lexical declaration |

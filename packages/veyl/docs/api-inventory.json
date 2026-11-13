@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "0be59663dcd14629234add6712de3582f56be55c0621d0c4e8c63d2fa7f31ed6",
+  "parity_map_digest": "40cf9415e4877ef3148089b3e5d878c78163e8bee3e7f37b90fdea9cea60f5f5",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -610,7 +610,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/action.rs::Action::method::action_json_schema",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Schema is fetched by name (ActionSchema.json); no per-type generated schema fn.",
+        "implementation": [
+          {
+            "path": "src/core/action_registry.c3",
+            "detail": "action_registry.c3:261 fn String? ActionSchema.json(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/action_registry.c3",
+            "detail": "action_registry.c3:261 fn String? ActionSchema.json(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -708,7 +723,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/action.rs::Action::method::build",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "App.build_action builds an action from name plus params.",
+        "implementation": [
+          {
+            "path": "src/core/action_registry.c3",
+            "detail": "action_registry.c3:198 fn ActionBuildResult? App.build_action(&self,Strin"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/action_registry.c3",
+            "detail": "action_registry.c3:198 fn ActionBuildResult? App.build_action(&self,Strin"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -728,7 +758,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/action.rs::Action::method::deprecated_aliases",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "App.deprecated_actions_to_preferred_actions returns the alias catalog.",
+        "implementation": [
+          {
+            "path": "src/core/action_metadata.c3",
+            "detail": "action_metadata.c3:14 fn ActionMetadataCatalog? App.deprecated_actions_t"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/action_metadata.c3",
+            "detail": "action_metadata.c3:14 fn ActionMetadataCatalog? App.deprecated_actions_t"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -748,7 +793,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/action.rs::Action::method::deprecation_message",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "App.action_deprecation_messages catalog facade.",
+        "implementation": [
+          {
+            "path": "src/core/action_metadata.c3",
+            "detail": "action_metadata.c3:16 fn ActionMetadataCatalog? App.action_deprecation_m"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/action_metadata.c3",
+            "detail": "action_metadata.c3:16 fn ActionMetadataCatalog? App.action_deprecation_m"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -768,7 +828,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/action.rs::Action::method::documentation",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "App.action_documentation catalog facade.",
+        "implementation": [
+          {
+            "path": "src/core/action_metadata.c3",
+            "detail": "action_metadata.c3:18 fn ActionMetadataCatalog? App.action_documentation"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/action_metadata.c3",
+            "detail": "action_metadata.c3:18 fn ActionMetadataCatalog? App.action_documentation"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -788,7 +863,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/action.rs::Action::method::name",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ActionOwner.name_copy returns the registered name.",
+        "implementation": [
+          {
+            "path": "src/core/action_values.c3",
+            "detail": "action_values.c3:78 fn String? ActionOwner.name_copy(self,Allocator al"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/action_values.c3",
+            "detail": "action_values.c3:78 fn String? ActionOwner.name_copy(self,Allocator al"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -808,7 +898,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/action.rs::Action::method::name_for_type",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Name resolves through App.action_type_by_name / owner; no type-level static name fn.",
+        "implementation": [
+          {
+            "path": "src/core/action_registry.c3",
+            "detail": "action_registry.c3:125 fn ActionType? App.action_type_by_name(&self,Strin"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/core/action_registry.c3",
+            "detail": "action_registry.c3:125 fn ActionType? App.action_type_by_name(&self,Strin"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22591,7 +22696,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::AnyElement::method::downcast_mut",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "AnyElement type-erased borrow is private (begin_borrow); only value_type() is public.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22611,7 +22726,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::AnyElement::method::layout_as_root",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ManualElement.layout_as_root.",
+        "implementation": [
+          {
+            "path": "src/ui/dynamic/manual.c3",
+            "detail": "manual.c3:105 fn ly::Size? ManualElement.layout_as_root(self,ly:"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/dynamic/manual.c3",
+            "detail": "manual.c3:105 fn ly::Size? ManualElement.layout_as_root(self,ly:"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22631,7 +22761,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::AnyElement::method::paint",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ManualElement.paint.",
+        "implementation": [
+          {
+            "path": "src/ui/dynamic/manual.c3",
+            "detail": "manual.c3:136 fn void? ManualElement.paint(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/dynamic/manual.c3",
+            "detail": "manual.c3:136 fn void? ManualElement.paint(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22651,7 +22796,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::AnyElement::method::prepaint",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "ManualElement.prepaint_at/as_root; no returned focus handle (focus-return not modelled).",
+        "implementation": [
+          {
+            "path": "src/ui/dynamic/manual.c3",
+            "detail": "manual.c3:120 fn void? ManualElement.prepaint_at(self,ManualPoin"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/dynamic/manual.c3",
+            "detail": "manual.c3:120 fn void? ManualElement.prepaint_at(self,ManualPoin"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22671,7 +22831,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::AnyElement::method::prepaint_as_root",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ManualElement.prepaint_as_root.",
+        "implementation": [
+          {
+            "path": "src/ui/dynamic/manual.c3",
+            "detail": "manual.c3:127 fn void? ManualElement.prepaint_as_root(self,Manua"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/dynamic/manual.c3",
+            "detail": "manual.c3:127 fn void? ManualElement.prepaint_as_root(self,Manua"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22691,7 +22866,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::AnyElement::method::prepaint_at",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ManualElement.prepaint_at.",
+        "implementation": [
+          {
+            "path": "src/ui/dynamic/manual.c3",
+            "detail": "manual.c3:120 fn void? ManualElement.prepaint_at(self,ManualPoin"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/dynamic/manual.c3",
+            "detail": "manual.c3:120 fn void? ManualElement.prepaint_at(self,ManualPoin"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22711,7 +22901,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::AnyElement::method::request_layout",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ManualElement.request_layout.",
+        "implementation": [
+          {
+            "path": "src/ui/dynamic/manual.c3",
+            "detail": "manual.c3:98 fn ManualLayoutId? ManualElement.request_layout(se"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/dynamic/manual.c3",
+            "detail": "manual.c3:98 fn ManualLayoutId? ManualElement.request_layout(se"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22871,7 +23076,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::Element::method::a11y_role",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element.role sets typed semantic role.",
+        "implementation": [
+          {
+            "path": "src/ui/accessibility/builders.c3",
+            "detail": "builders.c3:6 fn Element Element.role(self,a11y::Role role){self"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/accessibility/builders.c3",
+            "detail": "builders.c3:6 fn Element Element.role(self,a11y::Role role){self"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22891,7 +23111,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::Element::method::a11y_synthetic_children",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Typed synthetic id derivation only; no author hook (matches batch 2 a11y_synthetic_children).",
+        "implementation": [
+          {
+            "path": "src/accessibility/lifetime.c3",
+            "detail": "lifetime.c3:87 fn NodeId synthetic_id(NodeId parent,ulong key) =>"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/accessibility/lifetime.c3",
+            "detail": "lifetime.c3:87 fn NodeId synthetic_id(NodeId parent,ulong key) =>"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22911,7 +23146,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::Element::method::id",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element carries a Key identity (ElementId).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:51 Key key;"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:51 Key key;"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22931,7 +23181,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::Element::method::into_any",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Registry.element erases an Element into AnyElement.",
+        "implementation": [
+          {
+            "path": "src/ui/dynamic/element.c3",
+            "detail": "element.c3:134 fn AnyElement? Registry.element(&self, el::Element"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/dynamic/element.c3",
+            "detail": "element.c3:134 fn AnyElement? Registry.element(&self, el::Element"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22951,7 +23216,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::Element::method::paint",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Custom-element paint callback in CustomCallbacks.",
+        "implementation": [
+          {
+            "path": "src/ui/anchored/canvas.c3",
+            "detail": "canvas.c3:19 fn void? paint(Value* value,LayoutState* layout,Pr"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/anchored/canvas.c3",
+            "detail": "canvas.c3:19 fn void? paint(Value* value,LayoutState* layout,Pr"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22971,7 +23251,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::Element::method::prepaint",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Custom-element prepaint callback in CustomCallbacks.",
+        "implementation": [
+          {
+            "path": "src/ui/anchored/canvas.c3",
+            "detail": "canvas.c3:17 fn PrepaintState? prepaint(Value* value,LayoutStat"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/anchored/canvas.c3",
+            "detail": "canvas.c3:17 fn PrepaintState? prepaint(Value* value,LayoutStat"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -22991,7 +23286,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::Element::method::request_layout",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Custom-element request_layout callback in CustomCallbacks.",
+        "implementation": [
+          {
+            "path": "src/ui/anchored/canvas.c3",
+            "detail": "canvas.c3:16 fn CustomLayout? request(Value* value,el::CustomCo"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/anchored/canvas.c3",
+            "detail": "canvas.c3:16 fn CustomLayout? request(Value* value,el::CustomCo"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23011,7 +23321,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::Element::method::source_location",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No element source-location facility (same as div Interactivity::source_location).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23031,7 +23351,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::Element::method::write_a11y_info",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Typed Semantics builders; no raw node write hook.",
+        "implementation": [
+          {
+            "path": "src/ui/accessibility/builders.c3",
+            "detail": "builders.c3:6 fn Element Element.role(self,a11y::Role role){self"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/accessibility/builders.c3",
+            "detail": "builders.c3:6 fn Element Element.role(self,a11y::Role role){self"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23331,7 +23666,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::IntoElement::method::into_any_element",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Registry.element is the any-element conversion.",
+        "implementation": [
+          {
+            "path": "src/ui/dynamic/element.c3",
+            "detail": "element.c3:134 fn AnyElement? Registry.element(&self, el::Element"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/dynamic/element.c3",
+            "detail": "element.c3:134 fn AnyElement? Registry.element(&self, el::Element"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23351,7 +23701,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::IntoElement::method::into_element",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Element is already a plain description value; Frame.add attaches it.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:677 fn Node? Frame.add(self, Node parent, Element elem"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:677 fn Node? Frame.add(self, Node parent, Element elem"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23371,7 +23736,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::ParentElement::method::child",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Frame.add(parent, element) adds one child.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:677 fn Node? Frame.add(self, Node parent, Element elem"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:677 fn Node? Frame.add(self, Node parent, Element elem"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23391,7 +23771,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::ParentElement::method::children",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Repeated Frame.add; no iterator sugar.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:677 fn Node? Frame.add(self, Node parent, Element elem"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:677 fn Node? Frame.add(self, Node parent, Element elem"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23411,7 +23806,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::ParentElement::method::extend",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Frame.add appends AnyElement via AnyElement.attach.",
+        "implementation": [
+          {
+            "path": "src/ui/dynamic/element.c3",
+            "detail": "element.c3:161 fn el::Node? AnyElement.attach(&self, el::Frame fr"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/dynamic/element.c3",
+            "detail": "element.c3:161 fn el::Node? AnyElement.attach(&self, el::Frame fr"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23431,7 +23841,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::Render::method::render",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "View render callback bound at View adoption.",
+        "implementation": [
+          {
+            "path": "src/ui/view/view.c3",
+            "detail": "view.c3:11 fn View? adopt(gpui::App* app, entity::Entity{Type"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/view/view.c3",
+            "detail": "view.c3:11 fn View? adopt(gpui::App* app, entity::Entity{Type"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23451,7 +23876,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/element.rs::RenderOnce::method::render",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Typed eager RenderOnce adaptation.",
+        "implementation": [
+          {
+            "path": "src/ui/component/render.c3",
+            "detail": "render.c3:11 fn el::Node? adopt(el::Frame frame, el::Node paren"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/component/render.c3",
+            "detail": "render.c3:11 fn el::Node? adopt(el::Frame frame, el::Node paren"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23691,7 +24131,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::anchor",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Options.with_anchor.",
+        "implementation": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:27 fn Options Options.with_anchor(self,Anchor corner)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:27 fn Options Options.with_anchor(self,Anchor corner)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23711,7 +24166,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::attach",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Options.attach(target, corner).",
+        "implementation": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:26 fn Options Options.attach(self,ui::Rect target,Anc"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:26 fn Options Options.attach(self,ui::Rect target,Anc"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23731,7 +24201,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::offset",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Options.with_offset.",
+        "implementation": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:28 fn Options Options.with_offset(self,Point offset) "
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:28 fn Options Options.with_offset(self,Point offset) "
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23751,7 +24236,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::position",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Options.at(point).",
+        "implementation": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:25 fn Options Options.at(self,Point point) { self.pla"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:25 fn Options Options.at(self,Point point) { self.pla"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23771,7 +24271,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::position_mode",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Options.local selects LOCAL vs WINDOW position mode.",
+        "implementation": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:29 fn Options Options.local(self,bool local=true) { s"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:29 fn Options Options.local(self,bool local=true) { s"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23791,7 +24306,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::snap_to_window",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Options.snap.",
+        "implementation": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:30 fn Options Options.snap(self) { self.fit_mode=Fit."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:30 fn Options Options.snap(self) { self.fit_mode=Fit."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -23811,7 +24341,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/anchored.rs::Anchored::method::snap_to_window_with_margin",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Options.snap_with_margin.",
+        "implementation": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:31 fn Options Options.snap_with_margin(self,Edges mar"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "values.c3:31 fn Options Options.snap_with_margin(self,Edges mar"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -24191,7 +24736,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/animation.rs::Animation::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "animation(duration_ms) constructor.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/values.c3",
+            "detail": "values.c3:15 fn Animation animation(ulong duration_ms) => {.dur"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/values.c3",
+            "detail": "values.c3:15 fn Animation animation(ulong duration_ms) => {.dur"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -24211,7 +24771,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/animation.rs::Animation::method::repeat",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Animation.repeat.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/values.c3",
+            "detail": "values.c3:16 fn Animation Animation.repeat(self) { self.repeati"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/values.c3",
+            "detail": "values.c3:16 fn Animation Animation.repeat(self) { self.repeati"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -24231,7 +24806,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/animation.rs::Animation::method::repeat_synced",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Animation.repeat_synced.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/values.c3",
+            "detail": "values.c3:17 fn Animation Animation.repeat_synced(self) { self."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/values.c3",
+            "detail": "values.c3:17 fn Animation Animation.repeat_synced(self) { self."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -24251,7 +24841,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/animation.rs::Animation::method::with_easing",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Animation.with_easing takes a canonical Easing value, not a closure.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/values.c3",
+            "detail": "values.c3:18 fn Animation? Animation.with_easing(self,Easing ea"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/values.c3",
+            "detail": "values.c3:18 fn Animation? Animation.with_easing(self,Easing ea"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -24271,7 +24876,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/animation.rs::Animation::method::with_max_fps",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Animation.with_max_fps.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/values.c3",
+            "detail": "values.c3:19 fn Animation Animation.with_max_fps(self,float max"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/values.c3",
+            "detail": "values.c3:19 fn Animation Animation.with_max_fps(self,float max"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -24291,7 +24911,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/animation.rs::AnimationElement::method::map_element",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No AnimationElement wrapper to map; Frame.with_animation animator is a callback.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -24311,7 +24941,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/animation.rs::AnimationExt::method::with_animation",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Frame.with_animation.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/animation.c3",
+            "detail": "animation.c3:74 fn Node? Frame.with_animation(self, Node parent, S"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/animation.c3",
+            "detail": "animation.c3:74 fn Node? Frame.with_animation(self, Node parent, S"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -24331,7 +24976,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/animation.rs::AnimationExt::method::with_animations",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Frame.with_animations (staged).",
+        "implementation": [
+          {
+            "path": "src/ui/elements/animation.c3",
+            "detail": "animation.c3:82 fn Node? Frame.with_animations(self, Node parent, "
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/animation.c3",
+            "detail": "animation.c3:82 fn Node? Frame.with_animations(self, Node parent, "
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -24351,7 +25011,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/animation.rs::AnimationExt::method::with_spring",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "SpringAnimation values and sampling exist; no element-level with_spring wrapper.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig c"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig c"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -24371,7 +25046,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/animation.rs::SpringAnimationElement::method::map_element",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No SpringAnimationElement wrapper.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -24697,7 +25382,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/deferred.rs::Deferred::method::priority",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "DeferredOptions.priority.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/deferred.c3",
+            "detail": "deferred.c3:7 struct DeferredOptions { uint priority; ui::Rect c"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/deferred.c3",
+            "detail": "deferred.c3:7 struct DeferredOptions { uint priority; ui::Rect c"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -24717,7 +25417,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/deferred.rs::Deferred::method::with_priority",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "DeferredOptions.priority via Frame.defer_draw.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/deferred.c3",
+            "detail": "deferred.c3:14 fn void? Frame.defer_draw(self,Node node,DeferredO"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/deferred.c3",
+            "detail": "deferred.c3:14 fn void? Frame.defer_draw(self,Node node,DeferredO"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -33696,7 +34411,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/image_cache.rs::AnyImageCache::method::load",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No image cache entity or async resource loader; images decode explicitly into image::Owner.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -33716,7 +34441,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/image_cache.rs::ImageCache::method::load",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No ImageCache trait; see AnyImageCache.load.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -33736,7 +34471,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/image_cache.rs::ImageCacheItem::method::get",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No ImageCacheItem; explicit decode only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -33756,7 +34501,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/image_cache.rs::ImageCacheItem::method::new",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No ImageCacheItem; explicit decode only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -33776,7 +34531,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/elements/image_cache.rs::ImageCacheItem::method::use_image",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No ImageCacheItem; explicit decode only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch3.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -169263,13 +170028,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 1235,
+    "reviewed_items": 1289,
     "statuses": {
-      "adapted": 575,
-      "missing": 376,
+      "adapted": 614,
+      "missing": 385,
       "out_of_scope": 126,
-      "partial": 158,
-      "unreviewed": 3942
+      "partial": 164,
+      "unreviewed": 3888
     },
     "skipped_records": 1579,
     "unresolved_records": 2156
