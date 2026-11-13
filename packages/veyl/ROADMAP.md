@@ -2,6 +2,11 @@
 
 ## Current product direction — 2026-11-12
 
+**Update 2026-11-13 (user): fork, own direction.** gpui-c3 forks Zed GPUI at pin f0d896f2 to build a full native UI
+foundation for the framework. Upstream parity is not a goal; features that don't serve the foundation are not ported.
+Gate = what the framework vertical slice and proof apps need, qualified on Windows. Plan: `docs/windows-gate-waves.md`
+§Direction. Parity percentages below are historical.
+
 Priority: complete the Windows core feature prototype and measured performance
 gate, then build the native framework vertical slice. Other OS parity follows;
 platform interfaces remain separate now. Current fixed planning estimates are

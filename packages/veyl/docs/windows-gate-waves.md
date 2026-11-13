@@ -2,8 +2,16 @@
 
 Status: plan 2026-11-13 (planner, lead-accepted). Base `4129461` + takeover checkpoint.
 Pinned GPUI `f0d896f2` partially vendored at `.local/gpui-pinned/crates/gpui`
-(`gpui_windows` not local → fetched in 0C). Gate criteria unchanged
-(`windows-framework-gate.md`); 48h target not achievable with honest evidence.
+(`gpui_windows` not local → fetched in 0C). 48h target not achievable with honest evidence.
+
+**Direction (user 2026-11-13): fork, own direction.** Pin f0d896f2 = fork point. Goal = full native UI foundation on
+GPUI's core for the framework; upstream parity is not a goal.
+- Gate redefined: "features the framework vertical slice + proof apps (Lumen, Ember & Ash) need, qualified on
+  Windows". `windows-framework-gate.md` milestones re-triaged KEEP / LATER / DROP by that test; parity-only items DROP.
+- Upstream after pin = idea source only; adopt on merit (kept: 1.5P path renderer, 1.5V Levien shadow, #66811 depth
+  overdraw → W4B). No drift tracking.
+- API parity audit stopped (remaining ~2,000 items not reviewed). API gaps ranked by foundation need.
+- Redesign allowed with reason + design doc. Apache-2.0 attribution + notices on ported code stay mandatory.
 
 ## Gap per unearned milestone (source-checked)
 
@@ -94,7 +102,7 @@ No stdx lease (2.7x slower than registry when few live).
   1.5H (new, after 1.5A merges; owns tree.c3) element tree capacity: `tree.c3:227-238` caps a frame at 64 nodes, depth 16, 4 KiB text — too small for real apps and blocks framework FW-D/FW-F (100k mounted nodes target). Heap-backed growable node/text storage with configurable hard caps + capacity faults tested; keep committed-snapshot semantics; measure per-frame alloc (4B).
   1.5H2 (after 1.5H) NodeData slimming: measured 53,136 B/node post-1.5H (DEPTH 256 grows Path/CacheKey ×15) → 6.4–8.4 GB per 100k nodes incl. side stores. Design `docs/architecture/node-storage.md` (7 steps: baseline harness → lists by count → text run pools → CacheRecord out of line → PathTable → path consumers → NodeStyle split; target NodeData ≤ 1,920 B, 100k W2 ≤ 768 MiB). Follow-up 1.5H2b backlog in doc.
   1.5H3 Scene caps: `ui::Scene` quads capped 8192 (SCENE_FULL) → growable. Design `docs/architecture/scene-capacity.md` (7 steps: baseline → shared stable buffer → scene core + glyph tail staging (kills 1 MiB/line staging alloc) → tree/view cache → renderer pow2 GPU growth + 100k DX12 pixels → trim → gate; QUAD_LIMIT 1M). After 1.5H merge; one lane at a time with 1.5H2.
-  Audit remaining: 254 test/bench support methods (likely OOS), 77 profiler methods (decision), 1981 non-method items (fields/variants/types) unreviewed. Audit lane paused: framework review (pending user) ranks audit below product work.
+  Audit STOPPED (fork direction 2026-11-13): remaining 254 test/bench, 77 profiler, 1981 non-method items not reviewed. Queued gaps (1.5B/C/D/E/G) re-ranked KEEP/LATER/DROP by foundation need (`docs/architecture/api-gaps-w15.md`, pending).
 
 **W2** 2A text-style cascade (LAYOUT-07; doc `docs/architecture/text-style-cascade.md`, 7 steps, carries inherited context for 2.5A/C) · 2B App facade per pinned Windows table (CORE-10, WINDOW-04; security: bound OS-supplied URL/jump-list args) · 2C executor gaps (ASYNC-10).
   2B part 1 merged 2026-11-13 (`app-facade.md`: toasts, jump list, restart, bell, power/idle, AUMID). Part 2 = window chrome (tier 3, window bell forwarder, menu bar, BUTTON_LAYOUT). Follow-ups: M1 `facade_users` global counter races if Apps live on two threads (shutdown only on owner thread or per-thread count); M2 document second Runtime on same thread reuses first notifier identity; shared native response queue across two Runtimes drops other Runtime's responses (documented).
@@ -129,7 +137,7 @@ Merged d999d87 (vendored at `native/accessibility/vendor/accesskit_windows-0.34.
 **1.5W tooling (blocks every lane):** (a) `tools/check-runtime.ps1` compile line ≈32.8K chars > 32,767 Windows limit → pass source/test directories to c3c `compile` instead of expanded file lists (c3c accepts dirs; scratch proof `runtime-dirs.ps1`); same sweep for other check scripts near limit. (b) Pin `--fp-math=strict` in every compile line (`tools/build/windows.ps1:144` CompilerOptions, `build-project.ps1:25,32`, `check-portable.ps1:49`, `check-taffy.ps1:15`); c3c -O4/-O5 silently switch to relaxed/fast. Check: stock check-runtime passes on master + with 1 KB of extra dummy file names; IR of a probe module has no `fmuladd|contract|reassoc`.
 
 **Upstream drift (audit `docs/reviews/upstream-drift-2026-11-13.md`):**
-- 1.5U drift tooling: `config/upstream-drift-map.json` + `tools/upstream-drift.py` (audit §Proposed); add gpui_wgpu to Windows source index; stamp missing attributions with full `crates/…/src/` paths; fix shorthand/ambiguous refs; update stale parity-map tooltip rows + port-inventory.md:83,86,87; port-map entries for undocumented divergences (renderer source, path AA, display-change defer, window placement). Check: script runs offline + mirror, lint clean on master.
+- 1.5U attribution cleanup (rescoped 2026-11-13, fork direction: drift tooling DROPPED): stamp missing attributions with full `crates/…/src/` paths (audit list); fix shorthand/ambiguous refs; port-inventory.md:83,86,87 stale rows; port-map: record fork point + divergences (renderer source, path AA, display-change defer, window placement). Check: attribution lint script (no upstream fetch) clean on master. [S]
 - 1.5P path renderer per upstream #66809 (winding coverage, drop Lyon tessellation/MSAA). Design `docs/architecture/path-coverage.md` (7 steps; security review steps 2, 3, 5; partial pin ffe0fa29); closes path edge AA. Renderer steps after 1.5H3 or coordinate Scene ownership.
 - 1.5V Levien shadow (#66812) + window placement on active display (#61459). Small slices.
 - Renderer perf PRs #66806/07/10/11/98 → fold into W4B after measurement.
