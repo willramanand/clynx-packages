@@ -73,7 +73,7 @@ This increment supports LF separators. CR/CRLF, tabs, Unicode paragraph separato
 wrapped editing/caret movement, truncation and full retained TextStyle/Window
 facades remain open. Broad language/bidi, DPI, accessibility, other-platform,
 overlapping-ink fidelity and performance/release qualification remain separate.
-See [executed checks](validation-t116.md).
+See [executed checks](validation-history.md#validation-t116).
 
 T119 adds a final `max_lines=0` parameter to each prepare/measure API and explicit
 `ParagraphPlan.clamped` metadata. A positive limit bounds all visible hard/soft

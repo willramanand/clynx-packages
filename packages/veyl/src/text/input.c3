@@ -11,9 +11,10 @@ fn DispatchOutcome? History.dispatch_outcome(&self, Buffer* current, input::Even
     if (event.key_text.mode == input::KeyTextMode.PREFER_CHARACTER) return {};
     if (event.kind == input::Kind.TEXT)
     {
+        if (!current) return INVALID_BUFFER~;
         char[4] bytes;
         String value = input::encode(event.scalar, bytes[..])!;
-        if (!unicode::single_line(value)) return {};
+        if (!(current.multiline ? unicode::multiline(value) : unicode::single_line(value))) return {};
         return {self.replace(current, value)!,true};
     }
     // A failed shortcut already consumed its native message. Replay owns the
@@ -31,11 +32,21 @@ fn DispatchOutcome? History.dispatch_outcome(&self, Buffer* current, input::Even
             case input::Key.A: return {self.command(current, Command.SELECT_ALL)!,true};
             case input::Key.Z: return {shift ? self.redo(current)! : self.undo(current)!,true};
             case input::Key.Y: return {self.redo(current)!,true};
+            case input::Key.HOME: return {self.command(current, Command.DOCUMENT_HOME, shift)!,true};
+            case input::Key.END: return {self.command(current, Command.DOCUMENT_END, shift)!,true};
+            case input::Key.LEFT: return {self.command(current, Command.WORD_LEFT, shift)!,true};
+            case input::Key.RIGHT: return {self.command(current, Command.WORD_RIGHT, shift)!,true};
+            case input::Key.BACKSPACE: return {self.command(current, Command.DELETE_WORD_LEFT)!,true};
+            case input::Key.DELETE: return {self.command(current, Command.DELETE_WORD_RIGHT)!,true};
             default: return {};
         }
     }
     switch (event.key)
     {
+        case input::Key.ENTER:
+            if (!current) return INVALID_BUFFER~;
+            if (!current.multiline) return {};
+            return {self.replace(current, "\n")!,true};
         case input::Key.LEFT: return {self.command(current, Command.LEFT, shift)!,true};
         case input::Key.RIGHT: return {self.command(current, Command.RIGHT, shift)!,true};
         case input::Key.HOME: return {self.command(current, Command.HOME, shift)!,true};

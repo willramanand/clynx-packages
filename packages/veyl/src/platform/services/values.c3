@@ -20,6 +20,8 @@ struct PromptButton { ButtonKind kind; Label label; }
 struct PromptOptions { PromptLevel level; Message message,detail; }
 enum DialogState : uint { CANCELLED, ACCEPTED }
 struct PathSelection { DialogState state; uint count; }
+// Copied single-item result used by the explicit asynchronous Host path API.
+struct SinglePathSelection { DialogState state; Path path; }
 struct PromptSelection { DialogState state; uint index; }
 fn bool valid_text(String value) @private
 { if (!unicode::valid_utf8(value)) return false; foreach (byte : value) if (!byte) return false; return true; }

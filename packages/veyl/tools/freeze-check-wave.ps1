@@ -29,11 +29,27 @@ foreach ($path in $config.portableCheckFiles) { $portable+=Get-VerificationRelat
 $portable+=@(Get-VerificationDirectorySources $root @('tests/unit') | Where-Object { [IO.Path]::GetFileName($_) -ne 'runner.c3' })
 foreach ($path in $portable) { $all.Add($path) | Out-Null }
 $auxiliary=@(Get-VerificationDirectorySources $root @('tests'))
+# Workbench probes compile application sources alongside the core. Capture those
+# sources too, without adding example entry points to any runtime source list.
+$prototype=Resolve-VerificationWorkspacePath $root 'examples/windows-prototype'
+if (Test-Path -LiteralPath $prototype -PathType Container) {
+    $auxiliary+=@(Get-VerificationDirectorySources $root @('examples/windows-prototype'))
+    foreach ($file in Get-ChildItem -LiteralPath $prototype -Filter '*.manifest' -File) {
+        $all.Add((Get-VerificationRelativePath $root $file.FullName)) | Out-Null
+    }
+    $assets=Resolve-VerificationWorkspacePath $root 'examples/windows-prototype/assets'
+    if (Test-Path -LiteralPath $assets -PathType Container) {
+        foreach ($file in Get-ChildItem -LiteralPath $assets -File -Recurse) {
+            $all.Add((Get-VerificationRelativePath $root $file.FullName)) | Out-Null
+        }
+    }
+}
+$auxiliary=@($auxiliary | Sort-Object -Unique -CaseSensitive)
 foreach ($path in $auxiliary) { $all.Add($path) | Out-Null }
 $native=@(Get-ChildItem -LiteralPath (Join-Path $root 'tests') -File -Recurse | Where-Object Extension -in @('.c','.cpp','.h','.hpp') | Sort-Object FullName | ForEach-Object { Get-VerificationRelativePath $root $_.FullName })
 # Keep mutable project kernels separate from external registry/toolchain caches.
 # Capturing their source lets checks use a wave-specific Cargo target directory.
-foreach ($kernel in @('path','layout','accessibility')) {
+foreach ($kernel in @('path','layout','accessibility','image','svg')) {
     $directory=Resolve-VerificationWorkspacePath $root "native/$kernel"
     if (!(Test-Path -LiteralPath $directory -PathType Container)) { continue }
     foreach ($kernelInputName in @('Cargo.toml','Cargo.lock','pin.json','build.rs')) {

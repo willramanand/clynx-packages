@@ -1,5 +1,5 @@
 module ui::elements;
-import text, ui, input, std::math;
+import text, text::editing, ui, input, platform, std::math;
 excuse { NOT_EDITABLE }
 fn text::TextAlignment wrapped_alignment(TextAlign alignment) @private
 {
@@ -169,6 +169,32 @@ fn String? Tree.text_value(&self, ElementId id)
     }
     return NOT_EDITABLE~;
 }
+// Resolve movement against the committed field's font/options, never against
+// a caller's stale layout. Headless backends without shaping retain logical
+// grapheme movement explicitly; that fallback is not bidi evidence.
+fn editing::Selection? Tree.text_move(&self, ElementId id, editing::Selection selected, bool forward, bool extend = false)
+{
+    State* state = validate_tree(self)!;
+    if (state.active) return FRAME_BUSY~;
+    if (state.layout_dirty) return STALE_LAYOUT~;
+    (void)resolve(self, id)!;
+    foreach (field : state.fields[:state.field_count])
+    {
+        if (!field.id.equals(id)) continue;
+        String value = (String)state.committed_text[field.offset:field.length];
+        if (!platform::capabilities().shaped_text)
+        {
+            editing::Buffer candidate = editing::buffer(value)!;
+            (void)candidate.select(selected.anchor, selected.caret)!;
+            (void)candidate.command(forward ? editing::Command.RIGHT : editing::Command.LEFT, extend)!;
+            return candidate.selection();
+        }
+        uint offset = state.scene.atlas.visual_offset(value, field.font_size, selected.anchor, selected.caret,
+            forward, extend, field.font, field.options)!;
+        return {.anchor = extend ? selected.anchor : offset, .caret = offset};
+    }
+    return NOT_EDITABLE~;
+}
 fn bool? Tree.pointer_down(&self)
 {
     State* state = validate_tree(self)!;
@@ -197,8 +223,51 @@ fn ui::Rect? Tree.text_caret(&self, ElementId id)
     }
     return NOT_EDITABLE~;
 }
+// Copied clipped union for a UTF8 byte range in the committed single-line
+// field. IME providers convert their explicit UTF16 indices before calling.
+fn ui::Rect? Tree.text_range_bounds(&self, ElementId id, uint start, uint end)
+{
+    State* state = validate_tree(self)!;
+    if (state.active) return FRAME_BUSY~;
+    if (state.layout_dirty) return STALE_LAYOUT~;
+    (void)resolve(self, id)!;
+    foreach (field : state.fields[:state.field_count])
+    {
+        if (!field.id.equals(id)) continue;
+        String value = (String)state.committed_text[field.offset:field.length];
+        if (start > end || end > field.length ||
+            (start < field.length && (value[start] & 0xc0) == 0x80) ||
+            (end < field.length && (value[end] & 0xc0) == 0x80)) return text::INVALID_TEXT~;
+        if (start == end)
+        {
+            text::Caret caret = state.scene.atlas.caret(value,field.font_size,start,field.font,field.options)!;
+            float x = field.x + caret.x - 0.5f;
+            if (field.clip.width >= 1)
+            {
+                if (x < field.clip.x) x = field.clip.x;
+                if (x + 1 > field.clip.x + field.clip.width) x = field.clip.x + field.clip.width - 1;
+            }
+            return ((ui::Rect){x,field.y+caret.y,1,caret.height}).intersection(field.clip);
+        }
+        text::Regions regions = state.scene.atlas.selection_regions(value,field.font_size,start,end,field.font,field.options)!;
+        ui::Rect result = {field.clip.x,field.clip.y,0,0}; bool found;
+        foreach (region : regions.storage[:regions.count])
+        {
+            ui::Rect next = {field.x+region.x,field.y+region.y,region.width,region.height};
+            if (!found) { result = next; found = true; continue; }
+            float left = math::min(result.x,next.x);
+            float top = math::min(result.y,next.y);
+            float right = math::max(result.x+result.width,next.x+next.width);
+            float bottom = math::max(result.y+result.height,next.y+next.height);
+            result = {left,top,right-left,bottom-top};
+        }
+        return result.intersection(field.clip);
+    }
+    return NOT_EDITABLE~;
+}
 fn input::TextInput? Tree.text_input(&self, bool composing = false)
 {
+    if(self.has_input_handler()!)return self.provider_text_input();
     if (!self.edit_action()!) return {};
     ElementId id = self.focused()!;
     ui::Rect caret = self.text_caret(id)!;

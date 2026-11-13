@@ -70,7 +70,7 @@ T112 itself did not enable Element wrapping; T114 adds an explicit static-label 
 Normal builds are locked and offline. `tools/bootstrap-text.ps1` explicitly fills
 the project-local cache; all dependency versions/checksums match pinned GPUI.
 See [dependency notices](../third_party/text-dependencies.md),
-[source map](port-map.md) and [executed checks](validation-t112.md).
+[source map](port-map.md) and [executed checks](validation-history.md#validation-t112).
 
 [LF paragraphs](paragraphs.md) now combine these physical-line operations into
 hard/empty/trailing lines with global source spans, aligned staged masks and

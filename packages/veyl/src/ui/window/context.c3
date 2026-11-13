@@ -96,6 +96,8 @@ fn el::EventResult? AnyWindowHandle.dispatch_event(self, input::Event event)
     // that fresh layout before following logical pointer events in the batch.
     bool resize_applied=event.kind==input::Kind.RESIZE && record.desktop.target && record.dpi_known && !record.tree.state.layout_dirty;
     el::EventResult result=el::dispatch_tree_event(&record.tree,event,resize_applied)!;
+    if(result.propagate&&!result.default_prevented&&el::provider_event(event)&&el::input_handler_node(record.tree.state,true))
+    {bool handled=record.tree.dispatch_input_handler(event,result.token)!;result.consumed|=handled;result.token={};}
     self.refresh()!;gpui::publish_window_notices(self.registry.app,notices);
     return result;
 }

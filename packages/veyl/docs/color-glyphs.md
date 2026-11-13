@@ -68,4 +68,4 @@ expanded raster options, so this selected slice alone does not earn that point.
 
 Focused native checks: `tools/check-color-text.ps1`. Explicit offscreen GPU
 comparisons: `tools/check-color-pixels.ps1`. Both accept `-Unchecked`; neither
-opens a project window or presents a surface. See [T120 evidence](validation-t120.md).
+opens a project window or presents a surface. See [T120 evidence](validation-history.md#validation-t120).

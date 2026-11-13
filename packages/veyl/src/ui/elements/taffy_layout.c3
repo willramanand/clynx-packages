@@ -138,6 +138,12 @@ fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
     description.run_styles=node.font_runs.entries[:node.font_runs.count];
     description.styled_runs=node.styled_runs.entries[:node.styled_runs.count];
     frame_ly::Style style=description.layout_style()!;
+    if(!node_displayed(state,index))
+    {
+        style.display=frame_ly::Display.HIDDEN;style.grid={};style.columns=0;style.rows=0;
+        frame_ly::LayoutId hidden=state.layout_engine.request(style,{})!;
+        pass.ids[index]=hidden;pass.included[index]=true;return hidden;
+    }
     if (pass.natural)
     {
         // A natural-width sample is not constrained by its temporary viewport.
@@ -165,7 +171,7 @@ fn frame_ly::LayoutId? request_frame_node(LayoutPass* pass, uint index) @private
         for (uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)
         {
             Element child_style=state.nodes[child-1].style;
-            if (child_style.placement != Placement.ABSOLUTE) { grow+=child_style.grow_weight; shrink+=child_style.shrink_weight; }
+            if (!child_style.no_display && child_style.placement != Placement.ABSOLUTE) { grow+=child_style.grow_weight; shrink+=child_style.shrink_weight; }
             frame_ly::LayoutId child_id=request_frame_node(pass,child-1)!;
             children[count++]=child_id;
             if (child_style.placement == Placement.ABSOLUTE && !(node.style.is_grid && has_grid_placement(child_style))) { layers[layer_count++]=child_id; }
@@ -231,7 +237,7 @@ fn void? solve_frame_subtree(State* state, uint index, bool natural=false, bool 
         NodeData* node=&state.nodes[i];
         if (natural) { node.intrinsic_width=value.width; node.intrinsic_height=value.height; continue; }
         node.bounds={value.x+pass.allocation.x,value.y+pass.allocation.y,value.width,value.height};
-        if (i == index && !manual_root) node.bounds=pass.allocation;
+        if (i == index && !manual_root && node_displayed(state,i)) node.bounds=pass.allocation;
         if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
         node.layout_bounds=node.bounds;
         node.layout_insets=state.layout_engine.box_insets(pass.ids[i])!;
@@ -240,6 +246,7 @@ fn void? solve_frame_subtree(State* state, uint index, bool natural=false, bool 
         node.layout_padding=math::ceil(node.style.padding-0.5f);
         if (node.layout_padding < 0) node.layout_padding=0;
     }
+    if(!natural)clear_nondisplayed_layout(state);
 }
 // Keep large copied text results out of each recursive traversal frame.
 // The non-inlining boundary is intentional; normal stack limits remain in use.
@@ -313,6 +320,7 @@ fn void? finish_text_content(State* state,NodeData* node,ui::Rect area) @noinlin
 fn void? finish_frame_subtree(State* state, uint index) @private
 {
     NodeData* node=&state.nodes[index];
+    if (!node_displayed(state,index)) return;
     finish_container_query(state,index)!;
     ui::Rect area=content_bounds(node);
     if (!finite_rect(area)) return INVALID_ELEMENT~;
@@ -324,6 +332,7 @@ fn void? finish_frame_subtree(State* state, uint index) @private
     for (uint child=node.first_child;child;child=state.nodes[child-1].next_sibling)
     {
         NodeData* item=&state.nodes[child-1];
+        if (!node_displayed(state,child-1)) continue;
         float containing_width=item.style.placement == Placement.ABSOLUTE ? node.bounds.width : area.width;
         float containing_height=item.style.placement == Placement.ABSOLUTE ? node.bounds.height : area.height;
         // Taffy may normalize an overflowing intermediate. Preserve the public

@@ -321,7 +321,7 @@ fn void? key_chords_step(Tree* self, bindings::Keymap* map, input::Event event, 
     uint paired_mask = candidate.paired_mask;
     if (paired && (!event.repeat || !pending)) paired_mask |= 1u << candidate.resolver.buffered.count;
     uint previous_count=candidate.resolver.buffered.count;
-    bindings::Resolution resolved = candidate.resolver.step_event(&eligible, event, path.storage[:path.count], now, self.edit_action()! != (ui::Action)0)!;
+    bindings::Resolution resolved = candidate.resolver.step_event(&eligible, event, path.storage[:path.count], now, self.edit_action()! != (ui::Action)0 || self.has_input_handler()!)!;
     result.pending = resolved.pending; result.cancelled = elapsed.cancelled || domain_changed; result.consumed = true;
     if (resolved.count && resolved.storage[0].kind == bindings::DeliveryKind.REPLAY) result.consumed = false;
     if (resolved.pending)

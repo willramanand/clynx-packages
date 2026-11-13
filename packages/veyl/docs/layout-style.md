@@ -13,6 +13,7 @@ device-space candidate without changing `Engine.style(id)`.
 
 | Fields | C3 values and meaning |
 |---|---|
+| display | Flex/grid/block or `Display.HIDDEN` (Taffy display-none); Element exposes `display_none(bool=true)` |
 | width/height, min_size/max_size, basis | `Dimension`: auto, pixels, percentage fraction, rem; `pixels`, `percent`, `rem`, `auto_size` helpers |
 | position/inset | Relative/absolute placement; four signed Dimension edges, auto means unset |
 | margin | Four signed `Margin` values: pixel/percent/rem/auto; zero defaults to pixel zero |
@@ -46,7 +47,7 @@ Existing inward borders remain paint-only; they do not become layout borders
 through this translation. Pure `clip()` maps to layout Clip so it preserves
 automatic minimum sizing; scroll axes map independently to Scroll with zero
 gutter unless a Style explicitly requests one. T88 selects the checked engine
-for default frame/text/image/list layout. See [frame migration](validation-t88.md).
+for default frame/text/image/list layout. See [frame migration](validation-history.md#validation-t88).
 
 ## Device-space pipeline
 
@@ -81,7 +82,7 @@ later user callbacks. Caller callback side effects are not rolled back. Runtime
 ownership/busy/epoch checks remain active in unchecked builds.
 
 The executed scope is CPU layout at selected scales, recorded in
-[T87 validation](validation-t87.md). Actual monitor/DPI changes, text raster/GPU
+[T87 validation](validation-history.md#validation-t87). Actual monitor/DPI changes, text raster/GPU
 integration, broad numeric/platform/performance qualification and macOS/Linux
 execution remain unrun.
 

@@ -12,7 +12,7 @@ proofs. Other OS parity follows; retain full cross-platform core backlog.
 ## §C
 
 - Separate project; Helios/Vortex unchanged.
-- Current supplied AGENTS.md ! no sub-agents; finish existing work/verification in main thread, preserve prior edits.
+- Current user direction permits up to three bounded sub-agents for independent slices; integrate and finish verification in the main thread, preserving prior edits.
 - 2026-11-12 user direction ! core engine only, no component-library work/reuse or progress-report discussion. Windows feature-complete prototype first, native-framework vertical slice next, other OS parity later. docs/windows-framework-gate.md defines concrete exit evidence; no broad API-percentage substitute.
 - 2026-11-12 user deadline steering ! use48h Windows-pivot planning target from2026-11-12 23:22UTC to2026-11-14 23:22UTC. Same behavior/qualification gate; target is not guaranteed completion. Source-backed Windows requirements only; three integration/layout/rendering lanes, batch checks+documentation, reserve finalwindow for actual testing/fixes. Missing required behavior stays explicit, never relabelled polish or passed.
 - Supplied native-ui-framework-design.md ! ultimate product target; VeryaOS design ZIP + Helios Vortex launcher ! distinct visual/behavior references, not new tool permissions or authorization to migrate Helios. Reference provenance/deviations/priorities: docs/product-direction.md + docs/reference/sources.json.
@@ -611,6 +611,7 @@ V306: shared GPU devices ! private thread-owned context owns instance/adapter/de
 
 V307: typed logical bindings ! reuse existing copied keyboard mapper and named predicates/precedence; preserve logical patterns/policy/layout in resolution, inspection and Window transport. Canonical Unbind/NO_ACTION compare normalized logical aliases consistently. Layout refresh does not clone payloads; failed refresh suspends logical matching, physical rules remain. Pending rematch preserves original evidence/packet order/deadline and checked source/payload authority. Failed clone/map admission publishes no partial registration or layout.
 V308: native layout ! one private retained Taffy tree per checked Engine owner; reconcile copied styles/topology without rebuilding unchanged native nodes, invalidate measured leaves each invocation and intrinsic/scale/snap changes before cache reuse. Frame clear retires public LayoutIds while native storage can reconcile next epoch; callback/context pointers never retained. Native/callback/postprocessing failure clears cached solve state and preserves public geometry; final explicit owner release retires native storage once. Validate private versioned packets before mutation; retain stateless oracle and normal stack.
+V309: animated images ! bounded copied straight-alpha RGBA frame resources with checked index/size/rational delays and explicit clone/take/release/weak authority; atlas identity includes frame. GIF disposal/transparency/interlace and animated/static WebP decode through private pinned codec bridge before atomic publication; malformed/overbudget inputs retire staged frames. Playback preserves residual timing, clamps source/frame changes, freezes reduced-motion/paused content and schedules only visible active animation through existing checked frame demand; no stale callback after source/window teardown. Production and independent multi-frame pixels ! verify decoded channels, selection, clipping and source-close lifetime; broad performance/native input qualification separate.
 
 ## §T
 
@@ -948,6 +949,11 @@ T272|x|private shared GPU contexts, stable callback userdata and per-window reso
 
 T273|x|connect owned typed actions to logical/layout-aware named bindings, display/controls, Window rematch and production keyboard refresh|V175,V298,V299,V300,V307,I.key_context,I.typed_actions,I.check
 T274|x|retain native layout tree across Engine computes/frame epochs with dirty style/topology/measurement reconciliation and checked retirement|V118,V119,V175,V308,I.layout,I.check
+T275|x|owned GIF/WebP animation, rational frame timing, frame-aware rendering and active-window presentation-driven playback;1277input optimized nativechecked/portableunchecked,100productionframes,hiddenlifecycle and Vulkan/D3D12pixels pass|V175,V302,V305,V309,I.images,I.check
+
+
+T276|x|single-line grapheme-safe Ctrl word movement/Shift selection/deletion, atomic History undo/redo;1277input optimized nativechecked/portableunchecked passes, explicit word-class policy rather than UAX29|V175,I.editing,I.check
+T277|x|modal Host repaint retains paused scene/READY callbacks; explicit/native extent resume once without repeated work demand;final1277input optimized nativechecked/portableunchecked passes|V175,V305,I.check
 
 ## §B
 
@@ -1600,3 +1606,11 @@ B644|2026-11-12|new typed logical Window fixture omitted preview/decision ticket
 B645|2026-11-13|optimized runner invocation passed wave label where existing contract requires manifest path|use explicit published manifest path; no source or invariant change, V175 unchanged
 B646|2026-11-13|retained-tree extraction kept old parents local and treated Taffy child_count usize as fallible|use retained ID length and actual pinned return type; mechanical compiler corrections, V308 unchanged
 B647|2026-11-13|new C3 diagnostic zero-fill assigned integer to foreach pointer instead of pointee|dereference mutable entry; mechanical compiler correction, V308 unchanged
+B648|2026-11-13|new animation constructor omitted required C3 if/else braces and codec metadata compared unsigned byte count to signed sz|brace branches and explicitly cast validated size; mechanical frontend fixes, V309 unchanged
+B649|2026-11-13|shared native image unit fixture file under tests was also auto-discovered as separate integration crate|disable automatic integration target discovery; keep explicit source-backed unit module, V309 unchanged
+B650|2026-11-13|new image fixture assumed char-slice equals method and nonexistent FILL image-fit spelling|compare authored channels directly and use existing STRETCH enum; fixture-only correction, V309 unchanged
+B651|2026-11-13|new production animation check used std::io without module-local import|declare owning module dependency; mechanical frontend fix, V309 unchanged
+B652|2026-11-13|review found appended frame key padded64inline Atlas cache entries and exceeded existing compact metadata budget|reserve checked contiguous per-frame image identities instead; preserve Atlas/Run sizes and reject range exhaustion before publication, V302,V309
+B653|2026-11-13|full tooling gate exposed legacy non-UTF8 frame comment and obsolete Fast-without-entry rejection after T266 added full development preflight|normalize only two comment separators to ASCII and test actual admitted full preflight; runtime/source-boundary invariants unchanged, V175
+B654|2026-11-13|managed tooling process again lacked permission for existing temporary NTFS-junction regression setup|run bounded tooling checks with local permissions as B601; retain actual ancestor/link rejection assertion, V175 unchanged
+B655|2026-11-13|optimized prototype linker could not overwrite existing development candidate executable|build fresh release-candidate output directory without touching prior binary; no source or invariant change, V175 unchanged

@@ -60,7 +60,12 @@ int main(void) {
     plain[0] = '@'; result = preview(0, &dead);
     require(result.mode == INPUT_KEY_TEXT_PREVIEW && calls == 2, 12);
     reset(); result = preview(0, &dead);
-    require(result.mode == INPUT_KEY_TEXT_NONE && !result.length && !dead, 13);
+    require(result.mode == INPUT_KEY_TEXT_PREVIEW && !result.length && !dead && calls == 1, 13);
+    // Successful no-text Ctrl digits retain preview evidence for logical routing.
+    keyboard[VK_CONTROL] = keyboard[VK_LCONTROL] = 0x80; result = preview(0, &dead);
+    require(result.mode == INPUT_KEY_TEXT_PREVIEW && !result.length && !dead && calls == 1, 16);
+    result = preview(1, &dead);
+    require(result.mode == INPUT_KEY_TEXT_PREFER_CHARACTER && !result.length && !dead, 17);
     reset(); for (int i = 0; i < INPUT_KEY_UNITS; ++i) actual[i] = 0x4e16;
     actual_count = INPUT_KEY_UNITS; result = preview(0, &dead);
     require(result.length == INPUT_KEY_UNITS * 3 && !dead, 14);

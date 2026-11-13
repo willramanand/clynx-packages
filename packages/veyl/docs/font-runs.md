@@ -56,4 +56,4 @@ are coalesced.
 
 Microsoft documents native [collection ranges](https://learn.microsoft.com/en-us/windows/win32/api/dwrite/nf-dwrite-idwritetextlayout-setfontcollection)
 and [family ranges](https://learn.microsoft.com/en-us/windows/win32/api/dwrite/nf-dwrite-idwritetextlayout-setfontfamilyname).
-See [T108 evidence](validation-t108.md) for executed scope and limitations.
+See [T108 evidence](validation-history.md#validation-t108) for executed scope and limitations.

@@ -32,4 +32,4 @@ The queue and observer registry are bounded at 64 slots, with shared effect
 admission accounting. These are checked main-thread conventions, not Rust lifetime
 or automatic outermost-update draining semantics.
 
-See [T153 evidence](validation-t153.md).
+See [T153 evidence](validation-history.md#validation-t153).

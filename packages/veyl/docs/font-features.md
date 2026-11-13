@@ -51,4 +51,4 @@ known advances; it contains no third-party outlines. Bounded [styled static span
 and [line options](line-options.md) now execute. Full retained/inherited/wrapped
 text, automatic ink discovery, explicit fallback/variation axes, color glyphs and portable
 text backends remain open. No broad visual/performance/DPI/IME qualification is
-implied by these focused checks. See [T107 evidence](validation-t107.md).
+implied by these focused checks. See [T107 evidence](validation-history.md#validation-t107).

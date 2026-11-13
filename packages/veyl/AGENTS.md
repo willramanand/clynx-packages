@@ -13,7 +13,11 @@ sandboxing from these conventions. Main-thread ownership first; no Arc claim.
 Fast iteration: build/run + small ownership regression checks; broad platform,
 performance, IME and accessibility qualification deferred, never reported passed.
 Preserve upstream attribution when adapting source.
-No sub-agents. Preserve existing work and finish verification in the main thread.
+Continuously delegate independent implementation slices to three fresh sub-agents
+per work wave while actionable roadmap work remains. Replace finished agents with
+fresh agents for the next independent slices; keep at most three active sub-agents.
+Give each agent narrow context and non-overlapping file ownership. Preserve
+existing work; integrate and finish verification in the main thread.
 
 Efficiency: Windows behavior first; retain cross-platform boundaries/backlog.
 Port cohesive slices from pinned source; avoid speculative redesign.

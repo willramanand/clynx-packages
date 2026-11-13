@@ -126,21 +126,21 @@ fn float sprite_coordinate(uint origin, uint extent, double offset) @private
     if (offset > extent) offset = extent;
     return (float)((double)origin + offset);
 }
-fn void? Scene.sprite(&self, image::Owner owner, Rect original, Color tint = {1, 1, 1, 1},SpriteTransform transform={1,0,0,1,0,0},bool grayscale=false)
+fn void? Scene.sprite(&self, image::Owner owner, Rect original, Color tint = {1, 1, 1, 1},SpriteTransform transform={1,0,0,1,0,0},bool grayscale=false,uint frame=0)
 {
-    (void)owner.size()!;
+    (void)owner.size(frame)!;
     if (!original.valid() || !transform.valid() || !tint.bounded()) return INVALID_RECT~;
     if(!transform.is_identity())
     {
         gpu::Quad preflight;
         if(!transform_sprite_quad(&preflight,original,transform,self.clip_bounds,self.clipping)!)return;
         if(self.count==self.quads.len)return SCENE_FULL~;
-        self.sprite_run(self.images.prepare(owner)!,original,tint,transform,grayscale)!;return;
+        self.sprite_run(self.images.prepare(owner,frame)!,original,tint,transform,grayscale)!;return;
     }
     Rect bounds = self.clipping ? original.intersection(self.clip_bounds)! : original;
     if (!bounds.width || !bounds.height) return;
     if (self.count == self.quads.len) return SCENE_FULL~;
-    self.sprite_run(self.images.prepare(owner)!, original, tint,transform,grayscale)!;
+    self.sprite_run(self.images.prepare(owner,frame)!, original, tint,transform,grayscale)!;
 }
 
 fn void? Scene.shaped_run(&self, text::Run run, float x, float y, Color color)

@@ -99,4 +99,4 @@ App/thread, moved/foreign registry, owner generations and type checks are normal
 runtime branches, including unchecked builds. Type-erased payload pointers and
 operation tables remain private C3 implementation details; no native ABI is public.
 This is main-thread ownership, without Arc, memory-safety, OS sandboxing or panic
-cleanup claims. See [T91 evidence](validation-t91.md).
+cleanup claims. See [T91 evidence](validation-history.md#validation-t91).

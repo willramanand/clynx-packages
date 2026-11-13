@@ -59,7 +59,7 @@ Frame/erased descriptions capture styles and alignment before later use. Wrapped
 editing remains rejected. Remaining paragraph controls, start/end/middle/custom-affix
 truncation, complete retained TextStyle/Window facades and broad language/bidi,
 DPI, accessibility, other-platform and performance qualification remain open.
-See [executed checks](validation-t115.md).
+See [executed checks](validation-history.md#validation-t115).
 
 [LF paragraphs](paragraphs.md) now combine these physical-line operations into
 hard/empty/trailing lines with global source spans, aligned staged masks and

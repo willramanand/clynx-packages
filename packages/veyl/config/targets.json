@@ -59,6 +59,7 @@
         "tests/abi/wic.cpp",
         "tests/abi/clipboard.cpp",
         "tests/abi/displays.cpp",
+        "tests/abi/credentials.cpp",
         "tests/platform/windows/desktop_services_sdk.c",
         "tests/platform/windows/dpi_density_sdk.cpp"
       ],
@@ -108,6 +109,7 @@
     "src/render/primitives.c3",
     "src/render/color.c3",
     "tests/support/platform.c3",
+    "tests/support/credentials.c3",
     "tests/support/main.c3",
     "src/platform/clipboard.c3",
     "src/platform/wake.c3",

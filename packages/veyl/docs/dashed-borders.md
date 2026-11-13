@@ -33,6 +33,6 @@ GPU subnormal and extreme subpixel fidelity are not qualified.
 
 `BorderWidths.coverage(bounds, corners, x, y, style)` is a CPU reference. Numeric
 anchors, copied style lifetime and fault preservation have executed checks;
-headless shader/pipeline validation has also run. [T102 evidence](validation-t102.md)
+headless shader/pipeline validation has also run. [T102 evidence](validation-history.md#validation-t102)
 records the exact scope. GPU pixel readback, live visual/DPI/performance review,
 full combined-quad/style/refinement/layout services and other platforms remain.

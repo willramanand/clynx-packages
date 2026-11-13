@@ -89,7 +89,7 @@ delivers logical known/available constraints and ceils measured sizes in device
 space. Raw origins accumulate before absolute-edge snapping. The frame bridge
 currently uses default 1x options; the standalone engine also has executed
 fractional-scale checks. Real window DPI/text raster/GPU qualification remains.
-See [layout styles](layout-style.md), [T88 validation](validation-t88.md) and the
+See [layout styles](layout-style.md), [T88 validation](validation-history.md#validation-t88) and the
 [contract audit](api-audit.md). No macOS/Linux application support is inferred.
 
 T89 adds `src/ui/custom/lifecycle.c3` for typed payload/layout/prepaint-state
@@ -186,7 +186,7 @@ subscription table with entity observers and retain only weak target identity.
 Scope generations, app/thread identity and reader/writer exclusion are runtime
 checks in both optimized build modes. No native service is installed implicitly.
 See [global API](api-design.md#app-globals-and-owned-services) and
-[T51 validation](validation-t51.md).
+[T51 validation](validation-history.md#validation-t51).
 
 Entity/global changes and typed events share a bounded FIFO effect journal.
 Coalesced changes retain their first-enqueue position; each event owns a separate
@@ -194,7 +194,7 @@ payload. Flush snapshots queues and registrations, so callback work enters the
 next flush. Typed event views check the active app/event generation, then expire
 before disposal. Subscriptions store weak endpoints and registration order;
 slot reuse cannot reorder or redirect delivery. Explicit discard removes event
-effects while retaining other effect order. See [T52 validation](validation-t52.md).
+effects while retaining other effect order. See [T52 validation](validation-history.md#validation-t52).
 
 Resource-bearing entity state uses explicit adopt/clone/take operations behind
 the same checked scopes. Generic copying APIs reject declared disposable types.
@@ -202,7 +202,7 @@ Final entity/scope-pin release invokes typed cleanup once; replacement first
 admits notification and installs the new state, then disposes the old one. Values
 holding self-anchored registries must instead reference stable external storage.
 The counter's image-owning entity demonstrates explicit state adoption and a
-scoped independent resource clone. See [T53 validation](validation-t53.md).
+scoped independent resource clone. See [T53 validation](validation-history.md#validation-t53).
 
 Reserved entity cells distinguish pending construction, installed state and
 cancelled future identity. Construction holds a normal checked scope/pin, exposes
@@ -210,7 +210,7 @@ typed identity methods, and publishes caller-owned state only after its body
 succeeds. Normal state access requires installation; cancellation does not invoke
 an uninstalled payload's disposer. The original reservation lease becomes the
 inserted entity lease, and consumed reservation copies lose cancellation authority.
-See [T54 validation](validation-t54.md).
+See [T54 validation](validation-history.md#validation-t54).
 
 Deferred app/entity callbacks own typed copied/adopted captures in a separate
 64-slot generation registry and share the FIFO journal, now 256 references.
@@ -226,7 +226,7 @@ entries by deadline/registration order. Timer wait queries compose with other
 native/chord waits and preserve the native indefinite sentinel. The demo uses the
 same platform millisecond clock for timers and chords. Waiting cancellation frees
 its slot immediately; already queued cancellation retains the journal marker.
-See [T56 validation](validation-t56.md).
+See [T56 validation](validation-history.md#validation-t56).
 
 Foreground tasks use a lazy heap registry attached to the app: 64 task records,
 256 explicit leases and 64 weak dependency registrations. This keeps large
@@ -235,7 +235,7 @@ polls, extending the journal to 320 entries. Poll contexts validate task/type/po
 generation; result contexts share the checked entity scope table and hold their
 own task lease pin. Cancellation drops state/staged results only after an active
 poll returns. Typed result ownership remains until take or final release.
-See [T57 validation](validation-t57.md).
+See [T57 validation](validation-history.md#validation-t57).
 
 | Seam | Values and responsibility |
 |---|---|
@@ -297,7 +297,7 @@ callbacks must return or cooperatively observe cancellation. Caller-supplied
 data must obey its own thread rules. This convention supplies no C3 Send proof,
 implicit retain, general thread safety or panic-unwinding guarantee. Background
 timers, priorities and dedicated sessions remain open. See
-[T58 validation](validation-t58.md).
+[T58 validation](validation-history.md#validation-t58).
 
 T59 adds resumable future polling within the same job engine. Queued/running/
 wake-requested metadata is synchronized; Pending releases its worker, and a wake
@@ -312,7 +312,7 @@ engine before inspecting/enqueuing a job; shutdown retires the directory entry
 under the same lock order before joining workers or freeing the engine. Job
 removal is protected by the engine mutex. There is no pointer dereference through
 an expired weak value, and no reference-counted App/Arc convention is introduced.
-See [T59 validation](validation-t59.md) for executed retirement/race checks and
+See [T59 validation](validation-history.md#validation-t59) for executed retirement/race checks and
 the explicit transferred-data/worker-cleanup requirements.
 
 T60 adds one replaceable timer per future and a lazy independent timer thread.
@@ -327,7 +327,7 @@ pool and destroys neither synchronization object while it can still be used.
 Empty engines still allocate no threads. First job admission prewarms both
 configured workers before transferring payload ownership, avoiding the observed
 stdlib lazy-submit case where several consecutive jobs signal just one idle
-worker. See [T60 validation](validation-t60.md) for real/injected timer, free
+worker. See [T60 validation](validation-history.md#validation-t60) for real/injected timer, free
 worker, error and shutdown evidence. T61 below adds priority scheduling;
 dedicated sessions remain open.
 
@@ -343,7 +343,7 @@ All initial/self/external/timer queue admission goes through the same checked
 path and retains the job's immutable priority. Existing calls default to MEDIUM.
 Shutdown broadcasts ready/timer conditions and drains cancelled markers before
 joining/freeing the pool and engine synchronization. See
-[T61 validation](validation-t61.md). T62 below adds dedicated sessions;
+[T61 validation](validation-history.md#validation-t61). T62 below adds dedicated sessions;
 realtime policy and broader scheduler/context facades remain incomplete.
 
 T62 adds up to eight native dedicated session threads per engine, with 64
@@ -361,7 +361,7 @@ session lifetime. App/background shutdown prechecks live session owners before
 unlinking engine state. Standard-library temporary allocation is initialized/
 destroyed on the worker, but arbitrary thread-bound user resources still need
 explicit worker operations. T63 below adds managed session-local resource APIs.
-See [T62 validation](validation-t62.md).
+See [T62 validation](validation-history.md#validation-t62).
 
 T63 adds private typed seed/local capture storage and worker startup/teardown
 hooks. Managed open waits for initializer completion before publishing an owner.
@@ -379,7 +379,7 @@ allocator teardown/native thread exit; accepted CPU seed cleanup happens during
 joined app-thread reclamation. Capture storage is private and cannot be freed
 until owner/job pins and native join permit normal session reclamation. User
 resource contents still require explicit ownership/thread contracts; no Send,
-Arc or panic-unwind proof is supplied. See [T63 validation](validation-t63.md).
+Arc or panic-unwind proof is supplied. See [T63 validation](validation-history.md#validation-t63).
 
 T64 adds private bounded rendezvous cells and sender leases to the background
 engine. Producer methods validate pointer-free directory/lease generations under
@@ -393,7 +393,7 @@ capture; transport persists while producers or an undrained child retain it.
 Late deliveries are released/detached outside the engine mutex on the app thread
 under its mutation guard. Shutdown cancels receivers and drains children before
 freeing transport. Shared completion notification/reset uses the same mutex as
-publication. No new platform ABI is exposed. See [T64 validation](validation-t64.md).
+publication. No new platform ABI is exposed. See [T64 validation](validation-history.md#validation-t64).
 
 T65 keeps reversed flex direction as a copied container flag. Existing source-
 order sizing/line planning runs first; placement then proceeds from the main
@@ -402,7 +402,7 @@ insets remain physical, and paint/hit/focus declaration order is preserved.
 Reversed columns measure leading overflow into a finite signed scroll minimum.
 Candidate slots retain/clamp both bounds before translated paint/hit generation;
 only commit publishes direction-dependent range/offset changes. No platform ABI
-changes are needed. See [T65 validation](validation-t65.md).
+changes are needed. See [T65 validation](validation-history.md#validation-t65).
 
 T66 adds a separate wrap-reverse flag over unchanged source-order line/flex
 planning. Cross placement subtracts each line extent from the content end.
@@ -411,7 +411,7 @@ stretch fallback map through wrap direction. Intrinsic reconciliation is reused.
 Reversed-row-wrap leading overflow uses the same signed scroll minimum as
 reversed-column main flow, with candidate-only range/offset clamps and common
 paint/hit translation. no_wrap clears wrap state explicitly. No native backend
-or ABI changes are needed. See [T66 validation](validation-t66.md).
+or ABI changes are needed. See [T66 validation](validation-history.md#validation-t66).
 
 T67 separates natural line extents from allocated cross space. The planner
 resolves natural line/flex sizes first, optionally expands line boxes for
@@ -420,7 +420,7 @@ Placement consumes a copied offset/additional-gap value for edge, center and
 spacing distributions. Intrinsic cross measurement has no allocated free space;
 responsive content propagation remains independent. Default flex-start and
 nowrap preserve prior placement. Candidate scroll bounds and final paint/hit
-geometry use the same resulting positions. See [T67 validation](validation-t67.md).
+geometry use the same resulting positions. See [T67 validation](validation-history.md#validation-t67).
 
 T68 keeps public margin values separate from size lengths. margins.c3 owns
 physical edge validation/resolution, auto distribution, constrained margin-aware
@@ -432,7 +432,7 @@ auto runs after flex sizing, cross auto after final line allocation. Placement
 keeps physical edges across reversals and applies relative offsets afterward;
 absolute opposing anchors exclude margins from stretched border size. Border
 geometry still drives paint/hits, and candidate scroll state publishes only on
-commit. No native ABI changes are needed. See [T68 validation](validation-t68.md).
+commit. No native ABI changes are needed. See [T68 validation](validation-history.md#validation-t68).
 
 T69 extends keyed slots and staging nodes with independent horizontal range/
 offset values. Diagonal requests stage componentwise clamped offsets along a
@@ -448,7 +448,7 @@ signed-coordinate/client-conversion helper; normalization copies validated
 packets into public values. Modifier/chord lifecycle recognizes either wheel
 kind. No raw native types cross the public boundary. DirectWrite CPU checks also
 verify translated text hit/caret/copied IME target geometry without native input
-side effects. See [T69 validation](validation-t69.md).
+side effects. See [T69 validation](validation-history.md#validation-t69).
 
 T70 places scroll handle adapters in scroll_handles.c3. An App-attached,
 address-stable registry reuses explicit core leases over private heap state.
@@ -462,7 +462,7 @@ state. Snapshots and request consumption publish with frame output, never from
 aborted prepaint. Key generations prevent stale reveal redirection; missing index
 requests remain pending. Logical offset metadata is separate from checked copied
 world geometry. This adds no native ABI or worker access path. See
-[T70 validation](validation-t70.md).
+[T70 validation](validation-history.md#validation-t70).
 
 T71 separates committed scroll geometry queries into scroll_queries.c3. Bounded
 interval scans handle arbitrary child order; local visibility preflights caller
@@ -470,7 +470,7 @@ capacity before writes. Geometry freshness stays centralized. Logical anchors
 are copied index/edge displacements; restore requests reuse inner-to-outer
 prepaint projection, modifying only the selected axis. Snapshot publication and
 request consumption retain existing abort/commit rules. See
-[T71 validation](validation-t71.md).
+[T71 validation](validation-history.md#validation-t71).
 
 T72 adds uniform_list.c3 for fixed-height viewport-driven row construction.
 Frame.uniform_list admits a tracked container during BUILD. Initial layout assigns
@@ -487,7 +487,7 @@ offset minus that double-precision base before float translation; nested keyed r
 uses the same projection. The scroll handle publishes logical model metadata only
 with the scene, and analytical queries avoid a scan over omitted rows. Runtime
 precision and capacity guards reject unsupported geometry without publishing.
-No platform ABI or worker path changes. See [T72 validation](validation-t72.md).
+No platform ABI or worker path changes. See [T72 validation](validation-history.md#validation-t72).
 
 T73 separates representative layout into uniform_measurement.c3. Measured lists
 initially contribute zero intrinsic content height until their selected sample
@@ -505,7 +505,7 @@ also checks all materialized viewport dimensions for later changes. Copied
 measurement metadata publishes with the scroll snapshot at commit. Temporary
 allocation/shaping costs are not performance-qualified, and user callback side
 effects have no purity or automatic rollback guarantee. See
-[T73 validation](validation-t73.md).
+[T73 validation](validation-history.md#validation-t73).
 
 T74 places uniform width options/helpers in uniform_width.c3. Default fit-list
 keeps the existing assigned-width measurement and disables horizontal scrolling.
@@ -523,7 +523,7 @@ axis. Analytical row queries include horizontal translation and full content
 width. Options, natural measurement and resolved width publish together, with
 runtime numeric/enum/precision guards. This is an original behavioral adaptation,
 not a full CSS/Taffy MaxContent or list sizing implementation. See
-[T74 validation](validation-t74.md).
+[T74 validation](validation-history.md#validation-t74).
 
 T75 separates uniform preferred sizing and measurement reconciliation into
 uniform_sizing.c3. UniformSizing.AUTO is the upstream default and contributes no
@@ -541,7 +541,7 @@ width admits actual rows; failure retains the ordinary frame abort contract.
 Natural width is copied with measurement metadata at commit. Existing content-sized
 fixtures now opt into Infer; fixed/percentage viewport styles continue in Auto.
 This implements selected Auto/Infer behavior over the bounded engine, not full
-Taffy available-space/flexbox semantics. See [T75 validation](validation-t75.md).
+Taffy available-space/flexbox semantics. See [T75 validation](validation-history.md#validation-t75).
 
 T76 adds uniform_decoration.c3 and extracts candidate allocation into candidates.c3.
 Decoration roots are declared before list materialization under a reserved group
@@ -559,7 +559,7 @@ the owner's model offset when projecting the decoration branch. Paint requires
 every declared root to have completed once; failed/early scopes cannot reopen.
 Normal frame abort releases captures and leaves the committed scene untouched.
 No retained callback object or native ABI is added. See
-[T76 validation](validation-t76.md).
+[T76 validation](validation-history.md#validation-t76).
 
 T77 places uniform strategy policy in uniform_scroll.c3. Existing owned handles
 queue a distinct request kind with typed strategy, row offset and strict flag.
@@ -572,7 +572,7 @@ indices. Bound nonuniform handles reject before queue mutation; an unknown prebi
 target that commits to a regular scroller records an explicit mismatch diagnostic.
 Incremental decoration prepaint reuses the planned result rather than applying a
 relative policy twice. No new public owner or native ABI is added. See
-[T77 validation](validation-t77.md).
+[T77 validation](validation-history.md#validation-t77).
 
 T78 places flipped viewport seeding in uniform_flip.c3. ScrollData retains separate
 committed uniform history: direction, exact double content height and content
@@ -586,7 +586,7 @@ queries that logical history without requiring fresh world geometry. Exact store
 dimensions avoid using a downward-rounded maximum as a reflection axis. Existing
 row rebasing, copied context and incremental prepaint reuse the result once per
 frame. Public float offsets still limit precision. See
-[T78 validation](validation-t78.md).
+[T78 validation](validation-history.md#validation-t78).
 
 T79 adds the portable variable-height measurement index under src/ui/list/.
 index.c3 holds copied public dimensions/items/summaries and the private segment
@@ -602,7 +602,7 @@ Double totals retain exact cached-height sums under a checked binary-quantum
 bound. Float render/scroll precision will require separate admission when the
 model is connected to frames. No model pointer or borrowed row slice escapes.
 Variable-row rendering and ListState scroll/focus/follow behavior remain. See
-[T79 validation](validation-t79.md).
+[T79 validation](validation-history.md#validation-t79).
 
 T80 connects ui::list through the private frame.c3 bridge. A capture clones an
 explicit model lease, copies value storage and blocks public mutations/duplicate
@@ -621,7 +621,7 @@ publication. Shared ListSizing/ListWidth values retain UniformSizing/UniformWidt
 aliases for existing callers. The frame still has 64 nodes and measurement work
 is bounded; the model remains capped at 4096 rows. Known heights or hints form the
 cached-only path; T81 extends the measured path to unknown rows. The complete
-scroll/focus/follow facade remains. See [T80 validation](validation-t80.md).
+scroll/focus/follow facade remains. See [T80 validation](validation-history.md#validation-t80).
 
 T81 puts unknown-height selection in variable_discovery.c3 and shares the isolated
 sample operation with existing measurement. A frame-local logical goal survives
@@ -637,7 +637,7 @@ distances through unknown gaps, while contiguous viewport-relative geometry stay
 available. Cached-only builders require known sizes. Partial pixel scrolling is
 still limited by known extent, so richer undiscovered-frontier input/endpoint
 policy remains alongside follow-tail/readiness/full facade work. No new native
-ABI or platform adapter is added. See [T81 validation](validation-t81.md).
+ABI or platform adapter is added. See [T81 validation](validation-history.md#validation-t81).
 
 T82 adds variable_readiness.c3 for the scoped variable_row_ready declaration. Sample
 and actual wrappers carry checked row-scope markers; cached builders cannot
@@ -652,7 +652,7 @@ results per row, clears superseded width-pass status, and publishes copied pass
 metadata alongside existing snapshots. Unchanged provisional data does not force
 another App invalidation. Anchor/end deferral is still separate work; this slice
 does not establish upstream provisional scrolling behavior. See
-[T82 validation](validation-t82.md).
+[T82 validation](validation-history.md#validation-t82).
 
 T83 places pending intent/range policy in variable_pending.c3. VariablePending is
 a copied value, separate from the physical slot offset and copied model snapshot.
@@ -663,7 +663,7 @@ bounded by known content. Input validates affected tracked leases before retirin
 old intent and preserves newer request revisions. Cached-only frames can retain
 or settle intent from caller-supplied measurements. Exact keyed alignment expands
 coverage by neighboring height rather than one potentially short row. See
-[T83 validation](validation-t83.md).
+[T83 validation](validation-history.md#validation-t83).
 
 ## Build and verification
 
@@ -768,7 +768,7 @@ atomic map mailboxes through native retirement; no surface or native window is
 created. Bounded RGBA8 sRGB textures copy to padded map-read buffers, then publish
 tightly packed caller bytes only after successful completion. Explicit opt-in
 GPU tools stay separate from ordinary no-GPU headless checks. See
-[T103 evidence](validation-t103.md) for precision bounds and qualification limits.
+[T103 evidence](validation-history.md#validation-t103) for precision bounds and qualification limits.
 
 ## SVG kernel and assets
 

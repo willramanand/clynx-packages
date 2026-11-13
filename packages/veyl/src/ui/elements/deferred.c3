@@ -35,6 +35,7 @@ fn uint deferred_round(State* state,uint[] output,bool captured_only=true,int la
     uint count=0;
     foreach (index,node : state.nodes[:state.node_count])
     {
+        if (!node_displayed(state,(uint)index)) continue;
         if (!node.deferred.enabled || (captured_only && (!node.deferred.captured || node.deferred.prepared))) continue;
         bool terminal=terminal_drag_node(state,(uint)index);if(layer>=0&&terminal!=(bool)layer)continue;
         uint at=count;
@@ -111,7 +112,7 @@ fn void? prepaint_deferred_customs(State* state) @private
     bool has_deferred=false;
     foreach (node : state.nodes[:state.node_count]) if (node.deferred.enabled) has_deferred=true;
     if (!has_deferred) { prepaint_customs(state)!; return; }
-    foreach (node : state.nodes[:state.node_count]) if (node.uniform_deco_root && !node.uniform_deco_ready) return;
+    foreach (index,node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && node.uniform_deco_root && !node.uniform_deco_ready) return;
     uint[LIMIT] owners; uint last_order=0;
     for (uint index=0;index<state.node_count;index++)
     {
@@ -126,6 +127,7 @@ fn void? prepaint_deferred_customs(State* state) @private
             if ((!owner && order) || (owner && state.nodes[owner-1].deferred.prepaint_order!=order)) continue;
             CustomRecord* record=&state.nodes[index].custom;
             if (!record.payload || record.prepainted) continue;
+            if (!node_displayed(state,index)) continue;
             if (!record.requested) return WRONG_PHASE~;
             CustomContext context=begin_custom(state,index,CustomStep.PREPAINT)!;
             defer state.custom_busy=false;

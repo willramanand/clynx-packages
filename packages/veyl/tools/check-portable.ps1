@@ -10,7 +10,9 @@ $layout = if ($waveState) { Build-LayoutNative $root -ProjectSourceRoot $waveSta
 . "$PSScriptRoot/build/path.ps1"
 $pathKernel = if ($waveState) { Build-PathNative $root -ProjectSourceRoot $waveState.InputRoot } else { Build-PathNative $root }
 . "$PSScriptRoot/build/svg.ps1"
-$svgKernel = Build-SvgNative $root
+$svgKernel = if($waveState){Build-SvgNative $root -ProjectSourceRoot $waveState.InputRoot}else{Build-SvgNative $root}
+. "$PSScriptRoot/build/image.ps1"
+$imageKernel = if($waveState){Build-ImageNative $root -ProjectSourceRoot $waveState.InputRoot}else{Build-ImageNative $root}
 . "$root/tools/build/text.ps1"
 $textKernel = Build-TextNative $root
 $config = if ($waveState) { $waveState.Config } else { Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json }
@@ -37,7 +39,7 @@ if ($Entry) {
 }
 $output = Get-VerificationOutput $root $waveState $case $mode $liveOutput
 New-Item -ItemType Directory -Path $output -Force | Out-Null
-$link = $layout.Link + $pathKernel.Link + $svgKernel.Link + $textKernel.Link
+$link = $layout.Link + $pathKernel.Link + $svgKernel.Link + $textKernel.Link + $imageKernel.Link
 # BEGIN SCOPED VERIFICATION COMPILE
 $compileLocationPushed=$false
 try {
@@ -48,7 +50,7 @@ try {
 } finally { if ($compileLocationPushed) { Pop-Location } }
 # END SCOPED VERIFICATION COMPILE
 if ($LASTEXITCODE) { throw 'Portable core/UI compilation failed.' }
-foreach ($file in ($layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles + $textKernel.RuntimeFiles)) { Copy-Item -LiteralPath $file -Destination $output }
+foreach ($file in ($layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles + $textKernel.RuntimeFiles + $imageKernel.RuntimeFiles)) { Copy-Item -LiteralPath $file -Destination $output }
 & "$output/core-ui-checks.exe"
 if ($LASTEXITCODE) { throw 'Portable core/UI checks failed.' }
 if ($Entry) { Write-Host "Focused portable entry passed: $Entry ($optimization $safety); full-suite qualification is separate." }

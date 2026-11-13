@@ -20,6 +20,7 @@ struct Preview
     uint length;
     edit::Range marked;
     edit::Selection selected;
+    bool multiline;
 }
 fn bool boundary(String value, uint offset) @private =>
     (sz)offset <= value.len && ((sz)offset == value.len || (value[offset] & 0xc0) != 0x80);
@@ -48,7 +49,7 @@ fn void? matches(Session* session, edit::Buffer* current) @private
     String value = current.value()!;
     edit::Selection selection = current.selection()!;
     edit::Selection captured = session.base.selection()!;
-    if (current.revision != session.base.revision || value != session.base.value()! ||
+    if (current.revision != session.base.revision || current.multiline != session.base.multiline || value != session.base.value()! ||
         selection.anchor != captured.anchor || selection.caret != captured.caret) return DIVERGED~;
 }
 fn void Session.cancel(&self) { *self = {}; }
@@ -85,7 +86,7 @@ fn Preview? Session.preview(&self, edit::Buffer* current)
 {
     matches(self, current)!;
     edit::Range range = self.base.range()!;
-    Preview result;
+    Preview result = {.multiline = self.base.multiline};
     uint cursor = 0;
     for (uint i = 0; i < range.start; i++) result.storage[cursor++] = self.base.storage[i];
     result.marked.start = cursor;
@@ -100,7 +101,7 @@ fn String? Preview.value(&self)
 {
     if (self.length > edit::LIMIT || self.marked.start > self.marked.end || self.marked.end > self.length) return INVALID_PREEDIT~;
     String value = (String)self.storage[:self.length];
-    if (!unicode::single_line(value) || !boundary(value, self.marked.start) || !boundary(value, self.marked.end) ||
+    if (!(self.multiline ? unicode::multiline(value) : unicode::single_line(value)) || !boundary(value, self.marked.start) || !boundary(value, self.marked.end) ||
         !boundary(value, self.selected.anchor) || !boundary(value, self.selected.caret) ||
         self.selected.anchor < self.marked.start || self.selected.anchor > self.marked.end ||
         self.selected.caret < self.marked.start || self.selected.caret > self.marked.end) return INVALID_PREEDIT~;

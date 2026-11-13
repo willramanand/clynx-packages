@@ -70,6 +70,6 @@ TextStyle defaults, fractional font sizes, DPI/snapping parity, color glyphs, re
 TextSystem services and other-platform text remain. Broad visual/language,
 performance, IME and accessibility qualification is unrun.
 
-See [T109 evidence](validation-t109.md), Microsoft's
+See [T109 evidence](validation-history.md#validation-t109), Microsoft's
 [drawing effect contract](https://learn.microsoft.com/en-us/windows/win32/api/dwrite/nf-dwrite-idwritetextlayout-setdrawingeffect)
 and [line metrics contract](https://learn.microsoft.com/en-us/windows/win32/api/dwrite/nf-dwrite-idwritetextlayout-getlinemetrics).

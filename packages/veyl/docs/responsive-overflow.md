@@ -82,4 +82,4 @@ implied.
 
 Full inherited TextStyle/Window defaults, wrapped editing, other text controls,
 grapheme-aware truncation, broad Unicode/bidi, DPI, accessibility, performance and
-other-platform qualification remain separate. See [T119 evidence](validation-t119.md).
+other-platform qualification remain separate. See [T119 evidence](validation-history.md#validation-t119).

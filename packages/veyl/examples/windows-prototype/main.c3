@@ -11,11 +11,11 @@ fn void? run_native()
     while(!session.quit)
     {
         desktop::Step step=session.desktop.next(batch,true,session.app.wait_ms(uint::max)!)!;
+        (void)session.runtime.poll_events()!;
         if(step==desktop::Step.EMPTY)break;
         if(step==desktop::Step.CLOSED)
         {
-            if(batch.window.id.equals(session.window.id))break;
-            if(batch.window.id.equals(session.inspector.id))session.inspector={};
+            if(session.closed_window(batch.window))break;
             continue;
         }
         platform::windowing::State main=session.desktop.window_state(session.window)!;
@@ -28,8 +28,8 @@ fn void? run_native()
             if(state.close_request.present())
             {
                 session.desktop.decide_window_close(batch.window,state.close_request,true)!;
-                bool primary=batch.window.id.equals(session.window.id);batch.window.remove()!;
-                if(primary)break;session.inspector={};continue;
+                batch.window.remove()!;
+                if(session.closed_window(batch.window))break;continue;
             }
             foreach(index,event:batch.input.events()!)
             {
@@ -50,7 +50,7 @@ fn void? run_native()
         if(session.inspector.registry)session.pump_accessibility(session.inspector)!;
         session.expire_keys()!;(void)session.refresh()!;
         if(session.inspector.registry)session.expire_keys(session.inspector)!;
-        (void)session.desktop.sync_text_input(session.window,session.controller.composing)!;
+        (void)session.desktop.sync_text_input(session.window,session.controller.composing || session.notes.composition.active)!;
         (void)session.desktop.draw()!;
     }
 }

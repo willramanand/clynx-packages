@@ -25,9 +25,11 @@ fn void? prepare_semantic_entries(State* state) @private
 }
 fn void? project_semantic_node(State* state,uint index) @private
 {
+    if(!node_displayed(state,index))return;
     SemanticTree* runtime=state.semantics;SemanticEntry* entry=&runtime.draft.entries[index];NodeData* source=&state.nodes[index];
     sem::Semantics properties;if(entry.description)properties=entry.description.value;
     a11y::Role role=properties.has_role ? properties.role : a11y::Role.GENERIC_CONTAINER;
+    if(properties.has_editor_text && (source.style.editable || (role!=a11y::Role.TEXT_INPUT && role!=a11y::Role.MULTILINE_TEXT_INPUT)))return sem::INVALID_SEMANTICS~;
     a11y::Frame frame=runtime.frame;entry.exposed=frame.push(entry.node,role)!;
     if(entry.exposed)
     {
@@ -52,8 +54,10 @@ fn void? project_semantic_node(State* state,uint index) @private
             if(clickable)frame.support(entry.node,a11y::Action.CLICK)!;
             if(source.style.accepts_focus)frame.support(entry.node,a11y::Action.FOCUS)!;
         }
+        // Drawable projects nodes in prepaint; Div registers handlers only in paint.
         foreach(handler:properties.handlers[:properties.handler_count])
         {
+            if(!node_visible(state,index)){frame.support(entry.node,handler.action()!)!;continue;}
             SemanticCapture capture={handler.clone()!,state.owner};defer capture.dispose();
             action_handlers::adopt{SemanticCapture}(frame,entry.node,handler.action()!,&capture,&semantic_callback)!;
         }
@@ -63,7 +67,7 @@ fn void? project_semantic_node(State* state,uint index) @private
     for(uint child=source.first_child;child;child=state.nodes[child-1].next_sibling)project_semantic_node(state,child-1)!;
     // Drawable invokes a11y_synthetic_children AFTER child prepaint and before
     // popping the parent node. Keep that order even for an editor container.
-    if(entry.exposed && source.style.editable)project_editor_text(state,index)!;
+    if(entry.exposed && (source.style.editable || properties.has_editor_text))project_editor_text(state,index)!;
     frame.pop()!;
 }
 fn void? prepare_semantics(State* state) @private

@@ -60,7 +60,7 @@
     "App.flush/pumping is explicit, unlike source automatic outermost App.update draining. Keep this timing adaptation explicit; CP7 covers creation-observer ordering.",
     "No durable async/visual context follows just from checked origin.app(). Source origin-specific creation fallback must be reviewed if such an origin is added."
   ],
-  "evidence_policy": "Source inspection is not execution. Existing validation documents are recorded evidence, not rerun. T146 final focused and 553-input integrated native/portable checked/optimized passes are recorded in validation-t146.md; all 64 tooling and all 58 compiler rejections passed. No native window/input/GPU, broad platform/performance/IME/accessibility or cross-platform qualification inferred.",
+  "evidence_policy": "Source inspection is not execution. Existing validation documents are recorded evidence, not rerun. T146 final focused and 553-input integrated native/portable checked/optimized passes are recorded in validation-history.md; all 64 tooling and all 58 compiler rejections passed. No native window/input/GPU, broad platform/performance/IME/accessibility or cross-platform qualification inferred.",
   "global_map_policy": "T147 merges all 16 operation-specific proposals after source/hash/inventory/reference validation; global coverage remains unset. Later implementation must update each affected record and its evidence.",
   "records": [
     {
@@ -120,8 +120,8 @@
           "behavior": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
         },
         {
-          "path": "docs/validation-t137.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 7862,
           "behavior": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
         },
         {
@@ -132,12 +132,12 @@
         {
           "path": "docs/current-window.md",
           "line": 1,
-          "behavior": "explicit synchronous seed adaptation; final execution is recorded separately in validation-t146.md"
+          "behavior": "explicit synchronous seed adaptation; final execution is recorded separately in validation-history.md"
         },
         {
-          "line": 1,
+          "line": 8106,
           "behavior": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all 64 tooling and all 58 compiler rejections; not rerun by this review",
-          "path": "docs/validation-t146.md"
+          "path": "docs/validation-history.md"
         }
       ],
       "intentional_c3_adaptation": "Candidate pointer/explicit adoption replace builder return ownership. Unconsumed private reservation cancels on fault and ordinary early return. Failed publication leaves candidate, including explicit callback edits, with caller.",
@@ -188,8 +188,8 @@
           "behavior": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
         },
         {
-          "path": "docs/validation-t137.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 7862,
           "behavior": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
         },
         {
@@ -249,8 +249,8 @@
           "behavior": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
         },
         {
-          "path": "docs/validation-t137.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 7862,
           "behavior": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
         },
         {
@@ -322,8 +322,8 @@
           "behavior": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
         },
         {
-          "path": "docs/validation-t137.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 7862,
           "behavior": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
         }
       ],
@@ -440,8 +440,8 @@
           "behavior": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
         },
         {
-          "path": "docs/validation-t137.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 7862,
           "behavior": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
         },
         {
@@ -501,8 +501,8 @@
           "behavior": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
         },
         {
-          "path": "docs/validation-t142.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 8002,
           "behavior": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
         }
       ],
@@ -564,17 +564,17 @@
         {
           "path": "docs/current-window.md",
           "line": 1,
-          "behavior": "explicit synchronous seed adaptation; final execution is recorded separately in validation-t146.md"
+          "behavior": "explicit synchronous seed adaptation; final execution is recorded separately in validation-history.md"
         },
         {
-          "line": 1,
+          "line": 8106,
           "behavior": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all 64 tooling and all 58 compiler rejections; not rerun by this review",
-          "path": "docs/validation-t146.md"
+          "path": "docs/validation-history.md"
         }
       ],
       "intentional_c3_adaptation": "bool? separates presence from faults. Seed is synchronous and includes insertion; independently published entity may keep seed after enclosing render fails. Render route changes are transactional.",
       "specific_remaining_behavior": [
-        "No further operation gap identified in explicit T146 contract; final focused/integrated execution evidence is recorded in validation-t146.md, not rerun here.",
+        "No further operation gap identified in explicit T146 contract; final focused/integrated execution evidence is recorded in validation-history.md, not rerun here.",
         "Source queued creation-observer/order remains CP7, not an absent lookup engine."
       ],
       "work_packages": [
@@ -628,8 +628,8 @@
           "behavior": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
         },
         {
-          "path": "docs/validation-t142.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 8002,
           "behavior": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
         }
       ],
@@ -689,13 +689,13 @@
           "behavior": "resumable worker polls and weak wakes"
         },
         {
-          "path": "docs/validation-t58.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 2576,
           "behavior": "recorded worker execution and Send limits"
         },
         {
-          "path": "docs/validation-t59.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 2674,
           "behavior": "recorded resumable checked/optimized evidence"
         }
       ],
@@ -750,8 +750,8 @@
           "behavior": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
         },
         {
-          "path": "docs/validation-t137.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 7862,
           "behavior": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
         },
         {
@@ -811,8 +811,8 @@
           "behavior": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
         },
         {
-          "path": "docs/validation-t142.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 8002,
           "behavior": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
         }
       ],
@@ -874,7 +874,7 @@
         {
           "path": "docs/current-window.md",
           "line": 1,
-          "behavior": "explicit synchronous seed adaptation; final execution is recorded separately in validation-t146.md"
+          "behavior": "explicit synchronous seed adaptation; final execution is recorded separately in validation-history.md"
         },
         {
           "path": "tests/unit/context_facade.c3",
@@ -882,14 +882,14 @@
           "behavior": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
         },
         {
-          "path": "docs/validation-t137.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 7862,
           "behavior": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
         },
         {
-          "line": 1,
+          "line": 8106,
           "behavior": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all 64 tooling and all 58 compiler rejections; not rerun by this review",
-          "path": "docs/validation-t146.md"
+          "path": "docs/validation-history.md"
         }
       ],
       "intentional_c3_adaptation": "Composed checked scopes/output variables replace Rust callback and Result<R>. Target pin covers callback and cleanup.",
@@ -948,8 +948,8 @@
           "behavior": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
         },
         {
-          "path": "docs/validation-t137.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 7862,
           "behavior": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
         },
         {
@@ -958,8 +958,8 @@
           "behavior": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
         },
         {
-          "path": "docs/validation-t142.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 8002,
           "behavior": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
         }
       ],
@@ -1024,8 +1024,8 @@
           "behavior": "typed root replacement access"
         },
         {
-          "path": "docs/validation-t142.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 8002,
           "behavior": "recorded root access, not builder replacement evidence"
         }
       ],
@@ -1090,8 +1090,8 @@
           "behavior": "unbound/remount/multiTree/traps/rollback"
         },
         {
-          "path": "docs/validation-t143.md",
-          "line": 1,
+          "path": "docs/validation-history.md",
+          "line": 8030,
           "behavior": "recorded four focused/integrated modes; common visual forwarding remains"
         }
       ],
@@ -1260,7 +1260,7 @@
   ],
   "integration_evidence": {
     "review_reran_tests": false,
-    "document": "docs/validation-t146.md",
+    "document": "docs/validation-history.md",
     "wave": "glyph-raster-routing-20261111a",
     "compiler_inputs": 553,
     "commits": [
@@ -1270,12 +1270,7 @@
   },
   "local_snapshot_sha256": {
     "docs/current-window.md": "866ad96e6c489b16fde9fd7d58b0b28776151c440058e3e3ca8c5946b99f24e7",
-    "docs/validation-t137.md": "7349478aa9fa2688d9f2a4ec59fa5bd3e2af1dc3e9cf2aeecb10f76748ede212",
-    "docs/validation-t142.md": "d860f656e698e0d08a263cee7bc99d170aee64ca0b664f8af58340ce561cc08b",
-    "docs/validation-t143.md": "217b4746694c144c26658e528fd6c41a3e64809fb03555aca5a9d265cf926b53",
-    "docs/validation-t146.md": "ce6f5e9320ee6946a2ef8adf494e7a92ed120bb9affbc21f708354c1c37976b8",
-    "docs/validation-t58.md": "6fbc4b6cd5f3300e5dfaa414613ac67446639644bb450167fbee25d8c775f4e5",
-    "docs/validation-t59.md": "800fd538e1714951381ece278cc6174fd6ebf340691d09123d82a15793605d35",
+    "docs/validation-history.md": "800fd538e1714951381ece278cc6174fd6ebf340691d09123d82a15793605d35",
     "src/core/background_values.c3": "f27f122d67fd2d918fa133f6302e6096e98dcb5a3ea942be14904c9318a23313",
     "src/core/context_facade.c3": "7ae48aa678eeab42315c0ac3a4e8a46133fb4caac026d7a296c059f10a3bcc92",
     "src/core/current_window.c3": "3f3cd2288fc33a06a09700c8e01806b6f1542a178522339c4f5ec6dca65743c0",
@@ -1338,5 +1333,195 @@
       "status": "adapted",
       "note": "CP1/CP3/CP7 plus associated-window construction fallback executed. All 16 scoped root-context operations now adapted; original review remains historical. Explicit flush and absent-window adaptations remain visible. No global API coverage percentage."
     }
-  ]
+  ],
+  "current_source_reconciliation": {
+    "review_date": "2026-11-13",
+    "scope": "Narrow current-source addendum beyond the historical 16 root methods; original records, proposals, work packages and local snapshot hashes remain the T147 baseline. No new completeness denominator or ledger score.",
+    "additional_pinned_source": {
+      "path": "crates/gpui/src/app/context.rs",
+      "git_blob": "aba73617e38c094b09fe21e5b9fce6f449b48bc3",
+      "cache_path": ".local/gpui-pinned/crates/gpui/src/app/context.rs",
+      "sha256": "66f967fb132e67ab415ee2d05f09a9a953533d185dd6e13cfef5ce1015d1d090",
+      "line_count": 938
+    },
+    "records": [
+      {
+        "operation": "Context window observation and lifecycle adapters",
+        "source_implementation": [
+          {
+            "path": "crates/gpui/src/app/context.rs",
+            "lines": "312-360,397-481,679-705",
+            "behavior": "observe_in/subscribe_in follow target current window; global/lifecycle registrations bind the registration window"
+          }
+        ],
+        "c3_implementation": [
+          "src/core/window_observation.c3",
+          "src/core/window_observer_events.c3",
+          "src/core/window_observer_global.c3",
+          "src/core/window_observer_transport.c3",
+          "src/core/window_observer_activation.c3",
+          "src/core/window_lifecycle_observation.c3",
+          "src/core/window_property_observation.c3"
+        ],
+        "status": "implemented scoped adapters",
+        "behavior": "Weak entity targets, checked expiring capture/entity/Window scopes, ordered pending entity/event/global activation, immediate lifecycle registration, copied lifecycle/property notices and explicit App.flush delivery exist. Entity/event adapters use the target current-window route; global/lifecycle/property adapters bind the registration visual origin. Unavailable/busy routes skip delivery without silently cancelling registration.",
+        "evidence": [
+          "tests/unit/window_observations.c3",
+          "tests/unit/window_lifecycle.c3",
+          "docs/validation-history.md#validation-t178-t187"
+        ],
+        "remaining": "These target-current-window Context adapters remain distinct from the fixed registration-window UI adapters recorded separately below. Exact concrete Window/global convenience breadth remains outside this addendum. Activation/lifecycle tests were source-reviewed, not rerun here."
+      },
+      {
+        "operation": "UI-only fixed Window::observe/subscribe",
+        "source_implementation": [
+          {
+            "path": "crates/gpui/src/window.rs",
+            "lines": "2831-2892",
+            "behavior": "Capture the registration Window handle and a weak source; invoke under that fixed Window and cancel on unavailable Window or failed source upgrade."
+          }
+        ],
+        "c3_implementation": [
+          "src/ui/window/fixed_observation.c3",
+          "src/ui/window/fixed_subscription.c3",
+          "src/ui/window/fixed_observers.c3",
+          "src/ui/window/registry.c3:159",
+          "src/core/app.c3:342"
+        ],
+        "status": "focused native checked O0 passed",
+        "behavior": "ui::window_observation and ui::window_subscription capture a checked registration VisualOrigin without changing the source current-window route. Fixed Window identity survives root replacement and resolves the current root type; generation reuse cannot retarget it. The source is weak between callbacks and temporarily upgraded for delivery. Ordered pending activation excludes earlier effects. Unavailable/busy fixed Windows cancel registration; Window retirement eagerly cancels matching entity/event observers and source retirement cancels pending/active observers. Running captures survive cancellation until callback cleanup. Capture, Window and typed event views expire at checked scopes. Capture-only authority permits explicit source updates without an exclusive source-state borrow.",
+        "adaptations": [
+          "Explicit App.flush, main-thread checked identities, finite capacities and scoped callback access replace Rust scheduling/references; no implicit retain or compiler-enforced transfer.",
+          "observe/subscribe reject disposable capture copies; adopt transfers ownership only after admission and clone_owned requires an explicit clone. Callbacks receive a weak source plus checked capture/Window/event views.",
+          "Eager cleanup on Window removal is a C3 adaptation to pinned cancellation on attempted delivery. Observer admission clears lifecycle_route so ordinary slot reuse cannot inherit fixed-Window retirement.",
+          "Fallible callback faults propagate through flush after cleanup and preserve registrations unless cancelled; other eligible observers still execute. Pinned callbacks have no corresponding fallible return."
+        ],
+        "evidence": [
+          "tests/unit/fixed_window_observations.c3",
+          "tests/focused/fixed_window_observations.c3",
+          "build/fixed-window-observations-focused.log",
+          "tests/compile_fail/fixed_window_observer_copy.c3",
+          "tests/compile_fail/fixed_window_subscription_copy.c3",
+          "build/fixed_window_observer_copy.c3.log",
+          "build/fixed_window_subscription_copy.c3.log",
+          "tests/unit/runner.c3",
+          "tests/support/main.c3"
+        ],
+        "remaining": "Recorded native -O0 --safe=yes focused entry exercises retained CPU Windows, not native Window behavior. Both disposable-capture fixtures rejected at the intended adopt/clone_owned assertion. Suite runners include the checks, but optimized frozen integration for this addition remains pending. Logs and source were inspected; runtime tests were not rerun by this review. Complete concrete Window/global convenience and Context semantic breadth remain unreviewed; no broad platform, IME, accessibility, performance or whole-criterion qualification follows."
+      },
+      {
+        "operation": "Window/App release observation and Context release_in adapters",
+        "source_implementation": [
+          {
+            "path": "crates/gpui/src/window.rs",
+            "lines": "2895-2914",
+            "behavior": "Window.observe_release captures the registration Window and dying state"
+          },
+          {
+            "path": "crates/gpui/src/app/context.rs",
+            "lines": "365-394",
+            "behavior": "on_release_in and observe_release_in"
+          }
+        ],
+        "c3_implementation": [
+          "src/core/window_lifecycle_release_observation.c3",
+          "src/core/window_lifecycle_target_release.c3",
+          "src/core/window_lifecycle_release_queue.c3",
+          "src/core/window_lifecycle_released_values.c3"
+        ],
+        "status": "implemented scoped adapters",
+        "behavior": "release_observation::observe_in/on_release_in and window_release_observation::observe_release_in capture a fixed checked visual origin. Immediate registration reserves dying-state/effect capacity before capture transfer; final retirement transfers actual state into the reserved box for scoped release listeners before explicit disposal. Checked read/clone/take/adopt replace Rust mutable references.",
+        "evidence": [
+          "tests/unit/window_lifecycle.c3",
+          "docs/validation-history.md#validation-t178-t187"
+        ],
+        "remaining": "Delivery uses explicit App.flush; unavailable Window routes can skip the callback. This does not establish full App/Window lifecycle API parity or broad qualification. Tests were source-reviewed, not rerun here."
+      },
+      {
+        "operation": "UI-only App.windows/window_count",
+        "source_implementation": [
+          {
+            "path": "crates/gpui/src/app.rs",
+            "lines": "1581-1586",
+            "behavior": "App.windows returns copied erased handles"
+          }
+        ],
+        "c3_implementation": [
+          "src/ui/window/app_windows.c3"
+        ],
+        "status": "focused checked O0 passed",
+        "behavior": "App.window_count counts live retained Windows across registered UI registries; App.windows fills caller storage with copied nonowning handles and current root types. It preflights capacity, registry authority and roots before output publication. Ordering is registry-registration slot then Window slot.",
+        "evidence": [
+          "tests/unit/app_windows.c3",
+          "tests/focused/app_windows.c3",
+          "build/app-windows-focused.log"
+        ],
+        "remaining": "UI membership is required; window_count is an explicit C3 helper. Enumeration does not retain Windows, provide screen/z-order, or implement native platform-window enumeration. The recorded live-source portable -O0 --safe=yes pass is focused evidence; optimized frozen integration for this source revision is pending."
+      },
+      {
+        "operation": "Context.processor via ui::processor",
+        "source_implementation": [
+          {
+            "path": "crates/gpui/src/app/context.rs",
+            "lines": "255-263",
+            "behavior": "strongly retain arbitrary entity and forward typed event/result using caller Window/App"
+          }
+        ],
+        "c3_implementation": [
+          "src/ui/processor/values.c3",
+          "src/ui/processor/capture.c3",
+          "src/ui/processor/invoke.c3",
+          "src/ui/processor/ownership.c3"
+        ],
+        "status": "focused checked O0 passed",
+        "behavior": "Typed Processor retains an arbitrary target independently of the caller Window root; invoke/invoke_scoped forward EventType/ResultType using checked entity and caller Window scopes. Explicit bind/adopt/bind_clone captures and clone/take/release/weak-upgrade leases control ownership. Fault cleanup releases invocation scopes while performed callback edits remain.",
+        "evidence": [
+          "tests/unit/context_processor.c3",
+          "tests/focused/context_processor.c3",
+          "build/context-processor-focused.log"
+        ],
+        "remaining": "Address-stable main-thread Registry and finite leases are required. Registry-wide BUSY rejects nested invocation/admission even across distinct processors in the same registry, stricter than pinned GPUI. Event/result value passing does not retain or transfer ownership implicitly; callers manage owned results. Recorded portable -O0 --safe=yes focused pass does not establish optimized frozen integration or whole Context API parity."
+      }
+    ],
+    "review_reran_runtime_tests": false,
+    "qualification_limits": "CORE-09/CORE-10 whole criteria remain unearned. No fixed denominator/score, global method ledger or API inventory changes. Full optimized frozen integration for newly added enumeration/processor/fixed-observation adapters remains pending. No native window/input/GPU, broad platform/performance/IME/accessibility or cross-platform qualification inferred.",
+    "local_snapshot_sha256": {
+      "src/core/window_observation.c3": "2cc07d9c1354b7f860f65672c4b0abb08727e343e1f5f8d6aad8e6dab33ecf9c",
+      "src/core/window_observer_events.c3": "c97254df5c4f6940f7bde3f96181902ed0355e2988f9e5a7534f31813cd9a2e8",
+      "src/core/window_observer_global.c3": "b7c31e81ce7c22747edf3971446e28039f9f6ce0f4340b9e27e70864e621f1fa",
+      "src/core/window_observer_transport.c3": "5c28ac9bbb07e98f062c5c34575d905e22f8d0c1b34441dda2ecc50a20509433",
+      "src/core/window_observer_activation.c3": "1d0ddc98cda7e8aa38f86ac6e56e325a781e3e4e45a7891cf4c5dd71a7765c12",
+      "src/core/window_lifecycle_release_observation.c3": "13395bd0ae77d22ebfa95f56ed816e6f14c1bac66310cbd646acdee84ae161bd",
+      "src/core/window_lifecycle_target_release.c3": "ffc65eeb222a27f10534aefe60222b5aad1fcd7b89da32d048c73974dede2a02",
+      "src/core/window_lifecycle_release_queue.c3": "79dfba2cc892ac02938940d06d392150e315bce676d36ef0c1c8ba66b5f13cbe",
+      "src/core/window_lifecycle_released_values.c3": "9b777bd6dd99ff4c6127817450aac485301c7b63349bd21ef453dc08b733681e",
+      "src/core/window_lifecycle_observation.c3": "aabc10c54953933318f918493a1dfe0c517b0bae14f8510e8db604c18ed60129",
+      "src/core/window_property_observation.c3": "b22d0d595d4b97f8937164860c5ca0a9b9c65e210361e46eb5566159e1cfc163",
+      "src/ui/window/app_windows.c3": "d4aba021ee878435b60c2f4f4333538b59cc340cf809fdb137613a04c5cedbf1",
+      "src/ui/processor/values.c3": "05c11b9ebf97aab2cbb9fcc0cf656296adba9ccab89a2f254dff80a771181254",
+      "src/ui/processor/capture.c3": "b7c41663537e208237eab8fc14538ff63d87e1dc7e650ccda384b1588ec8ee04",
+      "src/ui/processor/invoke.c3": "7b5cd36c1eabad7d972d2455eefce1e7c3da4f44bf29d562b4ec1d223ae5b08c",
+      "src/ui/processor/ownership.c3": "206e7eedacb54f4d60bf0482cedacfccb3d353639d249ad284915fa6193b53ee",
+      "tests/unit/window_observations.c3": "55ff6618718aa3feccdae67fbdb7b87deef76d551329afb09c38a73782d46e32",
+      "tests/unit/window_lifecycle.c3": "c18df0a5a628ee75a33d5c10af6e508009fb0c9e4c89b4f84f493b6a584153bd",
+      "tests/unit/app_windows.c3": "f1513f0fb4f2673bb292162a39fed7416f491a5b7f01b2946e76a883f2a5969c",
+      "tests/unit/context_processor.c3": "4d03840fceba69d82c3457e6603210e07ddf38f28a44a3e99839588cb8ca0f5a",
+      "build/app-windows-focused.log": "9c573270fe62b4e5975995c969353baec0283389226dde7f91882501be41306a",
+      "build/context-processor-focused.log": "a14f3c51f795bbea6abad349cba8134da44b9d3ea52c17b0148de346387f9d52",
+      "src/ui/window/fixed_observation.c3": "5e2afd34e0d49ccf852ff49b1529da55d618a1708b08ea01fb7f44f3b76ee47d",
+      "src/ui/window/fixed_subscription.c3": "4088c4a3ef07cbdb57b37316148918d998aa091d05ec118f46621d2bda84507b",
+      "src/ui/window/fixed_observers.c3": "2a6935ac553070f867e2a7c1d1521d72ae14270a80d552a4a86dbd85724bf69d",
+      "src/ui/window/registry.c3": "ca81caddd7d79c48f1fbed23662e60b110521b99d128834c85eaa8543e008d1b",
+      "src/core/app.c3": "e6da3d9d433060f6dd1ffc098d70caf346f59be96593f79e1fad29d394bb7cb6",
+      "tests/unit/fixed_window_observations.c3": "53417cfe9014d64d8726184c411bd41abc982d267896bcb31dd2121d9dfa4bee",
+      "tests/focused/fixed_window_observations.c3": "0c7fa79d8f751d697551c0f874cbf593142e120c15b439bc30bb565aa5f2ac90",
+      "tests/compile_fail/fixed_window_observer_copy.c3": "71b626395f3c638309bac0b685c1493e1799d6dc0a9fe9fb233f1adc994c912e",
+      "tests/compile_fail/fixed_window_subscription_copy.c3": "ce31c8dac59566e59523674fd33b4c24435328be01dd7f4c75aeed10ac9e9f79",
+      "build/fixed-window-observations-focused.log": "4f8ea1d710b36e321c6c0349d3c9c3003072c0fb579f4705dbd56200a88cdd6a",
+      "build/fixed_window_observer_copy.c3.log": "5aaa9cfe2e4ea748b5d53943ca638350e374cbca35468be1abf93f12c06d5a0b",
+      "build/fixed_window_subscription_copy.c3.log": "3e4e4ef5c011fc82da9063f2ef37243211d9a39fceb47f9af5a2011f445f8970",
+      "tests/unit/runner.c3": "65b3d24198e98f651f63dba082fa34497d0ee9203826105203e8d917cba75fb3",
+      "tests/support/main.c3": "2ca1e47984ed0ce2537175a2498efb23c261c4d0b65ac27862ae5a5a1963bb6a"
+    }
+  }
 }

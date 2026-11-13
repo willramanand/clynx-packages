@@ -110,6 +110,7 @@ struct App
     DependencyReadObserver* dependency_reads;
     WindowLifecycleState* window_lifecycle;
     AppActionState* action_state;
+    QuitState* quit_state;
     ActionCatalog* action_catalog;
     InvalidationSink[LIMIT] window_sinks;
 }
@@ -156,6 +157,7 @@ fn void? close_preflight(App* self,uint allowed_owned_resources=0) @private
 {
     validate_app(self)!;
     if (self.global_mutating) return GLOBAL_BUSY~;
+    if (quit_busy(self)) return SHUTDOWN_BUSY~;
     if (self.dependency_reads) return BORROW_CONFLICT~;
     if (app_action_running(self)) return APP_ACTION_BUSY~;
     action_catalog_preflight(self)!;
@@ -172,6 +174,7 @@ fn void? App.close(&self)
 {
     close_preflight(self)!;
     frame_close(self);
+    close_quit(self);
     self.shutdown_background()!;
     self.cancel_tasks()!;
     self.discard_deferred()!;
@@ -339,7 +342,7 @@ fn Subscription? subscribe(App* app, EntityId subject, EntityId target,
     slot.subject=subject;slot.target=target;slot.state=state;slot.deliver=deliver;slot.drop=drop;
     slot.active=!pending;slot.pending=pending;slot.running=false;slot.kind=EffectKind.ENTITY;
     slot.payload=null;slot.value_type={};slot.order=++app.observer_order;slot.event_deliver=null;slot.focus_deliver=null;slot.focus_watch={};slot.focus_kind=FocusChangeKind.FOCUS;
-    slot.cancel_prepare=null;slot.cancel_notify=null;
+    slot.cancel_prepare=null;slot.cancel_notify=null;slot.lifecycle_route={};
     volatile_dependency_reads(app);
     if(pending)queue_observer_activation(app,index,slot.generation);
     return {app,app.identity,slot.generation,index+1};

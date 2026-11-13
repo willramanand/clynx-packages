@@ -56,7 +56,7 @@ fn void? resolve_cache_roots(el::Frame frame,uint scope_root=el::LIMIT) @private
         if(scope_root<el::LIMIT && (root==scope_root || !el::cache_descendant(state,scope_root,root)))continue;
         el::CacheRecord* record=&state.nodes[root].cache;if(!record.data || record.resolved)continue;
         CacheData* data=record.data;(void)data.view.validate()!;
-        record.key=cache_key(state,root);record.unsupported=!cache_ancestors_supported(state,root);
+        record.key=cache_key(state,root);record.unsupported=!cache_ancestors_supported(state,root) || !el::node_displayed(state,root) || !el::node_visible(state,root);
         bool hit=!el::missed_cache_ancestor(state,root) && !data.dirty && !data.saturated && !data.options.volatile_view && !record.unsupported && data.snapshot && same_cache_key(&record.key,&data.snapshot.key) && same_cache_description(record.description,data.snapshot.nodes[0].description)!;
         if(hit)hit=cache_children_valid(data.snapshot)!;
         if(hit)hit=el::cache_scrolls_current(state,data.snapshot)!;

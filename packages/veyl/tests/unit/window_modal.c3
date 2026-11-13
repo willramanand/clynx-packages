@@ -2,7 +2,7 @@
 // real model, observer, layout, frame and target lifetime paths are exercised.
 module window_modal_checks;
 import gpui @public,gpui::desktop @public,gpui::entity,gpui::frame,gpui::window_observation,gpui::window_observer_values;
-import ui,ui::windows @public,ui::view,ui::views,ui::elements @public;
+import ui,ui::windows @public,ui::view,ui::views,ui::elements @public,ui::window_frame;
 import platform::desktop @public,platform::wake @public,input,desktop_checks @public,std::io,libc;
 alias host=module gpui::desktop;alias windows=module ui::windows;alias entity=module gpui::entity;
 alias driver=module platform::desktop;alias fake=module desktop_checks;alias Model=fake::Model;
@@ -10,7 +10,7 @@ struct Fixture {
     gpui::App app;entity::Store{Model} store;ui::views::Registry erased;
     host::Host desktop;fake::Trace trace;windows::AnyWindowHandle window;
     entity::Entity{Model} live,source;host::RoutedBatch batch;
-    uint pulses,presents,frames,observers,updates;bool dirty,skip_busy,fail_frame,remove;
+    uint pulses,presents,frames,observers,updates,window_frames;bool dirty,skip_busy,fail_frame,remove;
 }
 ulong now_ms;
 Fixture* current;
@@ -122,4 +122,46 @@ fn void removal()
     check(f.desktop.next(&f.batch,false)!!==host::Step.CLOSED&&f.trace.closed==1&&@fault_is(f.window.info(),windows::STALE_WINDOW),"Context removal defers target retirement until borrowed poll scope ends");
     request.dispose();f.close();mem::free(f);
 }
-fn void run(){permits();callbacks_and_input();faults_and_idle();removal();io::printn("V224 modal retained checks passed: permit scopes, original observers, success-only frame delivery, strict reentry, queued input, fault replay, idle and deferred retirement");}
+fn void? window_frame(ui::window_frame::View{Fixture*} capture,windows::Context window,gpui::FrameTick tick)
+{capture.read()!.window_frames++;}
+fn void paused_windows()
+{
+    Fixture* f=mem::new(Fixture);f.init();f.pulses=1;
+    ui::view::View{Model} root=ui::view::clone_entity{Model}(&f.app,f.live,&fake::render)!!;
+    ui::views::AnyView prepared=ui::view::erase{Model}(&f.erased,&root)!!;
+    windows::AnyWindowHandle peer=f.desktop.open(&prepared,"Paused peer",100,80)!!;
+    check(f.desktop.draw()!!==1,"Independent peer commits before pausing");
+    peer.set_bounds({0,0,0,0})!!;
+    windows::access(peer)!!.desktop.needs_present=true;
+    windows::NextFrameHandle next=ui::window_frame::schedule{Fixture*}(peer.frame_scheduler()!!,f,&window_frame,0)!!;
+    uint peer_draws=f.trace.terminals[1].draws;
+    (void)f.desktop.next(&f.batch,false)!!;
+    check(f.trace.terminals[1].draws==peer_draws&&next.status()!!.phase==gpui::FramePhase.READY&&!f.window_frames,
+        "Modal repaint preserves logical pause despite cached positive native extent and pending presentation");
+    peer.set_bounds({0,0,100,80})!!;
+    (void)f.desktop.draw()!!;
+    check(f.trace.terminals[1].draws==peer_draws+1&&f.window_frames==1&&next.status()!!.phase==gpui::FramePhase.COMPLETE,
+        "Explicit resume presents peer and accepts its retained callback once");
+    next.dispose();f.close();mem::free(f);
+    f=mem::new(Fixture);f.init();f.pulses=2;
+    f.window.set_bounds({0,0,0,0})!!;windows::access(f.window)!!.desktop.needs_present=true;
+    next=ui::window_frame::schedule{Fixture*}(f.window.frame_scheduler()!!,f,&window_frame,0)!!;
+    uint current_draws=f.trace.terminals[0].draws;
+    (void)f.desktop.next(&f.batch,false)!!;
+    check(f.trace.terminals[0].draws==current_draws&&next.status()!!.phase==gpui::FramePhase.READY&&!f.window_frames,
+        "Modal polling target also retains pause and ready callback without presentation");
+    check(!f.desktop.draw()!!&&!f.app.needs_work()!!&&f.app.wait_ms()!!==uint::max,
+        "Paused ready callbacks and pending scene do not create repeated foreground demand");
+    f.window.set_bounds({0,0,100,80})!!;
+    check(f.desktop.draw()!!==1&&f.window_frames==1,"Resumed modal target accepts its original callback exactly once");
+    next.dispose();f.close();mem::free(f);
+    f=mem::new(Fixture);f.init();f.pulses=1;
+    f.window.set_bounds({0,0,0,0})!!;
+    next=ui::window_frame::schedule{Fixture*}(f.window.frame_scheduler()!!,f,&window_frame,0)!!;
+    current_draws=f.trace.terminals[0].draws;f.trace.terminals[0].width=120;
+    (void)f.desktop.next(&f.batch,false)!!;
+    check(f.window.info()!!.bounds.width==120&&f.trace.terminals[0].draws==current_draws+1&&f.window_frames==1,
+        "Real modal extent change resumes paused geometry and accepts callback before presentation");
+    next.dispose();f.close();mem::free(f);
+}
+fn void run(){permits();callbacks_and_input();faults_and_idle();removal();paused_windows();io::printn("V224 modal retained checks passed: permit scopes, original observers, success-only frame delivery, strict reentry, queued input, fault replay, idle, deferred retirement and paused peers");}

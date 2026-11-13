@@ -25,4 +25,4 @@ Assignment does not retain ownership.
 These bounded C3 values preserve the selected source scans, with explicit finite-X
 admission. They do not implement cursor/splitting, native editing semantics or
 full text-paint parity. Execution evidence is recorded in
-[T160–T162 verification](validation-t160-t162.md).
+[T160–T162 verification](validation-history.md#validation-t160-t162).

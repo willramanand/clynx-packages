@@ -117,6 +117,14 @@ fn edit::DispatchOutcome? Controller.dispatch_outcome(&self, el::Tree* tree, el:
                     return {self.history.clipboard(buffer, event.key, clipboard)!,true};
                 }
             }
+            if (event.kind == input::Kind.KEY_DOWN && (event.key == input::Key.LEFT || event.key == input::Key.RIGHT) &&
+                !(event.modifiers & (input::CONTROL | input::ALT | input::SUPER | input::FUNCTION)) &&
+                !(event.key_text.mode == input::KeyTextMode.REPLAY && event.key_text.length))
+            {
+                edit::Selection selected = tree.text_move(target, buffer.selection()!, event.key == input::Key.RIGHT,
+                    (bool)(event.modifiers & input::SHIFT))!;
+                return {self.history.select(buffer, selected.anchor, selected.caret)!, true};
+            }
             edit::DispatchOutcome outcome=self.history.dispatch_outcome(buffer,event,true)!;
             outcome.handled|=composition_consumed;return outcome;
         default: return {};

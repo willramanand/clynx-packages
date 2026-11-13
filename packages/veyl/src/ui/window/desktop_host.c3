@@ -135,6 +135,8 @@ fn Step? consume_pending_poll(State* state,RoutedBatch* output) @private
         if(event.key_ticket.present())
         {if(checked_ticket.present())return input::INVALID_EVENT~;checked_ticket=event.key_ticket;}
     }
+    deliver_window_close(state,handle)!;
+    if(record.remove_requested)return consume_pending_poll(state,output);
     // Keep raw input and its validated geometry snapshot through every query,
     // queue-admission or frame fault. No input/ticket publishes before reflow.
     DpiSnapshot geometry=current_dpi(state,handle,state.scratch.size)!;
@@ -232,6 +234,8 @@ fn bool? Host.text_input(&self, windows::AnyWindowHandle handle, input::TextInpu
     if (!settings.valid()) return input::INVALID_EVENT~;
     state.busy=true; defer state.busy=false;
     record.desktop_busy=true; defer record.desktop_busy=false;
+    if(record.tree.has_input_handler()!)
+    {settings=record.tree.provider_text_input()!;record.desktop.provider_input=true;}
     return record.desktop.driver.text(record.desktop.driver.user,record.desktop.target,settings);
 }
 fn uint? Host.draw(&self)
@@ -262,6 +266,13 @@ fn uint? Host.draw(&self)
         publish_host_properties(state,handle)!;
         if(!geometry.device.width || !geometry.device.height)continue;
         record.desktop_busy=true; defer record.desktop_busy=false;
+        if(record.tree.has_input_handler()! || record.desktop.provider_input)
+        {
+            bool managed=record.tree.has_input_handler()!;
+            input::TextInput settings=record.tree.provider_text_input()!;
+            (void)record.desktop.driver.text(record.desktop.driver.user,record.desktop.target,settings)!;
+            record.desktop.provider_input=managed;
+        }
         apply_tree_cursor(state,record)!;
         if (record.desktop.needs_present)
         {

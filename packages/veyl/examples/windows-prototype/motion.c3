@@ -3,6 +3,7 @@
 // Session-owned tree/entity/App storage is released. Assignment retains nothing.
 module waypoint;
 import gpui, gpui::frame, ui, ui::animation, std::math;
+import image,platform::windowing,std::io;
 alias animation=module ui::animation;
 struct MotionChannel
 {
@@ -128,4 +129,69 @@ fn void? motion_cleanup_check()
     probe.dispose();
     if(catch error=borrowed.status()) { ensure(error==gpui::APP_CLOSED,"Closed App rejects pending callback keys after checked cleanup"); }
     else { ensure(false,"Pending frame callback must not survive Session cleanup"); }
+}
+// Preview playback shares the existing presentation-gated scheduler. It holds
+// no timer while hidden, paused or reduced, and Session cancels before teardown.
+fn bool? Session.preview_visible(&self,Model value)
+{
+    if(!value.preview || value.screen!=Screen.OVERVIEW)return false;
+    if(!self.window.registry)return false;
+    platform::windowing::State state=self.desktop.window_state(self.window)!;
+    // Pinned GPUI img.rs suspends animation in inactive windows as well.
+    return state.visible && state.active && !state.minimized;
+}
+fn void? advance_preview(gpui::frame::View{MotionCapture} capture,gpui::App* app,gpui::FrameTick tick)
+{
+    Session* session=capture.read()!.session;session.preview_request={};session.preview_callbacks++;
+    Model value=session.model.read(app)!;
+    session.preview_step=session.preview_player.sample(session.preview_art,tick.now_ms,tick.reduce_motion || value.reduced_motion,!session.preview_visible(value)!)!;
+    if(session.preview_step.changed)app.invalidate()!;
+    if(session.preview_step.active)session.preview_request=gpui::frame::schedule{MotionCapture}(app.frame_scheduler()!,{session},&advance_preview,session.preview_step.wait_ms)!;
+}
+fn void? Session.sync_preview(&self,Model value)
+{
+    if(!self.preview_art.registry)return;
+    gpui::FrameScheduler scheduler=self.app.frame_scheduler()!;
+    bool reduced=value.reduced_motion || scheduler.reduce_motion()!;
+    bool paused=!self.preview_visible(value)!;
+    if(paused || reduced)
+    {
+        if(self.preview_request.app)self.preview_request.dispose();
+        self.preview_step=self.preview_player.sample(self.preview_art,self.app.now()!,reduced,paused)!;
+        return;
+    }
+    if(!self.preview_step.active)self.preview_step=self.preview_player.sample(self.preview_art,self.app.now()!)!;
+    if(!self.preview_request.app)self.preview_request=gpui::frame::schedule{MotionCapture}(scheduler,{self},&advance_preview,self.preview_step.wait_ms)!;
+}
+fn void? animation_preview_check()
+{
+    Session* probe=mem::new(Session);defer mem::free(probe);probe.init(true)!;defer probe.dispose();
+    Model value=probe.model.read(&probe.app)!;value.preview=true;value.reduced_motion=false;value.screen=Screen.OVERVIEW;
+    probe.publish(value)!;(void)probe.refresh()!;
+    ensure(probe.preview_request.app!=null && probe.preview_step.frame==0,"Visible preview schedules the first decoded frame delay");
+    headless_time+=20;(void)probe.refresh()!;probe.presented(false)!;
+    ensure(probe.preview_callbacks==0 && probe.preview_step.frame==0,"Unsuccessful presentation cannot advance animated assets");
+    probe.presented(true)!;(void)probe.refresh()!;
+    ensure(probe.preview_callbacks==1 && probe.preview_step.frame==1,"Accepted presentation advances the production decoded image");
+    probe.action(CHANGE_MOTION)!;(void)probe.refresh()!;
+    ensure(!probe.preview_request.app && probe.preview_step.frame==1,"Reduced motion freezes the current preview frame");
+    headless_time+=500;(void)probe.refresh()!;probe.presented(true)!;
+    ensure(probe.preview_callbacks==1 && probe.app.wait_ms()! == uint::max,"Reduced animation leaves no recurring timer or idle frame demand");
+    probe.action(CHANGE_MOTION)!;
+    ensure(probe.preview_request.app!=null,"Disabling reduced motion resumes image playback");
+    probe.test_desktop.targets[0].inactive=true;(void)probe.refresh()!;
+    ensure(!probe.preview_request.app && !probe.preview_step.active,"Losing native activation cancels the preview timer without changing screens");
+    uint callbacks=probe.preview_callbacks;uint frame=probe.preview_step.frame;
+    headless_time+=500;(void)probe.refresh()!;probe.presented(true)!;
+    ensure(probe.preview_callbacks==callbacks && probe.preview_step.frame==frame && probe.app.wait_ms()! == uint::max,"Inactive visible preview neither advances nor leaves recurring frame demand");
+    probe.test_desktop.targets[0].inactive=false;(void)probe.refresh()!;
+    ensure(probe.preview_request.app!=null && probe.preview_step.frame==frame,"Reactivation resumes from the frozen frame with a fresh time baseline");
+    headless_time+=1;(void)probe.refresh()!;probe.presented(true)!;
+    ensure(probe.preview_callbacks==callbacks && probe.preview_step.frame==frame,"Inactive elapsed time does not fast-forward playback after activation");
+    probe.action(NAV_LIBRARY)!;
+    ensure(!probe.preview_request.app,"Navigating away cancels hidden preview playback");
+    value=probe.model.read(&probe.app)!;value.screen=Screen.OVERVIEW;probe.publish(value)!;
+    gpui::FrameHandle borrowed=probe.preview_request;ensure(borrowed.app!=null,"Close probe owns a pending animation capture");probe.dispose();
+    if(catch error=borrowed.status()){ensure(error==gpui::APP_CLOSED,"Animation callback keys retire with the application");}else{ensure(false,"Animation callback must not survive teardown");}
+    io::printn("Workbench animated preview passed: decoded frames, accepted presentation, reduced-motion freeze, hidden cancellation, idle wait and teardown.");
 }

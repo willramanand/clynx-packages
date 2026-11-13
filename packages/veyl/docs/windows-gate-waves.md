@@ -1,0 +1,101 @@
+# Windows gate closure waves
+
+Status: plan 2026-11-13 (planner, lead-accepted). Base `4129461` + takeover checkpoint.
+Pinned GPUI `f0d896f2` partially vendored at `.local/gpui-pinned/crates/gpui`
+(`gpui_windows` not local → fetched in 0C). Gate criteria unchanged
+(`windows-framework-gate.md`); 48h target not achievable with honest evidence.
+
+## Gap per unearned milestone (source-checked)
+
+CODE = implementation, QUAL = user-run qualification, OOS = not pinned behavior, REVIEW = criterion review.
+
+| Milestone | Gap → class |
+|---|---|
+| CORE-09 | Host never publishes native bounds/activation (`desktop_properties.c3:70-95`; workbench calls `bounds_changed` manually `app.c3:637`) → CODE 1A |
+| CORE-10 | Missing App facade: restart, window_stack, keyboard_layout(+change), set_quit_mode, refresh_windows, should_auto_hide_scrollbars, url schemes/on_open_urls, add_recent_document, cursor_hide_mode, thermal_state → CODE 2B (Windows-real subset), rest OOS |
+| ELEMENT-08 | Variable lists uncached; cache key byte compare incl. padding (`cache_key.c3:5-16`) → 0B fix; range reuse Phase B |
+| ELEMENT-10 | No with_element_state/use_keyed_state/use_state (`window.rs:4587-4705`) → CODE 1B |
+| LAYOUT-07 | No automatic text-style cascade (`docs/styles.md:16-20`) → CODE 2A |
+| LAYOUT-08 | Local grid ≥ pinned GridTemplate; container queries done → REVIEW |
+| LAYOUT-09 | Pinned has no direction/writing mode → OOS rescope (needs user OK) |
+| LAYOUT-10 | Retained Taffy tree already beyond pinned → REVIEW (+optional perf) |
+| INPUT-07 | Buttons/cursors done; touch gestures (pinch/long-press/touch-drag/back) missing → CODE 3A + QUAL |
+| INPUT-09 | Word/visual/paragraph/LF editing pass → REVIEW + QUAL Q5 |
+| INPUT-10 | Plumbing exists; real IME/clipboard unrun → QUAL Q2 |
+| TEXT-09 | Services closed T224-T227 → REVIEW + 4A integration |
+| TEXT-10 | QUAL Q5 |
+| RENDER-05 | PathBuilder matches pinned verb-for-verb → REVIEW + 4A coverage |
+| RENDER-07 | PatternSlash/Checkerboard backgrounds missing → CODE 1C |
+| RENDER-09 | Opacity multiplicative = pinned; paint_surface macOS-only; no blend modes → OOS rescope |
+| RENDER-10 | No ImageCache; point-sampled images (`quad.wgsl:275`); renderer failure latches (`renderer.c3:159,167,584,612`); readback unmap after failed map (`readback.c3:119`) → CODE 0A, 1C, 3B |
+| ASYNC-08/09 | No AnimationElement/with_animation; workbench drives Timeline by hand → CODE 1B |
+| ASYNC-10 | No spawn_when_idle, idle_time_remaining, block_with_timeout, num_cpus, RealtimeAudio → CODE 2C |
+| WINDOW-04 | Menus stored only; no Win32 menu/jump list → verify pinned Windows, CODE 2B + QUAL Q6 |
+| WINDOW-05 | QUAL Q1 + hidden checks |
+| A11Y-02 | Bridge maps Focus/SetValue/SetTextSelection/Scroll; only Read/SetValue/Select/Invoke executed via real UIA → CODE 5A + QUAL Q3 |
+| A11Y-04 | Other-OS phase → OOS for Windows gate |
+| A11Y-05 | QUAL Q3 |
+| TOOLS-03 | No inspector/profiling → stdx profile (0C/4B); inspector Phase B |
+| TOOLS-04 | Internal-test package only; wgpu notices incomplete; ~430 MiB idle private → CODE 4B, 5C + QUAL Q7 |
+| TOOLS-05 | 104/5,177 items reviewed → Phase B |
+
+## Rules
+
+- ≤3 fresh agents per wave, disjoint file ownership.
+- Lead-only shared files: `config/targets.json`, `config/upstream-api-sources.json`,
+  `tests/unit/runner.c3`, `ROADMAP.md`, `docs/port-progress.json`,
+  `docs/third-party-notices.md`, `docs/validation-*`. Workbench (`examples/windows-prototype/**`) → 4A only.
+- Focused check: `pwsh tools/check-focused-runtime.ps1 -Entry tests/focused/<x>.c3 -Include tests/unit/<x>.c3 -Fast`, then without `-Fast`.
+  Portable: `pwsh tools/check-portable.ps1 -Entry tests/focused/<x>.c3 -Fast`.
+- Full suites: freeze wave → `check-runtime -Wave <manifest>`, `check-portable -Unchecked -Wave`,
+  `build-prototype -Wave` + `--headless` + `--hidden-verify`, `check-native-close-callback -Wave`.
+- New regression guards shown failing on old code.
+
+## stdx consumption
+
+Vendored copy `third_party/stdx/stdx.c3l` + `provenance.json` (commit + sha256),
+added to `commonDirectories`/`portableCheckDirectories`. Path dependency rejected:
+frozen waves only hash workspace inputs. `-D STDX_PROFILE` behind `-Profile` switch.
+No stdx lease (2.7x slower than registry when few live).
+
+## Waves
+
+**W0 fixes/infra**
+- 0A renderer failure latches: per-frame error scopes, acquire backoff, unmap only after map. Owns `src/render/wgpu/{renderer,readback}.c3` + new test.
+- 0B small bugs: `| Out-Host` at `tools/build/windows.ps1:55` (stray arg into c3c), field-wise cache key, `globals.c3:77` flag restore. Also non-wave check scripts exceed Windows command-line limit (`check-runtime.ps1:32` absolute paths).
+- 0C vendor stdx + fetch pinned `gpui_windows` sources; `-Profile` switch.
+
+**W1** 1A native bounds/activation producers (CORE-09) · 1B keyed element state + with_animation (ELEMENT-10, ASYNC-08/09) · 1C pattern backgrounds + linear image sampler (RENDER-07/10).
+
+**W2** 2A text-style cascade (LAYOUT-07) · 2B App facade per pinned Windows table (CORE-10, WINDOW-04; security: bound OS-supplied URL/jump-list args) · 2C executor gaps (ASYNC-10).
+
+**W3** 3A touch/gestures (INPUT-07; security: bound contact count) · 3B ImageCache (RENDER-10) · 3C stdx ShelfCursor (11 copies) + FlatMap glyph staging, byte-identical pixels.
+
+**W4** 4A workbench integration of all closure features · 4B memory/frame cost (per-poll 379 KB alloc, per-row layout tree, atlas re-upload) + profile scopes, A/B vs wave 12 · 4C PNG/QOI via stdx ByteCursor (security) + guarded allocator for test builds.
+
+**W5** 5A real-UIA Focus/SetTextSelection/ScrollIntoView · 5B stdx notify dedupe · 5C packaging notices · lead freezes `gate1`.
+
+**User qualification:** Q1 visible two-window resize/DPI/monitor move · Q2 real IME (JP/CN), emoji panel, clipboard ↔ Notepad/Word · Q3 Narrator/NVDA · Q4 touch/pen if hardware · Q5 bidi/Devanagari/CJK/emoji at 100/150/200% · Q6 dialogs/prompts/open_url/jump list · Q7 clean-VM package launch · Q8 optional visible driver loss.
+
+**Phase B (post-gate):** ELEMENT-08 range reuse, inspector, TOOLS-05 audit, REVIEW items, platform boundary (renderer owns window `renderer.c3:29`; input polled via renderer `runtime/poll.c3:13`) = A11Y-04 seam.
+
+## Gate checklist → framework vertical slice
+
+1. Phase A merged; frozen `gate1` passes all suites + 128 compile_fail + tooling tests + Vulkan/D3D12 pixels.
+2. Workbench exercises every closure feature.
+3. Q1-Q3, Q5-Q6 run by user and recorded.
+4. Startup/idle/CPU/memory/frame p50/p95 recorded; budget set.
+5. Ledger updated by criterion review; v2 rescope approved by user.
+6. Unqualified items listed explicitly.
+7. Platform-boundary decision recorded.
+
+## Open calls (defaults taken)
+
+- C1 stdx vendored copy.
+- C2 smallvec deferred.
+- C3 rescope LAYOUT-09/RENDER-09 → **needs user OK**; ledger untouched until then.
+- C4 memory budget after 4B A/B.
+- C5 port portable gesture recognizer; Windows producer only if pinned has one.
+- C6 platform-boundary refactor = first framework step, not gate blocker.
+- C7 keep 64-object capacities; no lease adoption.
+- C8 stdx LICENSE missing: same-owner private vendoring proceeds; provenance records "no license file yet (stdx D5)".

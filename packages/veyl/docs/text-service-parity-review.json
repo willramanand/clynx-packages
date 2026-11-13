@@ -110,11 +110,11 @@
           "detail": "Explicit face/source/line lifetime, capacities and source ten-font fallback order."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         },
         {
-          "path": "docs/validation-t160-t162.md",
+          "path": "docs/validation-history.md",
           "detail": "Four final integrated native/portable O1 modes plus queue/history/reset/lifetime tests."
         }
       ],
@@ -150,7 +150,7 @@
           "detail": "Case/UTF8 exact sort+dedup, copied snapshots, capacity/failure/thread/source ownership."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -194,11 +194,11 @@
           "detail": "font_loading tests invalid second source, native failure, cumulative64 limit and staged owner-capacity rollback."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         },
         {
-          "path": "docs/validation-t160-t162.md",
+          "path": "docs/validation-history.md",
           "detail": "Four final integrated native/portable O1 modes plus queue/history/reset/lifetime tests."
         }
       ],
@@ -234,7 +234,7 @@
           "detail": "Provider-first/explicit-source selector identity, epoch and invalid ID checks."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -274,7 +274,7 @@
           "detail": "Negative/direct/fallback cache, native error distinction, full selector ordering, stale source, capacity and epoch checks."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -318,7 +318,7 @@
           "detail": "Executed isolated O1 safe=yes/no: actual installed/bundled/provider resolution, no extra native hook object retention, authored later shaping and balanced cleanup."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -346,7 +346,7 @@
       "remaining_behavior": "No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
       "evidence": [
         {
-          "path": "docs/validation-t122.md",
+          "path": "docs/validation-history.md",
           "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
         },
         {
@@ -362,7 +362,7 @@
           "detail": "Authored metric-font box, signed coordinates and fractional scale oracles."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -390,7 +390,7 @@
       "remaining_behavior": "No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
       "evidence": [
         {
-          "path": "docs/validation-t122.md",
+          "path": "docs/validation-history.md",
           "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
         },
         {
@@ -406,7 +406,7 @@
           "detail": "Authored m and zero contour widths18/8 at20px; missing scalar returns MISSING_GLYPH."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -434,7 +434,7 @@
       "remaining_behavior": "No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
       "evidence": [
         {
-          "path": "docs/validation-t122.md",
+          "path": "docs/validation-history.md",
           "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
         },
         {
@@ -450,7 +450,7 @@
           "detail": "Authored m and zero advances20/10 at20px, distinct from contour bounds18/8."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -478,7 +478,7 @@
       "remaining_behavior": "No selected-operation gap after T155 fractional shaping. Do not substitute ideal primary advance or isolated glyph bounds.",
       "evidence": [
         {
-          "path": "docs/validation-t155.md",
+          "path": "docs/validation-history.md",
           "detail": "All four frozen O1 runtime modes; fractional shaping/cache evidence."
         },
         {
@@ -490,7 +490,7 @@
           "detail": "Native calt/fallback width differs from primary advance; failure/cache/source cases."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -518,7 +518,7 @@
       "remaining_behavior": "No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
       "evidence": [
         {
-          "path": "docs/validation-t122.md",
+          "path": "docs/validation-history.md",
           "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
         },
         {
@@ -534,7 +534,7 @@
           "detail": "Authored m width18 at20px and13.95 at15.5px; differs from m advance."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -562,7 +562,7 @@
       "remaining_behavior": "No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
       "evidence": [
         {
-          "path": "docs/validation-t122.md",
+          "path": "docs/validation-history.md",
           "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
         },
         {
@@ -578,7 +578,7 @@
           "detail": "Authored m advance20 at20px and15.5 at15.5px; differs from m contour width."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -606,7 +606,7 @@
       "remaining_behavior": "No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
       "evidence": [
         {
-          "path": "docs/validation-t122.md",
+          "path": "docs/validation-history.md",
           "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
         },
         {
@@ -622,7 +622,7 @@
           "detail": "Authored zero width8 at20px and6.2 at15.5px; differs from zero advance."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -650,7 +650,7 @@
       "remaining_behavior": "No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
       "evidence": [
         {
-          "path": "docs/validation-t122.md",
+          "path": "docs/validation-history.md",
           "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
         },
         {
@@ -666,7 +666,7 @@
           "detail": "Authored zero advance10 at20px and7.75 at15.5px; differs from zero contour width."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -694,7 +694,7 @@
       "remaining_behavior": "No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
       "evidence": [
         {
-          "path": "docs/validation-t122.md",
+          "path": "docs/validation-history.md",
           "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
         },
         {
@@ -710,7 +710,7 @@
           "detail": "Authored design units1000; immutable face metrics are retained and reused."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -738,7 +738,7 @@
       "remaining_behavior": "No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
       "evidence": [
         {
-          "path": "docs/validation-t122.md",
+          "path": "docs/validation-history.md",
           "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
         },
         {
@@ -754,7 +754,7 @@
           "detail": "Authored cap-height700 design units; independent fractional scaling."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -782,7 +782,7 @@
       "remaining_behavior": "No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
       "evidence": [
         {
-          "path": "docs/validation-t122.md",
+          "path": "docs/validation-history.md",
           "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
         },
         {
@@ -798,7 +798,7 @@
           "detail": "Authored x-height500 design units; independent fractional scaling."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -826,7 +826,7 @@
       "remaining_behavior": "No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
       "evidence": [
         {
-          "path": "docs/validation-t122.md",
+          "path": "docs/validation-history.md",
           "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
         },
         {
@@ -842,7 +842,7 @@
           "detail": "Authored positive ascent800 design units and fractional cases."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -870,7 +870,7 @@
       "remaining_behavior": "No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
       "evidence": [
         {
-          "path": "docs/validation-t122.md",
+          "path": "docs/validation-history.md",
           "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
         },
         {
@@ -886,7 +886,7 @@
           "detail": "Native font metrics map the positive Windows descent into source negative design descent; at_size preserves that signed value."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -914,7 +914,7 @@
       "remaining_behavior": "No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.",
       "evidence": [
         {
-          "path": "docs/validation-t122.md",
+          "path": "docs/validation-history.md",
           "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
         },
         {
@@ -930,7 +930,7 @@
           "detail": "Authored custom line-height formula and invalid/nonfinite input guards."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -974,7 +974,7 @@
           "detail": "Actual width-cache return after explicit release and source retirement after clear."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -1010,7 +1010,7 @@
           "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -1046,7 +1046,7 @@
           "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -1098,7 +1098,7 @@
           "detail": "Worker-reported isolated O1 draft evidence for source LF style consumption, background segmentation, explicit0/global clamp and native paint; final combined snapshot pending."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -1134,7 +1134,7 @@
           "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -1170,7 +1170,7 @@
           "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -1206,7 +1206,7 @@
           "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -1254,7 +1254,7 @@
           "detail": "Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -1302,7 +1302,7 @@
           "detail": "Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -1350,7 +1350,7 @@
           "detail": "Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],
@@ -1398,7 +1398,7 @@
           "detail": "Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup."
         },
         {
-          "path": "docs/validation-t156-t159.md",
+          "path": "docs/validation-history.md",
           "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
         }
       ],

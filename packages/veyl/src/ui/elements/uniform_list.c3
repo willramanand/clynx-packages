@@ -190,9 +190,9 @@ macro void? Frame.@uniform_rows(self, Node list; @body(uint index, Node row))
 }
 fn void? validate_uniform_coverage(State* state) @private
 {
-    foreach (node : state.nodes[:state.node_count])
+    foreach (index,node : state.nodes[:state.node_count])
     {
-        if (!node.uniform) continue;
+        if (!node.uniform || !node_displayed(state,(uint)index)) continue;
         ui::Rect area=content_bounds(&node);
         if (area.width != node.uniform_plan.viewport.width || area.height != node.uniform_plan.viewport.height) return LAYOUT_UNSTABLE~;
         uint first; uint end;

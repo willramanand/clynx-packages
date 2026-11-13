@@ -33,5 +33,5 @@ callback replacement, subscriptions and foreground delivery remain a separate
 integration package. The implementation is main-thread owned and uses explicit
 nonblocking polls; it does not claim Rust shared ownership or an async receiver.
 
-See [verification](validation-t160-t162.md). Broad platform, font/language, IME,
+See [verification](validation-history.md#validation-t160-t162). Broad platform, font/language, IME,
 accessibility and performance qualification remains deferred.

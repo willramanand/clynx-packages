@@ -93,6 +93,7 @@ fn ly::Style? Element.layout_style(self, ly::Size intrinsic={})
     if(self.is_grid)
     {result.display=ly::Display.GRID;result.gap={self.gap,self.line_gap};result.align_items=self.grid_align_items;result.justify_items=self.grid_justify_items;}
     if(self.is_block)result.display=ly::Display.BLOCK;
+    if(self.no_display){result.display=ly::Display.HIDDEN;result.grid={};result.columns=0;result.rows=0;}
     result.validate()!;
     return result;
 }

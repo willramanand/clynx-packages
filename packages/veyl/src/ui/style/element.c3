@@ -78,6 +78,8 @@ fn Element apply_style_values(Element self,style::Refinement patch) @private
     if(patch.extended_fields&(1UL<<8))self.scrollbar_thickness=value.scrollbar_width;
     if(patch.extended_fields&(1UL<<9)){self.gap_lengths=value.gap_lengths.lengths;self.has_gap_lengths=value.gap_lengths.enabled;}
     if(patch.extended_fields&(1UL<<10))self.image_grayscale=value.image_grayscale;
+    if(patch.extended_fields&(1UL<<11))self.no_display=value.display_none;
+    if(patch.extended_fields&(1UL<<12))self.paint_visibility=value.visibility;
     return self;
 }
 fn void? validate_style_refinement(style::Refinement patch) @private
@@ -111,6 +113,8 @@ fn style::Style? Element.style_values(self)
     value.layout_border={self.layout_border,self.uses_layout_border};value.aspect_ratio={self.preferred_aspect,self.has_preferred_aspect};
     value.scrollbar_width=self.scrollbar_thickness;
     value.image_grayscale=self.image_grayscale;
+    value.display_none=self.no_display;
+    value.visibility=self.paint_visibility;
     value.width=self.width_size;
     value.height=self.height_size;
     value.margin_left=self.margin_edges.left;

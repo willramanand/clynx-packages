@@ -14,19 +14,21 @@ struct Buffer
     uint length;
     Selection selected;
     ulong revision;
+    // Explicit opt-in. A default/zero-initialized Buffer stays single-line.
+    bool multiline;
 }
-enum Command { LEFT, RIGHT, HOME, END, BACKSPACE, DELETE, SELECT_ALL }
+enum Command { LEFT, RIGHT, HOME, END, BACKSPACE, DELETE, SELECT_ALL, WORD_LEFT, WORD_RIGHT, DELETE_WORD_LEFT, DELETE_WORD_RIGHT, DOCUMENT_HOME, DOCUMENT_END }
 fn bool boundary(String value, uint offset) @private =>
     (sz)offset <= value.len && ((sz)offset == value.len || (value[offset] & 0xc0) != 0x80);
-fn bool admitted(String value) @private
+fn bool admitted(String value, bool multiline = false) @private
 {
-    return unicode::single_line(value);
+    return multiline ? unicode::multiline(value) : unicode::single_line(value);
 }
 fn void? validate(Buffer* buffer) @private
 {
     if (!buffer || buffer.length > LIMIT) return INVALID_BUFFER~;
     String value = (String)buffer.storage[:buffer.length];
-    if (!admitted(value) || !boundary(value, buffer.selected.anchor) || !boundary(value, buffer.selected.caret)) return INVALID_BUFFER~;
+    if (!admitted(value, buffer.multiline) || !boundary(value, buffer.selected.anchor) || !boundary(value, buffer.selected.caret)) return INVALID_BUFFER~;
     grapheme::Boundaries stops = grapheme::boundaries(value)!;
     if (!stops.contains(buffer.selected.anchor) || !stops.contains(buffer.selected.caret)) return INVALID_BUFFER~;
 }
@@ -52,7 +54,7 @@ fn Change? Buffer.replace(&self, String insert)
 {
     validate(self)!;
     if (insert.len > LIMIT) return CAPACITY~;
-    if (!admitted(insert)) return INVALID_TEXT~;
+    if (!admitted(insert, self.multiline)) return INVALID_TEXT~;
     Range range = self.range()!;
     uint removed = range.end - range.start;
     if ((uint)insert.len > LIMIT - (self.length - removed)) return CAPACITY~;
@@ -92,6 +94,24 @@ fn Buffer? buffer(String value = "")
     (void)result.replace(value)!;
     return result;
 }
+fn Buffer? multiline_buffer(String value = "")
+{
+    Buffer result = {.multiline = true};
+    (void)result.replace(value)!;
+    return result;
+}
+// Physical LF line, excluding its separator. A caret directly before LF
+// belongs to the preceding line; the byte after LF begins the next line.
+fn Range? Buffer.line_range(&self, uint offset)
+{
+    String value = self.value()!;
+    grapheme::Boundaries stops = grapheme::boundaries(value)!;
+    if (!stops.contains(offset)) return INVALID_SELECTION~;
+    uint start = offset; uint end = offset;
+    while (start && value[start - 1] != '\n') start--;
+    while (end < self.length && value[end] != '\n') end++;
+    return {start, end};
+}
 fn uint? previous(String value, uint offset) @private
 {
     grapheme::Boundaries stops = grapheme::boundaries(value)!;
@@ -125,16 +145,28 @@ fn Change? Buffer.command(&self, Command command, bool extend = false)
     {
         case Command.LEFT: caret = !extend && range.start != range.end ? range.start : previous(value, caret)!;
         case Command.RIGHT: caret = !extend && range.start != range.end ? range.end : next(value, caret)!;
-        case Command.HOME: caret = 0;
-        case Command.END: caret = self.length;
+        case Command.WORD_LEFT: caret = !extend && range.start != range.end ? range.start : word_previous(value, caret)!;
+        case Command.WORD_RIGHT: caret = !extend && range.start != range.end ? range.end : word_next(value, caret)!;
+        case Command.HOME: caret = self.multiline ? self.line_range(caret)!.start : 0;
+        case Command.END: caret = self.multiline ? self.line_range(caret)!.end : self.length;
+        case Command.DOCUMENT_HOME: caret = 0;
+        case Command.DOCUMENT_END: caret = self.length;
         case Command.SELECT_ALL: return self.select(0, self.length);
         case Command.BACKSPACE:
         case Command.DELETE:
+        case Command.DELETE_WORD_LEFT:
+        case Command.DELETE_WORD_RIGHT:
             Buffer candidate = *self;
             if (range.start == range.end)
             {
-                if (command == Command.BACKSPACE) { candidate.selected.anchor = previous(value, caret)!; }
-                else { candidate.selected.anchor = next(value, caret)!; }
+                switch (command)
+                {
+                    case Command.BACKSPACE: candidate.selected.anchor = previous(value, caret)!;
+                    case Command.DELETE: candidate.selected.anchor = next(value, caret)!;
+                    case Command.DELETE_WORD_LEFT: candidate.selected.anchor = word_previous(value, caret)!;
+                    case Command.DELETE_WORD_RIGHT: candidate.selected.anchor = word_next(value, caret)!;
+                    default: return INVALID_SELECTION~;
+                }
             }
             Change change = candidate.replace("")!;
             *self = candidate;

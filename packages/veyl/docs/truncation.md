@@ -100,8 +100,8 @@ leave prior atlas data unchanged.
 
 Responsive Element controls and visible clamps are described below. Full
 inherited TextStyle integration remains open. Broad language/bidi, DPI, accessibility, performance and
-other-platform qualification remain separate. See [T117](validation-t117.md) and
-[T118 evidence](validation-t118.md).
+other-platform qualification remain separate. See [T117](validation-history.md#validation-t117) and
+[T118 evidence](validation-history.md#validation-t118).
 
 T119 connects these values to responsive static labels with copied overflow
 options and explicit visible row limits. It also exposes non-wrapped LF

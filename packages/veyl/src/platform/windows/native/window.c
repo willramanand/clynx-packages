@@ -18,6 +18,8 @@
 #include "window_modal.h"
 #include "window_drop.h"
 #include "window_preferences.h"
+#include "window_session.h"
+#include "window_power.h"
 
 struct NativeWindow {
     HWND window;
@@ -54,6 +56,7 @@ struct NativeWindow {
     WindowDrop* file_drop;uint64_t file_drop_sequence;uint32_t file_drop_error;
     const void* a11y_provider; A11yMessage a11y_message; A11yRelease a11y_release;
     uint64_t a11y_generation,a11y_serial;
+    void* prompt_owner;void (*prompt_cancel)(void*);void (*prompt_close)(void*);
 };
 _Static_assert(sizeof(InputEvent) == 2448, "C3 event ABI");
 _Static_assert(sizeof(Input) == 379184, "C3 Input ABI");
@@ -64,6 +67,7 @@ static int on_thread(NativeWindow* app) {
 }
 #include "window_chrome.h"
 #include "window_background.h"
+static void cancel_window_prompts(NativeWindow* app);
 #include "window_control_impl.h"
 #include "window_cursor_visibility.h"
 #include "window_cursor.h"
@@ -74,6 +78,24 @@ static __declspec(thread) int thread_quit_requested;
 static __declspec(thread) WindowModalCoordinator modal_coordinator;
 static WindowModalApi modal_api(void){
     WindowModalApi api={SetTimer,KillTimer,IsWindowVisible,IsIconic,GetClientRect,GetDpiForWindow,PostMessageW};return api;
+}
+static void cancel_window_prompts(NativeWindow* app){
+    if(app->prompt_owner)app->prompt_cancel(app->prompt_owner);
+    for(NativeWindow* child=owned_windows;child;child=child->next_owned)
+        if(child!=app && child->parent_window==app->window && child->parent_identity==app->identity)cancel_window_prompts(child);
+}
+static void quiesce_window_prompts(NativeWindow* app){
+    app->closed=1;WindowModalApi api=modal_api();(void)window_modal_end(&api,&app->modal,app->window);
+    retire_accessibility(app,app->window);
+    for(NativeWindow* child=owned_windows;child;child=child->next_owned)
+        if(child!=app && child->parent_window==app->window && child->parent_identity==app->identity)quiesce_window_prompts(child);
+}
+static void close_window_prompts(NativeWindow* app){
+    // DestroyWindow also destroys owned children. Retire every descendant's
+    // callbacks and dialogs while all of their HWNDs still exist.
+    for(NativeWindow* child=owned_windows;child;child=child->next_owned)
+        if(child!=app && child->parent_window==app->window && child->parent_identity==app->identity)close_window_prompts(child);
+    if(app->prompt_owner){void* owner=app->prompt_owner;app->prompt_owner=NULL;app->prompt_close(owner);}
 }
 int platform_key_text_supported(void) {
     // Flag 4 is defined from Windows 10 1607. Query the real OS version without
@@ -162,6 +184,8 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         SetWindowLongPtrW(window, GWLP_USERDATA, (LONG_PTR)app);
     }
     if (!app) return DefWindowProcW(window, msg, wp, lp);
+    LRESULT session_result;
+    if(window_session_message(msg,wp,&thread_quit_requested,&session_result))return session_result;
     if(msg==WM_DESTROY||msg==WM_NCDESTROY)(void)window_drop_disable(&app->file_drop);
     if(msg==WM_CLOSE||msg==WM_DESTROY||msg==WM_NCDESTROY){WindowModalApi api=modal_api();(void)window_modal_end(&api,&app->modal,window);}
     if(!app->closed&&window_preferences_message(msg,wp,lp))simple_event(app,INPUT_PREFERENCES_CHANGED);
@@ -403,7 +427,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
                 app->pending_close=++app->close_sequence;
             }
             app->input.dirty=1;
-        } else app->closed=1;
+        } else {app->closed=1;cancel_window_prompts(app);}
         return 0;
     case WM_DESTROY:
         app->closed=1; app->pending_close=0; retire_modal_parent(app); app->window=NULL; return 0;
@@ -493,13 +517,22 @@ void platform_window_close(NativeWindow* app) {
     // Retire parent authority before DestroyWindow can synchronously destroy
     // owned dialogs and invoke their parent-restoration cleanup.
     app->closed=1;
-    retire_accessibility(app,app->window);
+    // Revoke redraw callbacks and mark closing before a sent-message-only wait.
+    // The native owner and HWND remain alive until every STA prompt has exited.
+    cancel_window_prompts(app);quiesce_window_prompts(app);close_window_prompts(app);
     if (app->window) DestroyWindow(app->window);
     retire_modal_parent(app);
     NativeWindow** cursor=&owned_windows;
     while (*cursor && *cursor!=app) cursor=&(*cursor)->next_owned;
     if (*cursor==app) *cursor=app->next_owned;
     free(app);
+}
+
+void* platform_window_prompt_owner(NativeWindow* app,void* (*create)(void*),void (*cancel)(void*),void (*close)(void*)){
+    if(!on_thread(app) || app->closed || !app->window || !create || !cancel || !close)return NULL;
+    if(app->prompt_owner){if(app->prompt_cancel!=cancel || app->prompt_close!=close)return NULL;return app->prompt_owner;}
+    void* owner=create(app->window);if(!owner)return NULL;
+    app->prompt_owner=owner;app->prompt_cancel=cancel;app->prompt_close=close;return owner;
 }
 
 int platform_window_poll(NativeWindow* app, int wait, Input* input) {
@@ -522,30 +555,34 @@ static int drain_auxiliary_messages(NativeWindow* app) {
     for(unsigned n=0;n<64;n++) {
         MSG next, message;
         if(!PeekMessageW(&next,NULL,0,0,PM_NOREMOVE))break;
-        if(app->closed||app->input_error||app->input.overflow)break;
+        if(app->closed||thread_quit_requested||app->input_error||app->input.overflow)break;
         if(next.hwnd==app->window || (next.hwnd && queued_owned_window(next.hwnd)))break;
         /* Select the inspected target/type rather than removing an arbitrary
          * new front message after Peek dispatches nonqueued sent messages. */
         HWND filter=next.hwnd?next.hwnd:(HWND)-1;
         if(!PeekMessageW(&message,filter,next.message,next.message,PM_REMOVE))break;
+        if(thread_quit_requested)break;
         worked=1;
         if(message.message==WM_QUIT){thread_quit_requested=1;break;}
         TranslateMessage(&message);DispatchMessageW(&message);
-        if(app->closed||app->input_error||app->input.overflow)break;
+        if(app->closed||thread_quit_requested||app->input_error||app->input.overflow)break;
     }
     return worked;
 }
 static int window_poll_body(NativeWindow* app, int wait, uint32_t timeout_ms, void* signal, Input* input) {
     const InputKeyTextApi key_text_api = {&GetKeyboardState, &GetKeyboardLayout, &ToUnicodeEx};
     if (!on_thread(app) || !input) return -2;
+    if (app->closed || thread_quit_requested) return 0;
     if (app->input.overflow) return -1;
     if (app->input_error) return -2;
-    if (app->closed || thread_quit_requested) return 0;
     if (app->pending_key) return -3;
     int auxiliary=drain_auxiliary_messages(app);
+    // A sent power message may be dispatched by PeekMessage without returning
+    // a queued message. Yield to Runtime.poll_events before another wait.
+    auxiliary|=power_pending();
+    if(app->closed||thread_quit_requested)return 0;
     if(app->input.overflow)return -1;
     if(app->input_error)return -2;
-    if(app->closed||thread_quit_requested)return 0;
     int waited = signal
         ? input_wait_wake(&MsgWaitForMultipleObjectsEx, wait&&!auxiliary, app->input.dirty, app->input.count, timeout_ms, (HANDLE)signal)
         : input_wait(&MsgWaitForMultipleObjectsEx, wait&&!auxiliary, app->input.dirty, app->input.count, timeout_ms);
@@ -554,6 +591,7 @@ static int window_poll_body(NativeWindow* app, int wait, uint32_t timeout_ms, vo
     // A thread queue contains messages for every native window. Taking a
     // foreign key here would translate it before that window's C3 decision.
     while (PeekMessageW(&msg, app->window, 0, 0, PM_REMOVE)) {
+        if(thread_quit_requested)return 0;
         if (msg.message == WM_QUIT) { thread_quit_requested = 1; return 0; }
         int down = msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN;
         int system_reserved = msg.message == WM_SYSKEYDOWN && input_reserved_system_key((uint32_t)msg.wParam);
@@ -568,17 +606,20 @@ static int window_poll_body(NativeWindow* app, int wait, uint32_t timeout_ms, vo
             app->pending_key = ++app->key_sequence; app->key_message = msg;
             app->key_preview = preview; app->key_dead = dead; app->dispatch_key = app->pending_key;
             DispatchMessageW(&msg); app->dispatch_key = 0;
+            if(thread_quit_requested)return 0;
             if (app->input.overflow) return -1;
             if (app->input_error) return -2;
             break; // Application decides this key before another native message.
         }
         if (owned && dead) { app->dead_key = 1; simple_event(app, INPUT_TEXT_BOUNDARY); }
         TranslateMessage(&msg); DispatchMessageW(&msg);
+        if(thread_quit_requested)return 0;
         if (owned && !dead && preview.length) app->dead_key = 0;
         if (app->input.overflow) return -1;
         if (app->input_error) return -2;
         if (app->closed) break; // WM_DESTROY clears HWND; never resume with NULL filter.
     }
+    if(thread_quit_requested)return 0;
     *input = app->input;
     app->input.count = app->input.dirty = 0;app->input.file_count=app->input.file_used=0;
     return !app->closed;

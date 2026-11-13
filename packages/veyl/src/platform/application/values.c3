@@ -4,7 +4,7 @@
 module platform::application;
 import gpui @public, gpui::action, ownership, text::unicode;
 excuse { CLOSED, MOVED, BUSY, INVALID_PHASE, INVALID_MENU, MENU_FULL, STALE_COMMAND,
-    STALE_CALLBACK, INVALID_CAPTURE, UNAVAILABLE, GENERATION_EXHAUSTED }
+    STALE_CALLBACK, INVALID_CAPTURE, UNAVAILABLE, GENERATION_EXHAUSTED, EVENT_QUEUE_FULL }
 const MENU_LIMIT=128;
 const ROOT_MENU_LIMIT=16;
 const MENU_DEPTH=8;
@@ -19,7 +19,8 @@ struct MenuModel { MenuNode[MENU_LIMIT] nodes; uint count; }
 struct CommandToken { ulong runtime,revision; uint node; }
 struct MenuSnapshot { MenuModel model; ulong runtime,revision; }
 enum Phase : uint { CREATED, STARTING, RUNNING, FINISHING, FINISHED, FAILED }
-enum CallbackKind : uint { LAUNCH, QUIT, WILL_OPEN_MENU, VALIDATE_COMMAND, COMMAND }
+enum CallbackKind : uint { LAUNCH, QUIT, WILL_OPEN_MENU, VALIDATE_COMMAND, COMMAND, SYSTEM_SLEEP, SYSTEM_WAKE }
+const CALLBACK_COUNT @private=7;
 struct Event { CallbackKind kind; gpui::action::Id action; }
 struct Status { Phase phase; bool quit_requested,quit_posted; fault last_error; ulong menu_revision; }
 // Keep address-stable Runtime/App storage alive through close and any checked
@@ -30,14 +31,20 @@ struct CallbackScope @private { Runtime* runtime; ulong identity,serial; Callbac
 alias QuitFn=fn void?();
 alias DeliverFn=fn bool?(void* capture,Runtime* runtime,CallbackScope scope,Event event);
 alias DropFn=fn void(void* capture);
+alias PowerOpenFn @private=fn void*?();
+alias PowerCloseFn @private=fn void(void* source);
+alias PowerCountFn @private=fn uint?(void* source);
+alias PowerNextFn @private=fn CallbackKind?(void* source);
+struct PowerDriver @private { PowerOpenFn open; PowerCloseFn close; PowerCountFn count; PowerNextFn next; }
 struct CallbackRecord @private { void* capture; void* payload; typeid value_type; DeliverFn deliver; DropFn drop; ulong generation; bool active; }
 struct Invocation @private { void* capture; void* payload; typeid value_type; ulong serial; CallbackKind kind; bool active; }
 struct State @private
 {
     MenuModel menus; ulong menu_revision;
     Phase phase; fault last_error;
-    CallbackRecord[5] callbacks; Invocation invocation;
+    CallbackRecord[CALLBACK_COUNT] callbacks; Invocation invocation;
     ulong callback_generation,invocation_generation;
     bool busy,closing,mutating,quit_requested,quit_posted;
     gpui::Deferred quit_deferred; QuitFn quit;
+    PowerDriver power_driver; void* power_source;
 }

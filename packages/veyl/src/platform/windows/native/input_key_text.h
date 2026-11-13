@@ -32,10 +32,11 @@ static int input_key_preview(const InputKeyTextApi* api, UINT vk, UINT scan, int
     WCHAR units[INPUT_KEY_UNITS] = {0};
     int count = api->unicode(vk, scan, state, units, INPUT_KEY_UNITS, 4, layout);
     if (count < -INPUT_KEY_UNITS || count > INPUT_KEY_UNITS) return 0;
-    KeyText result = {0};
+    // A successful empty translation still proves this owned key was previewed.
+    // Pinned events.rs keeps its logical key when process_key returns no text.
+    KeyText result = {.mode = INPUT_KEY_TEXT_PREVIEW};
     int prefer = count < 0 || dead_pending;
     int length = count < 0 ? -count : count;
-    if (count) result.mode = INPUT_KEY_TEXT_PREVIEW;
     for (int i = 0; i < length; ++i) {
         uint32_t scalar = units[i];
         if (scalar >= 0xd800 && scalar <= 0xdbff) {

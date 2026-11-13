@@ -43,7 +43,7 @@ fn void? validate_cached_materializations(State* state,uint root,bool decoration
 {
     for(uint index=root;index<state.node_count;index++)
     {
-        if(!cache_descendant(state,root,index))continue;NodeData* node=&state.nodes[index];
+        if(!cache_descendant(state,root,index) || !node_displayed(state,index))continue;NodeData* node=&state.nodes[index];
         if((node.uniform && (!node.uniform_ready || !node.uniform_planned || (node.uniform_measurement.enabled && !node.uniform_measure_ready))) ||
            (node.variable && !node.variable_ready) || (decorations && node.uniform_deco_root && !node.uniform_deco_ready))return WRONG_PHASE~;
     }

@@ -72,7 +72,7 @@ DPI/performance/other-platform qualification remain. TEXT-08 remains unearned
 until the wider font/text cache scope closes. No audited API percentage is inferred.
 
 Run `tools/check-text-system.ps1` (also `-Unchecked`) for focused real native
-queries and ownership. See [T122 evidence](validation-t122.md).
+queries and ownership. See [T122 evidence](validation-history.md#validation-t122).
 
 ## Primary font resolution
 
@@ -112,7 +112,7 @@ but keeps the configured stack and its explicit pins. `close` also releases that
 stack. Mutable stack configuration and bounded replacement are documented C3
 policies: pinned GPUI constructs its default stack privately and uses a growing
 map. Exhausted resolution returns a fault here rather than source Rust panic.
-See [T123 evidence](validation-t123.md).
+See [T123 evidence](validation-history.md#validation-t123).
 
 ## Family aliases and Windows UI font
 
@@ -149,7 +149,7 @@ policies; pinned Rust uses lossy UTF16 conversion. The snapshot does not refresh
 when OS preferences change, and TextSystem.clear does not refresh it. Live font/
 preference generations and broader provider services remain separate work.
 The common mapping is portable; macOS/Linux native adapters remain unimplemented.
-See [T124 evidence](validation-t124.md).
+See [T124 evidence](validation-history.md#validation-t124).
 
 ## Retained line owners
 

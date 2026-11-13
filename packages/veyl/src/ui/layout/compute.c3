@@ -5,16 +5,38 @@ import ui::layout::backend @public;
 // Metrics are resolved in device space; intrinsic is retained as a logical measure.
 struct ComputeNode @private { Style style; uint parent; bool measured; LayoutId id; }
 alias MeasureCall @private = fn Size?(void* context, LayoutId id, Measurement input);
+// Private staging belongs to one checked Engine; clear retires IDs, not capacity.
 struct Candidate @private
 {
-    ComputeNode[NODE_LIMIT] nodes;
-    Bounds[NODE_LIMIT] relative;
-    Bounds[NODE_LIMIT] absolute;
-    Bounds[NODE_LIMIT] device;
-    BoxInsets[NODE_LIMIT] insets;
-    uint[NODE_LIMIT] indices;
-    uint[NODE_LIMIT] depth;
+    ComputeNode[] nodes;
+    Bounds[] relative;
+    Bounds[] absolute;
+    Bounds[] device;
+    BoxInsets[] insets;
+    uint[] indices;
+    uint[] depth;
     uint count;
+}
+fn void Candidate.close(&self)
+{
+    mem::free(self.nodes.ptr);mem::free(self.relative.ptr);mem::free(self.absolute.ptr);
+    mem::free(self.device.ptr);mem::free(self.insets.ptr);mem::free(self.indices.ptr);mem::free(self.depth.ptr);
+    *self={};
+}
+fn void? Candidate.reserve(&self,uint required)
+{
+    $assert NODE_LIMIT<=sz::max/ComputeNode::size && NODE_LIMIT<=sz::max/Bounds::size &&
+        NODE_LIMIT<=sz::max/BoxInsets::size && NODE_LIMIT<=sz::max/uint::size;
+    if(!required || required>NODE_LIMIT)return CAPACITY~;
+    if(self.nodes.len>=required)return;
+    uint capacity=8;
+    while(capacity<required){if(capacity>NODE_LIMIT/2){capacity=NODE_LIMIT;break;}capacity*=2;}
+    // NODE_LIMIT bounds every element count and byte product below.
+    self.close();
+    self.nodes=mem::alloc_array(ComputeNode,capacity);
+    self.relative=mem::alloc_array(Bounds,capacity);self.absolute=mem::alloc_array(Bounds,capacity);
+    self.device=mem::alloc_array(Bounds,capacity);self.insets=mem::alloc_array(BoxInsets,capacity);
+    self.indices=mem::alloc_array(uint,capacity);self.depth=mem::alloc_array(uint,capacity);
 }
 fn bool valid_bounds(Bounds value) @private => math::is_finite(value.x) && math::is_finite(value.y) &&
     nonnegative(value.width) && nonnegative(value.height) &&
@@ -31,8 +53,9 @@ fn void? compute(Engine engine, LayoutId root, SpaceSize available, void* contex
     SpaceSize device_available=device_space(available,options)!;
     Engine pin=engine.clone()!; defer pin.release()!!;
     data.busy=true; defer data.busy=false;
-    Candidate* candidate=mem::new(Candidate); defer mem::free(candidate);
-    candidate.count=1; candidate.indices[0]=root.index;
+    Candidate* candidate=&data.candidate;candidate.reserve(data.count)!;
+    // All selected entries are overwritten; the root depth must not survive a prior solve.
+    candidate.count=1; candidate.indices[0]=root.index;candidate.depth[0]=0;
     for (uint cursor=0; cursor < candidate.count; cursor++)
     {
         uint index=candidate.indices[cursor];

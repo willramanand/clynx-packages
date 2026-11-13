@@ -43,7 +43,7 @@ does not retain; parent registry storage must outlive owners and weak values.
 Main-thread and lifetime checks remain enabled in optimized builds. These
 conventions do not establish compiler-enforced moves, memory safety or OS sandboxing.
 
-See [provider semantics](font-provider.md) and [T131 evidence](validation-t131.md).
+See [provider semantics](font-provider.md) and [T131 evidence](validation-history.md#validation-t131).
 The [copied family snapshot](font-names.md) includes installed and added families.
 Full glyph/row/paint/Window services and broad platform,
 language/DPI/IME/accessibility/performance qualification remain.

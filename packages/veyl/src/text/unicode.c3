@@ -38,6 +38,19 @@ fn bool single_line(String value)
     }
     return true;
 }
+// The paragraph model uses LF as its only hard separator. Keep controls and
+// other Unicode separators subject to the same admission as shaped lines.
+fn bool multiline(String value)
+{
+    sz start;
+    foreach (index, byte : value)
+    {
+        if (byte != '\n') continue;
+        if (!single_line(value[start:index-start])) return false;
+        start = index + 1;
+    }
+    return single_line(value[start:value.len-start]);
+}
 fn uint? utf16_offset(String value, uint byte_offset)
 {
     if (value.len > uint::max || !valid_utf8(value) || (sz)byte_offset > value.len || ((sz)byte_offset < value.len && (value[byte_offset] & 0xc0) == 0x80)) return INVALID_OFFSET~;

@@ -1,6 +1,10 @@
-function Build-SvgNative($Root, [bool]$Bootstrap = $false) {
-    $dependency = Join-Path $Root 'native/svg'
-    $output = Join-Path $Root 'build/svg-native'
+function Build-SvgNative($Root, [bool]$Bootstrap = $false, [string]$ProjectSourceRoot = $Root) {
+    $workspace=[IO.Path]::GetFullPath($Root).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    $sourceRoot=[IO.Path]::GetFullPath($ProjectSourceRoot).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    if($sourceRoot -ne $workspace -and !$sourceRoot.StartsWith($workspace+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'SVG source root escapes workspace.'}
+    $captured=$sourceRoot -ne $workspace -and (Test-Path -LiteralPath (Join-Path $sourceRoot 'native/svg/Cargo.toml'))
+    $dependency=Join-Path $(if($captured){$sourceRoot}else{$workspace}) 'native/svg'
+    $output=if($captured){Join-Path (Split-Path $sourceRoot -Parent) 'results/native-deps/svg'}else{Join-Path $workspace 'build/svg-native'}
     $cargoHome = Join-Path $Root '.local/cargo-probe'
     $savedCargoHome = $env:CARGO_HOME
     $savedTarget = $env:CARGO_TARGET_DIR
@@ -22,7 +26,7 @@ function Build-SvgNative($Root, [bool]$Bootstrap = $false) {
             if ($archive.Count -ne 1) { throw "Missing/ambiguous SVG package: $($package.name)." }
             if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive[0].FullName).Hash.ToLowerInvariant() -ne $package.checksum) { throw "SVG package checksum mismatch: $($package.name)." }
         }
-        return @{ Link = @('-z', "$output/release/gpui_c3_svg.dll.lib"); RuntimeFiles = @("$output/release/gpui_c3_svg.dll"); Output = $output }
+        return @{ Link = @('-z', "$output/release/gpui_c3_svg.dll.lib"); RuntimeFiles = @("$output/release/gpui_c3_svg.dll"); Output = $output; Source = $dependency; Captured = $captured }
     } finally {
         $env:CARGO_HOME = $savedCargoHome
         $env:CARGO_TARGET_DIR = $savedTarget

@@ -8,7 +8,7 @@ preflights clipped triangle instances atomically. Canonical top-left edge
 ownership avoids double alpha at shared edges in the CPU reference. The actual
 WGSL/pipeline validates on a headless device. Binary edges, SVG arcs/dashes and
 full canvas/material behavior remain; see [path API](paths.md) and
-[T95 evidence](validation-t95.md).
+[T95 evidence](validation-history.md#validation-t95).
 
 ## Native desktop Host (T94)
 
@@ -17,7 +17,7 @@ It opens roots with rollback, polls fair routed batches, preserves per-window
 key decisions and separates dirty scene rebuilds from pending presentation. The
 private driver keeps platform/wgpu state behind portable values and copied
 identities. Closed registry tombstones stay in address-stable Host storage. See
-[desktop API](desktop-windows.md) and [T94 evidence](validation-t94.md). Real
+[desktop API](desktop-windows.md) and [T94 evidence](validation-history.md#validation-t94). Real
 Windows and the two-window example compile; live native/GPU review remains open.
 
 ## Retained shared windows (T93)
@@ -28,7 +28,7 @@ handles are nonowning, with checked App/registry/generation/type access. Typed
 replacement/removal disposes owners while retiring identity authority. Rendered
 entity/global reads become commit-only per-window dependencies; matching changes
 schedule redraw without retaining those models. See [window API](windows.md) and
-[T93 evidence](validation-t93.md). T94 connects native renderer/pump ownership to this
+[T93 evidence](validation-history.md#validation-t93). T94 connects native renderer/pump ownership to this
 shared lifecycle; full Window facade, live review and per-view caches remain open.
 
 ## Dynamic elements and custom subtrees (T92)
@@ -38,7 +38,7 @@ snapshots for built-ins, components, custom payloads and typed/erased views.
 Checked typed mutation scopes provide plain reads and explicit owned clone/adopt/
 take; one-shot attach consumes the prepared owner. Custom request callbacks build
 scoped subtrees through the existing native layout/phase pipeline. See
-[dynamic element API](dynamic-elements.md) and [T92 evidence](validation-t92.md).
+[dynamic element API](dynamic-elements.md) and [T92 evidence](validation-history.md#validation-t92).
 Independent manual element phases/root operations and retained Window dependencies
 remain open.
 
@@ -50,7 +50,7 @@ erase_weak and checked clone_typed/downcast/downcast_entity convert ownership
 explicitly. Separate strong and weak metadata controls let an erased weak view
 upgrade after erased strong wrappers expire if another entity owner remains,
 without retaining the model. Type/identity and moved/foreign registry guards stay
-active unchecked. See [AnyView API](any-views.md) and [T91 evidence](validation-t91.md).
+active unchecked. See [AnyView API](any-views.md) and [T91 evidence](validation-history.md#validation-t91).
 Cached/reactive Window boundaries remain open. T92 adds prepared AnyElement.
 
 ## Components and typed views (T90)
@@ -62,7 +62,7 @@ ownership conventions. Root admission precedes renderer execution. Nested
 ComposeContext scopes confine construction to the current subtree; callback
 faults poison staging and preserve prior committed UI. Exact component-type and
 entity namespaces distinguish model replacement from ordinary rebuilds.
-See [composition API](composition.md) and [T90 evidence](validation-t90.md).
+See [composition API](composition.md) and [T90 evidence](validation-history.md#validation-t90).
 This is eager uncached construction. T91 adds dynamic AnyView and T92 adds
 prepared AnyElement. Retained window/cache/dependency integration remains.
 
@@ -75,7 +75,7 @@ Local quad/rounded paint stays in staging and shares inherited clipping; failed
 callbacks poison the frame and preserve prior committed scene/input. Reverse
 cleanup releases each admitted phase state and payload exactly once. Plain
 payloads may use generic value `add`; disposable payloads require `adopt`.
-See [custom element API](custom-elements.md) and [T89 evidence](validation-t89.md).
+See [custom element API](custom-elements.md) and [T89 evidence](validation-history.md#validation-t89).
 T90 adds typed eager view/component composition; T92 adds scoped custom child
 graphs and prepared AnyElement. Full window contexts remain.
 
@@ -137,8 +137,8 @@ T88 makes it the default for element text/image layout, mixed containers, list
 viewports/rows and natural-width samples; Tree owns and explicitly releases its
 engine and registry. Native bounds feed staged input/scene publication at 1x.
 Full window DPI integration and live qualification remain. See
-[T88 validation](validation-t88.md),
-[T86 validation](validation-t86.md) and [T87 validation](validation-t87.md).
+[T88 validation](validation-history.md#validation-t88),
+[T86 validation](validation-history.md#validation-t86) and [T87 validation](validation-history.md#validation-t87).
 
 `ui::layout` now defines copied `AvailableSpace`/`SpaceSize`, `KnownDimension`/
 `KnownSize`, `Measurement` and `Size` values. Helpers select definite, min-content
@@ -152,7 +152,7 @@ stops user callbacks and preserves geometry output. Caller callback side effects
 are not rolled back, and the callback/context cannot be retained by the bridge.
 The T88 frame adapter preflights text/images and borrows copied frame state only
 for the solve. Rich/custom-element/window text services remain incomplete. See
-[T85 validation](validation-t85.md).
+[T85 validation](validation-history.md#validation-t85).
 
 The [first pinned API audit](api-audit.md) records the remaining context,
 custom-element/view and layout contracts. The production engine preserves C3
@@ -354,7 +354,7 @@ ordinary C3 value copies internally; assignment never retains and moves are not
 compiler-enforced. Do not adopt an address-anchored inline registry whose self
 pointers would refer to the source address; use checked handles to stable storage.
 Nested fields/slices are not recursively checked for ownership, and the convention
-does not prove memory safety. See [T53 validation](validation-t53.md).
+does not prove memory safety. See [T53 validation](validation-history.md#validation-t53).
 
 ### Entity reservations and construction identity
 
@@ -407,7 +407,7 @@ replace a ready Entity; reused slots/leases cannot revive old authority.
 These explicit C3 operations adapt the selected reservation/build behavior.
 Construction is an identity scope, not the complete GPUI Context facade.
 App/store lifetime, main-thread and shallow-value ownership conventions remain.
-See [T54 validation](validation-t54.md).
+See [T54 validation](validation-history.md#validation-t54).
 
 ### Weak observers and redraw scheduling
 
@@ -956,8 +956,8 @@ changes. Windows cancels old composition, changes context association and positi
 its first candidate list. The returned boolean reports candidate availability;
 an absent input method does not prevent ordinary editing. No native input context
 escapes the adapter. Actual IME/language interaction remains pending.
-See [T23](validation-t23.md), [T20](validation-t20.md),
-[T21](validation-t21.md) and [T22 validation](validation-t22.md).
+See [T23](validation-history.md#validation-t23), [T20](validation-history.md#validation-t20),
+[T21](validation-history.md#validation-t21) and [T22 validation](validation-history.md#validation-t22).
 
 ### Rendering color values
 
@@ -968,7 +968,7 @@ linear colors/coverage into an explicitly selected sRGB surface, whose output
 transfer encodes RGB. Do not pre-encode floating RGB or apply a transfer to alpha
 or grayscale glyph coverage. An incompatible output-format list fails explicitly.
 Wide-gamut/HDR and other output transfers are separate future capabilities.
-See [T24 validation](validation-t24.md).
+See [T24 validation](validation-history.md#validation-t24).
 
 ### Named keyboard values
 
@@ -979,7 +979,7 @@ adapter translates virtual keys privately and preserves system Alt context and
 repeat. Standard system close/menu shortcuts continue through the default window
 procedure. Existing editing commands ignore Super-modified keys; text scalars
 remain the OS's separate delivery path. This is a broader named subset, not a
-keyboard-layout/scancode/numpad API. See [T25 validation](validation-t25.md).
+keyboard-layout/scancode/numpad API. See [T25 validation](validation-history.md#validation-t25).
 
 ### Committed action delivery
 
@@ -1002,7 +1002,7 @@ it before delivery. Aborted work does not change the committed epoch. Recreate a
 route after intentionally committing a new frame. Copying a route copies its
 cursor; it does not provide exclusive or exactly-once authority. Already committed
 handler effects are not rolled back by a later error. See
-[T26 validation](validation-t26.md).
+[T26 validation](validation-history.md#validation-t26).
 
 ### Contextual command bindings
 
@@ -1025,7 +1025,7 @@ The legacy single-key consumer avoids possible text-producing strokes, including
 unmodified letters/digits/Space and AltGr combinations. Use the chord consumer
 below for native-preview-backed printable shortcuts. Both consumers bypass
 character-preferred input. Context predicates remain separate work. See
-[T27 validation](validation-t27.md).
+[T27 validation](validation-history.md#validation-t27).
 
 ### Explicit flex shrinking
 
@@ -1038,7 +1038,7 @@ If minimums/gaps still exceed available space, overflow remains explicit.
 Shrinking affects the box, not the font or glyph layout. Apply clipping/reveal as
 appropriate; editable fields already do so. Percentage/content bases retain their
 existing resolution rules. This does not implement CSS automatic minimum sizing
-or wrapping. See [T28 validation](validation-t28.md).
+or wrapping. See [T28 validation](validation-history.md#validation-t28).
 
 ### Per-item cross alignment
 
@@ -1053,7 +1053,7 @@ Center/end use nonnegative remaining space; oversized children start at the
 content origin. Wrapped items align inside their own line extent, natural by default or
 expanded by opt-in align_content(STRETCH), rather than the whole viewport. A content-sized row with `align_self(START)` can keep a
 control's natural label/icon width inside a stretching column. Absolute children
-continue to use their explicit edge positioning. See [T37 validation](validation-t37.md).
+continue to use their explicit edge positioning. See [T37 validation](validation-history.md#validation-t37).
 
 ### First Kit Button/theme values
 
@@ -1082,7 +1082,7 @@ the control's rectangular clip bounds the visible output.
 
 Icons, custom children, other variants, outlines, loading, tooltips, groups,
 dropdowns, accessibility integration and the broader upstream theme system remain.
-See [T38 validation](validation-t38.md) and [the source mapping](port-map.md#t38-kit-button-and-theme-references).
+See [T38 validation](validation-history.md#validation-t38) and [the source mapping](port-map.md#t38-kit-button-and-theme-references).
 
 ### Copied key sequences and resolver
 
@@ -1119,7 +1119,7 @@ not exclusive or exactly-once authority across copied resolvers.
 This shared resolver is now connected to the tree/native consumer below.
 The tree consumer below connects printable shortcuts to native key/text
 correlation. Context predicates, keybinding string parsing, source precedence/disabled bindings and
-full upstream keymap compatibility also remain. See [T39 validation](validation-t39.md).
+full upstream keymap compatibility also remain. See [T39 validation](validation-history.md#validation-t39).
 
 ### Native deadline waits
 
@@ -1140,7 +1140,7 @@ The Windows implementation uses a private input-available message wait so input
 already inspected without removal can still wake the poll. A wait failure becomes
 a platform error. No raw wait handle, event loop or OS callback appears in the
 public API. This primitive supplies deadline wakeup for the tree consumer below;
-general task scheduling remains separate. See [T40 validation](validation-t40.md) and
+general task scheduling remains separate. See [T40 validation](validation-history.md#validation-t40) and
 [Microsoft's wait contract](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-msgwaitformultipleobjectsex).
 
 ### Committed tree chord transport
@@ -1208,8 +1208,8 @@ retains Ctrl+K Ctrl+R for Reset and Ctrl+K's timed Swap fallback. Returned packe
 are caller-owned values for synchronous dispatch, not exclusive capabilities.
 Copying a packet/result does not provide exactly-once authority across copies.
 Output remains valid until the caller overwrites/reuses its buffer; dispatch it
-before the next fill. See [T41 validation](validation-t41.md) and
-[T43 validation](validation-t43.md).
+before the next fill. See [T41 validation](validation-history.md#validation-t41) and
+[T43 validation](validation-history.md#validation-t43).
 
 ### Native key preview and acknowledgement
 
@@ -1249,7 +1249,7 @@ The chord consumer uses this protocol for printable binding admission and owned
 literal replay; the legacy exact consumer remains conservative. Nontext shortcuts
 and ordinary typing also use the decision API.
 Real dead-key layouts, AltGr, IME/language and broad keyboard qualification remain
-unverified. See [T42 validation](validation-t42.md).
+unverified. See [T42 validation](validation-history.md#validation-t42).
 
 ### Named key context and predicate values
 
@@ -1290,7 +1290,7 @@ it is freed before returning. These APIs retain no input slices or native state.
 
 T44 supplies the value engine; T45 connects it to committed dispatch below.
 Predicate formatting, superset analysis for disabled/source precedence and broader
-upstream API parity remain separate work. See [T44 validation](validation-t44.md).
+upstream API parity remain separate work. See [T44 validation](validation-history.md#validation-t44).
 
 ### Committed named conditions
 
@@ -1344,7 +1344,7 @@ The numeric `bind` overload retains this project's global-fallback semantics;
 it is not upstream's deepest-depth unconditional registration. Layered source
 metadata, no-action/targeted unbind and exact/pending precedence compatibility are
 implemented by the layered API below. Scope-pinned prototype chords remain an
-explicit legacy policy. See [T45 validation](validation-t45.md).
+explicit legacy policy. See [T45 validation](validation-history.md#validation-t45).
 
 ### Layered runtime bindings and candidate fallback
 
@@ -1404,7 +1404,7 @@ never inserted as a substitute for native text.
 The demo uses layered Editor/F5 registration, tries another binding for an
 unhandled action, and supplies the owned default replay path. Its Ctrl+K fallback
 is registered before Ctrl+K Ctrl+R so the later longer binding remains pending.
-Headless checked/unchecked evidence is recorded in [T46 validation](validation-t46.md).
+Headless checked/unchecked evidence is recorded in [T46 validation](validation-history.md#validation-t46).
 Live/GPU review remains pending. T47 adds inspection/context coverage below.
 Keystroke string parsing, layout equivalents, timer pause/modifier behavior and
 broader API/language qualification remain open; this is not full keymap parity.
@@ -1461,7 +1461,7 @@ resolver/deadline. Later focus/frame changes do not alter already copied results
 Each list holds at most 64 copied entries. Queries stage large lists on the heap
 and publish output only on success; malformed maps/prefixes/actions/scopes and null
 outputs reject through ordinary checks in both safety modes. No native state or
-borrowed caller strings escape. See [T47 validation](validation-t47.md). Keystroke parsing,
+borrowed caller strings escape. See [T47 validation](validation-history.md#validation-t47). Keystroke parsing,
 layout equivalents, timer/modifier compatibility and full upstream API/platform
 qualification remain open.
 
@@ -1527,7 +1527,7 @@ commands, and does not block owned literal replay. The five modifier-key identit
 are available as parsed/portable values; Windows still does not emit standalone
 modifier key packets or claim capture of a hardware Fn key. Layout-aware logical
 matching is T49; modifier-change/timer integration and real layout/IME qualification
-remain open. See [T48 validation](validation-t48.md).
+remain open. See [T48 validation](validation-history.md#validation-t48).
 
 ## App globals and owned services
 
@@ -1580,7 +1580,7 @@ global and entity observers share the existing 64-subscription table.
 
 These are checked explicit ownership conventions, not Rust lifetime guarantees
 or deep memory safety. Native services, executor scheduling and broader app
-context parity remain separate work. See [T51 validation](validation-t51.md).
+context parity remain separate work. See [T51 validation](validation-history.md#validation-t51).
 
 ## Typed entity events and ordered effects
 
@@ -1631,7 +1631,7 @@ work. The 64-subscription table is shared across all observer kinds. Capacity,
 emission serial, delivery generation and registration-order exhaustion are
 ordinary checked failures. This extends the selected app behavior; window-bound
 callbacks, generic closure captures and executor parity remain open.
-See [T52 validation](validation-t52.md).
+See [T52 validation](validation-history.md#validation-t52).
 
 ## Deferred app and entity work
 
@@ -1681,7 +1681,7 @@ require app memory to remain alive and stable on its owning thread.
 
 This is synchronous main-thread deferred scheduling. T56 adds the timer/wait
 operations below; full task executors, futures and cross-thread app handoff remain
-separate work. See [T55 validation](validation-t55.md).
+separate work. See [T55 validation](validation-history.md#validation-t55).
 
 ## Foreground deadlines and delays
 
@@ -1728,7 +1728,7 @@ preconditions. These are foreground callbacks, not periodic timers,
 background threads or a native timer service. T57 uses them for cooperative task
 wakeups. Repeating behavior can explicitly
 schedule another callback; drift/precision and platform qualification are open.
-See [T56 validation](validation-t56.md).
+See [T56 validation](validation-history.md#validation-t56).
 
 ## Cooperative foreground tasks
 
@@ -1792,7 +1792,7 @@ arbitrary borrowed fields are not recursively retained or made memory-safe.
 Polling is synchronous on the app thread. T58 adds background CPU work and
 checked delivery below. Idle/priority scheduling, complete Context/Task facade
 parity and native message-loop wakeup qualification remain separate work. See
-[T57 validation](validation-t57.md).
+[T57 validation](validation-history.md#validation-t57).
 
 ## Background CPU jobs
 
@@ -1840,7 +1840,7 @@ Send proof, deep pointer inspection or implicit retain. Arbitrary captured app
 pointers and shared data are not made thread safe. Worker contexts expose no app
 API and expire after their callback. T59 below adds resumable future polls;
 background timers, priorities and dedicated sessions remain separate work. See
-[T58 validation](validation-t58.md).
+[T58 validation](validation-history.md#validation-t58).
 
 ## Resumable background futures
 
@@ -1878,7 +1878,7 @@ futures. Captured CPU state may move between worker threads; it must satisfy its
 own thread requirements. C3 supplies no Send/Arc or enforced-move guarantees.
 
 T60 below adds timers. Priorities/dedicated sessions and full scheduler
-compatibility remain incomplete. See [T59 validation](validation-t59.md).
+compatibility remain incomplete. See [T59 validation](validation-history.md#validation-t59).
 
 ## Background timer wakes
 
@@ -1905,7 +1905,7 @@ require cooperative return. First work admission starts both configured pool
 workers; constructing an empty engine remains lazy.
 
 This provides wake scheduling, with no precision/upper-latency guarantee or
-preemption. See [T60 validation](validation-t60.md). T61 below adds priorities;
+preemption. See [T60 validation](validation-history.md#validation-t60). T61 below adds priorities;
 dedicated sessions and broader scheduler/context APIs remain open.
 
 ## Background work priorities
@@ -1932,7 +1932,7 @@ retained owned input is collected on the app thread after that entry returns.
 Ready count is bounded by the 64 engine records. Invalid queue metadata rejects
 before claim rather than redirecting a marker to a reused job slot.
 
-See [T61 validation](validation-t61.md) for live weighted selection, priority
+See [T61 validation](validation-history.md#validation-t61) for live weighted selection, priority
 inheritance, failure and ownership evidence. This is an explicit C3 scheduling
 policy, with no exact upstream random-selection, preemption or full scheduler
 compatibility claim.
@@ -1975,7 +1975,7 @@ resources through raw dedicated open. T63 below adds explicit managed setup.
 Callbacks must return or observe cancellation for join to finish.
 App memory must outlive every session handle, including aliases. No implicit
 destructors, compiler-enforced moves, Send/Arc, realtime guarantees or general
-thread safety are inferred. See [T62 validation](validation-t62.md).
+thread safety are inferred. See [T62 validation](validation-history.md#validation-t62).
 
 ## Managed session-local resources
 
@@ -2014,7 +2014,7 @@ skips cancelled queued callbacks. Retained local state then disposes on its
 native thread before thread exit; accepted seed storage disposes on the app
 thread after join. Existing ready task results remain independent. Initializers
 must return too; there is no forced cancellation, finite startup/close promise
-or panic-unwinding cleanup guarantee. See [T63 validation](validation-t63.md).
+or panic-unwinding cleanup guarantee. See [T63 validation](validation-history.md#validation-t63).
 
 
 ## Delayed task rendezvous
@@ -2052,7 +2052,7 @@ shutdown_background requires producers released and cancels remaining receivers
 before freeing transport. A stale Sender lookup after engine shutdown rejects
 through the process-lifetime directory. This is no Send/Arc, implicit destructor,
 compiler-enforced move or general thread-safe Task claim. See
-[T64 validation](validation-t64.md).
+[T64 validation](validation-history.md#validation-t64).
 
 
 ## Reversed flex direction and signed scrolling
@@ -2078,7 +2078,7 @@ initial edge, giving a negative minimum; initial offset remains zero. Physical
 positive distance moves content up, negative distance moves it down, clamped to
 [minimum,limit]. Deepest scroll routing preserves same-sign residuals. Rebuilds
 retain keyed signed offsets and clamp candidate state when content/direction
-changes; abort or failure publishes neither clamp nor new output. Horizontal support is described below under two-axis scrolling. See [T65 validation](validation-t65.md).
+changes; abort or failure publishes neither clamp nor new output. Horizontal support is described below under two-axis scrolling. See [T65 validation](validation-history.md#validation-t65).
 
 
 ## Reversed wrap lines and cross alignment
@@ -2103,7 +2103,7 @@ Relative offsets apply after line placement. Row wrap-reverse can overflow above
 its content box; scroll_info.minimum then becomes negative under the same signed
 physical scroll, nested residual and transactional clamp rules as reversed
 columns. RTL and full CSS/Taffy behavior remain open; line distribution and horizontal
-scroll support are described below. See [T66 validation](validation-t66.md).
+scroll support are described below. See [T66 validation](validation-history.md#validation-t66).
 
 
 ## Wrapped-line distribution
@@ -2130,7 +2130,7 @@ flex-start fallback after max constraints. Intrinsic wrap measurement excludes
 allocated cross free space, so content-sized ancestors retain their natural
 extent. Existing responsive reconciliation, relative/absolute positioning,
 signed scroll ranges and transactional publication remain in force. See
-[T67 validation](validation-t67.md).
+[T67 validation](validation-history.md#validation-t67).
 
 
 ## Physical margin values
@@ -2164,7 +2164,7 @@ Margin space is not painted or hit-tested, and does not enlarge focus outlines
 or content boxes. Both border and outer margin edges contribute to vertical
 scroll envelopes, including trailing space and supported reversed leading
 overflow. Keyed offsets/ranges, focus/identity and output retain existing
-transactional publication/rollback rules. See [T68 validation](validation-t68.md).
+transactional publication/rollback rules. See [T68 validation](validation-history.md#validation-t68).
 
 
 ## Two-axis scrolling and wheel values
@@ -2205,7 +2205,7 @@ conversion preserves signed screen/client coordinates and fractional detents;
 raw WPARAM/LPARAM/handles remain private. Both wheel kinds participate in
 modifier/chord cancellation; consumed motion cancels held activation. Native
 line/page settings, gesture latching/momentum, touch/precision packets and
-programmatic scroll handles/reveal remain. See [T69 validation](validation-t69.md).
+programmatic scroll handles/reveal remain. See [T69 validation](validation-history.md#validation-t69).
 
 
 ## Owned scroll handles and queued reveal
@@ -2250,7 +2250,7 @@ is blocked in relevant active frames, including one omitting the old tracker;
 clone/release and committed-state reads remain available. Capacity is 64 objects/
 256 leases per registry. No implicit destructor, enforced move, Arc or general
 memory/thread-safety claim is made. Query/anchor extensions are described below;
-fixed-height virtualization is described below; full upstream scroll facades remain. See [T70 validation](validation-t70.md).
+fixed-height virtualization is described below; full upstream scroll facades remain. See [T70 validation](validation-history.md#validation-t70).
 
 
 ## Visible indices and logical scroll anchors
@@ -2275,7 +2275,7 @@ restore_anchor(anchor,axis=VERTICAL,edge=START) queues restoration against fresh
 layout on that axis only. Other axes remain unchanged; the usual range clamp,
 missing-index wait and commit-only publication apply. An anchor follows current
 index order; keyed reveal remains the identity-based operation. See
-[T71 validation](validation-t71.md).
+[T71 validation](validation-history.md#validation-t71).
 
 ## Fixed-height uniform lists
 
@@ -2355,7 +2355,7 @@ scroll offsets remain floats: admission rejects row spacing below the float step
 at model extent, and layout rejects steps wider than a positive viewport. The
 maximum rounds downward if needed to remain inside the exact range. These are
 runtime checks in both optimized modes, not arbitrary-precision scrolling.
-See [T72 validation](validation-t72.md).
+See [T72 validation](validation-history.md#validation-t72).
 
 ## Representative uniform-row measurement
 
@@ -2423,7 +2423,7 @@ logical offsets and request consumption publish together only on commit. Row
 measurement runs each frame; it does not imply a cross-frame layout cache or
 performance qualification. Windows shaped text uses the selected DirectWrite
 backend; the portable test adapter deliberately has no shaper. See
-[T73 validation](validation-t73.md).
+[T73 validation](validation-history.md#validation-t73).
 
 ## Uniform-list horizontal width modes
 
@@ -2482,7 +2482,7 @@ Typed mode/finite minimum validation occurs before admission. Both axes retain
 runtime extent/precision guards, stale-layout rules and the materialized frame
 budgets. No native ABI or input injection is added. Complete Infer/Auto sizing,
 decorations, variable-height lists and live/performance qualification remain.
-See [T74 validation](validation-t74.md).
+See [T74 validation](validation-history.md#validation-t74).
 
 ## Uniform-list Auto and Infer sizing
 
@@ -2538,7 +2538,7 @@ are rejected through normal runtime guards in both optimized modes.
 
 The frame budgets and local visibility rules remain. Selected Auto/Infer behavior
 does not establish full Taffy/GPUI layout/facade parity, live scrolling or broad
-performance qualification. See [T75 validation](validation-t75.md).
+performance qualification. See [T75 validation](validation-history.md#validation-t75).
 
 ## Uniform-list decorations
 
@@ -2614,7 +2614,7 @@ GPUI's trait supplies a scrolled bounds origin. This C3 value API uses a viewpor
 local root and row_bounds/positive offset to express scrolled decorations without
 large-coordinate cancellation. It does not retain GPUI trait/entity callbacks or
 claim full facade, variable-height, live or performance parity. See
-[T76 validation](validation-t76.md).
+[T76 validation](validation-history.md#validation-t76).
 
 ## Uniform-list vertical scroll strategies
 
@@ -2676,7 +2676,7 @@ frames preserve the old scene, measured size, offset and request. Consumption an
 snapshot publication happen only at commit, including frames with multiple
 decoration prepaint passes. Existing clone/take/release and weak-upgrade rules
 apply; no extra owner wrapper or implicit retain is introduced. See
-[T77 validation](validation-t77.md).
+[T77 validation](validation-history.md#validation-t77).
 
 ## Flipped uniform viewport transitions
 
@@ -2729,7 +2729,7 @@ as its actual float size. Reflection uses those dimensions, not the rounded
 maximum offset. Nearby row geometry still uses the existing double subtraction
 before float placement. Public offsets remain floats, so arbitrary pixel-perfect
 reflection outside their representable range is not claimed. See
-[T78 validation](validation-t78.md).
+[T78 validation](validation-history.md#validation-t78).
 
 ## Variable-height measurement index
 
@@ -2805,7 +2805,7 @@ revive within a model. Queries are logarithmic; edits use bounded linear work an
 an extra candidate allocation. No borrowed row slice escapes and generic lease
 value reads reject the disposable allocation at compile time.
 
-The index checks are recorded in [T79 validation](validation-t79.md). Frame
+The index checks are recorded in [T79 validation](validation-history.md#validation-t79). Frame
 integration adds a private candidate rather than publishing measurements during
 layout; the details and remaining facade work follow.
 
@@ -2904,7 +2904,7 @@ the viewport. A double index can therefore be valid while rendering rejects its
 precision. Public scroll offsets remain floats. No arbitrary pixel-perfect
 large-coordinate behavior is claimed.
 
-The original frame integration checks are in [T80 validation](validation-t80.md).
+The original frame integration checks are in [T80 validation](validation-history.md#validation-t80).
 
 ## Unknown-height discovery and measurement modes
 
@@ -2951,7 +2951,7 @@ undiscovered content is not implemented. Use complete measurements when an exact
 full-model pixel range is needed. No full gesture policy or upstream list parity
 is implied by lazy discovery.
 
-The discovery checks are in [T81 validation](validation-t81.md).
+The discovery checks are in [T81 validation](validation-history.md#validation-t81).
 
 ## Measurement readiness and completed cache reuse
 
@@ -2995,7 +2995,7 @@ Readiness controls measurement hints/retry and metadata. T83 adds the provisiona
 logical-anchor and pending-end behavior below. A retained readiness
 callback facade, proportional remeasurement anchors, bottom alignment/follow-tail,
 offscreen focus, undiscovered-frontier input policy, scroll handlers/scrollbar
-drag and full upstream facade remain. See [T82 validation](validation-t82.md).
+drag and full upstream facade remain. See [T82 validation](validation-history.md#validation-t82).
 
 ## Provisional logical positions
 
@@ -3030,7 +3030,7 @@ vertical intent, and a newer explicit request is preserved. Affected tracked
 leases are preflighted before input changes offsets or cancels intent. Faults or
 aborted frames preserve the old pending metadata/cache/requests/scene. Runtime
 App/thread/lease/frame guards remain active in unchecked builds. See
-[T83 validation](validation-t83.md).
+[T83 validation](validation-history.md#validation-t83).
 
 ## Font selectors
 
@@ -3038,7 +3038,7 @@ App/thread/lease/frame guards remain active in unchecked builds. See
 `Element.font` captures the value before layout; Atlas shaping/geometry APIs accept
 the same optional selector. Windows resolves installed primary families explicitly;
 missing-family errors preserve committed state. Native collections/formats remain
-private and scoped. See [font API](fonts.md) and [T96 evidence](validation-t96.md).
+private and scoped. See [font API](fonts.md) and [T96 evidence](validation-history.md#validation-t96).
 
 `FontRegistry`/`FontFile` add immutable copied bundled fonts and family enumeration.
 Explicit owners keep borrowed Font selectors live; selectors never retain on
@@ -3066,7 +3066,7 @@ rings remain solid. See [dash API](dashed-borders.md) for phase and range rules.
 
 T103 adds a private opt-in GPU pixel diagnostic using the production renderer
 path. It does not add a public screenshot/native-handle API. See
-[pixel evidence](validation-t103.md) for readback format, precision and scope.
+[pixel evidence](validation-history.md#validation-t103) for readback format, precision and scope.
 
 `svg::Document` owns parsed static vector geometry through explicit checked leases.
 Rasterizing at an exact size returns an independent existing image owner; COLOR
@@ -3146,7 +3146,7 @@ pinned isolated-character Start/End/Middle decisions; custom affixes and exact
 run-boundary inheritance are explicit. `TruncationPlan.apply/apply_fonts/apply_styles`
 also support checked caller-provided scalar-width plans. Result views borrow
 their copied container and font selectors remain checked weak identities.
-See [API and limits](truncation.md) and [T117 evidence](validation-t117.md).
+See [API and limits](truncation.md) and [T117 evidence](validation-history.md#validation-t117).
 
 ## Wrapped truncation output (T118)
 
@@ -3155,7 +3155,7 @@ output path to strict LF paragraphs and source ICU/last-line/indent rules.
 `apply_paragraph/_fonts/_styles` preserves canonical source spans. The copied
 container admits LF through its explicit paragraph flag. Visible clamps and
 responsive Element options remain separate; trailing whitespace-only lines can
-return unchanged. See [API](truncation.md) and [T118 evidence](validation-t118.md).
+return unchanged. See [API](truncation.md) and [T118 evidence](validation-history.md#validation-t118).
 
 ## Responsive overflow and global row limits (T119)
 

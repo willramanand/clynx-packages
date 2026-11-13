@@ -30,4 +30,4 @@ committed editor geometry. Retained styled services, wrapper pooling and reporti
 transport are also delivered. Full styled/color paint, App reporting delivery,
 other-platform execution and broad typography/performance qualification remain.
 
-See [T155 evidence](validation-t155.md) and [T160–T162 evidence](validation-t160-t162.md).
+See [T155 evidence](validation-history.md#validation-t155) and [T160–T162 evidence](validation-history.md#validation-t160-t162).

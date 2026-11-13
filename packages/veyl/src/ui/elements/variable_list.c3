@@ -257,9 +257,9 @@ macro void? Frame.@variable_rows(self, Node list; @body(uint index, Node row))
 }
 fn void? validate_variable_coverage(State* state) @private
 {
-    foreach (node : state.nodes[:state.node_count])
+    foreach (index,node : state.nodes[:state.node_count])
     {
-        if (!node.variable) continue;
+        if (!node.variable || !node_displayed(state,(uint)index)) continue;
         ui::Rect area=content_bounds(&node); uint first; uint end;
         if (area.width != node.variable_plan.viewport.width || area.height != node.variable_plan.viewport.height) return LAYOUT_UNSTABLE~;
         variable_range(node.variable_capture.data,state.candidate[node.id.slot-1].offset,area.height,&first,&end);

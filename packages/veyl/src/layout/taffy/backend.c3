@@ -3,8 +3,8 @@ module ui::layout::backend @private;
 import ui::layout @public;
 import layout::taffy::raw @public;
 alias ly=module ui::layout;
-struct Cache { void* native; }
-fn void Cache.close(&self) { if(self.native)raw::cache_destroy(self.native);*self={}; }
+struct Cache { void* native; Scratch scratch; }
+fn void Cache.close(&self) { if(self.native)raw::cache_destroy(self.native);self.scratch.close();*self={}; }
 fn void Cache.invalidate(&self) { if(self.native)raw::cache_reset(self.native); }
 fn void? Cache.counters(&self,ulong[] output)
 {
@@ -12,7 +12,21 @@ fn void? Cache.counters(&self,ulong[] output)
     if(!self.native){foreach(&value:output)*value=0;return;}
     if(raw::cache_stats(1,self.native,output.ptr,(uint)output.len))return ly::BACKEND_FAILED~;
 }
-struct Scratch @private { raw::Node[ly::NODE_LIMIT] nodes; raw::MeasureMeta[ly::NODE_LIMIT] metadata; raw::BoxBounds[ly::NODE_LIMIT] bounds; }
+struct Scratch @private { raw::Node[] nodes; raw::MeasureMeta[] metadata; raw::BoxBounds[] bounds; }
+fn void Scratch.close(&self)
+{mem::free(self.nodes.ptr);mem::free(self.metadata.ptr);mem::free(self.bounds.ptr);*self={};}
+fn void? Scratch.reserve(&self,uint required)
+{
+    $assert ly::NODE_LIMIT<=sz::max/raw::Node::size && ly::NODE_LIMIT<=sz::max/raw::MeasureMeta::size && ly::NODE_LIMIT<=sz::max/raw::BoxBounds::size;
+    if(!required || required>ly::NODE_LIMIT)return ly::INVALID_LAYOUT~;
+    if(self.nodes.len>=required)return;
+    uint capacity=8;while(capacity<required){if(capacity>ly::NODE_LIMIT/2){capacity=ly::NODE_LIMIT;break;}capacity*=2;}
+    // The public node ceiling bounds all count and byte products.
+    self.close();
+    self.nodes=mem::alloc_array(raw::Node,capacity);
+    self.metadata=mem::alloc_array(raw::MeasureMeta,capacity);
+    self.bounds=mem::alloc_array(raw::BoxBounds,capacity);
+}
 struct Invocation @private { ly::ComputeNode[] nodes; void* context; ly::MeasureCall measure; ly::LayoutOptions options; fault error; }
 fn void? deliver(Invocation* invocation, raw::Measurement* packet, raw::MeasuredSize* output) @private
 {
@@ -68,7 +82,7 @@ fn raw::Style pack(ly::Style s) @private
 fn void? calculate(Cache* cache,ly::ComputeNode[] nodes, ly::SpaceSize available, void* context, ly::MeasureCall measure, ly::LayoutOptions options, ly::Bounds[] output,ly::BoxInsets[] insets)
 {
     if (!nodes.len || nodes.len > ly::NODE_LIMIT || output.len < nodes.len || insets.len < nodes.len) return ly::INVALID_LAYOUT~;
-    Scratch* scratch=mem::new(Scratch); defer mem::free(scratch);
+    Scratch* scratch=&cache.scratch;scratch.reserve((uint)nodes.len)!;
     uptr base=(uptr)&scratch.nodes[0];
     if (raw::abi(0) != 2 || raw::abi(1) != raw::Node::size || raw::abi(2) != raw::Node::alignment || raw::abi(3) != raw::Style::size ||
         raw::abi(4) != (uptr)&scratch.nodes[0].style-base || raw::abi(5) != (uptr)&scratch.nodes[0].style.width-base ||

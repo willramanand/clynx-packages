@@ -1,5 +1,5 @@
 module retained_layout_checks;
-import gpui,ownership,ui::layout::measured,std::io,libc;
+import gpui,ownership,ui::layout::measured,std::io,libc,std::math,std::core::mem::allocators;
 import ui::layout @public;
 import ui::layout::backend @public;
 import ui::elements @public;
@@ -20,9 +20,64 @@ fn ly::Size? measure(Sample* sample,ly::LayoutId id,ly::Measurement input)
     if(sample.fail)return SAMPLE_FAILED~;
     return {input.known.width.known?input.known.width.pixels:80,sample.height};
 }
+fn void coordinate_rollback(ly::Registry* registry)
+{
+    ly::Engine engine=registry.create()!!;defer engine.release()!!;
+    float huge=math::FLOAT_MAX*0.4f;
+    ly::LayoutId leaf=engine.request({.position=ly::Position.ABSOLUTE,.inset={.left=ly::pixels(huge)},.width=ly::pixels(0),.height=ly::pixels(0)})!!;
+    ly::LayoutId[1] child={leaf};
+    ly::LayoutId root=engine.request({.width=ly::pixels(0),.height=ly::pixels(0),.margin={.left=ly::margin_pixels(huge)}},child[..])!!;
+    engine.compute(root,ly::min_size(),{1,16,false})!!;
+    ly::Bounds before=engine.bounds(leaf)!!;ulong resets=counters(engine)[6];
+    // Relative device coordinates fit, but accumulating the child origin at
+    // double scale overflows after the native solve and before publication.
+    check(@fault_is(engine.compute(root,ly::min_size(),{2,16,false}),ly::INVALID_LAYOUT),"late coordinate admission rejects overflowing absolute origins");
+    check(engine.bounds(leaf)!!.x==before.x && !engine.info()!!.busy && counters(engine)[6]>resets,"late failure preserves geometry, clears busy and invalidates native solve state");
+    engine.compute(root,ly::min_size(),{1,16,false})!!;
+    check(engine.bounds(leaf)!!.x==before.x,"retained staging recovers after late coordinate admission failure");
+}
+fn void staging_ownership(gpui::App* app)
+{
+    TrackingAllocator tracker;tracker.init(mem);defer tracker.free();
+    mem::@scoped(&tracker)
+    {
+        ly::Registry registry;registry.init(app)!!;ly::Engine engine=registry.create()!!;
+        ly::LayoutId detached=engine.request({.intrinsic={23,11}})!!;
+        engine.compute(detached,ly::min_size())!!;
+        sz warm_count=tracker.total_allocation_count();sz warm_bytes=tracker.total_allocated();
+        for(uint i=0;i<8;i++)engine.compute(detached,ly::min_size())!!;
+        check(tracker.total_allocation_count()==warm_count && tracker.total_allocated()==warm_bytes,"warm single-node computes reuse owned C3 staging without allocations");
+        ly::LayoutId deep=engine.request({.intrinsic={7,9}})!!;
+        for(uint i=0;i<24;i++){ly::LayoutId[1] child={deep};deep=engine.request({},child[..])!!;}
+        engine.compute(deep,ly::min_size())!!;
+        check(engine.bounds(deep)!!.height==9,"staging grows across a deep selected graph");
+        warm_count=tracker.total_allocation_count();warm_bytes=tracker.total_allocated();
+        for(uint i=0;i<8;i++)
+        {
+            engine.compute(detached,ly::min_size())!!;
+            check(engine.bounds(detached)!!.width==23 && engine.bounds(detached)!!.height==11,"shrinking to a disjoint root replaces the selected prefix");
+            engine.compute(deep,ly::min_size())!!;
+        }
+        check(tracker.total_allocation_count()==warm_count && tracker.total_allocated()==warm_bytes,"grow then alternating shrink/deep roots keeps high-water staging without allocations");
+        engine.clear()!!;
+        ly::LayoutId[40] children;
+        for(uint i=0;i<children.len;i++)children[i]=engine.request({.intrinsic={2,3}})!!;
+        ly::LayoutId wide=engine.request({.direction=ly::Direction.ROW},children[..])!!;
+        engine.compute(wide,ly::min_size())!!;
+        check(engine.bounds(wide)!!.width==80,"new epoch and wider graph grow staging coherently");
+        warm_count=tracker.total_allocation_count();engine.compute(wide,ly::min_size())!!;
+        check(tracker.total_allocation_count()==warm_count,"grown wide graph reuses its next solve staging");
+        coordinate_rollback(&registry);
+        ly::Engine clone=engine.clone()!!;engine.release()!!;
+        check(clone.bounds(wide)!!.width==80 && tracker.allocated()>0,"explicit clone retains staging with checked Engine ownership");
+        clone.release()!!;registry.close()!!;
+        check(tracker.allocated()==0 && tracker.allocation_count()==0,"final checked owner frees every C3 staging allocation");
+    };
+}
 fn void run()
 {
     gpui::App* app=mem::new(gpui::App);defer mem::free(app);app.init()!!;
+    staging_ownership(app);
     ly::Registry registry;registry.init(app)!!;ly::Engine engine=registry.create()!!;
     ly::Style style={.intrinsic={80,10}};
     ly::LayoutId root=engine.request(style)!!;

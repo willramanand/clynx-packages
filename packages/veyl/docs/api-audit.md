@@ -60,7 +60,7 @@ subtrees and natural-width samples. Native rectangles enter the existing staged
 prepaint/paint/commit path; failed frames preserve committed scene/input/list
 state. A Tree owns and explicitly releases its engine/registry. The custom solver
 and fake portable layout provider are removed; portable checks link CPU Taffy
-while retaining fake window/text services. See [T88 evidence](validation-t88.md)
+while retaining fake window/text services. See [T88 evidence](validation-history.md#validation-t88)
 and [layout styles](layout-style.md).
 
 The frame bridge currently uses 1x logical coordinates and its existing Element
@@ -75,7 +75,7 @@ T89 adds the first typed custom leaf phase contract with explicit owned state an
 
 ## Evidence and limits
 
-See [T84 validation](validation-t84.md), [T85 validation](validation-t85.md), [T86 validation](validation-t86.md), [T87 validation](validation-t87.md) [T88 validation](validation-t88.md), [T89 validation](validation-t89.md), [T90 validation](validation-t90.md), [T91 validation](validation-t91.md), [T92 validation](validation-t92.md), [T93 validation](validation-t93.md), [T94 validation](validation-t94.md), [T95 validation](validation-t95.md) and [bridge instructions](../experiments/taffy-bridge/README.md). Default frame integration is executed at 1x. These checks do not establish general CSS/GPUI layout parity, native macOS/Linux support, real IME/accessibility behavior or broad performance qualification. The public C3 ownership model remains explicit clone/take/release and checked weak upgrades; no implicit retain, compiler-enforced moves, Arc semantics or memory-safety claim follows from this dependency.
+See [T84 validation](validation-history.md#validation-t84), [T85 validation](validation-history.md#validation-t85), [T86 validation](validation-history.md#validation-t86), [T87 validation](validation-history.md#validation-t87) [T88 validation](validation-history.md#validation-t88), [T89 validation](validation-history.md#validation-t89), [T90 validation](validation-history.md#validation-t90), [T91 validation](validation-history.md#validation-t91), [T92 validation](validation-history.md#validation-t92), [T93 validation](validation-history.md#validation-t93), [T94 validation](validation-history.md#validation-t94), [T95 validation](validation-history.md#validation-t95) and [bridge instructions](../experiments/taffy-bridge/README.md). Default frame integration is executed at 1x. These checks do not establish general CSS/GPUI layout parity, native macOS/Linux support, real IME/accessibility behavior or broad performance qualification. The public C3 ownership model remains explicit clone/take/release and checked weak upgrades; no implicit retain, compiler-enforced moves, Arc semantics or memory-safety claim follows from this dependency.
 
 ## Selected text contracts (T96–T98)
 
@@ -89,7 +89,7 @@ the transitive text facade remains incomplete and the audited percentage is unse
 | TEXT03 | `TextSystem character measurements` | partial | [src/text/metrics.c3](../src/text/metrics.c3); T98 primary character_metrics returns ideal advance, baseline bounds and explicit missing-glyph diagnostics; shaped Atlas.measure is separate. Convenience em/ch wrappers, stable glyph facade and broader fallback/shaping services remain. |
 | TEXT04 | `TextSystem font providers` | partial | [src/text/font_file.c3](../src/text/font_file.c3); T97 immutable copied single-file collections, family enumeration and source-specific selection execute. Global sorted system enumeration, combined font sets, registration-generation invalidation, prewarm and full resolution/fallback remain. |
 
-See [T96](validation-t96.md), [T97](validation-t97.md), [T98](validation-t98.md)
+See [T96](validation-history.md#validation-t96), [T97](validation-history.md#validation-t97), [T98](validation-history.md#validation-t98)
 and [font API](fonts.md) for evidence and lifetime conventions.
 
 ## Selected background contract (T99)
@@ -98,7 +98,7 @@ and [font API](fonts.md) for evidence and lifetime conventions.
 |---|---|---|---|
 | COLOR01 | `Background/LinearColorStop/ColorSpace` | partial | [src/ui/gradient.c3](../src/ui/gradient.c3); T99 copied two-stop sRGB/Oklab values and clipped rounded scene/Element/custom gradients execute with selected angle/aspect geometry; solid overrides and shader admission checked. Full Background/opacity/refinement/pattern APIs, gradient paths and live/readback/performance qualification remain. |
 
-See [gradient API](gradients.md) and [T99 evidence](validation-t99.md).
+See [gradient API](gradients.md) and [T99 evidence](validation-history.md#validation-t99).
 
 ## Selected shadow contract (T100)
 
@@ -106,7 +106,7 @@ See [gradient API](gradients.md) and [T99 evidence](validation-t99.md).
 |---|---|---|---|
 | SHADOW01 | `BoxShadow/Window shadow painting` | partial | [src/ui/shadow.c3](../src/ui/shadow.c3); T100 copied box shadow values, bounded frame list capture, uniform-rounded outer/inset masks and offset/spread/order/ancestor clipping execute; normalized Gaussian avoids tiny-sigma density overflow. Full per-corner shadow/window facade, DPI, GPU readback/live/performance qualification remain. |
 
-See [shadow API](shadows.md) and [T100 evidence](validation-t100.md).
+See [shadow API](shadows.md) and [T100 evidence](validation-history.md#validation-t100).
 
 ## Selected corner/border contracts (T101)
 
@@ -115,7 +115,7 @@ See [shadow API](shadows.md) and [T100 evidence](validation-t100.md).
 | CORNERS01 | `Corners clamp and per-corner painting` | partial | [src/ui/corners.c3](../src/ui/corners.c3); T101 copied pixel corners, pinned independent clamp and masks across solids/gradients/images/shadows/focus execute. Full generic geometry/unit facade, rounded subtree clipping and live/readback/DPI qualification remain. |
 | BORDER01 | `Solid asymmetric quad border` | partial | [src/ui/corners.c3](../src/ui/corners.c3); T101 physical edge widths, zero-edge suppression and approximate inner ellipse map to copied Scene/Element/custom APIs and checked eight-attribute shader. T102 adds dashed style; full combined quad/refinement/layout services and pixel/performance qualification remain. |
 
-See [corner/mask API](corners.md) and [T101 evidence](validation-t101.md).
+See [corner/mask API](corners.md) and [T101 evidence](validation-history.md#validation-t101).
 
 ## Selected dash contract (T102)
 
@@ -123,7 +123,7 @@ See [corner/mask API](corners.md) and [T101 evidence](validation-t101.md).
 |---|---|---|---|
 | BORDER02 | `BorderStyle and dashed quad phase` | partial | [src/ui/border_dash.c3](../src/ui/border_dash.c3); T102 copied style, straight fitted endpoint dashes and rounded cumulative side/arc phase with unequal widths execute. Explicit zero-side/corner guards and shared float range preflight are documented. Full Style/layout/combined-quad facade and GPU readback/live/performance qualification remain. |
 
-See [dash API](dashed-borders.md) and [T102 evidence](validation-t102.md).
+See [dash API](dashed-borders.md) and [T102 evidence](validation-history.md#validation-t102).
 
 ## Focused GPU evidence (T103)
 
@@ -135,7 +135,7 @@ pass 42 frames on one Windows Vulkan adapter. The fixed checklist stays 48/100
 overall and 48/90 Windows/shared; this adds evidence to existing capabilities.
 Historical readback gaps above now have this fixture evidence; broader platform,
 live/DPI, performance and contract breadth remain open. See
-[T103 evidence](validation-t103.md) for precision bounds and limitations.
+[T103 evidence](validation-history.md#validation-t103) for precision bounds and limitations.
 
 ## Selected vector asset contract (T104)
 
@@ -143,7 +143,7 @@ live/DPI, performance and contract breadth remain open. See
 |---|---|---|---|
 | SVG01 | ParsedSvg, ExactSize, color/alpha raster | partial | [C3 assets](../src/assets/svg/document.c3) and private pinned resvg/usvg backend; explicit parsed lifetimes, independent image ownership, static vector shapes/gradients/clipping/holes/references and custom image painting execute on CPU and in GPU fixtures. Named providers/caches, full SVG Element transforms/text/filters/raster content, automatic DPI/supersampling and broader qualification remain. |
 
-See [SVG API](svg-assets.md) and [T104 evidence](validation-t104.md).
+See [SVG API](svg-assets.md) and [T104 evidence](validation-history.md#validation-t104).
 
 ## Selected asset-source contract (T105)
 
@@ -151,7 +151,7 @@ See [SVG API](svg-assets.md) and [T104 evidence](validation-t104.md).
 |---|---|---|---|
 | ASSETSOURCE01 | AssetSource.load/list/default empty | partial | [Named sources](../src/assets/source/source.c3); synchronous main-thread typed providers, copied embedded binary snapshots, Blob/Source leases and scoped atomic output execute. Send/Sync, general asynchronous Asset/CachedLoad and App/URI/file services remain. |
 
-See [asset-source API](asset-sources.md) and [T105 evidence](validation-t105.md).
+See [asset-source API](asset-sources.md) and [T105 evidence](validation-history.md#validation-t105).
 
 T106 connects these selected source/SVG contracts through a bounded parsed/raster
 cache with exact size/mode keys, independent output image leases, paired LRU and
@@ -159,7 +159,7 @@ explicit invalidation. Checked/unchecked CPU and actual GPU fixtures execute.
 The fixed SVG/icon/provider capability earns its checklist point (49/100 overall,
 49/90 Windows/shared); these grouped contracts remain partial for their broader
 threading/async/SVG/App surfaces. See [cache API](svg-cache.md) and
-[T106 evidence](validation-t106.md).
+[T106 evidence](validation-history.md#validation-t106).
 
 ## Selected font-feature contract (T107)
 
@@ -167,7 +167,7 @@ threading/async/SVG/App surfaces. See [cache API](svg-cache.md) and
 |---|---|---|---|
 | FONTFEATURE01 | FontFeatures tag/value list, calt helper and native application | partial | [Copied C3 features](../src/text/features.c3); ordered bounded pairs/first lookup, pinned calt-only helper/default policy, font/atlas/Frame identity and actual original-font DirectWrite GSUB/raster/geometry/fault checks execute. Full retained/inherited rich facade, serde/schema facade, axes/fallbacks and broad platform/visual/performance qualification remain. |
 
-See [font features](font-features.md) and [T107 evidence](validation-t107.md).
+See [font features](font-features.md) and [T107 evidence](validation-history.md#validation-t107).
 
 ## Selected font-run layout contract (T108)
 
@@ -175,7 +175,7 @@ See [font features](font-features.md) and [T107 evidence](validation-t107.md).
 |---|---|---|---|
 | FONTRUN01 | UTF8 FontRun conversion and mixed-font line layout | partial | [Copied C3 runs](../src/text/runs.c3); shared native layout applies per-range font collections/faces/features, with atlas/geometry identity and copied static Frame/erased admission. Per-run paint/decorations, rich editors, wrapping/truncation, force-width/retained line facade and broader qualification remain. |
 
-See [font-run API](font-runs.md) and [T108 evidence](validation-t108.md).
+See [font-run API](font-runs.md) and [T108 evidence](validation-history.md#validation-t108).
 
 ## Selected styled-text contract (T109)
 
@@ -183,7 +183,7 @@ See [font-run API](font-runs.md) and [T108 evidence](validation-t108.md).
 |---|---|---|---|
 | TEXTSTYLE01 | TextRun/ShapedLine foreground, background and solid decoration paint | partial | [Copied styled text](../src/text/styled_atlas.c3); native effect masks/line metrics, atomic layers, Scene/Frame/erased snapshots and actual CPU/GPU output execute. Full retained/wrapped/force-width/handler facade, automatic ink discovery, inherited TextStyle, richer editing and broad qualification remain. |
 
-See [styled-text API](styled-text.md) and [T109 evidence](validation-t109.md).
+See [styled-text API](styled-text.md) and [T109 evidence](validation-history.md#validation-t109).
 TEXT-04 earns its fixed bounded capability point; audited API coverage remains unset.
 
 ## Selected line-box contract (T110)
@@ -192,7 +192,7 @@ TEXT-04 earns its fixed bounded capability point; audited API coverage remains u
 |---|---|---|---|
 | LINEBOX01 | ShapedLine line-height baseline and decoration placement | partial | [Copied line options](../src/text/line_options.c3); explicit pixel height/centered natural baseline, overhang and shared mono/rich/editor geometry execute with actual CPU/GPU output. Full TextStyle defaults/units/inheritance/refinement, wrapping, DPI and broad qualification remain. Tracking is an original product extension. |
 
-See [line options](line-options.md) and [T110 evidence](validation-t110.md).
+See [line options](line-options.md) and [T110 evidence](validation-history.md#validation-t110).
 
 ## Selected underline contract (T111)
 
@@ -200,7 +200,7 @@ See [line options](line-options.md) and [T110 evidence](validation-t110.md).
 |---|---|---|---|
 | UNDERLINE01 | UnderlineStyle.wavy and Window underline/exclusion drawing | partial | [Copied geometry and paint](../src/ui/underline.c3); source 1x snapping/analytic wave, sorted/merged exclusions with original phase, mixed-font rich continuity and scoped custom paint execute with actual CPU/GPU output. Full Window/opacity/DPI/handler facade, automatic ink discovery and broad qualification remain. |
 
-See [underline API](underlines.md) and [T111 evidence](validation-t111.md).
+See [underline API](underlines.md) and [T111 evidence](validation-history.md#validation-t111).
 Accumulated line-height/decoration controls earn TEXT-06; audited API coverage stays unset.
 
 ## T112 wrap-planning foundation
@@ -209,13 +209,13 @@ Accumulated line-height/decoration controls earn TEXT-06; audited API coverage s
 |---|---|---|
 | ICU break_indices and LineLayout wrap boundaries | partial | [Copied shared planner](../src/text/wrap_plan.c3), exact ICU configuration and actual DirectWrite clusters execute. Responsive painting, hard-line paragraphs, wrapped geometry, complete per-glyph representation and truncation remain. |
 
-See [wrap planning](wrap-planning.md) and [T112 evidence](validation-t112.md).
+See [wrap planning](wrap-planning.md) and [T112 evidence](validation-history.md#validation-t112).
 TEXT-05 remains unearned and audited API coverage remains unset.
 
 T113 adds original-shape mono/font-run raster and measurement to the partial
 WRAPPLAN01 contract, using original glyph IDs/advances/offsets and actual moved-row
 ink bounds. [Wrapped text](wrapped-text.md) documents atomic atlas publication and
-limits; [T113 evidence](validation-t113.md) records CPU and focused GPU execution.
+limits; [T113 evidence](validation-history.md#validation-t113) records CPU and focused GPU execution.
 Responsive/rich paragraph paint, wrapped editor geometry and truncation remain.
 
 ## T114 responsive label integration
@@ -224,13 +224,13 @@ Responsive/rich paragraph paint, wrapped editor geometry and truncation remain.
 |---|---|---|
 | WRAPLABEL01: TextLayout measured wrapping | partial | [Taffy Frame bridge](../src/ui/elements/taffy_layout.c3) uses known/available width, measurement-only probes and final raster. Rich paragraphs, row alignment, truncation, wrapped editing and full retained/inherited TextStyle remain. |
 
-See [responsive text](responsive-text.md) and [T114 evidence](validation-t114.md).
+See [responsive text](responsive-text.md) and [T114 evidence](validation-history.md#validation-t114).
 TEXT-05 remains unearned; audited API coverage stays unset.
 
 T115 extends WRAPPLAN01/WRAPLABEL01 with aligned rich static rows: original
 effect/cluster masks, row-aware backgrounds/solid/wavy/strike, leading-glyph style
 selection and atomic cache publication. START/CENTER/END use actual content width.
-See [rich wrapping](rich-wrapping.md) and [T115 evidence](validation-t115.md).
+See [rich wrapping](rich-wrapping.md) and [T115 evidence](validation-history.md#validation-t115).
 Hard paragraphs/truncation/wrapped editing/full facades and broad qualification
 remain; the grouped contract count and audited coverage status are unchanged.
 
@@ -240,7 +240,7 @@ remain; the grouped contract count and audited coverage status are unchanged.
 |---|---|---|
 | PARAGRAPH01: TextSystem.shape_text LF/style consumption | partial | [Paragraph atlas](../src/text/paragraph/atlas.c3) stages original per-line shapes, copied source rows, blank/trailing lines, global styles and fractional phase. CR/tab/other controls, truncation, wrapped editing/full inherited TextStyle and broad qualification remain. |
 
-See [paragraphs](paragraphs.md) and [T116 evidence](validation-t116.md).
+See [paragraphs](paragraphs.md) and [T116 evidence](validation-history.md#validation-t116).
 TEXT-05 remains unearned until its truncation category is implemented; audited
 API coverage stays unset.
 
@@ -250,13 +250,13 @@ API coverage stays unset.
 |---|---|---|
 | TRUNCATE01: LineWrapper truncation and TextLayout shaped-fit guard | partial | [Scoped text API](../src/text/truncation/atlas.c3) implements copied Start/End/Middle/custom-affix output and source font/style remapping with checked native/pure evidence. Multiline/clamp/responsive Element integration and full TextStyle/Window facades remain. |
 
-See [truncation API](truncation.md) and [T117 evidence](validation-t117.md).
+See [truncation API](truncation.md) and [T117 evidence](validation-history.md#validation-t117).
 TEXT-05 remains unearned; these 54 grouped contracts are not an API denominator.
 
 T118 extends TRUNCATE01 with copied wrapped/LF output and ICU last-line/newline/
 indent rules plus the source direction fallbacks. Native mixed/rich output
 prepares through existing paragraph paint; earlier atlas data and native lifetime
-checks pass. Visible clamps/responsive options remain. See [T118](validation-t118.md).
+checks pass. Visible clamps/responsive options remain. See [T118](validation-history.md#validation-t118).
 The grouped contract count remains 54; API coverage remains unset.
 
 ## T119 responsive overflow and line limits
@@ -267,7 +267,7 @@ final styled preparation and explicit global hard-plus-soft row policy. Native
 resize/erased/blank-tail/zero/empty/failure/hidden-source/normal-stack and focused
 GPU comparisons execute. Full inherited TextStyle/Window, editing/control breadth
 and broad qualification remain. See [API](responsive-overflow.md) and
-[T119 evidence](validation-t119.md). The 54 groups remain a partial audit;
+[T119 evidence](validation-history.md#validation-t119). The 54 groups remain a partial audit;
 coverage percentage stays unset.
 
 The stated bounded static category now earns TEXT-05 in the fixed planning ledger:
@@ -281,7 +281,7 @@ component/palette fixtures, checked ordered grayscale planes and static mixed/
 rich responsive text. Native cleanup/failure/normal-stack and explicit offscreen
 comparisons accompany the C3 linear-compositing policy. The upstream encoded
 bitmap alpha/gamma path and full raster controls remain distinct gaps. See
-[color text](color-glyphs.md) and [T120 evidence](validation-t120.md). The 55
+[color text](color-glyphs.md) and [T120 evidence](validation-history.md#validation-t120). The 55
 grouped contracts remain a partial ledger, with coverage percentage unset.
 TEXT-07 remains unearned; estimates remain 52% overall / 58% Windows.
 
@@ -292,7 +292,7 @@ weak Font/cache identity and selected first-format coverage mappings/system tail
 The compatible shared native loader/text context resolves in-memory fallback;
 actual sparse masks, failure/pin/Frame/hidden-cache/deep/editor/color checks execute.
 Full metrics/cache services, primary-resolution stacks, aliases and broad
-qualification remain. See [API](font-fallbacks.md) and [T121](validation-t121.md).
+qualification remain. See [API](font-fallbacks.md) and [T121](validation-history.md#validation-t121).
 These 56 grouped contracts remain partial, API coverage unset, and TEXT-08
 unearned; estimates remain 52% overall / 58% Windows.
 
@@ -304,7 +304,7 @@ complete selected fractional/em/ch/baseline helpers. Native feature/fallback
 shaping stays distinct from primary glyph metrics. Original font tables and
 native/fake cache/failure/clear/selector/Frame checks execute. Full line/provider/
 primary-resolution/Window services and broad qualification remain. See
-[API](text-system.md) and [T122](validation-t122.md). The 57 grouped contracts
+[API](text-system.md) and [T122](validation-history.md#validation-t122). The 57 grouped contracts
 remain partial; API coverage stays unset and TEXT-08 remains unearned.
 
 ## T123 ordered primary resolution
@@ -315,7 +315,7 @@ explicit transactional stack pins. Native/fake errors, stale cached requests,
 replacement, bounded eviction and cleanup are exercised. Family aliases and
 wider line/provider/Window services remain; 57 grouped contracts remain partial,
 coverage stays unset and estimates remain 52% overall / 58% Windows. See
-[API](text-system.md) and [evidence](validation-t123.md).
+[API](text-system.md) and [evidence](validation-history.md#validation-t123).
 
 ## T124 family aliases and system UI snapshot
 
@@ -327,7 +327,7 @@ original-font mask/geometry/Frame/fallback and pure mapping checks execute.
 Retained line/provider/generation/Window breadth and broad qualification remain.
 The 57 grouped contracts remain partial, audited coverage is unset and estimates
 remain 52% overall / 58% Windows. See [API](text-system.md) and
-[evidence](validation-t124.md).
+[evidence](validation-history.md#validation-t124).
 
 ## T125 explicit retained line ownership
 
@@ -338,7 +338,7 @@ normal-stack checks execute. Frame cache/reuse indices, retained-line paint,
 full glyph/provider/generation/Window services and qualification remain. The
 57 grouped contracts stay partial; audited coverage remains unset and estimates
 remain 52% overall / 58% Windows. See [API](retained-lines.md) and
-[evidence](validation-t125.md).
+[evidence](validation-history.md#validation-t125).
 
 ## T126 bounded frame cache
 
@@ -348,7 +348,7 @@ synthetic resource reuse, keys, retirement, bounds, failed clone/native staging
 and source lifetime checks execute. Wrapped/force-width/paint/Window/provider
 breadth remains; 57 grouped contracts stay partial, coverage is unset and the
 estimate remains 52% overall / 58% Windows. See [API](line-cache.md) and
-[evidence](validation-t126.md).
+[evidence](validation-history.md#validation-t126).
 
 ## T127 independent wrapped lines
 
@@ -357,7 +357,7 @@ values, original-cluster rows and source intrinsic width/size. Native/fake
 ligature, empty/fractional/64-row, source/epoch and nested capacity evidence
 executes. Wrapped cache and full row/paint/glyph/Window breadth remain; 57 grouped
 contracts stay partial, audited coverage is unset and estimates remain 52% overall
-/ 58% Windows. See [API](wrapped-lines.md) and [evidence](validation-t127.md).
+/ 58% Windows. See [API](wrapped-lines.md) and [evidence](validation-history.md#validation-t127).
 
 ## T128 wrapped frame reuse and atomic admission
 
@@ -366,7 +366,7 @@ wrapper/caller publication. Native/fake clamp-order, exact original reuse, range
 preflight, map/log bounds and late plan/owner/clone rollback execute. Force-width,
 full row/paint/glyph/provider/Window breadth and qualification remain; 57 grouped
 contracts stay partial and coverage is unset. Estimates remain 52% overall / 58%
-Windows. See [API](line-cache.md) and [evidence](validation-t128.md).
+Windows. See [API](line-cache.md) and [evidence](validation-history.md#validation-t128).
 
 ## T129 explicit font collections
 
@@ -376,7 +376,7 @@ fake matching/mask/range/Frame/fallback, parent/clear and staged failure/capacit
 checks execute. Mutable global provider, force-width/full glyph/paint/Window and
 qualification breadth remain. The 57 grouped contracts remain partial; audited
 coverage is unset, estimates 52% overall / 58% Windows. See [API](font-sets.md)
-and [evidence](validation-t129.md).
+and [evidence](validation-history.md#validation-t129).
 
 ## T135–T140 checked additions and method ledger
 
@@ -408,7 +408,7 @@ adapted and two partial constructor/font-addition reporting gaps. All other
 lexical items remain unreviewed. Full paint/color, reporting/application delivery,
 stored-glyph helpers and broader platform qualification remain; the grouped text
 contract stays partial, global API coverage unset, fixed estimates53% overall /
-59% Windows. [Verification](validation-t156-t159.md) distinguishes exact executed
+59% Windows. [Verification](validation-history.md#validation-t156-t159) distinguishes exact executed
 scope and limits.
 
 ## T160–T162 metrics/cache facade closure
@@ -416,7 +416,7 @@ scope and limits.
 Four captured-glyph scans, generation-scoped reporting transport and fractional
 Element/editor sizes pass the642-input native/portable O1 wave in both modes,
 all65 compiler rejections and relevant tooling/API checks. See
-[verification](validation-t160-t162.md). Source review closes TEXT-08 against its
+[verification](validation-history.md#validation-t160-t162). Source review closes TEXT-08 against its
 original metrics/cache/fallback facade criterion, with explicit bounded Windows
 C3 policies. Automatic UI Frame/Window cache hooks, App reporting delivery and
 full paint/cursor services remain TEXT-09; expanded raster and broad text fidelity

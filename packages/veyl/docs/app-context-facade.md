@@ -60,7 +60,7 @@ any ambient window route. Invalid App/thread/source origins still fail. Construc
 body and publication faults propagate after one attempt; they never trigger a
 second callback. Reservation alone uses the App and does not enter a window.
 
-See [T137](validation-t137.md), [T151](validation-t151.md) and
-[T154](validation-t154.md) evidence. These close the scoped common facade (CORE-08); wider application lifecycle and window subscriptions remain separate milestones.
+See [T137](validation-history.md#validation-t137), [T151](validation-history.md#validation-t151) and
+[T154](validation-history.md#validation-t154) evidence. These close the scoped common facade (CORE-08); wider application lifecycle and window subscriptions remain separate milestones.
 These conventions provide runtime checks and explicit cleanup;
 they do not establish memory safety or compiler-enforced moves.

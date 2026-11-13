@@ -30,8 +30,31 @@ fn void? bad_svg(el::Tree* tree,svg::Registry* vectors)
         frame.finish()!;
     }!;
 }
+fn void large_frames()
+{
+    svg::Registry vectors; vectors.init()!!;
+    image::Registry images; images.init()!!;
+    svg::Document document=svg::parse(&vectors,"<svg xmlns='http://www.w3.org/2000/svg' width='4' height='3'><rect width='4' height='3' fill='#804020'/></svg>")!!;
+    image::Owner source=document.rasterize(&images,{1024,768})!!; document.release()!!;
+    gpui::App app; app.init()!!; el::Tree tree; tree.init(&app)!!;
+    tree.@frame({0,0,80,40},el::box((el::Key)1,0).column(0,0);el::Frame frame)
+    {
+        (void)frame.add(frame.root()!!,el::box((el::Key)2,40).picture(source,el::ImageFit.STRETCH).on_click((ui::Action)1))!!;
+        source.release()!!;
+        frame.finish()!!;
+    }!!;
+    gpu::Quad quad=tree.quads()!![0]; image::Page[] pages=tree.image_pages()!!;
+    check(quad.image_page == 1 && pages.len == 1 && pages[0].width == 1024 && pages[0].height == 768 && pages[0].pixels[0] == 128 && pages[0].pixels[3] == 255,"Large SVG frame routes exact copied pixels through existing lazy page packets");
+    check(tree.hit(2,2)!!.action == (ui::Action)1,"Large SVG page preserves ordinary image hit behavior");
+    el::Key[2] path={(el::Key)1,(el::Key)2}; el::ElementId id=tree.find(path[..])!!;
+    check(@fault_is(bad_svg(&tree,&vectors),svg::INVALID_SVG) && tree.find(path[..])!!.equals(id) && tree.quads()!![0].image_page == 1 && tree.image_pages()!![0].pixels.ptr == pages[0].pixels.ptr && tree.image_pages()!![0].pixels[0] == 128,"Failed SVG frame preserves the committed lazy page allocation and element identity");
+    tree.@frame({0,0,80,40},el::box((el::Key)1,0);el::Frame frame) { frame.finish()!!; }!!;
+    check(!tree.image_pages()!!.len,"A later successful frame retires unreferenced large SVG pages");
+    tree.close()!!; app.close()!!; vectors.close()!!; images.close()!!;
+}
 fn void run()
 {
+    large_frames();
     svg::Registry vectors; vectors.init()!!;
     image::Registry images; images.init()!!;
     svg::Document document=svg::parse(&vectors,"<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'><rect width='20' height='10' fill='#804020'/></svg>")!!;

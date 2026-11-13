@@ -50,7 +50,7 @@ or compiler-enforced moves.
 
 The copied plan representation and bounded explicit ownership are C3 policies.
 Full row geometry, styled/color retained painting and Window/TextStyle/physical
-glyph/reporting services remain. See [T127 evidence](validation-t127.md).
+glyph/reporting services remain. See [T127 evidence](validation-history.md#validation-t127).
 
 The [frame cache](line-cache.md#wrapped-entries-and-cross-layer-transactions) now
 reuses WrappedLine owners with canonical width/clamp keys and dual frame indices.

@@ -66,7 +66,7 @@ This increment supplies independent retained line ownership and queries. The
 previous/current-frame cache, reuse indices, retained-line atlas/Element painting,
 full shaped glyph/font facade and Window/TextStyle integration remain separate.
 This is not source Arc ownership. Retained line reuse does not claim measured
-performance or broad typography/platform qualification. See [T125 evidence](validation-t125.md).
+performance or broad typography/platform qualification. See [T125 evidence](validation-history.md#validation-t125).
 
 The [explicit frame cache](line-cache.md) now retains unwrapped lines across
 current/previous frames with checked range reuse. Returned TextLine owners remain

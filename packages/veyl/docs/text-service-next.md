@@ -5,7 +5,7 @@ WindowTextSystem services, isolated-character wrapping/truncation pools and
 provider-aware prewarm dispatch, captured-glyph queries, reporting transport and
 fractional Element/editor sizes. See [API](window-text.md),
 [31-operation review](text-service-parity-review.md) and
-[latest combined verification](validation-t160-t162.md). Selected operation labels are
+[latest combined verification](validation-history.md#validation-t160-t162). Selected operation labels are
 not a global completeness denominator.
 
 Current status and remaining packages:

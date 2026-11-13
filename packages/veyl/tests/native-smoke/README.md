@@ -29,9 +29,31 @@ The protocol checks null-snapshot installation, placeholder demand, duplicate
 activation, first full publication, native role/name/device bounds, synthetic
 Invoke-to-copied-action delivery, removed/reintroduced incarnations, clear and
 destruction, and production generation/property/wake recipient rejection.
+The T261 extension adds a synthetic editable node with a copied Unicode text
+run. Actual UIA `ValuePattern.SetValue` and `TextPattern` range `Select` must
+produce owned UTF-8 values and source-node/character selection positions with
+the correct tree, revision, ID and incarnation. Both published packet storage
+and client BSTR storage are overwritten after their calls. Exact 2048-byte
+values are admitted; 2049-byte values increment unsupported admission without
+queueing. The 128-request queue preserves FIFO, drops two excess requests and
+survives a nonconsuming zero-capacity drain. A queued request retains its old
+revision across later publication. Malformed copied character lengths and
+selection endpoints preserve the last valid publication. Late Value/Select
+references are checked after removal, reincarnation, clear and destruction.
 Late native-query HRESULTs are recorded without inventing an AT-detach promise.
 This is focused native service evidence, not general UIA, AT, focus, DPI, platform,
 or desktop qualification. The ordinary automated suites do not run this check.
+
+Native UIA focus and malformed UTF-16 client inputs remain explicit gaps.
+Although pinned `accesskit_windows` `src/node.rs` implements provider `SetFocus`
+as a `Focus` action request, that does not prove client
+`IUIAutomationElement.SetFocus` avoids an OS focus change. It is excluded;
+`AutoSetFocus=FALSE` only disables automatic focus before other pattern actions.
+The same pinned provider's Value implementation converts `PCWSTR` with
+`to_string().unwrap()`, so this check does not submit malformed UTF-16 to it.
+The separate native payload/unit checks and C3 editor/focus integration checks
+remain distinct from this actual UIA transport evidence. This extension does
+not earn full A11Y-02 focus/selection/value delivery qualification.
 
 The isolated provider/client/pump arrangement follows the exact pinned
 `accesskit_windows` 0.34.0 `src/tests/mod.rs` and `src/tests/simple.rs`; copyright

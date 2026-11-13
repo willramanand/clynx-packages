@@ -41,7 +41,7 @@ fn void complete_tab_order(State* state) @private
     // C3's existing retained virtual focused row keeps keyboard metadata despite
     // empty clipping. Preserve that extension after ordinary paint registration.
     foreach(index,&node:state.nodes[:state.node_count])
-    {if(variable_retained_focus_node(state,node))register_tab_node(state,(uint)index);}
+    {if(node_displayed(state,(uint)index) && node_visible(state,(uint)index) && variable_retained_focus_node(state,node))register_tab_node(state,(uint)index);}
     TabBank* bank=&state.tab_order.banks[1-state.tab_order.current];
     for(uint i=1;i<bank.count;i++)
     {

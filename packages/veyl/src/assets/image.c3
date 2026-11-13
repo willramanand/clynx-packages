@@ -3,7 +3,7 @@
 module image;
 import ownership, ownership::lease @public, platform, libc;
 
-excuse { INVALID_IMAGE, CAPACITY, WRONG_THREAD, REGISTRY_CLOSED, REGISTRY_MOVED, ALREADY_INITIALIZED, IDENTITY_EXHAUSTED, STALE_RUN, ATLAS_MOVED, UNSUPPORTED_FORMAT, DECODE_FAILED }
+excuse { INVALID_IMAGE, INVALID_FRAME, CAPACITY, WRONG_THREAD, REGISTRY_CLOSED, REGISTRY_MOVED, ALREADY_INITIALIZED, IDENTITY_EXHAUSTED, STALE_RUN, ATLAS_MOVED, UNSUPPORTED_FORMAT, DECODE_FAILED }
 const WIDTH = 512;
 const HEIGHT = 512;
 const CHANNELS = 4;
@@ -12,10 +12,12 @@ const MAX_DIMENSION = 4096;
 const EXTRA_PAGE_LIMIT = 7;
 const EXTRA_PAGE_BYTES = 64 * 1024 * 1024;
 struct Size { uint width, height; }
-struct Resource @private { char[] pixels; Size size; uint thread; ulong identity; }
+struct Resource @private { char[] pixels; Size size; uint thread; ulong identity; Delay delay; Frame[] frames; }
 fn void Resource.dispose(&self)
 {
     if (self.thread != platform::thread_id()) libc::abort();
+    foreach(frame:self.frames)mem::free(frame.pixels);
+    mem::free(self.frames);
     mem::free(self.pixels); *self = {};
 }
 alias Leases = lease::Registry{Resource};
@@ -56,7 +58,7 @@ fn Owner? rgba(Registry* registry, uint width, uint height, char[] pixels)
     if (!width || !height || width > MAX_DIMENSION || height > MAX_DIMENSION || pixels.len != (sz)width * height * CHANNELS) return INVALID_IMAGE~;
     if (next_image_identity == ulong::max) return IDENTITY_EXHAUSTED~;
     Resource candidate = {.pixels = mem::new_array(char, pixels.len), .size = {width, height},
-        .thread = registry.thread, .identity = next_image_identity};
+        .thread = registry.thread, .identity = next_image_identity,.delay={100,1}};
     bool published = false;
     defer { if (!published) candidate.dispose(); }
     foreach (i, byte : pixels) candidate.pixels[i] = byte;
@@ -64,13 +66,16 @@ fn Owner? rgba(Registry* registry, uint width, uint height, char[] pixels)
     next_image_identity++; published = true;
     return {registry, token};
 }
-fn Size? Owner.size(self) => resource(self)!.size;
-fn sz? Owner.copy_rgba(self, char[] destination)
+fn Size? Owner.size(self,uint frame=0)
+{Resource* source=resource(self)!;if(!frame)return source.size;if(frame>source.frames.len)return INVALID_FRAME~;return source.frames[frame-1].size;}
+fn sz? Owner.copy_rgba(self, char[] destination,uint frame=0)
 {
     Resource* source = resource(self)!;
-    if (destination.len < source.pixels.len) return CAPACITY~;
-    foreach (i, byte : source.pixels) destination[i] = byte;
-    return source.pixels.len;
+    if(frame>source.frames.len)return INVALID_FRAME~;
+    char[] pixels=frame?source.frames[frame-1].pixels:source.pixels;
+    if (destination.len < pixels.len) return CAPACITY~;
+    foreach (i, byte : pixels) destination[i] = byte;
+    return pixels.len;
 }
 fn Owner? Owner.clone(self)
 {

@@ -55,14 +55,18 @@ fn void? Atlas.reset(&self)
     self.epoch++; self.x = 0; self.y = 0; self.shelf = 0; self.count = 0;
     self.pixels = {};
 }
-fn Run? Atlas.prepare(&self, Owner owner)
+fn Run? Atlas.prepare(&self, Owner owner,uint frame=0)
 {
     atlas_ok(self)!;
     Resource* source = resource(owner)!;
-    foreach (entry : self.cache[:self.count]) if (entry.identity == source.identity) return entry.run;
+    if(frame>source.frames.len)return INVALID_FRAME~;
+    ulong identity=source.identity+frame;
+    foreach (entry : self.cache[:self.count]) if (entry.identity == identity) return entry.run;
     if (self.count == self.cache.len) return CAPACITY~;
-    uint width = source.size.width;
-    uint height = source.size.height;
+    Size size=frame?source.frames[frame-1].size:source.size;
+    char[] pixels=frame?source.frames[frame-1].pixels:source.pixels;
+    uint width = size.width;
+    uint height = size.height;
     uint x = self.x;
     uint y = self.y;
     uint shelf = self.shelf;
@@ -83,12 +87,12 @@ fn Run? Atlas.prepare(&self, Owner owner)
     {
         sz offset = ((sz)(y + row) * stride + x) * CHANNELS;
         sz start = (sz)row * width * CHANNELS;
-        for (uint col = 0; col < width * CHANNELS; col++) target[offset + col] = source.pixels[start + col];
+        for (uint col = 0; col < width * CHANNELS; col++) target[offset + col] = pixels[start + col];
     }
     Run run = {x, y, width, height, self.identity, self.epoch,page};
     if (shared) { self.x = x + width; self.y = y; self.shelf = height > shelf ? height : shelf; }
     else { self.extra[self.extra_count++]={width,height,target}; self.extra_bytes+=target.len; }
-    self.cache[self.count++] = {source.identity, run};
+    self.cache[self.count++] = {identity, run};
     return run;
 }
 fn void? Atlas.validate(&self, Run run)

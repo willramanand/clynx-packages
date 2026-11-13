@@ -1,6 +1,8 @@
 // Copied refinement semantics adapt GPUI style.rs and window.rs at
 // f0d896f2c18a543335eb155f729d36b624695591, Zed Industries, Apache-2.0.
 module ui::style;
+fn Refinement Refinement.with_display_none(self,bool value=true) {self.values.display_none=value;self.extended_fields|=1UL<<11;return self;}
+fn Refinement Refinement.with_visibility(self,el::Visibility value) {self.values.visibility=value;self.extended_fields|=1UL<<12;return self;}
 import ui,ui::elements @public,text;
 alias el=module ui::elements;
 fn Refinement Refinement.with_width(self,el::Length value) { self.values.width=value; self.fields|=1UL<<0; return self; }

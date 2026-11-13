@@ -8,7 +8,7 @@ from pinned `crates/gpui/LICENSE-APACHE`, blob
 Inc. The native kernel's package metadata records MIT and Apache-2.0 terms;
 this does not introduce a runtime dependency on the Rust GPUI crate. Source
 identities and original C3/private packet boundaries are documented in
-[T87 validation](validation-t87.md) and [the port map](port-map.md).
+[T87 validation](validation-history.md#validation-t87) and [the port map](port-map.md).
 
 The Windows layout engine and isolated bridge checks use Taffy 0.15.0 and selected supporting
 crates. Exact identities and retained licenses are recorded in

@@ -14,7 +14,7 @@ fn void? validate_history(History* history, Buffer* current) @private
     uptr value = (uptr)current;
     if (value >= start && value - start < History::size) return INVALID_HISTORY~;
     for (uint i = 0; i < history.count; i++) validate(&history.states[i])!;
-    if (history.count && (current.revision != history.expected_revision || current.value()! != history.states[history.cursor].value()!)) return HISTORY_DIVERGED~;
+    if (history.count && (current.revision != history.expected_revision || current.multiline != history.states[history.cursor].multiline || current.value()! != history.states[history.cursor].value()!)) return HISTORY_DIVERGED~;
 }
 fn void History.clear(&self) { self.count = 0; self.cursor = 0; self.expected_revision = 0; }
 fn void record(History* history, Buffer* current, Buffer candidate) @private
@@ -50,6 +50,13 @@ fn Change? History.command(&self, Buffer* current, Command command, bool extend 
     if (change.text_changed) { record(self, current, candidate); }
     else { *current = candidate; }
     return change;
+}
+// Geometry-driven navigation changes only selection, but must retain the same
+// history/divergence checks as command-based navigation.
+fn Change? History.select(&self, Buffer* current, uint anchor, uint caret)
+{
+    validate_history(self, current)!;
+    return current.select(anchor, caret);
 }
 fn Change? restore(History* history, Buffer* current, bool redo) @private
 {

@@ -34,7 +34,7 @@ foreground; opacity scales alpha. Painting stages every clipped layer before
 appending any quad. Upload and paint are separate transactions. Oversized raster
 resources may correctly return TEXT_FULL when they cannot fit the atlas.
 
-See [CPU/GPU evidence](validation-t149.md) and the opt-in headless
+See [CPU/GPU evidence](validation-history.md#validation-t149) and the opt-in headless
 `tools/check-glyph-pixels.ps1 [-Unchecked] [-Wave manifest]` runner. Force-width,
 Window DPI integration, source BGRA/gamma and broad GPU/font/platform qualification
 are separate work.
@@ -45,5 +45,5 @@ underline, strike and flat-COLR colors with original or forced glyph positions.
 Paint-time height and alignment are independent of layout. Output geometry uses
 device pixels; original measurements remain logical. Background-only preparation
 does not raster/upload. Source endpoint/empty-background quirks remain explicit.
-See [combined verification](validation-t163.md) and
+See [combined verification](validation-history.md#validation-t163) and
 `tools/check-styled-line-pixels.ps1 [-Unchecked] [-Wave manifest]`.

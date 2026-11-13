@@ -8,6 +8,7 @@ import image;
 import ui::list @public;
 import input::context;
 import input::listeners;
+import ui::input_handler;
 import ui::accessibility @public;
 import ui::layout,ui::views @public,ui::dynamic @public;
 
@@ -45,6 +46,7 @@ struct Element
     platform::cursor::Request mouse_cursor;
     ui::accessibility::SemanticRef semantic_description;
     listeners::Set event_listeners; // borrowed until checked frame/description admission
+    ui::input_handler::Handler text_input_handler; // borrowed until frame/description admission
     TabGroup tab_grouping;
     Key key;
     float paint_opacity; bool has_opacity;
@@ -52,6 +54,8 @@ struct Element
     ui::layout::GridRange grid_column,grid_row;
     ui::layout::Align grid_align_items,grid_justify_items,grid_align_self,grid_justify_self;
     bool is_grid,is_block;
+    bool no_display;
+    Visibility paint_visibility;
     Length width_size, height_size;
     ui::layout::Dimensions minimum_size,maximum_size;
     ui::layout::Dimension basis_size;
@@ -79,6 +83,7 @@ struct Element
     Insets insets;
     ImageFit image_fit;
     image::Owner image_source;
+    uint image_frame;
     ui::Color image_tint;
     bool image_grayscale;
     float font_size;
@@ -173,9 +178,9 @@ fn Element Element.corners(self,ui::Corners radii) { self.corner_radii=radii; se
 fn Element Element.border(self, float width, ui::Color color) { self.uses_layout_border=false;self.layout_border={}; self.border_width = width; self.border_color = color; self.has_border_sides=false; self.border_sides={}; return self; }
 fn Element Element.borders(self,ui::BorderWidths widths,ui::Color color) { self.uses_layout_border=false;self.layout_border={}; self.border_sides=widths; self.border_color=color; self.has_border_sides=true; self.border_width=0; return self; }
 fn Element Element.border_style(self,ui::BorderStyle style) { self.border_pattern=style; return self; }
-fn Element Element.picture(self, image::Owner source, ImageFit fit = ImageFit.CONTAIN, ui::Color tint = {1, 1, 1, 1})
+fn Element Element.picture(self, image::Owner source, ImageFit fit = ImageFit.CONTAIN, ui::Color tint = {1, 1, 1, 1},uint frame=0)
 {
-    self.image_source = source; self.has_image = true; self.image_fit = fit; self.image_tint = tint; return self;
+    self.image_source = source; self.image_frame=frame;self.has_image = true; self.image_fit = fit; self.image_tint = tint; return self;
 }
 fn Element Element.picture_grayscale(self,bool enabled=true) {self.image_grayscale=enabled;return self;}
 fn Element Element.hover_bg(self, ui::Color color) { self.hover = color; self.has_hover = true; return self; }
@@ -293,6 +298,8 @@ struct NodeData
 }
 struct State @private
 {
+    bool has_no_display;
+    bool has_hidden;
     text::WindowTextSystem window_text; text::WindowTextTransaction text_transaction;
     text::TextSystem* text_parent; ulong text_binding; bool text_bound;
     ui::GlyphRenderContext glyph_context; text::SubpixelSettings glyph_settings; bool glyph_context_enabled;
@@ -414,7 +421,7 @@ fn bool selection_valid(Element e) @private
     return false;
 }
 fn bool valid_element(Element e) @private =>
-    e.key != (Key)0 && e.mouse_cursor.valid() && ui::valid_opacity(e.paint_opacity) && valid_length(e.width_size) && valid_length(e.height_size) && valid_layout_extensions(e) && valid_margins(e.margin_edges) &&
+    e.key != (Key)0 && (uint)e.paint_visibility<=1 && e.mouse_cursor.valid() && ui::valid_opacity(e.paint_opacity) && valid_length(e.width_size) && valid_length(e.height_size) && valid_layout_extensions(e) && valid_margins(e.margin_edges) &&
     math::is_finite(e.padding) && e.padding >= 0 && math::is_finite(e.gap) && e.gap >= 0 &&
     math::is_finite(e.line_gap) && e.line_gap >= 0 && (!e.wraps || e.is_container) &&
     (!e.wrap_reverses || e.wraps) && (!e.reverses || e.is_container) &&
@@ -539,8 +546,11 @@ fn bool path_keys_equal(Path a, Path b) @private
 fn void copy_description(State* state, NodeData* node, Element element, image::Run image_run = {},text::FontRuns runs={},text::TextRuns styled={}) @private
 {
     node.style = element;
+    state.has_no_display|=element.no_display;
+    state.has_hidden|=element.paint_visibility==Visibility.HIDDEN;
     node.style.semantic_description={};
     node.style.event_listeners={};
+    node.style.text_input_handler={};
     node.style.text = "";
     node.style.run_styles={}; node.font_runs=runs;
     node.style.styled_runs={}; node.styled_runs=styled;
@@ -585,7 +595,7 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     state.staging.logical_scale=state.device_scale;
     state.staging.atlas.set_raster_scale(state.device_scale)!;
     image::Run image_run;
-    if (root.has_image) image_run = state.staging.images.prepare(root.image_source)!;
+    if (root.has_image) image_run = state.staging.images.prepare(root.image_source,root.image_frame)!;
     ScrollHandle tracker;
     if (root.has_tracker) tracker=capture_scroll(tree,root.tracker,state.epoch+1)!;
     defer catch drop_scroll_capture(tree,state.epoch+1,&tracker);
@@ -598,9 +608,11 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     defer catch focus_tracker.dispose();
     listeners::Set listeners=clone_listeners(root.event_listeners,tree.app)!;
     defer drop_listeners(&listeners);
+    ui::input_handler::Handler input_handler=clone_input_handler(root.text_input_handler,tree.app)!;
+    defer input_handler.dispose();
     begin_semantics(state,root.semantic_description)!;
     defer catch abort_semantics(state);
-    reset_listener_draft(state,&listeners)!;
+    reset_listener_draft(state,&listeners,&input_handler)!;
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
     state.custom_failed=false;
     state.compose_failed=false; state.compose_depth=0; state.namespace_candidates={};
@@ -608,6 +620,8 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     state.node_count = 1; state.text_count = 0; state.shadow_count=0; state.uniform_build = false; state.uniform_wrapper = false;
     state.candidate_started=false; state.reserved_candidates={};
     state.nodes[0] = {};
+    state.has_no_display=false;
+    state.has_hidden=false;
     state.nodes[0].tracker=tracker;
     state.nodes[0].focus_tracker=focus_tracker.take();
     copy_description(state, &state.nodes[0], root, image_run,runs,styled);
@@ -691,15 +705,17 @@ fn Node? Frame.add(self, Node parent, Element element)
     if (element.has_focus_tracker) focus_tracker=capture_focus(self.tree,element.focus_tracker)!;
     defer catch focus_tracker.dispose();
     image::Run image_run;
-    if (element.has_image) image_run = state.staging.images.prepare(element.image_source)!;
+    if (element.has_image) image_run = state.staging.images.prepare(element.image_source,element.image_frame)!;
     ui::dynamic::Description* cache_description=capture_cache_description(self,parent,element)!;
     defer catch {if(cache_description)ui::dynamic::drop_description(cache_description);}
     listeners::Set listeners=clone_listeners(element.event_listeners,self.tree.app)!;
     defer drop_listeners(&listeners);
+    ui::input_handler::Handler input_handler=clone_input_handler(element.text_input_handler,self.tree.app)!;
+    defer input_handler.dispose();
     ui::accessibility::Owned* semantic=capture_semantics(state,element.semantic_description)!;
     uint index = state.node_count++;
     admit_semantics(state,index,semantic);
-    publish_listener_node(state,index,&listeners);
+    publish_listener_node(state,index,&listeners,&input_handler);
     NodeData* node = &state.nodes[index];
     *node = {};
     node.cache.description=cache_description;
@@ -716,6 +732,7 @@ fn Node? Frame.add(self, Node parent, Element element)
 fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect inherited, uint scroll_parent) @private
 {
     NodeData* node = &state.nodes[index];
+    if (!node_displayed(state,index)) return;
     if (capture_deferred_region(state,index,shift,inherited,scroll_parent)!) return;
     node.bounds = node.layout_bounds;
     node.bounds.x -= shift.x; node.bounds.y -= shift.y;
@@ -725,12 +742,13 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
     node.clip_bounds = node.style.clips ? inherited.intersection(node.bounds)! : inherited;
     update_text_scroll(state, node)!;
     ui::Rect hit = node.bounds.intersection(node.clip_bounds)!;
+    bool visible=node_visible(state,index);
     if (!node.style.disabled && hit.width && hit.height)
     {
-        if (node.style.action || node.style.accepts_focus) state.candidate_hits[state.candidate_hit_count++] = {node.id, hit, node.style.action};
-        if (node.style.accepts_focus) state.candidate_focus[state.candidate_focus_count++] = {node.id, hit, node.style.action, node.style.editable};
+        if (visible && (node.style.action || node.style.accepts_focus)) state.candidate_hits[state.candidate_hit_count++] = {node.id, hit, node.style.action};
+        if (node.style.accepts_focus) state.candidate_focus[state.candidate_focus_count++] = {node.id, hit, visible ? node.style.action:(ui::Action)0, visible && (node.style.editable || draft_input_handler(state,index))};
         if (node.style.has_focus_scope) state.candidate_focus_scopes[state.candidate_focus_scope_count++]=node.id;
-        if (node.style.editable)
+        if (visible && node.style.editable)
         {
             ui::Rect clip = node.clip_bounds.intersection(content_bounds(node))!;
             state.candidate_fields[state.candidate_field_count++] = {node.id, clip,
@@ -739,14 +757,17 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
         }
     }
     else if(!node.style.disabled && variable_retained_focus_node(state,node))
-    {retain_variable_focus_region(state,node,hit);}
+    {retain_variable_focus_region(state,node,hit,visible);}
     ui::Rect child_clip = node.clip_bounds;
     ScrollDelta child_shift = shift;
     if (node.style.scrolls || node.style.scrolls_x)
     {
         child_clip = child_clip.intersection(content_bounds(node))!;
-        state.candidate_scroll_regions[state.candidate_scroll_count++] = {.id=node.id,.bounds=child_clip,.parent=scroll_parent};
-        scroll_parent = state.candidate_scroll_count;
+        if(visible)
+        {
+            state.candidate_scroll_regions[state.candidate_scroll_count++] = {.id=node.id,.bounds=child_clip,.parent=scroll_parent};
+            scroll_parent = state.candidate_scroll_count;
+        }
         Slot slot=state.candidate[node.id.slot-1];
         child_shift.x += slot.offset_x;
         child_shift.y += (float)((double)slot.offset-virtual_base(node));
@@ -766,9 +787,10 @@ fn void? Frame.prepaint(self)
 {
     State* state = require_phase(self, Phase.LAYOUT)!;
     if (state.measurement) return WRONG_PHASE~;
-    foreach (node : state.nodes[:state.node_count]) if ((node.uniform && !node.uniform_ready) || (node.variable && !node.variable_ready)) return WRONG_PHASE~;
+    foreach (index,node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && ((node.uniform && !node.uniform_ready) || (node.variable && !node.variable_ready))) return WRONG_PHASE~;
     ui::views::resolve_cache_roots(self)!;
     materialize_container_queries(state)!;
+    clear_nondisplayed_layout(state);
     prepare_candidates(self)!;
     for (uint n = 0; n < state.node_count; n++)
     {
@@ -796,9 +818,9 @@ fn void? Frame.prepaint(self)
     state.candidate_focus_scope_count = 0;
     state.candidate_field_count = 0;
     state.candidate_action_count = 0;
-    foreach (node : state.nodes[:state.node_count])
+    foreach (index,node : state.nodes[:state.node_count])
     {
-        if (!node.style.disabled && (node.style.action_listener_count || node.style.context_tag || node.context_index))
+        if (node_displayed(state,(uint)index) && node_visible(state,(uint)index) && !node.style.disabled && (node.style.action_listener_count || node.style.context_tag || node.context_index))
         {
             state.candidate_actions[state.candidate_action_count++] = {.id = node.id,
                 .listeners = node.style.action_listeners, .count = node.style.action_listener_count, .context = node.style.context_tag,
@@ -819,6 +841,7 @@ fn Hit hit_at(Hit[] hits, float x, float y) @private
 fn void? paint_node(State* state, uint index, ElementId hovered) @private
 {
     NodeData* node = &state.nodes[index];
+    if (!node_displayed(state,index) || !node_visible(state,index)) return;
     if (node.deferred.enabled && !node.deferred.painting) return;
     if(begin_cache_paint(state,index)!)return;
     defer end_cache_paint(state,index);
@@ -891,7 +914,7 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
 fn void? Frame.paint(self)
 {
     State* state = require_phase(self, Phase.PREPAINT)!;
-    foreach (node : state.nodes[:state.node_count]) if (node.uniform_deco_root && !node.uniform_deco_ready) return WRONG_PHASE~;
+    foreach (index,node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && node.uniform_deco_root && !node.uniform_deco_ready) return WRONG_PHASE~;
     state.staging.reset();
     prepare_cursor_nodes(state);
     prepare_listener_nodes(state);

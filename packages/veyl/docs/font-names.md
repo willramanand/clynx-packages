@@ -40,6 +40,6 @@ tables. Owner-thread, anchor, foreign/stale/closed and lease guards remain enabl
 in optimized builds. Registry storage must outlive escaped owners and weak values;
 these conventions do not establish memory safety or compiler-enforced moves.
 
-See [T132 evidence](validation-t132.md). Broader physical-glyph/row/paint/reporting/
+See [T132 evidence](validation-history.md#validation-t132). Broader physical-glyph/row/paint/reporting/
 Window services and platform/language/DPI/IME/accessibility/performance qualification
 remain.

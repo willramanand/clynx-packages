@@ -7,7 +7,7 @@ const DEPTH_LIMIT=256;
 excuse { REGISTRY_CLOSED, INVALID_STYLE, STALE_LAYOUT_ID, LAYOUT_BUSY, INVALID_CHILD,
     CAPACITY, GENERATION_EXHAUSTED, STALE_GEOMETRY, NOT_ROOT, MEASUREMENT_REQUIRED, INVALID_LAYOUT, INVALID_OPTIONS, BACKEND_FAILED, ABI_MISMATCH }
 struct Resource @private { Data* data; }
-fn void Resource.dispose(&self) { self.data.native_cache.close(); mem::free(self.data); *self={}; }
+fn void Resource.dispose(&self) { self.data.native_cache.close(); self.data.candidate.close(); mem::free(self.data); *self={}; }
 alias Leases=lease::Registry{Resource};
 alias Owner=lease::Owner{Resource};
 alias WeakToken=lease::Weak{Resource};
@@ -35,6 +35,7 @@ struct Record @private
 struct Data @private
 {
     backend::Cache native_cache;
+    Candidate candidate;
     ulong identity;
     ulong epoch;
     ulong revision;

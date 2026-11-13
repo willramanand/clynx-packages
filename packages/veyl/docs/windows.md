@@ -76,4 +76,4 @@ transport evidence. Live multi-window routing, OS bounds/DPI,
 window observer/service breadth, complete Window/AppContext facade and broad
 platform qualification remain. C3 has no implicit destructor or copy hook; the
 checks do not establish memory safety, compiler-enforced moves or OS sandboxing.
-See [T93 evidence](validation-t93.md).
+See [T93 evidence](validation-history.md#validation-t93).

@@ -1,0 +1,17 @@
+# Human check backlog
+
+Deferred by user 2026-11-13: agents keep implementing; these need a person at a
+visible desktop / real device. Nothing here is reported as passed until run.
+Add rows as waves land; tick with date + evidence path when run.
+
+| ID | Check | Needs | Feeds | Added by | Status |
+|---|---|---|---|---|---|
+| Q1 | Visible two-window resize, DPI change, monitor move | 2 monitors, mixed DPI | WINDOW-05, CORE-09 | gate plan | open |
+| Q2 | Real IME (MS Japanese, Chinese), emoji panel, clipboard ↔ Notepad/Word | IME installed | INPUT-10 | gate plan | open |
+| Q3 | Narrator + NVDA: focus, invoke, value, text selection, scroll | NVDA | A11Y-02/05 | gate plan | open |
+| Q4 | Touch + pen gestures (tap, pan, pinch, long press) | touch hardware | INPUT-07 | gate plan | open |
+| Q5 | Bidi caret, Devanagari, CJK, emoji at 100/150/200% | — | TEXT-10, INPUT-09 | gate plan | open |
+| Q6 | Folder dialog cancel, prompts, open_url, jump list/menus | — | WINDOW-04 | gate plan | open |
+| Q7 | Package launch on clean VM | clean Windows VM | TOOLS-04 | gate plan | open |
+| Q8 | Visible GPU driver loss recovery (optional) | — | RENDER-10 | gate plan | open |
+| Q9 | Visible workbench review of takeover checkpoint (typing, search, maximize, About) | — | WINDOW-05 | takeover | open |

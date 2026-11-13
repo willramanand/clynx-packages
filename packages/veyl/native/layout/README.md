@@ -43,6 +43,6 @@ The retained experimental frontends run against this same kernel with
 `tools/check-taffy.ps1`. They are excluded from production source selection.
 The old evaluation ABI is retained for those frontends. The production rich ABI
 has separate exports and packet metadata; both use one solver. Neither is a
-supported public ABI. See [T86 validation](../../docs/validation-t86.md),
-[T87 validation](../../docs/validation-t87.md) and
+supported public ABI. See [T86 validation](../../docs/validation-history.md#validation-t86),
+[T87 validation](../../docs/validation-history.md#validation-t87) and
 [layout styles](../../docs/layout-style.md).

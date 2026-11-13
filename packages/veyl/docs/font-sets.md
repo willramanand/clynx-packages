@@ -61,4 +61,4 @@ and explicit epoch replacement. [Font additions](font-loading.md) extend the ser
 collection with flattened file pins. [Copied available-family snapshots](font-names.md)
 provide sorted unique installed/provider names. Broader glyph/reporting services and broad
 font/language/DPI/IME/accessibility/performance/non-Windows qualification remain.
-See [T129 evidence](validation-t129.md).
+See [T129 evidence](validation-history.md#validation-t129).

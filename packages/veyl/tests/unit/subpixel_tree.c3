@@ -2,6 +2,7 @@ module subpixel_tree_checks;
 import gpui @public,ui::elements @public,ui,text,gpu,image,platform,std::io,libc,frame_text_cache_checks;
 import gpui::desktop @public,platform::desktop @public,ui::windows @public,desktop_checks;
 import ui::style,ui::typography;
+import ui::window_frame;
 alias el=module ui::elements;
 fn void check(bool value,String message)
 {if(!value){io::eprintfn("SUBPIXEL TREE FAILED: %s",message);libc::exit(1);}}
@@ -56,19 +57,39 @@ fn void cached_replay() @noinline
     f.close();mem::free(f);
 }
 platform::desktop::TextRenderingCapabilities host_capabilities={true,true};uint capability_queries;
+bool recover_next_draw;
 fn platform::desktop::TextRenderingCapabilities? capabilities(void* user,void* target)
 {capability_queries++;return host_capabilities;}
+fn bool? recovering_draw(void* user,void* target,gpu::Quad[] quads,char[] text_pixels,char[] image_pixels)
+{
+    if(recover_next_draw){recover_next_draw=false;host_capabilities={false,true};return false;}
+    return desktop_checks::draw(user,target,quads,text_pixels,image_pixels);
+}
+fn void? recovery_frame(ui::window_frame::View{uint*} capture,ui::windows::Context window,gpui::FrameTick tick)
+{(*capture.read()!)++;}
 fn void host_policy() @noinline
 {
     frame_text_cache_checks::Fixture* f=mem::new(frame_text_cache_checks::Fixture);f.init();
     gpui::desktop::Host host;desktop_checks::Trace* driver=mem::new(desktop_checks::Trace);driver.host=&host;
-    gpui::desktop::init_driver(&host,&f.app,desktop_checks::ops(driver),{.text_rendering=&capabilities})!!;
+    host_capabilities={true,true};recover_next_draw=false;
+    platform::desktop::Driver ops=desktop_checks::ops(driver);ops.draw=&recovering_draw;
+    gpui::desktop::init_driver(&host,&f.app,ops,{.text_rendering=&capabilities})!!;
     host.state.text_settings_sampled=true;host.state.text_settings_available=true;host.state.text_settings=text::subpixel_settings();
     ui::views::AnyView root=f.source[1].clone()!!;
     ui::windows::AnyWindowHandle window=host.open(&root,"Subpixel policy fake",160,100)!!;
     (void)host.draw()!!;
     el::Tree* tree=&ui::windows::access(window)!!.tree;
     check(tree.state.glyph_context_enabled && tree.state.glyph_context.supported && tree.state.glyph_context.opaque,"Host automatically installs typed renderer capability before built-in paint");
+    uint frame_calls;ui::windows::NextFrameHandle frame=ui::window_frame::schedule{uint*}(window.frame_scheduler()!!,&frame_calls,&recovery_frame,0)!!;
+    window.refresh()!!;(void)f.app.flush()!!;recover_next_draw=true;
+    uint presents=driver.terminals[0].draws;ulong interrupted_epoch=tree.state.committed_epoch;
+    check(host.draw()!!==0&&ui::windows::access(window)!!.desktop.needs_present&&frame_calls==1&&tree.state.glyph_context.supported,
+        "Recovery-declined presentation retains scene demand after accepting Window callback once");
+    interrupted_epoch=tree.state.committed_epoch;
+    check(host.draw()!!==1&&driver.terminals[0].draws==presents+1&&tree.state.committed_epoch>interrupted_epoch&&
+        !tree.state.glyph_context.supported&&!modes(tree,7)&&frame_calls==1,
+        "Next Host draw samples replacement capability and rebuilds grayscale before presenting without callback replay");
+    frame.dispose();host_capabilities={true,true};(void)host.draw()!!;
     uint queries=capability_queries;ulong epoch=tree.state.committed_epoch;
     host_capabilities.opaque=false;(void)host.draw()!!;
     check(capability_queries>queries && tree.state.committed_epoch>epoch && !modes(tree,7),"Clean Host target rebuilds when opacity policy changes");

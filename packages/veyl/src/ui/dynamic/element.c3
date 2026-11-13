@@ -34,6 +34,7 @@ fn void drop_description(Description* description) @private
 {
     ui::accessibility::drop_description(description.semantic);
     el::drop_listeners(&description.value.event_listeners);
+    description.value.text_input_handler.dispose();
     if (description.value.image_source.registry) description.value.image_source.release()!!;
     if (description.value.tracker.registry) description.value.tracker.release()!!;
     description.value.focus_tracker.dispose();
@@ -93,12 +94,14 @@ fn Description*? description(Registry* registry, el::Element source) @private
     Description* result=mem::new(Description);
     result.value=source; result.value.image_source={}; result.value.tracker={}; result.value.focus_tracker={}; result.value.shadow_styles={};result.value.event_listeners={};
     result.value.semantic_description={};
+    result.value.text_input_handler={};
     result.runs=runs; result.value.run_styles=result.runs.entries[:runs.count];
     result.styled=styled; result.value.styled_runs=result.styled.entries[:styled.count];
     defer catch drop_description(result);
     result.semantic=ui::accessibility::copy_description(source.semantic_description,registry.app)!;
     if(result.semantic)result.value.semantic_description={.source=&result.semantic.value};
     result.value.event_listeners=el::clone_listeners(source.event_listeners,registry.app)!;
+    result.value.text_input_handler=el::clone_input_handler(source.text_input_handler,registry.app)!;
     if (source.shadow_styles.len)
     {
         result.value.shadow_styles=mem::new_array(ui::BoxShadow,source.shadow_styles.len);

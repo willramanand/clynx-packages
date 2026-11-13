@@ -1,5 +1,5 @@
-// Next-frame ownership/order adapted from pinned GPUI window.rs 1928–2085,
-// 2922–2944, Zed Industries f0d896f2c18a543335eb155f729d36b624695591,
+// Next-frame ownership/order adapted from pinned GPUI window.rs 1928-2085,
+// 2922-2944, Zed Industries f0d896f2c18a543335eb155f729d36b624695591,
 // Apache-2.0. Windows owns each queue; this C3 prototype uses foreground
 // timer deadlines for pacing, not a native display link. Accepted callbacks
 // run BEFORE composition, independently of GPU presentation success.

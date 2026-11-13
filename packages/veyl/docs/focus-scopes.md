@@ -25,5 +25,5 @@ removed/disabled/clipped scopes and repairs focus. Failed frames publish no focu
 trap changes. Trap boundaries cancel held activation and pending chords even when
 the focused element does not change.
 
-See [T138 evidence](validation-t138.md). Tab-group ordering, listeners and
+See [T138 evidence](validation-history.md#validation-t138). Tab-group ordering, listeners and
 accessibility integration keep INPUT-08 partial.

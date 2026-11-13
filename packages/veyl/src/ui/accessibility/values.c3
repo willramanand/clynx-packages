@@ -1,7 +1,7 @@
 // Selected GPUI Div/Drawable/Window accessibility integration, Zed Industries,
 // Apache-2.0, f0d896f2c18a543335eb155f729d36b624695591. Bounded C3 ownership.
 module ui::accessibility;
-import accessibility,gpui,ownership::lease @public,ui::elements @public;
+import accessibility,gpui,ownership::lease @public,ui::elements @public,text::editing @public;
 alias a11y=module accessibility;
 excuse { REGISTRY_CLOSED, HANDLER_BUSY, INVALID_SEMANTICS, STALE_SEMANTIC_SCOPE, STALE_SEMANTICS }
 const HANDLER_LIMIT=8;
@@ -18,6 +18,8 @@ struct Semantics
     a11y::LiveValue live;a11y::DirectionValue direction;
     RelationRef[RELATION_LIMIT] relations;uint relation_count;
     Handler[HANDLER_LIMIT] handlers;uint handler_count;
+    // Optional copied custom-editor selection; VALUE supplies its UTF8 bytes.
+    bool has_editor_text;text::editing::Selection editor_selection;
 }
 // Compact borrowed authoring view. No allocation owner lives in plain Element.
 // Strings, source spec and handler slice live through checked admission only.

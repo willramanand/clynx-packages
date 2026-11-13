@@ -4,7 +4,7 @@ T156–T159 final integrated verification: one immutable 627-input text-services
 
 31 review-eligible lexical methods only: TextSystem21, WindowTextSystem6, LineWrapper4. No percentage or total API denominator. Reporting transport, App integration and unreviewed frame/paint breadth are tracked separately.
 
-The [JSON review](text-service-parity-review.json) records exact inventory IDs, declarations, source hashes, signatures, concrete C3 behavior, intentional adaptations, remaining differences and operation-specific evidence. The primary agent accepted these scoped records into the method mapping after [final integration](validation-t156-t159.md). The fixed planning estimate is unchanged.
+The [JSON review](text-service-parity-review.json) records exact inventory IDs, declarations, source hashes, signatures, concrete C3 behavior, intentional adaptations, remaining differences and operation-specific evidence. The primary agent accepted these scoped records into the method mapping after [final integration](validation-history.md#validation-t156-t159). The fixed planning estimate is unchanged.
 
 Adapted means the selected operation exists within the explicit bounded C3 contract. Partial identifies a named behavior or outstanding integrated evidence. Missing identifies an absent published operation. Similar names and existing rendering substrates are not equivalent services.
 
@@ -58,7 +58,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Evidence:** [text_system.c3](../tests/unit/text_system.c3): Uninitialized/moved/thread/closed/stale service admission.; [text_system.c3](../tests/support/text_system.c3): Explicit face/source/line lifetime, capacities and source ten-font fallback order..
 
-**Later integration:** [Reporting lifecycle and frozen verification](validation-t160-t162.md).
+**Later integration:** [Reporting lifecycle and frozen verification](validation-history.md#validation-t160-t162).
 
 ### TextSystem::all_font_names
 
@@ -80,7 +80,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Evidence:** [text_system.c3](../tests/platform/windows/text_system.c3): font_loading tests native family/style preservation, repeated addition and rollback.; [text_system.c3](../tests/support/text_system.c3): font_loading tests invalid second source, native failure, cumulative64 limit and staged owner-capacity rollback..
 
-**Later integration:** [Reporting lifecycle and frozen verification](validation-t160-t162.md).
+**Later integration:** [Reporting lifecycle and frozen verification](validation-history.md#validation-t160-t162).
 
 ### TextSystem::get_font_for_id
 
@@ -120,7 +120,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.
 
-**Evidence:** [validation-t122.md](validation-t122.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored metric-font box, signed coordinates and fractional scale oracles.; [text_system.c3](../tests/support/text_system.c3): Authored metric-font box, signed coordinates and fractional scale oracles..
+**Evidence:** [validation-history.md#validation-t122](validation-history.md#validation-t122): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored metric-font box, signed coordinates and fractional scale oracles.; [text_system.c3](../tests/support/text_system.c3): Authored metric-font box, signed coordinates and fractional scale oracles..
 
 ### TextSystem::typographic_bounds
 
@@ -130,7 +130,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.
 
-**Evidence:** [validation-t122.md](validation-t122.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored m and zero contour widths18/8 at20px; missing scalar returns MISSING_GLYPH.; [text_system.c3](../tests/support/text_system.c3): Authored m and zero contour widths18/8 at20px; missing scalar returns MISSING_GLYPH..
+**Evidence:** [validation-history.md#validation-t122](validation-history.md#validation-t122): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored m and zero contour widths18/8 at20px; missing scalar returns MISSING_GLYPH.; [text_system.c3](../tests/support/text_system.c3): Authored m and zero contour widths18/8 at20px; missing scalar returns MISSING_GLYPH..
 
 ### TextSystem::advance
 
@@ -140,7 +140,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.
 
-**Evidence:** [validation-t122.md](validation-t122.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored m and zero advances20/10 at20px, distinct from contour bounds18/8.; [text_system.c3](../tests/support/text_system.c3): Authored m and zero advances20/10 at20px, distinct from contour bounds18/8..
+**Evidence:** [validation-history.md#validation-t122](validation-history.md#validation-t122): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored m and zero advances20/10 at20px, distinct from contour bounds18/8.; [text_system.c3](../tests/support/text_system.c3): Authored m and zero advances20/10 at20px, distinct from contour bounds18/8..
 
 ### TextSystem::layout_width
 
@@ -150,7 +150,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap after T155 fractional shaping. Do not substitute ideal primary advance or isolated glyph bounds.
 
-**Evidence:** [validation-t155.md](validation-t155.md): All four frozen O1 runtime modes; fractional shaping/cache evidence.; [fractional_text.c3](../tests/platform/windows/fractional_text.c3): 15.5px scalar width and feature-dependent actual shaping.; [text_system.c3](../tests/platform/windows/text_system.c3): Native calt/fallback width differs from primary advance; failure/cache/source cases..
+**Evidence:** [validation-history.md#validation-t155](validation-history.md#validation-t155): All four frozen O1 runtime modes; fractional shaping/cache evidence.; [fractional_text.c3](../tests/platform/windows/fractional_text.c3): 15.5px scalar width and feature-dependent actual shaping.; [text_system.c3](../tests/platform/windows/text_system.c3): Native calt/fallback width differs from primary advance; failure/cache/source cases..
 
 ### TextSystem::em_width
 
@@ -160,7 +160,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.
 
-**Evidence:** [validation-t122.md](validation-t122.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored m width18 at20px and13.95 at15.5px; differs from m advance.; [text_system.c3](../tests/support/text_system.c3): Authored m width18 at20px and13.95 at15.5px; differs from m advance..
+**Evidence:** [validation-history.md#validation-t122](validation-history.md#validation-t122): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored m width18 at20px and13.95 at15.5px; differs from m advance.; [text_system.c3](../tests/support/text_system.c3): Authored m width18 at20px and13.95 at15.5px; differs from m advance..
 
 ### TextSystem::em_advance
 
@@ -170,7 +170,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.
 
-**Evidence:** [validation-t122.md](validation-t122.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored m advance20 at20px and15.5 at15.5px; differs from m contour width.; [text_system.c3](../tests/support/text_system.c3): Authored m advance20 at20px and15.5 at15.5px; differs from m contour width..
+**Evidence:** [validation-history.md#validation-t122](validation-history.md#validation-t122): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored m advance20 at20px and15.5 at15.5px; differs from m contour width.; [text_system.c3](../tests/support/text_system.c3): Authored m advance20 at20px and15.5 at15.5px; differs from m contour width..
 
 ### TextSystem::ch_width
 
@@ -180,7 +180,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.
 
-**Evidence:** [validation-t122.md](validation-t122.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored zero width8 at20px and6.2 at15.5px; differs from zero advance.; [text_system.c3](../tests/support/text_system.c3): Authored zero width8 at20px and6.2 at15.5px; differs from zero advance..
+**Evidence:** [validation-history.md#validation-t122](validation-history.md#validation-t122): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored zero width8 at20px and6.2 at15.5px; differs from zero advance.; [text_system.c3](../tests/support/text_system.c3): Authored zero width8 at20px and6.2 at15.5px; differs from zero advance..
 
 ### TextSystem::ch_advance
 
@@ -190,7 +190,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.
 
-**Evidence:** [validation-t122.md](validation-t122.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored zero advance10 at20px and7.75 at15.5px; differs from zero contour width.; [text_system.c3](../tests/support/text_system.c3): Authored zero advance10 at20px and7.75 at15.5px; differs from zero contour width..
+**Evidence:** [validation-history.md#validation-t122](validation-history.md#validation-t122): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored zero advance10 at20px and7.75 at15.5px; differs from zero contour width.; [text_system.c3](../tests/support/text_system.c3): Authored zero advance10 at20px and7.75 at15.5px; differs from zero contour width..
 
 ### TextSystem::units_per_em
 
@@ -200,7 +200,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.
 
-**Evidence:** [validation-t122.md](validation-t122.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored design units1000; immutable face metrics are retained and reused.; [text_system.c3](../tests/support/text_system.c3): Authored design units1000; immutable face metrics are retained and reused..
+**Evidence:** [validation-history.md#validation-t122](validation-history.md#validation-t122): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored design units1000; immutable face metrics are retained and reused.; [text_system.c3](../tests/support/text_system.c3): Authored design units1000; immutable face metrics are retained and reused..
 
 ### TextSystem::cap_height
 
@@ -210,7 +210,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.
 
-**Evidence:** [validation-t122.md](validation-t122.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored cap-height700 design units; independent fractional scaling.; [text_system.c3](../tests/support/text_system.c3): Authored cap-height700 design units; independent fractional scaling..
+**Evidence:** [validation-history.md#validation-t122](validation-history.md#validation-t122): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored cap-height700 design units; independent fractional scaling.; [text_system.c3](../tests/support/text_system.c3): Authored cap-height700 design units; independent fractional scaling..
 
 ### TextSystem::x_height
 
@@ -220,7 +220,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.
 
-**Evidence:** [validation-t122.md](validation-t122.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored x-height500 design units; independent fractional scaling.; [text_system.c3](../tests/support/text_system.c3): Authored x-height500 design units; independent fractional scaling..
+**Evidence:** [validation-history.md#validation-t122](validation-history.md#validation-t122): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored x-height500 design units; independent fractional scaling.; [text_system.c3](../tests/support/text_system.c3): Authored x-height500 design units; independent fractional scaling..
 
 ### TextSystem::ascent
 
@@ -230,7 +230,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.
 
-**Evidence:** [validation-t122.md](validation-t122.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored positive ascent800 design units and fractional cases.; [text_system.c3](../tests/support/text_system.c3): Authored positive ascent800 design units and fractional cases..
+**Evidence:** [validation-history.md#validation-t122](validation-history.md#validation-t122): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored positive ascent800 design units and fractional cases.; [text_system.c3](../tests/support/text_system.c3): Authored positive ascent800 design units and fractional cases..
 
 ### TextSystem::descent
 
@@ -240,7 +240,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.
 
-**Evidence:** [validation-t122.md](validation-t122.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Native font metrics map the positive Windows descent into source negative design descent; at_size preserves that signed value.; [text_system.c3](../tests/support/text_system.c3): Native font metrics map the positive Windows descent into source negative design descent; at_size preserves that signed value..
+**Evidence:** [validation-history.md#validation-t122](validation-history.md#validation-t122): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Native font metrics map the positive Windows descent into source negative design descent; at_size preserves that signed value.; [text_system.c3](../tests/support/text_system.c3): Native font metrics map the positive Windows descent into source negative design descent; at_size preserves that signed value..
 
 ### TextSystem::baseline_offset
 
@@ -250,7 +250,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-operation gap found under the stated bounded Windows profile. Other platforms and broad font qualification remain deferred.
 
-**Evidence:** [validation-t122.md](validation-t122.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored custom line-height formula and invalid/nonfinite input guards.; [text_system.c3](../tests/support/text_system.c3): Authored custom line-height formula and invalid/nonfinite input guards..
+**Evidence:** [validation-history.md#validation-t122](validation-history.md#validation-t122): Recorded source/ownership/native evidence; this audit does not rerun it.; [metric-api-review.md](metric-api-review.md): Recorded source/ownership/native evidence; this audit does not rerun it.; [text_system.c3](../tests/platform/windows/text_system.c3): Authored custom line-height formula and invalid/nonfinite input guards.; [text_system.c3](../tests/support/text_system.c3): Authored custom line-height formula and invalid/nonfinite input guards..
 
 ### TextSystem::line_wrapper
 
@@ -290,7 +290,7 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Remaining:** No selected-service gap under explicit bounded ownership, global soft-boundary clamp and original-layout paint adaptations. Retained styled wrapped paint packets remain uncached; no independent multiline pixel or broad platform/performance/IME/accessibility qualification is claimed.
 
-**Evidence:** [Frozen combined verification](validation-t156-t159.md), plus six immutable focused native/portable O0/O1 variants; source LF styles, background segmentation, explicit zero/global clamp, native paint and failure-atomic cache journal.
+**Evidence:** [Frozen combined verification](validation-history.md#validation-t156-t159), plus six immutable focused native/portable O0/O1 variants; source LF styles, background segmentation, explicit zero/global clamp, native paint and failure-atomic cache journal.
 
 ### WindowTextSystem::layout_line
 
@@ -362,6 +362,6 @@ Main-thread checks, explicit clone/take/release and checked weak upgrades replac
 
 **Evidence:** [line_wrapper.c3](../tests/unit/line_wrapper.c3): Direction/affix/index/copied output admission.; [line_wrapper.c3](../tests/support/line_wrapper.c3): Worker-reported O1 safe=yes/no source strict-affix/floor,2:1 middle, style edits, grapheme/inline-element/indent, pool and error/lifetime cases.; [line_wrapper.c3](../tests/platform/windows/line_wrapper.c3): Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup..
 
-Final accepted records and remaining behavior are authoritative in the JSON review. Combined verification is recorded in [T156–T159 evidence](validation-t156-t159.md); earlier worker execution notes remain historical.
+Final accepted records and remaining behavior are authoritative in the JSON review. Combined verification is recorded in [T156–T159 evidence](validation-history.md#validation-t156-t159); earlier worker execution notes remain historical.
 
-T160–T162 accepts the two reporting-state records as scoped adapted after [final verification](validation-t160-t162.md); App delivery and complete styled paint are still separate.
+T160–T162 accepts the two reporting-state records as scoped adapted after [final verification](validation-history.md#validation-t160-t162); App delivery and complete styled paint are still separate.

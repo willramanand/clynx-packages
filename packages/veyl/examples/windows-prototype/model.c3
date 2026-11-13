@@ -23,7 +23,7 @@ struct Model
     Session* session; // Borrowed address-stable application owner; roots retire first.
     Screen screen; Skin skin; uint selected,job_item,progress,checksum,opened;
     bool[8] ready; bool running,dense,reduced_motion,preview;
-    edit::Buffer search;
+    edit::Buffer search,notes;
     char[160] folder_display;uint folder_display_length;bool export_selected;
     char[256] service_note;uint service_note_length,service_requests;
     Activity[10] activity; uint activity_count;
@@ -51,11 +51,12 @@ const ui::Action CHOOSE_FOLDER=(ui::Action)35;
 const ui::Action SHOW_ABOUT=(ui::Action)36;
 const ui::Action CHOOSE_EXPORT=(ui::Action)37;
 const ui::Action SEARCH=(ui::Action)50;
+const ui::Action NOTES=(ui::Action)51;
 const uint ITEM_ACTION=100;
 fn Model? initial_model()
 {
     Model value; value.ready[0]=true; value.ready[1]=true;
-    value.search=edit::buffer()!; return value;
+    value.search=edit::buffer()!;value.notes=edit::multiline_buffer("Session notes\nCapture a thought or the next action.")!; return value;
 }
 fn void Model.record(&self,uint item,ActivityKind kind,uint checksum=0)
 {

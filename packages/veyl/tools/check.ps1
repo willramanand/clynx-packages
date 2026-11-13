@@ -31,6 +31,15 @@ $uiSources = Get-ProjectSources $root $sourceConfig $sourceConfig.targets.$Targe
 $appSources = $uiSources
 $testingSources = $uiSources + @(Get-ChildItem "$root/src/testing" -Filter *.c3 -Recurse | Sort-Object FullName | ForEach-Object FullName)
 $fixtures = @(
+    @{ File = 'quit_capture_plain.c3'; Sources = $uiSources; Diagnostic = 'Disposable quit capture requires explicit adopt' },
+    @{ File = 'quit_capture_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable quit capture requires explicit clone_owned' },
+    @{ File = 'close_callback_capture_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable close capture requires adopt or clone' },
+    @{ File = 'fixed_window_observer_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable fixed window capture requires adopt or clone_owned' },
+    @{ File = 'fixed_window_subscription_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable fixed window capture requires adopt or clone_owned' },
+    @{ File = 'processor_capture_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable processor capture requires clone_owned' },
+    @{ File = 'processor_capture_bind.c3'; Sources = $uiSources; Diagnostic = 'Disposable processor captures require explicit adopt or bind_clone' },
+    @{ File = 'input_handler_capture_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable text-input capture requires clone_owned' },
+    @{ File = 'input_handler_capture_bind.c3'; Sources = $uiSources; Diagnostic = 'Disposable text-input captures require explicit adopt or bind_clone' },
     @{ File = 'action_payload_copy.c3'; Sources = $uiSources; Diagnostic = 'Disposable action payload requires adopt or clone_owned' },
     @{ File = 'action_payload_read.c3'; Sources = $uiSources; Diagnostic = 'Disposable action payload requires clone_owned' },
     @{ File = 'action_payload_without_clone.c3'; Sources = $uiSources; Diagnostic = 'Disposable action payload requires explicit clone' },

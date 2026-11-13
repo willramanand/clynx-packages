@@ -203,7 +203,7 @@ int platform_window_close_decision(NativeWindow* app,uint64_t identity,uint64_t 
     if (!on_thread(app) || !app->window || app->closed || !sequence || identity!=app->identity || sequence!=app->pending_close || (accept!=0 && accept!=1)) return 0;
     app->pending_close=0; app->input.dirty=1;
     // GPU/surface resources are retired by the C3 owner before DestroyWindow.
-    if (accept) app->closed=1;
+    if (accept) {app->closed=1;cancel_window_prompts(app);}
     return 1;
 }
 uint32_t platform_window_control_fact(uint32_t index) {

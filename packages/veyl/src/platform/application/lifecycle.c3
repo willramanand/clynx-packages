@@ -35,7 +35,7 @@ fn void? Runtime.start(&self)
     state.phase=Phase.STARTING; fault error;
     if (catch failure=invoke(self,{CallbackKind.LAUNCH,(gpui::action::Id)0})) error=failure;
     clear_launch(self);
-    if (error) { state.quit_deferred.cancel()!; state.quit_requested=false; state.phase=Phase.FAILED; return error~; }
+    if (error) { retire_power_source(state); state.quit_deferred.cancel()!; state.quit_requested=false; state.phase=Phase.FAILED; return error~; }
     state.phase=Phase.RUNNING;
 }
 fn void? Runtime.finish(&self)
@@ -44,11 +44,12 @@ fn void? Runtime.finish(&self)
     if (state.busy) return BUSY~;
     if (state.phase==Phase.FINISHED) return;
     if (state.phase!=Phase.RUNNING) return INVALID_PHASE~;
-    state.phase=Phase.FINISHING; state.quit_deferred.cancel()!; state.quit_requested=false;
+    state.phase=Phase.FINISHING; retire_power_source(state); state.quit_deferred.cancel()!; state.quit_requested=false;
     fault error;
     // Windows invokes its bool-returning quit callback after loop exit and
     // ignores that bool. It is not an application quit-veto protocol.
     if (catch failure=invoke(self,{CallbackKind.QUIT,(gpui::action::Id)0})) error=failure;
+    if (catch failure=self.app.shutdown()) { if (!error) error=failure; }
     state.phase=Phase.FINISHED;
     if (error) return error~;
 }

@@ -41,10 +41,23 @@ impl Cache {
             styles.push(style(&node.style)?);parents.push(node.parent);
         }
         let topology=self.parents!=parents;
+        let mut changed=Vec::new();
         if topology {
-            // Detach first so reparenting cannot leave a duplicate parent or cycle.
-            for &id in &self.ids {
-                if self.tree.child_count(id)!=0 {
+            // Children are ordered by packet index. A changed edge affects the
+            // ordered child lists of its old and new parents, including growth
+            // and removal. Unchanged subtrees keep their relations and caches.
+            changed.resize(self.parents.len().max(parents.len()),false);
+            for i in 1..changed.len() {
+                let old=self.parents.get(i);let new=parents.get(i);
+                if old!=new {
+                    if let Some(&parent)=old {changed[parent as usize]=true;}
+                    if let Some(&parent)=new {changed[parent as usize]=true;}
+                }
+            }
+            // Detach all changed old lists before any attachment, so moving a
+            // subtree cannot leave a duplicate parent or an intermediate cycle.
+            for (i,&id) in self.ids.iter().enumerate() {
+                if changed[i] && self.tree.child_count(id)!=0 {
                     self.tree.set_children(id,&[]).map_err(|_|2)?;
                     self.stats[3]=self.stats[3].saturating_add(1);
                 }
@@ -73,7 +86,7 @@ impl Cache {
         }
         if topology {
             for i in (0..nodes.len()).rev() {
-                if !children[i].is_empty() {
+                if changed[i] && !children[i].is_empty() {
                     let ids:Vec<_>=children[i].iter().map(|&child|self.ids[child]).collect();
                     self.tree.set_children(self.ids[i],&ids).map_err(|_|2)?;
                     self.stats[3]=self.stats[3].saturating_add(1);
@@ -206,6 +219,62 @@ mod tests {
             solve(&mut cache,&nodes,&meta,&mut Sample{sizes,fail:false});
         }
         assert!(cache.stats[0]>12 && cache.stats[1]>0 && cache.stats[3]>0);
+    }
+    #[test]
+    fn sparse_topology_changes_touch_only_affected_ordered_child_lists() {
+        let mut cache=Cache::new();
+        let mut nodes=vec![packet(u32::MAX,0.0,0.0)];
+        for _ in 0..4 {nodes.push(packet(0,0.0,0.0));}
+        for parent in 1..=4 {nodes.push(packet(parent,0.0,0.0));}
+        let mut meta=vec![MeasureMeta{dynamic:0,width:30.0,height:10.0};nodes.len()];
+        let mut sample=Sample{sizes:vec![Size{width:30.0,height:10.0};nodes.len()],fail:false};
+        solve(&mut cache,&nodes,&meta,&mut sample);let ids=cache.ids.clone();
+        // Move a leaf between branches. The root and other branches keep their
+        // child lists. The donor becomes a leaf, then regains its only child.
+        for parent in [3,4] {
+            let writes=cache.stats[3];nodes[8].parent=parent;
+            solve(&mut cache,&nodes,&meta,&mut sample);
+            assert_eq!(cache.stats[3]-writes,3);assert_eq!(cache.ids,ids);
+            for i in 0..nodes.len() {
+                let expected:Vec<_>=nodes.iter().enumerate().filter(|(_,n)|n.parent==i as u32).map(|(i,_)|cache.ids[i]).collect();
+                assert_eq!(cache.tree.children(cache.ids[i]).unwrap(),expected);
+            }
+        }
+        // Append a new branch with a child: only the root and added branch
+        // change. Removing them also detaches the disappearing nonleaf.
+        let writes=cache.stats[3];
+        nodes.push(packet(0,0.0,0.0));nodes.push(packet(9,0.0,0.0));
+        meta.resize(nodes.len(),meta[0]);sample.sizes.resize(nodes.len(),sample.sizes[0]);
+        solve(&mut cache,&nodes,&meta,&mut sample);
+        assert_eq!(cache.stats[3]-writes,3);assert_eq!(&cache.ids[..ids.len()],ids.as_slice());
+        let writes=cache.stats[3];nodes.truncate(9);meta.truncate(9);sample.sizes.truncate(9);
+        solve(&mut cache,&nodes,&meta,&mut sample);
+        assert_eq!(cache.stats[3]-writes,3);assert_eq!(cache.ids,ids);
+        let writes=cache.stats[3];let calls=cache.stats[4];
+        solve(&mut cache,&nodes,&meta,&mut sample);
+        assert_eq!(cache.stats[3],writes);assert_eq!(cache.stats[4],calls);
+        assert_eq!(cache.stats[0],11);assert_eq!(cache.stats[1],2);
+    }
+    #[test]
+    fn sparse_reparent_callback_failure_resets_cache_and_preserves_published_boxes() {
+        unsafe {
+            let handle=gpui_c3_layout_cache_create(1);
+            let mut nodes=[packet(u32::MAX,0.0,0.0),packet(0,0.0,0.0),packet(0,0.0,0.0)];
+            let meta=[MeasureMeta{dynamic:1,width:10.0,height:10.0};3];
+            let space=Space{width_kind:2,height_kind:2,width:0.0,height:0.0};
+            let mut sample=Sample{sizes:vec![Size{width:10.0,height:10.0};3],fail:false};
+            let context=&mut sample as *mut _ as *mut c_void;
+            let mut output=[BoxBounds::default();3];
+            assert_eq!(gpui_c3_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),3,&space,1.0,0,Some(measure),context,output.as_mut_ptr(),3),0);
+            let previous=output;nodes[2].parent=1;sample.fail=true;
+            assert_eq!(gpui_c3_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),3,&space,1.0,0,Some(measure),context,output.as_mut_ptr(),3),4);
+            compare(&output,&previous);
+            let cache=&*(handle as *const Cache);assert!(cache.ids.is_empty());assert_eq!(cache.stats[6],1);
+            sample.fail=false;
+            assert_eq!(gpui_c3_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),3,&space,1.0,0,Some(measure),context,output.as_mut_ptr(),3),0);
+            compare(&output,&solve(&mut *(handle as *mut Cache),&nodes,&meta,&mut sample));
+            gpui_c3_layout_cache_destroy(handle);
+        }
     }
     #[test]
     fn private_cache_admission_and_failure_leave_output_atomic_and_recover() {

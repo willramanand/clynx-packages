@@ -63,7 +63,7 @@ Source release, rollback and per-texel CPU/GPU behavior have focused evidence.
 Path gradients/materials, general raw-Lyon buffer import/option compatibility
 and broad live visual/performance qualification remain. The checked C3 interface
 is a bounded adaptation, not a complete upstream Rust ABI or VeryaOS fidelity
-claim. See [initial paths](validation-t95.md), [arcs/dashes](validation-t174-t175.md)
+claim. See [initial paths](validation-history.md#validation-t95), [arcs/dashes](validation-history.md#validation-t174-t175)
 and [retained framework services](retained-framework-services.md).
 
 Normal builds are offline. Fresh setup: `tools/bootstrap-path.ps1` fetches exact

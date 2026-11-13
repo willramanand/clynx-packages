@@ -12,7 +12,7 @@ fn typo::TextStyle style(text::Font font={})=>typo::text_refinement().font(font)
 fn el::Element label(uint key,String text="AB")=>el::box((el::Key)key,40).shaped_label(text,20,ui::rgb(0xffffff));
 fn void values_and_refinement()
 {
- check(st::LOW_FIELD_COUNT==60&&st::FIELD_COUNT==75&&st::ALL_FIELDS==((1UL<<60)-1),"Typography remains separate from the preserved low Style mask and explicit extended fields");
+ check(st::LOW_FIELD_COUNT==60&&(uint)st::Field.FONT==41&&(uint)st::Field.TEXT_RENDERING==59&&st::ALL_FIELDS==((1UL<<60)-1),"Typography preserves its existing field positions and low Style mask as other styles are appended");
  typo::TextStyle defaults=typo::text_style();check(defaults.size.unit==typo::SizeUnit.REMS&&defaults.size.value==1&&defaults.white_space==typo::WhiteSpace.NORMAL&&defaults.line_height_in_pixels(16)!!==26,"Source default1rem/phi/normal whitespace rounds after resolution");
  check(typo::text_refinement().text_xs().resolve()!!.resolve(16)!!.size==12&&typo::text_refinement().text_sm().resolve()!!.resolve(16)!!.size==14&&typo::text_refinement().text_3xl().resolve()!!.resolve(16)!!.size==30,"Source typography scale remains rem-based under explicit caller rem size");
  check(typo::text_refinement().text_2xl().resolve()!!.resolve(20)!!.size==30,"Changing rem basis changes authored rem size without hidden global state");

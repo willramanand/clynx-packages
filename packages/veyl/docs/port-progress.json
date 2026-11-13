@@ -16,7 +16,7 @@
           "criterion": "Checked typed entity read/update and generational identities",
           "earned": true,
           "evidence": [
-            "docs/validation-t7.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -24,7 +24,7 @@
           "criterion": "Explicit owned entity clone/take/replace/weak lifecycle",
           "earned": true,
           "evidence": [
-            "docs/validation-t53.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -32,7 +32,7 @@
           "criterion": "Reservations and checked construction",
           "earned": true,
           "evidence": [
-            "docs/validation-t54.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -40,7 +40,7 @@
           "criterion": "Weak coalesced observations and final release watches",
           "earned": true,
           "evidence": [
-            "docs/validation-t50.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -48,7 +48,7 @@
           "criterion": "App globals and owned services",
           "earned": true,
           "evidence": [
-            "docs/validation-t51.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -56,7 +56,7 @@
           "criterion": "Typed copied/owned event delivery and cancellation",
           "earned": true,
           "evidence": [
-            "docs/validation-t52.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -64,8 +64,8 @@
           "criterion": "Ordered effects with callback faults and deferred lifetime cleanup",
           "earned": true,
           "evidence": [
-            "docs/validation-t52.md",
-            "docs/validation-t55.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -73,14 +73,14 @@
           "criterion": "Full common AppContext construction/update/read facade",
           "earned": true,
           "evidence": [
-            "docs/validation-t137.md",
-            "docs/validation-t142.md",
-            "docs/validation-t146.md",
-            "docs/validation-t148.md",
-            "docs/validation-t150.md",
-            "docs/validation-t151.md",
-            "docs/validation-t153.md",
-            "docs/validation-t154.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -106,7 +106,7 @@
           "criterion": "Keyed element phases and atomic scene/input identity publication",
           "earned": true,
           "evidence": [
-            "docs/validation-t8.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -114,7 +114,7 @@
           "criterion": "Owned custom request/measure/prepaint/paint states and subtrees",
           "earned": true,
           "evidence": [
-            "docs/validation-t92.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -122,7 +122,7 @@
           "criterion": "Consumed components and typed entity-backed views",
           "earned": true,
           "evidence": [
-            "docs/validation-t90.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -130,7 +130,7 @@
           "criterion": "AnyView/AnyWeakView heterogeneous ownership and downcasts",
           "earned": true,
           "evidence": [
-            "docs/validation-t91.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -138,7 +138,7 @@
           "criterion": "Prepared AnyElement ownership and checked payload scopes",
           "earned": true,
           "evidence": [
-            "docs/validation-t92.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -146,7 +146,7 @@
           "criterion": "Committed per-window entity/global dependencies",
           "earned": true,
           "evidence": [
-            "docs/validation-t93.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -154,8 +154,8 @@
           "criterion": "Manual AnyElement root/layout/offset/phase facade",
           "earned": true,
           "evidence": [
-            "docs/validation-t176-t177.md",
-            "docs/validation-t178-t187.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -169,8 +169,8 @@
           "criterion": "Anchored/deferred element and complete canvas facade",
           "earned": true,
           "evidence": [
-            "docs/validation-t174-t175.md",
-            "docs/validation-t176-t177.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -190,7 +190,7 @@
           "criterion": "Default native flex layout with grow/shrink/wrap and constraints",
           "earned": true,
           "evidence": [
-            "docs/validation-t88.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -198,7 +198,7 @@
           "criterion": "Logical sizing, signed margins, insets and absolute positioning",
           "earned": true,
           "evidence": [
-            "docs/validation-t87.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -206,7 +206,7 @@
           "criterion": "Rich grid style/placement and native standalone engine",
           "earned": true,
           "evidence": [
-            "docs/validation-t87.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -214,7 +214,7 @@
           "criterion": "Dynamic intrinsic text/image/custom measurement",
           "earned": true,
           "evidence": [
-            "docs/validation-t89.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -222,7 +222,7 @@
           "criterion": "Copied rich style and absolute-edge device-pixel conversion",
           "earned": true,
           "evidence": [
-            "docs/validation-t87.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -230,7 +230,7 @@
           "criterion": "Frame/list geometry and staged rollback integration",
           "earned": true,
           "evidence": [
-            "docs/validation-t88.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -268,7 +268,7 @@
           "criterion": "Typed normalized named keys and key/text decision protocol",
           "earned": true,
           "evidence": [
-            "docs/validation-t42.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -276,7 +276,7 @@
           "criterion": "Scoped actions, predicates, layered keymaps and chords",
           "earned": true,
           "evidence": [
-            "docs/validation-t46.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -284,7 +284,7 @@
           "criterion": "Logical keyboard maps and standalone modifiers/deadlines",
           "earned": true,
           "evidence": [
-            "docs/validation-t50.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -292,7 +292,7 @@
           "criterion": "Keyed pointer/keyboard activation and basic focus traversal",
           "earned": true,
           "evidence": [
-            "docs/validation-t10.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -300,7 +300,7 @@
           "criterion": "Grapheme editing, selections and bounded history",
           "earned": true,
           "evidence": [
-            "docs/validation-t19.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -308,7 +308,7 @@
           "criterion": "Owned IME transport, provisional editing and candidate adapter",
           "earned": true,
           "evidence": [
-            "docs/validation-t23.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -350,7 +350,7 @@
           "criterion": "DirectWrite single-line shaping/fallback/grayscale raster and geometry",
           "earned": true,
           "evidence": [
-            "docs/validation-t12.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -358,7 +358,7 @@
           "criterion": "Copied font-family/weight/slant/stretch selection across paint and geometry",
           "earned": true,
           "evidence": [
-            "docs/validation-t96.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -366,7 +366,7 @@
           "criterion": "Bundled font registration/providers and enumeration",
           "earned": true,
           "evidence": [
-            "docs/validation-t97.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -374,9 +374,9 @@
           "criterion": "Rich styled spans and shaping features",
           "earned": true,
           "evidence": [
-            "docs/validation-t107.md",
-            "docs/validation-t108.md",
-            "docs/validation-t109.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -384,14 +384,14 @@
           "criterion": "Native line wrapping/truncation and paragraph layout",
           "earned": true,
           "evidence": [
-            "docs/validation-t112.md",
-            "docs/validation-t113.md",
-            "docs/validation-t114.md",
-            "docs/validation-t115.md",
-            "docs/validation-t116.md",
-            "docs/validation-t117.md",
-            "docs/validation-t118.md",
-            "docs/validation-t119.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -399,9 +399,9 @@
           "criterion": "Line-height, spacing and typographic decoration controls",
           "earned": true,
           "evidence": [
-            "docs/validation-t109.md",
-            "docs/validation-t110.md",
-            "docs/validation-t111.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -419,18 +419,18 @@
           "criterion": "Full font metrics/text cache and font fallback facade",
           "earned": true,
           "evidence": [
-            "docs/validation-t135.md",
-            "docs/validation-t141.md",
-            "docs/validation-t145.md",
-            "docs/validation-t149.md",
-            "docs/validation-t155.md",
-            "docs/validation-t156-t159.md",
-            "docs/validation-t121.md",
-            "docs/validation-t123.md",
-            "docs/validation-t126.md",
-            "docs/validation-t128.md",
-            "docs/validation-t130.md",
-            "docs/validation-t160-t162.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
             "docs/validation-automatic-window-text.md"
           ]
         },
@@ -457,7 +457,7 @@
           "criterion": "Instanced ordered scene, linear color and sRGB output",
           "earned": true,
           "evidence": [
-            "docs/validation-t24.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -465,7 +465,7 @@
           "criterion": "Rounded fills/inward borders and rectangular clipping",
           "earned": true,
           "evidence": [
-            "docs/validation-t32.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -473,8 +473,8 @@
           "criterion": "Owned images, RGBA/QOI and Windows PNG/JPEG decode",
           "earned": true,
           "evidence": [
-            "docs/validation-t36.md",
-            "docs/validation-t103.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -482,8 +482,8 @@
           "criterion": "Lyon path fill/stroke/curves/transforms and clipped triangle painting",
           "earned": true,
           "evidence": [
-            "docs/validation-t95.md",
-            "docs/validation-t103.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -497,9 +497,9 @@
           "criterion": "SVG/icon asset rendering and providers",
           "earned": true,
           "evidence": [
-            "docs/validation-t104.md",
-            "docs/validation-t105.md",
-            "docs/validation-t106.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -507,8 +507,8 @@
           "criterion": "Gradient/underline/polychrome and richer primitive surface",
           "earned": false,
           "evidence": [
-            "docs/validation-t99.md",
-            "docs/validation-t103.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -516,10 +516,10 @@
           "criterion": "Shadows, asymmetric corners/borders and richer masks",
           "earned": true,
           "evidence": [
-            "docs/validation-t100.md",
-            "docs/validation-t101.md",
-            "docs/validation-t102.md",
-            "docs/validation-t103.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -545,7 +545,7 @@
           "criterion": "Typed foreground tasks with checked polling/results",
           "earned": true,
           "evidence": [
-            "docs/validation-t57.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -553,8 +553,8 @@
           "criterion": "Deferred callbacks and foreground timers",
           "earned": true,
           "evidence": [
-            "docs/validation-t55.md",
-            "docs/validation-t56.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -562,7 +562,7 @@
           "criterion": "Real background CPU workers and explicit ownership",
           "earned": true,
           "evidence": [
-            "docs/validation-t58.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -570,7 +570,7 @@
           "criterion": "Resumable background futures and wakes",
           "earned": true,
           "evidence": [
-            "docs/validation-t59.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -578,8 +578,8 @@
           "criterion": "Independent background deadlines and weighted priorities",
           "earned": true,
           "evidence": [
-            "docs/validation-t60.md",
-            "docs/validation-t61.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -587,8 +587,8 @@
           "criterion": "Dedicated workers with managed session-local resources",
           "earned": true,
           "evidence": [
-            "docs/validation-t62.md",
-            "docs/validation-t63.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -596,7 +596,7 @@
           "criterion": "Delayed task rendezvous and checked cross-thread handoff",
           "earned": true,
           "evidence": [
-            "docs/validation-t64.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -628,9 +628,9 @@
           "criterion": "Two-axis nested scrolling and checked scroll handles/queries",
           "earned": true,
           "evidence": [
-            "docs/validation-t69.md",
-            "docs/validation-t70.md",
-            "docs/validation-t71.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -638,13 +638,13 @@
           "criterion": "Uniform list virtualization/sizing/measurement/decorations",
           "earned": true,
           "evidence": [
-            "docs/validation-t72.md",
-            "docs/validation-t73.md",
-            "docs/validation-t74.md",
-            "docs/validation-t75.md",
-            "docs/validation-t76.md",
-            "docs/validation-t77.md",
-            "docs/validation-t78.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -652,9 +652,9 @@
           "criterion": "Variable-height indices and lazy discovery/measurement",
           "earned": true,
           "evidence": [
-            "docs/validation-t79.md",
-            "docs/validation-t80.md",
-            "docs/validation-t81.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -662,8 +662,8 @@
           "criterion": "Transactional readiness/pending anchors and settlement",
           "earned": true,
           "evidence": [
-            "docs/validation-t82.md",
-            "docs/validation-t83.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {
@@ -686,7 +686,7 @@
           "criterion": "Retained typed multi-window root ownership and contexts",
           "earned": true,
           "evidence": [
-            "docs/validation-t93.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -694,7 +694,7 @@
           "criterion": "Native Host ownership/routed events and close/present protocol",
           "earned": true,
           "evidence": [
-            "docs/validation-t94.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -702,8 +702,8 @@
           "criterion": "Native options/chrome/fullscreen/displays/DPI",
           "earned": true,
           "evidence": [
-            "docs/validation-t139.md",
-            "docs/validation-t167-t169.md",
+            "docs/validation-history.md",
+            "docs/validation-history.md",
             "docs/validation-windows-interaction.md",
             "docs/validation-windows-movable.md",
             "docs/validation-window-backgrounds.md",
@@ -805,7 +805,7 @@
           "criterion": "Portable stable roles/properties/semantic tree",
           "earned": true,
           "evidence": [
-            "docs/validation-t176-t177.md"
+            "docs/validation-history.md"
           ]
         },
         {
@@ -846,8 +846,8 @@
           "criterion": "Focused checked/unchecked ownership/ABI/compile-fail infrastructure",
           "earned": true,
           "evidence": [
-            "docs/validation-t95.md",
-            "docs/validation-t103.md"
+            "docs/validation-history.md",
+            "docs/validation-history.md"
           ]
         },
         {

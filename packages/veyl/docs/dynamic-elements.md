@@ -71,4 +71,4 @@ request/prepaint/paint and root/offset/focus operations, retained view/window
 dependencies, accessibility and full GPUI parity remain open. Main-thread checks
 also run in unchecked builds; they do not establish memory safety, implicit
 destructors, compiler-enforced moves or OS sandboxing. See
-[T92 validation](validation-t92.md) and the [contract ledger](api-audit.md).
+[T92 validation](validation-history.md#validation-t92) and the [contract ledger](api-audit.md).

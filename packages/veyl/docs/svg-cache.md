@@ -27,6 +27,10 @@ Default limits retain 16 parsed documents and 32 raster images; each limit may b
 1–32. Least-recently-used entries are evicted on successful admission. A document
 eviction drops all of its raster variants; a raster eviction may keep the parsed
 document for another size. Hits refresh both image and document recency.
+Raster sizes share the static image bound of 4096 per dimension. Large cached
+rasters use existing lazy atlas pages only when painted; cache close does not
+retire copied frame pages. Entry limits do not impose an aggregate raster byte
+budget across retained images.
 Returned image snapshots remain valid after eviction, invalidate, clear or close,
 until their own leases retire. Closing their image registry with live owners still
 rejects. A frame that already admitted an image can finish after cache retirement.
@@ -58,6 +62,6 @@ is admitted. Diagnostic counters saturate rather than wrap. These are behavior
 counters, not timing, memory, frame-rate or idle-performance measurements.
 
 See [source ownership](asset-sources.md), [static SVG subset](svg-assets.md) and
-[T106 evidence](validation-t106.md). Automatic DPI/supersampling, SVG text/filters/
+[T106 evidence](validation-history.md#validation-t106). Automatic DPI/supersampling, SVG text/filters/
 embedded rasters, generic asynchronous Asset/CachedLoad, source hot-reload/watch
 services, App integration and broader qualification remain open.

@@ -8,6 +8,7 @@ fn bool? same_cache_semantics(Owned* a,Owned* b) @private @noinline
 {
     if(!a||!b)return a==b;
     Semantics* x=&a.value;Semantics* y=&b.value;
+    if(x.has_editor_text!=y.has_editor_text || x.editor_selection.anchor!=y.editor_selection.anchor || x.editor_selection.caret!=y.editor_selection.caret)return false;
     if(x.has_role!=y.has_role || x.role!=y.role || x.active_descendant!=y.active_descendant || x.string_mask!=y.string_mask || x.flags!=y.flags || x.builtin_actions!=y.builtin_actions || x.relation_count!=y.relation_count || x.handler_count!=y.handler_count)return false;
     for(uint i=0;i<x.strings.len;i++)if(x.strings[i]!=y.strings[i])return false;
     for(uint i=0;i<x.numbers.len;i++)if(x.numbers[i].present!=y.numbers[i].present || x.numbers[i].value!=y.numbers[i].value)return false;

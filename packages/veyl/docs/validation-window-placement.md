@@ -43,7 +43,7 @@ All 67 tooling tests pass, as do the updated progress-ledger test and API
 inventory check (76 reviewed mappings).
 
 WINDOW-03 is earned for the implemented/executed native API and transport scope.
-Evidence: `validation-t139.md`, `validation-t167-t169.md`,
+Evidence: `validation-history.md#validation-t139`, `validation-history.md#validation-t167-t169`,
 `validation-windows-interaction.md`, `validation-windows-movable.md`,
 `validation-window-backgrounds.md` and this report. WINDOW-05 stays unearned;
 visible placement, multi-window interaction, monitor movement/DPI and snap are

@@ -19,9 +19,11 @@ New-Item -ItemType Directory -Path $output -Force | Out-Null
 
 $sources=if($waveState){@(Get-VerificationSources $root $waveState 'runtime' -Relative)}else{@(Get-ProjectSources $root $config $backend | ForEach-Object {[IO.Path]::GetRelativePath($root,$_).Replace('\','/')})}
 $sources=@($sources | Where-Object {!$_.StartsWith('src/kit/')})
-$examples=@('examples/windows-prototype/model.c3','examples/windows-prototype/motion.c3','examples/windows-prototype/native_modal.c3','examples/windows-prototype/screens.c3','examples/windows-prototype/app.c3','examples/windows-prototype/services.c3','tests/renderer/prototype_idle.c3')
+$examples=@('examples/windows-prototype/notes.c3','examples/windows-prototype/model.c3','examples/windows-prototype/motion.c3','examples/windows-prototype/native_modal.c3','examples/windows-prototype/screens.c3','examples/windows-prototype/app.c3','examples/windows-prototype/services.c3','tests/renderer/prototype_idle.c3')
 $safety=if($Unchecked){'--safe=no'}else{'--safe=yes'}
 $hashed=@($sources)+$examples+$nativePaths+@('config/targets.json','src/render/wgpu/shaders/quad.wgsl','examples/windows-prototype/assets/sample-pack.txt')
+$hashed+=@('examples/windows-prototype/assets/preview.gif','native/image/Cargo.toml','native/image/Cargo.lock','native/image/pin.json')
+$hashed+=@(Get-ChildItem "$inputRoot/native/image/src","$inputRoot/native/image/tests" -File -Recurse | ForEach-Object {[IO.Path]::GetRelativePath($inputRoot,$_.FullName).Replace('\','/')})
 $hashed+=@(Get-ChildItem "$inputRoot/src/platform/windows/native" -Filter '*.h' -Recurse | ForEach-Object {[IO.Path]::GetRelativePath($inputRoot,$_.FullName).Replace('\','/')})
 $hashed+=@('examples/windows-prototype/prototype.manifest','.local/wgpu/include/webgpu/wgpu.h','.local/wgpu/include/webgpu/webgpu.h')
 if($waveState){$hashed+=@($waveState.Data.files.path)}
@@ -89,6 +91,13 @@ try {
     if($child.ExitCode){throw "Hidden idle observation failed: $($child.ExitCode). See $stderr"}
     $content=Read-IdleLog $stdout
     $components=[regex]::Match($content,'(?m)^MEMORY_COMPONENTS (.+)$').Groups[1].Value|ConvertFrom-Json
+    $rendererStaging=@([regex]::Matches($content,'(?m)^RENDERER_STAGING (.+)$')|ForEach-Object{$_.Groups[1].Value|ConvertFrom-Json})
+    if($components.PSObject.Properties.Name -contains 'renderer_quad_bytes') {
+        if($rendererStaging.Count -ne $components.window_count){throw 'Missing per-window renderer staging metrics.'}
+        foreach($entry in $rendererStaging) {
+            if($entry.capacity -lt 0 -or $entry.bytes -ne $entry.capacity*$components.renderer_quad_bytes){throw 'Invalid renderer staging allocation metric.'}
+        }
+    }
     $stages=@([regex]::Matches($content,'(?m)^MEMORY_STAGE (.+)$')|ForEach-Object{$_.Groups[1].Value|ConvertFrom-Json})
     $adapters=@([regex]::Matches($content,'(?m)^ADAPTER (.+)$')|ForEach-Object{$_.Groups[1].Value|ConvertFrom-Json})
     $adapter=if($adapters.Count){$adapters[0]}else{$null}
@@ -128,7 +137,7 @@ try {
     if($peakWorking -le 0 -or $peakPrivate -le 0){throw 'Missing process memory counters.'}
     foreach($record in $records){if((Get-FileHash "$inputRoot/$($record.path)" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $record.sha256){throw "Idle observation input changed during measurement: $($record.path)"}}
     $scope=if($hostWorkbench){'Two hidden Host-owned workbench windows, shared model/root ownership, observed unique device identities and initial presentations; shared and isolated runs use the same binary. Sampled idle interval only; no visible-compositor or final performance-budget qualification.'}else{'Historical hidden owned window; one initial GPU presentation, no visible/active window; not visible-compositor qualification'}
-    $report=[ordered]@{requested_backend=$BackendSelection;device_sharing=$sharing;isolated_devices_requested=$IsolatedDevices.IsPresent;wave_manifest_sha256=$manifestHash;measurement_script_sha256=(Get-FileHash $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();scope=$scope;binary_sha256=(Get-FileHash "$output/prototype-idle.exe" -Algorithm SHA256).Hash.ToLowerInvariant();logical_processors=[Environment]::ProcessorCount;sample_seconds=$seconds;cpu_seconds=$cpu;cpu_percent_one_core=100*$cpu/$seconds;cpu_percent_normalized=100*$cpu/$seconds/[Environment]::ProcessorCount;peak_sampled_working_set_bytes=$peakWorking;peak_sampled_private_bytes=$peakPrivate;components=$components;adapter=$adapter;adapters=$adapters;memory_stages=$stages;observed=$observed;samples=$samples}
+    $report=[ordered]@{requested_backend=$BackendSelection;device_sharing=$sharing;isolated_devices_requested=$IsolatedDevices.IsPresent;wave_manifest_sha256=$manifestHash;measurement_script_sha256=(Get-FileHash $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();scope=$scope;binary_sha256=(Get-FileHash "$output/prototype-idle.exe" -Algorithm SHA256).Hash.ToLowerInvariant();logical_processors=[Environment]::ProcessorCount;sample_seconds=$seconds;cpu_seconds=$cpu;cpu_percent_one_core=100*$cpu/$seconds;cpu_percent_normalized=100*$cpu/$seconds/[Environment]::ProcessorCount;peak_sampled_working_set_bytes=$peakWorking;peak_sampled_private_bytes=$peakPrivate;components=$components;renderer_staging=$rendererStaging;adapter=$adapter;adapters=$adapters;memory_stages=$stages;observed=$observed;samples=$samples}
     [IO.File]::WriteAllText("$output/idle-report-$tag.json",($report|ConvertTo-Json -Depth 8))
     if($BackendSelection -eq 'Auto'){Copy-Item -LiteralPath "$output/idle-report-$tag.json" -Destination "$output/idle-report.json" -Force}
     $report.Remove('samples');$report|ConvertTo-Json -Depth 5

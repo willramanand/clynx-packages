@@ -58,6 +58,6 @@ default/refinement facade. [Wavy drawing and explicit exclusions](underlines.md)
 are available at 1x; automatic ink discovery, wrapping/truncation,
 color glyphs, fractional font size, other-platform text and broad qualification
 remain. Tracking adds no separate GPUI checklist point. See
-[T110 evidence](validation-t110.md), Microsoft's
+[T110 evidence](validation-history.md#validation-t110), Microsoft's
 [uniform line-spacing contract](https://learn.microsoft.com/en-us/windows/win32/api/dwrite/nf-dwrite-idwritetextformat-setlinespacing)
 and [character-spacing contract](https://learn.microsoft.com/en-us/windows/win32/api/dwrite_1/nf-dwrite_1-idwritetextlayout1-setcharacterspacing).

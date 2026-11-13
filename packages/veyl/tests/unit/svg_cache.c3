@@ -88,6 +88,33 @@ fn void eviction()
     a.release()!!; b.release()!!; c.release()!!; again.release()!!; close(rig);
     check(raw::live() == native,"LRU scenarios balance native parsed lifetimes");
 }
+fn void large_pages()
+{
+    usz native=raw::live(); Rig* rig=open();
+    image::Atlas* atlas=mem::new(image::Atlas); defer mem::free(atlas); atlas.reset()!!;
+    check(!atlas.pages()!!.len && !atlas.extra_bytes,"Unrequested large SVG storage does not enlarge the default atlas");
+    image::Owner color=rig.cache.rasterize("a.svg",{1024,768})!!;
+    image::Owner same=rig.cache.rasterize("a.svg",{1024,768})!!;
+    image::Owner mask=rig.cache.rasterize("a.svg",{768,1024},svg::Mode.ALPHA)!!;
+    check(id(color) == id(same) && rig.cache.stats()!!.loads == 1 && rig.cache.stats()!!.rasters == 2,"Large SVG cache keys deduplicate exact sizes and share the parsed document across modes");
+    ulong clock=rig.cache.clock;
+    check(@fault_is(rig.cache.rasterize("b.svg",{image::MAX_DIMENSION+1,768}),svg::INVALID_SVG) && rig.cache.clock == clock && rig.cache.stats()!!.loads == 1,"Oversized cache requests reject before provider work or LRU mutation");
+    image::Run color_run=atlas.prepare(color)!!;
+    image::Run same_run=atlas.prepare(same)!!;
+    image::Run mask_run=atlas.prepare(mask)!!;
+    check(color_run.page == 1 && same_run.page == 1 && mask_run.page == 2 && atlas.pages()!!.len == 2 && atlas.extra_bytes == 2*1024*768*4,"Large SVGs use bounded lazy pages and immutable image identity deduplication");
+    rig.cache.close()!!; rig.sources.close()!!;
+    check(raw::live() == native && @fault_is(rig.weak.upgrade(),assets::REGISTRY_CLOSED),"Cache close releases parsed trees and provider pins independently of returned rasters");
+    check(color.size()!!.width == 1024 && mask.size()!!.height == 1024,"Returned large rasters survive source and cache close");
+    color.release()!!; same.release()!!; mask.release()!!; rig.images.close()!!;
+    image::Page page=atlas.page(color_run.page)!!;
+    check(page.width == 1024 && page.height == 768 && page.pixels[0] == 255 && page.pixels[3] == 128,"Lazy page pixels survive all SVG/image source owners");
+    page=atlas.page(mask_run.page)!!;
+    check(page.width == 768 && page.height == 1024 && page.pixels[1] == 255 && page.pixels[3] == 128,"Alpha raster keeps its exact separate page geometry and pixels");
+    atlas.reset()!!;
+    check(!atlas.pages()!!.len && !atlas.extra_bytes && @fault_is(atlas.validate(color_run),image::STALE_RUN),"Atlas reset retires large SVG page storage and run provenance");
+    atlas.close()!!; close(rig);
+}
 fn void failures()
 {
     usz native=raw::live(); Rig* rig=open({1,1});
@@ -95,19 +122,19 @@ fn void failures()
     image::Owner[] fill=mem::new_array(image::Owner,63); defer mem::free(fill); char[4] white={255,255,255,255};
     foreach (&value : fill) *value=image::rgba(&rig.images,1,1,white[..])!!;
     ulong clock=rig.cache.clock;
-    check(@fault_is(rig.cache.rasterize("b.svg",{8,8}),ownership::CAPACITY) && rig.cache.clock == clock && raw::live() == native+1,"Full image registry fails before eviction and releases temporary parsed source");
+    check(@fault_is(rig.cache.rasterize("b.svg",{1024,768}),ownership::CAPACITY) && rig.cache.clock == clock && raw::live() == native+1,"Full image registry fails large raster admission before eviction and releases temporary parsed source");
     image::Owner still=rig.cache.rasterize("a.svg",{8,8})!!; check(id(still) == id(a),"Failed miss retains valid cached raster"); still.release()!!;
-    fill[0].release()!!; image::Owner b=rig.cache.rasterize("b.svg",{8,8})!!;
+    fill[0].release()!!; image::Owner b=rig.cache.rasterize("b.svg",{1024,768})!!;
     foreach (&value : fill) if (value.registry) value.release()!!;
     a.release()!!; b.release()!!; close(rig);
     rig=open({1,1});
     image::Owner seed=image::rgba(&rig.images,1,1,white[..])!!;
     image::Owner[] clones=mem::new_array(image::Owner,254); defer mem::free(clones);
     foreach (&value : clones) *value=seed.clone()!!;
-    check(@fault_is(rig.cache.rasterize("a.svg",{8,8}),ownership::CAPACITY) && raw::live() == native && !rig.cache.clock,"Caller output-lease failure rolls back both new image and parsed document");
-    clones[0].release()!!; a=rig.cache.rasterize("a.svg",{8,8})!!;
+    check(@fault_is(rig.cache.rasterize("a.svg",{1024,768}),ownership::CAPACITY) && raw::live() == native && !rig.cache.clock,"Caller output-lease failure rolls back both new large image and parsed document");
+    clones[0].release()!!; a=rig.cache.rasterize("a.svg",{1024,768})!!;
     clock=rig.cache.clock;
-    check(@fault_is(rig.cache.rasterize("a.svg",{8,8}),ownership::CAPACITY) && rig.cache.clock == clock,"Hit clone admission failure preserves cache/LRU");
+    check(@fault_is(rig.cache.rasterize("a.svg",{1024,768}),ownership::CAPACITY) && rig.cache.clock == clock,"Large raster hit clone admission failure preserves cache/LRU");
     foreach (&value : clones) if (value.registry) value.release()!!;
     seed.release()!!; a.release()!!; close(rig);
     rig=open({1,1});
@@ -198,6 +225,6 @@ fn void frames()
 }
 fn void run()
 {
-    basics(); eviction(); failures(); callbacks(); guards(); frames();
+    basics(); eviction(); large_pages(); failures(); callbacks(); guards(); frames();
     io::printn("SVG cache V138 checks passed: provider/parse/raster deduplication, exact keys, independent output leases, paired LRU/invalidation, callback guards, atomic resource admission and native cleanup");
 }

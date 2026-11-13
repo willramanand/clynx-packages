@@ -38,7 +38,7 @@ happens once when emitting the quad. No performance improvement is claimed; futu
 material batching/storage changes need measurements. Triangle/image/text/solid
 modes reject incompatible gradient payloads.
 
-See [T99 validation](validation-t99.md). Dithering, multi-stop/radial gradients,
+See [T99 validation](validation-history.md#validation-t99). Dithering, multi-stop/radial gradients,
 pattern/checkerboard backgrounds, complete Background/opacity/refinement APIs,
 gradient path fills and broad visual/performance qualification remain. The actual
 headless GPU pipeline validates; GPU pixel readback and live presentation have not

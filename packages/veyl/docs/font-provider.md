@@ -52,4 +52,4 @@ There is no automatic global Atlas/Element rebinding or OS font-database refresh
 [Copied available-family snapshots](font-names.md) include the current provider.
 Broader glyph/row/paint
 services and platform/language/DPI/IME/accessibility/performance qualification
-remain. See [T130 evidence](validation-t130.md).
+remain. See [T130 evidence](validation-history.md#validation-t130).

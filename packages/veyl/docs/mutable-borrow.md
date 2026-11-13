@@ -27,4 +27,4 @@ observer work queued for a later wave.
 
 This differs from ordinary `@update`: its Context setters retain their original
 notification semantics. It adds no implicit destructor, compiler-enforced move,
-shared-thread ownership or memory-safety guarantee. See [evidence](validation-t150.md).
+shared-thread ownership or memory-safety guarantee. See [evidence](validation-history.md#validation-t150).

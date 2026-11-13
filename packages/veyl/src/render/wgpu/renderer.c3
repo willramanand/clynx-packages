@@ -51,7 +51,9 @@ struct State @private
     bool adapter_callback_seen;
     bool device_callback_seen;
     input::Size input;
-    Quad[QUAD_CAPACITY] staging;
+    // CPU upload conversion scratch grows only with the admitted scene's high
+    // water count. Owning slice: whole-State recovery takes it by copy+clear.
+    Quad[] staging;
 }
 struct Renderer { State* state; }
 alias RendererRegistry = lease::Registry{Renderer};
@@ -105,6 +107,7 @@ fn void destroy(State* state) @private
     }
     release_device_context(state.context);
     win::close(&state.window);
+    mem::free(state.staging);
     mem::free(state);
 }
 
@@ -160,6 +163,7 @@ fn void device_lost(w::WGPUDevice* device, w::WGPUDeviceLostReason reason, w::WG
                     void* data, void* unused) @private
 {
     DeviceContext* context = data;
+    (void)context.lost.add(1);
     (void)context.errors.add(1);
 }
 
@@ -308,6 +312,7 @@ fn void? initialize_device(State* state,w::WGPUBackendType backend=w::BACKEND_TY
     device.uncapturedErrorCallbackInfo.callback = &gpu_error;
     device.uncapturedErrorCallbackInfo.userdata1 = state.context;
     device.deviceLostCallbackInfo.callback = &device_lost;
+    device.deviceLostCallbackInfo.mode = w::CALLBACK_MODE_ALLOW_PROCESS_EVENTS;
     device.deviceLostCallbackInfo.userdata1 = state.context;
     w::WGPURequestDeviceCallbackInfo device_cb = w::init_request_device_callback_info();
     device_cb.mode = w::CALLBACK_MODE_ALLOW_PROCESS_EVENTS;
@@ -329,6 +334,11 @@ fn void? initialize(State* state, windowing::Options options,w::WGPUBackendType 
     windowing::State window=win::query(state.window)!;
     uint width=window.bounds.width; uint height=window.bounds.height;
     state.input={width,height};
+    initialize_window_gpu(state,width,height,backend,factory,observer,share_device)!;
+    io::printn("C3 wgpu-native ready: generated ABI, device, sRGB surface and instanced quad pipeline");
+}
+fn void? initialize_window_gpu(State* state,uint width,uint height,w::WGPUBackendType backend,InstanceFactory factory,InitObserver observer,bool share_device) @private
+{
     if(share_device && reuse_window_device(state,backend,factory)!)
     {
         // This enclosing stage includes surface creation and compatibility
@@ -366,7 +376,6 @@ fn void? initialize(State* state, windowing::Options options,w::WGPUBackendType 
     create_pipeline(state)!;
     observe_init(observer,"pipeline_created")!;
     if(share_device)publish_device_context(state.context);
-    io::printn("C3 wgpu-native ready: generated ABI, device, sRGB surface and instanced quad pipeline");
 }
 
 fn RendererOwner? open(RendererRegistry* registry, uint width = 960, uint height = 640) @nodiscard
@@ -453,25 +462,18 @@ fn bool? poll_signal(RendererOwner owner, Input* input, bool wait, uint timeout_
 
 // Shared production path for surface drawing and explicit offscreen diagnostics.
 // Caller validates scene and nonzero dimensions before any native upload.
-fn void upload_scene(State* state,uint width,uint height,Quad[] quads,char[] pixels,char[] image_pixels,image::Page[] image_pages={}) @private
+fn void stage_scene(State* state,uint width,uint height,Quad[] quads) @private
 {
-    w::WGPUTexelCopyTextureInfo destination = w::init_texel_copy_texture_info();
-    destination.texture = state.atlas;
-    w::WGPUTexelCopyBufferLayout copy_layout = w::init_texel_copy_buffer_layout();
-    copy_layout.bytesPerRow = pixels.len ? text::WIDTH : 1;
-    copy_layout.rowsPerImage = pixels.len ? text::HEIGHT : 1;
-    w::WGPUExtent3D copy_size = {pixels.len ? text::WIDTH : 1, pixels.len ? text::HEIGHT : 1, 1};
-    char white = 255;
-    w::wgpuQueueWriteTexture(state.queue, &destination, pixels.len ? pixels.ptr : &white,
-        pixels.len ? (usz)pixels.len : 1, &copy_layout, &copy_size);
-    destination.texture = state.image_atlas;
-    copy_layout.bytesPerRow = image_pixels.len ? image::WIDTH * image::CHANNELS : image::CHANNELS;
-    copy_layout.rowsPerImage = image_pixels.len ? image::HEIGHT : 1;
-    copy_size = {image_pixels.len ? image::WIDTH : 1, image_pixels.len ? image::HEIGHT : 1, 1};
-    char[4] white_rgba = {255, 255, 255, 255};
-    w::wgpuQueueWriteTexture(state.queue, &destination, image_pixels.len ? image_pixels.ptr : &white_rgba[0],
-        image_pixels.len ? (usz)image_pixels.len : 4, &copy_layout, &copy_size);
-    upload_image_pages(state,image_pages);
+    if (quads.len > state.staging.len)
+    {
+        sz capacity=state.staging.len ? state.staging.len : 64;
+        while (capacity<quads.len) capacity*=2;
+        // Validation admits at most QUAD_CAPACITY quads. Allocate before
+        // retiring old storage; every live entry below is overwritten, so no
+        // previous scratch bytes need copying during growth.
+        Quad[] replacement=mem::new_array(Quad,capacity);
+        mem::free(state.staging); state.staging=replacement;
+    }
     foreach (index, quad : quads)
     {
         state.staging[index] = quad;
@@ -491,6 +493,27 @@ fn void upload_scene(State* state,uint width,uint height,Quad[] quads,char[] pix
             state.staging[index].stroke=-quad.stroke*2.0f/(float)height;
         }
     }
+}
+fn void upload_scene(State* state,uint width,uint height,Quad[] quads,char[] pixels,char[] image_pixels,image::Page[] image_pages={}) @private
+{
+    w::WGPUTexelCopyTextureInfo destination = w::init_texel_copy_texture_info();
+    destination.texture = state.atlas;
+    w::WGPUTexelCopyBufferLayout copy_layout = w::init_texel_copy_buffer_layout();
+    copy_layout.bytesPerRow = pixels.len ? text::WIDTH : 1;
+    copy_layout.rowsPerImage = pixels.len ? text::HEIGHT : 1;
+    w::WGPUExtent3D copy_size = {pixels.len ? text::WIDTH : 1, pixels.len ? text::HEIGHT : 1, 1};
+    char white = 255;
+    w::wgpuQueueWriteTexture(state.queue, &destination, pixels.len ? pixels.ptr : &white,
+        pixels.len ? (usz)pixels.len : 1, &copy_layout, &copy_size);
+    destination.texture = state.image_atlas;
+    copy_layout.bytesPerRow = image_pixels.len ? image::WIDTH * image::CHANNELS : image::CHANNELS;
+    copy_layout.rowsPerImage = image_pixels.len ? image::HEIGHT : 1;
+    copy_size = {image_pixels.len ? image::WIDTH : 1, image_pixels.len ? image::HEIGHT : 1, 1};
+    char[4] white_rgba = {255, 255, 255, 255};
+    w::wgpuQueueWriteTexture(state.queue, &destination, image_pixels.len ? image_pixels.ptr : &white_rgba[0],
+        image_pixels.len ? (usz)image_pixels.len : 4, &copy_layout, &copy_size);
+    upload_image_pages(state,image_pages);
+    stage_scene(state,width,height,quads);
     if (quads.len) w::wgpuQueueWriteBuffer(state.queue, state.buffer, 0, &state.staging[0], (usz)quads.len * Quad::size);
 }
 fn void? encode_pass(State* state,Frame* frame,Quad[] quads,render::color::Linear background) @private
@@ -540,18 +563,35 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] imag
 {
     State* state = state_for(owner)!;
     validate_scene(quads, pixels, image_pixels,image_pages)!;
-    validate_subpixel_support(state,quads,state.background.requested==windowing::BackgroundAppearance.OPAQUE)!;
     input::Size actual=refresh_surface_extent(state)!;
-    uint width = actual.width;
-    uint height = actual.height;
-    if (!width || !height) return false;
+    if (!actual.width || !actual.height) return false;
     if(!state.context)return INITIALIZATION_FAILED~;
+    if(recover_lost_device(state)!) {win::invalidate(state.window);return false;}
+    bool? drawn=draw_current_device(owner,state,actual,quads,pixels,image_pixels,image_pages);
+    if(catch failure=drawn)
+    {
+        // Loss may be delivered during surface acquisition/submission. Keep
+        // the retained scene pending; recovery starts at the next draw boundary.
+        if(failure==RENDER_FAILED && state.context.lost.load()) {win::invalidate(state.window);return false;}
+        return failure~;
+    }
+    return drawn;
+}
+fn bool? draw_current_device(RendererOwner owner,State* state,input::Size actual,Quad[] quads,char[] pixels,char[] image_pixels,image::Page[] image_pages) @private
+{
+    uint width=actual.width;uint height=actual.height;
+    validate_subpixel_support(state,quads,state.background.requested==windowing::BackgroundAppearance.OPAQUE)!;
     if(state.context.errors.load())return RENDER_FAILED~;
     prepare_image_pages(state,image_pages)!;
     RendererOwner preference_pin;
     if(state.frame_preferences.policy==platform::preferences::FollowPolicy.FOLLOW_SYSTEM&&state.frame_preferences.dirty)preference_pin=owner.clone()!;
     defer if(preference_pin.registry)preference_pin.release()!!;
     refresh_frame_preferences(state)!;
+    // The pinned native surface-acquire entry treats core device errors as
+    // fatal. Queue uploads report loss through the checked error callback,
+    // so perform them before any surface reconfigure/acquire on that device.
+    upload_scene(state,width,height,quads,pixels,image_pixels,image_pages);
+    if(state.context.errors.load())return RENDER_FAILED~;
     if (state.config.width != width || state.config.height != height)
     {
         state.config.width = width;
@@ -579,7 +619,6 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] imag
         return RENDER_FAILED~;
     }
     state.retries = 0;
-    upload_scene(state,width,height,quads,pixels,image_pixels,image_pages);
     render::color::Linear clear=background_clear(state)!;
     encode_pass(state,&frame,quads,clear)!;
     submit_frame(state,&frame)!;

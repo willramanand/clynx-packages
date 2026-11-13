@@ -1,5 +1,5 @@
 module svg::backend @private;
-import render::svg::raw @public, std::math;
+import render::svg::raw @public, std::math, image;
 alias raw=module render::svg::raw;
 struct Vector { void* native; float width,height; uint nodes; }
 fn void? status(uint code) @private
@@ -28,7 +28,7 @@ fn void? Vector.open(&self,String bytes)
 }
 fn char[]? Vector.raster(self,uint width,uint height,uint mode)
 {
-    if (!self.native || !width || !height || width>512 || height>512 || mode>1) return svg::INVALID_SVG~;
+    if (!self.native || !width || !height || width>image::MAX_DIMENSION || height>image::MAX_DIMENSION || mode>1) return svg::INVALID_SVG~;
     char[] pixels=mem::new_array(char,(sz)width*height*4);
     defer catch mem::free(pixels);
     status(raw::raster(self.native,width,height,mode,pixels.ptr,(usz)pixels.len))!;

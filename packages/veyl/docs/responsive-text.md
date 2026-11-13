@@ -48,7 +48,7 @@ The [wrapped atlas](wrapped-text.md) bounds still apply: 2048 UTF8 bytes, 16 fon
 spans, 64 rows, eight wrapped cache entries and a 2048×1024 mask atlas. The line
 operations are combined by the LF paragraph path described below. Wrapped editing
 geometry and start/end/middle/custom-affix truncation remain. See
-[executed checks](validation-t114.md). Full bidi/language,
+[executed checks](validation-history.md#validation-t114). Full bidi/language,
 DPI, accessibility, other-platform and performance qualification remain separate.
 
 [LF paragraphs](paragraphs.md) now combine these physical-line operations into

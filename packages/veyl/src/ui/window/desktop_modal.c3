@@ -32,6 +32,10 @@ fn modal_driver::ModalPaint? host_modal_repaint(void* value,ModalTick tick) @pri
         DpiSnapshot geometry=current_dpi(state,handle,current ? tick.size : record.desktop_size)!;
         (void)apply_dpi(state,handle,geometry)!;
         if(!geometry.device.width||!geometry.device.height)continue;
+        // A cached positive native extent must not resume an explicit logical
+        // pause. Match ordinary Host.draw: retain scene/callbacks until an
+        // explicit resume or actual extent/density change updates the bounds.
+        if(!record.bounds.width||!record.bounds.height)continue;
         if(current)modal_windows::modal_updates(permit,true)!;
         (void)modal_windows::accept_next_frame(handle)!;
         if(current)modal_windows::modal_updates(permit,false)!;

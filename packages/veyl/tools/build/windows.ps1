@@ -4,13 +4,14 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
     . "$Root/tools/build/path.ps1"
     $pathKernel = Build-PathNative $Root -ProjectSourceRoot $ProjectSourceRoot
     . "$Root/tools/build/svg.ps1"
-    $svgKernel = Build-SvgNative $Root
+    $svgKernel = Build-SvgNative $Root -ProjectSourceRoot $ProjectSourceRoot
+    . "$Root/tools/build/image.ps1"
+    $imageKernel = Build-ImageNative $Root -ProjectSourceRoot $ProjectSourceRoot
     . "$Root/tools/build/text.ps1"
     $textKernel = Build-TextNative $Root
     . "$Root/tools/build/accessibility.ps1"
     $accessibility = Build-AccessibilityNative $Root -ProjectSourceRoot $ProjectSourceRoot
-    $cl = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio' -Filter cl.exe -Recurse |
-        Where-Object { $_.FullName -match '\\bin\\Hostx64\\x64\\cl.exe$' } |
+    $cl = Get-ChildItem 'C:/Program Files/Microsoft Visual Studio/*/*/VC/Tools/MSVC/*/bin/Hostx64/x64/cl.exe' -File |
         Sort-Object FullName -Descending | Select-Object -First 1
     if (!$cl) { throw 'Visual Studio C++ x64 build tools are required.' }
     $msvc = Split-Path (Split-Path (Split-Path (Split-Path $cl.FullName -Parent) -Parent) -Parent) -Parent
@@ -41,10 +42,10 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
             & "$Output/$($packet.Name)-check.exe" | Out-Host
             if ($LASTEXITCODE) { throw "Native packet checks failed: $($packet.Name)" }
         }
-        foreach ($chromeTest in @('window_auxiliary_adapter','window_chrome_packets','window_chrome_adapter','window_background_packets','window_background_adapter','window_placement_adapter','window_modal_packets','window_modal_adapter','window_drop_packets','window_drop_adapter','preferences_packets','preferences_adapter','clipboard_images_packets','cursor_visibility_adapter','wheel_scaled_adapter','display_refresh_adapter')) {
+        foreach ($chromeTest in @('window_auxiliary_adapter','window_session_adapter','window_power_adapter','async_prompt_adapter','async_paths_adapter','window_chrome_packets','window_chrome_adapter','window_background_packets','window_background_adapter','window_placement_adapter','window_modal_packets','window_modal_adapter','window_drop_packets','window_drop_adapter','preferences_packets','preferences_adapter','clipboard_images_packets','cursor_visibility_adapter','wheel_scaled_adapter','display_refresh_adapter')) {
             $chromeSource=Join-Path $ProjectSourceRoot "tests/platform/windows/$chromeTest.c"
             if (!(Test-Path -LiteralPath $chromeSource)) { continue }
-            & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/$chromeTest.obj" "/Fe$Output/$chromeTest.exe" $chromeSource /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib windowscodecs.lib | Out-Host
+            & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/$chromeTest.obj" "/Fe$Output/$chromeTest.exe" $chromeSource /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" user32.lib gdi32.lib imm32.lib ole32.lib shell32.lib uuid.lib runtimeobject.lib windowscodecs.lib comctl32.lib | Out-Host
             if ($LASTEXITCODE) { throw "Window SDK adapter compilation failed: $chromeTest" }
             & "$Output/$chromeTest.exe" | Out-Host
             if ($LASTEXITCODE) { throw "Window SDK adapter checks failed: $chromeTest" }
@@ -140,5 +141,5 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         & "$Output/window-input-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native input check failed.' }
     }
-    return @{ Link = $objects + @('-z', "$Root/.local/wgpu/lib/wgpu_native.dll.lib", '-l', 'user32', '-l', 'dwrite', '-l', 'gdi32', '-l', 'imm32', '-l', 'ole32', '-l', 'windowscodecs', '-l', 'uuid', '-l', 'shcore', '-l', 'shell32', '-l', 'comctl32', '-l', 'runtimeobject') + $layout.Link + $pathKernel.Link + $svgKernel.Link + $textKernel.Link + $accessibility.Link; Verification = $verification; CompilerOptions = @('--wincrt=dynamic'); RuntimeFiles = @("$Root/.local/wgpu/lib/wgpu_native.dll") + $layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles + $textKernel.RuntimeFiles + $accessibility.RuntimeFiles }
+    return @{ Link = $objects + @('-z', "$Root/.local/wgpu/lib/wgpu_native.dll.lib", '-l', 'user32', '-l', 'dwrite', '-l', 'gdi32', '-l', 'imm32', '-l', 'ole32', '-l', 'windowscodecs', '-l', 'uuid', '-l', 'shcore', '-l', 'shell32', '-l', 'comctl32', '-l', 'runtimeobject', '-l', 'advapi32') + $layout.Link + $pathKernel.Link + $svgKernel.Link + $textKernel.Link + $imageKernel.Link + $accessibility.Link; Verification = $verification; CompilerOptions = @('--wincrt=dynamic'); RuntimeFiles = @("$Root/.local/wgpu/lib/wgpu_native.dll") + $layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles + $textKernel.RuntimeFiles + $imageKernel.RuntimeFiles + $accessibility.RuntimeFiles }
 }

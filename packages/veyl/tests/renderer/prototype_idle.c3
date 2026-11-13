@@ -38,7 +38,7 @@ fn void*? idle_open(void* user,String title,uint width,uint height) @private
 fn void idle_close(void* user,void* value) @private
 {
     IdleRig* rig=user;
-    foreach(&target:rig.targets)if(target==value)target=null;
+    foreach(&target:rig.targets)if(*target==value)*target=null;
     rig.base.close(rig.base.user,value);rig.closed++;
 }
 fn void? inspect_adapters(IdleRig* rig) @private
@@ -82,7 +82,7 @@ fn void? idle_probe(wgpu::raw::WGPUBackendType backend,gpu::InstanceFactory fact
     platform::desktop::WindowServices services=platform::desktop::system_window_services();services.open=&idle_open_options;
     Session* session=mem::new(Session);defer mem::free(session);session.init(false,&driver,&services)!;defer session.dispose();
     uint devices=live_devices(&rig)!;
-    io::printfn("MEMORY_COMPONENTS {\"session\":%d,\"app\":%d,\"tree_state\":%d,\"scene\":%d,\"text_atlas\":%d,\"image_atlas\":%d,\"renderer_state\":%d,\"input_batch\":%d,\"window_count\":2,\"live_gpu_devices\":%d}",Session::size,gpui::App::size,ui::elements::State::size,ui::Scene::size,text::Atlas::size,image::Atlas::size,gpu::State::size,input::Batch::size,devices);
+    io::printfn("MEMORY_COMPONENTS {\"session\":%d,\"app\":%d,\"tree_state\":%d,\"scene\":%d,\"text_atlas\":%d,\"image_atlas\":%d,\"renderer_state\":%d,\"renderer_quad_bytes\":%d,\"input_batch\":%d,\"window_count\":2,\"live_gpu_devices\":%d}",Session::size,gpui::App::size,ui::elements::State::size,ui::Scene::size,text::Atlas::size,image::Atlas::size,gpu::State::size,gpu::Quad::size,input::Batch::size,devices);
     rig.current=0;memory_stage("gpu_opened")!;inspect_adapters(&rig)!;require_hidden(session,&rig)!;
     (void)session.refresh()!;memory_stage("first_composed")!;
     if(session.desktop.draw()! != 2)return gpu::RENDER_FAILED~;memory_stage("first_presented")!;
@@ -90,17 +90,24 @@ fn void? idle_probe(wgpu::raw::WGPUBackendType backend,gpu::InstanceFactory fact
     for(uint i=0;i<16;i++)
     {
         desktop::Step step=session.desktop.next(batch,false)!;
+        (void)session.runtime.poll_events()!;
         if(step==desktop::Step.INPUT){idle_input(session,batch)!;}
         else if(step==desktop::Step.CLOSED || step==desktop::Step.EMPTY){return gpu::INVALID_SCENE~;}
         (void)session.refresh()!;(void)session.desktop.draw()!;
     }
     require_hidden(session,&rig)!;
+    foreach(index,target:rig.targets)
+    {
+        gpu::State* state=gpu::state_for(target.renderer)!;
+        io::printfn("RENDERER_STAGING {\"window\":%d,\"capacity\":%d,\"bytes\":%d}",index+1,state.staging.len,state.staging.len*gpu::Quad::size);
+    }
     uint frames=session.frames;uint polls,rapid,batches,events,redraws,zero_waits;
     io::printn("IDLE_READY");io::stdout().flush()!;ulong start=gpu::ticks();
     while(gpu::ticks()-start<7000)
     {
         uint wait=session.app.wait_ms(250)!;if(!wait)zero_waits++;
         ulong before=gpu::ticks();desktop::Step step=session.desktop.next(batch,true,wait)!;polls++;if(gpu::ticks()-before<5)rapid++;
+        (void)session.runtime.poll_events()!;
         if(step==desktop::Step.CLOSED || step==desktop::Step.EMPTY)return gpu::RENDER_FAILED~;
         if(step==desktop::Step.INPUT){batches++;events+=batch.input.count;idle_input(session,batch)!;}
         if(session.refresh()!)redraws++;

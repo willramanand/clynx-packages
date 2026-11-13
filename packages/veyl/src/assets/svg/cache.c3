@@ -99,7 +99,7 @@ fn image::Owner? Cache.rasterize(&self,String path,image::Size size,Mode mode=Mo
 {
     cache_ok(self)!;
     assets::Name name=assets::name(path)!;
-    if (!size.width || !size.height || size.width>image::WIDTH || size.height>image::HEIGHT || mode<Mode.COLOR || mode>Mode.ALPHA) return INVALID_SVG~;
+    if (!size.width || !size.height || size.width>image::MAX_DIMENSION || size.height>image::MAX_DIMENSION || mode<Mode.COLOR || mode>Mode.ALPHA) return INVALID_SVG~;
     if (self.clock == ulong::max) return assets::SERIAL_EXHAUSTED~;
     self.busy=true; defer self.busy=false;
     int d=document_index(self,name); int r=raster_index(self,name,size,mode);

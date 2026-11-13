@@ -97,6 +97,9 @@ fn text::editing::DispatchOutcome? KeyControl.edit(self,ui::text_input::Controll
     KeyDispatchState* work=key_control(self)!;
     if(work.step.phase!=KeyPhase.RAW || work.editor_called || !controller || !buffer)return INVALID_KEY_CONSUMER~;
     if(work.prevented || !work.propagate)return {};
+    // Providers receive text/composition transport; the independent controller
+    // still handles navigation, selection, deletion, clipboard and undo keys.
+    if(elements::provider_event(work.raw)&&work.record.tree.has_input_handler()!)return {};
     if(!work.record.tree.focused()!.equals(target) || !work.record.tree.edit_action()!)return {};
     text::editing::DispatchOutcome outcome=controller.dispatch_outcome(&work.record.tree,target,buffer,work.raw,clipboard,work.token)!;
     work.editor_called=true;work.token_spent=true;work.editor_handled=outcome.handled;return outcome;
@@ -224,6 +227,10 @@ fn void? start_command(KeyDispatchState* work,elements::KeyMatch match) @private
 }
 fn void? finish_raw(KeyDispatchState* work) @private
 {
+    // The lexical caller's model update has ended before this continuation.
+    // A typed weak provider may now update that same entity without reentrancy.
+    if(!work.prevented&&work.propagate&&!work.editor_handled&&!work.token_spent&&elements::provider_event(work.raw)&&elements::input_handler_node(work.record.tree.state,true))
+    {work.editor_handled=work.record.tree.dispatch_input_handler(work.raw,work.token)!;work.token_spent=true;}
     elements::Tree* tree=&work.record.tree;bool handled=work.prevented || !work.propagate || work.editor_handled;
     elements::KeyOutcome outcome;
     bool preserve_pending=work.raw_stopped || (work.typed_map && !work.raw_current && tree.state.chords.resolver.buffered.count!=0);

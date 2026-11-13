@@ -18,6 +18,12 @@ Three fresh-process pairs reduce median sampled idle private memory37.63% and
 working set26.50%; optimized runtime, hidden ownership and production workbench
 checks pass. Memory budgets and device-loss recovery remain open; see
 [shared-device evidence](docs/validation-shared-devices.md).
+The continuation checkpoint adds bounded GIF/WebP playback, word and shaped
+visual caret movement, application-owned UTF-16 input handlers and shared-device
+recovery. Its optimized checked Windows/unchecked portable suites and production
+workbench checks pass. The next wave adds LF editing, paragraph navigation and an
+application-owned notes field; combined verification remains separate. See the
+[combined continuation record](docs/validation-windows-continuation.md).
 The [framework contract draft](docs/framework-contract-draft.md) now defines
 provisional ABI/store/bundle/VM/reload boundaries and a script-free first slice;
 it is a reviewable design, not an implemented runtime or frozen API.
@@ -94,20 +100,20 @@ targets, with custom typography, vector assets, materials, states and motion.
 Helios is read-only reference; no launcher migration is authorized here.
 
 T95 adds filled/stroked paths. T96 adds copied installed font family/face selectors
-and matching atlas/editor geometry ([evidence](docs/validation-t96.md)).
+and matching atlas/editor geometry ([evidence](docs/validation-history.md#validation-t96)).
 [Progress](docs/port-progress.md) uses a fixed core checklist.
 T97 adds bundled font files and family enumeration with checked source ownership
-([evidence](docs/validation-t97.md)). T98 adds font/glyph measurements and baseline
-helpers ([evidence](docs/validation-t98.md)); the text system remains partial.
+([evidence](docs/validation-history.md#validation-t97)). T98 adds font/glyph measurements and baseline
+helpers ([evidence](docs/validation-history.md#validation-t98)); the text system remains partial.
 T99 adds two-stop sRGB/Oklab gradients for scenes/elements/custom paint
-([evidence](docs/validation-t99.md)); gradient paths/patterns and richer primitives
+([evidence](docs/validation-history.md#validation-t99)); gradient paths/patterns and richer primitives
 remain. T100 adds outer/inset shadows with copied frame lists and ancestor-aware
-clipping ([evidence](docs/validation-t100.md)). T101 adds per-corner fills/gradients/
+clipping ([evidence](docs/validation-history.md#validation-t100)). T101 adds per-corner fills/gradients/
 shadows, asymmetric solid borders and rounded image masks
-([evidence](docs/validation-t101.md)). T102 adds fitted straight/rounded dashed
-borders ([evidence](docs/validation-t102.md)). T103 adds actual offscreen GPU
+([evidence](docs/validation-history.md#validation-t101)). T102 adds fitted straight/rounded dashed
+borders ([evidence](docs/validation-history.md#validation-t102)). T103 adds actual offscreen GPU
 pixel comparisons through the production upload/draw path, including DirectWrite
-masks and Lyon holes ([evidence](docs/validation-t103.md)). T104 adds explicitly
+masks and Lyon holes ([evidence](docs/validation-history.md#validation-t103)). T104 adds explicitly
 owned parsed static SVG color/alpha assets and scoped custom sprites, with real
 CPU/GPU evidence ([SVG API](docs/svg-assets.md)). T105 adds copied named embedded
 sources and typed custom providers with checked load/list scopes
@@ -116,11 +122,11 @@ parsed/raster SVG caches with independent output leases, invalidation and paired
 LRU ([cache API](docs/svg-cache.md)). T107 adds copied OpenType features across
 font/atlas/field geometry, with actual original-font GSUB and GPU mask evidence
 ([feature API](docs/font-features.md)). T112 adds pinned ICU/copied shaped-cluster wrap planning
-([evidence](docs/validation-t112.md)). T113 adds original-shape mono/font-run wrapped raster
-([evidence](docs/validation-t113.md)). T114 connects responsive mono/font-run labels
-([evidence](docs/validation-t114.md)). T115 adds rich wrapping and per-row alignment
-([evidence](docs/validation-t115.md)). T116 adds LF paragraph geometry and staging
-([evidence](docs/validation-t116.md)). Next add start/end/middle truncation, then remaining typography/assets,
+([evidence](docs/validation-history.md#validation-t112)). T113 adds original-shape mono/font-run wrapped raster
+([evidence](docs/validation-history.md#validation-t113)). T114 connects responsive mono/font-run labels
+([evidence](docs/validation-history.md#validation-t114)). T115 adds rich wrapping and per-row alignment
+([evidence](docs/validation-history.md#validation-t115)). T116 adds LF paragraph geometry and staging
+([evidence](docs/validation-history.md#validation-t116)). Next add start/end/middle truncation, then remaining typography/assets,
 full Style facade, arbitrary masks and
 ordered backdrop blur with solid/reduced-transparency fallbacks. Preserve seams
 for the versioned C API, bundle/style tables, typed reactive store, native
@@ -779,7 +785,7 @@ ownership, optimized lifetime checks and the real pipeline on a headless GPU
 device pass. Edges remain binary; smooth antialiasing, SVG arcs/dashes and full
 canvas/material APIs remain. The supplied product targets now prioritize fonts,
 vector assets, gradients/shadows and ordered backdrop blur/fallbacks above any
-generic Kit catalog. See [T95 evidence](docs/validation-t95.md).
+generic Kit catalog. See [T95 evidence](docs/validation-history.md#validation-t95).
 Live DPI/rendering qualification is unrun.
 The first label Button/theme from T38 remains a partial historical Kit slice;
 further Kit work requires a concrete framework/POC need under the user's latest scope.
@@ -848,7 +854,7 @@ T119 integrates copied static overflow/directional affixes and explicit global
 hard-plus-soft row limits into actual-width measured/final mono/font-run/rich
 paragraph paint. Resize/erased/zero/empty/failure/hidden-source/normal-stack and
 16-frame offscreen comparisons execute in checked/unchecked builds
-([API](docs/responsive-overflow.md), [evidence](docs/validation-t119.md)). The stated
+([API](docs/responsive-overflow.md), [evidence](docs/validation-history.md#validation-t119)). The stated
 bounded static TEXT-05 milestone is earned: 52% overall / 58% Windows. Full
 TextStyle/Window services, wrapped editing/controls, color glyphs/fallback and
 broad text/platform qualification remain; no audited API percentage is inferred.
@@ -940,9 +946,9 @@ Native/fake authored/ligature/mixed/Unicode/RTL/failure/bounds/clear/depth/sourc
 checks execute. Full physical glyph/runs/force-width/styled-color/reporting/Window
 services and qualification remain; TEXT-08 stays unearned at 52% overall / 58% Windows.
 
-T135–T140 add retained physical glyph/font access, common scoped AppContext, focus scopes/traps, read-only display snapshots, pinned method inventory and frozen verification waves. See docs/implementation-workflow.md for the six acceleration changes and docs/validation-t135.md through validation-t140.md for scoped evidence. Per-glyph image queries/raster, forced positioning, full focus handles, common window targets, Window text/style services and platform breadth remain.
+T135–T140 add retained physical glyph/font access, common scoped AppContext, focus scopes/traps, read-only display snapshots, pinned method inventory and frozen verification waves. See docs/implementation-workflow.md for the six acceleration changes and docs/validation-history.md#validation-t135 through validation-history.md#validation-t140 for scoped evidence. Per-glyph image queries/raster, forced positioning, full focus handles, common window targets, Window text/style services and platform breadth remain.
 
-T141–T144 add retained per-glyph diagnostics, common-context window access, explicit owned focus/tracking/tab stops, and source-reviewed metric mappings. The 545-input integrated wave passes native/portable checked and optimized checks; see docs/validation-t141.md, docs/validation-t142.md, docs/validation-t143.md and docs/metric-api-review.md. Per-glyph raster and explicit current-window association are the next active lanes.
+T141–T144 add retained per-glyph diagnostics, common-context window access, explicit owned focus/tracking/tab stops, and source-reviewed metric mappings. The 545-input integrated wave passes native/portable checked and optimized checks; see docs/validation-history.md#validation-t141, docs/validation-history.md#validation-t142, docs/validation-history.md#validation-t143 and docs/metric-api-review.md. Per-glyph raster and explicit current-window association are the next active lanes.
 
 T145/T146 add independent physical glyph raster masks and direct entity/current-window routing. All four 553-input frozen native/portable suites, 64 tooling tests and all 58 compiler-rejection fixtures pass. See docs/glyph-raster.md, docs/current-window.md and their validation evidence. Typed atlas/Scene use, forced positioning, source effects and remaining common/visual-context behavior are next.
 
@@ -1098,3 +1104,22 @@ Windows checked/portable unchecked suites,6captured native release tests with
 150fresh-tree comparisons,100production headlessframes andhidden lifecycle pass.
 Descriptor packing/full topology rewiring andfull facade parity remain; fixed
 62%overall/69%Windows. See docs/validation-retained-layout.md.
+
+T275-T277 pass the 1,277-input optimized Windows checked/portable unchecked
+milestone: owned GIF/WebP animation with inactive-window suspension, logical
+word navigation/deletion, and modal pause/callback preservation. The production
+workbench passes 100 headless frames and hidden two-window lifecycle checks;
+independent Vulkan/D3D12 animation pixels pass. Repository cleanup consolidates
+156 historical validation records and prunes obsolete builds. Subsequent visual
+caret, device-recovery and generic input-handler work requires a new final gate.
+See [combined evidence](docs/validation-windows-continuation.md).
+
+The continuation wave 9 milestone captures 1,357 inputs and passes complete
+optimized checked Windows/unchecked portable runtime checks, 116 production
+headless frames, hidden two-window lifecycle and actual SDK UIA read/action
+transport. Async About prompts and typed density processors use the production
+callers. Later single-path dialogs, fixed-window observers and display-none
+facades require a fresh combined gate. Narrow visible review and hidden timing
+probes are recorded separately from broad IME/AT/platform and final budgets.
+Fixed estimates remain 62% overall / 69% Windows; framework implementation waits
+for the Windows gate. See [combined evidence](docs/validation-windows-continuation.md).

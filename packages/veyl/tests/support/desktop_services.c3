@@ -19,6 +19,8 @@ fn svc::PromptSelection? prompt(svc::PromptOptions options,svc::PromptButton[] b
 { calls++; seen_prompt=options; if (fail) return svc::NATIVE_FAILED~; return {state,(uint)buttons.len-1}; }
 fn void? open_target(String target) { calls++; if (fail) return svc::NATIVE_FAILED~; }
 fn void? reveal(String target) { calls++; if (fail) return svc::NATIVE_FAILED~; }
+fn svc::Path? app_path()
+{ calls++; if (fail) return svc::NATIVE_FAILED~; return svc::path("C:/gpui-c3/check.exe"); }
 
 module desktop_services_probe_checks;
 import platform::services, platform::services::backend @public, desktop_services_checks, std::io;

@@ -50,4 +50,4 @@ implicit retention or compiler-enforced moves.
 
 The projection follows the existing stored visual-row wrapping model. Focused
 native RTL/Unicode cases do not establish broad complex-script/DPI/IME/editor or
-other-platform qualification. See [T134 evidence](validation-t134.md).
+other-platform qualification. See [T134 evidence](validation-history.md#validation-t134).

@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const ABI: u32 = 1;
 const MAX_BYTES: usize = 1_048_576;
 const MAX_NODES: u32 = 16_384;
+// Match the bounded image resource dimensions; raster storage remains lazy.
+const MAX_RASTER_DIMENSION: u32 = 4096;
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -51,7 +53,7 @@ pub unsafe extern "C" fn gpui_c3_svg_info(document:*const Document,out:*mut Info
 }
 #[no_mangle]
 pub unsafe extern "C" fn gpui_c3_svg_raster(document:*const Document,width:u32,height:u32,mode:u32,out:*mut u8,len:usize)->u32 {
-    if document.is_null() || out.is_null() || width==0 || height==0 || width>512 || height>512 || mode>1 || len!=width as usize*height as usize*4 { return 2; }
+    if document.is_null() || out.is_null() || width==0 || height==0 || width>MAX_RASTER_DIMENSION || height>MAX_RASTER_DIMENSION || mode>1 || len!=width as usize*height as usize*4 { return 2; }
     let result=catch_unwind(AssertUnwindSafe(|| {
         let document=&*document;
         let size=document.tree.size();

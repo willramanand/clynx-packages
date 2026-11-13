@@ -1,5 +1,6 @@
 module image;
 import image::backend @public, std::hash::crc32;
+import image::codec @public;
 const MAX_ENCODED = 80 * 1024 * 1024;
 
 fn bool chunk_letter(char byte) @private => (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z');
@@ -93,6 +94,7 @@ fn Owner? decode(Registry* registry, char[] bytes)
     registry_ok(registry)!;
     if (bytes.len < 4 || bytes.len > MAX_ENCODED) return INVALID_IMAGE~;
     if (bytes[0] == 'q' && bytes[1] == 'o' && bytes[2] == 'i' && bytes[3] == 'f') return decode_qoi(registry, bytes);
+    if((bytes[0]=='G' && bytes[1]=='I' && bytes[2]=='F') || (bytes[0]=='R' && bytes[1]=='I' && bytes[2]=='F' && bytes[3]=='F'))return codec::decode(registry,bytes);
     backend::Format format;
     if (bytes[0] == 137 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G')
     {

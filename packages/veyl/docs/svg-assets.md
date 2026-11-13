@@ -38,7 +38,10 @@ features are disabled. Other unsupported SVG/CSS semantics follow the pinned
 parser; this is not a complete SVG validator or an OS sandbox.
 
 Admission limits are 1 MiB UTF8 XML, 16,384 parser nodes, 128 ancestor levels,
-intrinsic dimensions at most 1,000,000, and 1–512 pixels per output dimension.
+intrinsic dimensions at most 1,000,000, and 1-4096 pixels per output dimension,
+matching the existing static image resource bound. Raster storage is allocated
+on request; the default shared atlas remains 512 by 512. Larger admitted rasters
+use existing lazy image pages, bounded to seven extra pages and 64 MiB per atlas.
 Nonrepresentable target/source scale rejects before rasterization. These bounds
 do not establish a total CPU/memory budget for arbitrary vector complexity.
 Normal builds are offline. Explicit `tools/bootstrap-svg.ps1` installs only
@@ -58,5 +61,5 @@ Named providers and bounded parsed/raster reuse are available through
 [SVG cache](svg-cache.md) and [asset sources](asset-sources.md). Paging,
 SVG text/filters/embedded raster, full Svg Element transforms and automatic
 DPI/supersampling remain separate.
-See [T104 evidence](validation-t104.md) and
+See [T104 evidence](validation-history.md#validation-t104) and
 [dependency notices](../third_party/svg-dependencies.md).

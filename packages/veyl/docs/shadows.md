@@ -48,7 +48,7 @@ corner radii and reuses inset atlas payload for original element corner radii. R
 validation rejects incompatible mode/atlas/gradient payloads and forged draw bounds.
 Shadow modes share the common packet and add no native dependencies.
 
-[T100 evidence](validation-t100.md) covers CPU math, copied lifetime/rollback and
+[T100 evidence](validation-history.md#validation-t100) covers CPU math, copied lifetime/rollback and
 actual headless shader/pipeline validation. T101 adds [per-corner radii, solid asymmetric borders and image masks](corners.md).
 Arbitrary masks, full Style facade, readback/live visual review, DPI integration and performance remain
 open; the full renderer and its qualification remain incomplete.

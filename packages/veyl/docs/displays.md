@@ -21,5 +21,5 @@ IDs and insufficient output capacity fail explicitly before writes.
 Snapshots own no OS resources or leases. Copying them copies their values; no
 thread ownership or automatic retention is implied. The Windows adapter uses
 read-only monitor information, resource-scale and awareness queries. See
-[T139 evidence](validation-t139.md). Hotplug/topology transactions, authoritative
+[T139 evidence](validation-history.md#validation-t139). Hotplug/topology transactions, authoritative
 Window DPI, fullscreen/chrome and broad multi-monitor/platform qualification remain.

@@ -402,7 +402,7 @@
       ],
       "status": "partial",
       "implementation": "src/core/context_facade.c3",
-      "evidence": "docs/validation-t137.md",
+      "evidence": "docs/validation-history.md",
       "gap": "T137 common scoped construction/reservation/insertion over checked origins executes, including private reservation cleanup on all exits. Common window targets/background services and arbitrary window-aware construction remain."
     },
     {
@@ -431,7 +431,7 @@
       "status": "partial",
       "gap": "T142/T146 common window targets and direct entity/current-window lookup execute with committed render order, synchronous C3 publication seeding and strict retirement/busy/capacity guards. Source queued creation effects, complete VisualContext and native Window/DPI qualification remain.",
       "implementation": "src/ui/window/app_context.c3",
-      "evidence": "docs/validation-t142.md"
+      "evidence": "docs/validation-history.md"
     },
     {
       "id": "CTX04",
@@ -1322,7 +1322,7 @@
       "status": "partial",
       "implementation": "src/text/system/lifetime.c3",
       "evidence": "tests/platform/windows/text_system.c3",
-      "gap": "T160–T162 close the original TEXT-08 font-metrics/cache/fallback facade milestone within explicit bounded Windows C3 policy. The grouped full text contract remains partial for App reporting subscription/delivery, automatic Window frame-cache integration, retained styled color/forced paint composition, cursor/splitting and wider raster/platform qualification (TEXT-07/TEXT-09/TEXT-10). Source Windows reporting sink remains a faithful no-op. See docs/validation-t160-t162.md; no global API percentage."
+      "gap": "T160–T162 close the original TEXT-08 font-metrics/cache/fallback facade milestone within explicit bounded Windows C3 policy. The grouped full text contract remains partial for App reporting subscription/delivery, automatic Window frame-cache integration, retained styled color/forced paint composition, cursor/splitting and wider raster/platform qualification (TEXT-07/TEXT-09/TEXT-10). Source Windows reporting sink remains a faithful no-op. See docs/validation-history.md; no global API percentage."
     }
   ],
   "next_priority": [

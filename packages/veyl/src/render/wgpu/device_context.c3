@@ -13,7 +13,7 @@ struct DeviceContext @private
     w::WGPUAdapter adapter;
     w::WGPUDevice device;
     w::WGPUQueue queue;
-    Atomic{uint} errors;
+    Atomic{uint} errors,lost;
     InstanceFactory factory;
     w::WGPUBackendType requested_backend;
     ulong identity;
@@ -80,7 +80,7 @@ fn void clear_device_aliases(State* state) @private
 }
 fn bool matching_device_context(DeviceContext* context,State* state,w::WGPUBackendType backend,InstanceFactory factory) @private =>
     context.thread==state.thread && context.requested_backend==backend && context.factory==factory &&
-    context.force_no_subpixel==state.force_no_subpixel && !context.errors.load();
+    context.force_no_subpixel==state.force_no_subpixel && !context.errors.load() && !context.lost.load();
 fn void? pin_device_context(State* state,DeviceContext* context) @private
 {
     if(state.context || context.thread!=state.thread || state.thread!=platform::thread_id())return WRONG_THREAD~;

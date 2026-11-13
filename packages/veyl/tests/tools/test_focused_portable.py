@@ -38,8 +38,11 @@ class FocusedPortable(unittest.TestCase):
         self.assertIn(message, result.stderr)
         self.assertFalse((self.root / 'build-started').exists())
 
-    def test_fast_requires_entry_before_native_build(self):
-        self.assert_rejected_before_build(['-Fast'], '-Fast requires an explicit focused entry')
+    def test_fast_full_preflight_is_admitted(self):
+        result=self.run_ps('-File',str(self.root/'tools/check-portable.ps1'),'-Fast')
+        self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn('fixture reached native build',result.stderr)
+        self.assertTrue((self.root/'build-started').exists())
 
     def test_invalid_entry_paths_reject_before_native_build(self):
         for entry in ('../outside.c3', 'tests/focused/../outside.c3',

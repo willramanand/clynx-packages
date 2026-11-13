@@ -1,12 +1,32 @@
 # Root context semantic review
 
-**Historical baseline at T147.** T151/T153/T154 subsequently closed existing-reservation builders, common background adapters, queued creation observers and associated-window constructor fallback. All 16 root-context operations now have scoped adapted implementations; see [T151](validation-t151.md), [T153](validation-t153.md), [T154](validation-t154.md) and the current global ledger. These operation labels are not full GPUI API coverage.
+**Historical baseline at T147.** T151/T153/T154 subsequently closed existing-reservation builders, common background adapters, queued creation observers and associated-window constructor fallback. All 16 root-context operations now have scoped adapted implementations; see [T151](validation-history.md#validation-t151), [T153](validation-history.md#validation-t153), [T154](validation-history.md#validation-t154) and the current global ledger. These operation labels are not full GPUI API coverage.
 
-**Earlier implementation update.** T148/T150 subsequently implemented the five visual operations and notifying mutable borrow. See [visual evidence](validation-t148.md), [borrow evidence](validation-t150.md) and the current global method ledger; the original proposals below retain the starting gap analysis.
+**Earlier implementation update.** T148/T150 subsequently implemented the five visual operations and notifying mutable borrow. See [visual evidence](validation-history.md#validation-t148), [borrow evidence](validation-history.md#validation-t150) and the current global method ledger; the original proposals below retain the starting gap analysis.
 
 Reviewed 2026-11-11 against Zed GPUI `f0d896f2c18a543335eb155f729d36b624695591`. All **11 AppContext methods and 5 VisualContext methods** in gpui.rs are covered. Associated Result is metadata, not a method. BorrowAppContext, Reservation.entity_id, concrete App/Window breadth and derive expansion are excluded.
 
 The [JSON review](context-parity-review.json) records every exact inventory ID, signature/declaration, pinned source identity, C3 implementation/evidence and specific remaining behavior. Five pinned source cache files were SHA256-checked against the manifest. T147 merges these operation-specific proposals into the global method map after validation. Fixed progress scores are unchanged.
+
+## Current-source reconciliation (2026-11-13)
+
+The sixteen records and CP1-CP7 proposals below remain the **historical T147 baseline**, including their original local hashes and gap wording. The implementation updates above close those root-operation proposals. This addendum reviews selected concrete context services without adding them to that sixteen-method count. It preserves the pinned commit and checks the five original pinned hashes plus `app/context.rs` against the source manifest; the JSON records the additional source identity and separate current hashes.
+
+| Operation | Current implementation and limits |
+|---|---|
+| Context window observation | `window_observation`, `window_subscription` and `window_global_observation` provide checked typed adapters. Entity/event observers follow the target's current Window; globals bind the registration visual origin. Ordered pending activation, weak targets and expiring scopes exist. Bounds/activation and visibility/appearance/display/button-layout adapters provide copied notices with immediate registration and explicit flush delivery. |
+| UI-only fixed `Window::observe/subscribe` | `ui::window_observation` and `ui::window_subscription` bind the registration `VisualOrigin` rather than the source's current Window. Root replacement preserves that Window identity; delivery resolves its current root type. Sources are weak between callbacks and temporarily upgraded for delivery. Unavailable/busy fixed Windows cancel registration; Window removal eagerly cancels matching observers, and source retirement cancels pending/active observers. Checked capture/Window/event scopes expire; explicit adopt/clone/release controls capture ownership. |
+| Window/App and Context release observation | `release_observation::observe_in/on_release_in` and `window_release_observation::observe_release_in` bind a checked registration Window. They reserve dying-state/effect capacity before capture transfer and deliver actual retired state through checked read/clone/take/adopt operations before disposal. Unavailable Window routes can skip callbacks. |
+| UI-only `App.windows/window_count` | `src/ui/window/app_windows.c3` enumerates all registered retained Window registries into caller storage, preflighting capacity/authority/current root types before writes. Handles are copied and nonowning. Registry-registration slot then Window-slot order is deterministic; screen/z-order and native platform-window enumeration are outside this adapter. `window_count` is a C3 helper. |
+| `Context.processor` adapter | `ui::processor` retains an arbitrary target and forwards typed events/results with the caller's checked Window/App. Capture/target/result ownership is explicit. An address-stable main-thread Registry is required; registry-wide BUSY rejects nested invocation/admission even for distinct processors in one registry, stricter than pinned GPUI. |
+
+Pinned evidence is `app/context.rs:255-263,312-481,679-705`, `app.rs:1581-1586` and `window.rs:2831-2914`. The fixed UI adapters now implement the selected `Window::observe/subscribe` registration-window behavior, separately from the target-current-window Context adapters. Eager cleanup on Window removal is an explicit C3 adaptation to pinned cancellation on attempted delivery. Fallible callback faults propagate through `App.flush` after scope cleanup and preserve registrations unless cancelled; source callbacks have no corresponding fallible return. Complete concrete Window/global convenience breadth remains unreviewed here.
+
+`tests/unit/window_observations.c3` and `tests/unit/window_lifecycle.c3` supply source-reviewed activation/routing/release tests; existing execution is recorded in [T183/T185 integration](validation-history.md#validation-t178-t187), not rerun by this review. `build/app-windows-focused.log` and `build/context-processor-focused.log` record passing live-source portable **O0, --safe=yes** focused runs of `tests/focused/app_windows.c3` and `tests/focused/context_processor.c3`. Their unit tests cover cross-registry snapshots, atomic failure, stale authority, strong arbitrary targets, typed results, caller Windows, explicit capture/result cleanup and callback faults. Full optimized frozen integration for these new adapters remains pending.
+
+`build/fixed-window-observations-focused.log` records a passing live-source **native checked O0, --safe=yes** focused entry, exercising retained CPU Windows rather than native Window behavior. `tests/unit/fixed_window_observations.c3` covers ordered activation, fixed A versus source-current B, root-type replacement, scope expiry, ownership, callback fault cleanup, busy/unavailable cancellation, source/Window retirement and generation/observer-slot reuse. `build/fixed_window_observer_copy.c3.log` and `build/fixed_window_subscription_copy.c3.log` record the intended disposable-capture compile rejections requiring `adopt` or `clone_owned`. Both suite runners include these tests; optimized frozen integration for this addition remains pending. This review inspected source and recorded logs without rerunning runtime tests.
+
+Explicit `App.flush`, bounded capacities and checked main-thread ownership remain adaptations. Event/result assignment does not synthesize retain or transfer. CORE-09/CORE-10 whole criteria remain unearned; this reconciliation changes no ledger, denominator or score and implies no broad/native qualification.
 
 ## Proposal meanings
 
@@ -49,7 +69,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** General queued EntityCreated observers/order are absent. T146 synchronous creation/insertion seed is an explicit adaptation, not source effect timing. App.flush/pumping is explicit rather than automatic outermost update draining. No durable AsyncWindowContext exists. Future associated weak origins must decide source new's associated-window attempt and App-only fallback; origin.app() alone does not implement that origin-specific behavior.
 
-**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-t137.md:1`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here; `tests/unit/current_window.c3:88`: source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests; `docs/current-window.md:1`: synchronous seed adaptation; final recorded execution is in validation-t146.md (not rerun here).
+**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-history.md#validation-t137`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here; `tests/unit/current_window.c3:88`: source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests; `docs/current-window.md:1`: synchronous seed adaptation; final recorded execution is in validation-history.md#validation-t146 (not rerun here).
 
 ### AppContext::reserve_entity
 
@@ -63,7 +83,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** No additional operation gap identified in the documented scoped C3 profile; shared scheduling and ownership adaptations still apply.
 
-**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-t137.md:1`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here; `tests/unit/reservations.c3:20`: identity, cancellation, unfinished access, cyclic construction and capacity.
+**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-history.md#validation-t137`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here; `tests/unit/reservations.c3:20`: identity, cancellation, unfinished access, cyclic construction and capacity.
 
 ### AppContext::insert_entity
 
@@ -77,7 +97,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** No common-origin builder adapter for existing caller reservation, despite lower-level construction primitive. Define fault/ordinary-return/publication cleanup retaining caller reservation/source. Do not add a fictitious source creation-observer effect to insertion. Future durable visual origins need source associated-window attempt/fallback policy; common origin.app() alone does not provide it.
 
-**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-t137.md:1`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here; `tests/unit/reservations.c3:77`: failed builder restores caller reservation and candidate ownership.
+**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-history.md#validation-t137`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here; `tests/unit/reservations.c3:77`: failed builder restores caller reservation and candidate ownership.
 
 ### AppContext::update_entity
 
@@ -91,7 +111,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** No additional operation gap identified in the documented scoped C3 profile; shared scheduling and ownership adaptations still apply.
 
-**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-t137.md:1`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here.
+**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-history.md#validation-t137`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here.
 
 ### AppContext::as_mut
 
@@ -119,7 +139,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** No additional operation gap identified in the documented scoped C3 profile; shared scheduling and ownership adaptations still apply.
 
-**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-t137.md:1`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here; `tests/unit/entity_resources.c3:59`: owned-state cloning and reader constraints.
+**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-history.md#validation-t137`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here; `tests/unit/entity_resources.c3:59`: owned-state cloning and reader constraints.
 
 ### AppContext::update_window
 
@@ -133,7 +153,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** No additional operation gap identified in the documented scoped C3 profile; shared scheduling and ownership adaptations still apply.
 
-**Evidence:** `tests/unit/context_facade.c3:264`: five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies; `docs/validation-t142.md:1`: recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here.
+**Evidence:** `tests/unit/context_facade.c3:264`: five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies; `docs/validation-history.md#validation-t142`: recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here.
 
 ### AppContext::with_window
 
@@ -145,9 +165,9 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Intentional adaptation:** bool? separates presence from faults. Seed is synchronous and includes insertion; independently published entity may keep seed after enclosing render fails. Render route changes are transactional.
 
-**Remaining:** No further operation gap identified in explicit T146 contract; final focused/integrated execution evidence is recorded in validation-t146.md (not rerun here). Source queued creation-observer/order remains CP7, not an absent lookup engine.
+**Remaining:** No further operation gap identified in explicit T146 contract; final focused/integrated execution evidence is recorded in validation-history.md#validation-t146 (not rerun here). Source queued creation-observer/order remains CP7, not an absent lookup engine.
 
-**Evidence:** `tests/unit/current_window.c3:88`: source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests; `docs/current-window.md:1`: synchronous seed adaptation; final recorded execution is in validation-t146.md (not rerun here).
+**Evidence:** `tests/unit/current_window.c3:88`: source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests; `docs/current-window.md:1`: synchronous seed adaptation; final recorded execution is in validation-history.md#validation-t146 (not rerun here).
 
 ### AppContext::read_window
 
@@ -161,7 +181,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** No additional operation gap identified in the documented scoped C3 profile; shared scheduling and ownership adaptations still apply.
 
-**Evidence:** `tests/unit/context_facade.c3:264`: five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies; `docs/validation-t142.md:1`: recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here.
+**Evidence:** `tests/unit/context_facade.c3:264`: five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies; `docs/validation-history.md#validation-t142`: recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here.
 
 ### AppContext::background_spawn
 
@@ -175,7 +195,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** Real executor exists; checked common-origin background_spawn/adopt_future entry is absent. Validate origin before transfer, preserve input on failed admission, retain Task result/cancel cleanup and forward to real background, never gpui::future.
 
-**Evidence:** `tests/unit/background.c3:105`: real worker completion/ownership/capacity; `tests/unit/background_futures.c3:25`: resumable worker polls and weak wakes; `docs/validation-t58.md:1`: recorded worker execution and Send limits; `docs/validation-t59.md:1`: recorded resumable checked/optimized evidence.
+**Evidence:** `tests/unit/background.c3:105`: real worker completion/ownership/capacity; `tests/unit/background_futures.c3:25`: resumable worker polls and weak wakes; `docs/validation-history.md#validation-t58`: recorded worker execution and Send limits; `docs/validation-history.md#validation-t59`: recorded resumable checked/optimized evidence.
 
 ### AppContext::read_global
 
@@ -189,7 +209,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** No additional operation gap identified in the documented scoped C3 profile; shared scheduling and ownership adaptations still apply.
 
-**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-t137.md:1`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here; `tests/unit/globals.c3:31`: missing/value/borrow/ownership cases.
+**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-history.md#validation-t137`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here; `tests/unit/globals.c3:31`: missing/value/borrow/ownership cases.
 
 ### VisualContext::window_handle
 
@@ -203,7 +223,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** No common validated visual origin/accessor. Copying public Context.handle does not validate original scope, although later handle use checks window. Define scoped versus durable origin, App identity, expiration and unavailable policy.
 
-**Evidence:** `tests/unit/context_facade.c3:264`: five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies; `docs/validation-t142.md:1`: recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here.
+**Evidence:** `tests/unit/context_facade.c3:264`: five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies; `docs/validation-history.md#validation-t142`: recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here.
 
 ### VisualContext::update_window_entity
 
@@ -217,7 +237,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** No single adapter composes target route and arbitrary exclusive entity update; existing pieces do not yet earn integrated operation credit. Associated A with target-current B must choose B even when target is not B root. Absent/closed/busy current route runs no body and uses explicit missing policy.
 
-**Evidence:** `tests/unit/current_window.c3:88`: source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests; `docs/current-window.md:1`: synchronous seed adaptation; final recorded execution is in validation-t146.md (not rerun here); `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-t137.md:1`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here.
+**Evidence:** `tests/unit/current_window.c3:88`: source-reviewed latest-render/closure/retirement, nested publication, capacity/transfer and route-stack tests; `docs/current-window.md:1`: synchronous seed adaptation; final recorded execution is in validation-history.md#validation-t146 (not rerun here); `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-history.md#validation-t137`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here.
 
 ### VisualContext::new_window_entity
 
@@ -231,7 +251,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** No common visual builder combines association, construction identity, publication, returned owner and exit cleanup. Validate window before reservation/body/transfer; define live scope reuse and weak-origin checks without false busy rejection.
 
-**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-t137.md:1`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here; `tests/unit/context_facade.c3:264`: five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies; `docs/validation-t142.md:1`: recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here.
+**Evidence:** `tests/unit/context_facade.c3:50`: five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture; `docs/validation-history.md#validation-t137`: recorded focused plus frozen native/portable checked and optimized passes; not rerun here; `tests/unit/context_facade.c3:264`: five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies; `docs/validation-history.md#validation-t142`: recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here.
 
 ### VisualContext::replace_root_view
 
@@ -245,7 +265,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** No window-aware builder replacement returning new Entity. Existing replacement rejects Access.UPDATE, so ordinary nested call cannot implement source. Need checked in-scope admission/install, validation before builder, prior root preserved on builder/admission failure and distinct installed/result owners.
 
-**Evidence:** `tests/unit/windows.c3:163`: prebuilt replacement ownership/type; `tests/unit/context_facade.c3:338`: typed root replacement access; `docs/validation-t142.md:1`: recorded root access, not builder replacement evidence.
+**Evidence:** `tests/unit/windows.c3:163`: prebuilt replacement ownership/type; `tests/unit/context_facade.c3:338`: typed root replacement access; `docs/validation-history.md#validation-t142`: recorded root access, not builder replacement evidence.
 
 ### VisualContext::focus
 
@@ -259,7 +279,7 @@ Explicit clone/take/release, typed stores, weak upgrades, finite capacities/faul
 
 **Remaining:** No entity extraction convention and associated-window adapter. Direct FocusHandle.focus(Tree*) is substrate. Define extractor ownership to avoid releasing a copied owner alias. Preserve readonly guard cleanup, same-App/trap checks, associated A versus current B, unbound/remount and disabled/clipped behavior.
 
-**Evidence:** `tests/unit/owned_focus.c3:1`: lease/ownership/origin guards; `tests/unit/tracked_focus.c3:1`: unbound/remount/multiTree/traps/rollback; `docs/validation-t143.md:1`: recorded four focused/integrated modes; common visual forwarding remains.
+**Evidence:** `tests/unit/owned_focus.c3:1`: lease/ownership/origin guards; `tests/unit/tracked_focus.c3:1`: unbound/remount/multiTree/traps/rollback; `docs/validation-history.md#validation-t143`: recorded four focused/integrated modes; common visual forwarding remains.
 
 ## Distinctions that change implementation
 
@@ -349,7 +369,7 @@ Use dependency/acceptance packages, not equal method counts or elapsed-time extr
 
 ## Evidence and limits
 
-T137/T142 [entity/global/construction](validation-t137.md) and [window target](validation-t142.md) records describe focused and frozen native/portable checked and optimized passes. T143 [focus evidence](validation-t143.md) records four focused/integrated modes. Background [T58](validation-t58.md)/[T59](validation-t59.md) records actual workers. This review did not rerun those suites. T146 [final evidence](validation-t146.md) records immutable-input focused checked/optimized passes and the 553-input native/portable checked/optimized wave, all 64 tooling tests and all 58 compiler rejections. Commits 1996fe9/9b1fb9c contain that integration. This review did not rerun it. JSON records local implementation/evidence hashes for this review snapshot.
+T137/T142 [entity/global/construction](validation-history.md#validation-t137) and [window target](validation-history.md#validation-t142) records describe focused and frozen native/portable checked and optimized passes. T143 [focus evidence](validation-history.md#validation-t143) records four focused/integrated modes. Background [T58](validation-history.md#validation-t58)/[T59](validation-history.md#validation-t59) records actual workers. This review did not rerun those suites. T146 [final evidence](validation-history.md#validation-t146) records immutable-input focused checked/optimized passes and the 553-input native/portable checked/optimized wave, all 64 tooling tests and all 58 compiler rejections. Commits 1996fe9/9b1fb9c contain that integration. This review did not rerun it. JSON records local implementation/evidence hashes for this review snapshot.
 
 The narrow T146 adversarial review found no unresolved defect after the implementation worker fixed its runtime-discovered publication defer bug: successful publication cleared reservation before a deferred expression reread reservation.store.app. The fix captures a stable App pointer. This review did not discover that bug and does not claim an exhaustive independent lifecycle proof.
 

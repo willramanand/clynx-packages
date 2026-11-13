@@ -32,11 +32,11 @@ fn bool variable_retained_focus_node(State* state,NodeData* node) @private
     }
     return false;
 }
-fn void retain_variable_focus_region(State* state,NodeData* node,ui::Rect empty) @private
+fn void retain_variable_focus_region(State* state,NodeData* node,ui::Rect empty,bool visible=true) @private
 {
-    if(node.style.accepts_focus)state.candidate_focus[state.candidate_focus_count++]={node.id,empty,node.style.action,node.style.editable};
+    if(node.style.accepts_focus)state.candidate_focus[state.candidate_focus_count++]={node.id,empty,visible ? node.style.action:(ui::Action)0,visible && node.style.editable};
     if(node.style.has_focus_scope)state.candidate_focus_scopes[state.candidate_focus_scope_count++]=node.id;
-    if(node.style.editable)
+    if(visible && node.style.editable)
     {
         state.candidate_fields[state.candidate_field_count++]={node.id,empty,
             text_origin_x(state,node),content_bounds(node).y+(content_bounds(node).height-node.text_run.height)/2,

@@ -62,7 +62,7 @@ fn image::Owner? Document.rasterize(self,image::Registry* images,image::Size siz
 {
     Resource* source=resource(self)!;
     image::registry_ok(images)!;
-    if (!size.width || !size.height || size.width>image::WIDTH || size.height>image::HEIGHT || mode<Mode.COLOR || mode>Mode.ALPHA) return INVALID_SVG~;
+    if (!size.width || !size.height || size.width>image::MAX_DIMENSION || size.height>image::MAX_DIMENSION || mode<Mode.COLOR || mode>Mode.ALPHA) return INVALID_SVG~;
     char[] pixels=source.vector.raster(size.width,size.height,(uint)mode)!; defer mem::free(pixels);
     return image::rgba(images,size.width,size.height,pixels);
 }

@@ -3,7 +3,7 @@ import accessibility @public,gpui @public,text::unicode,std::math,ui::elements;
 alias a11y=module accessibility;
 fn bool Semantics.empty(&self)
 {
-    if(self.has_role || self.active_descendant || self.string_mask || self.flags || self.builtin_actions || self.relation_count || self.handler_count || self.selected.present || self.expanded.present || self.toggled.present || self.orientation.present || self.live.present || self.direction.present)return false;
+    if(self.has_role || self.active_descendant || self.string_mask || self.flags || self.builtin_actions || self.relation_count || self.handler_count || self.has_editor_text || self.selected.present || self.expanded.present || self.toggled.present || self.orientation.present || self.live.present || self.direction.present)return false;
     foreach(number:self.numbers)if(number.present || number.value)return false;
     foreach(index:self.indices)if(index.present || index.value)return false;
     return true;
@@ -21,6 +21,11 @@ fn bool Semantics.valid(&self)
         if((uint)relation.kind>4 || !relation.target.depth || relation.target.depth>ui::elements::DEPTH)return false;
         foreach(key:relation.target.keys[:relation.target.depth])if(!key)return false;
     }
+    if(self.has_editor_text)
+    {
+        if(!(self.string_mask&(1U<<(uint)a11y::StringProperty.VALUE)) || !valid_editor_text(self.strings[(uint)a11y::StringProperty.VALUE],self.editor_selection))return false;
+    }
+    else if(self.editor_selection.anchor || self.editor_selection.caret)return false;
     return true;
 }
 fn bool SemanticRef.empty(self)=>!self.source && !self.overrides && !self.handlers.len && !self.label.len && !self.author_id.len;

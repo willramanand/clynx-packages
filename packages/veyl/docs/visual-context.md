@@ -41,6 +41,6 @@ temporary owner focuses the associated Tree and is released afterward. The helpe
 does not release an alias returned from model-owned state. Existing trap,
 provenance, thread and frame guards remain authoritative.
 
-See [executed evidence](validation-t148.md). Durable-origin common AppContext
+See [executed evidence](validation-history.md#validation-t148). Durable-origin common AppContext
 creation fallback, queued creation effects, native OS focus and accessibility
 remain separate work.

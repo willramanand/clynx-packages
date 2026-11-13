@@ -2,6 +2,9 @@ module platform::application::adapter;
 import platform::application;
 fn void? post_quit() => application::UNAVAILABLE~;
 
+module platform::application;
+fn PowerDriver system_power_driver() @private => {};
+
 module application_probe_checks;
 import platform::application, gpui, application_checks, std::io;
 alias app=module platform::application;

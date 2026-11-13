@@ -76,6 +76,8 @@ fn Style overwrite(Style base,Refinement next) @private
     if(next.extended_fields&(1UL<<8))base.scrollbar_width=next.values.scrollbar_width;
     if(next.extended_fields&(1UL<<9))base.gap_lengths=next.values.gap_lengths;
     if(next.extended_fields&(1UL<<10))base.image_grayscale=next.values.image_grayscale;
+    if(next.extended_fields&(1UL<<11))base.display_none=next.values.display_none;
+    if(next.extended_fields&(1UL<<12))base.visibility=next.values.visibility;
     return base;
 }
 fn void? Refinement.validate(self) => el::validate_style_refinement(self);

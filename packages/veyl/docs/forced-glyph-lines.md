@@ -27,4 +27,4 @@ option explicitly. Wrapped cache entries remain unforced. This API does not add
 fractional native shaping, complete WindowTextSystem services or other-platform
 text execution.
 
-See [T152 evidence](validation-t152.md).
+See [T152 evidence](validation-history.md#validation-t152).

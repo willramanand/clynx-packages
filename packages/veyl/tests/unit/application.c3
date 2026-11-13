@@ -48,6 +48,8 @@ fn bool? observe(callback_values::View{Plain} capture,app::Runtime* runtime,app:
             if (trace.mutate_validate) { trace.mutate_validate=false; runtime.set_menus(trace.replacement)!; }
             return trace.allow;
         case app::CallbackKind.COMMAND: trace.commands++; trace.last_action=event.action;
+        case app::CallbackKind.SYSTEM_SLEEP:
+        case app::CallbackKind.SYSTEM_WAKE: break;
     }
     return true;
 }

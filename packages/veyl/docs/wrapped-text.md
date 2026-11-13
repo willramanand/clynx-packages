@@ -55,7 +55,7 @@ features. [Responsive mono/font-run labels](responsive-text.md) now use this ope
 [Aligned rich wrapped text](rich-wrapping.md) adds row backgrounds/decorations.
 LF paragraphs use the separate paragraph APIs described below. Wrapped editing
 geometry and start/end/middle/custom-affix truncation remain subsequent work. Private fake RTL-prefix tests do
-not establish actual language/bidi qualification. See [T113 evidence](validation-t113.md).
+not establish actual language/bidi qualification. See [T113 evidence](validation-history.md#validation-t113).
 
 [LF paragraphs](paragraphs.md) now combine these physical-line operations into
 hard/empty/trailing lines with global source spans, aligned staged masks and

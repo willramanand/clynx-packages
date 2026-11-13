@@ -1,7 +1,7 @@
 # Selected TextSystem method review
 
 Historical T144 baseline. T155 subsequently closed the fractional `layout_width`
-gap and marks that scoped operation adapted; see [fractional evidence](validation-t155.md).
+gap and marks that scoped operation adapted; see [fractional evidence](validation-history.md#validation-t155).
 The other thirteen original status labels were not reassessed by that change.
 
 This review compares the pinned `TextSystem` methods at text_system.rs:379–500

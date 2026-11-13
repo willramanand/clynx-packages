@@ -25,6 +25,7 @@ struct Record @private
     desktop::Attachment desktop;preferences::FrameBinding frame_preferences;
     WindowPropertyStore* properties;
     NextFrameState* next_frames;
+    CloseState* close_state;
     KeyDispatchState* key_dispatch;
     input::typed_bindings::Keymap* typed_keymap;
     input::typed_named_bindings::NamedKeymap* typed_named_source;ulong typed_named_identity;
@@ -156,6 +157,8 @@ fn void? AnyWindowHandle.remove(self)
     if (record.access != Access.NONE || record.desktop_busy || record.focus_dispatching || (record.next_frames&&record.next_frames.delivering) || registry.mutating || record.tree.state.active || el::listener_tree_busy(&record.tree)) return WINDOW_BUSY~;
     registry.mutating=true; defer registry.mutating=false;
     retire_next_frames(self,record);
+    retire_close_callback(record);
+    retire_fixed_observers(registry.app,window_route(self));
     gpui::retire_focus_observers(registry.app,window_route(self));
     gpui::retire_window_lifecycle(registry.app,window_route(self));
     gpui::retire_current_window_route(registry.app,window_route(self));
@@ -164,7 +167,7 @@ fn void? AnyWindowHandle.remove(self)
     if (attachment.target) attachment.driver.close(attachment.driver.user,attachment.target);
     retire_action_consumer(record);retire_action_consumer(record,true);
     retire_typed_keys(record);record.tree.state.chord_retire=null;record.tree.state.chord_retire_context=null;
-    record.tree.close()!!; record.root.release()!!; mem::free(record.properties);mem::free(record); registry.app.dirty=true;
+    record.tree.close()!!; record.root.release()!!; mem::free(record.properties);mem::free(record.close_state);mem::free(record); registry.app.dirty=true;
 }
 fn void? Registry.remove_all(&self)
 {

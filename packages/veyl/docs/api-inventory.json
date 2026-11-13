@@ -39256,7 +39256,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t150.md",
+            "path": "docs/validation-history.md",
             "detail": "Four focused and four integrated modes, notification ordering/capacity/resource/lifetime and compiler rejections."
           },
           {
@@ -39327,15 +39327,15 @@
             "detail": "resumable worker polls and weak wakes"
           },
           {
-            "path": "docs/validation-t58.md",
+            "path": "docs/validation-history.md",
             "detail": "recorded worker execution and Send limits"
           },
           {
-            "path": "docs/validation-t59.md",
+            "path": "docs/validation-history.md",
             "detail": "recorded resumable checked/optimized evidence"
           },
           {
-            "path": "docs/validation-t151.md",
+            "path": "docs/validation-history.md",
             "detail": "Focused and combined immutable-input checked/unchecked execution"
           },
           {
@@ -39394,7 +39394,7 @@
             "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
           },
           {
-            "path": "docs/validation-t137.md",
+            "path": "docs/validation-history.md",
             "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
           },
           {
@@ -39402,11 +39402,11 @@
             "detail": "failed builder restores caller reservation and candidate ownership"
           },
           {
-            "path": "docs/validation-t151.md",
+            "path": "docs/validation-history.md",
             "detail": "Focused and combined immutable-input checked/unchecked execution"
           },
           {
-            "path": "docs/validation-t154.md",
+            "path": "docs/validation-history.md",
             "detail": "Focused and combined immutable-input checked/unchecked execution"
           }
         ]
@@ -39473,7 +39473,7 @@
             "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
           },
           {
-            "path": "docs/validation-t137.md",
+            "path": "docs/validation-history.md",
             "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
           },
           {
@@ -39482,18 +39482,18 @@
           },
           {
             "path": "docs/current-window.md",
-            "detail": "explicit synchronous seed adaptation; final execution is recorded separately in validation-t146.md"
+            "detail": "explicit synchronous seed adaptation; final execution is recorded separately in validation-history.md"
           },
           {
-            "path": "docs/validation-t146.md",
+            "path": "docs/validation-history.md",
             "detail": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all64 tooling and all58 compiler rejections; not rerun by this review"
           },
           {
-            "path": "docs/validation-t153.md",
+            "path": "docs/validation-history.md",
             "detail": "Focused and combined immutable-input checked/unchecked execution"
           },
           {
-            "path": "docs/validation-t154.md",
+            "path": "docs/validation-history.md",
             "detail": "Focused and combined immutable-input checked/unchecked execution"
           }
         ]
@@ -39548,7 +39548,7 @@
             "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
           },
           {
-            "path": "docs/validation-t137.md",
+            "path": "docs/validation-history.md",
             "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
           },
           {
@@ -39603,7 +39603,7 @@
             "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
           },
           {
-            "path": "docs/validation-t137.md",
+            "path": "docs/validation-history.md",
             "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
           },
           {
@@ -39662,7 +39662,7 @@
             "detail": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
           },
           {
-            "path": "docs/validation-t142.md",
+            "path": "docs/validation-history.md",
             "detail": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
           }
         ]
@@ -39709,7 +39709,7 @@
             "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
           },
           {
-            "path": "docs/validation-t137.md",
+            "path": "docs/validation-history.md",
             "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
           },
           {
@@ -39768,7 +39768,7 @@
             "detail": "five origins, forwarding/provenance, construction, cleanup/capacity and dependency capture"
           },
           {
-            "path": "docs/validation-t137.md",
+            "path": "docs/validation-history.md",
             "detail": "recorded focused plus frozen native/portable checked and optimized passes; not rerun here"
           }
         ]
@@ -39819,7 +39819,7 @@
             "detail": "five-origin erased update/typed read, cleanup, identity/type/root replacement and dependencies"
           },
           {
-            "path": "docs/validation-t142.md",
+            "path": "docs/validation-history.md",
             "detail": "recorded immutable-input focused checked/optimized and integrated four-mode passes; not rerun here"
           }
         ]
@@ -39845,7 +39845,7 @@
       "id": "crates/gpui/src/gpui.rs::AppContext::method::with_window",
       "status": "adapted",
       "review": {
-        "reason": "bool? separates presence from faults. Seed is synchronous and includes insertion; independently published entity may keep seed after enclosing render fails. Render route changes are transactional. Remaining: No further operation gap identified in explicit T146 contract; final focused/integrated execution evidence is recorded in validation-t146.md, not rerun here. Source queued creation-observer/order remains CP7, not an absent lookup engine.",
+        "reason": "bool? separates presence from faults. Seed is synchronous and includes insertion; independently published entity may keep seed after enclosing render fails. Render route changes are transactional. Remaining: No further operation gap identified in explicit T146 contract; final focused/integrated execution evidence is recorded in validation-history.md, not rerun here. Source queued creation-observer/order remains CP7, not an absent lookup engine.",
         "implementation": [
           {
             "path": "src/ui/window/app_context.c3",
@@ -39875,10 +39875,10 @@
           },
           {
             "path": "docs/current-window.md",
-            "detail": "explicit synchronous seed adaptation; final execution is recorded separately in validation-t146.md"
+            "detail": "explicit synchronous seed adaptation; final execution is recorded separately in validation-history.md"
           },
           {
-            "path": "docs/validation-t146.md",
+            "path": "docs/validation-history.md",
             "detail": "recorded immutable-input focused checked/optimized passes and 553-input native/portable checked/optimized wave, all64 tooling and all58 compiler rejections; not rerun by this review"
           }
         ]
@@ -40121,7 +40121,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t148.md",
+            "path": "docs/validation-history.md",
             "detail": "Focused and integrated checked/optimized five-op lifecycle, registration, source and ownership tests."
           },
           {
@@ -40172,7 +40172,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t148.md",
+            "path": "docs/validation-history.md",
             "detail": "Focused and integrated checked/optimized five-op lifecycle, registration, source and ownership tests."
           },
           {
@@ -40180,7 +40180,7 @@
             "detail": "Executed route, construction, replacement and focus regressions."
           },
           {
-            "path": "docs/validation-t153.md",
+            "path": "docs/validation-history.md",
             "detail": "Executed VisualContext new and installed-root creation observations"
           }
         ]
@@ -40227,7 +40227,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t148.md",
+            "path": "docs/validation-history.md",
             "detail": "Focused and integrated checked/optimized five-op lifecycle, registration, source and ownership tests."
           },
           {
@@ -40235,7 +40235,7 @@
             "detail": "Executed route, construction, replacement and focus regressions."
           },
           {
-            "path": "docs/validation-t153.md",
+            "path": "docs/validation-history.md",
             "detail": "Executed VisualContext new and installed-root creation observations"
           }
         ]
@@ -40278,7 +40278,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t148.md",
+            "path": "docs/validation-history.md",
             "detail": "Focused and integrated checked/optimized five-op lifecycle, registration, source and ownership tests."
           },
           {
@@ -40325,7 +40325,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t148.md",
+            "path": "docs/validation-history.md",
             "detail": "Focused and integrated checked/optimized five-op lifecycle, registration, source and ownership tests."
           },
           {
@@ -93260,11 +93260,11 @@
             "detail": "font_loading tests invalid second source, native failure, cumulative64 limit and staged owner-capacity rollback."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
-            "path": "docs/validation-t160-t162.md",
+            "path": "docs/validation-history.md",
             "detail": "Four final integrated native/portable O1 modes plus queue/history/reset/lifetime tests."
           },
           {
@@ -93303,7 +93303,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t122.md",
+            "path": "docs/validation-history.md",
             "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
           },
           {
@@ -93319,7 +93319,7 @@
             "detail": "Authored m and zero advances20/10 at20px, distinct from contour bounds18/8."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -93366,7 +93366,7 @@
             "detail": "Case/UTF8 exact sort+dedup, copied snapshots, capacity/failure/thread/source ownership."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -93405,7 +93405,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t122.md",
+            "path": "docs/validation-history.md",
             "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
           },
           {
@@ -93421,7 +93421,7 @@
             "detail": "Authored positive ascent800 design units and fractional cases."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -93460,7 +93460,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t122.md",
+            "path": "docs/validation-history.md",
             "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
           },
           {
@@ -93476,7 +93476,7 @@
             "detail": "Authored custom line-height formula and invalid/nonfinite input guards."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -93515,7 +93515,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t122.md",
+            "path": "docs/validation-history.md",
             "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
           },
           {
@@ -93531,7 +93531,7 @@
             "detail": "Authored metric-font box, signed coordinates and fractional scale oracles."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -93570,7 +93570,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t122.md",
+            "path": "docs/validation-history.md",
             "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
           },
           {
@@ -93586,7 +93586,7 @@
             "detail": "Authored cap-height700 design units; independent fractional scaling."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -93625,7 +93625,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t122.md",
+            "path": "docs/validation-history.md",
             "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
           },
           {
@@ -93641,7 +93641,7 @@
             "detail": "Authored zero advance10 at20px and7.75 at15.5px; differs from zero contour width."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -93680,7 +93680,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t122.md",
+            "path": "docs/validation-history.md",
             "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
           },
           {
@@ -93696,7 +93696,7 @@
             "detail": "Authored zero width8 at20px and6.2 at15.5px; differs from zero advance."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -93735,7 +93735,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t122.md",
+            "path": "docs/validation-history.md",
             "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
           },
           {
@@ -93751,7 +93751,7 @@
             "detail": "Native font metrics map the positive Windows descent into source negative design descent; at_size preserves that signed value."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -93810,7 +93810,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t122.md",
+            "path": "docs/validation-history.md",
             "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
           },
           {
@@ -93826,7 +93826,7 @@
             "detail": "Authored m advance20 at20px and15.5 at15.5px; differs from m contour width."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -93865,7 +93865,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t122.md",
+            "path": "docs/validation-history.md",
             "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
           },
           {
@@ -93881,7 +93881,7 @@
             "detail": "Authored m width18 at20px and13.95 at15.5px; differs from m advance."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -93948,7 +93948,7 @@
             "detail": "Provider-first/explicit-source selector identity, epoch and invalid ID checks."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -94007,7 +94007,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t155.md",
+            "path": "docs/validation-history.md",
             "detail": "All four frozen O1 runtime modes; fractional shaping/cache evidence."
           },
           {
@@ -94019,7 +94019,7 @@
             "detail": "Native calt/fallback width differs from primary advance; failure/cache/source cases."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -94074,7 +94074,7 @@
             "detail": "Actual width-cache return after explicit release and source retirement after clear."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -94133,11 +94133,11 @@
             "detail": "Explicit face/source/line lifetime, capacities and source ten-font fallback order."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
-            "path": "docs/validation-t160-t162.md",
+            "path": "docs/validation-history.md",
             "detail": "Four final integrated native/portable O1 modes plus queue/history/reset/lifetime tests."
           },
           {
@@ -94192,7 +94192,7 @@
             "detail": "Executed isolated O1 safe=yes/no: actual installed/bundled/provider resolution, no extra native hook object retention, authored later shaping and balanced cleanup."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -94325,7 +94325,7 @@
             "detail": "Negative/direct/fallback cache, native error distinction, full selector ordering, stale source, capacity and epoch checks."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -94384,7 +94384,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t122.md",
+            "path": "docs/validation-history.md",
             "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
           },
           {
@@ -94400,7 +94400,7 @@
             "detail": "Authored m and zero contour widths18/8 at20px; missing scalar returns MISSING_GLYPH."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -94439,7 +94439,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t122.md",
+            "path": "docs/validation-history.md",
             "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
           },
           {
@@ -94455,7 +94455,7 @@
             "detail": "Authored design units1000; immutable face metrics are retained and reused."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -94494,7 +94494,7 @@
         ],
         "evidence": [
           {
-            "path": "docs/validation-t122.md",
+            "path": "docs/validation-history.md",
             "detail": "Recorded source/ownership/native evidence; this audit does not rerun it."
           },
           {
@@ -94510,7 +94510,7 @@
             "detail": "Authored x-height500 design units; independent fractional scaling."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -94561,7 +94561,7 @@
             "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -94656,7 +94656,7 @@
             "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -94711,7 +94711,7 @@
             "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -94766,7 +94766,7 @@
             "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -94841,7 +94841,7 @@
             "detail": "Synthetic source boundaries/cache/admission rollback and retained ownership."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -94912,7 +94912,7 @@
             "detail": "Worker-reported isolated O1 draft evidence for source LF style consumption, background segmentation, explicit0/global clamp and native paint; final combined snapshot pending."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -96803,7 +96803,7 @@
             "detail": "Actual capture/fallback/weak lifetime and no native hit-query instrumentation."
           },
           {
-            "path": "docs/validation-t160-t162.md",
+            "path": "docs/validation-history.md",
             "detail": "Final frozen native/portable O1 checks in both safety modes."
           }
         ]
@@ -96850,7 +96850,7 @@
             "detail": "Actual capture/fallback/weak lifetime and no native hit-query instrumentation."
           },
           {
-            "path": "docs/validation-t160-t162.md",
+            "path": "docs/validation-history.md",
             "detail": "Final frozen native/portable O1 checks in both safety modes."
           }
         ]
@@ -96897,7 +96897,7 @@
             "detail": "Actual capture/fallback/weak lifetime and no native hit-query instrumentation."
           },
           {
-            "path": "docs/validation-t160-t162.md",
+            "path": "docs/validation-history.md",
             "detail": "Final frozen native/portable O1 checks in both safety modes."
           }
         ]
@@ -96995,7 +96995,7 @@
             "detail": "Actual capture/fallback/weak lifetime and no native hit-query instrumentation."
           },
           {
-            "path": "docs/validation-t160-t162.md",
+            "path": "docs/validation-history.md",
             "detail": "Final frozen native/portable O1 checks in both safety modes."
           }
         ]
@@ -98090,7 +98090,7 @@
             "detail": "Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -98149,7 +98149,7 @@
             "detail": "Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -98208,7 +98208,7 @@
             "detail": "Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {
@@ -98267,7 +98267,7 @@
             "detail": "Worker-reported O1 safe=yes/no independently authored m/0/A widths plus SDK controls oracle (NUL/tab/CR/LF/VT/FF/NEL/U2028/U2029), nonASCII eviction and native source cleanup."
           },
           {
-            "path": "docs/validation-t156-t159.md",
+            "path": "docs/validation-history.md",
             "detail": "Final combined frozen native/portable O1 checked/unchecked integration and scoped GPU/compiler/tooling evidence; limits distinguished."
           },
           {

@@ -71,5 +71,5 @@ Declared uniform-list decorations can cause additional layout. Custom prepaint
 waits until they all provide final geometry, then runs once. A request, measurement,
 prepaint or paint fault poisons the frame; retry/commit returns `CUSTOM_FAILED`.
 Old committed scene, input and keyed identity remain. Callback effects outside
-staged frame data are not rolled back. See [T89 evidence](validation-t89.md) and
-[T92 subtree evidence](validation-t92.md).
+staged frame data are not rolled back. See [T89 evidence](validation-history.md#validation-t89) and
+[T92 subtree evidence](validation-history.md#validation-t92).

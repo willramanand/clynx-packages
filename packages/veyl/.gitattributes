@@ -7,3 +7,6 @@ third_party/svg/** -text whitespace=cr-at-eol,-blank-at-eof
 
 # Imported ICU dependency notices retain exact recorded bytes.
 third_party/text/** -text whitespace=cr-at-eol,-blank-at-eof
+
+# Imported image codec notices retain exact recorded bytes.
+third_party/image/** -text whitespace=cr-at-eol,-blank-at-eof

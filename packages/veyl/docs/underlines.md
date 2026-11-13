@@ -55,4 +55,4 @@ qualification, rich editing and wrapping remain. Accepted numeric bounds are not
 a claim that every rendering case has been qualified.
 
 Selected behavior follows pinned GPUI window.rs/util.rs and its Windows underline
-shader, retaining Apache-2.0 attribution. See [T111 evidence](validation-t111.md).
+shader, retaining Apache-2.0 attribution. See [T111 evidence](validation-history.md#validation-t111).

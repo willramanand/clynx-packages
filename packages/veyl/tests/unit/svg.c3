@@ -75,9 +75,43 @@ fn void lifetime(svg::Registry* registry,image::Registry* images)
     svg::Document foreign=replacement; foreign.registry=moved;
     check(@fault_is(foreign.size(),svg::REGISTRY_MOVED),"Address-stable registry provenance checked");
     svg::Mode bad; *((uint*)&bad)=2;
-    check(@fault_is(replacement.rasterize(images,{20,10},bad),svg::INVALID_SVG) && @fault_is(replacement.rasterize(images,{513,10}),svg::INVALID_SVG),"Invalid modes/dimensions reject before output admission");
+    check(@fault_is(replacement.rasterize(images,{20,10},bad),svg::INVALID_SVG) && @fault_is(replacement.rasterize(images,{image::MAX_DIMENSION+1,10}),svg::INVALID_SVG),"Invalid modes/dimensions reject before output admission");
     replacement.release()!!;
     check(raw::live() == before,"Ownership paths balance actual native allocations");
+}
+fn void large_rasters(svg::Registry* registry,image::Registry* images)
+{
+    usz before=raw::live();
+    svg::Document document=svg::parse(registry,SHAPE)!!;
+    char[] pixels=mem::new_array(char,1024*768*4); defer mem::free(pixels);
+    foreach (svg::Mode mode : {svg::Mode.COLOR,svg::Mode.ALPHA})
+    {
+        image::Owner raster=document.rasterize(images,{1024,768},mode)!!;
+        check(raster.size()!!.width == 1024 && raster.size()!!.height == 768 && raster.copy_rgba(pixels)!! == pixels.len,"Large raster keeps exact independent target dimensions beyond the shared atlas");
+        uint center=(384*1024+512)*4;
+        check(pixels[center+3] == 128 && !pixels[3],"Large raster preserves semitransparent fill and transparent exterior");
+        check(pixels[center] == (mode == svg::Mode.COLOR ? 128 : 255) && pixels[center+1] == (mode == svg::Mode.COLOR ? 64 : 255) && pixels[center+2] == (mode == svg::Mode.COLOR ? 32 : 255),"Large color and alpha modes keep the straight RGBA contract");
+        raster.release()!!;
+    }
+    check(@fault_is(document.rasterize(images,{1,image::MAX_DIMENSION+1}),svg::INVALID_SVG),"Over-limit height rejects before native output allocation");
+    document.release()!!;
+    document=svg::parse(registry,"<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'><rect width='1' height='1' fill='blue'/></svg>")!!;
+    foreach (image::Size size : {{image::MAX_DIMENSION,1},{1,image::MAX_DIMENSION}})
+    {
+        image::Owner raster=document.rasterize(images,size)!!;
+        check(raster.copy_rgba(pixels)!! == image::MAX_DIMENSION*4 && pixels[2] == 255 && pixels[3] == 255 && pixels[image::MAX_DIMENSION*4-2] == 255,"Both exact dimension limits rasterize through the native backend");
+        raster.release()!!;
+    }
+    document.release()!!;
+    void* native;
+    check(raw::parse(SHAPE.ptr,(usz)SHAPE.len,&native) == 0,"Private ABI boundary fixture parses");
+    defer raw::free(native);
+    char[] rejected=mem::new_array(char,(image::MAX_DIMENSION+1)*4); defer mem::free(rejected);
+    foreach (&value : rejected) *value=77;
+    check(raw::raster(native,image::MAX_DIMENSION+1,1,0,rejected.ptr,(usz)rejected.len) == 2 && raw::raster(native,1,image::MAX_DIMENSION+1,1,rejected.ptr,(usz)rejected.len) == 2,"Private ABI independently enforces both raster dimension bounds");
+    check(raw::raster(native,20,10,0,rejected.ptr,4) == 2,"Private ABI rejects incorrect output lengths");
+    foreach (value : rejected) check(value == 77,"Rejected native raster leaves caller storage untouched");
+    check(raw::live() == before+1,"Large raster owners do not retain parsed source trees");
 }
 fn void failures(svg::Registry* registry)
 {
@@ -130,7 +164,7 @@ fn void run()
 {
     svg::Registry* vectors=mem::new(svg::Registry); defer mem::free(vectors); vectors.init()!!;
     image::Registry* images=mem::new(image::Registry); defer mem::free(images); images.init()!!;
-    usz before=raw::live(); colors(vectors,images); lifetime(vectors,images); failures(vectors); limits(vectors,images);
+    usz before=raw::live(); colors(vectors,images); lifetime(vectors,images); large_rasters(vectors,images); failures(vectors); limits(vectors,images);
     images.close()!!; vectors.close()!!;
     check(@fault_is(svg::parse(vectors,SHAPE),svg::REGISTRY_CLOSED) && raw::live() == before,"Closed registry rejects while storage remains alive");
     io::printn("SVG V136 checks passed: actual pinned resvg vectors/gradients/clips/holes, straight RGBA and alpha icons, parsed lifetimes, native cleanup and admission/runtime guards");

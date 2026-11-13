@@ -3,11 +3,13 @@
 module ui::elements;
 import platform::cursor;
 import input::listeners @public,gpui @public,input,ui;
+import ui::input_handler;
 alias listeners=module input::listeners;
 struct ListenerNode @private
 {
     platform::cursor::Request drag_cursor;
     listeners::Set owners; ElementId id; Path path; ui::Rect bounds,hit;
+    ui::input_handler::Handler input_handler;
     listeners::MouseDown down,captured; ulong key_generation; input::Key key;
     bool pending,captured_down,enabled,focusable,click,aux,drag_source,drag_spent;
 }
@@ -52,20 +54,22 @@ fn ListenerTree* ensure_listener_tree(State* state) @private
     return state.listeners;
 }
 fn void drop_listener_bank(ListenerBank* bank) @private
-{foreach(&node:bank.nodes)drop_listeners(&node.owners);*bank={};}
-fn void? reset_listener_draft(State* state,listeners::Set* root) @private
+{foreach(&node:bank.nodes){drop_listeners(&node.owners);node.input_handler.dispose();}*bank={};}
+fn void? reset_listener_draft(State* state,listeners::Set* root,ui::input_handler::Handler* input_handler) @private
 {
-    if(!state.listeners && !root.count)return;
+    if(!state.listeners && !root.count && !input_handler.registry)return;
     ListenerTree* runtime=ensure_listener_tree(state);
     uint guard=enter_listener_tree(state.owner)!;defer leave_listener_tree(guard);
     drop_listener_bank(runtime.draft);runtime.building=true;runtime.token={};
     runtime.draft.nodes[0].owners=*root;*root={};
+    runtime.draft.nodes[0].input_handler=input_handler.take();
 }
-fn void publish_listener_node(State* state,uint index,listeners::Set* owners) @private
+fn void publish_listener_node(State* state,uint index,listeners::Set* owners,ui::input_handler::Handler* input_handler) @private
 {
-    if(!owners.count)return;
+    if(!owners.count && !input_handler.registry)return;
     ListenerTree* runtime=ensure_listener_tree(state);
     runtime.building=true;runtime.draft.nodes[index].owners=*owners;*owners={};
+    runtime.draft.nodes[index].input_handler=input_handler.take();
 }
 fn void abort_listeners(State* state) @private
 {
@@ -90,7 +94,7 @@ fn void prepare_listener_nodes(State* state) @private
         ListenerNode* node=&bank.nodes[index];
         node.id=source.id;node.path=source.path;node.bounds=source.bounds;
         node.hit=source.bounds.intersection(source.clip_bounds)!!;
-        node.enabled=!source.style.disabled && node.hit.width>0 && node.hit.height>0;
+        node.enabled=node_visible(state,(uint)index) && !source.style.disabled && node.hit.width>0 && node.hit.height>0;
         foreach(ancestor:state.nodes[:state.node_count])if(ancestor.style.disabled && path_ancestor(ancestor.path,source.path))node.enabled=false;
         node.drag_cursor=source.style.mouse_cursor;node.focusable=source.style.accepts_focus;node.click=false;node.aux=false;node.drag_source=false;node.drag_spent=false;
         foreach(listener:node.owners.items[:node.owners.count])

@@ -166,7 +166,7 @@ fn void? CustomContext.path(self,ui::path::Path path,ui::path::Point origin,ui::
     self.frame.tree.state.staging.path(path,origin,color)!;
 }
 // Borrows a checked image owner for this call; admitted atlas pixels are copied.
-fn void? CustomContext.sprite(self,image::Owner owner,ui::Rect local,ui::Color tint={1,1,1,1},ui::SpriteTransform transform={1,0,0,1,0,0},bool grayscale=false)
+fn void? CustomContext.sprite(self,image::Owner owner,ui::Rect local,ui::Color tint={1,1,1,1},ui::SpriteTransform transform={1,0,0,1,0,0},bool grayscale=false,uint frame=0)
 {
     NodeData* node=custom_scope(self)!;
     if (self.step != CustomStep.PAINT) return WRONG_PHASE~;
@@ -178,7 +178,7 @@ fn void? CustomContext.sprite(self,image::Owner owner,ui::Rect local,ui::Color t
         transform.dy+=node.bounds.y-transform.m21*node.bounds.x-transform.m22*node.bounds.y;
     }
     local.x+=node.bounds.x; local.y+=node.bounds.y;
-    self.frame.tree.state.staging.sprite(owner,local,tint,transform,grayscale)!;
+    self.frame.tree.state.staging.sprite(owner,local,tint,transform,grayscale,frame)!;
 }
 fn void drop_customs(State* state) @private
 {
@@ -226,11 +226,12 @@ fn void? prepaint_customs(State* state) @private
 {
     // Decoration construction can relayout existing nodes. Defer phase state
     // until all declared decorations have supplied their final geometry.
-    foreach (node : state.nodes[:state.node_count]) if (node.uniform_deco_root && !node.uniform_deco_ready) return;
+    foreach (index,node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && node.uniform_deco_root && !node.uniform_deco_ready) return;
     for (uint i=0;i < state.node_count;i++)
     {
         CustomRecord* record=&state.nodes[i].custom;
         if (!record.payload || record.prepainted) continue;
+        if (!node_displayed(state,i)) continue;
         if (!record.requested) return WRONG_PHASE~;
         CustomContext context=begin_custom(state,i,CustomStep.PREPAINT)!;
         defer state.custom_busy=false;

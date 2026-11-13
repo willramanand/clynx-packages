@@ -61,7 +61,7 @@ explicit leases, canonical C3 keys, cache/frame-tagged indices and stale-index
 faults replace growing maps, Arc ownership and generation-mismatch no-ops. Both unwrapped and wrapped entries are now cached. Force-width glyph adjustment,
 retained-line painting, full row geometry and Window/TextStyle integration remain.
 No measured performance or broad typography/platform qualification is claimed.
-See [T126 evidence](validation-t126.md).
+See [T126 evidence](validation-history.md#validation-t126).
 
 ## Wrapped entries and cross-layer transactions
 
@@ -89,7 +89,7 @@ Per-kind map/log limits also share the parent's 64 original-line and 64 wrapper
 resource limits, with 256 leases per registry. Capacity can fail earlier when
 independent callers or other caches retain resources.
 
-See [T128 evidence](validation-t128.md). This adds no row painting or force-width
+See [T128 evidence](validation-history.md#validation-t128). This adds no row painting or force-width
 mutation of original shaped glyphs, and makes no measured-performance claim.
 
 [Retained atlas painting](retained-text-paint.md) now accepts independently returned

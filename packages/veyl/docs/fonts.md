@@ -79,7 +79,7 @@ backgrounds and solid underline/strike. [Analytic wavy underlines](underlines.md
 and explicit exclusion spans now execute at 1x; automatic ink discovery remains.
 [Line options](line-options.md) control pixel line height and signed tracking
 across static/rich labels and editor geometry; tracking is an original extension.
-[T96 evidence](validation-t96.md) and [T97 evidence](validation-t97.md) cover
+[T96 evidence](validation-history.md#validation-t96) and [T97 evidence](validation-history.md#validation-t97) cover
 portable values/provider lifetime and actual DirectWrite CPU execution. Live
 visual review and other-platform text backends remain unqualified.
 
@@ -108,7 +108,7 @@ handles. Space can have advance with empty bounds. Contextual shaping can differ
 from an individual character's ideal advance; use `Atlas.measure` for line width.
 
 Queries obey atlas thread/source guards and do not publish runs/pixels. Native
-face references remain scoped. [T98 evidence](validation-t98.md) records execution
+face references remain scoped. [T98 evidence](validation-history.md#validation-t98) records execution
 and independent SDK structure checks. Full retained text services/cache/fallback,
 rich runs and other-platform text remain incomplete.
 
@@ -128,7 +128,7 @@ and transactional copied stack configuration with explicit pins. Strict Atlas
 and `font_id` family admission retain their existing behavior. Only confirmed
 native absence triggers resolution fallback. See
 [primary resolution](text-system.md#primary-font-resolution) and
-[T123 evidence](validation-t123.md). Family aliases and wider line/provider
+[T123 evidence](validation-history.md#validation-t123). Family aliases and wider line/provider
 services remain; TEXT-08 is still unearned.
 
 The [family alias mapping](text-system.md#family-aliases-and-windows-ui-font)

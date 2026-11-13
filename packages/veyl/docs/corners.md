@@ -45,7 +45,7 @@ corners. Their checked mode contracts keep those values separate from real atlas
 coordinates. Mixed legacy/explicit radii, invalid payloads and oversized corners
 reject. This storage cost is explicit; performance remains unmeasured.
 
-See [T101 evidence](validation-t101.md) and [T102 dashed borders](dashed-borders.md).
+See [T101 evidence](validation-history.md#validation-t101) and [T102 dashed borders](dashed-borders.md).
 Arbitrary stencil/path or
 rounded subtree clipping, full Style/refinement/layout integration, GPU pixel
 readback, live DPI/visual and broad performance qualification remain open.

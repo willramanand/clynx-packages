@@ -49,3 +49,21 @@ ordering barriers. Checked window cursor requests expose the requested style;
 the query does not claim to observe the global system cursor. Tree cursor
 inference covers editable fields and actions. Generic listeners, gestures,
 OLE drops and an explicit per-element cursor request stack remain separate work.
+
+## Word and visual editor movement
+
+The single-line History now handles Ctrl+Left/Right and Ctrl+Backspace/Delete;
+Shift extends word selection. Word classes use the existing Unicode17
+Alphabetic/Number/underscore, whitespace and symbol groups, always stopping at
+extended grapheme boundaries. This policy is not UAX29 or dictionary breaking.
+
+Plain Left/Right and Shift use the committed field's shaped primary caret
+positions on Windows, including physical selection collapse. Ctrl-word movement
+remains logical. One temporary layout and bounded caret queries serve each
+visual move; unsupported shaping backends explicitly retain logical grapheme
+movement. History selection still validates divergence and corrupt state.
+`Tree.text_range_bounds` returns clipped committed caret/selection geometry.
+
+The current selection model stores byte positions without dual bidi affinity.
+Actual DirectWrite Hebrew/Arabic/mixed-run tests exercise this bounded primary
+caret policy; they do not establish broad bidi or performance qualification.

@@ -39,6 +39,11 @@ class VerificationWave(unittest.TestCase):
             'tests/renderer/text_system.c3': 'module focused_text;\n',
             'tests/renderer/color_pixels.c3': 'module focused_color;\n',
             'tests/renderer/wrapped_pixels.c3': 'module focused_wrapped;\n',
+            'examples/windows-prototype/app.c3': 'module app; const char[*] EMBED=$embed("assets/preview.gif");\n',
+            'examples/windows-prototype/main.c3': 'module app; fn int main() => 0;\n',
+            'examples/windows-prototype/prototype.manifest': '<assembly/>\n',
+            'examples/windows-prototype/assets/preview.gif': b'GIF fixture\x00',
+            'examples/windows-prototype/assets/sample-pack.txt': 'runtime file fixture\n',
         }
         for relative, content in files.items():
             path = self.root / relative
@@ -105,9 +110,16 @@ class VerificationWave(unittest.TestCase):
                     'tests/renderer/wrapped_pixels.c3', 'tests/data/fonts/sample.ttf', 'src/assets/pattern.bin',
                     'src/platform/windows/native/native.h', 'src/platform/windows/native/window.c',
                     'tests/abi/dwrite.cpp', 'tests/platform/windows/packet.c']
+        expected += ['examples/windows-prototype/app.c3', 'examples/windows-prototype/main.c3',
+                     'examples/windows-prototype/prototype.manifest',
+                     'examples/windows-prototype/assets/preview.gif',
+                     'examples/windows-prototype/assets/sample-pack.txt']
         self.assertTrue(set(expected) <= entries.keys())
         self.assertNotIn('src/unselected/unregistered.c3', entries)
         self.assertNotIn('tests/unit/runner.c3', manifest['portable']['sources'])
+        self.assertIn('examples/windows-prototype/app.c3', manifest['auxiliary_c3'])
+        self.assertNotIn('examples/windows-prototype/main.c3', manifest['portable']['sources'])
+        self.assertNotIn('examples/windows-prototype/main.c3', manifest['runtime']['windows-x64']['sources'])
         for entry in entries.values():
             snapshot = self.manifest.parent / entry['snapshot']
             self.assertEqual(hashlib.sha256(snapshot.read_bytes()).hexdigest(), entry['sha256'])
@@ -157,6 +169,8 @@ class VerificationWave(unittest.TestCase):
             '-Target (Join-Path $root "src/common") | Out-Null; '
             'Resolve-VerificationWorkspacePath $root "linked/core.c3" -MustExist | Out-Null',
             success=False)
+        if 'New-Item: Access is denied' in result.stderr:
+            self.skipTest('Environment does not permit creating junction fixtures')
         self.assertIn('cannot traverse a link', result.stderr)
 
     def test_live_edits_and_new_files_do_not_change_config_or_membership(self):
@@ -215,6 +229,10 @@ class VerificationWave(unittest.TestCase):
     @unittest.skipUnless(os.name == 'nt' and (Path.home()/'.cargo/bin/cargo.exe').is_file(), 'Installed Windows Rust toolchain required')
     def test_captured_layout_kernel_builds_independently(self):
         self.native_kernel_fixture('layout', 'gpui_c3_layout', 'Build-LayoutNative')
+
+    @unittest.skipUnless(os.name == 'nt' and (Path.home()/'.cargo/bin/cargo.exe').is_file(), 'Installed Windows Rust toolchain required')
+    def test_captured_svg_kernel_builds_independently(self):
+        self.native_kernel_fixture('svg', 'gpui_c3_svg', 'Build-SvgNative')
 
     def native_kernel_fixture(self, kernel, crate, function):
         import ctypes
