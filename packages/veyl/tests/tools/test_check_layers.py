@@ -126,6 +126,11 @@ class LexerTests(unittest.TestCase):
             out = layers.Checker(root).run()
         self.assertEqual(out, ['framework/fw/broken.c3:3 LEX unterminated /* comment; file not checked'])
 
+    def test_leading_bom_ignored(self):
+        f = layers.C3File('x.c3', '﻿module fw::a;\nimport gpu;\n')
+        self.assertEqual([m for m, _ in f.modules], ['fw::a'])
+        self.assertEqual([m for m, _, _ in f.imports], ['gpu'])
+
     def test_import_list_attributes_are_per_item(self):
         f = layers.C3File('x.c3', 'module fw::a;\nimport ui::a @norecurse, ui::b @public;\n')
         self.assertEqual([(m, attrs) for m, attrs, _ in f.imports],

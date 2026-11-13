@@ -80,7 +80,10 @@ def lex(text: str, nested: bool = True) -> Lexed:
                 out[k] = ' '
 
     i = 0
-    if nested and text.startswith('#!'):
+    if text.startswith('﻿'):  # UTF-8 BOM: blank in place so offsets/lines stay aligned
+        out[0] = ' '
+        i = 1
+    if nested and text.startswith('#!', i):
         end = text.find('\n')
         end = n if end < 0 else end
         blank(0, end)
