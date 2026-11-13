@@ -134,11 +134,11 @@ fn void run()
     tree.@frame({0, 0, 100, 150}, el::box((el::Key)100, 0).column(0, 0).capture_action(ACTION).on_action(ACTION); el::Frame frame)
     {
         el::Node parent = frame.root()!!;
-        for (uint i = 1; i < el::DEPTH; i++) parent = frame.add(parent, el::box((el::Key)(100 + i), 1).column(0, 0).capture_action(ACTION).on_action(ACTION))!!;
+        for (uint i = 1; i < el::DEFAULT_DEPTH; i++) parent = frame.add(parent, el::box((el::Key)(100 + i), 1).column(0, 0).capture_action(ACTION).on_action(ACTION))!!;
         frame.layout()!!; frame.prepaint()!!; deep = frame.id(parent)!!; frame.paint()!!; frame.commit()!!;
     }!!;
     route = tree.action_route(ACTION, deep)!!;
-    check(drain(&tree, &route)!! == el::DEPTH * 2, "Maximum supported ancestor depth admits every capture/bubble delivery");
+    check(drain(&tree, &route)!! == el::DEFAULT_DEPTH * 2, "Maximum supported ancestor depth admits every capture/bubble delivery");
     tree.close()!!;
     check(@fault_is(tree.next_action(&route), el::TREE_CLOSED), "Closed tree rejects route use");
     app.close()!!;

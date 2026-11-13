@@ -17,10 +17,15 @@ struct TreeLimits
     uint depth;      // path depth, root at depth 1
     sz text_bytes;   // element text bytes per frame
 }
+// Default depth: frame walks recurse once per level on the caller's stack
+// (~1.6 KB per level at checked -O0), so 128 levels leave room on a 1 MB main
+// stack beside large -O0 caller frames; a deeper frame faults CAPACITY instead
+// of overflowing. Up to DEPTH is opt-in via TreeLimits (see tree-capacity.md).
+const DEFAULT_DEPTH = 128;
 // 131072 elements covers the 100k mounted-node target with headroom; three
-// layout nodes per element stay under ui::layout::NODE_LIMIT. Depth equals the
+// layout nodes per element stay under ui::layout::NODE_LIMIT. DEPTH equals the
 // Path capacity and ui::layout::DEPTH_LIMIT. 64 MiB text is ~512 B per element.
-const TreeLimits DEFAULT_TREE_LIMITS = {NODE_MAX, DEPTH, (sz)64 * 1024 * 1024};
+const TreeLimits DEFAULT_TREE_LIMITS = {NODE_MAX, DEFAULT_DEPTH, (sz)64 * 1024 * 1024};
 // The pre-1.5H fixed caps, for checks that pin behavior at those bounds.
 const TreeLimits LEGACY_TREE_LIMITS = {64, 16, 4096};
 

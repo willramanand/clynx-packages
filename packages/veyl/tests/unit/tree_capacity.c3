@@ -15,7 +15,8 @@ fn void limits_validation() @noinline
         check(@fault_is(tree.init(&app,limits),el::INVALID_ELEMENT),"Out-of-range limits are rejected at init");
     }
     el::Tree tree;tree.init(&app,{el::NODE_MAX,el::DEPTH,el::TEXT_MAX})!!;tree.close()!!;
-    check(el::DEFAULT_TREE_LIMITS.nodes>=100_000 && el::DEFAULT_TREE_LIMITS.depth>=200,"Defaults cover the 100k-node / depth-200 targets");
+    check(el::DEFAULT_TREE_LIMITS.nodes>=100_000 && el::DEFAULT_TREE_LIMITS.depth==el::DEFAULT_DEPTH && el::DEPTH>=200,
+        "Defaults cover the 100k-node target; depth 200 is within the opt-in maximum");
     $assert (ulong)el::NODE_MAX*3<=ui::layout::NODE_LIMIT;
 }
 
@@ -139,13 +140,30 @@ fn void? full_frame(el::Tree* tree,uint total,uint depth,ui::Rect* leaf_bounds) 
     }!;
 }
 
+// Default limits with the depth raised to the opt-in maximum.
+fn el::TreeLimits deep_limits(){el::TreeLimits limits=el::DEFAULT_TREE_LIMITS;limits.depth=el::DEPTH;return limits;}
+
+// A bare chain to the maximum depth runs every phase: the native solve moves
+// to a fiber stack and the C3 walks fit the caller's stack (tree-capacity.md).
+fn void max_depth() @noinline
+{
+    gpui::App app;app.init()!!;defer app.shutdown()!!;
+    el::Tree tree;tree.init(&app,deep_limits())!!;defer tree.close()!!;
+    tree.@frame({0,0,100,100},el::box((el::Key)1,0).column(0,0);el::Frame frame)
+    {
+        el::Node deepest=add_chain(frame,el::DEPTH-1)!!;
+        check(@fault_is(frame.add(deepest,el::box((el::Key)0xFFFFFF,1)),el::CAPACITY),"Opt-in depth limit+1 faults");
+        frame.layout()!!;frame.prepaint()!!;frame.paint()!!;frame.commit()!!;
+    }!!;
+}
+
 fn void wide_deep() @noinline
 {
     gpui::App app;app.init()!!;defer app.shutdown()!!;
     TrackingAllocator tracker;tracker.init(mem);defer tracker.free();
     mem::@scoped(&tracker)
     {
-        el::Tree tree;tree.init(&app)!!;
+        el::Tree tree;tree.init(&app,deep_limits())!!;
         ui::Rect leaf;
         full_frame(&tree,10_000,200,&leaf)!!;
         check(leaf.x==200 && leaf.width==1000-2*200,"10k nodes at depth 200 build, lay out, paint and commit");
@@ -160,8 +178,8 @@ fn void wide_deep() @noinline
 
 fn void run()
 {
-    limits_validation();limit_faults();rollback();wide_deep();
-    io::printn("Tree capacity passed: limits validation, node/depth/text limit+1 faults (custom and default), rollback, 10k nodes depth 200 with zero warm allocations");
+    limits_validation();limit_faults();rollback();max_depth();wide_deep();
+    io::printn("Tree capacity passed: limits validation, node/depth/text limit+1 faults (custom, default and opt-in max), rollback, max-depth chain, 10k nodes depth 200 with zero warm allocations");
 }
 
 // Perf probe (focused entry only): build+layout+prepaint+paint+commit per
@@ -188,7 +206,7 @@ fn void perf()
     uint[] sizes={1_000,10_000,100_000};
     foreach(total:sizes)
     {
-        el::Tree tree;tree.init(&app)!!;defer tree.close()!!;
+        el::Tree tree;tree.init(&app,deep_limits())!!;defer tree.close()!!;
         uint depth=total<200?total:200;
         uint runs=total>=100_000?2:5;
         long[5] phases;

@@ -115,7 +115,7 @@ fn void frames(text::Font font,text::Font wide)
     tree.@frame({0,0,36,100},el::box((el::Key)1,0).column(0,0);el::Frame frame)
     {
         el::Node parent=frame.root()!!;
-        for (uint level=0;level<el::DEPTH-2;level++) parent=frame.add(parent,el::box((el::Key)(10+level),0).height(el::content()).column(0,0))!!;
+        for (uint level=0;level<el::DEFAULT_DEPTH-2;level++) parent=frame.add(parent,el::box((el::Key)(10+level),0).height(el::content()).column(0,0))!!;
         el::Node leaf=frame.add(parent,paragraph.styled_label("A\nABAB\nB",20,styles[..]).text_wrap().line_clamp(2).text_overflow(text::text_overflow(text::TruncateFrom.END,"A")!!))!!;
         frame.layout()!!;
         checks::check(frame.bounds(leaf)!!.height==40 && cached(&tree.state.staging.atlas)=="A\nABA","Depth-16 rich overflow/clamp executes with normal process stack");

@@ -146,7 +146,7 @@ fn void frames(text::Font font) @noinline
     tree.@frame({0,0,19,100},el::box((el::Key)1,0).column(0,0);el::Frame frame)
     {
         el::Node parent=frame.root()!!;
-        for (uint level=0;level<el::DEPTH-2;level++) parent=frame.add(parent,el::box((el::Key)(10+level),0).height(el::content()).column(0,0))!!;
+        for (uint level=0;level<el::DEFAULT_DEPTH-2;level++) parent=frame.add(parent,el::box((el::Key)(10+level),0).height(el::content()).column(0,0))!!;
         el::Node leaf=frame.add(parent,mono.styled_label("AB\nAB",20,style[..]).line_height(20.5f).color_glyphs().text_wrap())!!;
         frame.layout()!!;
         check(frame.bounds(leaf)!!.height==41 && tree.state.staging.atlas.color_snapshot(tree.state.nodes[leaf.index].color_run)!!.count==6,"Maximum-depth rich color paragraph keeps normal process stack and fractional height");
