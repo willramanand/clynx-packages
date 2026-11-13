@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 21/56 · G-F 6/19 · G-W 1/21 · Framework 0/9 · Qual 0/15.
+Progress (`tools/roadmap-progress.py`): Engine 21/56 · G-F 6/19 · G-W 1/21 · Framework 1/10 · Qual 0/15.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages.
 
@@ -76,7 +76,8 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] G-W Windows engine gate → unlocks FW-I, public release
 
 ## Framework track
-- [ ] FW-B language spec approved — framework-language.md
+- [x] FW-B language spec approved — framework-language.md (user 2026-11-13, U1-U7 defaults)
+- [ ] FW-BD bundle format doc framework-bundle.md: sections, ISA, validation caps (U5; research lane, before FW-C 8)
 - [ ] FW-C compiler front end + bundle writer (early; after FW-B, E-L)
 - [ ] FW-E generators C/C3/C++ (early; after FW-B, E-A design)
 - [ ] FW-A host surface over engine ABI — framework-abi.md (after E-A2)

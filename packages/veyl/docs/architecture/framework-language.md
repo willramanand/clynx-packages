@@ -1,6 +1,6 @@
 # Framework language — FW-B markup, expressions, styles, tokens
 
-Status: approval candidate 2026-11-13 (research lane); approved once user answers §Decisions for approval.
+Status: APPROVED by user 2026-11-13 (FW-B); U1-U7 decided as the bracketed defaults (§Decisions).
 Inputs: F1-F17
 ([framework-direction.md](framework-direction.md)), FW-A [framework-abi.md](framework-abi.md) (value slots, list models,
 metadata JSON, schema hash), [precedents](../research/framework-precedents.md) DSL recs, [contract draft](../framework-contract-draft.md)
@@ -411,7 +411,7 @@ markup primitive; backdrop blur (E-M); text cascade 2A; tree capacity (1.5H; `tr
 - Style gaps (transitions, materials, state shadows) block Lumen fidelity → engine follow-ups on roadmap before FW-I.
 - a11y name inference can be wrong → `UI3305` warnings + inspector view.
 
-## Decisions for approval (user; default in brackets)
+## Decisions (user approved all bracketed choices 2026-11-13)
 - U1 Names: keep `@ui`, `.uix`, `UIxxxx`, `ui-tokens/1`; CLI + manifest `ptah` / `ptah.json` [yes].
 - U2 Expression attrs: Razor `"…"`, expression-aware lexing [yes] | Svelte `{…}` | single-quoted inner strings.
 - U3 `class`/`class:` on component tag: forwarded to child root, parent rules above child's own [yes] | reject.
