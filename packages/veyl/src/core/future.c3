@@ -65,7 +65,7 @@ fn void? Context.adopt_state(self, StateType* source)
     if (source == slot.state || source == slot.output) return gpui::TASK_ALIAS~;
     StateType old = *((StateType*)slot.state); *((StateType*)slot.state) = *source; *source = {};
     $if $defined(StateType.dispose):
-        app.global_mutating = true; defer app.global_mutating = false; old.dispose();
+        bool previous = app.global_mutating; app.global_mutating = true; defer app.global_mutating = previous; old.dispose();
     $endif
 }
 fn void? Context.complete_adopt(self, ResultType* source)
