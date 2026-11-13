@@ -1,5 +1,16 @@
 # Frozen project inputs only. OS, compiler, SDK and pinned dependency caches
 # remain those of the original workspace; this is not a hermetic build system.
+. "$PSScriptRoot/python.ps1"
+$script:LayerCheckScript=Join-Path (Split-Path $PSScriptRoot -Parent) 'check-layers.py'
+
+# Layer-boundary gate (E-L): live focused entries run it once per invocation;
+# freeze-check-wave runs it before capture and stamps the manifest, so frozen
+# suites never rescan a live tree that no longer matches the snapshot.
+function Invoke-LayerBoundaryCheck($Root) {
+    $python=Get-ProjectPython
+    & $python -I $script:LayerCheckScript --root ([IO.Path]::GetFullPath($Root)) | Out-Host
+    if ($LASTEXITCODE) { throw "Layer-boundary check failed (engine/framework/host), exit $LASTEXITCODE; violations above." }
+}
 function Resolve-VerificationWorkspacePath($Root, [string]$Path, [switch]$MustExist) {
     $workspace=[IO.Path]::GetFullPath($Root).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
     $resolved=[IO.Path]::GetFullPath($(if ([IO.Path]::IsPathRooted($Path)) { $Path } else { Join-Path $workspace $Path }))
@@ -49,6 +60,7 @@ function Get-VerificationWave($Root, [string]$Manifest) {
     if ($relativeRoot -notmatch '^build/verification-waves/[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' -or [IO.Path]::GetFileName($manifestPath) -ne 'manifest.json') { throw 'Wave manifest must be inside build/verification-waves/<name>/manifest.json' }
     $data=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     if ($data.schema -ne 1 -or $data.name -ne [IO.Path]::GetFileName($waveRoot) -or $data.original_git_head -notmatch '^[0-9a-f]{40}$') { throw 'Invalid verification-wave manifest identity/schema' }
+    if ($data.layer_check -ne 'passed') { throw 'Verification wave has no passed layer-boundary gate (frozen before E-L2?); freeze a new wave' }
     if ($data.membership_sha256 -ne (Get-VerificationMembershipHash $data.runtime $data.portable $data.auxiliary_c3 $data.native_inputs)) { throw 'Verification-wave source membership hash drift' }
     $files=@{}
     foreach ($file in $data.files) {
