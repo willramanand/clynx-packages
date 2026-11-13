@@ -118,7 +118,9 @@ fn void settle_all(gpui::App* app, image_cache::Cache*[] caches)
         if (!busy) return;
         // Effects queued by a collection (the next job's waiter) need a
         // flush before the background signal can matter.
-        if (!app.effect_count) (void)app.wait_background(5000)!!;
+        // No effect and no background signal in 5 s: queued loads with no
+        // running job (nothing would ever start them).
+        if (!app.effect_count) check(app.wait_background(5000)!!, "Cache settles without stalling");
         app.flush()!!;
     }
     check(false, "Cache settled");
