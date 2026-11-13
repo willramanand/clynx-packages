@@ -127,7 +127,7 @@ RangeValue/Increment/Decrement: later, with a slider primitive.
   segmenter (`native/text`); `text_direction` per run (bidi, 2.5A).
 - IME (A10): exposed text = displayed text (committed + preview); caret inside preview. AT SetValue/
   ReplaceSelectedText/SetTextSelection rejected while composing (`UI5305`). TSF/IME UI voices candidates. UIA
-  TextEditPattern absent in AccessKit → L5 decides patch vs upstream PR after Q12b.
+  TextEditPattern absent in AccessKit → L5 decides patch vs upstream PR after Q14b.
 
 ## Platform seam (FW-A11Y)
 `platform::accessibility` interface (C3 values, typed handles; raw ABI private): `install(window) → ProviderStatus`,
@@ -216,9 +216,9 @@ Steps 1, 3, 4 touch only GPUI-core files → can run before FW-D. Steps 5-8 ride
 6. [O] `tests/native-smoke/uia_slice.cpp` (A11): find by AutomationId; Invoke counter, Toggle, ExpandCollapse popover,
    SetValue, ScrollIntoView row; FocusChanged/LiveRegionChanged/TextChanged subscriptions. Security review (own
    process only). Check: probe green inside hidden or own visible window.
-7. [S] Inspector a11y pane + overlay `UI53xx` + human-check rows Q12-Q14. Check: inspector JSON = dump JSON; rows
+7. [S] Inspector a11y pane + overlay `UI53xx` + human-check rows Q14-Q16. Check: inspector JSON = dump JSON; rows
    present.
-8. [O] Off-screen rows: ItemContainer/VirtualizedItem via AccessKit PR or patch, only if Q12 shows Narrator/NVDA need
+8. [O] Off-screen rows: ItemContainer/VirtualizedItem via AccessKit PR or patch, only if Q14 shows Narrator/NVDA need
    it (A9). Check: probe `FindItemByProperty` finds row 9000; `Realize` scrolls it in.
 
 ## Verification
@@ -227,20 +227,19 @@ Steps 1, 3, 4 touch only GPUI-core files → can run before FW-D. Steps 5-8 ride
 - FW-A11Y automated: native smoke + `uia_slice.cpp` C++ IUIAutomation probe (A11), cargo tests, Axe.Windows CLI scan
   of the slice (MIT, Microsoft; pinned download hash, separate untrusted dir) → zero errors recorded, not
   qualification.
-- Human (`docs/human-check-backlog.md`, never reported passed until run): Q3 exists. Add **Q12** Narrator on FW-F
-  slice (counter, typing/caret/selection reading, "item n of 10000", popover, theme switch silent); **Q12a** NVDA same
-  incl. browse/focus mode; **Q12b** Narrator + MS Japanese IME composition in `text-input`; **Q13** Magnifier/Narrator
-  caret tracking at 100/150/200%; **Q14** Windows Voice Access invoke-by-name. (Numbering to be reconciled with the
-  existing backlog Q12 image-cache row when added.)
+- Human (`docs/human-check-backlog.md`, never reported passed until run): Q3 exists. Rows added: **Q14** Narrator on FW-F
+  slice (counter, typing/caret/selection reading, "item n of 10000", popover, theme switch silent); **Q14a** NVDA same
+  incl. browse/focus mode; **Q14b** Narrator + MS Japanese IME composition in `text-input`; **Q15** Magnifier/Narrator
+  caret tracking at 100/150/200%; **Q16** Windows Voice Access invoke-by-name.
 
 ## Risks
 - `accesskit_windows` gaps (TextEdit, virtualization) or pin bump (Zed upstream moves) → patch carry cost; upstream
   PRs; Zed pin stays reference.
-- Name-from-contents choices may differ from Chromium expectations → `UI5302` + inspector + Q12.
+- Name-from-contents choices may differ from Chromium expectations → `UI5302` + inspector + Q14.
 - Overflow policy (A6) can hide a11y regressions → counter in overlay; slice budget gate.
 - Full-tree publish cost on big apps → L3 measurement decides.
 - Element-addressed click diverges from upstream point click → GPUI-core path unchanged; framework only.
-- IME + AT interplay untested until Q12b.
+- IME + AT interplay untested until Q14b.
 
 ## Open calls (defaults taken)
 - A1: keep `accesskit_windows` via existing Rust bridge (already pinned, same graph has macOS/AT-SPI adapters,
@@ -252,7 +251,7 @@ Steps 1, 3, 4 touch only GPUI-core files → can run before FW-D. Steps 5-8 ride
 - A6: a11y capacity overflow → scene commits, previous snapshot kept, `UI5301`; topology errors stay strict.
 - A7: `status`→polite, `alert`→assertive implicit live.
 - A8: Expand/Collapse fallback = click if state differs; popover writes `open`.
-- A9: no ItemContainer/VirtualizedItem until Q12 evidence.
+- A9: no ItemContainer/VirtualizedItem until Q14 evidence.
 - A10: AT text edits rejected during IME composition; displayed text includes preview.
 - A11: UIA probe in C++ (extends existing `IUIAutomation` harness; no global Python/pip installs).
 - A12: `debug_a11y_dump` appended to FW-A table (minor), dev and test only.
