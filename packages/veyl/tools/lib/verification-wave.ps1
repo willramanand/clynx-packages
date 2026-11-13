@@ -46,11 +46,19 @@ function Get-VerificationMembershipHash($Runtime, $Portable, $Auxiliary, $Native
     try { return [Convert]::ToHexString($hash.ComputeHash($bytes)).ToLowerInvariant() } finally { $hash.Dispose() }
 }
 
+# Single exclusion for every wave input-discovery path: layer-check fixtures
+# (tests/tools/layers) are never compiled, reference absent files on purpose,
+# and check-layers.py skips the same tree. Takes a workspace-relative path.
+function Test-VerificationExcludedInput([string]$Relative) {
+    return ($Relative.Replace('\','/') -match '^tests/tools/layers(/|$)')
+}
+
 function Get-VerificationDirectorySources($Root, $Directories, [string]$Filter='*.c3') {
     foreach ($directory in $Directories) {
         $path=Resolve-VerificationWorkspacePath $Root $directory
         if (!(Test-Path -LiteralPath $path -PathType Container)) { throw "Missing verification source directory: $directory" }
-        Get-ChildItem -LiteralPath $path -Filter $Filter -File -Recurse | Sort-Object FullName | ForEach-Object { Get-VerificationRelativePath $Root $_.FullName }
+        Get-ChildItem -LiteralPath $path -Filter $Filter -File -Recurse | Sort-Object FullName | ForEach-Object { Get-VerificationRelativePath $Root $_.FullName } |
+            Where-Object { !(Test-VerificationExcludedInput $_) }
     }
 }
 

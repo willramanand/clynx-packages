@@ -147,14 +147,19 @@ class VerificationWave(unittest.TestCase):
         self.assertFalse((self.root / 'build/verification-waves/invalid-config/manifest.json').exists())
 
     def test_layer_fixture_tree_is_not_captured(self):
-        # Layer-check fixtures are never compiled; their embeds may point at absent files.
-        fixture = self.root / 'tests/tools/layers/ok/framework/fw/app.c3'
-        fixture.parent.mkdir(parents=True)
-        fixture.write_text('module fw::app; const char[*] LOGO=$embed("assets/missing.png");\n', encoding='utf-8')
+        # The real layer-check fixture tree (ok + r1..r9): never compiled, its
+        # $embed / #include targets are absent on purpose. Copying it whole catches
+        # every discovery path (C3 lists, native file scan, embed/include walk).
+        shutil.copytree(ROOT / 'tests/tools/layers', self.root / 'tests/tools/layers')
+        self.git('add', '.')
+        self.git('-c', 'user.name=Wave Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'layers')
         self.freeze()
         manifest = json.loads(self.manifest.read_text(encoding='utf-8'))
-        captured = [entry['path'] for entry in manifest['files']] + manifest['auxiliary_c3']
+        captured = [entry['path'] for entry in manifest['files']] + manifest['auxiliary_c3'] \
+            + manifest['native_inputs'] + manifest['portable']['sources'] \
+            + [path for target in manifest['runtime'].values() for path in target['sources'] + target['tests']]
         self.assertFalse([path for path in captured if path.startswith('tests/tools/layers/')])
+        self.assertTrue(list((self.root / 'tests/tools/layers').glob('r*')))
         self.assertIn('tests/renderer/text_system.c3', manifest['auxiliary_c3'])
 
     def test_layer_violation_blocks_freeze_and_unstamped_wave_rejected(self):

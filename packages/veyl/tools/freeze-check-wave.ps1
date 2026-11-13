@@ -32,9 +32,8 @@ $portable=@(Get-VerificationDirectorySources $root $config.portableCheckDirector
 foreach ($path in $config.portableCheckFiles) { $portable+=Get-VerificationRelativePath $root $path }
 $portable+=@(Get-VerificationDirectorySources $root @('tests/unit') | Where-Object { [IO.Path]::GetFileName($_) -ne 'runner.c3' })
 foreach ($path in $portable) { $all.Add($path) | Out-Null }
-# Layer-check fixtures (tests/tools/layers) are never compiled and embed
-# deliberately missing/outside paths; check-layers.py excludes the same tree.
-$auxiliary=@(Get-VerificationDirectorySources $root @('tests') | Where-Object { $_ -notmatch '^tests/tools/layers/' })
+# Get-VerificationDirectorySources drops Test-VerificationExcludedInput paths.
+$auxiliary=@(Get-VerificationDirectorySources $root @('tests'))
 # Workbench probes compile application sources alongside the core. Capture those
 # sources too, without adding example entry points to any runtime source list.
 $prototype=Resolve-VerificationWorkspacePath $root 'examples/windows-prototype'
@@ -74,7 +73,7 @@ foreach ($kernel in @('path','layout','accessibility','image','svg')) {
         $native+=@(Get-ChildItem -LiteralPath $vendor -File -Recurse -Force | Sort-Object FullName | ForEach-Object { Get-VerificationRelativePath $root $_.FullName })
     }
 }
-$native=@($native | Sort-Object -Unique -CaseSensitive)
+$native=@($native | Where-Object { !(Test-VerificationExcludedInput $_) } | Sort-Object -Unique -CaseSensitive)
 foreach ($path in $native) { $all.Add($path) | Out-Null }
 # Preserve relative $embed and quoted native #include inputs, including fixture
 # fonts and renderer shaders. System/toolchain includes are deliberately external.
@@ -89,7 +88,7 @@ while ($pending.Count) {
     $pattern=if ($extension -eq '.c3') { '\$embed\s*\(\s*"([^"\r\n]+)"\s*\)' } else { '(?m)^\s*#\s*include\s*"([^"\r\n]+)"' }
     foreach ($match in [regex]::Matches($text,$pattern)) {
         $dependency=Get-VerificationRelativePath $root (Join-Path (Split-Path $source -Parent) $match.Groups[1].Value)
-        if ($all.Add($dependency)) { $pending.Enqueue($dependency) }
+        if (!(Test-VerificationExcludedInput $dependency) -and $all.Add($dependency)) { $pending.Enqueue($dependency) }
     }
 }
 # Capture bytes before publication; a concurrent edit during copying is rejected.
