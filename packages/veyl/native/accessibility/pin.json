@@ -207,10 +207,24 @@
       ]
     },
     {
+      "name": "static_assertions",
+      "version": "1.1.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+    }
+  ],
+  "vendored_packages": [
+    {
       "name": "accesskit_windows",
       "version": "0.34.0",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "checksum": "106c2b961215864d1c2e703ee63269c25c4e80a577ffb2c1017b9c17dcdf83a1",
+      "path": "native/accessibility/vendor/accesskit_windows-0.34.0",
+      "upstream_source": "registry+https://github.com/rust-lang/crates.io-index",
+      "upstream_archive_sha256": "106c2b961215864d1c2e703ee63269c25c4e80a577ffb2c1017b9c17dcdf83a1",
+      "upstream_repository": "https://github.com/AccessKit/accesskit",
+      "upstream_commit": "c88605b96d04431f9c3c792464a0f2f253480e94",
+      "path_in_vcs": "platforms/windows",
+      "patched": true,
+      "provenance": "native/accessibility/vendor/accesskit_windows-0.34.0/PROVENANCE.md",
       "dependencies": [
         "accesskit",
         "accesskit_consumer",
@@ -219,12 +233,6 @@
         "windows 0.62.2",
         "windows-core 0.62.2"
       ]
-    },
-    {
-      "name": "static_assertions",
-      "version": "1.1.0",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "checksum": "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
     }
   ],
   "source": "AccessKit exact versions from Zed pinned Cargo.lock"

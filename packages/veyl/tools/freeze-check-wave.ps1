@@ -61,6 +61,12 @@ foreach ($kernel in @('path','layout','accessibility','image','svg')) {
         if (!(Test-Path -LiteralPath $path -PathType Container)) { continue }
         $native+=@(Get-ChildItem -LiteralPath $path -File -Recurse | Where-Object Extension -in @('.rs','.c','.cpp','.h','.hpp') | Sort-Object FullName | ForEach-Object { Get-VerificationRelativePath $root $_.FullName })
     }
+    # Vendored [patch.crates-io] crates are build inputs: capture every file
+    # (manifest, sources, notices, provenance) so captured builds stay offline.
+    $vendor=Join-Path $directory 'vendor'
+    if (Test-Path -LiteralPath $vendor -PathType Container) {
+        $native+=@(Get-ChildItem -LiteralPath $vendor -File -Recurse -Force | Sort-Object FullName | ForEach-Object { Get-VerificationRelativePath $root $_.FullName })
+    }
 }
 $native=@($native | Sort-Object -Unique -CaseSensitive)
 foreach ($path in $native) { $all.Add($path) | Out-Null }

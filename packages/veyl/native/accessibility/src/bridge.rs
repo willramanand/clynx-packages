@@ -1,9 +1,13 @@
 use crate::{model::{self,Projection},packet as p};
 use accesskit::{Action,ActionData,ActionHandler,ActionRequest,ActivationHandler,TreeId,TreeUpdate};
-use accesskit_windows::{Adapter,HWND,LPARAM,LRESULT,WPARAM};
+use accesskit_windows::{Adapter,HWND,LPARAM,LRESULT,RejectedRequests,WPARAM};
 use std::{cell::RefCell,collections::VecDeque,sync::{Arc,Mutex,MutexGuard}};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 
+// The vendored provider bounds SetValue in UTF-16 units before conversion. A
+// string within our UTF-8 cap never exceeds it in UTF-16 units, so the provider
+// cap must equal ours: no false rejects, no larger conversion.
+const _:()=assert!(accesskit_windows::MAX_SET_VALUE_UTF16_UNITS==p::REQUEST_TEXT);
 fn lock<T>(mutex:&Mutex<T>)->MutexGuard<'_,T>{mutex.lock().unwrap_or_else(|poison|poison.into_inner())}
 struct QueueState {
     model:Option<Arc<Projection>>,queue:VecDeque<p::Request>,active:bool,closed:bool,faulted:bool,
@@ -103,7 +107,7 @@ struct Activation(Arc<Shared>);
 impl ActivationHandler for Activation {fn request_initial_tree(&mut self)->Option<TreeUpdate>{self.0.activate()}}
 struct Actions(Arc<Shared>);
 impl ActionHandler for Actions {fn do_action(&mut self,request:ActionRequest){self.0.enqueue(request)}}
-pub struct Provider {pub thread:u32,pub shared:Arc<Shared>,adapter:RefCell<Adapter>}
+pub struct Provider {pub thread:u32,pub shared:Arc<Shared>,adapter:RefCell<Adapter>,rejected:RejectedRequests}
 impl Provider {
     pub fn new(target:p::Target,projection:Option<Projection>)->model::Result<Self> {
         if target.hwnd==0||target.identity==0||target.generation==0||target.wake.is_none()||target.focused>1||target.reserved!=0{return Err(p::INVALID)}
@@ -112,7 +116,13 @@ impl Provider {
         // Explicit message integration works with an already shown window.
         // SubclassingAdapter::new would panic after first visibility.
         let adapter=Adapter::new(HWND(target.hwnd as *mut _),target.focused!=0,Actions(Arc::clone(&shared)));
-        Ok(Self{thread,shared,adapter:RefCell::new(adapter)})
+        let rejected=adapter.rejected_requests();
+        Ok(Self{thread,shared,adapter:RefCell::new(adapter),rejected})
+    }
+    /// Requests the vendored provider rejected at the UIA boundary (malformed or
+    /// oversized client input) never reach `enqueue`; count them as unsupported.
+    pub fn status(&self)->p::Status {
+        let mut status=self.shared.status();status.unsupported=status.unsupported.saturating_add(self.rejected.get());status
     }
     pub fn publish(&self,packet:&p::Snapshot)->model::Result<()> {
         let previous=self.shared.projection()?;let projection=model::project(packet,previous.as_deref())?;

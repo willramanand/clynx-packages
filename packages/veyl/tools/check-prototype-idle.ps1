@@ -37,7 +37,7 @@ $priorPath=$env:PATH
 $env:PATH=(Split-Path $manifestTool -Parent)+[IO.Path]::PathSeparator+$env:PATH
 Push-Location -LiteralPath $inputRoot
 try {
-    & "$root/$($backend.compiler)" compile @sources @examples -O1 $safety @($nativeResult.CompilerOptions) -z '/MANIFEST:EMBED' -z "/MANIFESTINPUT:$inputRoot/examples/windows-prototype/prototype.manifest" -o "$output/prototype-idle" @($nativeResult.Link)
+    & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) @examples -O1 $safety @($nativeResult.CompilerOptions) -z '/MANIFEST:EMBED' -z "/MANIFESTINPUT:$inputRoot/examples/windows-prototype/prototype.manifest" -o "$output/prototype-idle" @($nativeResult.Link)
     if($LASTEXITCODE){throw 'Idle observation compilation failed.'}
     & $manifestTool '-nologo' "-inputresource:$output/prototype-idle.exe;#1" "-out:$output/embedded.manifest"
     if($LASTEXITCODE){throw 'Idle manifest extraction failed.'}

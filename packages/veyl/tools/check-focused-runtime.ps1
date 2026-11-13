@@ -31,7 +31,7 @@ $safety=if($Unchecked){'--safe=no'}else{'--safe=yes'}
 # BEGIN SCOPED VERIFICATION COMPILE
 Push-Location -LiteralPath $inputRoot
 try{
-    & "$root/$($backend.compiler)" compile @sources @focused $optimization $safety @($native.CompilerOptions) -o "$output/focused" @($native.Link)
+    & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) @focused $optimization $safety @($native.CompilerOptions) -o "$output/focused" @($native.Link)
 }finally{Pop-Location}
 # END SCOPED VERIFICATION COMPILE
 if($LASTEXITCODE){throw 'Focused runtime compilation failed.'}

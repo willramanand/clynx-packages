@@ -12,7 +12,7 @@ $compiler = Join-Path $root '.local/toolchain/c3/c3c.exe'
 $sources = @(Get-ChildItem "$probe/c3" -Filter *.c3 | Sort-Object FullName | ForEach-Object FullName)
 $sources += "$root/src/ui/layout/measurement.c3"
 $link = $layout.Link
-& $compiler compile @sources -O1 $safety --wincrt=dynamic -o "$output/taffy-checks" @link
+& $compiler compile @sources -O1 $safety --wincrt=dynamic --fp-math=strict -o "$output/taffy-checks" @link
 if ($LASTEXITCODE) { throw 'Taffy C3 bridge compilation failed.' }
 & "$output/taffy-checks.exe"
 if ($LASTEXITCODE) { throw 'Taffy C3 bridge checks failed.' }

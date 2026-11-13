@@ -4,12 +4,13 @@ import image::codec @public;
 const MAX_ENCODED = 80 * 1024 * 1024;
 
 fn bool chunk_letter(char byte) @private => (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z');
-fn void? png_preflight(char[] bytes) @private
+fn Size? png_preflight(char[] bytes) @private
 {
     if (bytes.len < 57 || bytes[0] != 137 || bytes[1] != 'P' || bytes[2] != 'N' || bytes[3] != 'G' ||
         bytes[4] != 13 || bytes[5] != 10 || bytes[6] != 26 || bytes[7] != 10) return INVALID_IMAGE~;
     bool header, palette, data, ended, transparency, gamma, chroma, srgb;
     uint color, depth, palette_count;
+    Size size;
     sz position = 8;
     sz compressed = 0;
     while (position < bytes.len)
@@ -31,6 +32,7 @@ fn void? png_preflight(char[] bytes) @private
                 uint width = big32(bytes, start);
                 uint height = big32(bytes, start + 4);
                 if (!width || !height || width > MAX_DIMENSION || height > MAX_DIMENSION) return INVALID_IMAGE~;
+                size = {width, height};
                 depth = bytes[start + 8]; color = bytes[start + 9];
                 bool valid = (color == 0 && (depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16)) ||
                     (color == 3 && (depth == 1 || depth == 2 || depth == 4 || depth == 8)) ||
@@ -47,7 +49,7 @@ fn void? png_preflight(char[] bytes) @private
                 data = true; compressed += length;
             case "IEND":
                 if (length || !data || !compressed || position + 12 != bytes.len) return INVALID_IMAGE~;
-                return;
+                return size;
             case "tRNS":
                 if (data || transparency) return INVALID_IMAGE~;
                 if (color == 3)
@@ -89,20 +91,34 @@ fn void? png_preflight(char[] bytes) @private
     }
     return INVALID_IMAGE~;
 }
+// Native raster adapter (WIC on Windows). The backend checks Limits after
+// reading the frame size and before allocating RGBA output.
+fn Decoded? decode_native_pixels(char[] bytes, backend::Format format, Limits limits, Cancel* cancel) @private
+{
+    poll_cancel(cancel)!;
+    backend::Decoded value = backend::decode(bytes, format, limits, cancel)!;
+    defer value.close();
+    if (!value.width || !value.height || value.width > limits.max_dimension || value.height > limits.max_dimension) return DECODE_FAILED~;
+    poll_cancel(cancel)!;
+    Decoded result = single_frame(value.width, value.height, value.pixels)!;
+    value.pixels = {};
+    return result;
+}
+fn Decoded? decode_png_pixels(char[] bytes, Limits limits, Cancel* cancel) @private
+{
+    Size size = png_preflight(bytes)!;
+    if (size.width > limits.max_dimension || size.height > limits.max_dimension ||
+        (usz)size.width * size.height > limits.max_pixel_bytes / CHANNELS) return CAPACITY~;
+    return decode_native_pixels(bytes, backend::Format.PNG, limits, cancel);
+}
+fn Decoded? decode_jpeg_pixels(char[] bytes, Limits limits, Cancel* cancel) @private
+    => decode_native_pixels(bytes, backend::Format.JPEG, limits, cancel);
+// Main thread: decode_pixels + publish. Output is byte-identical to publishing
+// a decode_pixels result from any thread.
 fn Owner? decode(Registry* registry, char[] bytes)
 {
     registry_ok(registry)!;
-    if (bytes.len < 4 || bytes.len > MAX_ENCODED) return INVALID_IMAGE~;
-    if (bytes[0] == 'q' && bytes[1] == 'o' && bytes[2] == 'i' && bytes[3] == 'f') return decode_qoi(registry, bytes);
-    if((bytes[0]=='G' && bytes[1]=='I' && bytes[2]=='F') || (bytes[0]=='R' && bytes[1]=='I' && bytes[2]=='F' && bytes[3]=='F'))return codec::decode(registry,bytes);
-    backend::Format format;
-    if (bytes[0] == 137 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G')
-    {
-        png_preflight(bytes)!; format = backend::Format.PNG;
-    }
-    else if (bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255) { format = backend::Format.JPEG; }
-    else { return UNSUPPORTED_FORMAT~; }
-    backend::Decoded value = backend::decode(bytes, format)!;
-    defer value.close();
-    return rgba(registry, value.width, value.height, value.pixels);
+    Decoded value = decode_pixels(bytes)!;
+    defer value.dispose();
+    return publish(registry, &value);
 }

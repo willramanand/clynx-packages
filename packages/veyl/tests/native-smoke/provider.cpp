@@ -144,10 +144,32 @@ void client_main(Exchange& exchange) {
             hr_ok(original_selection->Select(),"synthetic text range Select");
             std::wstring boundary(A11Y_REQUEST_TEXT,L'x');
             hr_ok(set_value(original_value.Get(),boundary),"exact copied value capacity");
+            // 1.5S: hostile same-desktop client input. The vendored provider
+            // must reject (not panic/abort) an unpaired surrogate and must
+            // bound length before converting or allocating. Each rejection
+            // counts once as unsupported in bridge status; nothing is queued.
+            const std::wstring unpaired=std::wstring(L"ab")+static_cast<wchar_t>(0xD800)+L"cd";
+            const HRESULT malformed=set_value(original_value.Get(),unpaired);
+            report_hr("unpaired-surrogate-value",malformed);
+            require(FAILED(malformed),"unpaired surrogate SetValue must fail");
+            std::wstring huge((1U<<20)/sizeof(wchar_t),L'y'); // 1 MiB of UTF-16
+            const HRESULT oversize=set_value(original_value.Get(),huge);
+            huge.clear();huge.shrink_to_fit();
+            report_hr("one-mib-value",oversize);
+            require(FAILED(oversize),"1 MiB SetValue must fail before conversion");
             boundary.push_back(L'x');
-            // The pinned provider returns success once it hands the request to
-            // our handler. Admission failure is observed in bridge status.
-            hr_ok(set_value(original_value.Get(),boundary),"over copied value capacity");
+            // Over the copied cap in UTF-16 units: rejected by the provider
+            // before conversion, so the client observes an error.
+            const HRESULT over=set_value(original_value.Get(),boundary);
+            report_hr("over-capacity-value",over);
+            require(FAILED(over),"over copied value capacity must fail");
+            // Within the UTF-16 cap (1025 units) but over the copied UTF-8 cap
+            // (2050 bytes): the provider forwards it (S_OK) and the bridge
+            // counts it unsupported without queueing.
+            const std::wstring wide_utf8(A11Y_REQUEST_TEXT/2+1,static_cast<wchar_t>(0x00E9));
+            const HRESULT utf8_over=set_value(original_value.Get(),wide_utf8);
+            report_hr("utf8-over-capacity-value",utf8_over);
+            require(utf8_over==S_OK,"UTF-16-bounded value over UTF-8 cap reaches bridge");
             exchange.phase.store(3,std::memory_order_release);
             client_wait(exchange,4);
             hr_ok(set_value(original_value.Get(),L"queued before publication"),"queued revision SetValue");
@@ -326,7 +348,7 @@ int child_main() {
         require(request[3].action==value_action&&request[3].kind==2&&request[3].length==A11Y_REQUEST_TEXT,"exact 2048 byte native value accepted");
         for(uint32_t index=0;index<request[3].length;++index)require(request[3].value[index]=='x',"boundary native value bytes");
         for(unsigned index=1;index<4;++index)require(request[index].target.tree==tree_id&&request[index].target.revision==1&&request[index].target.id==editor_id&&request[index].target.incarnation==1,"original editor action stamps");
-        require(owner.status().unsupported==1&&owner.status().pending==0,"over-capacity native value rejected without queue admission");
+        require(owner.status().unsupported==4&&owner.status().pending==0,"malformed, 1 MiB, over-capacity and over-UTF-8-capacity values rejected without queue admission");
         require(owner.dirty_polls>before_action,"real native scoped action wake");
         make_snapshot(*snapshot,2,true);owner.publish(snapshot.get());owner.exchange.phase.store(4,std::memory_order_release);owner.wait_phase(5);
         require(owner.status().pending==1,"queued native value before next publication");
@@ -368,7 +390,7 @@ int child_main() {
         while(!owner.exchange.client_done.load()){require(GetTickCount64()<end,"client completion timeout");Sleep(1);}
         require(!owner.exchange.cancelled.load()&&owner.exchange.phase.load()==15,"client completion");
         std::printf("T198 PASS hidden production window/placeholder/demand/publish/properties/actions/incarnations/retirement; no shown window, focus/input, clipboard, or AT qualification\n");
-        std::printf("T261 PASS native UIA ValuePattern/TextPattern copied Unicode/value boundary/selection/stamps/queue/wake/stale providers; native focus and malformed PCWSTR client gaps remain\n");
+        std::printf("T261 PASS native UIA ValuePattern/TextPattern copied Unicode/value boundary/selection/stamps/queue/wake/stale providers; malformed/oversize PCWSTR rejected; native focus gap remains\n");
     } catch(const std::exception& error) {
         std::fprintf(stderr,"T198 OWNER FAILED: %s\n",error.what());result=1;owner.exchange.cancelled.store(true);
     }

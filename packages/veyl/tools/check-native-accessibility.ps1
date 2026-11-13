@@ -26,7 +26,7 @@ try {
     $sources=if($waveState){@(Get-VerificationSources $root $waveState 'runtime' -Relative)}else{@(Get-ProjectSources $root $config $backend|ForEach-Object{Get-VerificationRelativePath $root $_})}
     Push-Location -LiteralPath $inputRoot
     try {
-        & "$root/$($backend.compiler)" compile @sources $entry $optimization --safe=yes @($native.CompilerOptions) -o "$output/focused" @($native.Link) -z "$output/host-accessibility.obj" -l oleaut32 -l uiautomationcore
+        & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) $entry $optimization --safe=yes @($native.CompilerOptions) -o "$output/focused" @($native.Link) -z "$output/host-accessibility.obj" -l oleaut32 -l uiautomationcore
     } finally {Pop-Location}
     if($LASTEXITCODE){throw 'Native Host accessibility compilation failed.'}
 } finally {$env:INCLUDE=$previousInclude}

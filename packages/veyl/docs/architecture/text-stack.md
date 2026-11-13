@@ -185,7 +185,7 @@ breaks) and **1.5M** (T9 no-copy DWrite in-memory font file).
   HarfBuzz; HarfRust Arabic-fallback gap for fonts without GSUB); E5 line metrics source; E6 legacy `kern`/no-GPOS mark
   fallback; E7 float vs integer (compare at em = upem); E8 Unicode data version.
 - **Chromium identity:** HarfRust vs HarfBuzz 15.1.0 `ot` on corpus = 0 unexplained diffs.
-- **Cross-OS:** S8 goldens hold integer font units + fixed-point px; f32 conversion = single multiply, no libm.
+- **Cross-OS:** S8 goldens hold integer font units + fixed-point px; f32 conversion = single multiply, no libm. Build pinned --fp-math=strict; single multiply has no contraction site.
 - **Perf:** µs/line median/p95, cold vs warm line cache, per script vs S1 baseline, same machine.
 - **Memory:** private bytes A/B idle + after corpus; bundled set mmap'd, counted once.
 - **Fuzz:** three cargo-fuzz targets in WSL; reported as smoke, not qualification.
@@ -207,7 +207,9 @@ breaks) and **1.5M** (T9 no-copy DWrite in-memory font file).
   re-baselined.
 - **System fallback faces.** Remote/cloud fonts (`DWRITE_E_REMOTEFONT`) have no local bytes → next candidate.
 - **DWrite raster parses untrusted bytes** (OS C++); read-fonts pre-validation reduces reach, not a sanitizer.
-- **Float determinism** across c3c/LLVM targets → goldens in integers.
+- **Float determinism** across c3c/LLVM targets → goldens in integers. c3c default fp-math = strict only at -O0..-O3
+  (-O4 relaxed, -O5 fast); project pins `--fp-math=strict` build-wide (no per-module attribute). f32 conversions avoid
+  `$$fmuladd`/`math::mad` (CPU-dependent fusion even under strict); use plain ops or `math::fma` (always fused).
 
 ## Open calls (defaults taken; user may overrule)
 

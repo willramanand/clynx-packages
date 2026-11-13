@@ -2,8 +2,16 @@
 
 Status: plan 2026-11-13 (planner, lead-accepted). Base `4129461` + takeover checkpoint.
 Pinned GPUI `f0d896f2` partially vendored at `.local/gpui-pinned/crates/gpui`
-(`gpui_windows` not local → fetched in 0C). Gate criteria unchanged
-(`windows-framework-gate.md`); 48h target not achievable with honest evidence.
+(`gpui_windows` not local → fetched in 0C). 48h target not achievable with honest evidence.
+
+**Direction (user 2026-11-13): fork, own direction.** Pin f0d896f2 = fork point. Goal = full native UI foundation on
+GPUI's core for the framework; upstream parity is not a goal.
+- Gate redefined: "features the framework vertical slice + proof apps (Lumen, Ember & Ash) need, qualified on
+  Windows". `windows-framework-gate.md` milestones re-triaged KEEP / LATER / DROP by that test; parity-only items DROP.
+- Upstream after pin = idea source only; adopt on merit (kept: 1.5P path renderer, 1.5V Levien shadow, #66811 depth
+  overdraw → W4B). No drift tracking.
+- API parity audit stopped (remaining ~2,000 items not reviewed). API gaps ranked by foundation need.
+- Redesign allowed with reason + design doc. Apache-2.0 attribution + notices on ported code stay mandatory.
 
 ## Gap per unearned milestone (source-checked)
 
@@ -92,7 +100,9 @@ No stdx lease (2.7x slower than registry when few live).
   3B += ObjectFit ScaleDown/None (dup of batch 3).
   1.5F merged 2026-11-13. Follow-ups: new_with_mapper should fall back to from_keystroke on INVALID_MAPPING (or mark partial); unify load CAPACITY fault family; accept test at 4 keystrokes; NamedKeymap.add_key_binding so meta/action_input reach BindingInfo; port-map section.
   1.5H (new, after 1.5A merges; owns tree.c3) element tree capacity: `tree.c3:227-238` caps a frame at 64 nodes, depth 16, 4 KiB text — too small for real apps and blocks framework FW-D/FW-F (100k mounted nodes target). Heap-backed growable node/text storage with configurable hard caps + capacity faults tested; keep committed-snapshot semantics; measure per-frame alloc (4B).
-  Audit remaining: 254 test/bench support methods (likely OOS), 77 profiler methods (decision), 1981 non-method items (fields/variants/types) unreviewed. Audit lane paused: framework review (pending user) ranks audit below product work.
+  1.5H2 (after 1.5H) NodeData slimming: measured 53,136 B/node post-1.5H (DEPTH 256 grows Path/CacheKey ×15) → 6.4–8.4 GB per 100k nodes incl. side stores. Design `docs/architecture/node-storage.md` (7 steps: baseline harness → lists by count → text run pools → CacheRecord out of line → PathTable → path consumers → NodeStyle split; target NodeData ≤ 1,920 B, 100k W2 ≤ 768 MiB). Follow-up 1.5H2b backlog in doc.
+  1.5H3 Scene caps: `ui::Scene` quads capped 8192 (SCENE_FULL) → growable. Design `docs/architecture/scene-capacity.md` (7 steps: baseline → shared stable buffer → scene core + glyph tail staging (kills 1 MiB/line staging alloc) → tree/view cache → renderer pow2 GPU growth + 100k DX12 pixels → trim → gate; QUAD_LIMIT 1M). After 1.5H merge; one lane at a time with 1.5H2.
+  Audit STOPPED (fork direction 2026-11-13): remaining 254 test/bench, 77 profiler, 1981 non-method items not reviewed. Queued gaps (1.5B/C/D/E/G) re-ranked KEEP/LATER/DROP by foundation need (`docs/architecture/api-gaps-w15.md`).
 
 **W2** 2A text-style cascade (LAYOUT-07; doc `docs/architecture/text-style-cascade.md`, 7 steps, carries inherited context for 2.5A/C) · 2B App facade per pinned Windows table (CORE-10, WINDOW-04; security: bound OS-supplied URL/jump-list args) · 2C executor gaps (ASYNC-10).
   2B part 1 merged 2026-11-13 (`app-facade.md`: toasts, jump list, restart, bell, power/idle, AUMID). Part 2 = window chrome (tier 3, window bell forwarder, menu bar, BUTTON_LAYOUT). Follow-ups: M1 `facade_users` global counter races if Apps live on two threads (shutdown only on owner thread or per-thread count); M2 document second Runtime on same thread reuses first notifier identity; shared native response queue across two Runtimes drops other Runtime's responses (documented).
@@ -116,10 +126,21 @@ No stdx lease (2.7x slower than registry when few live).
 **1.5L Linux portable lane (user 2026-11-13: WSL2 Ubuntu + Docker available):** not OS parity — window/renderer/input stay Windows-only. Pinned Linux c3c + Rust toolchain in WSL (script `tools/linux/bootstrap.sh`, mirrors Windows bootstrap pins; later a Dockerfile for reproducible CI); `tools/check-portable-linux.sh` builds native kernels (layout/path/svg/image/text) + runs the portable suite with `--safe=yes`. Catches LP64 vs LLP64 struct/ABI drift (`long`, `wchar_t`), Windows assumptions in portable code (separators, CRLF, stdlib), kernel build breaks. Later hosts the F15 Linux shaping golden tests. Exit: portable suite passes on Linux or each failure filed with cause. Next free build lane.
 
 **1.5S AccessKit SetValue hardening (security, port today):** pinned `accesskit_windows` 0.34.0 `node.rs:1350` `value.to_string().unwrap()` in a UIA COM method, outside our `catch_unwind` → any same-desktop process can abort the app with an unpaired-surrogate BSTR; full BSTR allocated before our 2048 cap. Fix: vendored `[patch.crates-io]` crate with provenance (E_INVALIDARG on bad UTF-16, length check before conversion) + upstream PR draft (not sent without user OK). Check: native-smoke probe sends unpaired surrogate + 1 MiB BSTR → process alive, unsupported counter +1, nothing queued; shown failing on unpatched crate. Security review. See `docs/architecture/accessibility.md` §Security.
+Merged d999d87 (vendored at `native/accessibility/vendor/accesskit_windows-0.34.0`; foreign ITextRangeProvider → E_INVALIDARG via `cast_object_ref`). Open: `accesskit_consumer` not swept (RangeFromPoint NaN, move helpers); poisoned-lock `unwrap`s; COM still marshals full string before cap; vendored LICENSE-* blobs CRLF vs LF hashes in provenance.json (add `.gitattributes -text` for vendor tree); upstream PR: not sent (user decision 2026-11-13); fix stays vendored.
+
+**1.5S2 AccessKit consumer guards (security, next free build lane):** sweep `docs/reviews/accesskit-consumer-sweep-2026-11-13.md` → 2 client-triggerable aborts (D stale range root, A valueless TextRun), infinite hang B1 (empty run before paragraph nav, holds tree lock → UI freeze), count-bounded hangs B2-B4/C (≤2^31 steps). Fix plan §Fix plan items 1-5 at bridge `model.rs validate` + vendored W `upgrade_range`/`move_position`; no consumer vendoring. Check: harness cases D/A/B1/C as model rejects + W unit tests (timeouts), shown failing on old code; vendor + bridge cargo tests, provider smoke, check-native-accessibility. Reviewer high; verifier if fixes. User 2026-11-13: C3 semantics projection omits non-trailing empty text runs (editor stays exposed) so legit forms never fail publish.
 
 **1.5T Complex-script line breaks:** `native/text/src/lib.rs:20` uses `LineSegmenter::new_for_non_complex_scripts` (same as upstream `line_wrapper.rs:546`) → Thai/Lao/Khmer/Myanmar break only at spaces. Switch to `new_dictionary` (text-stack T4); record DLL size delta; port-map divergence entry. Check: Thai sentence without spaces wraps inside words; existing wrapper tests green; test shown failing on old code. Add Thai to human check Q5.
 
 **1.5M No-copy in-memory fonts:** `font_file.c3` passes null owner to `CreateInMemoryFontFileReference` → DWrite copies every bundled font (resident twice). Pass owner COM object over the C3 font lease (text-stack T9). Check: private bytes A/B after loading test fonts; font lifetime tests (lease released only after DWrite releases owner).
+
+**1.5W tooling (blocks every lane):** (a) `tools/check-runtime.ps1` compile line ≈32.8K chars > 32,767 Windows limit → pass source/test directories to c3c `compile` instead of expanded file lists (c3c accepts dirs; scratch proof `runtime-dirs.ps1`); same sweep for other check scripts near limit. (b) Pin `--fp-math=strict` in every compile line (`tools/build/windows.ps1:144` CompilerOptions, `build-project.ps1:25,32`, `check-portable.ps1:49`, `check-taffy.ps1:15`); c3c -O4/-O5 silently switch to relaxed/fast. Check: stock check-runtime passes on master + with 1 KB of extra dummy file names; IR of a probe module has no `fmuladd|contract|reassoc`.
+
+**Upstream drift (audit `docs/reviews/upstream-drift-2026-11-13.md`):**
+- 1.5U attribution cleanup (rescoped 2026-11-13, fork direction: drift tooling DROPPED): stamp missing attributions with full `crates/…/src/` paths (audit list); fix shorthand/ambiguous refs; port-inventory.md:83,86,87 stale rows; port-map: record fork point + divergences (renderer source, path AA, display-change defer, window placement). Check: attribution lint script (no upstream fetch) clean on master. [S]
+- 1.5P path renderer per upstream #66809 (winding coverage, drop Lyon tessellation/MSAA). Design `docs/architecture/path-coverage.md` (7 steps; security review steps 2, 3, 5; partial pin ffe0fa29); closes path edge AA. Renderer steps after 1.5H3 or coordinate Scene ownership.
+- 1.5V Levien shadow (#66812) + window placement on active display (#61459). Small slices.
+- Renderer perf PRs #66806/07/10/11/98 → fold into W4B after measurement.
 
 **Text stack S1-S8:** `docs/architecture/text-stack.md` (HarfRust shaper + read-fonts/skrifa + ICU4X, DWrite raster only). S1 (corpus + DWrite oracle) can start anytime; S2/S3/S7 security review.
 

@@ -16,8 +16,9 @@ $mode=if ($Unchecked) { 'unchecked' } else { 'checked' }
 $output=Get-VerificationOutput $root $waveState "runtime-$Target" $mode "build/runtime-$Target-$mode"
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $native=if ($waveState) { & $backend.buildFunction $root $output $backend $true $false $waveState.InputRoot } else { & $backend.buildFunction $root $output $backend $true $false }
-# Root-relative source paths keep the full runtime list below the Windows
-# command-line limit; the compile runs from the input root (see build-project.ps1).
+# Root-relative source paths, collapsed to complete directories by
+# Get-C3InputArguments, keep the runtime compile below the Windows command-line
+# limit as files are added; the compile runs from the input root.
 $sources=@(if ($waveState) { Get-VerificationSources $root $waveState 'runtime' $Target -Relative } else { Get-ProjectSources $root $config $backend | ForEach-Object { Get-VerificationRelativePath $root $_ } })
 $tests=@()
 if ($waveState) { $tests=@(Get-VerificationSources $root $waveState 'runtime-tests' $Target -Relative) }
@@ -32,7 +33,7 @@ $compileLocationPushed=$false
 try {
     if ($waveState) { Push-Location -LiteralPath $waveState.InputRoot; $compileLocationPushed=$true }
     else { Push-Location -LiteralPath $root; $compileLocationPushed=$true }
-    & (Join-Path $root $backend.compiler) compile @sources @tests $(if ($waveState) { Resolve-VerificationInput $root $waveState $config.testEntry -Relative } else { $config.testEntry }) -O1 $safety @($native.CompilerOptions) -o "$output/gpui-c3-checks" @($native.Link) @($native.Verification)
+    & (Join-Path $root $backend.compiler) compile @(Get-C3InputArguments (@($sources)+@($tests))) $(if ($waveState) { Resolve-VerificationInput $root $waveState $config.testEntry -Relative } else { $config.testEntry }) -O1 $safety @($native.CompilerOptions) -o "$output/gpui-c3-checks" @($native.Link) @($native.Verification)
 } finally { if ($compileLocationPushed) { Pop-Location } }
 # END SCOPED VERIFICATION COMPILE
 if ($LASTEXITCODE) { throw 'Headless runtime compilation failed.' }

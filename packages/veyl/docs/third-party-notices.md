@@ -16,16 +16,13 @@ crates. Exact identities and retained licenses are recorded in
 kernel is selected in the Windows production build; the experimental C3
 frontends remain excluded.
 
-The QOI adapter reuses the C3 v0.8.5_1 standard-library codec. C3 is copyright
-2022–2026 Christoffer Lernö and contributors, MIT licensed; the pinned upstream
-[license](https://github.com/c3lang/c3c/blob/v0.8.5_1/LICENSE) is retained in
-[third_party/c3/LICENSE.txt](../third_party/c3/LICENSE.txt). The codec source file
-in the pinned compiler archive has SHA256
-`130d2b47d3b4c445c7820b631ea9fa65045d894638fd322e7d5ec3f75b18c185`.
-No codec implementation text is copied into project source. The original C3
-adapter adds bounded preflight and an initial-run compatibility normalization,
-checked against independent packets from the
-[QOI 1.0 specification](https://qoiformat.org/qoi-specification.pdf).
+The QOI decoder (`src/assets/qoi.c3`) is original C3 written from the
+[QOI 1.0 specification](https://qoiformat.org/qoi-specification.pdf); it no
+longer reuses the standard-library codec, whose index updates diverge from the
+specification. Builds still link the C3 v0.8.5_1 standard library. C3 is
+copyright 2022–2026 Christoffer Lernö and contributors, MIT licensed; the pinned
+upstream [license](https://github.com/c3lang/c3c/blob/v0.8.5_1/LICENSE) is
+retained in [third_party/c3/LICENSE.txt](../third_party/c3/LICENSE.txt).
 
 The generated raw declarations, default constructors and verification facts are
 derived from the pinned WebGPU-Native headers distributed with wgpu-native.
@@ -274,3 +271,13 @@ collection/source ownership and the original bold TrueType fixture are project
 work. No external font or new native runtime dependency is incorporated.
 
 T201 rich clipboard hashing adapts SeaHash4.1.0 streaming rounds, with exact GPUI string framing independently checked. The verified package declares MIT and authors ticki and Tom Almeida; package checksum, VCS identity and preserved declaration/terms provenance are recorded in [SeaHash attribution](../third_party/seahash/README.md). No runtime Rust dependency is introduced. ClipboardItem and Windows clipboard behavior follow the already pinned Apache-2.0 GPUI source; source headers retain attribution.
+
+The private Windows accessibility bridge (`native/accessibility`) uses AccessKit
+`accesskit` 0.24.1, `accesskit_consumer` 0.38.0 and `accesskit_windows` 0.34.0
+(The AccessKit Authors, MIT OR Apache-2.0) plus their pinned registry graph; exact
+identities and retained licenses are in [accessibility dependency notices](../third_party/accessibility/README.md).
+`accesskit_windows` 0.34.0 is **vendored and locally patched** in
+`native/accessibility/vendor/accesskit_windows-0.34.0` (`[patch.crates-io]`): UIA COM
+entry points reject malformed or oversized client input with an error instead of
+panicking across the COM boundary. Archive checksum, upstream commit and the exact
+list of local changes are in its `PROVENANCE.md`; licenses are retained unchanged.

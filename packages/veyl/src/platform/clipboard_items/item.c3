@@ -84,4 +84,7 @@ fn CopyResult? Item.text(self,char[] output)
 fn CopyResult? Item.metadata(self,char[] output)
 {Resource* source=resource(self)!;if(source.count!=1||source.entries[0].kind!=EntryKind.TEXT)return{};return self.copy_metadata(0,output);}
 fn image::Owner? Item.decode_image(self,uint index,image::Registry* registry)
-{StoredEntry* entry=stored_entry(self,index)!;if(entry.kind!=EntryKind.IMAGE||(entry.format!=ImageFormat.PNG&&entry.format!=ImageFormat.JPEG))return UNSUPPORTED_FORMAT~;return image::decode(registry,payload(self)![entry.offset:entry.length]);}
+{StoredEntry* entry=stored_entry(self,index)!;if(entry.kind!=EntryKind.IMAGE||(entry.format!=ImageFormat.PNG&&entry.format!=ImageFormat.JPEG))return UNSUPPORTED_FORMAT~;
+ char[] bytes=payload(self)![entry.offset:entry.length];
+ // Declared type must match magic: decode() also accepts QOI/GIF/WebP/SVG, so a mistagged entry would otherwise reach another parser.
+ if(image::magic(bytes)!=(entry.format==ImageFormat.PNG?image::Magic.PNG:image::Magic.JPEG))return UNSUPPORTED_FORMAT~;return image::decode(registry,bytes);}

@@ -1,8 +1,7 @@
 // QOI 1.0 (2022-01-05): https://qoiformat.org/qoi-specification.pdf
-// Reuses C3 v0.8.5_1 std::compression::qoi. No codec implementation copied.
-// Pinned qoi.c3 SHA256: 130d2b47d3b4c445c7820b631ea9fa65045d894638fd322e7d5ec3f75b18c185.
+// Original C3 preflight and decoder written from the specification; no codec
+// implementation copied. The decoder polls Cancel once per output row.
 module image;
-import std::compression::qoi;
 
 fn uint big32(char[] bytes, sz offset) @private =>
     ((uint)bytes[offset] << 24) | ((uint)bytes[offset + 1] << 16) | ((uint)bytes[offset + 2] << 8) | bytes[offset + 3];
@@ -36,32 +35,79 @@ fn Size? qoi_preflight(char[] bytes) @private
     if (position != end) return INVALID_IMAGE~;
     return {width, height};
 }
+fn uint qoi_hash(char[4] pixel) @private =>
+    ((uint)pixel[0] * 3 + (uint)pixel[1] * 5 + (uint)pixel[2] * 7 + (uint)pixel[3] * 11) % 64;
+// Output is always RGBA8; the header channel count is informational (spec).
+fn Decoded? decode_qoi_pixels(char[] bytes, Limits limits, Cancel* cancel) @private
+{
+    Size size = qoi_preflight(bytes)!;
+    if (size.width > limits.max_dimension || size.height > limits.max_dimension) return CAPACITY~;
+    sz total = (sz)size.width * size.height;
+    if ((usz)total > limits.max_pixel_bytes / CHANNELS) return CAPACITY~;
+    poll_cancel(cancel)!;
+    char[] pixels = mem::new_array(char, total * CHANNELS);
+    bool adopted;
+    defer { if (!adopted) mem::free(pixels); }
+    char[4][64] seen;
+    char[4] pixel = {0, 0, 0, 255};
+    sz position = 14;
+    sz end = bytes.len - 8;
+    uint run = 0;
+    for (sz i = 0; i < total; i++)
+    {
+        if (i % size.width == 0) poll_cancel(cancel)!;
+        if (run)
+        {
+            run--;
+        }
+        else
+        {
+            if (position >= end) return INVALID_IMAGE~;
+            char tag = bytes[position++];
+            if (tag == 254 || tag == 255)
+            {
+                sz count = tag == 254 ? 3 : 4;
+                if (count > end - position) return INVALID_IMAGE~;
+                for (sz c = 0; c < count; c++) pixel[c] = bytes[position + c];
+                position += count;
+            }
+            else
+            {
+                switch (tag >> 6)
+                {
+                    case 0:
+                        pixel = seen[tag];
+                    case 1:
+                        pixel[0] = (char)(pixel[0] + ((tag >> 4) & 3) - 2);
+                        pixel[1] = (char)(pixel[1] + ((tag >> 2) & 3) - 2);
+                        pixel[2] = (char)(pixel[2] + (tag & 3) - 2);
+                    case 2:
+                        if (position >= end) return INVALID_IMAGE~;
+                        char next = bytes[position++];
+                        int green = (int)(tag & 63) - 32;
+                        pixel[0] = (char)(pixel[0] + green + ((next >> 4) & 15) - 8);
+                        pixel[1] = (char)(pixel[1] + green);
+                        pixel[2] = (char)(pixel[2] + green + (next & 15) - 8);
+                    default:
+                        run = tag & 63;
+                }
+            }
+            seen[qoi_hash(pixel)] = pixel;
+        }
+        sz at = i * CHANNELS;
+        pixels[at] = pixel[0]; pixels[at + 1] = pixel[1]; pixels[at + 2] = pixel[2]; pixels[at + 3] = pixel[3];
+    }
+    if (run || position != end) return INVALID_IMAGE~;
+    Decoded result = single_frame(size.width, size.height, pixels)!;
+    adopted = true;
+    return result;
+}
+// Main-thread convenience: decode_qoi_pixels + publish.
 fn Owner? decode_qoi(Registry* registry, char[] bytes)
 {
     registry_ok(registry)!;
-    Size size = qoi_preflight(bytes)!;
-    char[] normalized;
-    defer { if (normalized.len) mem::free(normalized); }
-    char[] input = bytes;
-    if (bytes[14] >= 192 && bytes[14] <= 253)
-    {
-        // The pinned std decoder does not seed opaque black into index 53 when
-        // the first opcode is RUN. Emit its first pixel as RGB black so that
-        // later INDEX 53 observes the required seen-pixel palette entry. This
-        // preserves both pixel count and values, including residual runs.
-        uint repeat = (uint)bytes[14] - 191;
-        sz extra = repeat > 1 ? 4 : 3;
-        normalized = mem::new_array(char, bytes.len + extra);
-        for (sz i = 0; i < 14; i++) normalized[i] = bytes[i];
-        normalized[14] = 254;
-        sz next = 18;
-        if (repeat > 1) { normalized[18] = (char)(192 + repeat - 2); next++; }
-        for (sz i = 15; i < bytes.len; i++) normalized[next++] = bytes[i];
-        input = normalized;
-    }
-    qoi::QOIDesc description;
-    char[] pixels = qoi::decode(mem, input, &description, qoi::QOIChannels.RGBA) ?? DECODE_FAILED~!;
-    defer mem::free(pixels);
-    if (description.width != (int)size.width || description.height != (int)size.height || pixels.len != (sz)size.width * size.height * CHANNELS) return DECODE_FAILED~;
-    return rgba(registry, size.width, size.height, pixels);
+    Limits limits;
+    Decoded value = decode_qoi_pixels(bytes, limits.effective(), null)!;
+    defer value.dispose();
+    return publish(registry, &value);
 }
