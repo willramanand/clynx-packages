@@ -23,7 +23,7 @@ The [JSON inventory](api-inventory.json) retains every item, source identity, sk
 |---|---:|
 | lexical items | 5177 |
 | review eligible candidates | 4166 |
-| reviewed items | 1722 |
+| reviewed items | 1774 |
 | skipped records | 1579 |
 | unresolved records | 2156 |
 
@@ -39,8 +39,6 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::randomized_element_tree` | 44 | 105 |
 | `gpui::app::visual_test_context` | 32 | 36 |
 | `gpui::app::bench_context` | 27 | 42 |
-| `gpui::scene` | 25 | 146 |
-| `gpui::color` | 22 | 67 |
 | `gpui::spring` | 20 | 45 |
 | `gpui::path_builder` | 18 | 25 |
 | `gpui::profiler::journal` | 16 | 113 |
@@ -49,7 +47,6 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::profiler::actions` | 9 | 18 |
 | `gpui::profiler::hang` | 8 | 48 |
 | `gpui::util` | 6 | 17 |
-| `gpui::colors` | 5 | 20 |
 | `gpui::gestures` | 5 | 63 |
 | `gpui::inspector::conditional` | 4 | 17 |
 | `gpui::svg_renderer` | 4 | 15 |
@@ -358,6 +355,33 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `RenderImage::frame_count` | adapted | Owner.frame_count. [src/assets/animation.c3](../src/assets/animation.c3), [src/assets/animation.c3](../src/assets/animation.c3) |
 | `RenderImage::new` | adapted | image::from_frames / rgba registry constructors. [src/assets/animation.c3](../src/assets/animation.c3), [src/assets/animation.c3](../src/assets/animation.c3) |
 | `RenderImage::size` | adapted | Owner.size(frame). [src/assets/image.c3](../src/assets/image.c3), [src/assets/image.c3](../src/assets/image.c3) |
+| `Background::as_solid` | partial | style::Fill.kind SOLID plus Fill.color; no as_solid accessor. [src/ui/style/values.c3](../src/ui/style/values.c3), [src/ui/style/values.c3](../src/ui/style/values.c3) |
+| `Background::color_space` | partial | GradientSpace on LinearGradient (SRGB or OKLAB). [src/ui/gradient.c3](../src/ui/gradient.c3), [src/ui/gradient.c3](../src/ui/gradient.c3) |
+| `Background::is_transparent` | missing | No Fill transparency predicate. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Background::opacity` | missing | No Fill opacity method (Element opacity is a layer property). [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::alpha` | missing | No Hsla type; ui::Color is linear RGBA (render::color::Linear). [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::black` | missing | No Hsla type. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::blend` | missing | No Hsla blend; typography highlight_blend is private. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::blue` | missing | No Hsla type. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::fade_out` | missing | No Hsla fade_out; HighlightStyle fade_out is separate. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::grayscale` | missing | No Hsla type. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::green` | missing | No Hsla type. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::is_opaque` | missing | No Hsla type. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::is_transparent` | missing | No Hsla type. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::opacity` | missing | No Hsla type. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::red` | missing | No Hsla type. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::to_rgb` | missing | No Hsla type. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::transparent_black` | missing | No Hsla type. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Hsla::white` | missing | No Hsla type. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `LinearColorStop::opacity` | missing | ColorStop has no opacity method. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Rgba::alpha` | partial | Linear.a field; no builder method. [src/render/color.c3](../src/render/color.c3), [src/render/color.c3](../src/render/color.c3) |
+| `Rgba::blend` | missing | No Rgba blend. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Rgba::opacity` | missing | No Rgba opacity builder. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Colors::dark` | partial | kit::theme dark() Theme; field set differs from Colors. [src/kit/theme.c3](../src/kit/theme.c3), [src/kit/theme.c3](../src/kit/theme.c3) |
+| `Colors::for_appearance` | partial | dark()/light() chosen by caller; no appearance selector. [src/kit/theme.c3](../src/kit/theme.c3), [src/kit/theme.c3](../src/kit/theme.c3) |
+| `Colors::get_global` | partial | Theme is a plain value; no global Colors accessor. [src/kit/theme.c3](../src/kit/theme.c3), [src/kit/theme.c3](../src/kit/theme.c3) |
+| `Colors::light` | partial | kit::theme light() Theme. [src/kit/theme.c3](../src/kit/theme.c3), [src/kit/theme.c3](../src/kit/theme.c3) |
+| `DefaultColors::default_colors` | partial | No DefaultColors trait; Theme defaults only. [src/kit/theme.c3](../src/kit/theme.c3), [src/kit/theme.c3](../src/kit/theme.c3) |
 | `AnyElement::downcast_mut` | missing | AnyElement type-erased borrow is private (begin_borrow); only value_type() is public. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
 | `AnyElement::layout_as_root` | adapted | ManualElement.layout_as_root. [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3), [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3) |
 | `AnyElement::paint` | adapted | ManualElement.paint. [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3), [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3) |
@@ -1312,6 +1336,31 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `PriorityQueueReceiver::try_pop` | out_of_scope | Internal dispatcher queue. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
 | `PriorityQueueSender::send` | out_of_scope | Internal dispatcher queue. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
 | `PriorityQueueSender::spin_send` | out_of_scope | Internal dispatcher queue. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Path::clipped_bounds` | partial | Path.bounds returns unclipped triangle bounds; no content-mask clip. [src/ui/path/ownership.c3](../src/ui/path/ownership.c3), [src/ui/path/ownership.c3](../src/ui/path/ownership.c3) |
+| `Path::curve_to` | adapted | path::Builder.curve_to builds quadratic segments. [src/ui/path/builder.c3](../src/ui/path/builder.c3), [src/ui/path/builder.c3](../src/ui/path/builder.c3) |
+| `Path::line_to` | adapted | path::Builder.line_to. [src/ui/path/builder.c3](../src/ui/path/builder.c3), [src/ui/path/builder.c3](../src/ui/path/builder.c3) |
+| `Path::move_to` | adapted | path::Builder.move_to. [src/ui/path/builder.c3](../src/ui/path/builder.c3), [src/ui/path/builder.c3](../src/ui/path/builder.c3) |
+| `Path::new` | partial | path::fill/stroke create a Builder; Path is a baked immutable triangle resource. [src/ui/path/builder.c3](../src/ui/path/builder.c3), [src/ui/path/builder.c3](../src/ui/path/builder.c3) |
+| `Path::push_triangle` | out_of_scope | Internal triangulation step; C3 triangulates in the native path backend. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Path::scale` | partial | Builder.scale(amount) transforms before build; no post-build scale. [src/ui/path/builder.c3](../src/ui/path/builder.c3), [src/ui/path/builder.c3](../src/ui/path/builder.c3) |
+| `PathVertex::scale` | out_of_scope | Internal vertex record; C3 uses path::Triangle. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Primitive::bounds` | out_of_scope | Renderer-private primitive enum; C3 stages gpu::Quad records. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Primitive::content_mask` | out_of_scope | Renderer-private primitive enum; C3 stages gpu::Quad records. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `PrimitiveBatch::label` | out_of_scope | Renderer-private batch label. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Scene::batches` | out_of_scope | Renderer-private batching; C3 draws staged quads in insertion order. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Scene::clear` | adapted | Scene.reset clears staged quads for a new frame. [src/ui/scene.c3](../src/ui/scene.c3), [src/ui/scene.c3](../src/ui/scene.c3) |
+| `Scene::finish` | out_of_scope | Renderer-private sort/finalize; C3 has no draw-order sort stage. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Scene::insert_primitive` | partial | Typed Scene.quad/rounded/shadow/path/sprite add records; no generic insert. [src/ui/scene.c3](../src/ui/scene.c3), [src/ui/scene.c3](../src/ui/scene.c3) |
+| `Scene::len` | partial | Scene.count field; no len method. [src/ui/scene.c3](../src/ui/scene.c3), [src/ui/scene.c3](../src/ui/scene.c3) |
+| `Scene::pop_layer` | partial | Scene.@clip scopes clipping; no explicit layer stack. [src/ui/scene.c3](../src/ui/scene.c3), [src/ui/scene.c3](../src/ui/scene.c3) |
+| `Scene::push_layer` | partial | Scene.@clip scopes clipping; no explicit layer stack. [src/ui/scene.c3](../src/ui/scene.c3), [src/ui/scene.c3](../src/ui/scene.c3) |
+| `Scene::replay` | partial | View-cache packets replay prior paint output. [src/ui/cache_packets.c3](../src/ui/cache_packets.c3), [src/ui/cache_packets.c3](../src/ui/cache_packets.c3) |
+| `TransformationMatrix::apply` | adapted | SpriteTransform.apply. [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3), [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3) |
+| `TransformationMatrix::compose` | adapted | SpriteTransform.compose. [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3), [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3) |
+| `TransformationMatrix::rotate` | adapted | SpriteTransform.rotate. [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3), [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3) |
+| `TransformationMatrix::scale` | adapted | SpriteTransform.scale. [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3), [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3) |
+| `TransformationMatrix::translate` | adapted | SpriteTransform.translate. [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3), [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3) |
+| `TransformationMatrix::unit` | adapted | sprite_identity returns the unit matrix. [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3), [src/ui/sprite_transform.c3](../src/ui/sprite_transform.c3) |
 | `Styled::aspect_ratio` | adapted | Element.aspect_ratio(float) (square is 1) and clear_aspect_ratio(). [src/ui/elements/tree.c3](../src/ui/elements/tree.c3), [tests/unit/layout_authoring.c3](../tests/unit/layout_authoring.c3) |
 | `Styled::aspect_square` | adapted | Element.aspect_ratio(float) (square is 1) and clear_aspect_ratio(). [src/ui/elements/tree.c3](../src/ui/elements/tree.c3), [tests/unit/layout_authoring.c3](../tests/unit/layout_authoring.c3) |
 | `Styled::bg` | partial | Element.bg(Color) solid and Element.gradient(LinearGradient) paint fills; pattern fills (slash/checkerboard) exist only on Scene.pattern, so bg(impl Into<Fill>) is split across methods and misses patterns. [src/ui/elements/tree.c3](../src/ui/elements/tree.c3), [src/ui/pattern.c3](../src/ui/pattern.c3), [tests/unit/gradients.c3](../tests/unit/gradients.c3) |
@@ -2001,33 +2050,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/app/visual_test_context.rs:354](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/visual_test_context.rs#L354) | `VisualTestAppContext::wait_for` | module gpui::app::visual_test_context: cfg ( all ( target_os = "macos" , any ( test , feature = "test-support" ) ) ) |
 | [crates/gpui/src/app/visual_test_context.rs:384](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/visual_test_context.rs#L384) | `VisualTestAppContext::capture_screenshot` | module gpui::app::visual_test_context: cfg ( all ( target_os = "macos" , any ( test , feature = "test-support" ) ) ); cfg ( any ( test , feature = "test-support" ) ) |
 | [crates/gpui/src/app/visual_test_context.rs:390](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/visual_test_context.rs#L390) | `VisualTestAppContext::wait_for_animations` | module gpui::app::visual_test_context: cfg ( all ( target_os = "macos" , any ( test , feature = "test-support" ) ) ) |
-| [crates/gpui/src/color.rs:58](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L58) | `Rgba::blend` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:95](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L95) | `Rgba::alpha` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:126](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L126) | `Rgba::opacity` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:525](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L525) | `Hsla::to_rgb` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:530](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L530) | `Hsla::red` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:535](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L535) | `Hsla::green` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:540](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L540) | `Hsla::blue` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:545](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L545) | `Hsla::black` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:550](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L550) | `Hsla::white` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:555](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L555) | `Hsla::transparent_black` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:560](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L560) | `Hsla::is_transparent` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:565](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L565) | `Hsla::is_opaque` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:580](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L580) | `Hsla::blend` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:596](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L596) | `Hsla::grayscale` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:607](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L607) | `Hsla::fade_out` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:637](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L637) | `Hsla::opacity` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:667](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L667) | `Hsla::alpha` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:902](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L902) | `LinearColorStop::opacity` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:912](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L912) | `Background::as_solid` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:923](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L923) | `Background::color_space` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:929](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L929) | `Background::opacity` | unconditional lexical declaration |
-| [crates/gpui/src/color.rs:940](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L940) | `Background::is_transparent` | unconditional lexical declaration |
-| [crates/gpui/src/colors.rs:37](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/colors.rs#L37) | `Colors::for_appearance` | unconditional lexical declaration |
-| [crates/gpui/src/colors.rs:45](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/colors.rs#L45) | `Colors::dark` | unconditional lexical declaration |
-| [crates/gpui/src/colors.rs:59](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/colors.rs#L59) | `Colors::light` | unconditional lexical declaration |
-| [crates/gpui/src/colors.rs:73](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/colors.rs#L73) | `Colors::get_global` | unconditional lexical declaration |
-| [crates/gpui/src/colors.rs:95](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/colors.rs#L95) | `DefaultColors::default_colors` | unconditional lexical declaration |
 | [crates/gpui/src/debug_overlay.rs:22](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/debug_overlay.rs#L22) | `DebugFrameOverlayMode::next` | module gpui::debug_overlay: cfg ( feature = "profiler" ) |
 | [crates/gpui/src/gestures.rs:55](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gestures.rs#L55) | `OngoingScroll::filter` | unconditional lexical declaration |
 | [crates/gpui/src/gestures.rs:173](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gestures.rs#L173) | `ScrollPhysics::ios` | unconditional lexical declaration |
@@ -2180,31 +2202,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/randomized_element_tree.rs:742](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/randomized_element_tree.rs#L742) | `RandomizedElementTree::insert_child` | module gpui::randomized_element_tree: cfg ( any ( test , feature = "bench-support" ) ) |
 | [crates/gpui/src/randomized_element_tree.rs:750](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/randomized_element_tree.rs#L750) | `RandomizedElementTree::remove_child` | module gpui::randomized_element_tree: cfg ( any ( test , feature = "bench-support" ) ) |
 | [crates/gpui/src/randomized_element_tree.rs:903](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/randomized_element_tree.rs#L903) | `RandomizedElementTree::recolor_children` | module gpui::randomized_element_tree: cfg ( any ( test , feature = "bench-support" ) ) |
-| [crates/gpui/src/scene.rs:57](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L57) | `Scene::clear` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:71](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L71) | `Scene::len` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:75](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L75) | `Scene::push_layer` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:82](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L82) | `Scene::pop_layer` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:87](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L87) | `Scene::insert_primitive` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:141](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L141) | `Scene::replay` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:151](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L151) | `Scene::finish` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:165](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L165) | `Scene::batches` | cfg_attr ( all ( any ( target_os = "linux" , target_os = "freebsd" ) , not ( any ( feature = "x11" , feature = "wayland" ) ) ) , allow ( dead_code ) ) |
-| [crates/gpui/src/scene.rs:235](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L235) | `Primitive::bounds` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:248](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L248) | `Primitive::content_mask` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:499](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L499) | `PrimitiveBatch::label` | owner PrimitiveBatch: cfg_attr ( all ( any ( target_os = "linux" , target_os = "freebsd" ) , not ( any ( feature = "x11" , feature = "wayland" ) ) ) , allow ( dead_code ) ) |
-| [crates/gpui/src/scene.rs:620](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L620) | `TransformationMatrix::unit` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:628](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L628) | `TransformationMatrix::translate` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:636](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L636) | `TransformationMatrix::rotate` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:647](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L647) | `TransformationMatrix::scale` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:657](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L657) | `TransformationMatrix::compose` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:690](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L690) | `TransformationMatrix::apply` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:803](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L803) | `Path::new` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:821](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L821) | `Path::scale` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:840](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L840) | `Path::move_to` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:847](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L847) | `Path::line_to` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:859](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L859) | `Path::curve_to` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:876](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L876) | `Path::push_triangle` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:918](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L918) | `Path::clipped_bounds` | unconditional lexical declaration |
-| [crates/gpui/src/scene.rs:942](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/scene.rs#L942) | `PathVertex::scale` | unconditional lexical declaration |
 | [crates/gpui/src/spring.rs:24](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/spring.rs#L24) | `SpringConfig::new` | unconditional lexical declaration |
 | [crates/gpui/src/spring.rs:33](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/spring.rs#L33) | `SpringConfig::canonical` | unconditional lexical declaration |
 | [crates/gpui/src/spring.rs:43](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/spring.rs#L43) | `SpringConfig::step` | unconditional lexical declaration |

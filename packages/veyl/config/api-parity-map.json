@@ -30273,6 +30273,760 @@
           "detail": "classified out of scope with reason"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::clipped_bounds",
+      "status": "partial",
+      "reason": "Path.bounds returns unclipped triangle bounds; no content-mask clip.",
+      "implementation": [
+        {
+          "path": "src/ui/path/ownership.c3",
+          "detail": "ownership.c3:32 fn Bounds? Path.bounds(self) => resource(self)!.bounds;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/ownership.c3",
+          "detail": "ownership.c3:32 fn Bounds? Path.bounds(self) => resource(self)!.bounds;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::curve_to",
+      "status": "adapted",
+      "reason": "path::Builder.curve_to builds quadratic segments.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:45 fn void? Builder.curve_to(&self,Point to,Point control) => push(se"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:45 fn void? Builder.curve_to(&self,Point to,Point control) => push(se"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::line_to",
+      "status": "adapted",
+      "reason": "path::Builder.line_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:44 fn void? Builder.line_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:44 fn void? Builder.line_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::move_to",
+      "status": "adapted",
+      "reason": "path::Builder.move_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:43 fn void? Builder.move_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:43 fn void? Builder.move_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::new",
+      "status": "partial",
+      "reason": "path::fill/stroke create a Builder; Path is a baked immutable triangle resource.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:23 fn Builder fill(FillRule rule=FillRule.EVEN_ODD) => {.options={.fi"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:23 fn Builder fill(FillRule rule=FillRule.EVEN_ODD) => {.options={.fi"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::push_triangle",
+      "status": "out_of_scope",
+      "reason": "Internal triangulation step; C3 triangulates in the native path backend.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Path::method::scale",
+      "status": "partial",
+      "reason": "Builder.scale(amount) transforms before build; no post-build scale.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:61 fn void? Builder.scale(&self,float amount)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:61 fn void? Builder.scale(&self,float amount)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::PathVertex::method::scale",
+      "status": "out_of_scope",
+      "reason": "Internal vertex record; C3 uses path::Triangle.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Primitive::method::bounds",
+      "status": "out_of_scope",
+      "reason": "Renderer-private primitive enum; C3 stages gpu::Quad records.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Primitive::method::content_mask",
+      "status": "out_of_scope",
+      "reason": "Renderer-private primitive enum; C3 stages gpu::Quad records.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::PrimitiveBatch::method::label",
+      "status": "out_of_scope",
+      "reason": "Renderer-private batch label.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::batches",
+      "status": "out_of_scope",
+      "reason": "Renderer-private batching; C3 draws staged quads in insertion order.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::clear",
+      "status": "adapted",
+      "reason": "Scene.reset clears staged quads for a new frame.",
+      "implementation": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:69 fn void Scene.reset(&self) { self.count = 0; self.element_count = 0;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:69 fn void Scene.reset(&self) { self.count = 0; self.element_count = 0;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::finish",
+      "status": "out_of_scope",
+      "reason": "Renderer-private sort/finalize; C3 has no draw-order sort stage.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::insert_primitive",
+      "status": "partial",
+      "reason": "Typed Scene.quad/rounded/shadow/path/sprite add records; no generic insert.",
+      "implementation": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:72 fn void? Scene.quad(&self, Rect r, Color color)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:72 fn void? Scene.quad(&self, Rect r, Color color)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::len",
+      "status": "partial",
+      "reason": "Scene.count field; no len method.",
+      "implementation": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:15 sz count;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:15 sz count;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::pop_layer",
+      "status": "partial",
+      "reason": "Scene.@clip scopes clipping; no explicit layer stack.",
+      "implementation": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::push_layer",
+      "status": "partial",
+      "reason": "Scene.@clip scopes clipping; no explicit layer stack.",
+      "implementation": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::Scene::method::replay",
+      "status": "partial",
+      "reason": "View-cache packets replay prior paint output.",
+      "implementation": [
+        {
+          "path": "src/ui/cache_packets.c3",
+          "detail": "cache_packets.c3:7 fn CacheSkip? capture_cache_packets(ui::Scene* scene,uint fir"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/cache_packets.c3",
+          "detail": "cache_packets.c3:7 fn CacheSkip? capture_cache_packets(ui::Scene* scene,uint fir"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::TransformationMatrix::method::apply",
+      "status": "adapted",
+      "reason": "SpriteTransform.apply.",
+      "implementation": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:23 fn SpritePoint SpriteTransform.apply(self,SpritePoint poi"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:23 fn SpritePoint SpriteTransform.apply(self,SpritePoint poi"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::TransformationMatrix::method::compose",
+      "status": "adapted",
+      "reason": "SpriteTransform.compose.",
+      "implementation": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:14 fn SpriteTransform SpriteTransform.compose(self,SpriteTra"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:14 fn SpriteTransform SpriteTransform.compose(self,SpriteTra"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::TransformationMatrix::method::rotate",
+      "status": "adapted",
+      "reason": "SpriteTransform.rotate.",
+      "implementation": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:21 fn SpriteTransform SpriteTransform.rotate(self,float radi"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:21 fn SpriteTransform SpriteTransform.rotate(self,float radi"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::TransformationMatrix::method::scale",
+      "status": "adapted",
+      "reason": "SpriteTransform.scale.",
+      "implementation": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:19 fn SpriteTransform SpriteTransform.scale(self,float x,flo"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:19 fn SpriteTransform SpriteTransform.scale(self,float x,flo"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::TransformationMatrix::method::translate",
+      "status": "adapted",
+      "reason": "SpriteTransform.translate.",
+      "implementation": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:18 fn SpriteTransform SpriteTransform.translate(self,float x"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:18 fn SpriteTransform SpriteTransform.translate(self,float x"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/scene.rs::TransformationMatrix::method::unit",
+      "status": "adapted",
+      "reason": "sprite_identity returns the unit matrix.",
+      "implementation": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:9 fn SpriteTransform sprite_identity() => {1,0,0,1,0,0};"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/sprite_transform.c3",
+          "detail": "sprite_transform.c3:9 fn SpriteTransform sprite_identity() => {1,0,0,1,0,0};"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Background::method::as_solid",
+      "status": "partial",
+      "reason": "style::Fill.kind SOLID plus Fill.color; no as_solid accessor.",
+      "implementation": [
+        {
+          "path": "src/ui/style/values.c3",
+          "detail": "values.c3:14 struct Fill { FillKind kind; ui::Color color; ui::LinearGradient gr"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/style/values.c3",
+          "detail": "values.c3:14 struct Fill { FillKind kind; ui::Color color; ui::LinearGradient gr"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Background::method::color_space",
+      "status": "partial",
+      "reason": "GradientSpace on LinearGradient (SRGB or OKLAB).",
+      "implementation": [
+        {
+          "path": "src/ui/gradient.c3",
+          "detail": "gradient.c3:6 enum GradientSpace : uint { SRGB, OKLAB }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/gradient.c3",
+          "detail": "gradient.c3:6 enum GradientSpace : uint { SRGB, OKLAB }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Background::method::is_transparent",
+      "status": "missing",
+      "reason": "No Fill transparency predicate.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Background::method::opacity",
+      "status": "missing",
+      "reason": "No Fill opacity method (Element opacity is a layer property).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::alpha",
+      "status": "missing",
+      "reason": "No Hsla type; ui::Color is linear RGBA (render::color::Linear).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::black",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::blend",
+      "status": "missing",
+      "reason": "No Hsla blend; typography highlight_blend is private.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::blue",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::fade_out",
+      "status": "missing",
+      "reason": "No Hsla fade_out; HighlightStyle fade_out is separate.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::grayscale",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::green",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::is_opaque",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::is_transparent",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::opacity",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::red",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::to_rgb",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::transparent_black",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Hsla::method::white",
+      "status": "missing",
+      "reason": "No Hsla type.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::LinearColorStop::method::opacity",
+      "status": "missing",
+      "reason": "ColorStop has no opacity method.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Rgba::method::alpha",
+      "status": "partial",
+      "reason": "Linear.a field; no builder method.",
+      "implementation": [
+        {
+          "path": "src/render/color.c3",
+          "detail": "color.c3:4 struct Linear { float r, g, b, a; }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/render/color.c3",
+          "detail": "color.c3:4 struct Linear { float r, g, b, a; }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Rgba::method::blend",
+      "status": "missing",
+      "reason": "No Rgba blend.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/color.rs::Rgba::method::opacity",
+      "status": "missing",
+      "reason": "No Rgba opacity builder.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/colors.rs::Colors::method::dark",
+      "status": "partial",
+      "reason": "kit::theme dark() Theme; field set differs from Colors.",
+      "implementation": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:21 fn Theme dark() => {"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:21 fn Theme dark() => {"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/colors.rs::Colors::method::for_appearance",
+      "status": "partial",
+      "reason": "dark()/light() chosen by caller; no appearance selector.",
+      "implementation": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:21 fn Theme dark() => {"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:21 fn Theme dark() => {"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/colors.rs::Colors::method::get_global",
+      "status": "partial",
+      "reason": "Theme is a plain value; no global Colors accessor.",
+      "implementation": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:32 fn Theme light() => {"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:32 fn Theme light() => {"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/colors.rs::Colors::method::light",
+      "status": "partial",
+      "reason": "kit::theme light() Theme.",
+      "implementation": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:32 fn Theme light() => {"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:32 fn Theme light() => {"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/colors.rs::DefaultColors::method::default_colors",
+      "status": "partial",
+      "reason": "No DefaultColors trait; Theme defaults only.",
+      "implementation": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:21 fn Theme dark() => {"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/kit/theme.c3",
+          "detail": "theme.c3:21 fn Theme dark() => {"
+        }
+      ]
     }
   ]
 }
