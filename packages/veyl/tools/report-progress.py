@@ -43,4 +43,5 @@ def report():
 
 if __name__ == '__main__':
     overall, earned, total = report()
+    print('Ledger status: ' + json.loads((ROOT/'docs/port-progress.json').read_text(encoding='utf-8'))['status'])
     print(f'GPUI core planning estimate: {overall}% overall; {earned/total*100:.0f}% Windows ({earned}/{total}); qualification pending')

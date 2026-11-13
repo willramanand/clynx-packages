@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "baseline_version": 1,
+  "status": "historical; frozen 2026-11-13; progress = ROADMAP.md boxes",
   "as_of": "2026-11-12",
   "reference_commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "scope": "GPUI core across Windows/macOS/Linux; excludes Kit and beyond-GPUI bundle/VM/QuickJS/blur product layers",
