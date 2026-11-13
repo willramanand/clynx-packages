@@ -116,8 +116,12 @@ Extends E-D D0 (`single-dll.md:116-121`, metrics M1-M6 `:185-196`); no second ha
 - L2 smaller start: text atlas grows from 1024×512; quad buffer growth (1.5H3 owns); frame-latency A/B (4B p95 equal).
 - L3 overlap: adapter / device / pipelines on one worker during session + text init, joined before first frame.
   Exception to main-thread ownership → design note + user OK.
-- L4 vendored wgpu patches (← E-D D2a): skip software adapters when hardware exists; MemoryHints via DeviceExtras;
+- L4 vendored wgpu patches (← E-D D2a): skip software adapters when hardware exists; MemoryHints via DeviceExtras
+  = backport gfx-rs/wgpu-native b83eb6454 (#619; `ffi/wgpu.h` + `src/conv.rs`, CHANGELOG hunk dropped) → MemoryUsage;
   FXC explicit (D2b).
+- L4a no patch, before D2a: `WGPUNativeLimits.maxNonSamplerBindings` (default 1M → one 30.5 MiB shader-visible
+  heap) chained on `requiredLimits` at `renderer.c3:316-329`; value from live descriptor count (16384 ≈ +0.5 MiB vs
+  2048); probe mirrors engine. Heap full → bind-group create fails → check in the A/B.
 - L5 persistent DXBC cache in vendored wgpu-hal dx12 (← D2a):
   - key SHA-256(naga HLSL, entry, profile, flags, d3dcompiler_47 version, wgpu commit);
   - file `%LOCALAPPDATA%\Ptah\<app-id>\shader-cache-v1.bin`; miss → FXC.
@@ -292,5 +296,18 @@ Phase SB-B — ladder, only if over budget; each kept only if A/B wins (cap 7)
     (gpu-allocator / staging pre-reservation suspected, unproven). W ≈ +81 WS, +238 private, +161 GPU local → far
     over B7 (24 / 32 / 16), would trip V2 (48 / 64 / 32) if it holds at N=15 + iGPU. The ~290 MiB private kept after
     engine release (Problem) matches P-wg (284) not P-dx (57) → wgpu-side, not driver. Flag to lead / SB6.
+  - Cause found (research lane 2026-11-13; scratch A/B, N=3, same box, prebuilt v29.0.1.1 = Cargo.lock wgpu-hal
+    29.0.3, gpu-allocator 0.28.0). W at first present, MiB (private / WS / GPU local):
+    | variant | private | WS | GPU |
+    |---|---:|---:|---:|
+    | prebuilt as shipped | +237.6 | +80.3 | +161.3 |
+    | + maxNonSamplerBindings 16384 (no patch) | +207.6 | +80.3 | +131.2 |
+    | source, MemoryUsage hint | +49.7 | +20.7 | +41.3 |
+    | MemoryUsage + 2048 bindings | +18.1 | +20.1 | +10.8 |
+    → contributors: Performance hint (wgpu-native `conv.rs:494-495` hard-codes default) → 128 MiB device block taken
+    by wgpu-core's 512 KiB zero buffer + 64 MiB upload block (~180 MiB total); 1M-entry view heap 30.5 MiB. Debug /
+    validation off (flags 0) → not a factor. After release: 73.5 vs prebuilt 293. Fixes: L4 (#619 backport, needs
+    D2a) + L4a (no patch). Residual within B7 (WS margin ~4 MiB). Preliminary: one dGPU box, iGPU (Q17) unmeasured.
+    sb0 baseline (SB6) stays unpatched for honest attribution.
   - Deviation: + `floor_probe_common.h` (4th file, avoids duplication) and `tools/floor_probe_log.py` (Python parser so
     the runner's validation is unit-tested).

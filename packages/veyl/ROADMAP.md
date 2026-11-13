@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 21/56 · G-F 6/19 · G-W 1/21 · Framework 2/11 · Qual 0/15.
+Progress (`tools/roadmap-progress.py`): Engine 21/57 · G-F 6/20 · G-W 1/21 · Framework 2/11 · Qual 0/15.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages.
 
@@ -37,6 +37,7 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] 2A text-style cascade — text-style-cascade.md
 - [x] 1.5M no-copy in-memory fonts
 - [ ] E-SB-A startup/idle measurement: trace, wake counters, GPU memory, floor probes, harness, baseline — engine-startup-idle-budgets.md SB1-SB6 (before 4B)
+- [ ] E-SB-L4a wgpu maxNonSamplerBindings in engine + floor probe, A/B (−30 MiB; no patch; after E-R) — engine-startup-idle-budgets.md L4a
 - [ ] 4B memory/frame cost, profile scopes, budget proposal
 ### E2 boundary (G-F)
 - [x] E-L layer-boundary check
@@ -65,7 +66,8 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] E-A11Y1 UIA actions (5A), a11y capacity, platform seam, publish measure
 - [ ] E-A11Y2 UIA text pattern + UIA probe on workbench
 - [ ] 5C packaging + third-party notices
-- [ ] E-D single ptah.dll: one Rust crate → wgpu from source (D3D12 + Vulkan only) → static ptah.dll (§E-D)
+- [ ] E-D single ptah.dll: one Rust crate → wgpu from source (D3D12 + Vulkan only) → static ptah.dll (§E-D); D2a
+  first: unblocks wgpu MemoryHints backport (−180 MiB, SB9/L4)
 - [ ] E-SB-B budget ladder (only if over) + wgpu verdict rule V1-V5 — engine-startup-idle-budgets.md SB7-SB13
 - [ ] 4A workbench exercises every KEEP feature
 ### E5 non-gate (before second OS)
