@@ -146,6 +146,17 @@ class VerificationWave(unittest.TestCase):
         self.assertIn('escapes workspace', result.stderr)
         self.assertFalse((self.root / 'build/verification-waves/invalid-config/manifest.json').exists())
 
+    def test_layer_fixture_tree_is_not_captured(self):
+        # Layer-check fixtures are never compiled; their embeds may point at absent files.
+        fixture = self.root / 'tests/tools/layers/ok/framework/fw/app.c3'
+        fixture.parent.mkdir(parents=True)
+        fixture.write_text('module fw::app; const char[*] LOGO=$embed("assets/missing.png");\n', encoding='utf-8')
+        self.freeze()
+        manifest = json.loads(self.manifest.read_text(encoding='utf-8'))
+        captured = [entry['path'] for entry in manifest['files']] + manifest['auxiliary_c3']
+        self.assertFalse([path for path in captured if path.startswith('tests/tools/layers/')])
+        self.assertIn('tests/renderer/text_system.c3', manifest['auxiliary_c3'])
+
     def test_layer_violation_blocks_freeze_and_unstamped_wave_rejected(self):
         bad = self.root / 'src/common/framework_leak.c3'
         bad.write_text('module fixture_leak;\nimport fw;\n', encoding='utf-8')

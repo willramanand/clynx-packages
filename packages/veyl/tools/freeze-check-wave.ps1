@@ -32,7 +32,9 @@ $portable=@(Get-VerificationDirectorySources $root $config.portableCheckDirector
 foreach ($path in $config.portableCheckFiles) { $portable+=Get-VerificationRelativePath $root $path }
 $portable+=@(Get-VerificationDirectorySources $root @('tests/unit') | Where-Object { [IO.Path]::GetFileName($_) -ne 'runner.c3' })
 foreach ($path in $portable) { $all.Add($path) | Out-Null }
-$auxiliary=@(Get-VerificationDirectorySources $root @('tests'))
+# Layer-check fixtures (tests/tools/layers) are never compiled and embed
+# deliberately missing/outside paths; check-layers.py excludes the same tree.
+$auxiliary=@(Get-VerificationDirectorySources $root @('tests') | Where-Object { $_ -notmatch '^tests/tools/layers/' })
 # Workbench probes compile application sources alongside the core. Capture those
 # sources too, without adding example entry points to any runtime source list.
 $prototype=Resolve-VerificationWorkspacePath $root 'examples/windows-prototype'
