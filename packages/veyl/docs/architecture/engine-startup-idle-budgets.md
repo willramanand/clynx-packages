@@ -239,4 +239,38 @@ Phase SB-B — ladder, only if over budget; each kept only if A/B wins (cap 7)
 - SB-11 verdict output = rule result + spike trigger, never a backend switch [yes].
 
 ## Implementation notes
-(empty; per step: date, commit, label, A/B table, deviations)
+(per step: date, commit, label, A/B table, deviations)
+- SB4 (2026-11-13, branch eng/sb4): probes `tests/platform/windows/{d3d12,wgpu}_floor_probe.c` + shared
+  `floor_probe_common.h` (CLI bounds, QPC/process-creation clocks, MEMORY_STAGE copy of `process_memory.c`
+  snapshot, hidden window, idle loop); `floor_quad.hlsl` → DXBC headers by pinned SDK `fxc.exe` (vs/ps_5_0) at build.
+  Runner `tools/check-floor-probes.ps1 [-Windows 1..16] [-Size WxH] [-IdleSeconds 0..120]` builds (cl, `/W4 /WX`),
+  runs hidden (first present + idle), validates with `tools/floor_probe_log.py` (4 MiB / 4096-line cap; test
+  `tests/tools/test_floor_probe_log.py`), writes `build/floor-probes/floor-report.json`.
+  - Log: MEMORY_STAGE / ADAPTER / IDLE_RESULT = engine schemas + appended `qpc_ns`, `since_process_create_ns`
+    (MEMORY_STAGE), `luid`/`dedicated_video_memory` (dx ADAPTER), `wakes*`/`end_marker_timeouts`/`pre_idle_events`
+    (IDLE_RESULT). New probe-only lines FLOOR_PRESENT (dx `hresult` + `occluded` = DXGI_STATUS_OCCLUDED; wg texture /
+    present status, Occluded 0x30001 flagged) + FLOOR_RESULT.
+  - Stages: `main_entered` (pre-main anchor) → window 1 `native_window_created, instance_created, [surface_created wg],
+    adapter_selected, device_created, surface_configured, shader_module_created, pipeline_created` → windows 2..N
+    `native_window_created, [surface_created], surface_configured` → per window `first_submitted, first_presented` →
+    [`settled_idle`] → `renderer_released`. dx `shader_module_created` = empty root signature (DXBC embedded).
+  - Parity: FIFO ↔ Present(1,0); BGRA8 sRGB view; one device shared by all windows; dx 2 flip-discard buffers (wgpu
+    default latency → 3; floor stays minimal). P-wg = engine Windows policy (DX12-only instance, `gpu_instance.c`), no
+    dual-source feature.
+  - Dev box (NVIDIA 0x10DE:0x2B85, 1 window 960×640, hidden, N=1, `-O2`): Present S_OK / wgpu Optimal, not
+    occluded (also 3 windows); idle 3 s → 0 wakes both. Process creation → first present ms, cold-ish run / next run:
+    P-dx 474 / 295, P-wg 479 / 303. Stage deltas ms (cold / warm):
+    | stage | P-dx | P-wg |
+    |---|---:|---:|
+    | pre-main | 43 / 32 | 37 / 42 |
+    | instance | 9.5 / 8.7 | 23 / 11 |
+    | adapter | 74 / 73 | 307 / 191 |
+    | device | 296 / 150 | 38 / 35 |
+    | swapchain / configure | 3.8 / 3.5 | 3.7 / 3.5 |
+    | shader module | 0.1 / 0.2 | 0.7 / 0.4 |
+    | pipeline | 33 / 0.6 | 57 / 6.7 |
+    | submit + present | 2.9 / 2.1 | 3.7 / 3.0 |
+    → wgpu adapter stage already holds D3D12 device creation (wg adapter+device ≈ dx adapter+device); W at FF ≈ 8 ms
+    warm here, pipeline (naga + FXC, no cache) the visible wgpu share. N=1 → indicative only; SB5/SB6 own medians.
+  - Deviation: + `floor_probe_common.h` (4th file, avoids duplication) and `tools/floor_probe_log.py` (Python parser so
+    the runner's validation is unit-tested).
