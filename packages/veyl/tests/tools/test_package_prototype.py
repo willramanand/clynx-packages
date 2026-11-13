@@ -71,6 +71,12 @@ class PackagePrototype(unittest.TestCase):
         self.write_build()
         self.assertIn('optimized checked', self.run_package('-InternalTestOnly'))
 
+    def test_profile_build_rejected(self):
+        # -Profile builds carry STDX_PROFILE timing and must never become a package candidate.
+        self.build['profile'] = True
+        self.write_build()
+        self.assertIn('optimized checked', self.run_package('-InternalTestOnly'))
+
     def test_duplicate_source_records_rejected(self):
         self.build['sources'].append(dict(self.build['sources'][0]))
         self.write_build()
