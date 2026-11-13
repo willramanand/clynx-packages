@@ -24334,6 +24334,839 @@
           "detail": "ranked gap entry; items without a counterpart"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/input.rs::EntityInputHandler::method::replace_and_mark_text_in_range",
+      "status": "adapted",
+      "reason": "Kind.REPLACE_AND_MARK.",
+      "implementation": [
+        {
+          "path": "src/ui/input_handler/values.c3",
+          "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/input_handler/values.c3",
+          "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/input.rs::EntityInputHandler::method::replace_text_in_range",
+      "status": "adapted",
+      "reason": "Kind.REPLACE_TEXT.",
+      "implementation": [
+        {
+          "path": "src/ui/input_handler/values.c3",
+          "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/input_handler/values.c3",
+          "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/input.rs::EntityInputHandler::method::selected_text_range",
+      "status": "adapted",
+      "reason": "Kind.SELECTED_RANGE with ignore_disabled flag in Request.",
+      "implementation": [
+        {
+          "path": "src/ui/input_handler/values.c3",
+          "detail": "values.c3:12 struct Request {Kind kind;OptionalRange range,sele"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/input_handler/values.c3",
+          "detail": "values.c3:12 struct Request {Kind kind;OptionalRange range,sele"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/input.rs::EntityInputHandler::method::selection_bounds_for_range",
+      "status": "adapted",
+      "reason": "Kind.SELECTION_BOUNDS returns rectangles.",
+      "implementation": [
+        {
+          "path": "src/ui/input_handler/values.c3",
+          "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/input_handler/values.c3",
+          "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/input.rs::EntityInputHandler::method::set_selected_text_range",
+      "status": "missing",
+      "reason": "No SET_SELECTED request kind.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/input.rs::EntityInputHandler::method::text_for_range",
+      "status": "adapted",
+      "reason": "Kind.TEXT_FOR_RANGE with adjusted range.",
+      "implementation": [
+        {
+          "path": "src/ui/input_handler/values.c3",
+          "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/input_handler/values.c3",
+          "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/input.rs::EntityInputHandler::method::text_input_configuration",
+      "status": "adapted",
+      "reason": "AnyWindowHandle.input_handler_configuration (typed TextInput).",
+      "implementation": [
+        {
+          "path": "src/ui/window/input_handler.c3",
+          "detail": "input_handler.c3:9 fn input::TextInput? AnyWindowHandle.input_handler"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/input_handler.c3",
+          "detail": "input_handler.c3:9 fn input::TextInput? AnyWindowHandle.input_handler"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/input.rs::EntityInputHandler::method::text_input_editable_range",
+      "status": "missing",
+      "reason": "No editable-range request kind.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/input.rs::EntityInputHandler::method::text_length_utf16",
+      "status": "missing",
+      "reason": "No text-length request kind.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/input.rs::EntityInputHandler::method::unmark_text",
+      "status": "adapted",
+      "reason": "Kind.UNMARK.",
+      "implementation": [
+        {
+          "path": "src/ui/input_handler/values.c3",
+          "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/input_handler/values.c3",
+          "detail": "values.c3:8 enum Kind : uint { SELECTED_RANGE, MARKED_RANGE, T"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ClickEvent::method::click_count",
+      "status": "adapted",
+      "reason": "Click.down.click_count.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:36 struct MouseDown { float x,y; input::Modifiers mod"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:36 struct MouseDown { float x,y; input::Modifiers mod"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ClickEvent::method::first_focus",
+      "status": "missing",
+      "reason": "No first_focus flag on click events.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ClickEvent::method::is_keyboard",
+      "status": "adapted",
+      "reason": "Click.source == ClickSource.KEYBOARD.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:9 enum ClickSource : uint { MOUSE, KEYBOARD }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:9 enum ClickSource : uint { MOUSE, KEYBOARD }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ClickEvent::method::is_middle_click",
+      "status": "partial",
+      "reason": "Click.down.button carries MIDDLE; no helper.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:36 struct MouseDown { float x,y; input::Modifiers mod"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:36 struct MouseDown { float x,y; input::Modifiers mod"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ClickEvent::method::is_right_click",
+      "status": "partial",
+      "reason": "Click.down.button carries RIGHT; no helper.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:36 struct MouseDown { float x,y; input::Modifiers mod"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:36 struct MouseDown { float x,y; input::Modifiers mod"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ClickEvent::method::is_secondary",
+      "status": "partial",
+      "reason": "Button plus modifiers available; no is_secondary helper (ctrl-click mapping not modelled).",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:36 struct MouseDown { float x,y; input::Modifiers mod"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:36 struct MouseDown { float x,y; input::Modifiers mod"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ClickEvent::method::modifiers",
+      "status": "adapted",
+      "reason": "Click.down.modifiers.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:36 struct MouseDown { float x,y; input::Modifiers mod"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:36 struct MouseDown { float x,y; input::Modifiers mod"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ClickEvent::method::mouse_position",
+      "status": "adapted",
+      "reason": "Click.up x/y for mouse source.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:37 struct Click { ClickSource source; MouseDown down,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:37 struct Click { ClickSource source; MouseDown down,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ClickEvent::method::position",
+      "status": "adapted",
+      "reason": "Click.up x/y.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:37 struct Click { ClickSource source; MouseDown down,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:37 struct Click { ClickSource source; MouseDown down,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ClickEvent::method::standard_click",
+      "status": "partial",
+      "reason": "Kind.CLICK vs AUX_CLICK split; no standard_click helper.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:9 enum ClickSource : uint { MOUSE, KEYBOARD }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "values.c3:9 enum ClickSource : uint { MOUSE, KEYBOARD }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ExternalPaths::method::paths",
+      "status": "adapted",
+      "reason": "Batch.copy_file_paths.",
+      "implementation": [
+        {
+          "path": "src/input/file_drop.c3",
+          "detail": "file_drop.c3:48 fn uint? Batch.copy_file_paths(&self,uint event_in"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/file_drop.c3",
+          "detail": "file_drop.c3:48 fn uint? Batch.copy_file_paths(&self,uint event_in"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::FileDragPaths::method::entries",
+      "status": "missing",
+      "reason": "No directory-flagged file drag entries.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::FileDragPaths::method::new",
+      "status": "missing",
+      "reason": "No FileDragPaths constructor.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::InputEvent::method::to_platform_input",
+      "status": "out_of_scope",
+      "reason": "C3 input::Event is already the platform event; no separate typed event to convert.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::MouseButton::method::all",
+      "status": "missing",
+      "reason": "No MouseButton enumeration helper.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::MouseDownEvent::method::is_focusing",
+      "status": "missing",
+      "reason": "No is_focusing flag on mouse-down.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::MouseMoveEvent::method::dragging",
+      "status": "adapted",
+      "reason": "Event.pressed_button non-NONE while moving.",
+      "implementation": [
+        {
+          "path": "src/input/events.c3",
+          "detail": "events.c3:57 MouseButton button, pressed_button;"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/events.c3",
+          "detail": "events.c3:57 MouseButton button, pressed_button;"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::MouseUpEvent::method::is_focusing",
+      "status": "missing",
+      "reason": "No is_focusing flag on mouse-up.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::PlatformInput::method::kind_name",
+      "status": "missing",
+      "reason": "No kind_name for input kinds.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::PlatformInput::method::touch_event",
+      "status": "missing",
+      "reason": "No touch events (ScrollEvent carries touch_phase only).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ScrollDelta::method::coalesce",
+      "status": "adapted",
+      "reason": "ScrollDelta.coalesce.",
+      "implementation": [
+        {
+          "path": "src/input/scroll.c3",
+          "detail": "scroll.c3:29 fn ScrollDelta? ScrollDelta.coalesce(self,ScrollDe"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/scroll.c3",
+          "detail": "scroll.c3:29 fn ScrollDelta? ScrollDelta.coalesce(self,ScrollDe"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ScrollDelta::method::pixel_delta",
+      "status": "adapted",
+      "reason": "ScrollDelta.pixel_delta.",
+      "implementation": [
+        {
+          "path": "src/input/scroll.c3",
+          "detail": "scroll.c3:16 fn ScrollPoint? ScrollDelta.pixel_delta(self,float"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/scroll.c3",
+          "detail": "scroll.c3:16 fn ScrollPoint? ScrollDelta.pixel_delta(self,float"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/interactive.rs::ScrollDelta::method::precise",
+      "status": "adapted",
+      "reason": "ScrollDelta.precise.",
+      "implementation": [
+        {
+          "path": "src/input/scroll.c3",
+          "detail": "scroll.c3:15 fn bool ScrollDelta.precise(self)=>self.unit==Scro"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/scroll.c3",
+          "detail": "scroll.c3:15 fn bool ScrollDelta.precise(self)=>self.unit==Scro"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap.rs::Keymap::method::add_bindings",
+      "status": "partial",
+      "reason": "Keymap.bind_sequence per binding; no bulk add.",
+      "implementation": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:63 fn bool? Keymap.bind_sequence(&self, Stroke[] stro"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:63 fn bool? Keymap.bind_sequence(&self, Stroke[] stro"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap.rs::Keymap::method::all_bindings_for_input",
+      "status": "adapted",
+      "reason": "NamedKeymap.all_bindings_for_input.",
+      "implementation": [
+        {
+          "path": "src/input/inspection.c3",
+          "detail": "inspection.c3:31 fn void? NamedKeymap.all_bindings_for_input(&self,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/inspection.c3",
+          "detail": "inspection.c3:31 fn void? NamedKeymap.all_bindings_for_input(&self,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap.rs::Keymap::method::bindings",
+      "status": "partial",
+      "reason": "Keymap.entries field readable; no iterator accessor.",
+      "implementation": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:39 struct Keymap { Binding[LIMIT] entries; uint count"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:39 struct Keymap { Binding[LIMIT] entries; uint count"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap.rs::Keymap::method::bindings_for_input",
+      "status": "adapted",
+      "reason": "Keymap.match_sequence / prefix with contexts.",
+      "implementation": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:155 fn Match? Keymap.match_sequence(&self, Sequence ke"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:155 fn Match? Keymap.match_sequence(&self, Sequence ke"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap.rs::Keymap::method::clear",
+      "status": "adapted",
+      "reason": "Keymap.clear.",
+      "implementation": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:101 fn bool? Keymap.clear(&self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:101 fn bool? Keymap.clear(&self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap.rs::Keymap::method::new",
+      "status": "partial",
+      "reason": "Zero-value Keymap populated via bind; no vec constructor.",
+      "implementation": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:39 struct Keymap { Binding[LIMIT] entries; uint count"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:39 struct Keymap { Binding[LIMIT] entries; uint count"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap.rs::Keymap::method::possible_next_bindings_for_input",
+      "status": "adapted",
+      "reason": "NamedKeymap.possible_next.",
+      "implementation": [
+        {
+          "path": "src/input/inspection.c3",
+          "detail": "inspection.c3:101 fn void? NamedKeymap.possible_next(&self, Stroke[]"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/inspection.c3",
+          "detail": "inspection.c3:101 fn void? NamedKeymap.possible_next(&self, Stroke[]"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap.rs::Keymap::method::version",
+      "status": "adapted",
+      "reason": "Keymap.revision.",
+      "implementation": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:39 struct Keymap { Binding[LIMIT] entries; uint count"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:39 struct Keymap { Binding[LIMIT] entries; uint count"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::action",
+      "status": "partial",
+      "reason": "Typed Keymap value() per registration; no per-binding action accessor.",
+      "implementation": [
+        {
+          "path": "src/input/typed_bindings.c3",
+          "detail": "typed_bindings.c3:10 struct Value { ValueKind kind; action::Id legacy; "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/typed_bindings.c3",
+          "detail": "typed_bindings.c3:10 struct Value { ValueKind kind; action::Id legacy; "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::action_input",
+      "status": "missing",
+      "reason": "No action-input display string accessor.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::keystrokes",
+      "status": "adapted",
+      "reason": "Binding.sequence.",
+      "implementation": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:38 struct Binding { Sequence sequence; Context contex"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:38 struct Binding { Sequence sequence; Context contex"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::load",
+      "status": "partial",
+      "reason": "Stroke/NamedKeymap.bind_when with condition string; no keystroke-string loader or key-equivalents flag.",
+      "implementation": [
+        {
+          "path": "src/input/conditional.c3",
+          "detail": "conditional.c3:118 fn bool? NamedKeymap.bind_when(&self, Stroke key, "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/conditional.c3",
+          "detail": "conditional.c3:118 fn bool? NamedKeymap.bind_when(&self, Stroke key, "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::match_keystrokes",
+      "status": "adapted",
+      "reason": "Keymap.match_sequence / prefix pending state.",
+      "implementation": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:159 fn Prefix? Keymap.prefix(&self, Sequence keys, Con"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/bindings.c3",
+          "detail": "bindings.c3:159 fn Prefix? Keymap.prefix(&self, Sequence keys, Con"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::meta",
+      "status": "missing",
+      "reason": "No binding meta index.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::predicate",
+      "status": "adapted",
+      "reason": "ConditionalRule condition predicate.",
+      "implementation": [
+        {
+          "path": "src/input/conditional.c3",
+          "detail": "conditional.c3:8 struct ConditionalRule"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/conditional.c3",
+          "detail": "conditional.c3:8 struct ConditionalRule"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::set_meta",
+      "status": "missing",
+      "reason": "No binding meta index.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::with_meta",
+      "status": "missing",
+      "reason": "No binding meta index.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyBindingContextPredicate::method::depth_of",
+      "status": "adapted",
+      "reason": "Predicate.depth_of.",
+      "implementation": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:350 fn Depth? Predicate.depth_of(&self, KeyContext[] c"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:350 fn Depth? Predicate.depth_of(&self, KeyContext[] c"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyBindingContextPredicate::method::eval",
+      "status": "adapted",
+      "reason": "Predicate.eval.",
+      "implementation": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:345 fn bool? Predicate.eval(&self, KeyContext[] contex"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/context.c3",
+          "detail": "context.c3:345 fn bool? Predicate.eval(&self, KeyContext[] contex"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyBindingContextPredicate::method::eval_inner",
+      "status": "out_of_scope",
+      "reason": "Recursion helper; C3 evaluate() is private memoized.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch3.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/keymap/context.rs::KeyBindingContextPredicate::method::is_superset",
+      "status": "partial",
+      "reason": "covers_condition (private) compares rules for inspection only.",
+      "implementation": [
+        {
+          "path": "src/input/inspection.c3",
+          "detail": "inspection.c3:7 fn bool? covers_condition(ConditionalRule* control"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/input/inspection.c3",
+          "detail": "inspection.c3:7 fn bool? covers_condition(ConditionalRule* control"
+        }
+      ]
     }
   ]
 }

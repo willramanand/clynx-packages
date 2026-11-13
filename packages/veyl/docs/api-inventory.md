@@ -23,7 +23,7 @@ The [JSON inventory](api-inventory.json) retains every item, source identity, sk
 |---|---:|
 | lexical items | 5177 |
 | review eligible candidates | 4166 |
-| reviewed items | 1343 |
+| reviewed items | 1397 |
 | skipped records | 1579 |
 | unresolved records | 2156 |
 
@@ -45,25 +45,21 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::app::bench_context` | 27 | 42 |
 | `gpui::scene` | 25 | 146 |
 | `gpui::app::entity_map` | 23 | 67 |
-| `gpui::interactive` | 23 | 149 |
 | `gpui::app::async_context` | 22 | 28 |
 | `gpui::color` | 22 | 67 |
 | `gpui::spring` | 20 | 45 |
 | `gpui::path_builder` | 18 | 25 |
-| `gpui::keymap::context` | 16 | 30 |
 | `gpui::profiler::journal` | 16 | 113 |
 | `gpui::style` | 16 | 168 |
 | `gpui::platform::app_menu` | 15 | 49 |
 | `gpui::app::headless_app_context` | 14 | 18 |
 | `gpui::text_system` | 14 | 131 |
+| `gpui::keymap::context` | 12 | 30 |
 | `gpui::text_system::line_layout` | 11 | 51 |
-| `gpui::input` | 10 | 18 |
 | `gpui::elements::img` | 9 | 31 |
-| `gpui::keymap::binding` | 9 | 18 |
 | `gpui::profiler::actions` | 9 | 18 |
 | `gpui::queue` | 9 | 17 |
 | `gpui::view` | 9 | 17 |
-| `gpui::keymap` | 8 | 14 |
 | `gpui::profiler::hang` | 8 | 48 |
 | `gpui::assets` | 7 | 17 |
 | `gpui::elements::image_cache` | 7 | 21 |
@@ -676,8 +672,62 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `EntityInputHandler::character_index_for_point` | adapted | Kind.INDEX_FOR_POINT. [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3), [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3) |
 | `EntityInputHandler::marked_text_range` | adapted | Kind.MARKED_RANGE. [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3), [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3) |
 | `EntityInputHandler::paste` | missing | No paste request kind (matches PlatformInputHandler::paste). [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `EntityInputHandler::replace_and_mark_text_in_range` | adapted | Kind.REPLACE_AND_MARK. [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3), [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3) |
+| `EntityInputHandler::replace_text_in_range` | adapted | Kind.REPLACE_TEXT. [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3), [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3) |
+| `EntityInputHandler::selected_text_range` | adapted | Kind.SELECTED_RANGE with ignore_disabled flag in Request. [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3), [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3) |
+| `EntityInputHandler::selection_bounds_for_range` | adapted | Kind.SELECTION_BOUNDS returns rectangles. [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3), [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3) |
+| `EntityInputHandler::set_selected_text_range` | missing | No SET_SELECTED request kind. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `EntityInputHandler::text_for_range` | adapted | Kind.TEXT_FOR_RANGE with adjusted range. [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3), [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3) |
+| `EntityInputHandler::text_input_configuration` | adapted | AnyWindowHandle.input_handler_configuration (typed TextInput). [src/ui/window/input_handler.c3](../src/ui/window/input_handler.c3), [src/ui/window/input_handler.c3](../src/ui/window/input_handler.c3) |
+| `EntityInputHandler::text_input_editable_range` | missing | No editable-range request kind. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `EntityInputHandler::text_length_utf16` | missing | No text-length request kind. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `EntityInputHandler::unmark_text` | adapted | Kind.UNMARK. [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3), [src/ui/input_handler/values.c3](../src/ui/input_handler/values.c3) |
+| `ClickEvent::click_count` | adapted | Click.down.click_count. [src/input/listeners/values.c3](../src/input/listeners/values.c3), [src/input/listeners/values.c3](../src/input/listeners/values.c3) |
+| `ClickEvent::first_focus` | missing | No first_focus flag on click events. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `ClickEvent::is_keyboard` | adapted | Click.source == ClickSource.KEYBOARD. [src/input/listeners/values.c3](../src/input/listeners/values.c3), [src/input/listeners/values.c3](../src/input/listeners/values.c3) |
+| `ClickEvent::is_middle_click` | partial | Click.down.button carries MIDDLE; no helper. [src/input/listeners/values.c3](../src/input/listeners/values.c3), [src/input/listeners/values.c3](../src/input/listeners/values.c3) |
+| `ClickEvent::is_right_click` | partial | Click.down.button carries RIGHT; no helper. [src/input/listeners/values.c3](../src/input/listeners/values.c3), [src/input/listeners/values.c3](../src/input/listeners/values.c3) |
+| `ClickEvent::is_secondary` | partial | Button plus modifiers available; no is_secondary helper (ctrl-click mapping not modelled). [src/input/listeners/values.c3](../src/input/listeners/values.c3), [src/input/listeners/values.c3](../src/input/listeners/values.c3) |
+| `ClickEvent::modifiers` | adapted | Click.down.modifiers. [src/input/listeners/values.c3](../src/input/listeners/values.c3), [src/input/listeners/values.c3](../src/input/listeners/values.c3) |
+| `ClickEvent::mouse_position` | adapted | Click.up x/y for mouse source. [src/input/listeners/values.c3](../src/input/listeners/values.c3), [src/input/listeners/values.c3](../src/input/listeners/values.c3) |
+| `ClickEvent::position` | adapted | Click.up x/y. [src/input/listeners/values.c3](../src/input/listeners/values.c3), [src/input/listeners/values.c3](../src/input/listeners/values.c3) |
+| `ClickEvent::standard_click` | partial | Kind.CLICK vs AUX_CLICK split; no standard_click helper. [src/input/listeners/values.c3](../src/input/listeners/values.c3), [src/input/listeners/values.c3](../src/input/listeners/values.c3) |
+| `ExternalPaths::paths` | adapted | Batch.copy_file_paths. [src/input/file_drop.c3](../src/input/file_drop.c3), [src/input/file_drop.c3](../src/input/file_drop.c3) |
+| `FileDragPaths::entries` | missing | No directory-flagged file drag entries. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `FileDragPaths::new` | missing | No FileDragPaths constructor. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `InputEvent::to_platform_input` | out_of_scope | C3 input::Event is already the platform event; no separate typed event to convert. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `MouseButton::all` | missing | No MouseButton enumeration helper. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `MouseDownEvent::is_focusing` | missing | No is_focusing flag on mouse-down. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `MouseMoveEvent::dragging` | adapted | Event.pressed_button non-NONE while moving. [src/input/events.c3](../src/input/events.c3), [src/input/events.c3](../src/input/events.c3) |
+| `MouseUpEvent::is_focusing` | missing | No is_focusing flag on mouse-up. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `PlatformInput::kind_name` | missing | No kind_name for input kinds. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `PlatformInput::touch_event` | missing | No touch events (ScrollEvent carries touch_phase only). [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `ScrollDelta::coalesce` | adapted | ScrollDelta.coalesce. [src/input/scroll.c3](../src/input/scroll.c3), [src/input/scroll.c3](../src/input/scroll.c3) |
+| `ScrollDelta::pixel_delta` | adapted | ScrollDelta.pixel_delta. [src/input/scroll.c3](../src/input/scroll.c3), [src/input/scroll.c3](../src/input/scroll.c3) |
+| `ScrollDelta::precise` | adapted | ScrollDelta.precise. [src/input/scroll.c3](../src/input/scroll.c3), [src/input/scroll.c3](../src/input/scroll.c3) |
+| `Keymap::add_bindings` | partial | Keymap.bind_sequence per binding; no bulk add. [src/input/bindings.c3](../src/input/bindings.c3), [src/input/bindings.c3](../src/input/bindings.c3) |
+| `Keymap::all_bindings_for_input` | adapted | NamedKeymap.all_bindings_for_input. [src/input/inspection.c3](../src/input/inspection.c3), [src/input/inspection.c3](../src/input/inspection.c3) |
+| `Keymap::bindings` | partial | Keymap.entries field readable; no iterator accessor. [src/input/bindings.c3](../src/input/bindings.c3), [src/input/bindings.c3](../src/input/bindings.c3) |
 | `Keymap::bindings_for_action` | partial | Pinned keymap.rs:93-138 compares concrete action type plus semantic payload equality, preserves registration order and hides bindings covered by later matching NoAction/Unbind rules. Typed NamedKeymap.bindings_for_action adapts these selected semantics for bounded physical sequences and named predicates, canonical-name Unbind across payloads and copied lease-free metadata; action_at clones separately. Logical/layout-aware strokes, borrowed upstream iterator/complete KeyBinding metadata and full Keymap closure remain open. [src/input/typed_named_bindings.c3](../src/input/typed_named_bindings.c3), [src/input/typed_bindings.c3](../src/input/typed_bindings.c3), [docs/typed-named-bindings.md](../docs/typed-named-bindings.md), [tests/unit/typed_named_bindings.c3](../tests/unit/typed_named_bindings.c3) |
+| `Keymap::bindings_for_input` | adapted | Keymap.match_sequence / prefix with contexts. [src/input/bindings.c3](../src/input/bindings.c3), [src/input/bindings.c3](../src/input/bindings.c3) |
+| `Keymap::clear` | adapted | Keymap.clear. [src/input/bindings.c3](../src/input/bindings.c3), [src/input/bindings.c3](../src/input/bindings.c3) |
+| `Keymap::new` | partial | Zero-value Keymap populated via bind; no vec constructor. [src/input/bindings.c3](../src/input/bindings.c3), [src/input/bindings.c3](../src/input/bindings.c3) |
+| `Keymap::possible_next_bindings_for_input` | adapted | NamedKeymap.possible_next. [src/input/inspection.c3](../src/input/inspection.c3), [src/input/inspection.c3](../src/input/inspection.c3) |
+| `Keymap::version` | adapted | Keymap.revision. [src/input/bindings.c3](../src/input/bindings.c3), [src/input/bindings.c3](../src/input/bindings.c3) |
+| `KeyBinding::action` | partial | Typed Keymap value() per registration; no per-binding action accessor. [src/input/typed_bindings.c3](../src/input/typed_bindings.c3), [src/input/typed_bindings.c3](../src/input/typed_bindings.c3) |
+| `KeyBinding::action_input` | missing | No action-input display string accessor. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `KeyBinding::keystrokes` | adapted | Binding.sequence. [src/input/bindings.c3](../src/input/bindings.c3), [src/input/bindings.c3](../src/input/bindings.c3) |
+| `KeyBinding::load` | partial | Stroke/NamedKeymap.bind_when with condition string; no keystroke-string loader or key-equivalents flag. [src/input/conditional.c3](../src/input/conditional.c3), [src/input/conditional.c3](../src/input/conditional.c3) |
+| `KeyBinding::match_keystrokes` | adapted | Keymap.match_sequence / prefix pending state. [src/input/bindings.c3](../src/input/bindings.c3), [src/input/bindings.c3](../src/input/bindings.c3) |
+| `KeyBinding::meta` | missing | No binding meta index. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
 | `KeyBinding::new` | partial | Pinned binding.rs:33-52 constructs an owned action binding, parses optional named context and static logical keystroke text through the dummy mapper. Typed NamedKeymap.add_binding/BindingSpec adapts owned semantic payload clone plus optional named-context parsing using explicit physical stroke slices and fault returns. It does not implement the static logical keystroke string constructor, layout mapping or the complete upstream KeyBinding value/metadata API; this is explicitly partial. [src/input/typed_named_bindings.c3](../src/input/typed_named_bindings.c3), [src/input/typed_bindings.c3](../src/input/typed_bindings.c3), [docs/typed-named-bindings.md](../docs/typed-named-bindings.md), [tests/unit/typed_named_bindings.c3](../tests/unit/typed_named_bindings.c3) |
+| `KeyBinding::predicate` | adapted | ConditionalRule condition predicate. [src/input/conditional.c3](../src/input/conditional.c3), [src/input/conditional.c3](../src/input/conditional.c3) |
+| `KeyBinding::set_meta` | missing | No binding meta index. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `KeyBinding::with_meta` | missing | No binding meta index. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `KeyBindingContextPredicate::depth_of` | adapted | Predicate.depth_of. [src/input/context.c3](../src/input/context.c3), [src/input/context.c3](../src/input/context.c3) |
+| `KeyBindingContextPredicate::eval` | adapted | Predicate.eval. [src/input/context.c3](../src/input/context.c3), [src/input/context.c3](../src/input/context.c3) |
+| `KeyBindingContextPredicate::eval_inner` | out_of_scope | Recursion helper; C3 evaluate() is private memoized. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
+| `KeyBindingContextPredicate::is_superset` | partial | covers_condition (private) compares rules for inspection only. [src/input/inspection.c3](../src/input/inspection.c3), [src/input/inspection.c3](../src/input/inspection.c3) |
 | `ActivityGuard::new` | missing | No ActivityGuard/idle-sleep release guard: grep of src/ finds no power-request or activity-guard type. [docs/api-audit/missing-batch2.md](../docs/api-audit/missing-batch2.md) |
 | `ActivityGuard::noop` | missing | No ActivityGuard/idle-sleep release guard: grep of src/ finds no power-request or activity-guard type. [docs/api-audit/missing-batch2.md](../docs/api-audit/missing-batch2.md) |
 | `AtlasBackend::insert` | missing | No AtlasBackend trait: C3 packs pages in concrete atlases. [docs/api-audit/missing-batch2.md](../docs/api-audit/missing-batch2.md) |
@@ -1880,61 +1930,11 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/gpui.rs:303](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gpui.rs#L303) | `BorrowAppContext::set_global` | unconditional lexical declaration |
 | [crates/gpui/src/gpui.rs:305](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gpui.rs#L305) | `BorrowAppContext::update_global` | unconditional lexical declaration |
 | [crates/gpui/src/gpui.rs:309](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/gpui.rs#L309) | `BorrowAppContext::update_default_global` | unconditional lexical declaration |
-| [crates/gpui/src/input.rs:28](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/input.rs#L28) | `EntityInputHandler::text_for_range` | unconditional lexical declaration |
-| [crates/gpui/src/input.rs:37](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/input.rs#L37) | `EntityInputHandler::selected_text_range` | unconditional lexical declaration |
-| [crates/gpui/src/input.rs:52](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/input.rs#L52) | `EntityInputHandler::unmark_text` | unconditional lexical declaration |
-| [crates/gpui/src/input.rs:62](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/input.rs#L62) | `EntityInputHandler::replace_text_in_range` | unconditional lexical declaration |
-| [crates/gpui/src/input.rs:71](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/input.rs#L71) | `EntityInputHandler::replace_and_mark_text_in_range` | unconditional lexical declaration |
-| [crates/gpui/src/input.rs:90](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/input.rs#L90) | `EntityInputHandler::selection_bounds_for_range` | unconditional lexical declaration |
-| [crates/gpui/src/input.rs:109](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/input.rs#L109) | `EntityInputHandler::set_selected_text_range` | unconditional lexical declaration |
-| [crates/gpui/src/input.rs:118](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/input.rs#L118) | `EntityInputHandler::text_length_utf16` | unconditional lexical declaration |
-| [crates/gpui/src/input.rs:132](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/input.rs#L132) | `EntityInputHandler::text_input_configuration` | unconditional lexical declaration |
-| [crates/gpui/src/input.rs:141](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/input.rs#L141) | `EntityInputHandler::text_input_editable_range` | unconditional lexical declaration |
 | [crates/gpui/src/inspector.rs:117](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/inspector.rs#L117) | `Inspector::active_element_id` | module gpui::inspector::conditional: cfg ( any ( feature = "inspector" , debug_assertions ) ); owner Inspector: cfg ( any ( feature = "inspector" , debug_assertions ) ); cfg ( any ( feature = "inspector" , debug_assertions ) ) |
 | [crates/gpui/src/inspector.rs:148](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/inspector.rs#L148) | `Inspector::start_picking` | module gpui::inspector::conditional: cfg ( any ( feature = "inspector" , debug_assertions ) ); owner Inspector: cfg ( any ( feature = "inspector" , debug_assertions ) ); cfg ( any ( feature = "inspector" , debug_assertions ) ) |
 | [crates/gpui/src/inspector.rs:153](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/inspector.rs#L153) | `Inspector::is_picking` | module gpui::inspector::conditional: cfg ( any ( feature = "inspector" , debug_assertions ) ); owner Inspector: cfg ( any ( feature = "inspector" , debug_assertions ) ); cfg ( any ( feature = "inspector" , debug_assertions ) ) |
 | [crates/gpui/src/inspector.rs:158](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/inspector.rs#L158) | `Inspector::render_inspector_states` | module gpui::inspector::conditional: cfg ( any ( feature = "inspector" , debug_assertions ) ); owner Inspector: cfg ( any ( feature = "inspector" , debug_assertions ) ); cfg ( any ( feature = "inspector" , debug_assertions ) ) |
 | [crates/gpui/src/inspector.rs:263](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/inspector.rs#L263) | `FunctionReflection::invoke` | module gpui::inspector::inspector_reflection: cfg ( any ( feature = "inspector" , debug_assertions ) ); owner FunctionReflection: cfg ( any ( feature = "inspector" , debug_assertions ) ); cfg ( any ( feature = "inspector" , debug_assertions ) ) |
-| [crates/gpui/src/interactive.rs:11](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L11) | `InputEvent::to_platform_input` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:175](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L175) | `MouseDownEvent::is_focusing` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:210](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L210) | `MouseUpEvent::is_focusing` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:310](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L310) | `ClickEvent::modifiers` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:328](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L328) | `ClickEvent::position` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:341](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L341) | `ClickEvent::mouse_position` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:353](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L353) | `ClickEvent::is_right_click` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:367](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L367) | `ClickEvent::is_middle_click` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:381](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L381) | `ClickEvent::is_secondary` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:396](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L396) | `ClickEvent::standard_click` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:411](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L411) | `ClickEvent::first_focus` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:424](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L424) | `ClickEvent::click_count` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:433](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L433) | `ClickEvent::is_keyboard` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:470](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L470) | `MouseButton::all` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:515](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L515) | `MouseMoveEvent::dragging` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:627](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L627) | `ScrollDelta::precise` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:635](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L635) | `ScrollDelta::pixel_delta` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:646](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L646) | `ScrollDelta::coalesce` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:719](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L719) | `ExternalPaths::paths` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:739](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L739) | `FileDragPaths::new` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:744](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L744) | `FileDragPaths::entries` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:869](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L869) | `PlatformInput::kind_name` | unconditional lexical declaration |
-| [crates/gpui/src/interactive.rs:890](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/interactive.rs#L890) | `PlatformInput::touch_event` | unconditional lexical declaration |
-| [crates/gpui/src/keymap.rs:51](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap.rs#L51) | `Keymap::new` | unconditional lexical declaration |
-| [crates/gpui/src/keymap.rs:58](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap.rs#L58) | `Keymap::version` | unconditional lexical declaration |
-| [crates/gpui/src/keymap.rs:63](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap.rs#L63) | `Keymap::add_bindings` | unconditional lexical declaration |
-| [crates/gpui/src/keymap.rs:81](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap.rs#L81) | `Keymap::clear` | unconditional lexical declaration |
-| [crates/gpui/src/keymap.rs:89](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap.rs#L89) | `Keymap::bindings` | unconditional lexical declaration |
-| [crates/gpui/src/keymap.rs:138](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap.rs#L138) | `Keymap::all_bindings_for_input` | unconditional lexical declaration |
-| [crates/gpui/src/keymap.rs:165](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap.rs#L165) | `Keymap::bindings_for_input` | unconditional lexical declaration |
-| [crates/gpui/src/keymap.rs:285](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap.rs#L285) | `Keymap::possible_next_bindings_for_input` | unconditional lexical declaration |
-| [crates/gpui/src/keymap/binding.rs:51](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/binding.rs#L51) | `KeyBinding::load` | unconditional lexical declaration |
-| [crates/gpui/src/keymap/binding.rs:101](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/binding.rs#L101) | `KeyBinding::with_meta` | unconditional lexical declaration |
-| [crates/gpui/src/keymap/binding.rs:107](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/binding.rs#L107) | `KeyBinding::set_meta` | unconditional lexical declaration |
-| [crates/gpui/src/keymap/binding.rs:112](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/binding.rs#L112) | `KeyBinding::match_keystrokes` | unconditional lexical declaration |
-| [crates/gpui/src/keymap/binding.rs:127](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/binding.rs#L127) | `KeyBinding::keystrokes` | unconditional lexical declaration |
-| [crates/gpui/src/keymap/binding.rs:132](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/binding.rs#L132) | `KeyBinding::action` | unconditional lexical declaration |
-| [crates/gpui/src/keymap/binding.rs:137](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/binding.rs#L137) | `KeyBinding::predicate` | unconditional lexical declaration |
-| [crates/gpui/src/keymap/binding.rs:142](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/binding.rs#L142) | `KeyBinding::meta` | unconditional lexical declaration |
-| [crates/gpui/src/keymap/binding.rs:147](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/binding.rs#L147) | `KeyBinding::action_input` | unconditional lexical declaration |
 | [crates/gpui/src/keymap/context.rs:31](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/context.rs#L31) | `KeyContext::new_with_defaults` | unconditional lexical declaration |
 | [crates/gpui/src/keymap/context.rs:48](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/context.rs#L48) | `KeyContext::primary` | unconditional lexical declaration |
 | [crates/gpui/src/keymap/context.rs:53](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/context.rs#L53) | `KeyContext::secondary` | unconditional lexical declaration |
@@ -1947,10 +1947,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/keymap/context.rs:135](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/context.rs#L135) | `KeyContext::contains` | unconditional lexical declaration |
 | [crates/gpui/src/keymap/context.rs:140](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/context.rs#L140) | `KeyContext::get` | unconditional lexical declaration |
 | [crates/gpui/src/keymap/context.rs:247](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/context.rs#L247) | `KeyBindingContextPredicate::parse` | unconditional lexical declaration |
-| [crates/gpui/src/keymap/context.rs:258](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/context.rs#L258) | `KeyBindingContextPredicate::depth_of` | unconditional lexical declaration |
-| [crates/gpui/src/keymap/context.rs:269](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/context.rs#L269) | `KeyBindingContextPredicate::eval` | unconditional lexical declaration |
-| [crates/gpui/src/keymap/context.rs:275](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/context.rs#L275) | `KeyBindingContextPredicate::eval_inner` | unconditional lexical declaration |
-| [crates/gpui/src/keymap/context.rs:326](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/keymap/context.rs#L326) | `KeyBindingContextPredicate::is_superset` | unconditional lexical declaration |
 | [crates/gpui/src/path_builder.rs:88](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/path_builder.rs#L88) | `PathBuilder::stroke` | unconditional lexical declaration |
 | [crates/gpui/src/path_builder.rs:96](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/path_builder.rs#L96) | `PathBuilder::fill` | unconditional lexical declaration |
 | [crates/gpui/src/path_builder.rs:101](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/path_builder.rs#L101) | `PathBuilder::with_style` | unconditional lexical declaration |
