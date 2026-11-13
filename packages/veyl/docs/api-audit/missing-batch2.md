@@ -105,6 +105,59 @@ Fluent style authoring: C3 has Refinement/TextRefinement and typed builders, not
 - [partial] styled::Styled::row_span_full: no col_span_full/row_span_full builder; negative end line untested
 - [partial] styled::Styled::self_baseline: no baseline alignment on Element.align/align_self (layout engine supports it)
 
+## 7. Geometry value operations
+Rust generic Point/Size/Bounds/Edges/Corners helpers; C3 has concrete float/ui value types.
+
+- [missing] geometry::Along::along: no Along trait for per-axis get/apply
+- [missing] geometry::Along::apply_along: no Along trait for per-axis get/apply
+- [missing] geometry::Axis::invert: no Axis value type with invert (only ScrollAxis enum without ops)
+- [missing] geometry::Bounds::bottom: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::bottom_center: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::bottom_left: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::bottom_right: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::center: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::centered_at: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::corner: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::dilate: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::extend: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::from_anchor_and_size: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::from_corners: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::half_perimeter: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::inset: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::is_contained_within: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::left_center: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::localize: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::map: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::map_origin: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::map_size: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::right: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::right_center: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::space_within: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::top_center: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::top_right: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Bounds::union: no Rect helpers for corner/edge points, union, inset/dilate/extend, space_within, localize, is_empty, map; anchored corner()/from_anchor() are private
+- [missing] geometry::Point::clamp: no Point arithmetic helpers (map/scale/magnitude/relative_to/max/min/clamp)
+- [missing] geometry::Point::magnitude: no Point arithmetic helpers (map/scale/magnitude/relative_to/max/min/clamp)
+- [missing] geometry::Point::map: no Point arithmetic helpers (map/scale/magnitude/relative_to/max/min/clamp)
+- [missing] geometry::Point::max: no Point arithmetic helpers (map/scale/magnitude/relative_to/max/min/clamp)
+- [missing] geometry::Point::min: no Point arithmetic helpers (map/scale/magnitude/relative_to/max/min/clamp)
+- [missing] geometry::Point::relative_to: no Point arithmetic helpers (map/scale/magnitude/relative_to/max/min/clamp)
+- [missing] geometry::Point::scale: no Point arithmetic helpers (map/scale/magnitude/relative_to/max/min/clamp)
+- [missing] geometry::Size::center: no Size helpers (map/center/scale/max/min)
+- [missing] geometry::Size::map: no Size helpers (map/center/scale/max/min)
+- [missing] geometry::Size::max: no Size helpers (map/center/scale/max/min)
+- [missing] geometry::Size::min: no Size helpers (map/center/scale/max/min)
+- [missing] geometry::Size::scale: no Size helpers (map/center/scale/max/min)
+- [partial] geometry::Bounds::intersects: no Bounds::intersects bool (derive from Rect.intersection)
+- [partial] geometry::Size::auto: no Size::full/auto constructors; compose percent(1) / zero Dimensions
+- [partial] geometry::Size::full: no Size::full/auto constructors; compose percent(1) / zero Dimensions
+
+## 8. Platform traits and Windows services
+Windows host, display, clipboard, window, input, accessibility and renderer services behind gpui::platform.
+
+- [missing] geometry::Bounds::centered: no Bounds::centered / maximized from a display (window placement helpers)
+- [missing] geometry::Bounds::maximized: no Bounds::centered / maximized from a display (window placement helpers)
+
 ## 9. Element lifecycle hooks and rendering internals
 Per-element request_layout/prepaint/paint/compute_style protocol and image caching.
 

@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "764e0a3e4a9b45c4eddd3cb48ab65dbef5aa20e63dd59e5bf59e323b112d2ec2",
+  "parity_map_digest": "00490cce90ad1ed22d7c56d58cb3ab4c6c8b5dee849f05be7c540ada440c1528",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -39400,7 +39400,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Along::method::along",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39420,7 +39430,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Along::method::apply_along",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39680,7 +39700,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Axis::method::invert",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39780,7 +39810,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::bottom",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39800,7 +39840,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::bottom_center",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39820,7 +39870,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::bottom_left",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39840,7 +39900,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::bottom_right",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39860,7 +39930,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::center",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39880,7 +39960,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::centered",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No display-relative Bounds constructors: Bounds is platform::windowing {x,y,width,height} integers; batch 1 notes automatic centering as open.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39900,7 +39990,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::centered_at",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39920,7 +40020,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::contains",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Rect.contains(x,y) uses the same half-open test (x >= left && x < right) with separate float arguments.",
+        "implementation": [
+          {
+            "path": "src/ui/scene.c3",
+            "detail": "Rect.contains"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/renderer/pixels.c3",
+            "detail": "rect.contains per-pixel coverage"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39940,7 +40055,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::corner",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39960,7 +40085,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::dilate",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -39980,7 +40115,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::extend",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40000,7 +40145,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::from_anchor_and_size",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40020,7 +40175,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::from_corners",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40040,7 +40205,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::half_perimeter",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40060,7 +40235,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::inset",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40080,7 +40265,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::intersect",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Rect.intersection(other) returns the overlap, zero-sized at the larger origin when disjoint (same as Rust); additionally faults on invalid rects.",
+        "implementation": [
+          {
+            "path": "src/ui/scene.c3",
+            "detail": "Rect.intersection"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/element_cursors.c3",
+            "detail": "cursor clip uses intersection"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40100,7 +40300,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::intersects",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "No bool query: Rect.intersection(other) returns the overlap, so callers test width>0 && height>0 themselves.",
+        "implementation": [
+          {
+            "path": "src/ui/scene.c3",
+            "detail": "Rect.intersection"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/element_cursors.c3",
+            "detail": "cursor clip uses intersection"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40120,7 +40335,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::is_contained_within",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40160,7 +40385,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::left",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Top and left are the Rect fields y and x.",
+        "implementation": [
+          {
+            "path": "src/ui/scene.c3",
+            "detail": "struct Rect fields"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/anchored.c3",
+            "detail": "anchored bounds use x/y"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40180,7 +40420,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::left_center",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40200,7 +40450,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::localize",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40220,7 +40480,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::map",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40240,7 +40510,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::map_origin",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40260,7 +40540,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::map_size",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40280,7 +40570,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::maximized",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No display-relative Bounds constructors: Bounds is platform::windowing {x,y,width,height} integers; batch 1 notes automatic centering as open.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40300,7 +40600,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "ui::Rect{x,y,width,height} literal replaces Bounds::new(origin, size).",
+        "implementation": [
+          {
+            "path": "src/ui/scene.c3",
+            "detail": "struct Rect {float x,y,width,height}"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/anchored.c3",
+            "detail": "Rect literals in anchored fitting"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40320,7 +40635,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::right",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40340,7 +40665,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::right_center",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40380,7 +40715,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::space_within",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40440,7 +40785,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::top",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Top and left are the Rect fields y and x.",
+        "implementation": [
+          {
+            "path": "src/ui/scene.c3",
+            "detail": "struct Rect fields"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/anchored.c3",
+            "detail": "anchored bounds use x/y"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40460,7 +40820,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::top_center",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40480,7 +40850,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::top_right",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -40500,7 +40880,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Bounds::method::union",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. anchored::corner and from_anchor are @private to ui::anchored. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41660,7 +42050,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Point::method::clamp",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41680,7 +42080,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Point::method::magnitude",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41700,7 +42110,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Point::method::map",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41720,7 +42140,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Point::method::max",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41740,7 +42170,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Point::method::min",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41760,7 +42200,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Point::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Points are plain {x,y} struct literals (anchored::Point, drag::Point); no generic Point<T> and no const constructor.",
+        "implementation": [
+          {
+            "path": "src/ui/anchored/values.c3",
+            "detail": "struct Point {float x,y}"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/anchored.c3",
+            "detail": "anchored options use Point literals"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41780,7 +42235,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Point::method::relative_to",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -41800,7 +42265,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Point::method::scale",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42060,7 +42535,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Size::method::auto",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "layout::Dimensions{width,height} zero-initialises to auto and percent(1) yields the full fraction per axis; no Size::full()/auto() constructors.",
+        "implementation": [
+          {
+            "path": "src/ui/layout/style.c3",
+            "detail": "Dimensions / percent / auto_size"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "dimension kinds in layout style"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42080,7 +42570,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Size::method::center",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42100,7 +42600,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Size::method::full",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "layout::Dimensions{width,height} zero-initialises to auto and percent(1) yields the full fraction per axis; no Size::full()/auto() constructors.",
+        "implementation": [
+          {
+            "path": "src/ui/layout/style.c3",
+            "detail": "Dimensions / percent / auto_size"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_style.c3",
+            "detail": "dimension kinds in layout style"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42120,7 +42635,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Size::method::map",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42140,7 +42665,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Size::method::max",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42160,7 +42695,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Size::method::min",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42180,7 +42725,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Size::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Sizes are plain struct literals (layout Size{width,height}, text Size); no generic Size<T> constructor.",
+        "implementation": [
+          {
+            "path": "src/ui/layout/measurement.c3",
+            "detail": "struct Size {float width; float height}"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/layout_measurement.c3",
+            "detail": "Size literals in measurement"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -42200,7 +42760,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/geometry.rs::Size::method::scale",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "C3 has no generic geometry module: concrete float value types (ui::Rect, anchored::Point/Edges/Anchor, ui::Corners, layout Size/Metric/Dimension) with only the helpers listed in the Rect and Corners sources. No counterpart helper: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -163207,13 +163777,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 803,
+    "reviewed_items": 855,
     "statuses": {
-      "adapted": 441,
-      "missing": 229,
+      "adapted": 448,
+      "missing": 271,
       "out_of_scope": 29,
-      "partial": 104,
-      "unreviewed": 4374
+      "partial": 107,
+      "unreviewed": 4322
     },
     "skipped_records": 1579,
     "unresolved_records": 2156
