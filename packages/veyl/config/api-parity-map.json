@@ -22733,18 +22733,18 @@
     },
     {
       "id": "crates/gpui/src/action.rs::Action::method::name_for_type",
-      "status": "partial",
-      "reason": "Name resolves through App.action_type_by_name / owner; no type-level static name fn.",
+      "status": "adapted",
+      "reason": "typed_action::name_for_type{T}(app, allocator) / App.action_name_for_type(typeid) copy the declared canonical (namespaced) name, including no_register declarations; ActionType.name_copy for a handle. Names are per-App declarations, not compile-time statics.",
       "implementation": [
         {
           "path": "src/core/action_registry.c3",
-          "detail": "action_registry.c3:125 fn ActionType? App.action_type_by_name(&self,Strin"
+          "detail": "App.action_name_for_type, ActionType.name_copy; action_typed.c3 name_for_type"
         }
       ],
       "evidence": [
         {
-          "path": "src/core/action_registry.c3",
-          "detail": "action_registry.c3:125 fn ActionType? App.action_type_by_name(&self,Strin"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "name_for_type(): canonical name, no_register, not found, closed catalog"
         }
       ]
     },
@@ -24991,13 +24991,18 @@
     },
     {
       "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::action_input",
-      "status": "missing",
-      "reason": "No action-input display string accessor.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "KeyBinding.action_input returns a view of the copied UTF-8 input text (capped at 1024 bytes); present-empty differs from absent (NOT_PRESENT).",
+      "implementation": [
+        {
+          "path": "src/input/key_binding.c3",
+          "detail": "KeyBinding.action_input"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch3.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "key_binding_load(): action input stored, empty vs absent, cap and UTF-8"
         }
       ]
     },
@@ -25021,17 +25026,17 @@
     {
       "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::load",
       "status": "partial",
-      "reason": "Stroke/NamedKeymap.bind_when with condition string; no keystroke-string loader or key-equivalents flag.",
+      "reason": "key_binding::load(LoadSpec, os, mapper, trace) parses whitespace-separated keystrokes with the host OS (secondary-), maps each through the keyboard Snapshot (null = dummy mapper, key equivalents = US_EQUIVALENTS) and reports a LoadTrace (stage, fault, keystroke index, byte span). Source (1536 B), count (4) and action input (1024 B) are capped. Partial: the action is a portable action::Id, not a boxed typed Action, and the loaded value is not yet bound into NamedKeymap; empty keystroke text is rejected.",
       "implementation": [
         {
-          "path": "src/input/conditional.c3",
-          "detail": "conditional.c3:118 fn bool? NamedKeymap.bind_when(&self, Stroke key, "
+          "path": "src/input/key_binding.c3",
+          "detail": "load / LoadTrace"
         }
       ],
       "evidence": [
         {
-          "path": "src/input/conditional.c3",
-          "detail": "conditional.c3:118 fn bool? NamedKeymap.bind_when(&self, Stroke key, "
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "key_binding_load(): parse trace spans, caps, mapper, secondary"
         }
       ]
     },
@@ -25054,13 +25059,18 @@
     },
     {
       "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::meta",
-      "status": "missing",
-      "reason": "No binding meta index.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "key_binding::KeyBinding.meta returns MetaIndex or NOT_PRESENT.",
+      "implementation": [
+        {
+          "path": "src/input/key_binding.c3",
+          "detail": "KeyBinding.meta"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch3.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "key_binding_load(): absent and stored meta"
         }
       ]
     },
@@ -25083,25 +25093,35 @@
     },
     {
       "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::set_meta",
-      "status": "missing",
-      "reason": "No binding meta index.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "KeyBinding.set_meta stores a caller-defined MetaIndex (zero is a present value).",
+      "implementation": [
+        {
+          "path": "src/input/key_binding.c3",
+          "detail": "KeyBinding.set_meta"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch3.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "key_binding_load(): set_meta stores index zero as present"
         }
       ]
     },
     {
       "id": "crates/gpui/src/keymap/binding.rs::KeyBinding::method::with_meta",
-      "status": "missing",
-      "reason": "No binding meta index.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "KeyBinding.with_meta returns a tagged copy.",
+      "implementation": [
+        {
+          "path": "src/input/key_binding.c3",
+          "detail": "KeyBinding.with_meta"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch3.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "key_binding_load(): with_meta copy"
         }
       ]
     },
@@ -25204,13 +25224,18 @@
     },
     {
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::clear",
-      "status": "missing",
-      "reason": "No KeyContext.clear.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "KeyContext.clear empties a validated context value.",
+      "implementation": [
+        {
+          "path": "src/input/context_editing.c3",
+          "detail": "KeyContext.clear"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch3.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "key_context(): clear and invalid-context rejection"
         }
       ]
     },
@@ -25233,13 +25258,18 @@
     },
     {
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::extend",
-      "status": "missing",
-      "reason": "No KeyContext.extend.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "KeyContext.extend(other) appends absent keys in order, existing keys keep their first value; staged so CAPACITY (16 entries) leaves self unchanged.",
+      "implementation": [
+        {
+          "path": "src/input/context_editing.c3",
+          "detail": "KeyContext.extend"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch3.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "key_context(): extend order, first-value wins, self extend, capacity unchanged"
         }
       ]
     },
@@ -25262,30 +25292,35 @@
     },
     {
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::is_empty",
-      "status": "partial",
-      "reason": "count field; no is_empty.",
+      "status": "adapted",
+      "reason": "KeyContext.is_empty on a validated context.",
       "implementation": [
         {
-          "path": "src/input/context.c3",
-          "detail": "context.c3:14 struct KeyContext { Entry[ENTRY_LIMIT] storage; ui"
+          "path": "src/input/context_editing.c3",
+          "detail": "KeyContext.is_empty"
         }
       ],
       "evidence": [
         {
-          "path": "src/input/context.c3",
-          "detail": "context.c3:14 struct KeyContext { Entry[ENTRY_LIMIT] storage; ui"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "key_context(): is_empty before/after clear"
         }
       ]
     },
     {
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::new_with_defaults",
-      "status": "missing",
-      "reason": "No OS-default context identifiers.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "new_with_defaults(os) sets os=windows|macos|linux for the C3 OperatingSystem set (no ios/android/freebsd/unknown variants).",
+      "implementation": [
+        {
+          "path": "src/input/context_editing.c3",
+          "detail": "new_with_defaults"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch3.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "key_context(): os defaults"
         }
       ]
     },
@@ -25308,25 +25343,35 @@
     },
     {
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::primary",
-      "status": "missing",
-      "reason": "No primary entry accessor.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "KeyContext.primary returns Value{word,present} for the first identifier without a value.",
+      "implementation": [
+        {
+          "path": "src/input/context_editing.c3",
+          "detail": "KeyContext.primary"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch3.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "key_context(): primary skips key/value entries"
         }
       ]
     },
     {
       "id": "crates/gpui/src/keymap/context.rs::KeyContext::method::secondary",
-      "status": "missing",
-      "reason": "No secondary entries iterator.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "KeyContext.secondary returns a copied KeyContext of all non-primary entries in order (iterator replaced by bounded value).",
+      "implementation": [
+        {
+          "path": "src/input/context_editing.c3",
+          "detail": "KeyContext.secondary"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch3.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "key_context(): secondary order and contents"
         }
       ]
     },
@@ -29460,141 +29505,171 @@
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::from_keystroke",
-      "status": "partial",
-      "reason": "keyboard::Snapshot.map maps a Keystroke to Mapped (native plus display form).",
+      "status": "adapted",
+      "reason": "keystroke::from_keystroke uses the inner pair as display (Windows dummy mapping).",
       "implementation": [
         {
-          "path": "src/input/keyboard.c3",
-          "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+          "path": "src/input/keybinding_keystroke.c3",
+          "detail": "from_keystroke"
         }
       ],
       "evidence": [
         {
-          "path": "src/input/keyboard.c3",
-          "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "keybinding_keystroke(): from_keystroke"
         }
       ]
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::inner",
-      "status": "missing",
-      "reason": "No KeybindingKeystroke wrapper; Mapped holds key/modifiers directly.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "KeybindingKeystroke.inner returns a copy of the logical Keystroke.",
+      "implementation": [
+        {
+          "path": "src/input/keybinding_keystroke.c3",
+          "detail": "KeybindingKeystroke.inner"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch4.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "keybinding_keystroke(): inner keeps logical pair"
         }
       ]
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::key",
-      "status": "missing",
-      "reason": "No KeybindingKeystroke wrapper.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "KeybindingKeystroke.key returns the display key (pinned Windows semantics) as a view.",
+      "implementation": [
+        {
+          "path": "src/input/keybinding_keystroke.c3",
+          "detail": "KeybindingKeystroke.key"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch4.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "keybinding_keystroke(): display key"
         }
       ]
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::modifiers",
-      "status": "missing",
-      "reason": "No KeybindingKeystroke wrapper.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "KeybindingKeystroke.modifiers returns the display modifiers (pinned Windows semantics).",
+      "implementation": [
+        {
+          "path": "src/input/keybinding_keystroke.c3",
+          "detail": "KeybindingKeystroke.modifiers"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch4.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "keybinding_keystroke(): display modifiers"
         }
       ]
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::new",
-      "status": "partial",
-      "reason": "keyboard::Snapshot.map builds the mapped pair from a Keystroke.",
+      "status": "adapted",
+      "reason": "keystroke::new_keybinding(inner, display_modifiers, display_key) validated constructor.",
       "implementation": [
         {
-          "path": "src/input/keyboard.c3",
-          "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+          "path": "src/input/keybinding_keystroke.c3",
+          "detail": "new_keybinding"
         }
       ],
       "evidence": [
         {
-          "path": "src/input/keyboard.c3",
-          "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "keybinding_keystroke(): display pair constructor"
         }
       ]
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::new_with_mapper",
-      "status": "partial",
-      "reason": "Snapshot.map with Policy (CURRENT_LAYOUT or US_EQUIVALENTS) is the mapper.",
+      "status": "adapted",
+      "reason": "keyboard::new_with_mapper(inner, use_key_equivalents, Snapshot*): null = dummy mapper; Snapshot.map with CURRENT_LAYOUT or US_EQUIVALENTS supplies the display pair.",
       "implementation": [
         {
           "path": "src/input/keyboard.c3",
-          "detail": "keyboard.c3:10 enum Policy : uint { CURRENT_LAYOUT, US_EQUIVALENTS }"
+          "detail": "new_with_mapper"
         }
       ],
       "evidence": [
         {
-          "path": "src/input/keyboard.c3",
-          "detail": "keyboard.c3:10 enum Policy : uint { CURRENT_LAYOUT, US_EQUIVALENTS }"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "key_binding_load(): mapper display pair and key equivalents"
         }
       ]
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::remove_key_char",
-      "status": "missing",
-      "reason": "No mutable KeybindingKeystroke.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "KeybindingKeystroke.remove_key_char clears the inner input text.",
+      "implementation": [
+        {
+          "path": "src/input/keybinding_keystroke.c3",
+          "detail": "KeybindingKeystroke.remove_key_char"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch4.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "keybinding_keystroke(): remove_key_char"
         }
       ]
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::set_key",
-      "status": "missing",
-      "reason": "No mutable KeybindingKeystroke.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "KeybindingKeystroke.set_key sets inner and display key; staged, rejects invalid/oversized keys unchanged.",
+      "implementation": [
+        {
+          "path": "src/input/keybinding_keystroke.c3",
+          "detail": "KeybindingKeystroke.set_key"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch4.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "keybinding_keystroke(): set_key and rejected setters"
         }
       ]
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::set_modifiers",
-      "status": "missing",
-      "reason": "No mutable KeybindingKeystroke.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "KeybindingKeystroke.set_modifiers sets inner and display modifiers; staged.",
+      "implementation": [
+        {
+          "path": "src/input/keybinding_keystroke.c3",
+          "detail": "KeybindingKeystroke.set_modifiers"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch4.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "keybinding_keystroke(): set_modifiers"
         }
       ]
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::unparse",
-      "status": "partial",
-      "reason": "Keystroke.format(os) renders; Mapped has no own unparse.",
+      "status": "adapted",
+      "reason": "KeybindingKeystroke.unparse(output, os) formats the display pair.",
       "implementation": [
         {
-          "path": "src/input/keystroke.c3",
-          "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+          "path": "src/input/keybinding_keystroke.c3",
+          "detail": "KeybindingKeystroke.unparse"
         }
       ],
       "evidence": [
         {
-          "path": "src/input/keystroke.c3",
-          "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "keybinding_keystroke(): unparse ctrl-shift-2"
         }
       ]
     },
@@ -29617,30 +29692,35 @@
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::is_ime_in_progress",
-      "status": "partial",
-      "reason": "InputText.present/length exposes the field; no helper predicate.",
+      "status": "adapted",
+      "reason": "Keystroke.is_ime_in_progress: no input text, printable key, no command modifiers.",
       "implementation": [
         {
-          "path": "src/input/keystroke.c3",
-          "detail": "keystroke.c3:13 struct InputText { char[TEXT_LIMIT] storage; uint length; bool p"
+          "path": "src/input/keybinding_keystroke.c3",
+          "detail": "Keystroke.is_ime_in_progress"
         }
       ],
       "evidence": [
         {
-          "path": "src/input/keystroke.c3",
-          "detail": "keystroke.c3:13 struct InputText { char[TEXT_LIMIT] storage; uint length; bool p"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "keystrokes(): is_ime_in_progress"
         }
       ]
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::is_modifier_key",
-      "status": "missing",
-      "reason": "No is-modifier-key predicate on Keystroke (input::modifier_key maps Modifiers to Key only).",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "Keystroke.is_modifier_key for shift/control/alt/platform/function keys.",
+      "implementation": [
+        {
+          "path": "src/input/keybinding_keystroke.c3",
+          "detail": "Keystroke.is_modifier_key"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch4.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "keystrokes(): modifier keys"
         }
       ]
     },
@@ -29714,13 +29794,18 @@
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::with_simulated_ime",
-      "status": "missing",
-      "reason": "No simulated-IME key_char fill for dispatched keystrokes.",
-      "implementation": [],
+      "status": "partial",
+      "reason": "Keystroke.with_simulated_ime fills input text for space/tab/enter and printable keys without command modifiers. Partial: shift upper-cases ASCII only; a shifted non-ASCII key keeps no input text instead of Unicode to_uppercase.",
+      "implementation": [
+        {
+          "path": "src/input/keybinding_keystroke.c3",
+          "detail": "Keystroke.with_simulated_ime"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch4.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "keystrokes(): simulated text, blocking modifiers, non-ASCII shift"
         }
       ]
     },
@@ -29828,25 +29913,35 @@
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::is_subset_of",
-      "status": "missing",
-      "reason": "No subset predicate; flags are raw bit masks.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "Modifiers.is_subset_of(other) bitwise subset.",
+      "implementation": [
+        {
+          "path": "src/input/modifiers.c3",
+          "detail": "Modifiers.is_subset_of"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch4.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "modifiers(): subset cases"
         }
       ]
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::modified",
-      "status": "missing",
-      "reason": "No modified predicate; compare the flag value to zero.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "Modifiers.modified reports any held flag.",
+      "implementation": [
+        {
+          "path": "src/input/modifiers.c3",
+          "detail": "Modifiers.modified"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch4.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "modifiers(): modified"
         }
       ]
     },
@@ -29869,37 +29964,52 @@
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::number_of_modifiers",
-      "status": "missing",
-      "reason": "No modifier count helper.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "Modifiers.number_of_modifiers counts the five flags.",
+      "implementation": [
+        {
+          "path": "src/input/modifiers.c3",
+          "detail": "Modifiers.number_of_modifiers"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch4.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "modifiers(): counts"
         }
       ]
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::secondary",
-      "status": "missing",
-      "reason": "No platform-secondary modifier selector (Control on Windows).",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "Modifiers.secondary(os): explicit OperatingSystem replaces &App; Control on Windows/Linux, SUPER on macOS.",
+      "implementation": [
+        {
+          "path": "src/input/modifiers.c3",
+          "detail": "Modifiers.secondary"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch4.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "modifiers(): secondary per OS"
         }
       ]
     },
     {
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::secondary_key",
-      "status": "missing",
-      "reason": "No platform-secondary modifier selector.",
-      "implementation": [],
+      "status": "adapted",
+      "reason": "input::secondary_key(os) returns CONTROL (Windows/Linux) or SUPER (macOS).",
+      "implementation": [
+        {
+          "path": "src/input/modifiers.c3",
+          "detail": "secondary_key"
+        }
+      ],
       "evidence": [
         {
-          "path": "docs/api-audit/missing-batch4.md",
-          "detail": "ranked gap entry; items without a counterpart"
+          "path": "tests/unit/keymap_gaps.c3",
+          "detail": "modifiers(): secondary_key per OS"
         }
       ]
     },
