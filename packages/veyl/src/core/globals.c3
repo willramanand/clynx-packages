@@ -72,7 +72,7 @@ fn void publish_global(App* app, uint index, typeid value_type, void* payload, D
     slot.generation++; slot.revision = revision; slot.order = ++app.global_order;
     slot.value_type = value_type; slot.payload = payload; slot.drop = drop;
     enqueue_global(app, value_type);
-    app.global_mutating = true; defer app.global_mutating = false;
+    bool previous = app.global_mutating; app.global_mutating = true; defer app.global_mutating = previous;
     if (old) old_drop(old);
 }
 fn void*? take_global(App* app, typeid value_type) @private
@@ -94,7 +94,7 @@ fn bool? erase_global(App* app, typeid value_type) @private
     uint index = global_index(app, value_type)!!;
     DropFn drop = app.globals[index].drop;
     void* payload = take_global(app, value_type)!;
-    app.global_mutating = true; defer app.global_mutating = false;
+    bool previous = app.global_mutating; app.global_mutating = true; defer app.global_mutating = previous;
     drop(payload); return true;
 }
 fn void? App.clear_globals(&self, bool notify = true)
@@ -120,7 +120,7 @@ fn void? App.clear_globals(&self, bool notify = true)
         for (uint i = self.pending_globals_count; i < count; i++) append_effect(self, EffectKind.GLOBAL, i);
         self.pending_globals = pending; self.pending_globals_count = count;
     }
-    self.global_mutating = true; defer self.global_mutating = false;
+    bool previous = self.global_mutating; self.global_mutating = true; defer self.global_mutating = previous;
     for (uint n = 0; n < LIMIT; n++)
     {
         uint latest = LIMIT; ulong order = 0;
