@@ -126,6 +126,7 @@ fn uint? accept_next_frame(AnyWindowHandle window) @private
         else if(slot.phase!=gpui::FramePhase.CANCELLED)slot.phase=gpui::FramePhase.COMPLETE;
         drop_next_frame(app,slot);delivered++;
     }
+    if(delivered)wake_starved_animation(record,app);
     if(first_error)return first_error~;return delivered;
 }
 fn NextFrameHandle NextFrameHandle.take(&self){NextFrameHandle result=*self;*self={};return result;}
@@ -136,7 +137,12 @@ fn void? NextFrameHandle.cancel(&self)
     (void)self.origin.app()!;
     NextFrameSlot*? found=next_frame_slot(*self);
     if(catch error=found){if(error!=STALE_WINDOW&&error!=gpui::STALE_FRAME)return error~;}
-    else {cancel_next_frame(self.origin.owner,found);}
+    else
+    {
+        cancel_next_frame(self.origin.owner,found);
+        // A freed slot lets a starved window animation schedule again.
+        if(try window=self.origin.window_handle()){if(try record=access(window))wake_starved_animation(record,self.origin.owner);}
+    }
     *self={};
 }
 fn void NextFrameHandle.dispose(&self){if(self.origin.owner)self.cancel()!!;}

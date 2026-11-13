@@ -33,7 +33,7 @@ fn StateKey? state_name(String name)
 }
 // Pinned use_state keys by #[track_caller] Location; C3 macros expand
 // $$FILEPATH and $$LINE at the caller.
-macro ulong @state_location_hash(String $path) => ((ulong)@str_hash($path) << 32) | (ulong)@str_hash($path +++ "#state");
+macro ulong @state_location_hash(String $path) => ((ulong)@str_hash($path) << 32) | (ulong)@str_hash("gpui-state-location#" +++ $path);
 macro StateKey @state_here() => {.kind=StateKeyKind.CODE_LOCATION,.value=$$LINE,.location=@state_location_hash($$FILEPATH)};
 fn bool same_bytes(char[] a, char[] b) @private
 {
@@ -74,8 +74,9 @@ struct StateStore @private
     StateEntry[ELEMENT_STATE_LIMIT] entries;
     StateKey[STATE_ID_DEPTH] scope; uint scope_depth;
     ulong generation;
-    // busy_count: borrowed state pointers outstanding; dropping: a drop loop
-    // runs user dispose(). Either blocks Tree.close and new state access.
+    // busy_count: borrowed state pointers or state-id scopes outstanding;
+    // dropping: a drop loop runs user dispose(). Either blocks Tree.close and
+    // Frame begin; dropping also blocks new state access.
     uint busy_count; bool dropping;
     // Pinned request_animation_frame: drafted while a frame builds and
     // published only when that frame commits.
@@ -140,11 +141,12 @@ fn void commit_element_states(State* state, ulong epoch) @private
     {
         if (node.cache.data && (node.cache.hit || node.cache.replay_only)) reused[reused_count++]=(uint)index;
     }
+    bool was_dropping=store.dropping;
     store.dropping=true;
-    defer store.dropping=false;
+    defer store.dropping=was_dropping;
     foreach (&entry : store.entries)
     {
-        if (!entry.alive || entry.accessed_epoch == epoch) continue;
+        if (!entry.alive || entry.busy || entry.accessed_epoch == epoch) continue;
         if (state_entry_reused(state,reused[:reused_count],entry)) { entry.accessed_epoch=epoch; continue; }
         drop_state_entry(entry);
     }
@@ -168,7 +170,8 @@ fn bool state_scope_equal(StateEntry* entry, StateStore* store) @private
     for (uint i=0;i<store.scope_depth;i++) if (!entry.scope[i].equals(store.scope[i])) return false;
     return true;
 }
-fn StateEntry*? element_state_entry(Frame frame, Node node, StateKey key, typeid type, usz size, usz alignment, StateDrop drop, bool* fresh) @private
+// insert=false only looks up: a missing entry returns null with fresh set.
+fn StateEntry*? element_state_entry(Frame frame, Node node, StateKey key, typeid type, usz size, usz alignment, StateDrop drop, bool insert, bool* fresh) @private
 {
     State* state=validate_frame(frame)!;
     NodeData* data=validate_node(frame,node)!;
@@ -186,6 +189,8 @@ fn StateEntry*? element_state_entry(Frame frame, Node node, StateKey key, typeid
         *fresh=false;
         return entry;
     }
+    *fresh=true;
+    if (!insert) return null;
     if (!free_entry) return CAPACITY~;
     if (store.generation == ulong::max) return GENERATION_EXHAUSTED~;
     void* value=mem::calloc((sz)size);
@@ -202,6 +207,26 @@ fn StateStore* begin_element_state(StateEntry* entry, Frame frame) @private
     return store;
 }
 fn void end_element_state(StateStore* store, StateEntry* entry) @private { entry.busy=false; store.busy_count--; }
+// Finds the entry or evaluates #init and inserts it. #init runs before
+// anything is stored or marked busy: C3 skips macro defers when a rethrow
+// ('!') inside a macro argument leaves the caller, so init must not hold
+// state that a defer would release. #init may also be optional; its fault
+// returns from here. An init that reentrantly created the same (id,type), or
+// a failed insert, disposes the unstored value and fails.
+macro StateEntry*? Frame.@element_state_slot(self, Node node, StateKey key, $Type, #init, bool* fresh)
+{
+    StateDrop drop=&ui::element_state_value::release{$Type};
+    StateEntry* found=element_state_entry(self,node,key,$Type::typeid,$Type::size,$Type::alignment,drop,false,fresh)!;
+    if (found) return found;
+    $Type? initial=#init;
+    if (catch init_error=initial) return init_error~;
+    $Type value=initial;
+    StateEntry*? inserted=element_state_entry(self,node,key,$Type::typeid,$Type::size,$Type::alignment,drop,true,fresh);
+    if (catch insert_error=inserted) { ui::element_state_value::dispose_unstored{$Type}(&value); return insert_error~; }
+    if (!*fresh) { ui::element_state_value::dispose_unstored{$Type}(&value); return ELEMENT_STATE_BUSY~; }
+    *($Type*)inserted.value=value;
+    return inserted;
+}
 
 // Pinned with_element_state: the body sees the state carried from the previous
 // frame (fresh=false) or the lazily evaluated init (fresh=true). The state stays
@@ -212,12 +237,10 @@ fn void end_element_state(StateStore* store, StateEntry* entry) @private { entry
 macro void? Frame.@with_element_state(self, Node node, StateKey key, $Type, #init; @body(state, fresh))
 {
     bool fresh;
-    StateEntry* entry=element_state_entry(self,node,key,$Type::typeid,$Type::size,$Type::alignment,&ui::element_state_value::release{$Type},&fresh)!;
-    // Busy while init runs too: init cannot reenter its own (id,type).
-    // busy_count keeps Tree.close from freeing the borrowed value.
+    StateEntry* entry=self.@element_state_slot(node,key,$Type,#init,&fresh)!;
+    // busy_count keeps Tree.close and Frame begin away from the borrowed value.
     StateStore* store=begin_element_state(entry,self);
     defer end_element_state(store,entry);
-    if (fresh) *($Type*)entry.value=#init;
     @body(($Type*)entry.value,fresh);
 }
 // Pinned with_optional_element_state: StateKey kind NONE means "no id"; the body
@@ -242,9 +265,15 @@ macro void? Frame.@with_state_id(self, StateKey key; @body())
     State* state=validate_frame(self)!;
     if (!key.valid()) return INVALID_STATE_KEY~;
     StateStore* store=ensure_state_store(state);
+    if (store.dropping) return ELEMENT_STATE_BUSY~;
     if (store.scope_depth == STATE_ID_DEPTH) return CAPACITY~;
-    store.scope[store.scope_depth++]=key;
-    defer { store.scope[--store.scope_depth]={}; }
+    // busy_count keeps Tree.close from freeing the store under the scope.
+    store.scope[store.scope_depth++]=key; store.busy_count++;
+    defer
+    {
+        StateStore* current=state.element_states;
+        current.scope[--current.scope_depth]={}; current.busy_count--;
+    }
     @body();
 }
 // Pinned use_keyed_state: returns a handle to state that lives while the node
@@ -257,14 +286,8 @@ macro void? Frame.@with_state_id(self, StateKey key; @body())
 macro Frame.@use_keyed_state(self, Node node, StateKey key, $Type, #init)
 {
     bool fresh;
-    StateEntry* entry=element_state_entry(self,node,key,$Type::typeid,$Type::size,$Type::alignment,&ui::element_state_value::release{$Type},&fresh)!;
+    StateEntry* entry=self.@element_state_slot(node,key,$Type,#init,&fresh)!;
     StateStore* store=self.tree.state.element_states;
-    if (fresh)
-    {
-        (void)begin_element_state(entry,self);
-        defer end_element_state(store,entry);
-        *($Type*)entry.value=#init;
-    }
     uint slot=(uint)(entry-&store.entries[0]);
     ElementState{$Type} handle={{self.tree,self.tree.identity,entry.generation,slot+1,$Type::typeid}};
     return handle;
@@ -303,4 +326,10 @@ fn void release(void* value)
         ((Type*)value).dispose();
     $endif
     mem::free(value);
+}
+fn void dispose_unstored(Type* value)
+{
+    $if $defined(Type.dispose):
+        value.dispose();
+    $endif
 }

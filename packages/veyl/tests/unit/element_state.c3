@@ -257,9 +257,20 @@ fn void cache_reuse()
 }
 // Closing the tree must not free a value that is still borrowed or whose
 // dispose() is running (reviewer item 1).
-el::Tree* closing_tree;fault close_fault;uint closer_drops;
+el::Tree* closing_tree;fault close_fault,nested_fault;uint closer_drops;bool nested_ran;
+fn void? nested_frame(el::Tree* tree){tree.@frame({0,0,100,100},root();el::Frame inner){(void)inner.root()!;nested_ran=true;inner.finish()!;}!;}
+// dispose() first tries to run a frame, then to close the tree.
 struct Closer { uint value; }
-fn void Closer.dispose(&self){closer_drops++;close_fault=@catch(closing_tree.close());}
+fn void Closer.dispose(&self){closer_drops++;nested_fault=@catch(nested_frame(closing_tree));close_fault=@catch(closing_tree.close());}
+fn Counter? failing_init(bool fail){if(fail)return el::INVALID_ELEMENT~;return {3};}
+fn void? init_frame(el::Tree* tree,bool fail,bool* fresh_out,uint* value_out)
+{
+    tree.@frame({0,0,100,100},root();el::Frame frame)
+    {
+        frame.@with_element_state(frame.root()!,el::state_id(4),Counter,failing_init(fail)!;Counter* state,bool fresh){*fresh_out=fresh;*value_out=state.value;}!;
+        frame.finish()!;
+    }!;
+}
 fn void close_guards()
 {
     gpui::App app;app.init(&fake_clock)!!;el::Tree tree;tree.init(&app)!!;closing_tree=&tree;
@@ -275,27 +286,58 @@ fn void close_guards()
         }!!;
     }!!;
     check(inside==el::FRAME_BUSY,"Tree close inside a state borrow is busy");
+    // A frame begun inside a borrow would drop the borrowed value at commit.
+    nested_ran=false;disposed=0;
+    tree.@frame({0,0,100,100},root();el::Frame frame)
+    {
+        el::Node node=frame.root()!!;
+        frame.@with_element_state(node,el::state_id(1),Counter,(Counter){0};Counter* state,bool fresh)
+        {
+            frame.finish()!!;
+            inside=@catch(nested_frame(&tree));
+            state.value++;
+        }!!;
+    }!!;
+    check(inside==el::FRAME_BUSY && !nested_ran && disposed==0,"Frame begin inside a state borrow is busy");
+    // A state-id scope holds the store too.
+    tree.@frame({0,0,100,100},root();el::Frame frame)
+    {
+        el::Node node=frame.root()!!;
+        frame.@with_element_state(node,el::state_id(1),Counter,(Counter){0};Counter* state,bool fresh){}!!;
+        frame.@with_state_id(el::state_id(5)){frame.finish()!!;inside=@catch(tree.close());}!!;
+    }!!;
+    check(inside==el::FRAME_BUSY,"Tree close inside a state-id scope is busy");
     tree.@frame({0,0,100,100},root();el::Frame frame)
     {
         el::Node node=frame.root()!!;
         el::ElementState{Counter} handle=frame.@use_keyed_state(node,el::state_id(1),Counter,(Counter){0})!!;
-        check(handle.get()!!.value==1,"Borrow survived the refused close");
+        check(handle.get()!!.value==2,"Borrows survived the refused close and frame");
         frame.@with_element_state(node,el::state_id(2),Closer,(Closer){0};Closer* state,bool fresh){}!!;
         frame.finish()!!;
     }!!;
     // The next frame drops Closer; its dispose() tries to close the tree.
-    close_fault={};closer_drops=0;
+    close_fault={};nested_fault={};closer_drops=0;nested_ran=false;
     tree.@frame({0,0,100,100},root();el::Frame frame){(void)frame.root()!!;frame.finish()!!;}!!;
-    check(closer_drops==1 && close_fault==el::FRAME_BUSY,"Tree close from a dispose during commit is busy");
+    check(closer_drops==1 && nested_fault==el::FRAME_BUSY && !nested_ran,"Frame begin from a dispose during commit is busy");
+    check(close_fault==el::FRAME_BUSY,"Tree close from a dispose during commit is busy");
+    // Init that faults leaves no zeroed state behind and runs no dispose().
+    disposed=0;bool fresh;uint value;
+    check(@catch(init_frame(&tree,true,&fresh,&value))==el::INVALID_ELEMENT,"Init fault propagates");
+    init_frame(&tree,false,&fresh,&value)!!;
+    check(fresh && value==3 && disposed==0,"Failed init is retried fresh without disposing zeros");
     tree.@frame({0,0,100,100},root();el::Frame frame)
     {
         el::Node node=frame.root()!!;
-        frame.@with_element_state(node,el::state_id(3),Closer,(Closer){0};Closer* state,bool fresh){}!!;
+        check(@catch(frame.@use_keyed_state(node,el::state_id(6),Counter,failing_init(true)))==el::INVALID_ELEMENT,"Keyed init fault propagates");
+        el::ElementState{Counter} handle=frame.@use_keyed_state(node,el::state_id(6),Counter,(Counter){9})!!;
+        check(handle.get()!!.value==9 && disposed==0,"Keyed failed init is retried fresh");
+        frame.@with_element_state(node,el::state_id(3),Closer,(Closer){0};Closer* state,bool fresh2){}!!;
         frame.finish()!!;
     }!!;
-    close_fault={};closer_drops=0;
+    close_fault={};nested_fault={};closer_drops=0;nested_ran=false;
     tree.close()!!;
-    check(closer_drops==1 && close_fault==el::FRAME_BUSY,"Tree close from a dispose during close is busy");
+    check(closer_drops==1 && nested_fault==el::FRAME_BUSY && !nested_ran,"Frame begin from a dispose during close is busy");
+    check(close_fault==el::FRAME_BUSY,"Tree close from a dispose during close is busy");
     app.close()!!;
 }
 struct Wide @align(32) { int value; }
@@ -423,8 +465,14 @@ fn void window_refresh_policy()
     foreach(&handle:fillers)*handle=frames::schedule{Dummy}(window.frame_scheduler()!!,{},&noop_frame,60000)!!;
     fault failed=@catch(desktop.draw());
     check(!failed && window_renders==1,"Full frame slots do not fail the draw");
-    check(app.wait_ms()!!==0,"Failed refresh scheduling retries on the next turn");
-    foreach(&handle:fillers)handle.cancel()!!;
+    // Fillers also hold every App timer: no retry timer, and no immediate wake.
+    (void)app.flush()!!;
+    check(app.wait_ms()!!>16,"Failed refresh scheduling does not wake the App at once");
+    (void)desktop.draw()!!;
+    check(window_renders==1,"Retry does not spin a render every host turn");
+    fillers[0].cancel()!!;
+    check(app.wait_ms()!!==0,"A freed frame slot wakes the starved animation");
+    for(uint i=1;i<windows::NEXT_FRAME_LIMIT;i++)fillers[i].cancel()!!;
     (void)app.flush()!!;(void)desktop.draw()!!;
     check(window_renders==2 && app.wait_ms()!!>500,"Retry schedules the throttled refresh");
     policy_fps=0;window.refresh()!!;(void)desktop.draw()!!;

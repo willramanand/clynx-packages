@@ -1,5 +1,5 @@
 module ui::windows;
-import gpui @public, ui::views @public, ui::elements @public, ui, gpu, input,image,ui::window_frame;
+import gpui @public, ui::views @public, ui::elements @public, ui, gpu, input,image,ui::window_frame,gpui::deferred_app,gpui::deferred_values;
 alias views=module ui::views;
 alias el=module ui::elements;
 fn Context? begin_context(AnyWindowHandle handle, gpui::App* app=null) @private
@@ -73,11 +73,33 @@ fn void? schedule_animation_frame(AnyWindowHandle self,Record* record) @private
     gpui::App* app=self.registry.app;
     if(catch error=request_animation_refresh(self,record,app,request.wait_ms))
     {
-        // Retry on the next draw rather than freezing a running animation.
-        record.dirty=true;app.dirty=true;
-        if(error==gpui::CAPACITY||error==gpui::GLOBAL_BUSY)return;
-        return error~;
+        if(error!=gpui::CAPACITY&&error!=gpui::GLOBAL_BUSY)return error~;
+        schedule_animation_retry(self,record,app,request.wait_ms);
     }
+}
+struct AnimationRetry @private { AnyWindowHandle window; }
+fn void? retry_animation_frame(deferred_values::View{AnimationRetry} capture,gpui::App* app) @private
+{
+    AnimationRetry retry=capture.read()!;
+    if(catch error=retry.window.refresh()){if(error==STALE_WINDOW||error==REGISTRY_CLOSED)return;return error~;}
+}
+// Frame slots full or globals busy: refresh again once the paced interval
+// passes rather than re-rendering every host turn.
+fn void schedule_animation_retry(AnyWindowHandle self,Record* record,gpui::App* app,uint wait_ms) @private
+{
+    if(record.animation_retry.app)
+    {
+        if(try status=record.animation_retry.status())
+        {if(status.phase==gpui::DeferredPhase.PENDING||status.phase==gpui::DeferredPhase.WAITING)return;}
+    }
+    uint delay=wait_ms<gpui::DEFAULT_FRAME_INTERVAL_MS?gpui::DEFAULT_FRAME_INTERVAL_MS:wait_ms;
+    gpui::Deferred? retry=deferred_app::after{AnimationRetry}(app,delay,{self},&retry_animation_frame);
+    // Each pending next frame holds an App timer, so full frame slots usually
+    // mean no timer either. Never wake the App now (that re-renders every host
+    // turn): the window is starved until one of its next frames is delivered
+    // or cancelled, which wakes it, or until any other invalidation.
+    if(catch retry){record.animation_starved=true;return;}
+    record.animation_retry=retry;
 }
 fn void? request_animation_refresh(AnyWindowHandle self,Record* record,gpui::App* app,uint wait_ms) @private
 {
@@ -97,7 +119,12 @@ fn void? request_animation_refresh(AnyWindowHandle self,Record* record,gpui::App
         }
     }
     record.animation_frame=window_frame::schedule{NextFrameRefresh}(self.frame_scheduler()!,{},&refresh_next_frame,wait_ms)!;
-    record.animation_deadline=deadline;
+    record.animation_deadline=deadline;record.animation_starved=false;
+}
+fn void wake_starved_animation(Record* record,gpui::App* app) @private
+{
+    if(!record.animation_starved)return;
+    record.animation_starved=false;record.dirty=true;app.dirty=true;
 }
 fn bool? render_window(AnyWindowHandle self,ModalAccess* permit=null) @private
 {
