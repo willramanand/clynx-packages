@@ -276,6 +276,6 @@ Steps 1, 3, 4 touch only GPUI-core files → can run before FW-D. Steps 5-8 ride
 - Open: `accesskit_consumer` 0.38.0 not swept (`text_position_at_point`, range move helpers reachable from
   clients); poisoned tree lock → later UIA calls abort (needs fallible `read_tree`). COM/RPC still marshals the full client
   string into the process before the provider's cap. Upstream PR draft: `docs/upstream/accesskit-setvalue-pr.md`
-  (not sent).
+  (not sent; user decision 2026-11-13: no upstream PR, fix stays vendored).
 - Wave freeze rejects a worktree whose `.local` is a junction (`gpu_instance.c` includes `.local/wgpu`), so worktree
   runs of `check-provider.ps1` need the main tree or a non-wave runner.
