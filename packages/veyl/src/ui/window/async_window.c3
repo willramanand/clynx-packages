@@ -5,7 +5,8 @@
 module ui::windows;
 import gpui @public;
 
-// Weak App plus window identity; plain copyable value with no retain.
+// Weak App plus window identity; plain copyable value with no retain. The
+// window registry's storage must outlive the handle (as for AnyWindowHandle).
 struct AsyncWindowContext { gpui::AsyncApp cx; AnyWindowHandle window; }
 
 // Pinned Window::to_async (window.rs:2917).
