@@ -70,7 +70,8 @@ native/*/Cargo.{toml,lock}, pin.json, package-prototype.ps1, wgpu.py, c3c 0.8.5_
   - `@export("ptah_get_api")` with an explicit name: a bare `@export` mangles to `module__fn`
     (MANUAL.md `:15580`).
   - HINSTANCE: `GetModuleHandleW(NULL)` at `window.c:465,661` and `window_power.h:55` → `&__ImageBase` (the class
-    belongs to the DLL).
+    belongs to the DLL). **Superseded by [engine-abi.md](engine-abi.md) §Conflicts:** E-A2 takes this fix (first window
+    opened from a DLL); D3b drops the item and only relies on it.
   - The framework later joins the same DLL via `@init` provider registration (store pointer only, loader lock).
 - **Static-exe option (D3a).** Host exe links engine sources + `ptah_native.lib` → zero project DLLs. Needs no E-A1.
 - **Measure, not claim.** Every step records 6 metrics A/B vs D0 baseline, same machine (§Verification).
@@ -93,6 +94,9 @@ New:
   allowlist, build-script allowlist.
 - `tools/measure-binary-shape.ps1` + `tests/tools/test_measure_binary_shape.py`.
 - D3b: `config/ptah.def`, `tools/build-ptah-dll.ps1`, `examples/ptah-host/main.c` (host stub).
+  **Superseded by [engine-abi.md](engine-abi.md) §Conflicts:** E-A1 creates dev `config/ptah.def` +
+  `tools/build-ptah-dll.ps1`; D3b extends them (static `ptah_native.lib`, `check-binary-surface`,
+  `/DEPENDENTLOADFLAG`, package). Only `examples/ptah-host/main.c` stays D3b-new.
 
 Changed:
 - `native/{layout,path,svg,image,text,accessibility}/Cargo.toml` → rlib members (D1b). Per-kernel Cargo.lock
@@ -172,6 +176,8 @@ Changed:
 6. **D3b [O] ptah.dll** (after E-A1 header `include/ptah/ptah.h`; reuses the E-A DLL-export spike result,
    `two-track-plan.md:121`).
    - `c3c dynamic-lib` + `--windef config/ptah.def`; `__ImageBase` HINSTANCE; `/DEPENDENTLOADFLAG:0x800` (KD10).
+     Superseded by engine-abi.md: E-A1 creates `config/ptah.def` + `tools/build-ptah-dll.ps1` (D3b extends them);
+     E-A2 takes the `__ImageBase` HINSTANCE fix (D3b drops it).
    - Host stub. Package = `ptah.dll` + host exe. Security review here (export surface).
    Check:
    - `check-binary-surface`: `dumpbin /exports ptah.dll` == `{ptah_get_api}`. Adding a stray `@export` or one
