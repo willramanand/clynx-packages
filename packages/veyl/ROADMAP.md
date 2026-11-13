@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 21/57 · G-F 6/20 · G-W 1/21 · Framework 2/11 · Qual 0/15.
+Progress (`tools/roadmap-progress.py`): Engine 21/60 · G-F 6/20 · G-W 1/23 · Framework 2/11 · Qual 0/15.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages.
 
@@ -69,9 +69,12 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] E-D single ptah.dll: one Rust crate → wgpu from source (D3D12 + Vulkan only) → static ptah.dll (§E-D); D2a
   first: unblocks wgpu MemoryHints backport (−180 MiB, SB9/L4)
 - [ ] E-SB-B budget ladder (only if over) + wgpu verdict rule V1-V5 — engine-startup-idle-budgets.md SB7-SB13
+- [ ] E-RHI design: own thin GPU layer + offline shaders + pipeline caches; Vulkan vs D3D12 floor probes — gpu-rhi.md
+- [ ] E-RHI1 native D3D12 backend beside wgpu (after 1.5P, 2.5B, E-M pipelines); pixel suites match wgpu oracle
 - [ ] 4A workbench exercises every KEEP feature
 ### E5 non-gate (before second OS)
 - [ ] 1.5L Linux portable lane
+- [ ] E-RHI2 Vulkan backend (Linux, macOS via MoltenVK) vs wgpu oracle; then retire wgpu or keep as fallback
 - [ ] TXT text stack S1-S8 — text-stack.md
 ### Gates
 - [ ] G-F framework-runtime gate → unlocks FW-D
