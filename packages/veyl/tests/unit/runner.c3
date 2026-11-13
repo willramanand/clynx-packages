@@ -201,6 +201,7 @@ import variable_list_checks;
 import variable_discovery_checks;
 import variable_readiness_checks;
 import variable_pending_checks;
+import tree_capacity_checks;
 fn void run()
 {
     ownership_checks::run(); entity_checks::run(); element_checks::run();
@@ -379,6 +380,7 @@ fn void run()
     variable_discovery_checks::run();
     variable_readiness_checks::run();
     variable_pending_checks::run();
+    tree_capacity_checks::run();
     layout_measurement_checks::run();
     layout_engine_checks::run();
     layout_style_checks::run();
