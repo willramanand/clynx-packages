@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 17/53 · G-F 2/16 · G-W 1/21 · Framework 0/9 · Qual 0/15.
+Progress (`tools/roadmap-progress.py`): Engine 18/53 · G-F 3/16 · G-W 1/21 · Framework 0/9 · Qual 0/15.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages.
 
@@ -35,7 +35,7 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] GAP-S state styles H0+S1-S3 — api-gaps-w15.md steps 2-5
 - [ ] A11Y-N a11y hooks N1-N4 — accessibility.md NOW 1-4
 - [ ] 2A text-style cascade — text-style-cascade.md
-- [ ] 1.5M no-copy in-memory fonts
+- [x] 1.5M no-copy in-memory fonts
 - [ ] 4B memory/frame cost, profile scopes, budget proposal
 ### E2 boundary (G-F)
 - [ ] E-L layer-boundary check
