@@ -1,8 +1,9 @@
 """Keep the vendored stdx library byte-exact with its recorded provenance."""
-import hashlib,json,re,unittest
+import hashlib,json,re,shutil,subprocess,unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 STDX=ROOT/'third_party/stdx'
+STDX_SOURCE=Path('C:/repos/stdx')
 def git_blob(data):return hashlib.sha1(b'blob %d\0'%len(data)+data).hexdigest()
 class StdxVendor(unittest.TestCase):
     def setUp(self):
@@ -21,6 +22,17 @@ class StdxVendor(unittest.TestCase):
             data=(ROOT/path).read_bytes()
             self.assertEqual(hashlib.sha256(data).hexdigest(),entry['sha256'],path)
             self.assertEqual(git_blob(data),entry['git_blob'],path)
+    def test_blobs_match_pinned_commit_in_local_source(self):
+        git=shutil.which('git')
+        if not git or not (STDX_SOURCE/'.git').exists():self.skipTest('local stdx source checkout unavailable')
+        commit=self.provenance['commit']
+        listing=subprocess.run([git,'-C',str(STDX_SOURCE),'ls-tree','-r',commit,'stdx.c3l'],capture_output=True,text=True)
+        if listing.returncode:self.skipTest('pinned stdx commit not present in local checkout')
+        upstream={}
+        for line in listing.stdout.splitlines():
+            meta,path=line.split('	',1)
+            upstream['third_party/stdx/'+path]=meta.split()[2]
+        self.assertEqual(upstream,{entry['path']:entry['git_blob'] for entry in self.provenance['files']})
     def test_stdx_compiles_in_every_target_and_portable_check(self):
         config=json.loads((ROOT/'config/targets.json').read_text(encoding='utf-8'))
         self.assertIn('third_party/stdx/stdx.c3l',config['commonDirectories'])
