@@ -18919,6 +18919,1008 @@
           "detail": "ranked gap entry; items without a counterpart"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::WindowInsets::method::effective",
+      "status": "out_of_scope",
+      "reason": "Safe-area/keyboard insets are mobile concepts.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: mobile/web only (insets, soft keyboard, back, viewport, app lifecycle)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::bounds",
+      "status": "adapted",
+      "reason": "windowing State.bounds holds the client rectangle (queried by Host.window_state).",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "struct State.bounds"
+        },
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_state"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "window state"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "window controls"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::is_maximized",
+      "status": "adapted",
+      "reason": "State.maximized reports maximize state.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "State.maximized"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "maximize state"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "window controls"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::content_size",
+      "status": "adapted",
+      "reason": "State.bounds width/height is the client (content) extent.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "State.bounds"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "client size"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "window controls"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::visual_viewport_bounds",
+      "status": "out_of_scope",
+      "reason": "Visual viewport and prepare_frame are mobile/web geometry sampling hooks (trait defaults).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: mobile/web only (insets, soft keyboard, back, viewport, app lifecycle)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_visual_viewport_changed",
+      "status": "out_of_scope",
+      "reason": "Visual viewport and prepare_frame are mobile/web geometry sampling hooks (trait defaults).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: mobile/web only (insets, soft keyboard, back, viewport, app lifecycle)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::prepare_frame",
+      "status": "out_of_scope",
+      "reason": "Visual viewport and prepare_frame are mobile/web geometry sampling hooks (trait defaults).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: mobile/web only (insets, soft keyboard, back, viewport, app lifecycle)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::resize",
+      "status": "adapted",
+      "reason": "Host.resize_window resizes the client area.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.resize_window"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "resize_window"
+        },
+        {
+          "path": "tests/focused/native_resize.c3",
+          "detail": "native resize"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::scale_factor",
+      "status": "adapted",
+      "reason": "State.scale / AnyWindowHandle.density expose the DPI scale.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "State.scale"
+        },
+        {
+          "path": "src/ui/window/desktop_dpi.c3",
+          "detail": "AnyWindowHandle.density"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/desktop_dpi.c3",
+          "detail": "density"
+        },
+        {
+          "path": "tests/platform/windows/dpi_density.c3",
+          "detail": "Windows DPI"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::appearance",
+      "status": "adapted",
+      "reason": "AnyWindowHandle.window_appearance reports light/dark.",
+      "implementation": [
+        {
+          "path": "src/ui/window/window_properties.c3",
+          "detail": "window_appearance"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_properties.c3",
+          "detail": "appearance"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::display",
+      "status": "adapted",
+      "reason": "AnyWindowHandle.window_display returns the display info and DPI awareness for the window.",
+      "implementation": [
+        {
+          "path": "src/ui/window/window_properties.c3",
+          "detail": "window_display"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_properties.c3",
+          "detail": "display property"
+        },
+        {
+          "path": "tests/platform/windows/window_properties.c3",
+          "detail": "Windows window properties"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::mouse_position",
+      "status": "missing",
+      "reason": "No polled pointer position / modifier / caps-lock query: input events carry them; grep of src/ finds no window-level getter.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::modifiers",
+      "status": "missing",
+      "reason": "No polled pointer position / modifier / caps-lock query: input events carry them; grep of src/ finds no window-level getter.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::capslock",
+      "status": "missing",
+      "reason": "No polled pointer position / modifier / caps-lock query: input events carry them; grep of src/ finds no window-level getter.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_input_handler",
+      "status": "partial",
+      "reason": "Input handlers are leased Handler values published through ui::input_handler Registry; no explicit per-window set/take of a PlatformInputHandler.",
+      "implementation": [
+        {
+          "path": "src/ui/input_handler/handler.c3",
+          "detail": "Registry / Handler lease"
+        },
+        {
+          "path": "src/ui/window/input_handler.c3",
+          "detail": "AnyWindowHandle.has_input_handler"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/input_handler_host.c3",
+          "detail": "input handler host"
+        },
+        {
+          "path": "tests/platform/windows/composing_field.c3",
+          "detail": "composing field"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::take_input_handler",
+      "status": "partial",
+      "reason": "Input handlers are leased Handler values published through ui::input_handler Registry; no explicit per-window set/take of a PlatformInputHandler.",
+      "implementation": [
+        {
+          "path": "src/ui/input_handler/handler.c3",
+          "detail": "Registry / Handler lease"
+        },
+        {
+          "path": "src/ui/window/input_handler.c3",
+          "detail": "AnyWindowHandle.has_input_handler"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/input_handler_host.c3",
+          "detail": "input handler host"
+        },
+        {
+          "path": "tests/platform/windows/composing_field.c3",
+          "detail": "composing field"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_text_input_configuration",
+      "status": "out_of_scope",
+      "reason": "Pinned gpui_windows uses the trait default; C3 covers the Windows IME side via input_handler_configuration and Host.text_input (see PlatformInputHandler.text_input_configuration).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: not overridden by pinned gpui_windows (trait default); no Windows behavior to match"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::prompt",
+      "status": "adapted",
+      "reason": "Host.prompt_async shows a modal message prompt with typed buttons and returns the choice.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_prompts.c3",
+          "detail": "Host.prompt_async"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/async_prompt.c3",
+          "detail": "async prompt"
+        },
+        {
+          "path": "tests/platform/windows/desktop_services.c3",
+          "detail": "prompt dialog"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::activate",
+      "status": "adapted",
+      "reason": "Command.ACTIVATE through Host.window_command.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "Command.ACTIVATE"
+        },
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_command"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "window_command"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "window controls"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::request_attention",
+      "status": "missing",
+      "reason": "No attention request (taskbar flash): grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::is_active",
+      "status": "adapted",
+      "reason": "State.active reports foreground activation.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "State.active"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "active state"
+        },
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "activation observation"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::visibility",
+      "status": "adapted",
+      "reason": "AnyWindowHandle.window_visibility reports VISIBLE/HIDDEN.",
+      "implementation": [
+        {
+          "path": "src/ui/window/window_properties.c3",
+          "detail": "window_visibility"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_properties.c3",
+          "detail": "visibility"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::is_hovered",
+      "status": "missing",
+      "reason": "No window hover status or hover-change callback: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_title",
+      "status": "adapted",
+      "reason": "Host.set_window_title updates the native title.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.set_window_title"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "set title"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "window controls"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::minimize",
+      "status": "adapted",
+      "reason": "Command.MINIMIZE.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "Command.MINIMIZE"
+        },
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_command"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "minimize"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "window controls"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::zoom",
+      "status": "adapted",
+      "reason": "Command.MAXIMIZE / RESTORE through Host.window_command.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "Command.MAXIMIZE / RESTORE"
+        },
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_command"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "maximize/restore"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "window controls"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::toggle_fullscreen",
+      "status": "adapted",
+      "reason": "Command.TOGGLE_FULLSCREEN.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "Command.TOGGLE_FULLSCREEN"
+        },
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_command"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "fullscreen toggle"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "window controls"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::is_fullscreen",
+      "status": "adapted",
+      "reason": "State.fullscreen reports fullscreen state.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "State.fullscreen"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "fullscreen state"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "window controls"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::frame_waker",
+      "status": "out_of_scope",
+      "reason": "Pinned gpui_windows uses the trait defaults (None / no-op); frame pacing is the runtime FrameScheduler.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: not overridden by pinned gpui_windows (trait default); no Windows behavior to match"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_request_frame",
+      "status": "partial",
+      "reason": "FrameScheduler handles (scheduled frame callbacks with delay and cancel) and the host draw loop; no per-window RequestFrameOptions callback.",
+      "implementation": [
+        {
+          "path": "src/core/frame_scheduler.c3",
+          "detail": "FrameScheduler handles"
+        },
+        {
+          "path": "src/ui/window/desktop_host.c3",
+          "detail": "Host.draw / next"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/frame_scheduler.c3",
+          "detail": "frame scheduling"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_input",
+      "status": "partial",
+      "reason": "Host.next polls native batches routed into element events (EventResult); there is no registered per-window PlatformInput callback returning DispatchEventResult.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_host.c3",
+          "detail": "Host.next / poll_one"
+        },
+        {
+          "path": "src/ui/window/desktop_drop.c3",
+          "detail": "dispatch_batch_event"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/input.c3",
+          "detail": "input batches"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_active_status_change",
+      "status": "adapted",
+      "reason": "observe_activation subscribes to window activation notices.",
+      "implementation": [
+        {
+          "path": "src/core/window_observer_activation.c3",
+          "detail": "activation observer"
+        },
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "window observation"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "observe_activation"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_visibility_change",
+      "status": "adapted",
+      "reason": "observe_visibility subscribes to VISIBILITY notices.",
+      "implementation": [
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "observe_visibility"
+        },
+        {
+          "path": "src/ui/window/window_properties.c3",
+          "detail": "visibility_changed"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_properties.c3",
+          "detail": "visibility observation"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_hover_status_change",
+      "status": "missing",
+      "reason": "No window hover status or hover-change callback: grep of src/ finds none.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_resize",
+      "status": "adapted",
+      "reason": "observe_bounds delivers BOUNDS notices on resize/DPI change.",
+      "implementation": [
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "window observation"
+        },
+        {
+          "path": "src/core/window_observer_events.c3",
+          "detail": "bounds events"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "observe_bounds"
+        },
+        {
+          "path": "tests/unit/desktop_dpi.c3",
+          "detail": "bounds with DPI"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_moved",
+      "status": "adapted",
+      "reason": "observe_bounds BOUNDS notices include position changes.",
+      "implementation": [
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "window observation"
+        },
+        {
+          "path": "src/core/window_observer_events.c3",
+          "detail": "bounds events"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "observe_bounds"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_display_changed",
+      "status": "adapted",
+      "reason": "observe_display delivers DISPLAY notices.",
+      "implementation": [
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "observe_display"
+        },
+        {
+          "path": "src/ui/window/window_properties.c3",
+          "detail": "display_changed"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_properties.c3",
+          "detail": "display observation"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_should_close",
+      "status": "adapted",
+      "reason": "Close callbacks decide accept/reject (Host.decide_window_close).",
+      "implementation": [
+        {
+          "path": "src/ui/window/close_callback.c3",
+          "detail": "close callback"
+        },
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.decide_window_close"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/close_callback.c3",
+          "detail": "close callback"
+        },
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "close decision"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_hit_test_window_control",
+      "status": "partial",
+      "reason": "ChromeLayout declares caption/button hit regions up front (Host.set_window_chrome); no per-event hit-test callback returning WindowControlArea.",
+      "implementation": [
+        {
+          "path": "src/platform/window_chrome.c3",
+          "detail": "ChromeLayout regions"
+        },
+        {
+          "path": "src/ui/window/desktop_chrome.c3",
+          "detail": "Host.set_window_chrome"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_chrome.c3",
+          "detail": "chrome hit regions"
+        },
+        {
+          "path": "tests/platform/windows/window_chrome.c3",
+          "detail": "Windows chrome"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_close",
+      "status": "partial",
+      "reason": "Window release observation fires after close; no once-callback registered on the window itself.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_release_observation.c3",
+          "detail": "release observation"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "window release"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_appearance_changed",
+      "status": "adapted",
+      "reason": "observe_appearance delivers APPEARANCE notices.",
+      "implementation": [
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "observe_appearance"
+        },
+        {
+          "path": "src/ui/window/window_properties.c3",
+          "detail": "appearance_changed"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_properties.c3",
+          "detail": "appearance observation"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::on_button_layout_changed",
+      "status": "partial",
+      "reason": "Context.button_layout_changed publishes BUTTON_LAYOUT notices and observe_button_layout subscribes; the Windows host emits none (matches the trait default).",
+      "implementation": [
+        {
+          "path": "src/ui/window/window_properties.c3",
+          "detail": "button_layout_changed"
+        },
+        {
+          "path": "src/core/window_property_observation.c3",
+          "detail": "observe_button_layout"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_properties.c3",
+          "detail": "button layout observation"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::draw",
+      "status": "adapted",
+      "reason": "desktop Driver.draw_scene / Host.draw submit a frame to the window surface.",
+      "implementation": [
+        {
+          "path": "src/platform/desktop.c3",
+          "detail": "Driver.draw_scene"
+        },
+        {
+          "path": "src/ui/window/desktop_host.c3",
+          "detail": "Host.draw"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/renderer/paged_images.c3",
+          "detail": "draw scene"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::schedule_frame",
+      "status": "out_of_scope",
+      "reason": "Pinned gpui_windows uses the trait defaults (None / no-op); frame pacing is the runtime FrameScheduler.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: not overridden by pinned gpui_windows (trait default); no Windows behavior to match"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::sprite_atlas",
+      "status": "partial",
+      "reason": "Glyph and image atlases are renderer-owned (text::Atlas glyph sprites, assets::Atlas pages); no per-window PlatformAtlas object.",
+      "implementation": [
+        {
+          "path": "src/text/glyph_atlas.c3",
+          "detail": "glyph Atlas"
+        },
+        {
+          "path": "src/assets/atlas.c3",
+          "detail": "image Atlas pages"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/glyph_atlas.c3",
+          "detail": "glyph atlas"
+        },
+        {
+          "path": "tests/unit/retained_atlas_services.c3",
+          "detail": "retained atlas services"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::is_subpixel_rendering_supported",
+      "status": "adapted",
+      "reason": "TextRenderingCapabilities.subpixel is queried through WindowServices.text_rendering.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "TextRenderingCapabilities"
+        },
+        {
+          "path": "src/platform/windows/subpixel.c3",
+          "detail": "Windows subpixel"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/renderer/subpixel_glyph_pixels.c3",
+          "detail": "subpixel capability"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::get_title",
+      "status": "adapted",
+      "reason": "State.title returns the native title.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "State.title"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "title query"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "window controls"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::tabbed_windows",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::tab_bar_visible",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_edited",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_document_path",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::toggle_simple_fullscreen",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::is_simple_fullscreen",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::set_traffic_light_position",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformWindow::method::show_character_palette",
+      "status": "out_of_scope",
+      "reason": "macOS window tabs, document edited/path, simple fullscreen, character palette, traffic lights and native state restoration; trait defaults in pinned gpui_windows.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+        }
+      ]
     }
   ]
 }

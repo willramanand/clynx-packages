@@ -202,6 +202,7 @@ Windows host services (notifications, restart, power, URLs, jump list, attention
 - [missing] platform::Platform::register_url_scheme: no register_url_scheme
 - [missing] platform::Platform::set_dock_menu: no taskbar jump-list tasks (dock menu) or perform_dock_menu_action
 - [missing] platform::Platform::update_jump_list: no Windows jump list (update_jump_list)
+- [missing] platform::PlatformWindow::request_attention: no request_attention (taskbar flash)
 - [missing] platform::ActivityGuard::new: no ActivityGuard (release-on-drop guard for idle-sleep prevention)
 - [missing] platform::ActivityGuard::noop: no ActivityGuard (release-on-drop guard for idle-sleep prevention)
 - [missing] platform::Platform::on_keyboard_layout_change: no on_keyboard_layout_change callback
@@ -211,7 +212,13 @@ Windows host services (notifications, restart, power, URLs, jump list, attention
 - [missing] platform::Platform::prevent_idle_sleep: no prevent_idle_sleep (keep display/system awake during playback or long work)
 - [missing] platform::Platform::should_auto_hide_scrollbars: no should_auto_hide_scrollbars system preference
 - [missing] platform::Platform::thermal_state: no thermal state / change callback
+- [missing] platform::PlatformWindow::capslock: no polled mouse_position / modifiers / capslock on the window
+- [missing] platform::PlatformWindow::is_hovered: no window hover status / on_hover_status_change
+- [missing] platform::PlatformWindow::modifiers: no polled mouse_position / modifiers / capslock on the window
+- [missing] platform::PlatformWindow::mouse_position: no polled mouse_position / modifiers / capslock on the window
+- [missing] platform::PlatformWindow::on_hover_status_change: no window hover status / on_hover_status_change
 - [partial] platform::Platform::set_menus: menu model stored and dispatched; no native Win32 app menu bar
+- [partial] platform::PlatformWindow::on_hit_test_window_control: declarative ChromeLayout regions; no per-event window-control hit-test callback
 - [missing] platform::Platform::path_for_auxiliary_executable: no path_for_auxiliary_executable
 - [missing] platform::PlatformDisplay::default_bounds: no PlatformDisplay::default_bounds (centered default window rectangle)
 - [missing] platform::PlatformDisplay::uuid: no stable display uuid
@@ -221,10 +228,15 @@ Windows host services (notifications, restart, power, URLs, jump list, attention
 - [partial] platform::Platform::on_displays_changed: no app-level displays-changed callback (per-window display notice only)
 - [partial] platform::Platform::platform_info: Capabilities flags only; no PlatformInfo (OS name/version) value
 - [partial] platform::Platform::read_from_clipboard_async: clipboard read is synchronous; no async read Task / ClipboardReadError
+- [partial] platform::PlatformWindow::on_request_frame: FrameScheduler handles, not a per-window request-frame callback with RequestFrameOptions
+- [partial] platform::PlatformWindow::set_input_handler: leased Handler registry; no per-window set/take handler pair
+- [partial] platform::PlatformWindow::take_input_handler: leased Handler registry; no per-window set/take handler pair
 - [missing] geometry::Bounds::centered: no Bounds::centered / maximized from a display (window placement helpers)
 - [missing] geometry::Bounds::maximized: no Bounds::centered / maximized from a display (window placement helpers)
 - [partial] platform::Platform::get_menus: menu snapshot is a flat MenuModel, not OwnedMenu
 - [partial] platform::Platform::keyboard_mapper: mapping via Snapshot.map; no PlatformKeyboardMapper value
+- [partial] platform::PlatformWindow::on_close: release observers, not a window on_close once-callback
+- [partial] platform::PlatformWindow::on_input: polled input batches; no on_input callback
 - [missing] platform::Platform::is_screen_capture_supported: no screen capture support query or sources
 - [missing] platform::Platform::screen_capture_sources: no screen capture support query or sources
 - [missing] platform::ScreenCaptureSource::metadata: no screen capture source/stream types
@@ -232,6 +244,7 @@ Windows host services (notifications, restart, power, URLs, jump list, attention
 - [missing] platform::ScreenCaptureStream::metadata: no screen capture source/stream types
 - [partial] platform::DisplayId::new: DisplayId is snapshot-scoped {snapshot,index}; no DisplayId::new(u64)
 - [partial] platform::Platform::can_select_mixed_files_and_dirs: OpenKind exclusive FILES/FOLDERS; no can_select_mixed query
+- [partial] platform::PlatformWindow::on_button_layout_changed: BUTTON_LAYOUT notice exists; no Windows driver source
 
 ## 9. Element lifecycle hooks, dispatcher, atlas and rendering internals
 Per-element request_layout/prepaint/paint/compute_style protocol and image caching.
@@ -243,6 +256,7 @@ Per-element request_layout/prepaint/paint/compute_style protocol and image cachi
 - [partial] elements::div::Interactivity::paint: lifecycle is internal to Tree frame stages; no public per-element hook
 - [partial] elements::div::Interactivity::prepaint: lifecycle is internal to Tree frame stages; no public per-element hook
 - [partial] elements::div::Interactivity::request_layout: lifecycle is internal to Tree frame stages; no public per-element hook
+- [partial] platform::PlatformWindow::sprite_atlas: atlases renderer-owned; no window PlatformAtlas accessor
 - [missing] platform::PlatformFrameSignal::capture: no PlatformFrameSignal (frame-request timestamp and source capture)
 - [missing] platform::PlatformFrameSignal::new: no PlatformFrameSignal (frame-request timestamp and source capture)
 - [missing] platform::PlatformFrameSignal::record: no PlatformFrameSignal (frame-request timestamp and source capture)
@@ -254,7 +268,7 @@ Pinned items cfg-gated to other OSes, test-only, or not part of the Windows prot
 - Linux/FreeBSD windowing environment detection (GraphicalEnvironment) (9): platform::GraphicalEnvironment::apply_to, platform::GraphicalEnvironment::apply_to, platform::GraphicalEnvironment::apply_to, platform::GraphicalEnvironment::detect, platform::GraphicalEnvironment::detect, platform::GraphicalEnvironment::detect, platform::GraphicalEnvironment::guess_compositor, platform::Platform::compositor_name, platform::Platform::graphical_environment
 - Linux/Wayland client-side decoration, layer-shell and primary selection (10): platform::Platform::read_from_primary, platform::Platform::request_windowing, platform::Platform::set_initial_windowing, platform::Platform::write_to_primary, platform::Tiling::is_tiled, platform::Tiling::tiled, platform::WindowButton::id, platform::WindowButtonLayout::format, platform::WindowButtonLayout::linux_default, platform::WindowButtonLayout::parse
 - debug_assertions-only overlay (debug, debug_below) (2): styled::Styled::debug, styled::Styled::debug_below
-- macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation) (8): platform::Platform::hide, platform::Platform::hide_other_apps, platform::Platform::on_reopen, platform::Platform::read_from_find_pasteboard, platform::Platform::set_activation_policy, platform::Platform::unhide_other_apps, platform::Platform::write_credentials_if_not_exists, platform::Platform::write_to_find_pasteboard
-- mobile/web only (insets, soft keyboard, back, viewport, app lifecycle) (2): platform::Platform::on_app_lifecycle, platform::Platform::on_memory_warning
-- not overridden by pinned gpui_windows (trait default); no Windows behavior to match (5): platform::Platform::add_recent_document, platform::Platform::button_layout, platform::Platform::gestures, platform::Platform::set_window_appearance, platform::Platform::window_stack
+- macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation) (16): platform::Platform::hide, platform::Platform::hide_other_apps, platform::Platform::on_reopen, platform::Platform::read_from_find_pasteboard, platform::Platform::set_activation_policy, platform::Platform::unhide_other_apps, platform::Platform::write_credentials_if_not_exists, platform::Platform::write_to_find_pasteboard, platform::PlatformWindow::is_simple_fullscreen, platform::PlatformWindow::set_document_path, platform::PlatformWindow::set_edited, platform::PlatformWindow::set_traffic_light_position, platform::PlatformWindow::show_character_palette, platform::PlatformWindow::tab_bar_visible, platform::PlatformWindow::tabbed_windows, platform::PlatformWindow::toggle_simple_fullscreen
+- mobile/web only (insets, soft keyboard, back, viewport, app lifecycle) (6): platform::Platform::on_app_lifecycle, platform::Platform::on_memory_warning, platform::PlatformWindow::on_visual_viewport_changed, platform::PlatformWindow::prepare_frame, platform::PlatformWindow::visual_viewport_bounds, platform::WindowInsets::effective
+- not overridden by pinned gpui_windows (trait default); no Windows behavior to match (8): platform::Platform::add_recent_document, platform::Platform::button_layout, platform::Platform::gestures, platform::Platform::set_window_appearance, platform::Platform::window_stack, platform::PlatformWindow::frame_waker, platform::PlatformWindow::schedule_frame, platform::PlatformWindow::set_text_input_configuration
 - test or debug-assertions only helper (debug_selector) (2): elements::div::InteractiveElement::debug_selector, elements::div::InteractiveElement::debug_selector
