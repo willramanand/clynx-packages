@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "10083f31f8d7a88c248e27fb427df48181ba1d98a1c96dcf6b0b49a6a96db6d8",
+  "parity_map_digest": "741cfe803109035c60e57f3d7657295f28313f6fb83340f2e45964ab1eb3b8bd",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -55508,7 +55508,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ActivityGuard::method::new",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No ActivityGuard/idle-sleep release guard: grep of src/ finds no power-request or activity-guard type.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -55528,7 +55538,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ActivityGuard::method::noop",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No ActivityGuard/idle-sleep release guard: grep of src/ finds no power-request or activity-guard type.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57419,7 +57439,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::GraphicalEnvironment::method::apply_to@1690a0b0d7e7",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Linux/FreeBSD Wayland/X11 environment probing; non-Linux variants are empty. Windows platform returns detect() only for the windowed Linux path.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: Linux/FreeBSD windowing environment detection (GraphicalEnvironment)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57442,7 +57472,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::GraphicalEnvironment::method::apply_to@ad1849fce34b",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Linux/FreeBSD Wayland/X11 environment probing; non-Linux variants are empty. Windows platform returns detect() only for the windowed Linux path.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: Linux/FreeBSD windowing environment detection (GraphicalEnvironment)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57465,7 +57505,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::GraphicalEnvironment::method::apply_to@ae8527939eae",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Linux/FreeBSD Wayland/X11 environment probing; non-Linux variants are empty. Windows platform returns detect() only for the windowed Linux path.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: Linux/FreeBSD windowing environment detection (GraphicalEnvironment)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57488,7 +57538,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::GraphicalEnvironment::method::detect@4958ac472ddc",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Linux/FreeBSD Wayland/X11 environment probing; non-Linux variants are empty. Windows platform returns detect() only for the windowed Linux path.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: Linux/FreeBSD windowing environment detection (GraphicalEnvironment)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57511,7 +57571,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::GraphicalEnvironment::method::detect@cccabeca6aab",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Linux/FreeBSD Wayland/X11 environment probing; non-Linux variants are empty. Windows platform returns detect() only for the windowed Linux path.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: Linux/FreeBSD windowing environment detection (GraphicalEnvironment)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57534,7 +57604,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::GraphicalEnvironment::method::detect@d139f2daf228",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Linux/FreeBSD Wayland/X11 environment probing; non-Linux variants are empty. Windows platform returns detect() only for the windowed Linux path.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: Linux/FreeBSD windowing environment detection (GraphicalEnvironment)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57557,7 +57637,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::GraphicalEnvironment::method::guess_compositor",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Linux/FreeBSD Wayland/X11 environment probing; non-Linux variants are empty. Windows platform returns detect() only for the windowed Linux path.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: Linux/FreeBSD windowing environment detection (GraphicalEnvironment)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58539,7 +58629,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::activate",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Window-level Command.ACTIVATE brings a window to front; no app-level activate with ignoring_other_apps.",
+        "implementation": [
+          {
+            "path": "src/platform/windowing.c3",
+            "detail": "Command.ACTIVATE"
+          },
+          {
+            "path": "src/ui/window/desktop_controls.c3",
+            "detail": "Host.window_command"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/window_controls.c3",
+            "detail": "window_command"
+          },
+          {
+            "path": "tests/unit/window_controls.c3",
+            "detail": "window controls"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58559,7 +58672,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::active_window",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "App.active_window returns the active window handle.",
+        "implementation": [
+          {
+            "path": "src/core/active_window.c3",
+            "detail": "App.active_window"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/active_window.c3",
+            "detail": "active window"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58579,7 +58707,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::add_recent_document",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Recent-documents list is a trait default no-op in pinned gpui_windows.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: not overridden by pinned gpui_windows (trait default); no Windows behavior to match"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58619,7 +58757,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::background_executor",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "No executor values: background jobs (priority queue, waker) and main-thread deferred/task polling are App methods, not handed out as executors.",
+        "implementation": [
+          {
+            "path": "src/core/background.c3",
+            "detail": "App background engine and priority queue"
+          },
+          {
+            "path": "src/core/background_priority.c3",
+            "detail": "BackgroundPriority"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/background.c3",
+            "detail": "background jobs"
+          },
+          {
+            "path": "tests/unit/tasks.c3",
+            "detail": "main-thread task polling"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58639,7 +58800,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::button_layout",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "macOS appearance override and Linux button layout: trait defaults in pinned gpui_windows.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: not overridden by pinned gpui_windows (trait default); no Windows behavior to match"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58659,7 +58830,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::can_select_mixed_files_and_dirs",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "OpenKind is exclusively FILES or FOLDERS (matches the Windows answer false), but there is no query method.",
+        "implementation": [
+          {
+            "path": "src/platform/services/values.c3",
+            "detail": "enum OpenKind"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/desktop_services.c3",
+            "detail": "path dialog options"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58739,7 +58925,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::displays",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "displays::capture yields a Snapshot of Info entries with count/info/copy.",
+        "implementation": [
+          {
+            "path": "src/platform/displays.c3",
+            "detail": "capture / Snapshot.count/info/copy"
+          },
+          {
+            "path": "src/platform/windows/displays.c3",
+            "detail": "Windows display enumeration"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/displays.c3",
+            "detail": "snapshot checks"
+          },
+          {
+            "path": "tests/platform/windows/displays.c3",
+            "detail": "Windows displays"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58759,7 +58968,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::foreground_executor",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "No executor values: background jobs (priority queue, waker) and main-thread deferred/task polling are App methods, not handed out as executors.",
+        "implementation": [
+          {
+            "path": "src/core/background.c3",
+            "detail": "App background engine and priority queue"
+          },
+          {
+            "path": "src/core/background_priority.c3",
+            "detail": "BackgroundPriority"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/background.c3",
+            "detail": "background jobs"
+          },
+          {
+            "path": "tests/unit/tasks.c3",
+            "detail": "main-thread task polling"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58779,7 +59011,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::gestures",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "PlatformGestures source is trait-default None in pinned gpui_windows.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: not overridden by pinned gpui_windows (trait default); no Windows behavior to match"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58799,7 +59041,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::get_menus",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Runtime.menus returns a MenuSnapshot of the stored model; no OwnedMenu tree type.",
+        "implementation": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "Runtime.menus / MenuSnapshot"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/application.c3",
+            "detail": "menu snapshot"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58839,7 +59096,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::hide",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "macOS app-hide/activation concepts: pinned Windows hide() is empty and hide_other_apps/unhide_other_apps are unimplemented.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58879,7 +59146,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::hide_other_apps",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "macOS app-hide/activation concepts: pinned Windows hide() is empty and hide_other_apps/unhide_other_apps are unimplemented.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58919,7 +59196,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::is_screen_capture_supported",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No screen-capture API: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58979,7 +59266,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::on_app_lifecycle",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Mobile app-lifecycle and memory-warning callbacks are trait defaults.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: mobile/web only (insets, soft keyboard, back, viewport, app lifecycle)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59019,7 +59316,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::on_displays_changed",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Per-window DISPLAY notices (Context.display_changed, observe_display) fire on monitor/DPI change; no app-level displays-changed callback.",
+        "implementation": [
+          {
+            "path": "src/ui/window/window_properties.c3",
+            "detail": "display_changed"
+          },
+          {
+            "path": "src/core/window_property_observation.c3",
+            "detail": "observe_display"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/window_properties.c3",
+            "detail": "display property observation"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59059,7 +59375,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::on_memory_warning",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Mobile app-lifecycle and memory-warning callbacks are trait defaults.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: mobile/web only (insets, soft keyboard, back, viewport, app lifecycle)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59079,7 +59405,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::on_open_urls",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No inbound open-URL callback: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59119,7 +59455,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::on_quit",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "QuitSubscription callbacks (adopt/subscribe) gate quit; application CallbackKind.QUIT delivers the request.",
+        "implementation": [
+          {
+            "path": "src/core/app_quit_callbacks.c3",
+            "detail": "quit callbacks"
+          },
+          {
+            "path": "src/platform/application/callbacks.c3",
+            "detail": "CallbackKind.QUIT subscription"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/app_quit.c3",
+            "detail": "quit callbacks"
+          },
+          {
+            "path": "tests/unit/application.c3",
+            "detail": "quit delivery"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59139,7 +59498,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::on_reopen",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Dock/taskbar reopen is a macOS concept; pinned Windows stores the callback without a Windows event source.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59179,7 +59548,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::on_system_sleep",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "CallbackKind.SYSTEM_SLEEP is delivered from the Windows power source.",
+        "implementation": [
+          {
+            "path": "src/platform/application/power.c3",
+            "detail": "power source polling"
+          },
+          {
+            "path": "src/platform/application/callbacks.c3",
+            "detail": "subscribe SYSTEM_SLEEP"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/application_power.c3",
+            "detail": "sleep delivery"
+          },
+          {
+            "path": "tests/unit/application.c3",
+            "detail": "power callbacks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59199,7 +59591,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::on_system_wake",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "CallbackKind.SYSTEM_WAKE is delivered from the Windows power source.",
+        "implementation": [
+          {
+            "path": "src/platform/application/power.c3",
+            "detail": "power source polling"
+          },
+          {
+            "path": "src/platform/application/callbacks.c3",
+            "detail": "subscribe SYSTEM_WAKE"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/application_power.c3",
+            "detail": "wake delivery"
+          },
+          {
+            "path": "tests/unit/application.c3",
+            "detail": "power callbacks"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59279,7 +59694,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::open_url",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "services Context.open_url launches a URL through ShellExecute.",
+        "implementation": [
+          {
+            "path": "src/platform/services/context.c3",
+            "detail": "Context.open_url"
+          },
+          {
+            "path": "src/platform/windows/services/shell.c3",
+            "detail": "open_target"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/desktop_services.c3",
+            "detail": "open_url"
+          },
+          {
+            "path": "tests/unit/desktop_services.c3",
+            "detail": "desktop services"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59299,7 +59737,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::open_window",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "desktop Host.open / open_options creates a native window with typed options.",
+        "implementation": [
+          {
+            "path": "src/ui/window/desktop_host.c3",
+            "detail": "Host.open"
+          },
+          {
+            "path": "src/ui/window/desktop_controls.c3",
+            "detail": "Host.open_options"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/window_controls.c3",
+            "detail": "window open"
+          },
+          {
+            "path": "tests/unit/window_controls.c3",
+            "detail": "open options"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59319,7 +59780,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::open_with_system",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Context.open_file opens a file with the default handler.",
+        "implementation": [
+          {
+            "path": "src/platform/services/context.c3",
+            "detail": "Context.open_file"
+          },
+          {
+            "path": "src/platform/windows/services/shell.c3",
+            "detail": "open_target"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/desktop_services.c3",
+            "detail": "open_file"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59359,7 +59839,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::perform_dock_menu_action",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No taskbar/dock menu: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59379,7 +59869,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::platform_info",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "platform::contracts has Capabilities flags and an OperatingSystem enum from the selected backend; no PlatformInfo value with OS/version fields.",
+        "implementation": [
+          {
+            "path": "src/platform/contracts.c3",
+            "detail": "struct Capabilities / enum OperatingSystem"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/accessibility.c3",
+            "detail": "platform::capabilities() reported by the Windows backend"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59439,7 +59944,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::primary_display",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Snapshot.primary returns the primary DisplayId (NO_PRIMARY fault when none).",
+        "implementation": [
+          {
+            "path": "src/platform/displays.c3",
+            "detail": "Snapshot.primary"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/displays.c3",
+            "detail": "primary display"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59459,7 +59979,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::prompt_for_new_path",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Host.save_path_async opens the save dialog with options.",
+        "implementation": [
+          {
+            "path": "src/ui/window/desktop_paths.c3",
+            "detail": "Host.save_path_async"
+          },
+          {
+            "path": "src/platform/windows/services/dialogs.c3",
+            "detail": "save dialog"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/async_paths.c3",
+            "detail": "async save path"
+          },
+          {
+            "path": "tests/platform/windows/desktop_services.c3",
+            "detail": "save dialog"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59479,7 +60022,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::prompt_for_paths",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Host.choose_paths_async opens the Windows multi-path file/folder dialog.",
+        "implementation": [
+          {
+            "path": "src/ui/window/desktop_paths.c3",
+            "detail": "Host.choose_paths_async"
+          },
+          {
+            "path": "src/platform/windows/services/dialogs.c3",
+            "detail": "file dialog"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/async_paths.c3",
+            "detail": "async paths"
+          },
+          {
+            "path": "tests/platform/windows/desktop_services.c3",
+            "detail": "path dialogs"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59499,7 +60065,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::quit",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Runtime.request_quit posts a deferred quit through the platform driver.",
+        "implementation": [
+          {
+            "path": "src/platform/application/lifecycle.c3",
+            "detail": "Runtime.request_quit / post_quit"
+          },
+          {
+            "path": "src/platform/windows/application/lifecycle.c3",
+            "detail": "post_quit"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/application.c3",
+            "detail": "quit request"
+          },
+          {
+            "path": "tests/platform/windows/application.c3",
+            "detail": "Windows quit"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59623,7 +60212,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::register_url_scheme",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No URL scheme registration: grep of src/ finds none (pinned Windows impl returns an unimplemented error).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59643,7 +60242,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::request_windowing",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "WindowingRequest switches Linux Wayland/X11 or headless modes; pinned Windows implementation only records the request.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59663,7 +60272,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::restart",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No restart(binary, args) API: grep of src/ finds no relaunch helper.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59683,7 +60302,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::reveal_path",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Context.reveal shows a path in Explorer.",
+        "implementation": [
+          {
+            "path": "src/platform/services/context.c3",
+            "detail": "Context.reveal"
+          },
+          {
+            "path": "src/platform/windows/services/shell.c3",
+            "detail": "reveal"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/desktop_services.c3",
+            "detail": "reveal"
+          },
+          {
+            "path": "tests/unit/desktop_services.c3",
+            "detail": "desktop services"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59703,7 +60345,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::run",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "application::Runtime.@run drives launch, event polling and finish on the main thread.",
+        "implementation": [
+          {
+            "path": "src/platform/application/lifecycle.c3",
+            "detail": "Runtime.start/@run/finish"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/application.c3",
+            "detail": "runtime lifecycle"
+          },
+          {
+            "path": "tests/platform/windows/application.c3",
+            "detail": "Windows application run"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59723,7 +60384,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::screen_capture_sources",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No screen-capture API: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59743,7 +60414,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::set_activation_policy",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "macOS app-hide/activation concepts: pinned Windows hide() is empty and hide_other_apps/unhide_other_apps are unimplemented.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59803,7 +60484,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::set_dock_menu",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No taskbar/dock menu: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59823,7 +60514,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::set_initial_windowing",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "WindowingRequest switches Linux Wayland/X11 or headless modes; pinned Windows implementation only records the request.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: Linux/Wayland client-side decoration, layer-shell and primary selection"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59843,7 +60544,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::set_menus",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Runtime.set_menus validates and stores a MenuModel and revision; the Windows backend publishes no native menu bar from it.",
+        "implementation": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "Runtime.set_menus / MenuModel"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/application.c3",
+            "detail": "menu model set/replace"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59863,7 +60579,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::set_window_appearance",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "macOS appearance override and Linux button layout: trait defaults in pinned gpui_windows.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: not overridden by pinned gpui_windows (trait default); no Windows behavior to match"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59923,7 +60649,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::text_system",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "TextSystem is the typed shaping/font owner reached through the App text service.",
+        "implementation": [
+          {
+            "path": "src/text/system/lifetime.c3",
+            "detail": "TextSystem init/clear/close"
+          },
+          {
+            "path": "src/core/app_text_service.c3",
+            "detail": "App text service"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/text_system.c3",
+            "detail": "text system lifecycle"
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "DirectWrite text system"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -59963,7 +60712,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::unhide_other_apps",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "macOS app-hide/activation concepts: pinned Windows hide() is empty and hide_other_apps/unhide_other_apps are unimplemented.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60003,7 +60762,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::window_appearance",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "AnyWindowHandle.window_appearance reads the OS light/dark appearance; App.system_preferences carries the snapshot.",
+        "implementation": [
+          {
+            "path": "src/ui/window/window_properties.c3",
+            "detail": "window_appearance"
+          },
+          {
+            "path": "src/core/system_preferences.c3",
+            "detail": "App.system_preferences"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/window_properties.c3",
+            "detail": "appearance"
+          },
+          {
+            "path": "tests/unit/preferences.c3",
+            "detail": "system preferences"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60023,7 +60805,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Platform::method::window_stack",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Z-order window stack is trait-default None in pinned gpui_windows.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: not overridden by pinned gpui_windows (trait default); no Windows behavior to match"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -66965,7 +67757,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::WindowVisibility::method::is_visible",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "WindowVisibility is a VISIBLE/HIDDEN enum with a checked query (Context.window_visibility); is_visible is the comparison with VISIBLE.",
+        "implementation": [
+          {
+            "path": "src/ui/window/window_property_values.c3",
+            "detail": "enum WindowVisibility"
+          },
+          {
+            "path": "src/ui/window/window_properties.c3",
+            "detail": "window_visibility query"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/window_properties.c3",
+            "detail": "visibility observation"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -164439,13 +165250,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 906,
+    "reviewed_items": 961,
     "statuses": {
-      "adapted": 462,
-      "missing": 302,
-      "out_of_scope": 29,
-      "partial": 113,
-      "unreviewed": 4271
+      "adapted": 479,
+      "missing": 311,
+      "out_of_scope": 50,
+      "partial": 121,
+      "unreviewed": 4216
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

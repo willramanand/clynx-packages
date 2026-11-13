@@ -189,13 +189,30 @@ Rust generic Point/Size/Bounds/Edges/Corners helpers; C3 has concrete float/ui v
 - [partial] geometry::Size::auto: no Size::full/auto constructors; compose percent(1) / zero Dimensions
 - [partial] geometry::Size::full: no Size::full/auto constructors; compose percent(1) / zero Dimensions
 
-## 8. Platform traits and Windows services
-Windows host, display, clipboard, window, input, accessibility and renderer services behind gpui::platform.
+## 8. Platform traits, Windows services and input handler
+Windows host services (notifications, restart, power, URLs, jump list, attention), window queries, IME handler requests, clipboard/image values. Ranked within the tier: most visible app features first.
 
+- [missing] platform::Platform::restart: no Platform::restart (relaunch the app with args)
+- [missing] platform::Platform::on_open_urls: no on_open_urls (deep-link delivery to a running app)
+- [missing] platform::Platform::perform_dock_menu_action: no taskbar jump-list tasks (dock menu) or perform_dock_menu_action
+- [missing] platform::Platform::register_url_scheme: no register_url_scheme
+- [missing] platform::Platform::set_dock_menu: no taskbar jump-list tasks (dock menu) or perform_dock_menu_action
+- [missing] platform::ActivityGuard::new: no ActivityGuard (release-on-drop guard for idle-sleep prevention)
+- [missing] platform::ActivityGuard::noop: no ActivityGuard (release-on-drop guard for idle-sleep prevention)
+- [partial] platform::Platform::set_menus: menu model stored and dispatched; no native Win32 app menu bar
+- [partial] platform::Platform::activate: window ACTIVATE only; no app-level activate(ignoring_other_apps)
+- [partial] platform::Platform::background_executor: no BackgroundExecutor/ForegroundExecutor values (App-owned jobs and tasks only)
+- [partial] platform::Platform::foreground_executor: no BackgroundExecutor/ForegroundExecutor values (App-owned jobs and tasks only)
+- [partial] platform::Platform::on_displays_changed: no app-level displays-changed callback (per-window display notice only)
+- [partial] platform::Platform::platform_info: Capabilities flags only; no PlatformInfo (OS name/version) value
 - [missing] geometry::Bounds::centered: no Bounds::centered / maximized from a display (window placement helpers)
 - [missing] geometry::Bounds::maximized: no Bounds::centered / maximized from a display (window placement helpers)
+- [partial] platform::Platform::get_menus: menu snapshot is a flat MenuModel, not OwnedMenu
+- [missing] platform::Platform::is_screen_capture_supported: no screen capture support query or sources
+- [missing] platform::Platform::screen_capture_sources: no screen capture support query or sources
+- [partial] platform::Platform::can_select_mixed_files_and_dirs: OpenKind exclusive FILES/FOLDERS; no can_select_mixed query
 
-## 9. Element lifecycle hooks and rendering internals
+## 9. Element lifecycle hooks, dispatcher, atlas and rendering internals
 Per-element request_layout/prepaint/paint/compute_style protocol and image caching.
 
 - [missing] elements::div::Div::image_cache: no per-element image_cache / dynamic prepaint order
@@ -209,5 +226,10 @@ Per-element request_layout/prepaint/paint/compute_style protocol and image cachi
 ## Out of scope (not ranked)
 Pinned items cfg-gated to other OSes, test-only, or not part of the Windows prototype surface. Recorded for completeness; no work implied.
 
+- Linux/FreeBSD windowing environment detection (GraphicalEnvironment) (7): platform::GraphicalEnvironment::apply_to, platform::GraphicalEnvironment::apply_to, platform::GraphicalEnvironment::apply_to, platform::GraphicalEnvironment::detect, platform::GraphicalEnvironment::detect, platform::GraphicalEnvironment::detect, platform::GraphicalEnvironment::guess_compositor
+- Linux/Wayland client-side decoration, layer-shell and primary selection (2): platform::Platform::request_windowing, platform::Platform::set_initial_windowing
 - debug_assertions-only overlay (debug, debug_below) (2): styled::Styled::debug, styled::Styled::debug_below
+- macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation) (5): platform::Platform::hide, platform::Platform::hide_other_apps, platform::Platform::on_reopen, platform::Platform::set_activation_policy, platform::Platform::unhide_other_apps
+- mobile/web only (insets, soft keyboard, back, viewport, app lifecycle) (2): platform::Platform::on_app_lifecycle, platform::Platform::on_memory_warning
+- not overridden by pinned gpui_windows (trait default); no Windows behavior to match (5): platform::Platform::add_recent_document, platform::Platform::button_layout, platform::Platform::gestures, platform::Platform::set_window_appearance, platform::Platform::window_stack
 - test or debug-assertions only helper (debug_selector) (2): elements::div::InteractiveElement::debug_selector, elements::div::InteractiveElement::debug_selector
