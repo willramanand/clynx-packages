@@ -286,10 +286,24 @@ class Checker:
             self.report(ALLOWLIST, 1, 'CFG', 'allowlist missing')
             return set()
         try:
-            data = json.loads(path.read_text(encoding='utf-8'))
+            text = path.read_text(encoding='utf-8-sig')
+            data = json.loads(text)
         except (OSError, ValueError) as e:
-            self.report(ALLOWLIST, 1, 'CFG', f'unreadable allowlist: {e}')
+            self.report(ALLOWLIST, getattr(e, 'lineno', 1), 'CFG', f'unreadable allowlist: {e}')
             return set()
+        lines = text.splitlines()
+        cursor = 0
+
+        def entry_line(name: object) -> int:
+            # Line of this entry's "module" key; entries match in order so duplicates get their own line.
+            nonlocal cursor
+            want = re.compile(r'"module"\s*:\s*' + re.escape(json.dumps(name))) if isinstance(name, str) \
+                else re.compile(r'\{')
+            for k in range(cursor, len(lines)):
+                if want.search(lines[k]):
+                    cursor = k + 1
+                    return k + 1
+            return 1
         if not isinstance(data, dict) or data.get('version') != 1 or not isinstance(data.get('modules'), list) \
                 or set(data) - {'version', 'modules', 'note'}:
             self.report(ALLOWLIST, 1, 'CFG', 'expected {"version":1,"modules":[...]} (optional "note")')
@@ -297,17 +311,18 @@ class Checker:
         allowed: set[str] = set()
         for entry in data['modules']:
             name = entry.get('module') if isinstance(entry, dict) else None
+            line = entry_line(name)
             if not isinstance(name, str) or set(entry) - {'module', 'note'}:
-                self.report(ALLOWLIST, 1, 'CFG', f'bad entry {entry!r}: need {{"module":..,"note":..}}')
+                self.report(ALLOWLIST, line, 'CFG', f'bad entry {entry!r}: need {{"module":..,"note":..}}')
                 continue
             parts = name.split('::')
             if any(is_under(name, r) for r in NEVER_PUBLIC_ROOTS) or is_under(name, 'platform::windows') \
                     or any(p in NEVER_PUBLIC_PARTS for p in parts):
-                self.report(ALLOWLIST, 1, 'CFG', f'{name} may never be public')
+                self.report(ALLOWLIST, line, 'CFG', f'{name} may never be public')
             elif name not in engine:
-                self.report(ALLOWLIST, 1, 'CFG', f'{name} is not an engine module under src/')
+                self.report(ALLOWLIST, line, 'CFG', f'{name} is not an engine module under src/')
             elif name in allowed:
-                self.report(ALLOWLIST, 1, 'CFG', f'{name} listed twice')
+                self.report(ALLOWLIST, line, 'CFG', f'{name} listed twice')
             else:
                 allowed.add(name)
         return allowed

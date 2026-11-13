@@ -76,7 +76,8 @@ class AllowlistTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / 'tree'
             shutil.copytree(FIXTURES / 'ok', root)
-            (root / layers.ALLOWLIST).write_text(json.dumps({'version': 1, 'modules': modules}), encoding='utf-8')
+            (root / layers.ALLOWLIST).write_text(json.dumps({'version': 1, 'modules': modules}, indent=2),
+                                                 encoding='utf-8')
             return layers.Checker(root).run()
 
     def test_never_public_modules_rejected(self):
@@ -84,6 +85,16 @@ class AllowlistTests(unittest.TestCase):
             with self.subTest(name=name):
                 out = self.check_with_allowlist([{'module': 'ui::elements', 'note': ''}, {'module': name, 'note': ''}])
                 self.assertTrue(any(' CFG ' in line and name in line for line in out), out)
+
+    def test_cfg_errors_report_entry_line(self):
+        # indent=2: entry 1 spans lines 4-7, entry 2's "module" key is on line 9.
+        first = {'module': 'ui::elements', 'note': ''}
+        for second, message in (({'module': 'gpu', 'note': ''}, 'may never be public'),
+                                ({'module': 'ui::elements', 'note': ''}, 'listed twice')):
+            with self.subTest(message=message):
+                out = self.check_with_allowlist([first, second])
+                self.assertEqual([line for line in out if ' CFG ' in line],
+                                 [f'{layers.ALLOWLIST}:9 CFG {second["module"]} {message}'])
 
     def test_unknown_module_rejected(self):
         out = self.check_with_allowlist([{'module': 'ui::elements', 'note': ''}, {'module': 'ui::nope', 'note': ''}])
