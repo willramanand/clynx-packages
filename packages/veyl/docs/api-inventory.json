@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "0de0bfd86ca3dfd1c580617059dc854bbad08c996cc588cd0ba2b1e5939afa4c",
+  "parity_map_digest": "0be59663dcd14629234add6712de3582f56be55c0621d0c4e8c63d2fa7f31ed6",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -56463,7 +56463,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardItem::method::entries",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Item.count and Item.entry(index) enumerate entries with EntryInfo.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "Item.count / Item.entry"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "entry enumeration"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56483,7 +56498,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardItem::method::into_entries",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Entries are read one at a time (count/entry/copy_*); there is no consuming entry iterator.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "Item.count / entry / copy_*"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "entry enumeration"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56505,7 +56535,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardItem::method::metadata",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Item.text / Item.metadata copy the first text entry and its metadata.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "Item.text / Item.metadata"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "text and metadata copy"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard items"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56525,7 +56574,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardItem::method::new_image",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "encoded_image(registry, format, bytes) and png(registry, owner) build image Items.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "encoded_image / png"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "image item"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard images"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56545,7 +56613,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardItem::method::new_string",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "clipboard_items text(registry, value, metadata) builds a text Item with optional metadata.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "text(registry,value,metadata)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "text item"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard items"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56565,7 +56652,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardItem::method::new_string_with_json_metadata",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Text items carry a String metadata value; there is no serialize-to-JSON helper.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "text(registry,value,metadata)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "text item with metadata"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56585,7 +56687,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardItem::method::new_string_with_metadata",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "clipboard_items text(registry, value, metadata) builds a text Item with optional metadata.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "text(registry,value,metadata)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "text item"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard items"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56605,7 +56726,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardItem::method::text",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Item.text / Item.metadata copy the first text entry and its metadata.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "Item.text / Item.metadata"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "text and metadata copy"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard items"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56725,7 +56865,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardString::method::into_text",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text entries are built with text(registry, value, metadata) and read with Item.text / copy_text.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "text / Item.text"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "text item"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard items"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56745,7 +56904,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardString::method::metadata_json",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No JSON metadata (de)serialization: metadata is a plain String; grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56765,7 +56934,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardString::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text entries are built with text(registry, value, metadata) and read with Item.text / copy_text.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "text / Item.text"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "text item"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard items"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56785,7 +56973,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardString::method::text",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Text entries are built with text(registry, value, metadata) and read with Item.text / copy_text.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "text / Item.text"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "text item"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard items"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56807,7 +57014,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardString::method::text_hash",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "clipboard_items hash.c3 hashes text privately for metadata/own-write detection; no public text_hash.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/hash.c3",
+            "detail": "text_hash (private)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "clipboard own-write detection"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56827,7 +57049,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ClipboardString::method::with_json_metadata",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No JSON metadata (de)serialization: metadata is a plain String; grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57868,7 +58100,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Image::method::bytes",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "EntryInfo.image_format and Item.copy_image_bytes expose the format and encoded bytes of an image entry.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/values.c3",
+            "detail": "EntryInfo.image_format"
+          },
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "Item.copy_image_bytes"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "image entry"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard images"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57888,7 +58143,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Image::method::empty",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No shared Image object with ids or asset cache removal: images are image::Owner leases in a registry.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57908,7 +58173,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Image::method::format",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "EntryInfo.image_format and Item.copy_image_bytes expose the format and encoded bytes of an image entry.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/values.c3",
+            "detail": "EntryInfo.image_format"
+          },
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "Item.copy_image_bytes"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "image entry"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard images"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57928,7 +58216,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Image::method::from_bytes",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "EncodedImage{format,bytes} plus clipboard encoded_image(registry, format, bytes) carry encoded image bytes; there is no standalone Image value.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/values.c3",
+            "detail": "struct EncodedImage"
+          },
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "encoded_image"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "encoded image"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard images"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57948,7 +58259,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Image::method::get_render_image",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Item.decode_image(index, image registry) decodes into an image::Owner (QOI/PNG decode paths); no Arc<Image> asset-cache accessors and SVG rendering is separate.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "Item.decode_image"
+          },
+          {
+            "path": "src/assets/image.c3",
+            "detail": "image Owner / rgba"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "decode_image"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard images"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57968,7 +58302,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Image::method::id",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No shared Image object with ids or asset cache removal: images are image::Owner leases in a registry.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -57990,7 +58334,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Image::method::is_asset_cached",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "cfg(test / test-support) accessor.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: test-support only (cfg test / test-support / bench-support)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58010,7 +58364,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Image::method::remove_asset",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No shared Image object with ids or asset cache removal: images are image::Owner leases in a registry.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58030,7 +58394,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Image::method::to_image_data",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Item.decode_image(index, image registry) decodes into an image::Owner (QOI/PNG decode paths); no Arc<Image> asset-cache accessors and SVG rendering is separate.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "Item.decode_image"
+          },
+          {
+            "path": "src/assets/image.c3",
+            "detail": "image Owner / rgba"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "decode_image"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard images"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58050,7 +58437,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::Image::method::use_render_image",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Item.decode_image(index, image registry) decodes into an image::Owner (QOI/PNG decode paths); no Arc<Image> asset-cache accessors and SVG rendering is separate.",
+        "implementation": [
+          {
+            "path": "src/platform/clipboard_items/item.c3",
+            "detail": "Item.decode_image"
+          },
+          {
+            "path": "src/assets/image.c3",
+            "detail": "image Owner / rgba"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/clipboard_items.c3",
+            "detail": "decode_image"
+          },
+          {
+            "path": "tests/platform/windows/clipboard_items.c3",
+            "detail": "Windows clipboard images"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58070,7 +58480,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ImageFormat::method::extension",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "ImageFormat is a bare enum (PNG..PNM); no mime-type or extension helpers: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58090,7 +58510,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ImageFormat::method::from_mime_type",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "ImageFormat is a bare enum (PNG..PNM); no mime-type or extension helpers: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58110,7 +58540,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::ImageFormat::method::mime_type",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "ImageFormat is a bare enum (PNG..PNM); no mime-type or extension helpers: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58310,7 +58750,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::accepts_text_input",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Handlers answer Kind.ACCEPTS_INPUT via Control.accept.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.ACCEPTS_INPUT"
+          },
+          {
+            "path": "src/ui/input_handler/handler.c3",
+            "detail": "Control.accept"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "accepts input"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58330,7 +58789,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::apple_press_and_hold_enabled",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "macOS press-and-hold accent popup preference.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58350,7 +58819,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::bounds_for_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Handlers reply to Kind.BOUNDS_FOR_RANGE via Control.bounds.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.BOUNDS_FOR_RANGE"
+          },
+          {
+            "path": "src/ui/input_handler/handler.c3",
+            "detail": "Control.bounds"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "bounds for range"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58370,7 +58858,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::character_index_for_point",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Handlers reply to Kind.INDEX_FOR_POINT via Control.index.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.INDEX_FOR_POINT"
+          },
+          {
+            "path": "src/ui/input_handler/handler.c3",
+            "detail": "Control.index"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "index for point"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58390,7 +58897,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::element_bounds",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "The host supplies element bounds as Request.element_bounds when it invokes the handler; there is no handler query for them.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "struct Request.element_bounds"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "requests with element bounds"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58410,7 +58932,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::marked_text_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Handlers reply to Kind.MARKED_RANGE via Control.range.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.MARKED_RANGE"
+          },
+          {
+            "path": "src/ui/input_handler/handler.c3",
+            "detail": "Control.range"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "marked range"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58430,7 +58971,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::paste",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No paste entry point on the input handler: C3 text fields paste through the clipboard service, not an IME request kind.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58450,7 +59001,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::prefers_ime_for_printable_keys",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No prefers-IME-for-printable-keys request kind.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58470,7 +59031,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::replace_and_mark_text_in_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Handlers handle Kind.REPLACE_AND_MARK.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.REPLACE_AND_MARK"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "replace and mark"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58490,7 +59066,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::replace_text_in_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Handlers handle Kind.REPLACE_TEXT.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.REPLACE_TEXT"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "replace text"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58510,7 +59101,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::selected_text_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Handlers reply to Kind.SELECTED_RANGE via Control.selected.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.SELECTED_RANGE"
+          },
+          {
+            "path": "src/ui/input_handler/handler.c3",
+            "detail": "Control.selected"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "selected range"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58530,7 +59140,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::selection_bounds_for_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Handlers reply to Kind.SELECTION_BOUNDS via Control.rectangles.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.SELECTION_BOUNDS"
+          },
+          {
+            "path": "src/ui/input_handler/handler.c3",
+            "detail": "Control.rectangles"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "selection bounds"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58550,7 +59179,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::set_selected_text_range",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No SET_SELECTED request kind in ui::input_handler::Kind.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58570,7 +59209,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::text_for_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Handlers reply to Kind.TEXT_FOR_RANGE via Control.text with the adjusted range.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.TEXT_FOR_RANGE"
+          },
+          {
+            "path": "src/ui/input_handler/handler.c3",
+            "detail": "Control.text"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "text for range"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58590,7 +59248,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::text_input_configuration",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "The focused handler configuration is the typed input::TextInput returned by input_handler_configuration.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "input_handler_configuration"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host text input"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58610,7 +59283,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::text_input_editable_range",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No editable-range request kind.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58630,7 +59313,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::text_length_utf16",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No text length request kind.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58650,7 +59343,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::InputHandler::method::unmark_text",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Handlers handle Kind.UNMARK.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.UNMARK"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "unmark"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -63080,7 +63788,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::query_prefers_ime_for_printable_keys",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No prefers-IME-for-printable-keys request kind.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -63401,7 +64119,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::text_input_configuration",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "AnyWindowHandle.input_handler_configuration returns the typed TextInput settings; Host.text_input pushes them to the native window.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "input_handler_configuration"
+          },
+          {
+            "path": "src/ui/window/desktop_host.c3",
+            "detail": "Host.text_input"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host text input"
+          },
+          {
+            "path": "tests/platform/windows/composing_field.c3",
+            "detail": "composing field"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -63423,7 +64164,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::text_input_editable_range",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No editable-range request kind.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -67651,7 +68402,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PromptButton::method::cancel",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "services button(text, ButtonKind) builds OK, CANCEL or OTHER buttons.",
+        "implementation": [
+          {
+            "path": "src/platform/services/values.c3",
+            "detail": "fn button / ButtonKind"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/async_prompt.c3",
+            "detail": "prompt buttons"
+          },
+          {
+            "path": "tests/platform/windows/desktop_services.c3",
+            "detail": "prompt buttons"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -67671,7 +68441,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PromptButton::method::is_cancel",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "PromptButton.kind == ButtonKind.CANCEL.",
+        "implementation": [
+          {
+            "path": "src/platform/services/values.c3",
+            "detail": "struct PromptButton.kind"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/async_prompt.c3",
+            "detail": "cancel button"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -67691,7 +68476,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PromptButton::method::label",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "PromptButton.label.value returns the label text.",
+        "implementation": [
+          {
+            "path": "src/platform/services/values.c3",
+            "detail": "Label.value"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/async_prompt.c3",
+            "detail": "button labels"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -67711,7 +68511,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PromptButton::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "services button(text, ButtonKind) builds OK, CANCEL or OTHER buttons.",
+        "implementation": [
+          {
+            "path": "src/platform/services/values.c3",
+            "detail": "fn button / ButtonKind"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/async_prompt.c3",
+            "detail": "prompt buttons"
+          },
+          {
+            "path": "tests/platform/windows/desktop_services.c3",
+            "detail": "prompt buttons"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -67731,7 +68550,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PromptButton::method::ok",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "services button(text, ButtonKind) builds OK, CANCEL or OTHER buttons.",
+        "implementation": [
+          {
+            "path": "src/platform/services/values.c3",
+            "detail": "fn button / ButtonKind"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/async_prompt.c3",
+            "detail": "prompt buttons"
+          },
+          {
+            "path": "tests/platform/windows/desktop_services.c3",
+            "detail": "prompt buttons"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -69401,7 +70239,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::WindowBounds::method::centered",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No display-centered WindowBounds constructor: window_bounds(state, restore) takes explicit bounds; batch 1 notes automatic centering as open.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -168415,13 +169263,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 1181,
+    "reviewed_items": 1235,
     "statuses": {
-      "adapted": 547,
-      "missing": 360,
-      "out_of_scope": 124,
-      "partial": 150,
-      "unreviewed": 3996
+      "adapted": 575,
+      "missing": 376,
+      "out_of_scope": 126,
+      "partial": 158,
+      "unreviewed": 3942
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

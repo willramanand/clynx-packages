@@ -197,6 +197,10 @@ Windows host services (notifications, restart, power, URLs, jump list, attention
 - [missing] platform::Platform::restart: no Platform::restart (relaunch the app with args)
 - [missing] platform::Platform::set_app_identity: no set_app_identity (AppUserModelID for notifications and taskbar grouping)
 - [missing] platform::Platform::show_system_notification: no system (toast) notifications
+- [missing] platform::InputHandler::paste: no input-handler paste(ClipboardItem) entry point
+- [missing] platform::InputHandler::set_selected_text_range: no set_selected_text_range request
+- [missing] platform::InputHandler::text_input_editable_range: no text_input_editable_range request
+- [missing] platform::InputHandler::text_length_utf16: no text_length_utf16 request
 - [missing] platform::Platform::on_open_urls: no on_open_urls (deep-link delivery to a running app)
 - [missing] platform::Platform::perform_dock_menu_action: no taskbar jump-list tasks (dock menu) or perform_dock_menu_action
 - [missing] platform::Platform::register_url_scheme: no register_url_scheme
@@ -204,11 +208,13 @@ Windows host services (notifications, restart, power, URLs, jump list, attention
 - [missing] platform::Platform::update_jump_list: no Windows jump list (update_jump_list)
 - [missing] platform::PlatformInputHandler::paste: no input-handler paste(ClipboardItem) entry point
 - [missing] platform::PlatformInputHandler::set_selected_text_range: no set_selected_text_range request
+- [missing] platform::PlatformInputHandler::text_input_editable_range: no text_input_editable_range request
 - [missing] platform::PlatformInputHandler::text_length_utf16: no text_length_utf16 request
 - [missing] platform::PlatformWindow::play_system_bell: no play_system_bell
 - [missing] platform::PlatformWindow::request_attention: no request_attention (taskbar flash)
 - [missing] platform::ActivityGuard::new: no ActivityGuard (release-on-drop guard for idle-sleep prevention)
 - [missing] platform::ActivityGuard::noop: no ActivityGuard (release-on-drop guard for idle-sleep prevention)
+- [missing] platform::InputHandler::prefers_ime_for_printable_keys: no prefers_ime_for_printable_keys request
 - [missing] platform::Platform::on_keyboard_layout_change: no on_keyboard_layout_change callback
 - [missing] platform::Platform::on_power_mode_change: no power_mode (low-power/battery saver) query or change callback
 - [missing] platform::Platform::on_thermal_state_change: no thermal state / change callback
@@ -216,6 +222,7 @@ Windows host services (notifications, restart, power, URLs, jump list, attention
 - [missing] platform::Platform::prevent_idle_sleep: no prevent_idle_sleep (keep display/system awake during playback or long work)
 - [missing] platform::Platform::should_auto_hide_scrollbars: no should_auto_hide_scrollbars system preference
 - [missing] platform::Platform::thermal_state: no thermal state / change callback
+- [missing] platform::PlatformInputHandler::query_prefers_ime_for_printable_keys: no prefers_ime_for_printable_keys request
 - [missing] platform::PlatformWindow::capslock: no polled mouse_position / modifiers / capslock on the window
 - [missing] platform::PlatformWindow::is_hovered: no window hover status / on_hover_status_change
 - [missing] platform::PlatformWindow::modifiers: no polled mouse_position / modifiers / capslock on the window
@@ -226,6 +233,7 @@ Windows host services (notifications, restart, power, URLs, jump list, attention
 - [missing] platform::Platform::path_for_auxiliary_executable: no path_for_auxiliary_executable
 - [missing] platform::PlatformDisplay::default_bounds: no PlatformDisplay::default_bounds (centered default window rectangle)
 - [missing] platform::PlatformDisplay::uuid: no stable display uuid
+- [missing] platform::WindowBounds::centered: no WindowBounds::centered(size, display)
 - [partial] platform::Platform::activate: window ACTIVATE only; no app-level activate(ignoring_other_apps)
 - [partial] platform::Platform::background_executor: no BackgroundExecutor/ForegroundExecutor values (App-owned jobs and tasks only)
 - [partial] platform::Platform::foreground_executor: no BackgroundExecutor/ForegroundExecutor values (App-owned jobs and tasks only)
@@ -241,8 +249,17 @@ Windows host services (notifications, restart, power, URLs, jump list, attention
 - [partial] platform::PlatformWindow::take_input_handler: leased Handler registry; no per-window set/take handler pair
 - [missing] geometry::Bounds::centered: no Bounds::centered / maximized from a display (window placement helpers)
 - [missing] geometry::Bounds::maximized: no Bounds::centered / maximized from a display (window placement helpers)
+- [missing] platform::ImageFormat::extension: no ImageFormat mime_type/extension/from_mime_type helpers
+- [missing] platform::ImageFormat::from_mime_type: no ImageFormat mime_type/extension/from_mime_type helpers
+- [missing] platform::ImageFormat::mime_type: no ImageFormat mime_type/extension/from_mime_type helpers
 - [missing] platform::PlatformInputHandler::dispatch_input: no dispatch_input fallback to dispatch typed text
 - [missing] platform::PlatformInputHandler::focus_id: no PlatformInputHandler::focus_id
+- [partial] platform::ClipboardItem::new_string_with_json_metadata: metadata is a plain String; no JSON-serializing constructor
+- [partial] platform::Image::from_bytes: EncodedImage bytes for clipboard; no standalone Image::from_bytes
+- [partial] platform::Image::get_render_image: decode via Item.decode_image into registry Owner; no Image render-image cache accessors
+- [partial] platform::Image::to_image_data: decode via Item.decode_image into registry Owner; no Image render-image cache accessors
+- [partial] platform::Image::use_render_image: decode via Item.decode_image into registry Owner; no Image render-image cache accessors
+- [partial] platform::InputHandler::element_bounds: element bounds passed in requests, not queried
 - [partial] platform::Platform::get_menus: menu snapshot is a flat MenuModel, not OwnedMenu
 - [partial] platform::Platform::keyboard_mapper: mapping via Snapshot.map; no PlatformKeyboardMapper value
 - [partial] platform::PlatformInputHandler::element_bounds: element bounds passed in requests, not queried
@@ -251,11 +268,18 @@ Windows host services (notifications, restart, power, URLs, jump list, attention
 - [partial] platform::PlatformWindow::gpu_specs: no GpuSpecs (adapter/driver info) query
 - [partial] platform::PlatformWindow::on_close: release observers, not a window on_close once-callback
 - [partial] platform::PlatformWindow::on_input: polled input batches; no on_input callback
+- [missing] platform::ClipboardString::metadata_json: no JSON metadata helpers on clipboard text
+- [missing] platform::ClipboardString::with_json_metadata: no JSON metadata helpers on clipboard text
+- [missing] platform::Image::empty: no Image::empty / id / remove_asset
+- [missing] platform::Image::id: no Image::empty / id / remove_asset
+- [missing] platform::Image::remove_asset: no Image::empty / id / remove_asset
 - [missing] platform::Platform::is_screen_capture_supported: no screen capture support query or sources
 - [missing] platform::Platform::screen_capture_sources: no screen capture support query or sources
 - [missing] platform::ScreenCaptureSource::metadata: no screen capture source/stream types
 - [missing] platform::ScreenCaptureSource::stream: no screen capture source/stream types
 - [missing] platform::ScreenCaptureStream::metadata: no screen capture source/stream types
+- [partial] platform::ClipboardItem::into_entries: index-based entry reads; no consuming into_entries iterator
+- [partial] platform::ClipboardString::text_hash: text hash is private to clipboard_items
 - [partial] platform::DisplayId::new: DisplayId is snapshot-scoped {snapshot,index}; no DisplayId::new(u64)
 - [partial] platform::Platform::can_select_mixed_files_and_dirs: OpenKind exclusive FILES/FOLDERS; no can_select_mixed query
 - [partial] platform::PlatformWindow::a11y_update_window_bounds: bounds ride the frame publish; no separate bounds-update call
@@ -307,9 +331,9 @@ Pinned items cfg-gated to other OSes, test-only, or not part of the Windows prot
 - Linux/FreeBSD windowing environment detection (GraphicalEnvironment) (9): platform::GraphicalEnvironment::apply_to, platform::GraphicalEnvironment::apply_to, platform::GraphicalEnvironment::apply_to, platform::GraphicalEnvironment::detect, platform::GraphicalEnvironment::detect, platform::GraphicalEnvironment::detect, platform::GraphicalEnvironment::guess_compositor, platform::Platform::compositor_name, platform::Platform::graphical_environment
 - Linux/Wayland client-side decoration, layer-shell and primary selection (24): platform::Platform::read_from_primary, platform::Platform::request_windowing, platform::Platform::set_initial_windowing, platform::Platform::write_to_primary, platform::PlatformWindow::inner_window_bounds, platform::PlatformWindow::map_window, platform::PlatformWindow::request_decorations, platform::PlatformWindow::set_app_id, platform::PlatformWindow::set_client_corner_radii, platform::PlatformWindow::set_client_inset, platform::PlatformWindow::set_exclusive_edge, platform::PlatformWindow::set_exclusive_zone, platform::PlatformWindow::set_input_region, platform::PlatformWindow::show_window_menu, platform::PlatformWindow::start_window_move, platform::PlatformWindow::start_window_resize, platform::PlatformWindow::window_controls, platform::PlatformWindow::window_decorations, platform::Tiling::is_tiled, platform::Tiling::tiled, platform::WindowButton::id, platform::WindowButtonLayout::format, platform::WindowButtonLayout::linux_default, platform::WindowButtonLayout::parse
 - debug_assertions-only overlay (debug, debug_below) (2): styled::Styled::debug, styled::Styled::debug_below
-- macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation) (30): platform::Platform::hide, platform::Platform::hide_other_apps, platform::Platform::on_reopen, platform::Platform::read_from_find_pasteboard, platform::Platform::set_activation_policy, platform::Platform::unhide_other_apps, platform::Platform::write_credentials_if_not_exists, platform::Platform::write_to_find_pasteboard, platform::PlatformDispatcher::prevent_app_nap, platform::PlatformInputHandler::apple_press_and_hold_enabled, platform::PlatformWindow::is_simple_fullscreen, platform::PlatformWindow::merge_all_windows, platform::PlatformWindow::move_tab_to_new_window, platform::PlatformWindow::native_window_state, platform::PlatformWindow::on_merge_all_windows, platform::PlatformWindow::on_move_tab_to_new_window, platform::PlatformWindow::on_select_next_tab, platform::PlatformWindow::on_select_previous_tab, platform::PlatformWindow::on_toggle_tab_bar, platform::PlatformWindow::restore_native_window_state, platform::PlatformWindow::set_document_path, platform::PlatformWindow::set_edited, platform::PlatformWindow::set_tabbing_identifier, platform::PlatformWindow::set_traffic_light_position, platform::PlatformWindow::show_character_palette, platform::PlatformWindow::tab_bar_visible, platform::PlatformWindow::tabbed_windows, platform::PlatformWindow::titlebar_double_click, platform::PlatformWindow::toggle_simple_fullscreen, platform::PlatformWindow::toggle_window_tab_overview
+- macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation) (31): platform::InputHandler::apple_press_and_hold_enabled, platform::Platform::hide, platform::Platform::hide_other_apps, platform::Platform::on_reopen, platform::Platform::read_from_find_pasteboard, platform::Platform::set_activation_policy, platform::Platform::unhide_other_apps, platform::Platform::write_credentials_if_not_exists, platform::Platform::write_to_find_pasteboard, platform::PlatformDispatcher::prevent_app_nap, platform::PlatformInputHandler::apple_press_and_hold_enabled, platform::PlatformWindow::is_simple_fullscreen, platform::PlatformWindow::merge_all_windows, platform::PlatformWindow::move_tab_to_new_window, platform::PlatformWindow::native_window_state, platform::PlatformWindow::on_merge_all_windows, platform::PlatformWindow::on_move_tab_to_new_window, platform::PlatformWindow::on_select_next_tab, platform::PlatformWindow::on_select_previous_tab, platform::PlatformWindow::on_toggle_tab_bar, platform::PlatformWindow::restore_native_window_state, platform::PlatformWindow::set_document_path, platform::PlatformWindow::set_edited, platform::PlatformWindow::set_tabbing_identifier, platform::PlatformWindow::set_traffic_light_position, platform::PlatformWindow::show_character_palette, platform::PlatformWindow::tab_bar_visible, platform::PlatformWindow::tabbed_windows, platform::PlatformWindow::titlebar_double_click, platform::PlatformWindow::toggle_simple_fullscreen, platform::PlatformWindow::toggle_window_tab_overview
 - mobile/web only (insets, soft keyboard, back, viewport, app lifecycle) (13): platform::Platform::on_app_lifecycle, platform::Platform::on_memory_warning, platform::PlatformWindow::hide_soft_keyboard, platform::PlatformWindow::insets, platform::PlatformWindow::on_insets_changed, platform::PlatformWindow::on_visual_viewport_changed, platform::PlatformWindow::prepare_frame, platform::PlatformWindow::set_back_enabled, platform::PlatformWindow::set_back_handler, platform::PlatformWindow::show_soft_keyboard, platform::PlatformWindow::text_input_state_changed, platform::PlatformWindow::visual_viewport_bounds, platform::WindowInsets::effective
 - not overridden by pinned gpui_windows (trait default); no Windows behavior to match (10): platform::Platform::add_recent_document, platform::Platform::button_layout, platform::Platform::gestures, platform::Platform::set_window_appearance, platform::Platform::window_stack, platform::PlatformWindow::can_start_external_drag, platform::PlatformWindow::frame_waker, platform::PlatformWindow::schedule_frame, platform::PlatformWindow::set_text_input_configuration, platform::PlatformWindow::start_external_drag
 - raw HWND kept private by design (AGENTS.md: raw platform ABI stays private) (1): platform::PlatformWindow::get_raw_handle
 - test or debug-assertions only helper (debug_selector) (2): elements::div::InteractiveElement::debug_selector, elements::div::InteractiveElement::debug_selector
-- test-support only (cfg test / test-support / bench-support) (8): platform::PlatformAtlas::contains, platform::PlatformDispatcher::as_test, platform::PlatformDispatcher::as_threaded, platform::PlatformHeadlessRenderer::render_scene, platform::PlatformHeadlessRenderer::render_scene_to_image, platform::PlatformHeadlessRenderer::sprite_atlas, platform::PlatformWindow::as_test, platform::PlatformWindow::render_to_image
+- test-support only (cfg test / test-support / bench-support) (9): platform::Image::is_asset_cached, platform::PlatformAtlas::contains, platform::PlatformDispatcher::as_test, platform::PlatformDispatcher::as_threaded, platform::PlatformHeadlessRenderer::render_scene, platform::PlatformHeadlessRenderer::render_scene_to_image, platform::PlatformHeadlessRenderer::sprite_atlas, platform::PlatformWindow::as_test, platform::PlatformWindow::render_to_image
