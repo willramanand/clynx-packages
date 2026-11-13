@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "25fa9a25f8ee0c9423af46bb3981159392d44cab889a1f69e7b08a4e9e9e4206",
+  "parity_map_digest": "8e6c7be6439bbedeec5e7fa1db0fc84028ab7bfcda0b8ed56736680b3a508f22",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -55668,7 +55668,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::AtlasBackend::method::insert",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No AtlasBackend trait: C3 packs pages in concrete atlases.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -55688,7 +55698,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::AtlasBackend::method::remove",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "Atlases only reset/close whole pages; no per-key/tile removal.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -55708,7 +55728,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::AtlasKey::method::texture_kind",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No AtlasKey/AtlasTextureKind: atlases are separate concrete image and glyph atlases.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -55808,7 +55838,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::AtlasState::method::clear",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Atlas.reset clears an atlas; no generic AtlasState.clear with backend reset hook.",
+        "implementation": [
+          {
+            "path": "src/assets/atlas.c3",
+            "detail": "Atlas.reset"
+          },
+          {
+            "path": "src/text/glyph_atlas.c3",
+            "detail": "glyph atlas reset"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/glyph_atlas.c3",
+            "detail": "glyph atlas"
+          },
+          {
+            "path": "tests/unit/glyph_atlas_capacity.c3",
+            "detail": "atlas capacity"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -55828,7 +55881,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::AtlasState::method::contains",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No generic AtlasState type.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -55848,7 +55911,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::AtlasState::method::get_or_insert_with",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Glyph Atlas.prepare_glyph and image Atlas.prepare stage tiles for a snapshot/owner; no generic key-to-tile get_or_insert_with with a build callback.",
+        "implementation": [
+          {
+            "path": "src/text/glyph_atlas.c3",
+            "detail": "Atlas.prepare_glyph"
+          },
+          {
+            "path": "src/assets/atlas.c3",
+            "detail": "Atlas.prepare"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/glyph_atlas.c3",
+            "detail": "glyph atlas"
+          },
+          {
+            "path": "tests/unit/retained_atlas_services.c3",
+            "detail": "retained atlas"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -55868,7 +55954,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::AtlasState::method::new",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No generic AtlasState type.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -55888,7 +55984,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::AtlasState::method::remove",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "Atlases only reset/close whole pages; no per-key/tile removal.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56057,7 +56163,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::AtlasTextureList::method::drain",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No AtlasTextureList.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -56077,7 +56193,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::AtlasTextureList::method::iter_mut",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No AtlasTextureList.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -58544,7 +58670,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::NoopTextSystem::method::new",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No no-op text system: grep of src/ finds none (tests use support text systems).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -61459,7 +61595,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformAtlas::method::contains",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "cfg(test / test-support / bench-support) trait method.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: test-support only (cfg test / test-support / bench-support)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -61479,7 +61625,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformAtlas::method::get_or_insert_with",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Glyph Atlas.prepare_glyph and image Atlas.prepare stage tiles for a snapshot/owner; no generic key-to-tile get_or_insert_with with a build callback.",
+        "implementation": [
+          {
+            "path": "src/text/glyph_atlas.c3",
+            "detail": "Atlas.prepare_glyph"
+          },
+          {
+            "path": "src/assets/atlas.c3",
+            "detail": "Atlas.prepare"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/glyph_atlas.c3",
+            "detail": "glyph atlas"
+          },
+          {
+            "path": "tests/unit/retained_atlas_services.c3",
+            "detail": "retained atlas"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -61499,7 +61668,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformAtlas::method::remove",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "Atlases only reset/close whole pages; no per-key/tile removal.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -61521,7 +61700,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformDispatcher::method::as_test",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "cfg(test / test-support / bench-support) accessors.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: test-support only (cfg test / test-support / bench-support)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -61543,7 +61732,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformDispatcher::method::as_threaded",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "cfg(test / test-support / bench-support) accessors.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: test-support only (cfg test / test-support / bench-support)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -61740,7 +61939,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformDispatcher::method::increase_timer_resolution",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No idle-queue dispatch, idle budget, public monotonic now or timer-resolution guard: grep of src/ finds none.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -61820,7 +62029,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformDispatcher::method::prevent_app_nap",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "macOS App Nap prevention; trait default.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62314,7 +62533,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::accepts_text_input",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "input_request Kind.ACCEPTS_INPUT and has_input_handler answer whether a handler accepts input.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "input_request / has_input_handler"
+          },
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.ACCEPTS_INPUT"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "accepts input"
+          },
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62336,7 +62578,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::apple_press_and_hold_enabled",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "macOS press-and-hold accent popup preference.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "out-of-scope table row: macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62358,7 +62610,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::bounds_for_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "input_request Kind.BOUNDS_FOR_RANGE.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "input_request"
+          },
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.BOUNDS_FOR_RANGE"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "bounds for range"
+          },
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62380,7 +62655,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::character_index_for_point",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "input_request Kind.INDEX_FOR_POINT.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "input_request"
+          },
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.INDEX_FOR_POINT"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "index for point"
+          },
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62402,7 +62700,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::compute_ime_candidate_bounds",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "AnyWindowHandle.text_caret and Host.sync_text_input place IME candidates from the focused field caret; the composition/selection bounds combination is not a named helper.",
+        "implementation": [
+          {
+            "path": "src/ui/window/desktop_dpi.c3",
+            "detail": "text_caret / sync_text_input"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/desktop_dpi.c3",
+            "detail": "text caret"
+          },
+          {
+            "path": "tests/platform/windows/composing_field.c3",
+            "detail": "composing field"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62424,7 +62741,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::dispatch_input",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No handler-level dispatch of raw input text: key-text events route through the input pipeline.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62446,7 +62773,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::element_bounds",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "The host supplies element bounds as Request.element_bounds when it invokes the handler; there is no handler query for them.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "struct Request.element_bounds"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "requests with element bounds"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62468,7 +62810,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::focus_id",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No focus id accessor on the handler wrapper.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62490,7 +62842,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::ime_candidate_bounds",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "AnyWindowHandle.text_caret and Host.sync_text_input place IME candidates from the focused field caret; the composition/selection bounds combination is not a named helper.",
+        "implementation": [
+          {
+            "path": "src/ui/window/desktop_dpi.c3",
+            "detail": "text_caret / sync_text_input"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/desktop_dpi.c3",
+            "detail": "text caret"
+          },
+          {
+            "path": "tests/platform/windows/composing_field.c3",
+            "detail": "composing field"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62513,7 +62884,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::marked_text_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "input_request Kind.MARKED_RANGE.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "input_request"
+          },
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.MARKED_RANGE"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "marked range"
+          },
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62535,7 +62929,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::new",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Handlers are leased Handler values from ui::input_handler Registry (publish/clone/downgrade); no AsyncWindowContext-bound wrapper constructor.",
+        "implementation": [
+          {
+            "path": "src/ui/input_handler/handler.c3",
+            "detail": "Registry / Handler"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "input handler host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62557,7 +62966,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::paste",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No paste entry point on the input handler: C3 text fields paste through the clipboard service, not an IME request kind.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62579,7 +62998,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::query_accepts_focused_text_input",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "has_input_handler tells whether the focused window has a handler; no separate focused-element accepts query.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "has_input_handler"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62601,7 +63035,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::query_accepts_text_input",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "input_request Kind.ACCEPTS_INPUT and has_input_handler answer whether a handler accepts input.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "input_request / has_input_handler"
+          },
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.ACCEPTS_INPUT"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "accepts input"
+          },
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62645,7 +63102,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::replace_and_mark_text_in_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "input_request Kind.REPLACE_AND_MARK.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "input_request"
+          },
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.REPLACE_AND_MARK"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "replace and mark"
+          },
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62667,7 +63147,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::replace_text_in_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "input_request Kind.REPLACE_TEXT.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "input_request"
+          },
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.REPLACE_TEXT"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "replace text"
+          },
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62689,7 +63192,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::selected_bounds",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "AnyWindowHandle.text_caret and Host.sync_text_input place IME candidates from the focused field caret; the composition/selection bounds combination is not a named helper.",
+        "implementation": [
+          {
+            "path": "src/ui/window/desktop_dpi.c3",
+            "detail": "text_caret / sync_text_input"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/desktop_dpi.c3",
+            "detail": "text caret"
+          },
+          {
+            "path": "tests/platform/windows/composing_field.c3",
+            "detail": "composing field"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62711,7 +63233,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::selected_text_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "AnyWindowHandle.input_request with Kind.SELECTED_RANGE.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "input_request"
+          },
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.SELECTED_RANGE"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "selected range"
+          },
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62733,7 +63278,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::selection_bounds_for_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "input_request Kind.SELECTION_BOUNDS returns rectangles.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "input_request"
+          },
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.SELECTION_BOUNDS"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "selection bounds"
+          },
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62755,7 +63323,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::set_selected_text_range",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No SET_SELECTED request kind in ui::input_handler::Kind.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62778,7 +63356,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::text_for_range",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "input_request Kind.TEXT_FOR_RANGE with adjusted range reply.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "input_request"
+          },
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.TEXT_FOR_RANGE"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "text for range"
+          },
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62844,7 +63445,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::text_length_utf16",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No text length request kind.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch2.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62867,7 +63478,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformInputHandler::method::unmark_text",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "input_request Kind.UNMARK.",
+        "implementation": [
+          {
+            "path": "src/ui/window/input_handler.c3",
+            "detail": "input_request"
+          },
+          {
+            "path": "src/ui/input_handler/values.c3",
+            "detail": "Kind.UNMARK"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/input_handler_utf16.c3",
+            "detail": "unmark"
+          },
+          {
+            "path": "tests/unit/input_handler_host.c3",
+            "detail": "host"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62909,7 +63543,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::add_fonts",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "TextSystem.add_fonts / add_font_files load font bytes or files into the registry.",
+        "implementation": [
+          {
+            "path": "src/text/system/font_loading.c3",
+            "detail": "add_fonts / add_font_files"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/text_system.c3",
+            "detail": "font loading"
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "DirectWrite add fonts"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62929,7 +63582,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::advance",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "TextSystem.advance returns the glyph advance size.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "advance"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/glyph_queries.c3",
+            "detail": "glyph queries"
+          },
+          {
+            "path": "tests/unit/glyph_queries.c3",
+            "detail": "glyph queries"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62949,7 +63621,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::all_font_names",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "TextSystem.all_font_names returns a leased FontNames.",
+        "implementation": [
+          {
+            "path": "src/text/system/font_names.c3",
+            "detail": "all_font_names"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/text_system.c3",
+            "detail": "font names"
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Windows font names"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62969,7 +63660,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::font_id",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "TextSystem.font_id resolves a Font to a FontId.",
+        "implementation": [
+          {
+            "path": "src/text/system/lifetime.c3",
+            "detail": "TextSystem.font_id"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/text_system.c3",
+            "detail": "font ids"
+          },
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "Windows font ids"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -62989,7 +63699,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::font_metrics",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "TextSystem.font_metrics and font_measurements return per-font metrics.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "font_metrics / font_measurements"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/font_metrics.c3",
+            "detail": "font metrics"
+          },
+          {
+            "path": "tests/platform/windows/font_metrics.c3",
+            "detail": "Windows font metrics"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -63009,7 +63738,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::glyph_dilation_for_color",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Windows grayscale/subpixel handling adjusts coverage inside glyph raster and subpixel code; no public glyph dilation query.",
+        "implementation": [
+          {
+            "path": "src/platform/windows/subpixel.c3",
+            "detail": "subpixel handling"
+          },
+          {
+            "path": "src/platform/windows/glyph_raster.c3",
+            "detail": "raster params"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/grayscale_params_sdk.cpp",
+            "detail": "grayscale params"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -63029,7 +63777,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::glyph_for_char",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "TextSystem.glyph_for_char returns the GlyphId for a scalar.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "glyph_for_char"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/text_system.c3",
+            "detail": "glyph lookup"
+          },
+          {
+            "path": "tests/platform/windows/glyph_queries.c3",
+            "detail": "glyph queries"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -63049,7 +63816,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::glyph_raster_bounds",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "GlyphRasterInfo carries raster bounds in snapshots (shaped_glyph_raster).",
+        "implementation": [
+          {
+            "path": "src/platform/windows/glyph_raster.c3",
+            "detail": "shaped_glyph_raster bounds"
+          },
+          {
+            "path": "src/text/glyph_snapshot.c3",
+            "detail": "GlyphRasterInfo"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/glyph_raster.c3",
+            "detail": "glyph raster"
+          },
+          {
+            "path": "tests/platform/windows/glyph_raster.c3",
+            "detail": "Windows glyph raster"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -63069,7 +63859,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::layout_line",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "text::line TextLine owner shapes a string with font runs and options.",
+        "implementation": [
+          {
+            "path": "src/text/line/owner.c3",
+            "detail": "TextLine owner"
+          },
+          {
+            "path": "src/text/line/cache_lookup.c3",
+            "detail": "line cache"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/fractional_text.c3",
+            "detail": "line layout"
+          },
+          {
+            "path": "tests/platform/windows/emoji_glyphs.c3",
+            "detail": "line layout"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -63089,7 +63902,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::prewarm_fonts",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "TextSystem.prewarm_fonts warms the given fonts.",
+        "implementation": [
+          {
+            "path": "src/text/system/prewarm.c3",
+            "detail": "prewarm_fonts"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/prewarm_fonts.c3",
+            "detail": "prewarm"
+          },
+          {
+            "path": "tests/platform/windows/prewarm_fonts.c3",
+            "detail": "Windows prewarm"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -63109,7 +63941,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::rasterize_glyph",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Layout.raster_glyph / TextLine.snapshot_shaped_glyph rasterize masks and COLR layers into a snapshot.",
+        "implementation": [
+          {
+            "path": "src/platform/windows/glyph_raster.c3",
+            "detail": "raster_glyph"
+          },
+          {
+            "path": "src/text/glyph_snapshot.c3",
+            "detail": "snapshot_shaped_glyph"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/glyph_raster.c3",
+            "detail": "glyph raster"
+          },
+          {
+            "path": "tests/platform/windows/glyph_raster.c3",
+            "detail": "Windows glyph raster"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -63129,7 +63984,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::recommended_rendering_mode",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Windows glyph raster calls IDWriteFontFace3 GetRecommendedRenderingMode internally; no public per-font TextRenderingMode query.",
+        "implementation": [
+          {
+            "path": "src/platform/windows/glyph_raster.c3",
+            "detail": "raster_recommend"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/glyph_raster.c3",
+            "detail": "raster mode coverage"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -63149,7 +64019,30 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::set_missing_glyph_sink",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Missing-glyph reporting hooks deliver missing-glyph reports to app callbacks.",
+        "implementation": [
+          {
+            "path": "src/platform/windows/missing_glyphs.c3",
+            "detail": "Windows missing glyph detection"
+          },
+          {
+            "path": "src/text/reporting/app_callbacks.c3",
+            "detail": "missing glyph callbacks"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/unit/missing_glyphs.c3",
+            "detail": "missing glyph reporting"
+          },
+          {
+            "path": "tests/unit/app_missing_glyphs.c3",
+            "detail": "app missing glyphs"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -63169,7 +64062,26 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::typographic_bounds",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "TextSystem.typographic_bounds returns glyph bounds for a scalar at a pixel size.",
+        "implementation": [
+          {
+            "path": "src/text/system/metrics.c3",
+            "detail": "typographic_bounds"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "tests/platform/windows/glyph_queries.c3",
+            "detail": "glyph queries"
+          },
+          {
+            "path": "tests/unit/glyph_queries.c3",
+            "detail": "glyph queries"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -167503,13 +168415,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 1126,
+    "reviewed_items": 1181,
     "statuses": {
-      "adapted": 525,
-      "missing": 344,
-      "out_of_scope": 119,
-      "partial": 138,
-      "unreviewed": 4051
+      "adapted": 548,
+      "missing": 360,
+      "out_of_scope": 124,
+      "partial": 149,
+      "unreviewed": 3996
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

@@ -202,6 +202,9 @@ Windows host services (notifications, restart, power, URLs, jump list, attention
 - [missing] platform::Platform::register_url_scheme: no register_url_scheme
 - [missing] platform::Platform::set_dock_menu: no taskbar jump-list tasks (dock menu) or perform_dock_menu_action
 - [missing] platform::Platform::update_jump_list: no Windows jump list (update_jump_list)
+- [missing] platform::PlatformInputHandler::paste: no input-handler paste(ClipboardItem) entry point
+- [missing] platform::PlatformInputHandler::set_selected_text_range: no set_selected_text_range request
+- [missing] platform::PlatformInputHandler::text_length_utf16: no text_length_utf16 request
 - [missing] platform::PlatformWindow::play_system_bell: no play_system_bell
 - [missing] platform::PlatformWindow::request_attention: no request_attention (taskbar flash)
 - [missing] platform::ActivityGuard::new: no ActivityGuard (release-on-drop guard for idle-sleep prevention)
@@ -229,13 +232,21 @@ Windows host services (notifications, restart, power, URLs, jump list, attention
 - [partial] platform::Platform::on_displays_changed: no app-level displays-changed callback (per-window display notice only)
 - [partial] platform::Platform::platform_info: Capabilities flags only; no PlatformInfo (OS name/version) value
 - [partial] platform::Platform::read_from_clipboard_async: clipboard read is synchronous; no async read Task / ClipboardReadError
+- [partial] platform::PlatformInputHandler::compute_ime_candidate_bounds: IME candidate bounds via text_caret; no named compute/selected bounds helpers
+- [partial] platform::PlatformInputHandler::ime_candidate_bounds: IME candidate bounds via text_caret; no named compute/selected bounds helpers
+- [partial] platform::PlatformInputHandler::selected_bounds: IME candidate bounds via text_caret; no named compute/selected bounds helpers
 - [partial] platform::PlatformWindow::on_request_frame: FrameScheduler handles, not a per-window request-frame callback with RequestFrameOptions
 - [partial] platform::PlatformWindow::set_input_handler: leased Handler registry; no per-window set/take handler pair
 - [partial] platform::PlatformWindow::take_input_handler: leased Handler registry; no per-window set/take handler pair
 - [missing] geometry::Bounds::centered: no Bounds::centered / maximized from a display (window placement helpers)
 - [missing] geometry::Bounds::maximized: no Bounds::centered / maximized from a display (window placement helpers)
+- [missing] platform::PlatformInputHandler::dispatch_input: no dispatch_input fallback to dispatch typed text
+- [missing] platform::PlatformInputHandler::focus_id: no PlatformInputHandler::focus_id
 - [partial] platform::Platform::get_menus: menu snapshot is a flat MenuModel, not OwnedMenu
 - [partial] platform::Platform::keyboard_mapper: mapping via Snapshot.map; no PlatformKeyboardMapper value
+- [partial] platform::PlatformInputHandler::element_bounds: element bounds passed in requests, not queried
+- [partial] platform::PlatformInputHandler::new: leased Handler publish; no PlatformInputHandler wrapper
+- [partial] platform::PlatformInputHandler::query_accepts_focused_text_input: no focused-text-input accepts query beyond has_input_handler
 - [partial] platform::PlatformWindow::gpu_specs: no GpuSpecs (adapter/driver info) query
 - [partial] platform::PlatformWindow::on_close: release observers, not a window on_close once-callback
 - [partial] platform::PlatformWindow::on_input: polled input batches; no on_input callback
@@ -257,21 +268,37 @@ Per-element request_layout/prepaint/paint/compute_style protocol and image cachi
 - [missing] elements::div::Div::with_dynamic_prepaint_order: no per-element image_cache / dynamic prepaint order
 - [missing] platform::PlatformDispatcher::dispatch_on_main_thread_when_idle: no idle-time dispatch, idle_time_remaining, public now() or timer-resolution guard
 - [missing] platform::PlatformDispatcher::idle_time_remaining: no idle-time dispatch, idle_time_remaining, public now() or timer-resolution guard
+- [missing] platform::PlatformDispatcher::increase_timer_resolution: no idle-time dispatch, idle_time_remaining, public now() or timer-resolution guard
 - [missing] platform::PlatformDispatcher::is_main_thread: no public is_main_thread query
 - [missing] platform::PlatformDispatcher::now: no idle-time dispatch, idle_time_remaining, public now() or timer-resolution guard
 - [partial] elements::div::Interactivity::compute_style: lifecycle is internal to Tree frame stages; no public per-element hook
 - [partial] elements::div::Interactivity::paint: lifecycle is internal to Tree frame stages; no public per-element hook
 - [partial] elements::div::Interactivity::prepaint: lifecycle is internal to Tree frame stages; no public per-element hook
 - [partial] elements::div::Interactivity::request_layout: lifecycle is internal to Tree frame stages; no public per-element hook
+- [partial] platform::AtlasState::get_or_insert_with: concrete prepare per atlas; no generic get_or_insert_with
+- [partial] platform::PlatformAtlas::get_or_insert_with: concrete prepare per atlas; no generic get_or_insert_with
 - [partial] platform::PlatformDispatcher::dispatch: background jobs with priority; no runnable dispatch
 - [partial] platform::PlatformDispatcher::dispatch_after: delay via Deferred/timers; no runnable dispatch_after
 - [partial] platform::PlatformDispatcher::dispatch_on_main_thread: main-thread delivery of job results; no runnable dispatch
 - [partial] platform::PlatformDispatcher::spawn_realtime: dedicated thread, not real-time priority
 - [partial] platform::PlatformWindow::sprite_atlas: atlases renderer-owned; no window PlatformAtlas accessor
+- [missing] platform::AtlasBackend::insert: no AtlasBackend (insert/remove) abstraction
+- [missing] platform::AtlasBackend::remove: no per-tile atlas remove
+- [missing] platform::AtlasKey::texture_kind: no AtlasKey::texture_kind
+- [missing] platform::AtlasState::contains: no generic AtlasState (new/contains)
+- [missing] platform::AtlasState::new: no generic AtlasState (new/contains)
+- [missing] platform::AtlasState::remove: no per-tile atlas remove
+- [missing] platform::AtlasTextureList::drain: no AtlasTextureList (drain/iter_mut)
+- [missing] platform::AtlasTextureList::iter_mut: no AtlasTextureList (drain/iter_mut)
+- [missing] platform::NoopTextSystem::new: no NoopTextSystem fallback
+- [missing] platform::PlatformAtlas::remove: no per-tile atlas remove
 - [missing] platform::PlatformFrameSignal::capture: no PlatformFrameSignal (frame-request timestamp and source capture)
 - [missing] platform::PlatformFrameSignal::new: no PlatformFrameSignal (frame-request timestamp and source capture)
 - [missing] platform::PlatformFrameSignal::record: no PlatformFrameSignal (frame-request timestamp and source capture)
 - [missing] platform::PlatformFrameSignal::take: no PlatformFrameSignal (frame-request timestamp and source capture)
+- [partial] platform::AtlasState::clear: Atlas.reset per atlas; no AtlasState.clear
+- [partial] platform::PlatformTextSystem::glyph_dilation_for_color: no public glyph_dilation_for_color
+- [partial] platform::PlatformTextSystem::recommended_rendering_mode: rendering mode recommended internally; no public query
 
 ## Out of scope (not ranked)
 Pinned items cfg-gated to other OSes, test-only, or not part of the Windows prototype surface. Recorded for completeness; no work implied.
@@ -279,9 +306,9 @@ Pinned items cfg-gated to other OSes, test-only, or not part of the Windows prot
 - Linux/FreeBSD windowing environment detection (GraphicalEnvironment) (9): platform::GraphicalEnvironment::apply_to, platform::GraphicalEnvironment::apply_to, platform::GraphicalEnvironment::apply_to, platform::GraphicalEnvironment::detect, platform::GraphicalEnvironment::detect, platform::GraphicalEnvironment::detect, platform::GraphicalEnvironment::guess_compositor, platform::Platform::compositor_name, platform::Platform::graphical_environment
 - Linux/Wayland client-side decoration, layer-shell and primary selection (24): platform::Platform::read_from_primary, platform::Platform::request_windowing, platform::Platform::set_initial_windowing, platform::Platform::write_to_primary, platform::PlatformWindow::inner_window_bounds, platform::PlatformWindow::map_window, platform::PlatformWindow::request_decorations, platform::PlatformWindow::set_app_id, platform::PlatformWindow::set_client_corner_radii, platform::PlatformWindow::set_client_inset, platform::PlatformWindow::set_exclusive_edge, platform::PlatformWindow::set_exclusive_zone, platform::PlatformWindow::set_input_region, platform::PlatformWindow::show_window_menu, platform::PlatformWindow::start_window_move, platform::PlatformWindow::start_window_resize, platform::PlatformWindow::window_controls, platform::PlatformWindow::window_decorations, platform::Tiling::is_tiled, platform::Tiling::tiled, platform::WindowButton::id, platform::WindowButtonLayout::format, platform::WindowButtonLayout::linux_default, platform::WindowButtonLayout::parse
 - debug_assertions-only overlay (debug, debug_below) (2): styled::Styled::debug, styled::Styled::debug_below
-- macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation) (28): platform::Platform::hide, platform::Platform::hide_other_apps, platform::Platform::on_reopen, platform::Platform::read_from_find_pasteboard, platform::Platform::set_activation_policy, platform::Platform::unhide_other_apps, platform::Platform::write_credentials_if_not_exists, platform::Platform::write_to_find_pasteboard, platform::PlatformWindow::is_simple_fullscreen, platform::PlatformWindow::merge_all_windows, platform::PlatformWindow::move_tab_to_new_window, platform::PlatformWindow::native_window_state, platform::PlatformWindow::on_merge_all_windows, platform::PlatformWindow::on_move_tab_to_new_window, platform::PlatformWindow::on_select_next_tab, platform::PlatformWindow::on_select_previous_tab, platform::PlatformWindow::on_toggle_tab_bar, platform::PlatformWindow::restore_native_window_state, platform::PlatformWindow::set_document_path, platform::PlatformWindow::set_edited, platform::PlatformWindow::set_tabbing_identifier, platform::PlatformWindow::set_traffic_light_position, platform::PlatformWindow::show_character_palette, platform::PlatformWindow::tab_bar_visible, platform::PlatformWindow::tabbed_windows, platform::PlatformWindow::titlebar_double_click, platform::PlatformWindow::toggle_simple_fullscreen, platform::PlatformWindow::toggle_window_tab_overview
+- macOS-only behavior (tabs, document, simple fullscreen, state restore, app hide, pasteboard, activation) (30): platform::Platform::hide, platform::Platform::hide_other_apps, platform::Platform::on_reopen, platform::Platform::read_from_find_pasteboard, platform::Platform::set_activation_policy, platform::Platform::unhide_other_apps, platform::Platform::write_credentials_if_not_exists, platform::Platform::write_to_find_pasteboard, platform::PlatformDispatcher::prevent_app_nap, platform::PlatformInputHandler::apple_press_and_hold_enabled, platform::PlatformWindow::is_simple_fullscreen, platform::PlatformWindow::merge_all_windows, platform::PlatformWindow::move_tab_to_new_window, platform::PlatformWindow::native_window_state, platform::PlatformWindow::on_merge_all_windows, platform::PlatformWindow::on_move_tab_to_new_window, platform::PlatformWindow::on_select_next_tab, platform::PlatformWindow::on_select_previous_tab, platform::PlatformWindow::on_toggle_tab_bar, platform::PlatformWindow::restore_native_window_state, platform::PlatformWindow::set_document_path, platform::PlatformWindow::set_edited, platform::PlatformWindow::set_tabbing_identifier, platform::PlatformWindow::set_traffic_light_position, platform::PlatformWindow::show_character_palette, platform::PlatformWindow::tab_bar_visible, platform::PlatformWindow::tabbed_windows, platform::PlatformWindow::titlebar_double_click, platform::PlatformWindow::toggle_simple_fullscreen, platform::PlatformWindow::toggle_window_tab_overview
 - mobile/web only (insets, soft keyboard, back, viewport, app lifecycle) (13): platform::Platform::on_app_lifecycle, platform::Platform::on_memory_warning, platform::PlatformWindow::hide_soft_keyboard, platform::PlatformWindow::insets, platform::PlatformWindow::on_insets_changed, platform::PlatformWindow::on_visual_viewport_changed, platform::PlatformWindow::prepare_frame, platform::PlatformWindow::set_back_enabled, platform::PlatformWindow::set_back_handler, platform::PlatformWindow::show_soft_keyboard, platform::PlatformWindow::text_input_state_changed, platform::PlatformWindow::visual_viewport_bounds, platform::WindowInsets::effective
 - not overridden by pinned gpui_windows (trait default); no Windows behavior to match (10): platform::Platform::add_recent_document, platform::Platform::button_layout, platform::Platform::gestures, platform::Platform::set_window_appearance, platform::Platform::window_stack, platform::PlatformWindow::can_start_external_drag, platform::PlatformWindow::frame_waker, platform::PlatformWindow::schedule_frame, platform::PlatformWindow::set_text_input_configuration, platform::PlatformWindow::start_external_drag
 - raw HWND kept private by design (AGENTS.md: raw platform ABI stays private) (1): platform::PlatformWindow::get_raw_handle
 - test or debug-assertions only helper (debug_selector) (2): elements::div::InteractiveElement::debug_selector, elements::div::InteractiveElement::debug_selector
-- test-support only (cfg test / test-support / bench-support) (5): platform::PlatformHeadlessRenderer::render_scene, platform::PlatformHeadlessRenderer::render_scene_to_image, platform::PlatformHeadlessRenderer::sprite_atlas, platform::PlatformWindow::as_test, platform::PlatformWindow::render_to_image
+- test-support only (cfg test / test-support / bench-support) (8): platform::PlatformAtlas::contains, platform::PlatformDispatcher::as_test, platform::PlatformDispatcher::as_threaded, platform::PlatformHeadlessRenderer::render_scene, platform::PlatformHeadlessRenderer::render_scene_to_image, platform::PlatformHeadlessRenderer::sprite_atlas, platform::PlatformWindow::as_test, platform::PlatformWindow::render_to_image
