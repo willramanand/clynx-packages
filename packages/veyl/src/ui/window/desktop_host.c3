@@ -76,7 +76,7 @@ fn windows::AnyWindowHandle? Host.open(&self, ui::views::AnyView* root, String t
     record.desktop={.driver=state.driver,.target=native,.needs_present=true};
     bind_property_source(state,handle);
     DpiSnapshot initial=capture_dpi(state,handle,{width,height})!;
-    (void)prepare_dpi_layout(state,handle,initial,false)!;
+    (void)prepare_dpi_layout(state,handle,initial,false)!;seed_native_lifecycle(handle);
     root.release()!;
     return handle;
 }
@@ -143,6 +143,8 @@ fn Step? consume_pending_poll(State* state,RoutedBatch* output) @private
     validate_logical_batch(&state.scratch,geometry)!;
     prepare_accessibility_demand(state,handle)!;
     (void)prepare_dpi_layout(state,handle,geometry,true)!;
+    if(record.remove_requested)return consume_pending_poll(state,output);
+    publish_native_lifecycle(state,handle)!;
     if(record.remove_requested)return consume_pending_poll(state,output);
     publish_committed_accessibility(state,handle)!;
     publish_host_properties(state,handle)!;

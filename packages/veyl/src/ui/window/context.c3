@@ -90,7 +90,11 @@ fn el::EventResult? AnyWindowHandle.dispatch_event(self, input::Event event)
     Record* record=context_data(context)!;
     gpui::WindowNoticePlan notices;
     if(event.kind==input::Kind.FOCUS_IN || event.kind==input::Kind.FOCUS_OUT)
-    {if(!event.valid())return input::INVALID_EVENT~;notices=prepare_activation_notice(self,event.kind==input::Kind.FOCUS_IN)!;}
+    {
+        if(!event.valid())return input::INVALID_EVENT~;bool active=event.kind==input::Kind.FOCUS_IN;
+        // Host windows: native activation already announced this state.
+        if(!record.desktop.target || record.tree.state.window_active!=active)notices=prepare_activation_notice(self,active)!;
+    }
     // Host has already applied queried final native geometry and reflowed.
     // Older queued RESIZE packets still traverse routing, but cannot dirty
     // that fresh layout before following logical pointer events in the batch.

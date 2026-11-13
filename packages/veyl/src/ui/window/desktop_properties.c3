@@ -16,6 +16,58 @@ fn void remember_property_sample(State* state,observed_windows::AnyWindowHandle 
     store.sample.known=true;store.sample.visible=native.visible;store.sample.minimized=native.minimized;
     store.sample.display=native.display_storage;store.sample.display_length=native.display_length;
     if(geometry_capture && state.pending_poll && same_dpi_window(state.pending_window,handle))store.held_sample=store.sample;
+    store.lifecycle={.known=true,.bounds=native.bounds,.scale=native.scale,.active=native.active,.minimized=native.minimized,.maximized=native.maximized,.fullscreen=native.fullscreen};
+}
+// Native bounds/activation producer. Pinned gpui_windows/src/events.rs
+// handle_move_msg/handle_size_msg/handle_dpi_changed_msg/handle_activate_msg
+// feed window.rs on_moved/on_resize -> bounds_changed and
+// on_active_status_change -> activation observers then bounds_changed, Zed
+// f0d896f2c18a543335eb155f729d36b624695591, Apache-2.0. C3 adaptation: the
+// Host compares one checked query per consumed batch with the last announced
+// sample, so a move+resize (or WM_DPICHANGED) burst queues one bounds notice.
+fn bool same_lifecycle_geometry(observed_windows::NativeLifecycleSample a,observed_windows::NativeLifecycleSample b) @private
+{
+    return a.bounds.x==b.bounds.x && a.bounds.y==b.bounds.y && a.bounds.width==b.bounds.width && a.bounds.height==b.bounds.height &&
+        a.scale==b.scale && a.minimized==b.minimized && a.maximized==b.maximized && a.fullscreen==b.fullscreen;
+}
+// Logical viewport/scale notices from apply_dpi already announce this sample's
+// geometry; activation stays pending for publish_native_lifecycle.
+fn void mark_lifecycle_geometry(observed_windows::Record* record) @private
+{
+    observed_windows::WindowPropertyStore* store=observed_windows::property_store(record);
+    if(!store.lifecycle.known)return;
+    observed_windows::NativeLifecycleSample next=store.lifecycle;
+    if(store.lifecycle_published.known)next.active=store.lifecycle_published.active;
+    store.lifecycle_published=next;
+}
+// Baseline after open: creation geometry/activation is not a change notice.
+fn void seed_native_lifecycle(observed_windows::AnyWindowHandle handle) @private
+{
+    observed_windows::WindowPropertyStore* store=observed_windows::property_store(observed_windows::access(handle)!!);
+    store.lifecycle_published=store.lifecycle;
+}
+fn void? publish_native_lifecycle(State* state,observed_windows::AnyWindowHandle handle) @private
+{
+    observed_windows::Record* record=target(state,handle)!;
+    observed_windows::WindowPropertyStore* store=observed_windows::property_store(record);
+    observed_windows::NativeLifecycleSample latest=store.lifecycle;
+    if(!latest.known)return;
+    if(!store.lifecycle_published.known){store.lifecycle_published=latest;return;}
+    bool activation=latest.active!=store.lifecycle_published.active;
+    if(!activation && same_lifecycle_geometry(latest,store.lifecycle_published))return;
+    if(activation)
+    {
+        // Source order: activation observers, then bounds_changed. The
+        // window-local active flag follows native activation (C3 window_focus).
+        observed_windows::Context context=observed_windows::begin_context(handle)!;defer observed_windows::end_context(context);
+        context.activation_changed(latest.active)!;
+    }
+    else
+    {
+        gpui::WindowNoticePlan plan=observed_windows::prepare_bounds_notice(handle,record.bounds)!;
+        handle.refresh()!;gpui::publish_window_notices(state.windows.app,plan);
+    }
+    (void)target(state,handle)!;store.lifecycle_published=latest;
 }
 fn void? collect_host_properties(State* state,observed_windows::AnyWindowHandle handle,uint interest,bool cached,observed_windows::WindowProperties* output) @private
 {

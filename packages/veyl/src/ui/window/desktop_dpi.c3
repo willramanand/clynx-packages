@@ -64,7 +64,7 @@ fn bool? apply_dpi(State* state,windows::AnyWindowHandle handle,DpiSnapshot snap
     record.tree.state.device_scale=snapshot.scale;
     record.tree.state.layout_dirty=true;record.dirty=true;
     record.bounds=bounds;record.desktop_size=snapshot.device;record.dpi_known=true;record.desktop.needs_present=true;
-    state.windows.app.dirty=true;gpui::publish_window_notices(state.windows.app,notices);return true;
+    state.windows.app.dirty=true;gpui::publish_window_notices(state.windows.app,notices);mark_lifecycle_geometry(record);return true;
 }
 fn bool? prepare_dpi_layout(State* state,windows::AnyWindowHandle handle,DpiSnapshot snapshot,bool require_layout) @private
 {
