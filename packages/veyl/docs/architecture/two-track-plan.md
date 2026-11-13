@@ -77,8 +77,7 @@ Mechanics:
 - Wired into `tools/check.ps1`, focused checks and frozen waves.
 
 Implementation notes (E-L done): `tools/check-layers.py` + `tests/tools/layers/{ok,r1..r9}` + `test_check_layers.py`;
-wired in `check.ps1` only. Focused (`check-portable.ps1`, no Python step) + frozen-wave hooks → ROADMAP box E-L2,
-owner = next build lane after E-L merge (files `tools/lib/verification-wave.ps1`, `tools/check-portable.ps1`). Allowlist v1
+wired in `check.ps1` at E-L; focused + frozen-wave wiring → E-L2 note below. Allowlist v1
 empty (E-A fills; CFG error on missing / never-public / unknown / duplicate entry). Full-repo scan ≈1.3-1.7 s (1327
 .c3 files). Mutation recursion-off → r4 green → test red. Engine roots = 17, not 16 (`image_cache`). Extra C3 facts
 used: per-item import attrs (`import a @norecurse, b;`, `:15177`), file without `module` = implicit module from
@@ -91,9 +90,15 @@ unterminated comment / contract / raw string → `LEX` violation (fail closed); 
 engine roots / `fw` banned; C includes resolved vs file dir, `src/`, `native/`, `framework/` → hit outside
 `include/ptah/` = R8. R9 also flags `.`, `tests`, globs, `tests/tools/layers`. CFG errors carry the entry's line.
 E-L2: `Invoke-LayerBoundaryCheck` (`tools/lib/verification-wave.ps1`) → live `check-portable.ps1` + `check-focused-runtime.ps1`
-once per run (before builds); `freeze-check-wave.ps1` gates before capture + stamps `layer_check:"passed"`;
-`Get-VerificationWave` rejects unstamped (pre-E-L2) waves → frozen suites never rescan live tree. `check.ps1` keeps own
-call, calls neither entry → no double run. Guard: `test_verification_wave` leak/unstamped case (red on old scripts).
+once per run (before builds); `freeze-check-wave.ps1` gates workspace before capture, rescans `inputs/` after
+capture (allowlist now captured; subset scan, closes gate→capture window), then stamps `layer_check:"passed"`;
+`Get-VerificationWave` rejects unstamped (pre-E-L2) waves → frozen suites never rescan live tree. Stamp = local
+staleness marker, hand-forgeable, not a trust boundary. `check.ps1` keeps own call, calls neither entry → no double
+run. python.ps1 loads lazily inside the gate → wave-lib callers/fixtures w/o Python untouched. Guards:
+`test_verification_wave` leak/unstamped, `test_focused_portable` gate-before-build / violation-stops / wave-skips for
+both entries (red on old scripts). Risk: inputs scan sees only captured `src/` → allowlist entry outside captured
+membership = CFG unknown at freeze (E-A: keep public modules in runtime sources). Freeze in a worktree with `.local`
+junction fails pre-existing (`#include` into `.local` → link-traversal refusal), unrelated to E-L2.
 
 ## E-R rename gpui_c3 → ptah
 When: sync point after `w15/15h`, `w15/15s2`, `w3/3b3` merge. No branch open during it. One lead-slotted session.
