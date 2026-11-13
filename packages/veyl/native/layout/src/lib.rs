@@ -159,14 +159,16 @@ fn solve_tree_boxes(parents: &[u32], styles: &[Style], intrinsic: &[Size<f32>],
         ids[index] = Some(id);
     }
     let ids: Vec<_> = ids.into_iter().map(Option::unwrap).collect();
-    layout_tree_boxes(&mut tree,&ids,available,callback,callback_context)
+    let depth = depths.iter().copied().max().unwrap_or(0);
+    layout_tree_boxes(&mut tree,&ids,depth,available,callback,callback_context)
 }
 // Shared by stateless oracle and retained adapter: identical measurement and
 // output admission, with no callback stored in the native tree.
-fn layout_tree_boxes(tree: &mut TaffyTree<(u32,Size<f32>)>, ids: &[taffy::tree::NodeId],
+// Taffy recursion depth tracks `depth`; stack::run keeps it off a short caller stack.
+fn layout_tree_boxes(tree: &mut TaffyTree<(u32,Size<f32>)>, ids: &[taffy::tree::NodeId], depth: usize,
     available: Size<AvailableSpace>, callback: MeasureFn, callback_context: *mut c_void) -> Result<Vec<BoxBounds>,i32> {
     let mut measurement_error = false;
-    tree.compute_layout_with_measure(ids[0], available, |input, _, context, style| {
+    stack::run(depth, || tree.compute_layout_with_measure(ids[0], available, |input, _, context, style| {
         taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, space| {
             let (node, intrinsic) = context.copied().unwrap_or_default();
             let Some(callback) = callback else {
@@ -186,7 +188,7 @@ fn layout_tree_boxes(tree: &mut TaffyTree<(u32,Size<f32>)>, ids: &[taffy::tree::
             }
             Size { width: result.width, height: result.height }
         })
-    }).map_err(|_| 2)?;
+    }))?.map_err(|_| 2)?;
     if measurement_error { return Err(4); }
     let mut output = Vec::with_capacity(ids.len());
     for &id in ids {
@@ -252,3 +254,4 @@ pub extern "C" fn gpui_taffy_probe_abi(field: u32) -> u32 {
 }
 
 mod rich;
+mod stack;

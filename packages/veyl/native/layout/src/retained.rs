@@ -96,7 +96,8 @@ impl Cache {
         self.parents=parents;self.metadata=metadata.to_vec();self.policy=Some(policy);
         let mut delivery=Delivery{callback,context,calls:0};
         self.stats[5]=self.stats[5].saturating_add(1);
-        let result=layout_tree_boxes(&mut self.tree,&self.ids,available,Some(deliver),&mut delivery as *mut _ as *mut c_void);
+        let depth=depths.iter().copied().max().unwrap_or(0);
+        let result=layout_tree_boxes(&mut self.tree,&self.ids,depth,available,Some(deliver),&mut delivery as *mut _ as *mut c_void);
         self.stats[4]=self.stats[4].saturating_add(delivery.calls);
         result
     }
@@ -341,5 +342,19 @@ mod tests {
             assert_eq!(gpui_c3_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),count as u32,&space,1.0,0,Some(measure),context,out.as_mut_ptr(),count as u32),0);
             gpui_c3_layout_cache_destroy(handle);
         }
+    }
+    #[test]
+    fn depth_limit_chain_solves_on_a_short_stack() {
+        // 256 KB cannot hold DEPTH_LIMIT Taffy levels (~3.3 KB each); without
+        // stack::run this thread overflows and aborts the test process.
+        let chain=std::thread::Builder::new().stack_size(256*1024).spawn(||{
+            let count=DEPTH_LIMIT+1;let mut cache=Cache::new();
+            let mut nodes=vec![packet(u32::MAX,0.0,0.0)];for i in 1..count{nodes.push(packet(i as u32-1,0.0,0.0));}
+            let meta=vec![MeasureMeta{dynamic:0,width:4.0,height:2.0};count];
+            let mut sample=Sample{sizes:vec![Size{width:4.0,height:2.0};count],fail:false};
+            let out=solve(&mut cache,&nodes,&meta,&mut sample);
+            (out.len(),out[count-1].bounds.width,out[0].bounds.height)
+        }).unwrap().join().unwrap();
+        assert_eq!(chain,(DEPTH_LIMIT+1,4.0,2.0));
     }
 }
