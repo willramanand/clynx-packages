@@ -235,6 +235,7 @@ Windows host services (notifications, restart, power, URLs, jump list, attention
 - [partial] platform::PlatformInputHandler::compute_ime_candidate_bounds: IME candidate bounds via text_caret; no named compute/selected bounds helpers
 - [partial] platform::PlatformInputHandler::ime_candidate_bounds: IME candidate bounds via text_caret; no named compute/selected bounds helpers
 - [partial] platform::PlatformInputHandler::selected_bounds: IME candidate bounds via text_caret; no named compute/selected bounds helpers
+- [partial] platform::PlatformTextSystem::set_missing_glyph_sink: missing-glyph callback delivery exists; Windows sink is a no-op (no detection)
 - [partial] platform::PlatformWindow::on_request_frame: FrameScheduler handles, not a per-window request-frame callback with RequestFrameOptions
 - [partial] platform::PlatformWindow::set_input_handler: leased Handler registry; no per-window set/take handler pair
 - [partial] platform::PlatformWindow::take_input_handler: leased Handler registry; no per-window set/take handler pair

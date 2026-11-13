@@ -20721,31 +20721,6 @@
       ]
     },
     {
-      "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::set_missing_glyph_sink",
-      "status": "adapted",
-      "reason": "Missing-glyph reporting hooks deliver missing-glyph reports to app callbacks.",
-      "implementation": [
-        {
-          "path": "src/platform/windows/missing_glyphs.c3",
-          "detail": "Windows missing glyph detection"
-        },
-        {
-          "path": "src/text/reporting/app_callbacks.c3",
-          "detail": "missing glyph callbacks"
-        }
-      ],
-      "evidence": [
-        {
-          "path": "tests/unit/missing_glyphs.c3",
-          "detail": "missing glyph reporting"
-        },
-        {
-          "path": "tests/unit/app_missing_glyphs.c3",
-          "detail": "app missing glyphs"
-        }
-      ]
-    },
-    {
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::all_font_names",
       "status": "adapted",
       "reason": "TextSystem.all_font_names returns a leased FontNames.",
@@ -21670,6 +21645,31 @@
         {
           "path": "tests/unit/input_handler_host.c3",
           "detail": "host"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::set_missing_glyph_sink",
+      "status": "partial",
+      "reason": "App.on_missing_glyphs is a bounded typed callback adaptation with main-thread delivery; the Windows sink remains a no-op, so glyph detection is not established and injected-report tests do not cover it.",
+      "implementation": [
+        {
+          "path": "src/text/reporting/app_callbacks.c3",
+          "detail": "missing glyph callbacks"
+        },
+        {
+          "path": "src/platform/windows/missing_glyphs.c3",
+          "detail": "Windows sink (no-op)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/missing_glyphs.c3",
+          "detail": "missing glyph reporting (injected reports)"
+        },
+        {
+          "path": "tests/unit/app_missing_glyphs.c3",
+          "detail": "app missing glyphs"
         }
       ]
     }

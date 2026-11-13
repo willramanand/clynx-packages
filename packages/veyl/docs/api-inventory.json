@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "8e6c7be6439bbedeec5e7fa1db0fc84028ab7bfcda0b8ed56736680b3a508f22",
+  "parity_map_digest": "0de0bfd86ca3dfd1c580617059dc854bbad08c996cc588cd0ba2b1e5939afa4c",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -64019,23 +64019,23 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform.rs::PlatformTextSystem::method::set_missing_glyph_sink",
-      "status": "adapted",
+      "status": "partial",
       "review": {
-        "reason": "Missing-glyph reporting hooks deliver missing-glyph reports to app callbacks.",
+        "reason": "App.on_missing_glyphs is a bounded typed callback adaptation with main-thread delivery; the Windows sink remains a no-op, so glyph detection is not established and injected-report tests do not cover it.",
         "implementation": [
-          {
-            "path": "src/platform/windows/missing_glyphs.c3",
-            "detail": "Windows missing glyph detection"
-          },
           {
             "path": "src/text/reporting/app_callbacks.c3",
             "detail": "missing glyph callbacks"
+          },
+          {
+            "path": "src/platform/windows/missing_glyphs.c3",
+            "detail": "Windows sink (no-op)"
           }
         ],
         "evidence": [
           {
             "path": "tests/unit/missing_glyphs.c3",
-            "detail": "missing glyph reporting"
+            "detail": "missing glyph reporting (injected reports)"
           },
           {
             "path": "tests/unit/app_missing_glyphs.c3",
@@ -168417,10 +168417,10 @@
     "review_eligible_candidates": 4166,
     "reviewed_items": 1181,
     "statuses": {
-      "adapted": 548,
+      "adapted": 547,
       "missing": 360,
       "out_of_scope": 124,
-      "partial": 149,
+      "partial": 150,
       "unreviewed": 3996
     },
     "skipped_records": 1579,
