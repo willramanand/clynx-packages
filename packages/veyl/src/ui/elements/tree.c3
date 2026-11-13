@@ -308,6 +308,7 @@ struct State @private
     ui::drag::Point drag_preview_position;
     uint drag_preview_root;ui::drag::Registry* drag_preview_registry;
     CursorTree* cursors;
+    StateStore* element_states; bool closing;
     SemanticTree* semantics;
     ListenerTree* listeners;
     FileSession* file_drop;
@@ -483,6 +484,14 @@ fn void? Tree.close(&self)
 {
     State* state = validate_tree(self)!;
     if (state.active || state.key_consumer || listener_tree_busy(self)) return FRAME_BUSY~;
+    // A borrowed element state value or a running state dispose() must not
+    // see its storage freed underneath it; close never reenters itself.
+    if (state.closing || element_states_busy(state)) return FRAME_BUSY~;
+    state.closing=true;
+    defer catch state.closing=false;
+    // Element state dispose() runs first, against an otherwise intact tree;
+    // closing refuses Tree.close and Frame begin from inside it.
+    close_element_states(state);
     if(state.pending_input_source)
     {
         uint guard=enter_listener_tree(self)!;defer leave_listener_tree(guard);
@@ -571,6 +580,8 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
 {
     State* state = validate_tree(tree)!;
     if (state.active || state.key_consumer || listener_tree_busy(tree)) return FRAME_BUSY~;
+    // No frame while element state is borrowed, scoped, dropping or closing.
+    if (state.closing || element_states_busy(state)) return FRAME_BUSY~;
     if (!finite_rect(viewport) || !valid_element(root)) return INVALID_ELEMENT~;
     root.hard_text=false;
     if (root.shaped)
@@ -994,6 +1005,7 @@ fn void? Frame.commit(self)
         if (hit.id.equals(state.armed) && hit.action == state.armed_action) { eligible = true; break; }
     }
     if (!eligible) { state.armed = {}; state.armed_action = (ui::Action)0; }
+    commit_element_states(state,self.epoch);
     finish_cache_frames(state,true);
     end_drag_preview(state);
 }

@@ -65,6 +65,12 @@ struct Dependencies @private { EntityId[LIMIT] entities; typeid[LIMIT] globals; 
 struct DependencyCapture @private { Dependencies reads; bool[LIMIT] route_retired; bool active, recording, failed, changed; }
 alias InvalidateFn @private = fn void(void* state, ChangeKind kind, EntityId entity, typeid global_type);
 struct InvalidationSink @private { void* state; InvalidateFn invalidate; }
+// Window refresh deadlines (animation): deadline returns the earliest pending
+// absolute deadline (ulong::max: none) without side effects; promote marks
+// every deadline <= now due. Installed by the UI window layer; they hold no
+// App timer slot.
+alias WindowDeadlineFn @private = fn ulong(App* app);
+alias WindowPromoteFn @private = fn void(App* app, ulong now);
 struct App
 {
     App* anchor;
@@ -113,6 +119,8 @@ struct App
     QuitState* quit_state;
     ActionCatalog* action_catalog;
     InvalidationSink[LIMIT] window_sinks;
+    WindowDeadlineFn window_deadline;
+    WindowPromoteFn window_promote;
 }
 
 fn void? validate_app(App* app) @private

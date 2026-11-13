@@ -63,6 +63,21 @@ fn bool? render_window_body(AnyWindowHandle self,ModalAccess* permit=null) @priv
     record.dirty=record.dirty || app.capture.changed;
     return true;
 }
+// Pinned AnimationElement calls window.request_animation_frame (or a max_fps
+// timer) while it runs; pinned's request cannot fail. The committed tree
+// request becomes the Window's single reserved refresh deadline: no App timer
+// or next-frame slot, so no capacity fault, retry or cancel path. A sooner
+// request replaces a later one; App.wait_ms and flush see it via the sink.
+fn void? schedule_animation_frame(AnyWindowHandle self,Record* record) @private
+{
+    el::AnimationFrameRequest request=record.tree.animation_frame_request()!;
+    // A frame without a running animation retires any pending refresh.
+    if(!request.requested){record.animation_pending=false;return;}
+    ulong now=self.registry.app.now()!;
+    ulong deadline=now>ulong::max-request.wait_ms?ulong::max:now+request.wait_ms;
+    if(record.animation_pending&&record.animation_deadline<=deadline)return;
+    record.animation_deadline=deadline;record.animation_pending=true;
+}
 fn bool? render_window(AnyWindowHandle self,ModalAccess* permit=null) @private
 {
     Record* record=access(self)!;if(record.focus_dispatching)return WINDOW_BUSY~;
@@ -70,7 +85,8 @@ fn bool? render_window(AnyWindowHandle self,ModalAccess* permit=null) @private
     bool rendered=render_window_body(self,permit)!;if(!rendered)return false;
     // A callback fault is postcommit. Preserve actual Scene/pending presentation.
     record.desktop.needs_present=true;
-    fault callback_error;if(catch error=deliver_committed_focus(self,previous))callback_error=error;
+    fault callback_error;if(catch error=schedule_animation_frame(self,record))callback_error=error;
+    if(catch error=deliver_committed_focus(self,previous))callback_error=callback_error?callback_error:error;
     if(record.remove_requested&&!record.desktop.target&&!record.desktop_busy)self.remove()!;
     if(callback_error)return callback_error~;
     return true;

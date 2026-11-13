@@ -17,6 +17,7 @@ import app_window_checks;
 import context_processor_checks,async_prompt_checks;
 import async_paths_checks,fixed_window_observation_checks;
 import display_none_checks;
+import element_state_checks;
 import close_callback_checks;
 import visibility_hidden_checks;
 import credential_checks,credential_backend_probe;
@@ -266,6 +267,7 @@ fn void run()
     async_paths_checks::run();
     fixed_window_observation_checks::run();
     display_none_checks::run();
+    element_state_checks::run();
     close_callback_checks::run();
     visibility_hidden_checks::run();
     credential_checks::run();
