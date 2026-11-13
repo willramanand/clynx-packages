@@ -1108,16 +1108,16 @@ impl IRawElementProviderFragment_Impl for PlatformNode_Impl {
 
     fn BoundingRectangle(&self) -> Result<UiaRect> {
         self.resolve_with_context(|node, context| {
-            let rect = node.bounding_box().map_or(UiaRect::default(), |rect| {
-                let client_top_left = context.client_top_left();
-                UiaRect {
-                    left: rect.x0 + client_top_left.x,
-                    top: rect.y0 + client_top_left.y,
-                    width: rect.width(),
-                    height: rect.height(),
-                }
-            });
-            Ok(rect)
+            let Some(rect) = node.bounding_box() else {
+                return Ok(UiaRect::default());
+            };
+            let client_top_left = context.client_top_left()?;
+            Ok(UiaRect {
+                left: rect.x0 + client_top_left.x,
+                top: rect.y0 + client_top_left.y,
+                width: rect.width(),
+                height: rect.height(),
+            })
         })
     }
 
@@ -1147,7 +1147,7 @@ impl IRawElementProviderFragment_Impl for PlatformNode_Impl {
 impl IRawElementProviderFragmentRoot_Impl for PlatformNode_Impl {
     fn ElementProviderFromPoint(&self, x: f64, y: f64) -> Result<IRawElementProviderFragment> {
         self.resolve_with_context(|node, context| {
-            let client_top_left = context.client_top_left();
+            let client_top_left = context.client_top_left()?;
             let point = Point::new(x - client_top_left.x, y - client_top_left.y);
             let point = node.transform().inverse() * point;
             node.node_at_point(point, &filter).map_or_else(
@@ -1294,6 +1294,12 @@ macro_rules! patterns {
                     let mut buffer = StringBuffer::acquire();
                     #[allow(unused_mut)]
                     let mut wrapper = NodeWrapper { node: &node, string_buffer: &mut buffer };
+                    // gpui-c3 local patch (see PROVENANCE.md): a client can hold this
+                    // pattern interface after the node stopped supporting it;
+                    // getters such as toggle_state/numeric_value would unwrap None.
+                    if !wrapper.$is_supported() {
+                        return Err(element_not_available());
+                    }
                     Ok(wrapper.$getter().into())
                 })
             })*
@@ -1346,9 +1352,28 @@ patterns! {
         (UIA_ValueIsReadOnlyPropertyId, IsReadOnly, is_read_only, BOOL)
     ), (
         fn SetValue(&self, value: &PCWSTR) -> Result<()> {
-            self.do_action(|| {
-                let value = unsafe { value.to_string() }.unwrap();
-                (Action::SetValue, Some(ActionData::Value(value.into())))
+            // gpui-c3 local patch (see PROVENANCE.md): client input is untrusted. The
+            // upstream `value.to_string().unwrap()` panicked (process abort) on
+            // an unpaired surrogate and converted unbounded input. Bound the
+            // length before conversion and reject ill-formed UTF-16.
+            self.do_complex_action(|node, target_node, target_tree| {
+                if node.is_disabled() {
+                    return Err(element_not_enabled());
+                }
+                let Some(value) = (unsafe {
+                    bounded_wide_to_string(*value, crate::MAX_SET_VALUE_UTF16_UNITS)
+                }) else {
+                    if let Ok(context) = self.upgrade_context() {
+                        context.rejected_requests.increment();
+                    }
+                    return Err(invalid_arg());
+                };
+                Ok(Some(ActionRequest {
+                    action: Action::SetValue,
+                    target_tree,
+                    target_node,
+                    data: Some(ActionData::Value(value.into())),
+                }))
             })
         }
     )),
@@ -1455,7 +1480,7 @@ patterns! {
 
         fn RangeFromPoint(&self, point: &UiaPoint) -> Result<ITextRangeProvider> {
             self.resolve_with_context_for_text_pattern(|node, context| {
-                let client_top_left = context.client_top_left();
+                let client_top_left = context.client_top_left()?;
                 let point = Point::new(point.x - client_top_left.x, point.y - client_top_left.y);
                 let point = node.transform().inverse() * point;
                 let pos = node.text_position_at_point(point);

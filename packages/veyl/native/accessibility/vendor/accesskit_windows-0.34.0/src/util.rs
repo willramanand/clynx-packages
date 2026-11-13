@@ -373,12 +373,42 @@ pub(crate) fn not_supported() -> Error {
     HRESULT(UIA_E_NOTSUPPORTED as _).into()
 }
 
-pub(crate) fn client_top_left(hwnd: WindowHandle) -> Point {
+pub(crate) fn client_top_left(hwnd: WindowHandle) -> Result<Point> {
     let mut result = POINT::default();
     // If ClientToScreen fails, that means the window is gone.
-    // That's an unexpected condition, so we should fail loudly.
-    unsafe { ClientToScreen(hwnd.0, &mut result) }.unwrap();
-    Point::new(result.x.into(), result.y.into())
+    // gpui-c3 local patch (see PROVENANCE.md): a client may still hold providers
+    // while the window is destroyed; report the element as unavailable instead
+    // of panicking inside a COM method (which aborts the process).
+    if !unsafe { ClientToScreen(hwnd.0, &mut result) }.as_bool() {
+        return Err(element_not_available());
+    }
+    Ok(Point::new(result.x.into(), result.y.into()))
+}
+
+// gpui-c3 local patch (see PROVENANCE.md): copy a client-supplied NUL-terminated
+/// UTF-16 string without trusting its length. Reads at most `max_units + 1`
+/// code units, so no conversion or allocation happens for over-long input.
+/// Returns `None` for null, longer than `max_units`, or ill-formed UTF-16
+/// (unpaired surrogates). The pointer is a `PCWSTR` (IDL `LPCWSTR`), not
+/// necessarily a `BSTR`, so its length prefix must not be read.
+///
+/// # Safety
+/// `value` must be null or point to a readable NUL-terminated UTF-16 string.
+pub(crate) unsafe fn bounded_wide_to_string(value: PCWSTR, max_units: usize) -> Option<String> {
+    if value.is_null() {
+        return None;
+    }
+    let mut len = 0usize;
+    // SAFETY: every index read is <= the terminator position (caller contract);
+    // the loop stops at the first NUL or after index `max_units`.
+    while unsafe { *value.0.add(len) } != 0 {
+        if len == max_units {
+            return None;
+        }
+        len += 1;
+    }
+    let units = unsafe { std::slice::from_raw_parts(value.0, len) };
+    String::from_utf16(units).ok()
 }
 
 pub(crate) fn window_title(hwnd: WindowHandle, buffer: &mut Vec<u16>) -> Option<BSTR> {

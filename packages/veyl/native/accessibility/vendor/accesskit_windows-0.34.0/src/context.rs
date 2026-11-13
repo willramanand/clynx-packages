@@ -7,7 +7,10 @@ use accesskit::{ActionHandler, ActionRequest, Point};
 use accesskit_consumer::{NodeId, Tree};
 use hashbrown::HashMap;
 use std::fmt::{Debug, Formatter};
-use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, atomic::AtomicBool};
+use std::sync::{
+    Arc, Mutex, RwLock, RwLockReadGuard,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+};
 use windows::core::ComObject;
 
 use crate::{node::PlatformNode, util::*, window_handle::WindowHandle};
@@ -30,11 +33,29 @@ impl<H: ActionHandler + Send> ActionHandlerNoMut for ActionHandlerWrapper<H> {
     }
 }
 
+// gpui-c3 local patch (see PROVENANCE.md): read-only, cloneable count of client
+/// requests rejected at the UIA boundary (malformed or oversized input).
+#[derive(Clone, Debug, Default)]
+pub struct RejectedRequests(Arc<AtomicU64>);
+
+impl RejectedRequests {
+    /// Number of rejected requests so far.
+    pub fn get(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn increment(&self) {
+        // 2^64 rejections cannot occur in practice; wrapping is unreachable.
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 pub(crate) struct Context {
     pub(crate) hwnd: WindowHandle,
     pub(crate) tree: RwLock<Tree>,
     pub(crate) action_handler: Arc<dyn ActionHandlerNoMut + Send + Sync>,
     pub(crate) is_placeholder: AtomicBool,
+    pub(crate) rejected_requests: RejectedRequests,
     platform_nodes: Mutex<HashMap<NodeId, ComObject<PlatformNode>>>,
 }
 
@@ -55,12 +76,14 @@ impl Context {
         tree: Tree,
         action_handler: Arc<dyn ActionHandlerNoMut + Send + Sync>,
         is_placeholder: bool,
+        rejected_requests: RejectedRequests,
     ) -> Arc<Self> {
         Arc::new(Self {
             hwnd,
             tree: RwLock::new(tree),
             action_handler,
             is_placeholder: AtomicBool::new(is_placeholder),
+            rejected_requests,
             platform_nodes: Mutex::new(HashMap::new()),
         })
     }
@@ -69,7 +92,7 @@ impl Context {
         self.tree.read().unwrap()
     }
 
-    pub(crate) fn client_top_left(&self) -> Point {
+    pub(crate) fn client_top_left(&self) -> windows::core::Result<Point> {
         client_top_left(self.hwnd)
     }
 

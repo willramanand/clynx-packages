@@ -17,7 +17,7 @@ use windows::Win32::{
 };
 
 use crate::{
-    context::{ActionHandlerNoMut, ActionHandlerWrapper, Context},
+    context::{ActionHandlerNoMut, ActionHandlerWrapper, Context, RejectedRequests},
     filters::filter,
     node::{NodeWrapper, PlatformNode},
     util::{QueuedEvent, StringBuffer},
@@ -406,6 +406,7 @@ impl Debug for State {
 #[derive(Debug)]
 pub struct Adapter {
     state: State,
+    rejected_requests: RejectedRequests,
 }
 
 impl Adapter {
@@ -446,7 +447,19 @@ impl Adapter {
             is_window_focused,
             action_handler,
         };
-        Self { state }
+        Self {
+            state,
+            rejected_requests: RejectedRequests::default(),
+        }
+    }
+
+    // gpui-c3 local patch (see PROVENANCE.md): client requests rejected at the
+    /// UIA boundary before reaching the action handler (for example a
+    /// `SetValue` string that is ill-formed UTF-16 or longer than
+    /// [`crate::MAX_SET_VALUE_UTF16_UNITS`]). The handle is shared with every
+    /// tree context this adapter creates and may be read from any thread.
+    pub fn rejected_requests(&self) -> RejectedRequests {
+        self.rejected_requests.clone()
     }
 
     /// If and only if the tree has been initialized, call the provided function
@@ -556,7 +569,13 @@ impl Adapter {
                 Some(initial_state) => {
                     let hwnd = *hwnd;
                     let tree = Tree::new(initial_state, *is_window_focused);
-                    let context = Context::new(hwnd, tree, Arc::clone(action_handler), false);
+                    let context = Context::new(
+                        hwnd,
+                        tree,
+                        Arc::clone(action_handler),
+                        false,
+                        self.rejected_requests.clone(),
+                    );
                     let node_id = context.read_tree().state().root_id();
                     let platform_node = context.get_or_create_platform_node(node_id);
                     self.state = State::Active(context);
@@ -571,8 +590,13 @@ impl Adapter {
                         focus: PLACEHOLDER_ROOT_ID,
                     };
                     let placeholder_tree = Tree::new(placeholder_update, *is_window_focused);
-                    let context =
-                        Context::new(hwnd, placeholder_tree, Arc::clone(action_handler), true);
+                    let context = Context::new(
+                        hwnd,
+                        placeholder_tree,
+                        Arc::clone(action_handler),
+                        true,
+                        self.rejected_requests.clone(),
+                    );
                     let platform_node = PlatformNode::unspecified_root(&context);
                     self.state = State::Placeholder(context);
                     (hwnd, platform_node)

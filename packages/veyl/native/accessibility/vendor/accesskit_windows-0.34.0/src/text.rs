@@ -177,7 +177,9 @@ fn move_position(
     count: i32,
 ) -> Result<(Position, i32)> {
     let forward = count > 0;
-    let count = count.abs();
+    // gpui-c3 local patch (see PROVENANCE.md): `i32::MIN.abs()` overflows (panics
+    // with overflow checks); client-supplied `count` must not abort.
+    let count = count.unsigned_abs();
     let mut moved = 0i32;
     for _ in 0..count {
         let at_end = if forward {
@@ -197,7 +199,7 @@ fn move_position(
         } else {
             move_backward(pos, unit)
         }?;
-        moved += 1;
+        moved = moved.saturating_add(1);
     }
     if !forward {
         moved = -moved;
@@ -356,7 +358,8 @@ impl ITextRangeProvider_Impl for PlatformRange_Impl {
             }
             let pos = position_from_endpoint(&range, endpoint)?;
             let other_pos = position_from_endpoint(&other_range, other_endpoint)?;
-            let result = pos.partial_cmp(&other_pos).unwrap();
+            // gpui-c3 local patch (see PROVENANCE.md): no panic in a COM method.
+            let result = pos.partial_cmp(&other_pos).ok_or_else(invalid_arg)?;
             Ok(result as i32)
         })
     }
@@ -484,7 +487,8 @@ impl ITextRangeProvider_Impl for PlatformRange_Impl {
             .into()),
             // TODO: implement more attributes
             _ => {
-                let value = unsafe { UiaGetReservedNotSupportedValue() }.unwrap();
+                // gpui-c3 local patch (see PROVENANCE.md): propagate, never panic.
+                let value = unsafe { UiaGetReservedNotSupportedValue() }?;
                 Ok(value.into())
             }
         })
@@ -496,7 +500,7 @@ impl ITextRangeProvider_Impl for PlatformRange_Impl {
             if rects.is_empty() {
                 return Ok(std::ptr::null_mut());
             }
-            let client_top_left = context.client_top_left();
+            let client_top_left = context.client_top_left()?;
             let mut result = Vec::<f64>::with_capacity(rects.len() * 4);
             for rect in rects {
                 result.push(rect.x0 + client_top_left.x);
