@@ -78,6 +78,8 @@ fn void clear_device_aliases(State* state) @private
     state.context=null;state.instance={};state.adapter={};state.device={};state.queue={};
     state.subpixel_enabled=false;
 }
+// New windows join only a context with no recorded errors. Recorded errors
+// never stop existing windows drawing; this is admission policy only.
 fn bool matching_device_context(DeviceContext* context,State* state,w::WGPUBackendType backend,InstanceFactory factory) @private =>
     context.thread==state.thread && context.requested_backend==backend && context.factory==factory &&
     context.force_no_subpixel==state.force_no_subpixel && !context.errors.load() && !context.lost.load();

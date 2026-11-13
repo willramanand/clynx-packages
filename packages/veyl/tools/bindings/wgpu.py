@@ -38,6 +38,7 @@ wgpuCommandBufferRelease wgpuDeviceDestroy
 wgpuDeviceCreateTexture wgpuQueueWriteTexture
 wgpuDeviceCreateBindGroupLayout wgpuDeviceCreatePipelineLayout wgpuDeviceCreateBindGroup
 wgpuRenderPassEncoderSetBindGroup wgpuBindGroupRelease wgpuBindGroupLayoutRelease wgpuPipelineLayoutRelease
+wgpuDevicePushErrorScope wgpuDevicePopErrorScope
 '''.split()
 INITIALIZERS = '''
 WGPU_REQUEST_ADAPTER_OPTIONS_INIT WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT
@@ -53,7 +54,7 @@ WGPU_TEXTURE_DESCRIPTOR_INIT WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT WGPU_BIND_GROUP_L
 WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT WGPU_BIND_GROUP_ENTRY_INIT WGPU_BIND_GROUP_DESCRIPTOR_INIT
 WGPU_TEXEL_COPY_TEXTURE_INFO_INIT WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT
 WGPU_TEXEL_COPY_BUFFER_INFO_INIT WGPU_BUFFER_MAP_CALLBACK_INFO_INIT
-WGPU_ADAPTER_INFO_INIT
+WGPU_ADAPTER_INFO_INIT WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT
 '''.split()
 PRIMITIVES = {
     'void': 'void', 'char': 'char', 'int': 'int', 'unsigned int': 'uint',

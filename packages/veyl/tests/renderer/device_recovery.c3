@@ -58,8 +58,8 @@ fn void loss_cycle(gpu::PixelBackend backend,uint closing)
     check(replacement.references==1&&present(owners[1-closing],quads[..])!!,"Closing either recovered peer preserves survivor ownership");
     check((closing?first:second).staging.ptr==survivor_staging,"Closing either recovered peer preserves survivor upload storage");
     gpu::gpu_error(null,w::ERROR_TYPE_VALIDATION,{},replacement,null);
-    check(!replacement.lost.load()&&@fault_is(present(owners[1-closing],quads[..]),gpu::RENDER_FAILED),
-        "Ordinary validation errors remain fatal and never trigger recovery");
+    check(!replacement.lost.load()&&present(owners[1-closing],quads[..])!!,
+        "Ordinary validation errors are recorded, never latch and never trigger recovery");
     owners[1-closing].release()!!;registry.close()!!;
     check(!gpu::device_contexts,"Final recovered owner retires both native and callback lifetimes");
 }

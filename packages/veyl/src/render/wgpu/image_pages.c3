@@ -11,7 +11,17 @@ fn void close_image_page(ExtraImagePage* page) @private
     if(page.texture)w::wgpuTextureRelease(page.texture);
     *page={};
 }
+// Construction runs in its own error scopes: a rejected page is retried by a
+// later frame instead of poisoning the shared device error counter.
 fn ExtraImagePage? create_image_page(State* state,image::Page source) @private
+{
+    push_error_scopes(state);
+    ExtraImagePage? page=create_image_page_scoped(state,source);
+    if(!pop_error_scopes(state))return page;
+    if(try created=page)close_image_page(&created);
+    return RENDER_FAILED~;
+}
+fn ExtraImagePage? create_image_page_scoped(State* state,image::Page source) @private
 {
     ExtraImagePage result;defer catch close_image_page(&result);
     w::WGPUTextureDescriptor descriptor=w::init_texture_descriptor();
@@ -31,7 +41,8 @@ fn ExtraImagePage? create_image_page(State* state,image::Page source) @private
     w::WGPUBindGroupDescriptor group=w::init_bind_group_descriptor();
     group.layout=state.atlas_layout;group.entryCount=3;group.entries=&bindings[0];
     result.group=w::wgpuDeviceCreateBindGroup(state.device,&group);
-    if(!result.group||state.context.errors.load())return RENDER_FAILED~;
+    if(state.page_observer)state.page_observer(state,{});
+    if(!result.group||state.context.lost.load())return RENDER_FAILED~;
     result.width=source.width;result.height=source.height;return result;
 }
 fn void? prepare_image_pages(State* state,image::Page[] sources) @private

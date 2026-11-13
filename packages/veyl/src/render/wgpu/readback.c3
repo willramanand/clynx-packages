@@ -15,7 +15,9 @@ struct Offscreen @private
     State* state;
     MapMailbox* mailboxes;
     uint thread, width, height, captures;
+    uint unmaps; // successful mapped readouts released
     bool closed;
+    bool fault_next_map; // test-only seam; production never sets it
 }
 struct PixelBackend @private {w::WGPUBackendType backend;InstanceFactory factory;bool disable_subpixel;}
 fn void mapped_pixels(w::WGPUMapAsyncStatus status,w::WGPUStringView message,void* data,void* unused) @private
@@ -81,8 +83,20 @@ fn void? Offscreen.capture(&self,Quad[] quads,char[] output,char[] pixels={},cha
     validate_scene(quads,pixels,image_pixels,image_pages)!;
     State* state=self.state;
     validate_subpixel_support(state,quads)!;
-    if (state.context.errors.load()) return RENDER_FAILED~;
+    // Earlier device errors are recorded, never latched; this capture proceeds.
+    (void)take_uncaptured_errors(state);
+    if (state.context.lost.load()) return RENDER_FAILED~;
     prepare_image_pages(state,image_pages)!;
+    push_error_scopes(state);
+    fault captured=@catch(capture_scoped(self,state,quads,output,pixels,image_pixels,clear,image_pages));
+    uint failures=pop_error_scopes(state);
+    w::wgpuInstanceProcessEvents(state.instance);
+    (void)take_uncaptured_errors(state); // may include peer errors; recorded only
+    if (failures || state.context.lost.load()) return RENDER_FAILED~;
+    if (captured) return captured~;
+}
+fn void? capture_scoped(Offscreen* self,State* state,Quad[] quads,char[] output,char[] pixels,char[] image_pixels,color::Linear clear,image::Page[] image_pages) @private
+{
     Frame frame;
     defer close_frame(&frame);
     w::WGPUTextureDescriptor target=w::init_texture_descriptor();
@@ -111,13 +125,17 @@ fn void? Offscreen.capture(&self,Quad[] quads,char[] output,char[] pixels={},cha
     w::WGPUBufferMapCallbackInfo callback=w::init_buffer_map_callback_info();
     callback.mode=w::CALLBACK_MODE_ALLOW_PROCESS_EVENTS;
     callback.callback=&mapped_pixels; callback.userdata1=mailbox;
-    (void)w::wgpuBufferMapAsync(buffer,w::MAP_MODE_READ,0,bytes,callback);
+    // Test seam: a misaligned offset is a real MapAsync validation failure.
+    usz map_offset=self.fault_next_map ? 4 : 0;
+    self.fault_next_map=false;
+    (void)w::wgpuBufferMapAsync(buffer,w::MAP_MODE_READ,map_offset,bytes-map_offset,callback);
     // Pinned native implementation drives mapping callbacks with device_poll;
     // its Future is NULL_FUTURE. InstanceWaitAny is an aborting stub, never used.
     (void)w::wgpuDevicePoll(state.device,1,null);
     w::wgpuInstanceProcessEvents(state.instance);
-    defer w::wgpuBufferUnmap(buffer);
-    if (mailbox.result.load() != 1 || state.context.errors.load()) return RENDER_FAILED~;
+    // Unmap only a successful mapping; a failed or pending map was never mapped.
+    if (mailbox.result.load() != 1) return RENDER_FAILED~;
+    defer {w::wgpuBufferUnmap(buffer);self.unmaps++;}
     char* mapped=w::wgpuBufferGetConstMappedRange(buffer,0,bytes);
     if (!mapped) return RENDER_FAILED~;
     for (uint y=0;y<self.height;y++)
