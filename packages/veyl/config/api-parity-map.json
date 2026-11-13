@@ -5154,6 +5154,1429 @@
           "detail": "scope and limits"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::mouse_position",
+      "status": "missing",
+      "reason": "no public pointer-position getter; pointer position is private Tree state and Tree.current_cursor() copies only the cursor selection and hover flag.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "src/ui/elements/cursors.md",
+          "detail": "documents Tree.current_cursor scope"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::capture_pointer",
+      "status": "missing",
+      "reason": "grep of src/ for capture_pointer/captured_hitbox finds nothing; there is no Hitbox handle and no explicit pointer capture API (internal armed/drag state only).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::release_pointer",
+      "status": "missing",
+      "reason": "grep of src/ for capture_pointer/captured_hitbox finds nothing; there is no Hitbox handle and no explicit pointer capture API (internal armed/drag state only).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::captured_hitbox",
+      "status": "missing",
+      "reason": "grep of src/ for capture_pointer/captured_hitbox finds nothing; there is no Hitbox handle and no explicit pointer capture API (internal armed/drag state only).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::capture_long_press",
+      "status": "missing",
+      "reason": "grep of src/ for long_press finds nothing; no long-press capture facility.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::has_long_press_capture",
+      "status": "missing",
+      "reason": "grep of src/ for long_press finds nothing; no long-press capture facility.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::modifiers",
+      "status": "missing",
+      "reason": "no Window-level current-modifiers query: modifiers travel on each input::Event and no cached live state is exposed.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::capslock",
+      "status": "missing",
+      "reason": "no capslock state query: input keys define CAPS but nothing samples platform capslock state for callers.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::last_input_was_keyboard",
+      "status": "missing",
+      "reason": "grep of src/ for last_input_was finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::last_input_was_touch",
+      "status": "missing",
+      "reason": "grep of src/ for last_input_was finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::prevent_default",
+      "status": "adapted",
+      "reason": "Listener Control.prevent_default() (input::listeners) and KeyControl.prevent_default() set a per-dispatch flag on the scoped listener/key control instead of a Window method; dispatch honours it before default actions.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/registry.c3",
+          "detail": "Control.prevent_default"
+        },
+        {
+          "path": "src/ui/window/key_consumer.c3",
+          "detail": "KeyControl.prevent_default"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "prevent_default routing checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::default_prevented",
+      "status": "adapted",
+      "reason": "Listener Control.default_prevented() reads the per-dispatch flag; scoped to the listener control, not queried on Window.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/registry.c3",
+          "detail": "Control.default_prevented"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "default_prevented routing checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::draw",
+      "status": "adapted",
+      "reason": "AnyWindowHandle.render() and Host.draw() run build, layout, prepaint and paint with checked phases and retire frame storage; no ArenaClearNeeded token is returned.",
+      "implementation": [
+        {
+          "path": "src/ui/window/context.c3",
+          "detail": "render_window/AnyWindowHandle.render"
+        },
+        {
+          "path": "src/ui/window/desktop_host.c3",
+          "detail": "Host.draw"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/desktop.c3",
+          "detail": "Host.draw through desktop host windows"
+        },
+        {
+          "path": "tests/unit/window_frames.c3",
+          "detail": "frame rendering and retirement"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::present_if_needed",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(all(test, feature = \"test-support\")) test-only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::input_latency_snapshot",
+      "status": "missing",
+      "reason": "cfg(feature = \"profiler\") item. No profiler snapshot or debug frame overlay exists in src/ (grep overlay/profiler finds nothing relevant).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::frame_duration_snapshot",
+      "status": "missing",
+      "reason": "cfg(feature = \"profiler\") item. No profiler snapshot or debug frame overlay exists in src/ (grep overlay/profiler finds nothing relevant).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::debug_frame_overlay_mode",
+      "status": "missing",
+      "reason": "cfg(feature = \"profiler\") item. No profiler snapshot or debug frame overlay exists in src/ (grep overlay/profiler finds nothing relevant).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_debug_frame_overlay_mode",
+      "status": "missing",
+      "reason": "cfg(feature = \"profiler\") item. No profiler snapshot or debug frame overlay exists in src/ (grep overlay/profiler finds nothing relevant).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::cycle_debug_frame_overlay_mode",
+      "status": "missing",
+      "reason": "cfg(feature = \"profiler\") item. No profiler snapshot or debug frame overlay exists in src/ (grep overlay/profiler finds nothing relevant).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::reset_debug_frame_overlay_stats",
+      "status": "missing",
+      "reason": "cfg(feature = \"profiler\") item. No profiler snapshot or debug frame overlay exists in src/ (grep overlay/profiler finds nothing relevant).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::with_text_style",
+      "status": "missing",
+      "reason": "C3 uses a retained Element Tree (builder + Taffy layout) rather than the Rust immediate-mode element-phase stack, so no such window-level call exists: no text-style stack scope. Text styling is authored per Element via typography refinements (TextRefinement.resolve), not pushed during paint.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_cursor_style",
+      "status": "adapted",
+      "reason": "Element.cursor(style) and clear_cursor() author retained cursor regions per element; Tree.cursor_at(x,y) returns the last matching paint-ordered region, with a documented hand/ibeam inference extension for actions and editors. No Hitbox argument.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/cursors.c3",
+          "detail": "Element.cursor, Tree.cursor_at, current_cursor"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_cursors.c3",
+          "detail": "cursor region, fallback and replay checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_window_cursor_style",
+      "status": "adapted",
+      "reason": "CustomContext.window_cursor(style) is a paint-only frame-wide override that wins over hitbox requests and marks render-cache roots unsupported; Host.set_cursor(handle,style) sets the native cursor directly.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/cursors.c3",
+          "detail": "CustomContext.window_cursor"
+        },
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.set_cursor/cursor_style"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_cursors.c3",
+          "detail": "window cursor override checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_tooltip",
+      "status": "missing",
+      "reason": "no TooltipId, tooltip request or tooltip element: grep of src/ for tooltip finds only accessibility value strings.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "src/accessibility/values.c3",
+          "detail": "tooltip appears only as an accessibility value field"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::with_content_mask",
+      "status": "missing",
+      "reason": "C3 uses a retained Element Tree (builder + Taffy layout) rather than the Rust immediate-mode element-phase stack, so no such window-level call exists: no ContentMask or mask stack; clipping is retained per node.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::with_element_offset",
+      "status": "missing",
+      "reason": "C3 uses a retained Element Tree (builder + Taffy layout) rather than the Rust immediate-mode element-phase stack, so no such window-level call exists: CustomContext methods take local rectangles that are translated once into client coordinates; no offset stack.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::with_absolute_element_offset",
+      "status": "missing",
+      "reason": "C3 uses a retained Element Tree (builder + Taffy layout) rather than the Rust immediate-mode element-phase stack, so no such window-level call exists: no absolute-offset scope; deferred layers use deferred::DeferredOptions.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::transact",
+      "status": "missing",
+      "reason": "C3 uses a retained Element Tree (builder + Taffy layout) rather than the Rust immediate-mode element-phase stack, so no such window-level call exists: no paint transaction/rollback scope.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::element_offset",
+      "status": "missing",
+      "reason": "C3 uses a retained Element Tree (builder + Taffy layout) rather than the Rust immediate-mode element-phase stack, so no such window-level call exists: no offset query; CustomContext.bounds() gives the element bounds.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::content_mask",
+      "status": "missing",
+      "reason": "C3 uses a retained Element Tree (builder + Taffy layout) rather than the Rust immediate-mode element-phase stack, so no such window-level call exists: no content mask query.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::with_element_namespace",
+      "status": "missing",
+      "reason": "C3 uses a retained Element Tree (builder + Taffy layout) rather than the Rust immediate-mode element-phase stack, so no such window-level call exists: no element namespace scope; ElementId is explicit.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::with_global_id",
+      "status": "missing",
+      "reason": "C3 uses a retained Element Tree (builder + Taffy layout) rather than the Rust immediate-mode element-phase stack, so no such window-level call exists: no GlobalElementId.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::with_id",
+      "status": "missing",
+      "reason": "C3 uses a retained Element Tree (builder + Taffy layout) rather than the Rust immediate-mode element-phase stack, so no such window-level call exists: no scoped id stack; ElementId is authored on the Element.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::request_autoscroll",
+      "status": "missing",
+      "reason": "grep of src/ for autoscroll finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::take_autoscroll",
+      "status": "missing",
+      "reason": "grep of src/ for autoscroll finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::use_asset",
+      "status": "missing",
+      "reason": "no generic Asset trait or window asset loader; assets use explicit caches (src/assets/svg, image owners) with their own APIs.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::get_asset",
+      "status": "missing",
+      "reason": "no generic Asset trait or window asset loader; assets use explicit caches (src/assets/svg, image owners) with their own APIs.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::use_keyed_state",
+      "status": "missing",
+      "reason": "no per-element keyed state store: grep of src/ for keyed_state/use_state finds nothing (ElementState in ui/dynamic is a manual-element lifecycle enum). Component state lives in App entities.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::use_state",
+      "status": "missing",
+      "reason": "no per-element keyed state store: grep of src/ for keyed_state/use_state finds nothing (ElementState in ui/dynamic is a manual-element lifecycle enum). Component state lives in App entities.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::with_element_state",
+      "status": "missing",
+      "reason": "no per-element keyed state store: grep of src/ for keyed_state/use_state finds nothing (ElementState in ui/dynamic is a manual-element lifecycle enum). Component state lives in App entities.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::with_optional_element_state",
+      "status": "missing",
+      "reason": "no per-element keyed state store: grep of src/ for keyed_state/use_state finds nothing (ElementState in ui/dynamic is a manual-element lifecycle enum). Component state lives in App entities.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::with_tab_group",
+      "status": "adapted",
+      "reason": "Declarative Element.tab_group(index)/no_tab_group() mark a node as a tab group; focus traversal uses the retained tab-group path instead of a paint-time closure scope.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/focus_tab_groups.c3",
+          "detail": "Element.tab_group/no_tab_group"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/tab_groups.c3",
+          "detail": "tab group traversal checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::defer_draw",
+      "status": "adapted",
+      "reason": "ComposeContext.defer_draw(node, DeferredOptions) places a node in the deferred paint layer with explicit options rather than an AnyElement plus absolute offset.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/deferred.c3",
+          "detail": "ComposeContext.defer_draw"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/view_cache_deferred.c3",
+          "detail": "deferred layers with view cache"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::paint_layer",
+      "status": "missing",
+      "reason": "grep of src/ for layer finds only deferred rounds; no paint layer scope that groups scene primitives by bounds.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::paint_drop_shadows",
+      "status": "adapted",
+      "reason": "CustomContext.shadow/shadow_corners paint a BoxShadow (colour, offset, blur, spread) with per-corner radii; the Rust multi-shadow Vec call is a loop in the caller.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/custom.c3",
+          "detail": "CustomContext.shadow/shadow_corners"
+        },
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "BoxShadow"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/corners.c3",
+          "detail": "shadow corner checks"
+        },
+        {
+          "path": "tests/unit/opacity.c3",
+          "detail": "shadow opacity checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::paint_inset_shadows",
+      "status": "adapted",
+      "reason": "BoxShadow.inset selects the inset shader mode through the same CustomContext.shadow call.",
+      "implementation": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "BoxShadow.inset"
+        },
+        {
+          "path": "src/ui/elements/custom.c3",
+          "detail": "CustomContext.shadow"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/corners.c3",
+          "detail": "inset shadow checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::paint_quad",
+      "status": "adapted",
+      "reason": "CustomContext.quad/rounded/gradient/border (and *_corners variants) paint colour, gradient, per-corner radii and border widths/styles from local rectangles; no PaintQuad builder value, fill is separate from border.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/custom.c3",
+          "detail": "CustomContext quad/rounded/gradient/border"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/custom_element.c3",
+          "detail": "custom paint checks"
+        },
+        {
+          "path": "tests/unit/corners.c3",
+          "detail": "corner radii checks"
+        },
+        {
+          "path": "tests/unit/border_dash.c3",
+          "detail": "border style checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::paint_path",
+      "status": "adapted",
+      "reason": "CustomContext.path(path, origin, colour) paints a checked ui::path::Path; no Background fill argument (solid colour only).",
+      "implementation": [
+        {
+          "path": "src/ui/elements/custom.c3",
+          "detail": "CustomContext.path"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/paths.c3",
+          "detail": "path painting checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::paint_underline",
+      "status": "partial",
+      "reason": "CustomContext.underline(x,y,width,Decoration,foreground,exclusions) paints solid and wavy underlines with selected 1x snapping; it is limited to the documented text::Decoration styles and is not a general Window paint call.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/custom.c3",
+          "detail": "CustomContext.underline"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/underlines.c3",
+          "detail": "underline checks"
+        },
+        {
+          "path": "docs/underlines.md",
+          "detail": "scope and limits"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::paint_strikethrough",
+      "status": "missing",
+      "reason": "CustomContext has no strikethrough call; strikethrough exists only inside styled text lines (src/text/styled_values.c3), not as a free paint primitive.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "src/text/styled_values.c3",
+          "detail": "strikethrough carried by styled text only"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::paint_glyph",
+      "status": "missing",
+      "reason": "no free glyph paint primitive on CustomContext: glyphs are painted by retained text elements (paint_retained_glyph_line) from shaped lines, not by FontId/GlyphId from caller code.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "src/ui/elements/subpixel_text.c3",
+          "detail": "retained glyph line painting is internal"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::paint_svg",
+      "status": "partial",
+      "reason": "Scene.svg(cache,name,original,ink,transform,density) paints a cached SVG mask in ui::svg_paint; it is not reachable from CustomContext and takes a cache plus asset name instead of a SharedString path.",
+      "implementation": [
+        {
+          "path": "src/ui/svg_paint.c3",
+          "detail": "Scene.svg"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/svg_frame.c3",
+          "detail": "SVG frame painting checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::paint_image",
+      "status": "partial",
+      "reason": "CustomContext.sprite(owner,local,tint,transform,grayscale,frame) paints an image::Owner with transform and frame index; no corner radii, no Window image-bounds crop argument.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/custom.c3",
+          "detail": "CustomContext.sprite"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/images.c3",
+          "detail": "sprite painting checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::paint_surface",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(any(target_os = \"macos\", ...)) CVPixelBuffer surface painting only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::drop_image",
+      "status": "missing",
+      "reason": "no Window.drop_image: image atlas entries are released through explicit image owners.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::has_image_atlas_entry",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(any(test, feature = \"test-support\")) test-only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::request_layout",
+      "status": "adapted",
+      "reason": "ManualElement.request_layout() performs the request phase for a retained root Element built with the builder; style and children are authored on the Element, and a checked ManualLayoutId is returned instead of a LayoutId.",
+      "implementation": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "ManualElement request_layout/layout_as_root/layout_bounds with stale-checked ManualLayoutId"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/manual_element.c3",
+          "detail": "manual element layout phase checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::request_measured_layout",
+      "status": "adapted",
+      "reason": "CustomContext measure callback (CustomMeasure fn with Measurement input) returns a checked layout Size from the Taffy backend; no FnMut closure and no LayoutId return.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/custom.c3",
+          "detail": "CustomMeasure, measure_custom"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/custom_element.c3",
+          "detail": "custom measure checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::compute_layout",
+      "status": "adapted",
+      "reason": "ManualElement.layout_as_root(SpaceSize available) lays out the retained tree and returns the root Size; per-layout-id computation is not exposed.",
+      "implementation": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "ManualElement request_layout/layout_as_root/layout_bounds with stale-checked ManualLayoutId"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/manual_element.c3",
+          "detail": "manual element layout phase checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::layout_bounds",
+      "status": "adapted",
+      "reason": "ManualElement.layout_bounds(ManualLayoutId) returns bounds and faults on stale/mismatched ids; CustomContext.child_bounds gives child bounds in custom paint.",
+      "implementation": [
+        {
+          "path": "src/ui/dynamic/manual.c3",
+          "detail": "ManualElement request_layout/layout_as_root/layout_bounds with stale-checked ManualLayoutId"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/manual_element.c3",
+          "detail": "manual element layout phase checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::insert_hitbox",
+      "status": "missing",
+      "reason": "C3 uses a retained Element Tree (builder + Taffy layout) rather than the Rust immediate-mode element-phase stack, so no such window-level call exists: no Hitbox is created; hit testing is internal to Tree (Tree.hit) with no behaviour argument.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::insert_window_control_hitbox",
+      "status": "missing",
+      "reason": "no WindowControlArea or per-element window-control hit area: caption and button regions are declared through ChromeLayout (platform/window_chrome.c3), not painted hitboxes.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "src/platform/window_chrome.c3",
+          "detail": "ChromeLayout regions replace hitboxes"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_key_context",
+      "status": "adapted",
+      "reason": "Element.key_context(bindings::Context) tags an element; Tree.key_contexts(target) builds the ContextPath used for binding match. Declarative on the Element rather than a paint-time call.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/bindings.c3",
+          "detail": "Element.key_context, Tree.key_contexts"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/bindings.c3",
+          "detail": "key context path matching checks"
+        },
+        {
+          "path": "tests/unit/conditional_bindings.c3",
+          "detail": "conditional binding contexts"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_focus_handle",
+      "status": "adapted",
+      "reason": "Element.track_focus(FocusHandle) binds an element to an explicit checked FocusHandle declaratively; Tree.focus_handle(id) returns the element handle. Not a paint-time Window call.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/focus_tracking.c3",
+          "detail": "Element.track_focus"
+        },
+        {
+          "path": "src/ui/elements/focus_handles.c3",
+          "detail": "Tree.focus_handle"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/focus_actions.c3",
+          "detail": "track_focus binding checks"
+        },
+        {
+          "path": "tests/unit/active_window.c3",
+          "detail": "track_focus with active window"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_view_id",
+      "status": "missing",
+      "reason": "grep of src/ for set_view_id/current_view finds nothing; view identity is the explicit views registry (ui::views).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::current_view",
+      "status": "missing",
+      "reason": "grep of src/ for current_view finds nothing; no ambient current view id during paint.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::with_image_cache",
+      "status": "missing",
+      "reason": "grep of src/ for image_cache/ImageCache finds nothing; no AnyImageCache override scope.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::handle_input",
+      "status": "adapted",
+      "reason": "Element.handle_input(Handler) attaches a validated text input handler to a focusable element (implicitly accepts focus); the Tree exposes it to Host text-input sync. Handler is an explicit struct of function pointers, not impl InputHandler.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/input_handler.c3",
+          "detail": "Element.handle_input"
+        },
+        {
+          "path": "src/ui/window/input_handler.c3",
+          "detail": "Context.input_request and has_input_handler"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/input_handler_host.c3",
+          "detail": "input handler through host"
+        },
+        {
+          "path": "tests/unit/input_handler_utf16.c3",
+          "detail": "UTF-16 range conversion checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::notify_text_input_changed",
+      "status": "partial",
+      "reason": "Host.sync_text_input(handle, composing) republishes the Tree TextInput configuration and caret to the native IME; there is no separate per-FocusHandle notification and no separate selection-changed or character-coordinates signal.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_dpi.c3",
+          "detail": "Host.sync_text_input, Context.text_caret/text_input"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/input_handler_host.c3",
+          "detail": "sync_text_input checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::notify_text_selection_changed",
+      "status": "partial",
+      "reason": "Host.sync_text_input(handle, composing) republishes the Tree TextInput configuration and caret to the native IME; there is no separate per-FocusHandle notification and no separate selection-changed or character-coordinates signal.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_dpi.c3",
+          "detail": "Host.sync_text_input, Context.text_caret/text_input"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/input_handler_host.c3",
+          "detail": "sync_text_input checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::invalidate_character_coordinates",
+      "status": "partial",
+      "reason": "Host.sync_text_input(handle, composing) republishes the Tree TextInput configuration and caret to the native IME; there is no separate per-FocusHandle notification and no separate selection-changed or character-coordinates signal.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_dpi.c3",
+          "detail": "Host.sync_text_input, Context.text_caret/text_input"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/input_handler_host.c3",
+          "detail": "sync_text_input checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::on_mouse_event",
+      "status": "partial",
+      "reason": "Element-scoped typed listeners (input::listeners Spec: mouse_down/mouse_up/mouse_move/scroll, each with CAPTURE/BUBBLE phase) registered through the Element listener registry; there is no Window-level paint-phase registration of a free-standing listener for an arbitrary event type and no generic Event type parameter.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec constructors and Phase"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "capture/bubble dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "listener dispatch checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::on_key_event",
+      "status": "partial",
+      "reason": "Element-scoped typed listeners (input::listeners Spec: key_down/key_up, each with CAPTURE/BUBBLE phase) registered through the Element listener registry; there is no Window-level paint-phase registration of a free-standing listener for an arbitrary event type and no generic Event type parameter.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec constructors and Phase"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "capture/bubble dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "listener dispatch checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::on_modifiers_changed",
+      "status": "partial",
+      "reason": "Element-scoped typed listeners (input::listeners Spec: modifiers_changed, each with CAPTURE/BUBBLE phase) registered through the Element listener registry; there is no Window-level paint-phase registration of a free-standing listener for an arbitrary event type and no generic Event type parameter.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec constructors and Phase"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "capture/bubble dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "listener dispatch checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::on_focus_in",
+      "status": "adapted",
+      "reason": "focus_observation::on_focus_in/on_focus_out(app,target,origin,watch,payload,callback) return explicit Subscriptions with typed capture and checked FocusHandle watch; delivered after committed focus changes.",
+      "implementation": [
+        {
+          "path": "src/core/focus_observation.c3",
+          "detail": "on_focus_in/on_focus_out"
+        },
+        {
+          "path": "src/ui/window/focus_observers.c3",
+          "detail": "deliver_committed_focus"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/focus_observations.c3",
+          "detail": "focus observation checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::on_focus_out",
+      "status": "adapted",
+      "reason": "focus_observation::on_focus_in/on_focus_out(app,target,origin,watch,payload,callback) return explicit Subscriptions with typed capture and checked FocusHandle watch; delivered after committed focus changes.",
+      "implementation": [
+        {
+          "path": "src/core/focus_observation.c3",
+          "detail": "on_focus_in/on_focus_out"
+        },
+        {
+          "path": "src/ui/window/focus_observers.c3",
+          "detail": "deliver_committed_focus"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/focus_observations.c3",
+          "detail": "focus observation checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::dispatch_keystroke",
+      "status": "partial",
+      "reason": "AnyWindowHandle.dispatch_event(input::Event) accepts key events and returns EventResult/action; there is no Keystroke-string entry point and no IME-replay return of a Rust Dispatch result.",
+      "implementation": [
+        {
+          "path": "src/ui/window/context.c3",
+          "detail": "AnyWindowHandle.dispatch_event"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "key event dispatch checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::keystroke_text_for",
+      "status": "missing",
+      "reason": "grep of src/ for keystroke_text finds nothing: no display-text lookup for the highest-precedence binding of an action.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::dispatch_event",
+      "status": "adapted",
+      "reason": "AnyWindowHandle.dispatch_event(input::Event) routes a normalized event through the retained Tree and returns an EventResult (action, propagate, default-prevented flags); PlatformInput variants are not modelled.",
+      "implementation": [
+        {
+          "path": "src/ui/window/context.c3",
+          "detail": "AnyWindowHandle.dispatch_event"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "event dispatch checks"
+        },
+        {
+          "path": "tests/unit/desktop.c3",
+          "detail": "desktop event routing"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::touch_prediction_enabled",
+      "status": "missing",
+      "reason": "grep of src/ for touch_prediction finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_touch_prediction_enabled",
+      "status": "missing",
+      "reason": "grep of src/ for touch_prediction finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::has_pending_keystrokes",
+      "status": "adapted",
+      "reason": "Callers read PendingInputSnapshot.count > 0 from Context.pending_input(now,&out); no bool method.",
+      "implementation": [
+        {
+          "path": "src/ui/window/pending_input.c3",
+          "detail": "Context/AnyWindowHandle.pending_input snapshot"
+        },
+        {
+          "path": "src/input/pending_snapshot.c3",
+          "detail": "PendingInputSnapshot"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/pending_input.c3",
+          "detail": "window_values pending checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::pending_input_keystrokes",
+      "status": "adapted",
+      "reason": "PendingInputSnapshot.keystrokes[:count] holds a copied bounded sequence rather than a borrowed slice.",
+      "implementation": [
+        {
+          "path": "src/ui/window/pending_input.c3",
+          "detail": "Context/AnyWindowHandle.pending_input snapshot"
+        },
+        {
+          "path": "src/input/pending_snapshot.c3",
+          "detail": "PendingInputSnapshot"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/pending_input.c3",
+          "detail": "window_values pending checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_pending_input_timeout_paused",
+      "status": "adapted",
+      "reason": "ui::elements set_paused(tree, owner entity, paused, now) pauses the pending-input timeout for an entity owner with a release watch so a dropped owner unpauses; Tree-level function rather than a Window method.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/timeout.c3",
+          "detail": "set_paused, set_timeout_owner, reconcile_timeout_owner"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/paused_timeout.c3",
+          "detail": "pause/remaining/owner release checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::observe_global",
+      "status": "adapted",
+      "reason": "window_observer_global::observe_global_in/adopt_in/clone_in observe a typed global through window and entity Contexts with explicit Subscription ownership.",
+      "implementation": [
+        {
+          "path": "src/core/window_observer_global.c3",
+          "detail": "observe_global_in/adopt_in/clone_in"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_observations.c3",
+          "detail": "window-scoped global observation checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::activate_window",
+      "status": "adapted",
+      "reason": "Host.window_command(handle, Command.ACTIVATE) raises and focuses the native window; not callable from windows::Context.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_command"
+        },
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "Command.ACTIVATE"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/support/window_controls.c3",
+          "detail": "Host probe with fake services: state, command, title, resize"
+        },
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "native control stale-handle and owning-thread guard checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::request_attention",
+      "status": "missing",
+      "reason": "grep of src/ for attention (taskbar flash) finds nothing; pinned Windows flashes the taskbar button (FlashWindowEx, once) when the window is inactive.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::minimize_window",
+      "status": "adapted",
+      "reason": "Host.window_command(handle, Command.MINIMIZE).",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_command"
+        },
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "Command.MINIMIZE"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/support/window_controls.c3",
+          "detail": "Host probe with fake services: state, command, title, resize"
+        },
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "native control stale-handle and owning-thread guard checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::toggle_fullscreen",
+      "status": "adapted",
+      "reason": "Host.window_command(handle, Command.TOGGLE_FULLSCREEN); state read back through Host.window_state(handle).fullscreen.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_command"
+        },
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "Command.TOGGLE_FULLSCREEN"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/support/window_controls.c3",
+          "detail": "Host probe with fake services: state, command, title, resize"
+        },
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "native control stale-handle and owning-thread guard checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::toggle_simple_fullscreen",
+      "status": "missing",
+      "reason": "no simple-fullscreen concept in src/; pinned Windows leaves it a trait-default no-op.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::prompt",
+      "status": "adapted",
+      "reason": "Host.prompt_async(owner, PromptOptions, buttons[]) returns a PromptTask polled on the main thread with a modal-aware host loop; no oneshot Receiver and no in-window fallback prompt element.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_prompts.c3",
+          "detail": "Host.prompt_async"
+        },
+        {
+          "path": "src/ui/window/desktop_modal.c3",
+          "detail": "poll_with_modal"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/async_prompt.c3",
+          "detail": "prompt task checks"
+        },
+        {
+          "path": "tests/unit/window_modal.c3",
+          "detail": "modal window access checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::has_active_prompt",
+      "status": "missing",
+      "reason": "no public query: modal state is private record data (record.modal_active, modal_app_busy) and not exposed on Context or Host.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
     }
   ]
 }
