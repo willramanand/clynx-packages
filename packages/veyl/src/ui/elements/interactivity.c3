@@ -15,9 +15,11 @@ alias listeners=module input::listeners;
 // subtree holds a tooltip context is never snapshotted, so it renders afresh.
 // Deviation from pinned (window.rs prepaint_tooltip lays the tooltip AnyView out
 // with layout_as_root, so lists work there): here the body
-// is added after list re-entry and cache-root resolution, so uniform/measured/
-// variable lists and CachedView.mount fault TOOLTIP_UNSUPPORTED inside it. Any
-// tooltip build or prepaint failure resets that tooltip to hidden.
+// is added after list re-entry, cache-root resolution and container-query
+// materialization, so uniform/measured/variable lists, CachedView.mount and
+// container queries (the only post-layout custom) fault TOOLTIP_UNSUPPORTED
+// inside it. A tooltip build, prepaint, paint or commit failure resets that
+// tooltip to hidden.
 alias TooltipBuilder = fn void?(Frame frame, Node tooltip, void* context);
 const uint DEFAULT_TOOLTIP_DELAY_MS = 500;
 const uint HOVERABLE_TOOLTIP_HIDE_DELAY_MS = 500;
@@ -161,8 +163,8 @@ fn void? refuse_in_tooltip(State* state) @private
 {
     if (state.hitboxes && state.hitboxes.building_tooltip) return TOOLTIP_UNSUPPORTED~;
 }
-// Frame.prepaint failed after the tooltip was built: hide it so the failure
-// cannot repeat on every later frame.
+// Frame.prepaint, paint or commit failed after the tooltip was built: hide it
+// so the failure cannot repeat on every later frame.
 fn void reset_failed_tooltip(State* state) @private
 {
     HitboxStore* store=state.hitboxes;

@@ -939,6 +939,7 @@ fn void? paint_node(State* state, uint index) @private
 fn void? Frame.paint(self)
 {
     State* state = require_phase(self, Phase.PREPAINT)!;
+    defer catch reset_failed_tooltip(state);
     foreach (index,node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && node.uniform_deco_root && !node.uniform_deco_ready) return WRONG_PHASE~;
     state.staging.reset();
     prepare_cursor_nodes(state);
@@ -963,6 +964,7 @@ fn Slot*? resolve(Tree* tree, ElementId id) @private
 fn void? Frame.commit(self)
 {
     State* state = require_phase(self, Phase.PAINTED)!;
+    defer catch reset_failed_tooltip(state);
     uint listener_guard=64;
     bool retires_capture=false;
     foreach(node:state.nodes[:state.node_count])if(node.variable_capture){retires_capture=true;break;}
