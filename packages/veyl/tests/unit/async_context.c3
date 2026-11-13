@@ -288,6 +288,16 @@ fn void WatchState.dispose(&self)
     watch_disposed++; watch_open_in_dispose = self.cx.is_open();
     watch_update_stale = @fault_is(self.cx.@update(; w::Context window) {}, w::STALE_WINDOW);
 }
+uint nested_disposed; bool nested_a_open_in_b;
+w::AnyWindowHandle nested_b; w::AsyncWindowContext nested_a_cx;
+struct NestedState { w::AsyncWindowContext cx; bool outer; }
+fn void NestedState.dispose(&self)
+{
+    nested_disposed++;
+    if (self.outer) { nested_b.remove()!!; }
+    else { nested_a_open_in_b = nested_a_cx.is_open() || self.cx.is_open(); }
+}
+fn gpui::TaskPoll? nested_poll(future::Context{NestedState, uint} context) => gpui::TaskPoll.PENDING;
 fn gpui::TaskPoll? watch_poll(future::Context{WatchState, uint} context) => gpui::TaskPoll.PENDING;
 fn void window_removed_by_bound_poll()
 {
@@ -323,6 +333,26 @@ fn void window_removed_by_bound_poll()
     watched.remove()!!;
     check(watch_disposed == 1 && !watch_open_in_dispose && watch_update_stale, "Dispose during retirement sees the window closed");
     watching.release()!!; (void)f.app.flush()!!;
+    // Nested retirement across registries: disposing window A's task removes
+    // window B (another registry); A still reports closed while B retires.
+    w::Registry* others = mem::new(w::Registry); defer mem::free(others); others.init(&f.app)!!;
+    ui::view::View{Model} other_root = ui::view::clone_entity{Model}(&f.app, f.model, &render)!!;
+    ui::views::AnyView other_erased = ui::view::erase{Model}(&f.views, &other_root)!!;
+    nested_b = others.create(&other_erased)!!;
+    w::AnyWindowHandle nested_a = f.open(); UintTask task_a; UintTask task_b;
+    nested_b.@update(&f.app; w::Context window)
+    { NestedState state = {window.to_async()!!, false}; task_b = window_future::adopt{NestedState, uint}(window, &state, &nested_poll)!!; }!!;
+    nested_a.@update(&f.app; w::Context window)
+    {
+        nested_a_cx = window.to_async()!!;
+        NestedState state = {nested_a_cx, true}; task_a = window_future::adopt{NestedState, uint}(window, &state, &nested_poll)!!;
+    }!!;
+    nested_disposed = 0; nested_a_open_in_b = true;
+    nested_a.remove()!!;
+    check(nested_disposed == 2 && !nested_a_open_in_b, "Outer window stays closed during nested retirement");
+    check(!nested_a_cx.is_open(), "Outer window closed after nested retirement");
+    task_a.release()!!; task_b.release()!!; (void)f.app.flush()!!;
+    others.close()!!;
     f.windows.close()!!; f.views.close()!!; f.model.release()!!; f.models.close()!!;
     f.app.close()!!;
 }
