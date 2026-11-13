@@ -63,7 +63,7 @@ fn void StringPool.init(&self, Allocator allocator)
 	self.data.init(allocator);
 	self.spans.init(allocator);
 	self.count = 0;
-	(void)self.add("");
+	(void)self.add("");  // OOM stays sticky in spans.oom; build() reports it
 }
 
 fn void StringPool.free(&self)
@@ -128,6 +128,8 @@ fn void BuiltStrings.free(&self)
 
 fn BuiltStrings? StringPool.build(&self)
 {
+	// Sticky OOM from init (the id-0 add) or any add: report it here, never build a partial pool.
+	if (self.data.oom || self.spans.oom || self.count == 0) return WRITE_OUT_OF_MEMORY~;
 	BuiltStrings out = { .alloc = self.alloc };
 	uint[] idx = alloc_u32(self.alloc, self.count)!;
 	defer free_slice(self.alloc, idx);

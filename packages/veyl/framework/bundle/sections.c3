@@ -44,6 +44,7 @@ struct ContainerSpec
 fn char[]? write_container(ContainerSpec* spec, Allocator allocator)
 {
 	usz n = spec.sections.len;
+	if (n == 0) return WRITE_INVALID_SPEC~;  // section_count must be >= 1
 	if (n > uint::max / SECTION_ENTRY_SIZE) return WRITE_TOO_LARGE~;
 	uint[] order = alloc_u32(allocator, n)!;
 	defer free_slice(allocator, order);
@@ -346,7 +347,8 @@ fn LoadStatus validate_header(Container* c, Diag* d) @private
 	{
 		return d.fail(BUNDLE_INVALID, UI5104_HEADER, NONE, NONE, NONE, OFF_HEADER_SIZE, "bad header_size");
 	}
-	if (active(HEADER_TAIL) && h.header_size > HEADER_SIZE && !all_zero(b[HEADER_SIZE..(usz)h.header_size - 1]))
+	if (active(HEADER_TAIL) && h.header_size > HEADER_SIZE && (ulong)h.header_size <= (ulong)b.len &&
+		!all_zero(b[HEADER_SIZE..(usz)h.header_size - 1]))
 	{
 		return d.fail(UNSUPPORTED, UI5104_HEADER, NONE, NONE, NONE, (uint)HEADER_SIZE, "unknown header bytes nonzero");
 	}
@@ -467,11 +469,15 @@ fn LoadStatus validate_payload(char[] p, SectionView* s, Diag* d) @private
 		{
 			return d.fail(UNSUPPORTED, UI5114_SUBTABLE_DIR, id, sub, i, 12, "reserved subtable field nonzero");
 		}
-		if (active(SUB_ORDER) && (sub == 0 || sub <= prev || rec == 0))
+		if (active(SUB_ORDER) && (sub == 0 || sub <= prev))
 		{
 			return d.fail(BUNDLE_INVALID, UI5114_SUBTABLE_DIR, id, sub, i, 0, "subtable ids not sorted, unique, nonzero");
 		}
 		prev = sub;
+		if (active(SUB_REC_ZERO) && rec == 0)
+		{
+			return d.fail(BUNDLE_INVALID, UI5117_RECORD_SIZE, id, sub, i, 2, "subtable record size zero");
+		}
 		if (active(SUB_ALIGN) && !is_aligned(off, ALIGN))
 		{
 			return d.fail(BUNDLE_INVALID, UI5115_SUBTABLE_RANGE, id, sub, i, 8, "subtable offset not 8-aligned");
