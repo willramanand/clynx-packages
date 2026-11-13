@@ -20,13 +20,14 @@ not authorize changing or migrating that repository or contacting its services.
 ## Target architecture
 
 The supplied writeup calls for a C3 native engine, WebGPU renderer, platform/text
-adapters and a versioned C API usable by C3/C++/Rust hosts. Svelte-style single-file
-components compile at build time into binary bundles: schemas/slots, template
-operations, native expression bytecode, style/token tables and optional script.
+adapters and a versioned C API usable by any host language. **Revised 2026-11-13
+(user): no JavaScript.** Razor-flavored markup components with a small native
+expression language compile into binary bundles: schemas/slots, template
+operations, expression bytecode and style/token tables; app logic lives in the host
+language (first C++ and C3) behind generated typed bindings. See
+[framework-direction.md](architecture/framework-direction.md).
 An engine-owned typed store drives dirty bindings and stable keyed tree patches.
-QuickJS is optional and loaded only for mounted scripted components; handlers and
-effects may use it, while native stores, bindings, layout, style, text and rendering
-remain usable without JS. Host-native handlers/stores are registered by name.
+Host-native handlers/stores are registered by name.
 Hot reload preserves state only where slot names/types remain compatible.
 
 This is an architectural/behavioral GPUI port, with explicit C3 conventions and

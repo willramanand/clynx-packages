@@ -1,6 +1,10 @@
 # Native framework contract — DRAFT
 
 2026-11-12. Implementation proposal for review, not an approved API freeze.
+**2026-11-13: Svelte authoring, QuickJS and script sections superseded by
+[framework-direction.md](architecture/framework-direction.md) (no JavaScript;
+Razor-flavored markup; C++/C3 hosts first).** ABI, store, bundle/VM, reload and
+first-slice sections remain the working base.
 This document elaborates [product direction](product-direction.md) and the
 [supplied design](reference/native-ui-framework-design.md); it does not supersede
 SPEC.md, ROADMAP.md or the [Windows gate](windows-framework-gate.md).

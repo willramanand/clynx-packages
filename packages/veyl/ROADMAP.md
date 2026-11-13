@@ -27,6 +27,10 @@ application-owned notes field; combined verification remains separate. See the
 The [framework contract draft](docs/framework-contract-draft.md) now defines
 provisional ABI/store/bundle/VM/reload boundaries and a script-free first slice;
 it is a reviewable design, not an implemented runtime or frozen API.
+2026-11-13 (user): framework authoring revised — no JavaScript, Razor-flavored
+markup + native expression language, host code-behind over the C ABI, C++ and C3
+hosts first, CSS subset + utility classes. Phases FW-A..FW-I in
+[framework-direction.md](docs/architecture/framework-direction.md).
 
 Current execution target:48hours to the same Windows gate (2026-11-14 23:22UTC),
 not a promise or permission to mark missing behavior complete. Finish cohesive
