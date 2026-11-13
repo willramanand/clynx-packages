@@ -34,8 +34,12 @@ run. Actual UIA `ValuePattern.SetValue` and `TextPattern` range `Select` must
 produce owned UTF-8 values and source-node/character selection positions with
 the correct tree, revision, ID and incarnation. Both published packet storage
 and client BSTR storage are overwritten after their calls. Exact 2048-byte
-values are admitted; 2049-byte values increment unsupported admission without
-queueing. The 128-request queue preserves FIFO, drops two excess requests and
+values are admitted. Hostile client input (1.5S): a value with an unpaired
+surrogate (`0xD800`), a 1 MiB value and a 2049-unit value each fail the client
+call (`E_INVALIDARG` from the vendored provider, before conversion), add one
+unsupported admission each and queue nothing; the child must stay alive. Against
+the unpatched 0.34.0 crate the surrogate aborts the child (`0xC0000409`, panic at
+`node.rs:1350`) and the 1 MiB call returns `S_OK`. The 128-request queue preserves FIFO, drops two excess requests and
 survives a nonconsuming zero-capacity drain. A queued request retains its old
 revision across later publication. Malformed copied character lengths and
 selection endpoints preserve the last valid publication. Late Value/Select
@@ -44,13 +48,14 @@ Late native-query HRESULTs are recorded without inventing an AT-detach promise.
 This is focused native service evidence, not general UIA, AT, focus, DPI, platform,
 or desktop qualification. The ordinary automated suites do not run this check.
 
-Native UIA focus and malformed UTF-16 client inputs remain explicit gaps.
+Native UIA focus remains an explicit gap.
 Although pinned `accesskit_windows` `src/node.rs` implements provider `SetFocus`
 as a `Focus` action request, that does not prove client
 `IUIAutomationElement.SetFocus` avoids an OS focus change. It is excluded;
 `AutoSetFocus=FALSE` only disables automatic focus before other pattern actions.
-The same pinned provider's Value implementation converts `PCWSTR` with
-`to_string().unwrap()`, so this check does not submit malformed UTF-16 to it.
+The pinned provider's Value implementation converted `PCWSTR` with
+`to_string().unwrap()`; the vendored patch (see
+`native/accessibility/vendor/accesskit_windows-0.34.0/PROVENANCE.md`) rejects it.
 The separate native payload/unit checks and C3 editor/focus integration checks
 remain distinct from this actual UIA transport evidence. This extension does
 not earn full A11Y-02 focus/selection/value delivery qualification.
