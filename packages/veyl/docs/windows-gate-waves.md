@@ -116,6 +116,12 @@ No stdx lease (2.7x slower than registry when few live).
 
 **1.5S AccessKit SetValue hardening (security, port today):** pinned `accesskit_windows` 0.34.0 `node.rs:1350` `value.to_string().unwrap()` in a UIA COM method, outside our `catch_unwind` → any same-desktop process can abort the app with an unpaired-surrogate BSTR; full BSTR allocated before our 2048 cap. Fix: vendored `[patch.crates-io]` crate with provenance (E_INVALIDARG on bad UTF-16, length check before conversion) + upstream PR draft (not sent without user OK). Check: native-smoke probe sends unpaired surrogate + 1 MiB BSTR → process alive, unsupported counter +1, nothing queued; shown failing on unpatched crate. Security review. See `docs/architecture/accessibility.md` §Security.
 
+**1.5T Complex-script line breaks:** `native/text/src/lib.rs:20` uses `LineSegmenter::new_for_non_complex_scripts` (same as upstream `line_wrapper.rs:546`) → Thai/Lao/Khmer/Myanmar break only at spaces. Switch to `new_dictionary` (text-stack T4); record DLL size delta; port-map divergence entry. Check: Thai sentence without spaces wraps inside words; existing wrapper tests green; test shown failing on old code. Add Thai to human check Q5.
+
+**1.5M No-copy in-memory fonts:** `font_file.c3` passes null owner to `CreateInMemoryFontFileReference` → DWrite copies every bundled font (resident twice). Pass owner COM object over the C3 font lease (text-stack T9). Check: private bytes A/B after loading test fonts; font lifetime tests (lease released only after DWrite releases owner).
+
+**Text stack S1-S8:** `docs/architecture/text-stack.md` (HarfRust shaper + read-fonts/skrifa + ICU4X, DWrite raster only). S1 (corpus + DWrite oracle) can start anytime; S2/S3/S7 security review.
+
 **Accessibility NOW hooks (F16 phased):** `accessibility.md` steps N1 (dump/goldens), N3 (EXPAND/COLLAPSE/SCROLL_INTO_VIEW + element-addressed click), N4 (row set position, focused-row pin) touch only GPUI-core → queue as build steps; N2 after 1.5H; N5-N8 ride FW-D/FW-F.
 
 **Framework early start (user 2026-11-13):** after FW-B spec lands → FW-C compiler front end + FW-E binding generator in parallel with gate (no GPUI core files). Research lane next items: `accessibility.md` (F16), `text-stack.md`, upstream-drift audit (record pinned upstream commit per ported module in port-progress).
