@@ -88,6 +88,23 @@ static int request_adapter(WGPUSurface surface) {
     return 1;
 }
 
+/* M8: find the DXGI adapter wgpu chose (vendor + device id; no LUID in AdapterInfo) so stage lines
+   carry process GPU memory. Runs inside the adapter stage; its own cost is logged as gpu_match_ns. */
+static unsigned gpu_matches;
+static uint64_t gpu_match_ns;
+static char gpu_match_luids[128];
+static int match_gpu_memory(void) {
+    WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
+    LARGE_INTEGER begin, end;
+    QueryPerformanceCounter(&begin);
+    if (wgpuAdapterGetInfo(adapter, &info) != WGPUStatus_Success) { floor_fail(PROBE, "wgpuAdapterGetInfo", 0); return 0; }
+    gpu_matches = floor_gpu_match(info.vendorID, info.deviceID, gpu_match_luids, sizeof(gpu_match_luids));
+    wgpuAdapterInfoFreeMembers(info);
+    QueryPerformanceCounter(&end);
+    gpu_match_ns = floor_ticks_ns((uint64_t)(end.QuadPart - begin.QuadPart));
+    return 1;
+}
+
 static int request_device(void) {
     WGPUDeviceDescriptor desc = WGPU_DEVICE_DESCRIPTOR_INIT;
     WGPURequestDeviceCallbackInfo callback = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
@@ -182,8 +199,12 @@ static int draw_and_present(unsigned index, unsigned* texture_status, unsigned* 
         floor_fail(PROBE, "wgpuSurfaceGetCurrentTexture", (long)surface_texture.status);
         return 0;
     }
+    /* Error paths leak the few objects already made: the probe exits right after (process teardown). */
+    if (!surface_texture.texture) { floor_fail(PROBE, "surface texture null", 0); return 0; }
     target_view = wgpuTextureCreateView(surface_texture.texture, NULL);
+    if (!target_view) { floor_fail(PROBE, "wgpuTextureCreateView", 0); return 0; }
     encoder = wgpuDeviceCreateCommandEncoder(device, NULL);
+    if (!encoder) { floor_fail(PROBE, "wgpuDeviceCreateCommandEncoder", 0); return 0; }
     color.view = target_view;
     color.loadOp = WGPULoadOp_Clear;
     color.storeOp = WGPUStoreOp_Store;
@@ -191,11 +212,13 @@ static int draw_and_present(unsigned index, unsigned* texture_status, unsigned* 
     pass_desc.colorAttachmentCount = 1;
     pass_desc.colorAttachments = &color;
     pass = wgpuCommandEncoderBeginRenderPass(encoder, &pass_desc);
+    if (!pass) { floor_fail(PROBE, "wgpuCommandEncoderBeginRenderPass", 0); return 0; }
     wgpuRenderPassEncoderSetPipeline(pass, pipeline);
     wgpuRenderPassEncoderDraw(pass, 4, 1, 0, 0);
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
     commands = wgpuCommandEncoderFinish(encoder, NULL);
+    if (!commands) { floor_fail(PROBE, "wgpuCommandEncoderFinish", 0); return 0; }
     wgpuQueueSubmit(queue, 1, &commands);
     wgpuCommandBufferRelease(commands);
     wgpuCommandEncoderRelease(encoder);
@@ -212,8 +235,10 @@ static int draw_and_present(unsigned index, unsigned* texture_status, unsigned* 
 static void print_adapter(unsigned window) {
     WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
     if (wgpuAdapterGetInfo(adapter, &info) != WGPUStatus_Success) return;
-    printf("ADAPTER {\"window\":%u,\"backend\":%u,\"adapter_type\":%u,\"vendor_id\":%u,\"device_id\":%u,\"context_identity\":1,\"wgpu_version\":%u}\n",
-           window, (unsigned)info.backendType, (unsigned)info.adapterType, info.vendorID, info.deviceID, wgpuGetVersion());
+    printf("ADAPTER {\"window\":%u,\"backend\":%u,\"adapter_type\":%u,\"vendor_id\":%u,\"device_id\":%u,\"context_identity\":1,\"wgpu_version\":%u,"
+           "\"gpu_memory_matches\":%u,\"gpu_match_luids\":%s,\"gpu_match_ns\":%llu}\n",
+           window, (unsigned)info.backendType, (unsigned)info.adapterType, info.vendorID, info.deviceID, wgpuGetVersion(),
+           gpu_matches, gpu_match_luids, (unsigned long long)gpu_match_ns);
     fflush(stdout);
     wgpuAdapterInfoFreeMembers(info);
 }
@@ -249,7 +274,7 @@ static int run(const FloorArgs* args) {
         if (!targets[i].surface) { floor_fail(PROBE, "wgpuInstanceCreateSurface", 0); return 0; }
         if (!floor_stage("surface_created", i + 1)) return 0;
         if (i == 0) {
-            if (!request_adapter(targets[0].surface) || !floor_stage("adapter_selected", 1)) return 0;
+            if (!request_adapter(targets[0].surface) || !match_gpu_memory() || !floor_stage("adapter_selected", 1)) return 0;
             if (!request_device() || !floor_stage("device_created", 1)) return 0;
             if (!choose_surface_format(targets[0].surface)) return 0;
         }
@@ -291,5 +316,6 @@ int main(int argc, char** argv) {
     ok = run(&args);
     release_all(args.windows);
     if (!floor_stage("renderer_released", 0)) return 2;
+    floor_gpu_release();
     return ok ? 0 : 1;
 }

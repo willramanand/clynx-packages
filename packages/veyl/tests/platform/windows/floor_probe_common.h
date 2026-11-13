@@ -7,8 +7,12 @@
 #define FLOOR_PROBE_COMMON_H
 #define WIN32_LEAN_AND_MEAN
 #define PSAPI_VERSION 2
+#ifndef COBJMACROS
+#define COBJMACROS
+#endif
 #include <windows.h>
 #include <psapi.h>
+#include <dxgi1_4.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -101,8 +105,79 @@ static void floor_clock_init(void) {
         floor_anchor_since_create_ns = -1;
 }
 
-/* MEMORY_STAGE: engine fields first (same order), then qpc_ns + since_process_create_ns. */
+/* M8 GPU memory: process-scoped QueryVideoMemoryInfo (node 0) CurrentUsage on the measured
+   adapter(s). Set by each probe once its adapter is known; held until exit so renderer_released is
+   measured too. No adapter yet -> JSON null. Several vendor+device matches (ambiguous) -> the max
+   over all matches. Measured on this dev box: the NVIDIA id is listed under two LUIDs that report
+   identical process usage (one adapter seen twice; a sum double-counts); with distinct physical
+   GPUs the unused ones read ~0, so max is the opened adapter either way. */
+#ifndef FLOOR_MAX_GPU_MATCHES
+#define FLOOR_MAX_GPU_MATCHES 4u
+#endif
+static IDXGIAdapter3* floor_gpu_adapters[FLOOR_MAX_GPU_MATCHES];
+static unsigned floor_gpu_count;
+
+static void floor_gpu_field(char* out, size_t size, DXGI_MEMORY_SEGMENT_GROUP group) {
+    unsigned i;
+    unsigned long long peak = 0;
+    for (i = 0; i < floor_gpu_count; ++i) {
+        DXGI_QUERY_VIDEO_MEMORY_INFO info;
+        if (FAILED(IDXGIAdapter3_QueryVideoMemoryInfo(floor_gpu_adapters[i], 0, group, &info))) break;
+        if (info.CurrentUsage > peak) peak = info.CurrentUsage;
+    }
+    if (floor_gpu_count && i == floor_gpu_count)
+        snprintf(out, size, "%llu", peak);
+    else
+        snprintf(out, size, "null");
+}
+
+/* Probe-selected adapter (P-dx): exactly one, by construction. */
+static void floor_gpu_set(IDXGIAdapter1* adapter) {
+    if (SUCCEEDED(IDXGIAdapter1_QueryInterface(adapter, &IID_IDXGIAdapter3, (void**)&floor_gpu_adapters[0])))
+        floor_gpu_count = 1;
+}
+
+/* Match DXGI adapters by PCI vendor + device id (wgpu AdapterInfo has no LUID). Keeps up to
+   FLOOR_MAX_GPU_MATCHES matches for floor_gpu_field; returns the match count (>1 = ambiguous) and
+   writes every match's LUID into luids as a JSON array (truncated entries dropped, array valid). */
+static unsigned floor_gpu_match(unsigned vendor, unsigned device, char* luids, size_t size) {
+    IDXGIFactory1* factory = NULL;
+    IDXGIAdapter1* candidate = NULL;
+    unsigned matches = 0, index;
+    size_t used = 1;
+    if (size < 3) return 0;
+    strcpy_s(luids, size, "[");
+    if (FAILED(CreateDXGIFactory1(&IID_IDXGIFactory1, (void**)&factory))) { strcpy_s(luids, size, "[]"); return 0; }
+    for (index = 0; index < 64 && SUCCEEDED(IDXGIFactory1_EnumAdapters1(factory, index, &candidate)); ++index) {
+        DXGI_ADAPTER_DESC1 desc;
+        if (SUCCEEDED(IDXGIAdapter1_GetDesc1(candidate, &desc)) && desc.VendorId == vendor && desc.DeviceId == device) {
+            if (used + 24 < size)
+                used += (size_t)snprintf(luids + used, size - used, "%s\"%08lX:%08lX\"", matches ? "," : "",
+                                         (unsigned long)desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart);
+            if (floor_gpu_count < FLOOR_MAX_GPU_MATCHES &&
+                SUCCEEDED(IDXGIAdapter1_QueryInterface(candidate, &IID_IDXGIAdapter3, (void**)&floor_gpu_adapters[floor_gpu_count])))
+                ++floor_gpu_count;
+            ++matches;
+        }
+        IDXGIAdapter1_Release(candidate);
+    }
+    IDXGIFactory1_Release(factory);
+    snprintf(luids + used, size - used, "]");
+    if (floor_gpu_count != (matches < FLOOR_MAX_GPU_MATCHES ? matches : FLOOR_MAX_GPU_MATCHES)) {
+        /* A matched adapter could not be queried: report unknown rather than a partial sum. */
+        while (floor_gpu_count) { IDXGIAdapter3* last = floor_gpu_adapters[--floor_gpu_count]; IDXGIAdapter3_Release(last); } /* COBJMACROS evaluate the argument twice */
+    }
+    return matches;
+}
+
+static void floor_gpu_release(void) {
+    while (floor_gpu_count) { IDXGIAdapter3* last = floor_gpu_adapters[--floor_gpu_count]; IDXGIAdapter3_Release(last); } /* COBJMACROS evaluate the argument twice */
+}
+
+/* MEMORY_STAGE: engine fields first (same order), then gpu_local, gpu_nonlocal (SB3 order; JSON
+   null until the adapter is known), qpc_ns, since_process_create_ns. */
 static int floor_stage(const char* name, unsigned window) {
+    char gpu_local[24], gpu_nonlocal[24];
     LARGE_INTEGER now;
     PROCESS_MEMORY_COUNTERS_EX memory;
     FILETIME created, exited, kernel, user;
@@ -111,15 +186,18 @@ static int floor_stage(const char* name, unsigned window) {
     memset(&memory, 0, sizeof(memory));
     if (!GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&memory, sizeof(memory)) ||
         !GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return 0;
+    floor_gpu_field(gpu_local, sizeof(gpu_local), DXGI_MEMORY_SEGMENT_GROUP_LOCAL);
+    floor_gpu_field(gpu_nonlocal, sizeof(gpu_nonlocal), DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL);
     qpc_ns = floor_ticks_ns((uint64_t)now.QuadPart);
     since_create = floor_anchor_since_create_ns < 0 ? 0 :
         (uint64_t)floor_anchor_since_create_ns + floor_ticks_ns((uint64_t)(now.QuadPart - floor_qpc_anchor.QuadPart));
     printf("MEMORY_STAGE {\"stage\":\"%s\",\"window\":%u,\"tick_ms\":%llu,\"cpu_100ns\":%llu,"
-           "\"working_set_bytes\":%llu,\"private_bytes\":%llu,\"qpc_ns\":%llu,\"since_process_create_ns\":%llu}\n",
+           "\"working_set_bytes\":%llu,\"private_bytes\":%llu,\"gpu_local\":%s,\"gpu_nonlocal\":%s,"
+           "\"qpc_ns\":%llu,\"since_process_create_ns\":%llu}\n",
            name, window, (unsigned long long)GetTickCount64(),
            (unsigned long long)(floor_filetime(kernel) + floor_filetime(user)),
            (unsigned long long)memory.WorkingSetSize, (unsigned long long)memory.PrivateUsage,
-           (unsigned long long)qpc_ns, (unsigned long long)since_create);
+           gpu_local, gpu_nonlocal, (unsigned long long)qpc_ns, (unsigned long long)since_create);
     fflush(stdout);
     return 1;
 }

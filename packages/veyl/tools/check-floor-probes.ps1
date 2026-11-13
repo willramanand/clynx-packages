@@ -1,7 +1,7 @@
 # SB4 floor probes (docs/architecture/engine-startup-idle-budgets.md M11): builds the raw D3D12
 # (P-dx) and minimal wgpu (P-wg) probes, runs each hidden (first present, then idle), validates
 # stage order / presents / idle wakes via tools/floor_probe_log.py. Test-only; no visible UI or input.
-param([ValidateRange(1,16)][int]$Windows=1,[ValidatePattern('^\d{1,4}x\d{1,4}$')][string]$Size='960x640',[ValidateRange(0,120)][int]$IdleSeconds=5)
+param([ValidateRange(1,16)][int]$Windows=1,[ValidateScript({if($_ -notmatch '^(\d{1,4})x(\d{1,4})$'){throw 'Size must be WxH.'};foreach($n in @([int]$Matches[1],[int]$Matches[2])){if($n -lt 1 -or $n -gt 8192){throw 'Size extents must be 1..8192.'}};$true})][string]$Size='960x640',[ValidateRange(0,120)][int]$IdleSeconds=5)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/lib/python.ps1"
@@ -24,7 +24,7 @@ foreach($stage in @(@{profile='vs_5_0';entry='vs_main';name='floor_quad_vs'},@{p
 $common=@('/nologo','/std:c11','/W4','/WX','/O2','/MD',"/I$output")
 & $cl.FullName @common "/Fo$output/d3d12-floor-probe.obj" "/Fe$output/d3d12-floor-probe.exe" "$probeDir/d3d12_floor_probe.c" /link @libs d3d12.lib dxgi.lib dxguid.lib user32.lib|Out-Null
 if($LASTEXITCODE){throw 'D3D12 floor probe compilation failed.'}
-& $cl.FullName @common "/Fo$output/wgpu-floor-probe.obj" "/Fe$output/wgpu-floor-probe.exe" "$probeDir/wgpu_floor_probe.c" /link @libs "$root/.local/wgpu/lib/wgpu_native.dll.lib" user32.lib|Out-Null
+& $cl.FullName @common "/Fo$output/wgpu-floor-probe.obj" "/Fe$output/wgpu-floor-probe.exe" "$probeDir/wgpu_floor_probe.c" /link @libs "$root/.local/wgpu/lib/wgpu_native.dll.lib" dxgi.lib dxguid.lib user32.lib|Out-Null
 if($LASTEXITCODE){throw 'wgpu floor probe compilation failed.'}
 Copy-Item -LiteralPath "$root/.local/wgpu/lib/wgpu_native.dll" -Destination $output -Force
 $python=Get-ProjectPython
@@ -46,9 +46,13 @@ foreach($probe in @('dx12','wgpu')) {
         $report.runs+=[ordered]@{probe=$probe;mode=$mode.tag;binary_sha256=(Get-FileHash "$output/$exe" -Algorithm SHA256).Hash.ToLowerInvariant();summary=$summary}
         $occluded=@($summary.presents|Where-Object{$_.occluded}).Count
         $idleText=if($summary.idle){" idle_wakes=$($summary.idle.wakes)"}else{''}
-        "FLOOR $probe $($mode.tag): first_present_ms=$($summary.first_present_ms) pre_main_ms=$($summary.pre_main_ms) occluded=$occluded/$Windows$idleText"
+        $gpu=$summary.gpu_local_bytes
+        "FLOOR $probe $($mode.tag): first_present_ms=$($summary.first_present_ms) pre_main_ms=$($summary.pre_main_ms) occluded=$occluded/$Windows$idleText gpu_local_first_present=$($gpu.first_presented) gpu_local_released=$($gpu.renderer_released) adapter=$($summary.adapter.vendor_id):$($summary.adapter.device_id)"
         "  stage_delta_ms: "+(($summary.stage_delta_ms.PSObject.Properties|ForEach-Object{"$($_.Name)=$($_.Value)"}) -join ' ')
     }
 }
+# Floors are comparable only on the same GPU: P-dx mirrors wgpu's adapter order; prove it per run.
+$identities=@($report.runs|ForEach-Object{"$($_.summary.adapter.vendor_id):$($_.summary.adapter.device_id)"}|Sort-Object -Unique)
+if($identities.Count -ne 1){throw "Probes selected different adapters (vendor:device): $($identities -join ', ')"}
 [IO.File]::WriteAllText("$output/floor-report.json",($report|ConvertTo-Json -Depth 8))
 "Floor probes passed; report $output/floor-report.json"

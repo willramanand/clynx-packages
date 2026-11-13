@@ -2,7 +2,6 @@
    Raw D3D12: DXGI factory -> hardware adapter -> device + queue -> flip-discard swapchain per
    hidden window -> one PSO from offline DXBC (floor_quad.hlsl, pinned SDK fxc.exe) -> one quad
    -> Present(1,0) (FIFO, same as the engine's wgpu present mode). Never shown; no input. */
-#define COBJMACROS
 #include "floor_probe_common.h"
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -39,16 +38,20 @@ static Target targets[FLOOR_MAX_WINDOWS];
 
 #define CHECK(expr, what) do { HRESULT hr_ = (expr); if (FAILED(hr_)) { floor_fail(PROBE, what, hr_); return 0; } } while (0)
 
+/* Mirrors wgpu-hal dx12 enumeration (auxil::dxgi::factory::enumerate_adapters walks
+   EnumAdapterByGpuPreference(HIGH_PERFORMANCE)) and wgpu-core's pick of the first hardware
+   adapter; the runner asserts both probes report the same vendor/device id. */
 static int select_adapter(void) {
     UINT index;
     for (index = 0; index < 64; ++index) {
         DXGI_ADAPTER_DESC1 desc;
         IDXGIAdapter1* candidate = NULL;
-        if (FAILED(IDXGIFactory6_EnumAdapterByGpuPreference(factory, index, DXGI_GPU_PREFERENCE_UNSPECIFIED,
+        if (FAILED(IDXGIFactory6_EnumAdapterByGpuPreference(factory, index, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
                                                             &IID_IDXGIAdapter1, (void**)&candidate))) break;
         if (SUCCEEDED(IDXGIAdapter1_GetDesc1(candidate, &desc)) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) &&
             SUCCEEDED(D3D12CreateDevice((IUnknown*)candidate, D3D_FEATURE_LEVEL_11_0, &IID_ID3D12Device, NULL))) {
             adapter = candidate;
+            floor_gpu_set(candidate); /* failure leaves gpu fields null; the validator reports it */
             return 1;
         }
         IDXGIAdapter1_Release(candidate);
@@ -63,9 +66,9 @@ static void print_adapter(unsigned window) {
     /* ADAPTER schema (prototype_idle.c3) uses wgpu enums: backend 4 = D3D12, adapter_type 4 = Unknown
        (DXGI does not classify discrete/integrated). Appended: LUID + dedicated memory. */
     printf("ADAPTER {\"window\":%u,\"backend\":4,\"adapter_type\":4,\"vendor_id\":%u,\"device_id\":%u,"
-           "\"context_identity\":1,\"luid\":\"%08lX:%08lX\",\"dedicated_video_memory\":%llu}\n",
+           "\"context_identity\":1,\"luid\":\"%08lX:%08lX\",\"dedicated_video_memory\":%llu,\"gpu_memory_matches\":%u}\n",
            window, desc.VendorId, desc.DeviceId, (unsigned long)desc.AdapterLuid.HighPart,
-           desc.AdapterLuid.LowPart, (unsigned long long)desc.DedicatedVideoMemory);
+           desc.AdapterLuid.LowPart, (unsigned long long)desc.DedicatedVideoMemory, floor_gpu_count);
     fflush(stdout);
 }
 
@@ -291,5 +294,6 @@ int main(int argc, char** argv) {
     if (!ok && queue && fence && fence_event) (void)wait_idle();
     release_all(args.windows);
     if (!floor_stage("renderer_released", 0)) return 2;
+    floor_gpu_release();
     return ok ? 0 : 1;
 }

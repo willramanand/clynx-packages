@@ -10,17 +10,21 @@ floor = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(floor)
 
 
-def make_log(probe, windows=1, idle=False, hresult='0x00000000', wakes=0, order=None):
+def make_log(probe, windows=1, idle=False, hresult='0x00000000', wakes=0, order=None, gpu_matches=1):
     lines = []
+    measured = False
     for index, (stage, window) in enumerate(order or floor.expected_stages(probe, windows, idle)):
+        measured = measured or stage == 'adapter_selected'
+        gpu = 1_000_000 + index if measured and gpu_matches else None
         record = {'stage': stage, 'window': window, 'tick_ms': 1, 'cpu_100ns': 2, 'working_set_bytes': 3,
-                  'private_bytes': 4 + index, 'qpc_ns': 1_000_000 * (index + 1),
+                  'private_bytes': 4 + index, 'gpu_local': gpu, 'gpu_nonlocal': gpu, 'qpc_ns': 1_000_000 * (index + 1),
                   'since_process_create_ns': 30_000_000 + 1_000_000 * index}
         lines.append('MEMORY_STAGE ' + json.dumps(record))
     occluded = 0
     for window in range(1, windows + 1):
         lines.append('ADAPTER ' + json.dumps({'window': window, 'backend': 4, 'adapter_type': 1, 'vendor_id': 4318,
-                                             'device_id': 11141, 'context_identity': 1}))
+                                             'device_id': 11141, 'context_identity': 1,
+                                             'gpu_memory_matches': gpu_matches}))
         if probe == 'dx12':
             flag = int(hresult, 16) == floor.DXGI_STATUS_OCCLUDED
             present = {'window': window, 'hresult': hresult, 'occluded': flag}
@@ -52,6 +56,40 @@ class FloorProbeLog(unittest.TestCase):
         self.assertEqual(summary['pre_main_ms'], 30.0)
         self.assertIn('first_presented#2', summary['stage_ms_from_process_create'])
         self.assertEqual(summary['idle']['wakes'], 0)
+
+    def test_pinned_single_window_stage_lists(self):
+        self.assertEqual(floor.expected_stages('dx12', 1, False), [
+            ('main_entered', 0), ('native_window_created', 1), ('instance_created', 1), ('adapter_selected', 1),
+            ('device_created', 1), ('surface_configured', 1), ('shader_module_created', 1), ('pipeline_created', 1),
+            ('first_submitted', 1), ('first_presented', 1), ('renderer_released', 0)])
+        self.assertEqual(floor.expected_stages('wgpu', 1, True), [
+            ('main_entered', 0), ('native_window_created', 1), ('instance_created', 1), ('surface_created', 1),
+            ('adapter_selected', 1), ('device_created', 1), ('surface_configured', 1), ('shader_module_created', 1),
+            ('pipeline_created', 1), ('first_submitted', 1), ('first_presented', 1), ('settled_idle', 0),
+            ('renderer_released', 0)])
+
+    def test_clock_fields_are_enforced(self):
+        log = make_log('dx12')
+        backwards = log.replace('"qpc_ns": 3000000', '"qpc_ns": 1', 1)
+        self.assertNotEqual(backwards, log)
+        self.assertTrue(any('qpc_ns not monotonic' in e for e in check(backwards, 'dx12')))
+        unanchored = log.replace('"since_process_create_ns": 32000000', '"since_process_create_ns": 0', 1)
+        self.assertNotEqual(unanchored, log)
+        self.assertTrue(any('missing process-creation anchor' in e for e in check(unanchored, 'dx12')))
+
+    def test_gpu_memory_fields(self):
+        log = make_log('wgpu')
+        self.assertTrue(any("'gpu_local' missing" in e for e in check(log.replace('"gpu_local"', '"gpu"', 1), 'wgpu')))
+        unmeasured = log.replace('"gpu_local": 1000005', '"gpu_local": null', 1)
+        self.assertNotEqual(unmeasured, log)
+        self.assertTrue(any('unmeasured after adapter' in e for e in check(unmeasured, 'wgpu')))
+        self.assertEqual(check(make_log('wgpu', gpu_matches=2), 'wgpu'), [])  # ambiguous -> max over matches, ints
+        self.assertEqual(check(make_log('wgpu', gpu_matches=0), 'wgpu'), [])  # no DXGI match -> null allowed
+        ambiguous_null = make_log('wgpu', gpu_matches=2).replace('"gpu_local": 1000005', '"gpu_local": null', 1)
+        self.assertTrue(check(ambiguous_null, 'wgpu'))
+        summary = floor.summarize(floor.parse(log), 'wgpu')
+        self.assertIsNone(summary['gpu_local_bytes']['main_entered'])
+        self.assertEqual(summary['gpu_local_bytes']['renderer_released'], 1_000_011)
 
     def test_stage_order_is_enforced(self):
         stages = floor.expected_stages('dx12', 1, False)

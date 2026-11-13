@@ -91,8 +91,24 @@ def validate(records: dict[str, list[dict]], probe: str, windows: int, idle: boo
     expected = expected_stages(probe, windows, idle)
     if observed != expected:
         errors.append(f'stage order {observed} != expected {expected}')
+    adapters = records['ADAPTER']
+    unmatched = not adapters or adapters[0].get('gpu_memory_matches') == 0
+    measured = False
     previous = -1
     for stage in stages:
+        # M8: gpu fields always present; null before the adapter is known, ints from
+        # adapter_selected on (through renderer_released) unless no DXGI adapter matched. Several
+        # matches (gpu_memory_matches > 1) report the max over them, still ints.
+        measured = measured or stage.get('stage') == 'adapter_selected'
+        for key in ('gpu_local', 'gpu_nonlocal'):
+            if key not in stage:
+                errors.append(f'stage {stage.get("stage")}: field {key!r} missing')
+                continue
+            value = stage[key]
+            if value is not None and (not isinstance(value, int) or isinstance(value, bool) or value < 0):
+                errors.append(f'stage {stage.get("stage")}: {key} not null or a nonnegative integer')
+            elif measured and not unmatched and value is None:
+                errors.append(f'stage {stage.get("stage")}: {key} unmeasured after adapter selection')
         try:
             qpc = _int(stage, 'qpc_ns')
             since = _int(stage, 'since_process_create_ns')
@@ -130,7 +146,6 @@ def validate(records: dict[str, list[dict]], probe: str, windows: int, idle: boo
             elif texture not in WGPU_TEXTURE_OK or present.get('present_status') != WGPU_STATUS_SUCCESS:
                 errors.append(f'window {present.get("window")}: texture {texture} present {present.get("present_status")}')
         occluded += present.get('occluded') is True
-    adapters = records['ADAPTER']
     if [a.get('window') for a in adapters] != list(range(1, windows + 1)):
         errors.append('missing per-window ADAPTER records')
     elif len({(a.get('vendor_id'), a.get('device_id')) for a in adapters}) != 1:
@@ -162,15 +177,20 @@ def validate(records: dict[str, list[dict]], probe: str, windows: int, idle: boo
 
 
 def summarize(records: dict[str, list[dict]], probe: str) -> dict:
-    """Stage times from process creation (ms) and window-1 stage deltas (ms)."""
+    """Per-stage ms from process creation, ms since the previous stage line (all windows, log
+    order; window N > 1 keys carry `#N`), and GPU local/non-local bytes per stage (None = unknown)."""
     stages = records['MEMORY_STAGE']
     from_create = {}
     deltas = {}
+    gpu_local = {}
+    gpu_nonlocal = {}
     previous = None
     for stage in stages:
         key = stage['stage'] if stage['window'] <= 1 else f'{stage["stage"]}#{stage["window"]}'
         ms = round(stage['since_process_create_ns'] / 1e6, 3)
         from_create[key] = ms
+        gpu_local[key] = stage.get('gpu_local')
+        gpu_nonlocal[key] = stage.get('gpu_nonlocal')
         if previous is not None:
             deltas[key] = round((stage['qpc_ns'] - previous) / 1e6, 3)
         previous = stage['qpc_ns']
@@ -182,6 +202,8 @@ def summarize(records: dict[str, list[dict]], probe: str) -> dict:
         'pre_main_ms': from_create.get('main_entered'),
         'stage_ms_from_process_create': from_create,
         'stage_delta_ms': deltas,
+        'gpu_local_bytes': gpu_local,
+        'gpu_nonlocal_bytes': gpu_nonlocal,
         'peak_private_bytes': peak['private_bytes'] if peak else None,
         'presents': records['FLOOR_PRESENT'],
         'adapter': records['ADAPTER'][0] if records['ADAPTER'] else None,
