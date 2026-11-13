@@ -3,7 +3,9 @@
 module gpui;
 import std::thread;
 excuse { INVALID_BACKGROUND_PRIORITY, INVALID_BACKGROUND_QUEUE }
-enum BackgroundPriority : uint { HIGH, MEDIUM, LOW }
+// REALTIME_AUDIO never enters a lane: it runs only through gpui::spawn_realtime
+// (pinned executor.rs:140, dispatcher.rs:108-110); queued spawns reject it.
+enum BackgroundPriority : uint { HIGH, MEDIUM, LOW, REALTIME_AUDIO }
 struct BackgroundReady @private { uint slot; ulong generation; }
 struct BackgroundLane @private { BackgroundReady[LIMIT] entries; uint start, count; }
 struct BackgroundReadyState @private { BackgroundLane[3] lanes; uint count, cursor; }

@@ -358,3 +358,8 @@ fn Decoded? decode(char[] bytes, Format format) => image::UNSUPPORTED_FORMAT~;
 module input::keyboard::backend;
 import input::keyboard;
 fn void? capture(keyboard::Snapshot* output) => keyboard::UNAVAILABLE~;
+module platform;
+// Portable fallback: realtime threads run at normal priority.
+fn bool realtime_threads_supported() => false;
+fn bool elevate_current_thread_realtime() => false;
+fn bool current_thread_realtime() => false;
