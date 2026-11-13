@@ -140,6 +140,26 @@ fn void? full_frame(el::Tree* tree,uint total,uint depth,ui::Rect* leaf_bounds) 
     }!;
 }
 
+// After commit the build text arena still matches the committed nodes (it is
+// copied, not swapped), across frames whose text differs.
+fn void committed_text() @noinline
+{
+    gpui::App app;app.init()!!;defer app.shutdown()!!;
+    el::Tree tree;tree.init(&app)!!;defer tree.close()!!;
+    String[2] labels={"first frame","second"};
+    foreach(text:labels)
+    {
+        tree.@frame({0,0,100,100},el::box((el::Key)1,0).column(0,0);el::Frame frame)
+        {
+            (void)frame.add(frame.root()!!,el::box((el::Key)2,20).label(text,1,ui::rgb(0)))!!;
+            frame.layout()!!;frame.prepaint()!!;frame.paint()!!;frame.commit()!!;
+        }!!;
+        el::NodeData* node=&tree.state.nodes[1];
+        check((String)tree.state.text[node.text_offset:node.text_length]==text,"Committed node text reads this frame's bytes");
+        check((String)tree.state.committed_text[node.text_offset:node.text_length]==text,"Committed text arena holds this frame's bytes");
+    }
+}
+
 // Default limits with the depth raised to the opt-in maximum.
 fn el::TreeLimits deep_limits(){el::TreeLimits limits=el::DEFAULT_TREE_LIMITS;limits.depth=el::DEPTH;return limits;}
 
@@ -178,8 +198,8 @@ fn void wide_deep() @noinline
 
 fn void run()
 {
-    limits_validation();limit_faults();rollback();max_depth();wide_deep();
-    io::printn("Tree capacity passed: limits validation, node/depth/text limit+1 faults (custom, default and opt-in max), rollback, max-depth chain, 10k nodes depth 200 with zero warm allocations");
+    limits_validation();limit_faults();rollback();committed_text();max_depth();wide_deep();
+    io::printn("Tree capacity passed: limits validation, node/depth/text limit+1 faults (custom, default and opt-in max), rollback, committed text, max-depth chain, 10k nodes depth 200 with zero warm allocations");
 }
 
 // Perf probe (focused entry only): build+layout+prepaint+paint+commit per

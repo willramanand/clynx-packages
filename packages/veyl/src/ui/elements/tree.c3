@@ -1103,8 +1103,9 @@ fn void? Frame.commit(self)
     commit_listeners(state);
     commit_hitboxes(state);
     commit_cursors(state);
-    // Swap the arenas: the next frame rewrites `text` from offset zero.
-    char[] published = state.committed_text; state.committed_text = state.text; state.text = published;
+    // Copy, not swap: committed nodes keep reading `text` until the next frame
+    // rewrites it, so both arenas must hold this frame's bytes.
+    state.committed_text[:state.text_count] = state.text[:state.text_count];
     publish_focus_bindings(state);
     commit_focus_scopes(state);
     FocusEntry focused = focus_entry(state.focus_entries[:state.focus_count], state.focused);

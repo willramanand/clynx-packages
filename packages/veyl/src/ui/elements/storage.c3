@@ -278,7 +278,10 @@ fn void? grow_text(State* state, sz count) @private
 {
     if (count <= (sz)state.text.len) return;
     if (count > state.limits.text_bytes) return CAPACITY~;
-    @stable_commit(state.text, stable_target(state.text.len, count, state.limits.text_bytes), state.limits.text_bytes)!;
+    // The committed copy grows with the build arena, so commit's copy cannot fail.
+    sz target = stable_target(state.text.len, count, state.limits.text_bytes);
+    @stable_commit(state.committed_text, target, state.limits.text_bytes)!;
+    @stable_commit(state.text, target, state.limits.text_bytes)!;
 }
 fn void? grow_shadows(State* state, sz count) @private
 {
