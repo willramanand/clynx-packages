@@ -95,6 +95,7 @@ No stdx lease (2.7x slower than registry when few live).
   Audit remaining: 254 test/bench support methods (likely OOS), 77 profiler methods (decision), 1981 non-method items (fields/variants/types) unreviewed. Audit lane paused: framework review (pending user) ranks audit below product work.
 
 **W2** 2A text-style cascade (LAYOUT-07; doc `docs/architecture/text-style-cascade.md`, 7 steps, carries inherited context for 2.5A/C) · 2B App facade per pinned Windows table (CORE-10, WINDOW-04; security: bound OS-supplied URL/jump-list args) · 2C executor gaps (ASYNC-10).
+  2B part 1 merged 2026-11-13 (`app-facade.md`: toasts, jump list, restart, bell, power/idle, AUMID). Part 2 = window chrome (tier 3, window bell forwarder, menu bar, BUTTON_LAYOUT). Follow-ups: M1 `facade_users` global counter races if Apps live on two threads (shutdown only on owner thread or per-thread count); M2 document second Runtime on same thread reuses first notifier identity; shared native response queue across two Runtimes drops other Runtime's responses (documented).
 
 **W2.5 beyond-pinned (user 2026-11-13)** — no upstream to port/compare; own design doc + tests each.
 - 2.5A RTL layout direction: `direction` style resolved in C3, passed to Taffy 0.15 native `direction` (no post-mirror; D1), logical edges, scroll origin, DWrite reading direction, RTL editor nav, opt-in icon mirroring (cursors not mirrored; D2). 8 steps, needs 2A cascade. Doc `docs/architecture/layout-direction.md`. 2A must accept non-text inherited values (direction, writing-mode).
