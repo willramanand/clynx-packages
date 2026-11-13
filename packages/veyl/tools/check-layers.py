@@ -54,8 +54,24 @@ _SPECIAL_C3 = re.compile(r'/[/*]|<\*|["\'`]')
 _SPECIAL_C = re.compile(r'/[/*]|["\']')
 
 
+class LexError(Exception):
+    def __init__(self, offset: int, message: str):
+        super().__init__(message)
+        self.offset = offset
+
+
+def _decl_start(out: list[str], s: int) -> bool:
+    """True when only whitespace (or blanked comments) separate s from SOF, `;`, `{` or `}`."""
+    k = s - 1
+    while k >= 0 and out[k].isspace():
+        k -= 1
+    return k < 0 or out[k] in ';{}'
+
+
 def lex(text: str, nested: bool = True) -> Lexed:
-    """Blank comments, strings, raw strings and char literals. `nested` = C3 rules, else C rules."""
+    """Blank comments, strings, raw strings and char literals. `nested` = C3 rules, else C rules.
+
+    Fails closed: an unterminated block comment, doc contract or raw string raises LexError."""
     out = list(text)
     strings: list[tuple[int, str]] = []
     n = len(text)
@@ -95,15 +111,26 @@ def lex(text: str, nested: bool = True) -> Lexed:
                         j += 2
                     else:
                         j += 1
+                if depth:
+                    raise LexError(s, 'unterminated /* comment')
                 end = j
             else:
                 end = text.find('*/', s + 2)
-                end = n if end < 0 else end + 2
+                if end < 0:
+                    raise LexError(s, 'unterminated /* comment')
+                end += 2
             blank(s, end)
             i = end
         elif tok == '<*':
+            # Doc contracts open only where a declaration may start; `[<*>]` (inferred vector length)
+            # and `a <*p` are operators, not contracts.
+            if text.startswith('<*>', s) or not _decl_start(out, s):
+                i = s + 2
+                continue
             end = text.find('*>', s + 2)
-            end = n if end < 0 else end + 2
+            if end < 0:
+                raise LexError(s, 'unterminated <* doc contract')
+            end += 2
             blank(s, end)
             i = end
         elif tok == '`':
@@ -115,6 +142,8 @@ def lex(text: str, nested: bool = True) -> Lexed:
                         continue
                     break
                 j += 1
+            if j >= n:
+                raise LexError(s, 'unterminated raw string')
             strings.append((s, text[s + 1:j].replace('``', '`')))
             blank(s, j + 1)
             i = j + 1
@@ -282,6 +311,10 @@ class Checker:
                 allowed.add(name)
         return allowed
 
+    def lex_error(self, rel: str, text: str, e: LexError) -> None:
+        # Fail closed: a file the lexer cannot read fully is a violation, never silently skipped.
+        self.report(rel, text.count('\n', 0, e.offset) + 1, 'LEX', f'{e}; file not checked')
+
     def run(self) -> list[str]:
         files: dict[str, list] = {'engine': [], 'framework': [], 'host': []}
         engine_modules: set[str] = set()
@@ -291,7 +324,11 @@ class Checker:
                 continue
             if rel.endswith(C3_EXT):
                 text = (self.root / rel).read_text(encoding='utf-8', errors='replace')
-                f = C3File(rel, text)
+                try:
+                    f = C3File(rel, text)
+                except LexError as e:
+                    self.lex_error(rel, text, e)
+                    continue
                 files[layer].append(f)
                 if rel.startswith('src/'):
                     engine_modules.update(m for m, _ in f.modules)
@@ -401,7 +438,11 @@ class Checker:
 
     def check_host_c(self, rel: str) -> None:
         text = (self.root / rel).read_text(encoding='utf-8', errors='replace')
-        lexed = lex(text, nested=False)
+        try:
+            lexed = lex(text, nested=False)
+        except LexError as e:
+            self.lex_error(rel, text, e)
+            return
         strings = dict(lexed.strings)
         for m in re.finditer(r'^[ \t]*#[ \t]*include', lexed.clean, re.MULTILINE):
             pos = m.end()

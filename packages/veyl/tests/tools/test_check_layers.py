@@ -75,11 +75,34 @@ class AllowlistTests(unittest.TestCase):
 
 class LexerTests(unittest.TestCase):
     def test_nested_comment_strings_and_char_literals_blanked(self):
-        src = 'a /* x /* y */ import gpu; */ b "fw::x" c `r``import gpu;` d \'"\' e \'\\\'\' f <* import gpu; *> g\n'
+        src = 'a /* x /* y */ import gpu; */ b "fw::x" c `r``import gpu;` d \'"\' e \'\\\'\' f;\n<* import gpu; *> g\n'
         lexed = layers.lex(src)
         words = lexed.clean.split()
-        self.assertEqual(words, ['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+        self.assertEqual(words, ['a', 'b', 'c', 'd', 'e', 'f;', 'g'])
         self.assertIn('r`import gpu;', [s for _, s in lexed.strings])
+
+    def test_vector_length_and_less_than_deref_are_not_contracts(self):
+        lexed = layers.lex('fn void f()\n{\n    int[<*>] v = { 1, 2 };\n    bool b = a <*p;\n    gpu::Device d;\n}\n')
+        self.assertIn('gpu::Device d;', lexed.clean)
+        self.assertIn('[<*>]', lexed.clean)
+
+    def test_contract_at_declaration_start_is_stripped(self):
+        lexed = layers.lex('module fw::a;\n<* import gpu; *>\nfn void f() {}\n')
+        self.assertNotIn('gpu', lexed.clean)
+
+    def test_unterminated_comment_contract_raw_string_fail_closed(self):
+        for src in ('module a;\n/* open /* */\n', 'module a;\n<* open\n', 'module a;\nString s = `open;\n'):
+            with self.subTest(src=src):
+                with self.assertRaises(layers.LexError):
+                    layers.lex(src)
+
+    def test_unlexable_file_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'tree'
+            shutil.copytree(FIXTURES / 'ok', root)
+            (root / 'framework/fw/broken.c3').write_text('module fw::broken;\n\n/* never closed\n', encoding='utf-8')
+            out = layers.Checker(root).run()
+        self.assertEqual(out, ['framework/fw/broken.c3:3 LEX unterminated /* comment; file not checked'])
 
     def test_import_list_attributes_are_per_item(self):
         f = layers.C3File('x.c3', 'module fw::a;\nimport ui::a @norecurse, ui::b @public;\n')
