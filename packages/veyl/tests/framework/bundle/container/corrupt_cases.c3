@@ -18,23 +18,30 @@ fn void container_cases(CaseList* l)
 	l.add("reserved nonzero", &c_reserved, RESERVED, UNSUPPORTED, bundle::UI5104_HEADER);
 	l.add("header_size 60", &c_header_small, HEADER_SIZE, BUNDLE_INVALID, bundle::UI5104_HEADER);
 	l.add("header_size cap+1 4104", &c_header_cap, HEADER_SIZE, BUNDLE_INVALID, bundle::UI5104_HEADER);
+	l.add("header_size past end 4096", &c_header_past_end, HEADER_SIZE, BUNDLE_INVALID, bundle::UI5104_HEADER);
+	l.add("header_size 68 misaligned", &c_header_misaligned, HEADER_SIZE, BUNDLE_INVALID, bundle::UI5104_HEADER);
 	l.add("header tail nonzero", &c_header_tail, HEADER_TAIL, UNSUPPORTED, bundle::UI5104_HEADER);
 	l.add("section_count 0", &c_count0, SECTION_COUNT, BUNDLE_INVALID, bundle::UI5110_SECTION_TABLE);
 	l.add("sections cap+1 33", &c_count33, SECTION_COUNT, BUNDLE_INVALID, bundle::UI5110_SECTION_TABLE);
+	l.add("section id 0", &c_section_id0, SECTION_ORDER, BUNDLE_INVALID, bundle::UI5110_SECTION_TABLE);
 	l.add("duplicate section id", &c_dup_section, SECTION_ORDER, BUNDLE_INVALID, bundle::UI5110_SECTION_TABLE);
 	l.add("unknown section flag", &c_section_flag, SECTION_FLAGS, UNSUPPORTED, bundle::UI5110_SECTION_TABLE);
 	l.add("section misaligned", &c_misalign, SECTION_ALIGN, BUNDLE_INVALID, bundle::UI5111_SECTION_RANGE);
 	l.add("section overlap", &c_overlap, SECTION_OVERLAP, BUNDLE_INVALID, bundle::UI5111_SECTION_RANGE);
 	l.add("offset_plus_len_wrap (len)", &c_len_wrap, SECTION_RANGE, BUNDLE_INVALID, bundle::UI5111_SECTION_RANGE);
 	l.add("offset_plus_len_wrap (u32 wrap)", &c_u32_wrap, SECTION_RANGE, BUNDLE_INVALID, bundle::UI5111_SECTION_RANGE);
+	l.add("section end = total + 8", &c_section_overrun, SECTION_RANGE, BUNDLE_INVALID, bundle::UI5111_SECTION_RANGE);
 	l.add("nonzero gap before section", &c_gap, SECTION_GAP, BUNDLE_INVALID, bundle::UI5112_GAP);
 	l.add("nonzero bytes after last section", &c_tail_gap, SECTION_GAP, BUNDLE_INVALID, bundle::UI5112_GAP);
 	l.add("unknown REQUIRED section", &c_unknown_required, UNKNOWN_REQUIRED, UNSUPPORTED, bundle::UI5113_UNKNOWN_REQUIRED);
 	l.add("known required section without REQUIRED flag", &c_known_unflagged, KNOWN_REQUIRED_FLAG, BUNDLE_INVALID, bundle::UI5110_SECTION_TABLE);
 	l.add("known section shorter than payload head", &c_short_payload, PAYLOAD_HEAD, BUNDLE_INVALID, bundle::UI5114_SUBTABLE_DIR);
+	l.add("zero-length known section", &c_known_empty, PAYLOAD_HEAD, BUNDLE_INVALID, bundle::UI5114_SUBTABLE_DIR);
 	l.add("subtables cap+1 17", &c_subs17, SUB_COUNT, BUNDLE_INVALID, bundle::UI5130_CAP);
 	l.add("payload reserved nonzero", &c_payload_reserved, SUB_RESERVED, UNSUPPORTED, bundle::UI5114_SUBTABLE_DIR);
 	l.add("subtable reserved nonzero", &c_sub_reserved, SUB_RESERVED, UNSUPPORTED, bundle::UI5114_SUBTABLE_DIR);
+	l.add("subtable id 0", &c_sub_id0, SUB_ORDER, BUNDLE_INVALID, bundle::UI5114_SUBTABLE_DIR);
+	l.add("subtable rec_size 0", &c_rec_zero, SUB_REC_ZERO, BUNDLE_INVALID, bundle::UI5117_RECORD_SIZE);
 	l.add("duplicate subtable id", &c_dup_sub, SUB_ORDER, BUNDLE_INVALID, bundle::UI5114_SUBTABLE_DIR);
 	l.add("subtable misaligned", &c_sub_misalign, SUB_ALIGN, BUNDLE_INVALID, bundle::UI5115_SUBTABLE_RANGE);
 	l.add("subtable overlap", &c_sub_overlap, SUB_OVERLAP, BUNDLE_INVALID, bundle::UI5115_SUBTABLE_RANGE);
@@ -67,6 +74,16 @@ fn char[] c_feature() => patched(fn (char[] b) { bundle::wr64(b, bundle::OFF_REQ
 fn char[] c_kind() => patched(fn (char[] b) { bundle::wr32(b, bundle::OFF_KIND, 2); });
 fn char[] c_reserved() => patched(fn (char[] b) { bundle::wr64(b, bundle::OFF_RESERVED, 1); });
 fn char[] c_header_small() => patched(fn (char[] b) { bundle::wr32(b, bundle::OFF_HEADER_SIZE, 60); });
+<* header_size within the 4096 cap and aligned, but past the end of the (smaller) bundle. *>
+fn char[] c_header_past_end() => patched(fn (char[] b) { assert(b.len < 4096); bundle::wr32(b, bundle::OFF_HEADER_SIZE, 4096); });
+fn char[] c_header_misaligned() => patched(fn (char[] b) { bundle::wr32(b, bundle::OFF_HEADER_SIZE, 68); });
+fn char[] c_section_id0() => patched(fn (char[] b) { bundle::wr32(b, sec_entry(b, bundle::SECTION_STRS), 0); });
+<* Non-wrapping overrun: last section (raw 40) ends 8 bytes past total_length. *>
+fn char[] c_section_overrun() => patched(fn (char[] b) { add32(b, sec_entry(b, RAW_ID) + 12, 8); });
+<* TYPE length 0 (its bytes become a nonzero gap, but the payload head check fires first). *>
+fn char[] c_known_empty() => patched(fn (char[] b) { bundle::wr32(b, sec_entry(b, bundle::SECTION_TYPE) + 12, 0); });
+fn char[] c_sub_id0() => patched(fn (char[] b) { bundle::wr16(b, sub_entry(b, bundle::SECTION_META, META_KV), 0); });
+fn char[] c_rec_zero() => patched(fn (char[] b) { bundle::wr16(b, sub_entry(b, bundle::SECTION_META, META_KV) + 2, 0); });
 fn char[] c_count0() => patched(fn (char[] b) { bundle::wr32(b, bundle::OFF_SECTION_COUNT, 0); });
 fn char[] c_dup_section() => patched(fn (char[] b) { bundle::wr32(b, 64 + 16, bundle::rd32(b, 64)); });
 fn char[] c_section_flag() => patched(fn (char[] b) { bundle::wr32(b, sec_entry(b, RAW_ID) + 4, 2); });

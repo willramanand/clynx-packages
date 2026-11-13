@@ -8,11 +8,14 @@ fn void container_checks()
 	round_trip();
 	determinism();
 	truncation_each_prefix();
+	truncation_restamped_each_prefix();
 	bundle_size_caps();
 	section_and_subtable_caps();
 	header_size_rules();
 	accepted_variants();
 	unknown_optional_section_skipped();
+	zero_length_unknown_at_end();
+	writer_rejects_empty_spec();
 	checked_math();
 	out_of_memory();
 	diag_text();
@@ -98,6 +101,27 @@ fn void truncation_each_prefix()
 		if (o.status != BUNDLE_INVALID || o.code != want || o.leaked) bad++;
 	}
 	check(bad == 0, "bundle_truncated_each_prefix");
+}
+
+<*
+ Every prefix n >= 64 made self-consistent (total_length = n, CRC restamped) so the sweep reaches the table and
+ payload checks past TOTAL_LENGTH / CRC: never OK, no crash, no leak. Runs in the --safe=yes and --safe=no builds.
+*>
+fn void truncation_restamped_each_prefix()
+{
+	char[] b = make_basic();
+	defer free_bytes(b);
+	uint bad;
+	for (usz n = 64; n < b.len; n++)
+	{
+		char[] p = dup(b[:n]);
+		bundle::wr64(p, bundle::OFF_TOTAL_LENGTH, n);
+		bundle::restamp_crc(p);
+		Outcome o = load(p);
+		free_bytes(p);
+		if (o.status == OK || o.leaked) bad++;
+	}
+	check(bad == 0, "bundle_truncated_each_prefix (total_length + CRC restamped)");
 }
 
 <* S1: 64 MiB accepted; 64 MiB + 1 rejected before any allocation. *>
@@ -239,27 +263,57 @@ fn void out_of_memory()
 	LoadStatus st = bundle::read_container(b, &fa, &c, &d);
 	check(st == OUT_OF_MEMORY && d.code == bundle::UI5199_OUT_OF_MEMORY && fa.live == 0, "read OOM → OUT_OF_MEMORY, nothing kept");
 	// Writer: fail each allocation in turn → clean fault, no leak.
+	// Writer: fail each allocation in turn (StringPool init/add/build, ConstPool add/build incl. build_words,
+	// write_container) → clean fault, no leak; the sweep runs until one pass needs no failing allocation.
 	uint bad;
-	for (usz k = 0; k < 64; k++)
+	bool completed;
+	for (usz k = 0; k < 256 && !completed; k++)
 	{
 		FailAlloc w = { .fail_at = k };
 		StringPool sp;
 		sp.init(&w);
 		(void)sp.add("alpha");
 		(void)sp.add("beta");
+		ConstPool cp;
+		cp.init(&w);
+		(void)cp.add_i64(7);
+		(void)cp.add_i64(-7);
+		(void)cp.add_f64(2.5);
 		BuiltStrings? bs = sp.build();
+		BuiltConsts? bc = cp.build();
 		if (try built = bs)
 		{
-			SectionSpec[1] secs = { built.section() };
-			ContainerSpec spec = { .sections = &secs };
-			char[]? out = bundle::write_container(&spec, &w);
-			if (try bytes = out) alloc::free(&w, bytes.ptr);
+			if (try consts = bc)
+			{
+				SectionSpec[2] secs = { built.section(), consts.section() };
+				ContainerSpec spec = { .sections = &secs };
+				char[]? out = bundle::write_container(&spec, &w);
+				if (try bytes = out)
+				{
+					completed = w.seen <= k;
+					alloc::free(&w, bytes.ptr);
+				}
+				consts.free();
+			}
 			built.free();
 		}
+		else
+		{
+			if (try consts = bc) consts.free();
+		}
 		sp.free();
+		cp.free();
 		if (w.live != 0) bad++;
 	}
-	check(bad == 0, "writer OOM at each allocation: no leak");
+	check(bad == 0, "writer OOM at each allocation (strings, constants, container): no leak");
+	check(completed, "writer OOM sweep reached an allocation-free pass");
+	// StringPool.init OOM (id-0 add) is sticky: build reports it.
+	FailAlloc z = { .fail_at = 0 };
+	StringPool zp;
+	zp.init(&z);
+	check(@catch(zp.build()) == bundle::WRITE_OUT_OF_MEMORY, "StringPool init OOM → build WRITE_OUT_OF_MEMORY");
+	zp.free();
+	check(z.live == 0, "StringPool init OOM: no leak");
 }
 
 <* S8: diag text sanitized + bounded, no addresses. *>
@@ -284,4 +338,25 @@ fn void diag_text()
 	check(st == BUNDLE_INVALID && ud.code == bundle::UI5121_UTF8 && ud.section == bundle::SECTION_STRS && ud.record == 1,
 		"utf8 diag coordinates {section, sub, record}");
 	check(ud.message() == "UI5121 invalid UTF-8 near: \\xc0\\x80", "utf8 diag text escaped");
+}
+
+<* Zero-length unknown optional section at offset == total_length: in range, skipped, accepted. *>
+fn void zero_length_unknown_at_end()
+{
+	char[] b = make_basic();
+	defer free_bytes(b);
+	usz e = sec_entry(b, RAW_ID);
+	usz off = bundle::rd32(b, e + 8);
+	b[off..] = 0;  // old payload becomes zero tail padding
+	bundle::wr32(b, e + 8, (uint)b.len);
+	bundle::wr32(b, e + 12, 0);
+	bundle::restamp_crc(b);
+	expect(b, OK, 0, "zero-length unknown section at offset == total accepted");
+}
+
+<* section_count must be >= 1: the writer refuses an empty spec instead of emitting an unreadable bundle. *>
+fn void writer_rejects_empty_spec()
+{
+	ContainerSpec spec;
+	check(@catch(bundle::write_container(&spec, mem)) == bundle::WRITE_INVALID_SPEC, "writer empty spec → WRITE_INVALID_SPEC");
 }
