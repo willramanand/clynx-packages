@@ -1,4 +1,4 @@
-param([switch]$Unchecked,[switch]$DebugBuild,[string]$Wave)
+param([switch]$Unchecked,[switch]$DebugBuild,[string]$Wave,[switch]$Profile)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/lib/project.ps1"
@@ -44,6 +44,8 @@ $sources=@($sources | Where-Object { !$_.StartsWith('src/kit/') })
 $sources+=$examples
 $safety=if($Unchecked){'--safe=no'}else{'--safe=yes'}
 $optimization=if($DebugBuild){'-O0'}else{'-O1'}
+# -Profile enables stdx::time::profile @zone timing (feature STDX_PROFILE).
+$profileFlags=if($Profile){@('-D','STDX_PROFILE')}else{@()}
 $records=@(foreach($path in $sources){@{path=$path;sha256=(Get-FileHash (Resolve-VerificationInput $root $waveState $path) -Algorithm SHA256).Hash.ToLowerInvariant()}})
 $records+=@{path='examples/windows-prototype/assets/sample-pack.txt';sha256=(Get-FileHash "$inputRoot/examples/windows-prototype/assets/sample-pack.txt" -Algorithm SHA256).Hash.ToLowerInvariant()}
 $records+=@{path='examples/windows-prototype/assets/preview.gif';sha256=(Get-FileHash "$inputRoot/examples/windows-prototype/assets/preview.gif" -Algorithm SHA256).Hash.ToLowerInvariant()}
@@ -62,7 +64,7 @@ $priorPath=$env:PATH
 $env:PATH=(Split-Path $manifestTool -Parent)+[IO.Path]::PathSeparator+$env:PATH
 Push-Location -LiteralPath $inputRoot
 try {
-    & "$root/$($backend.compiler)" compile @sources $optimization $safety @($nativeDeps.CompilerOptions) -z '/MANIFEST:EMBED' -z "/MANIFESTINPUT:$inputRoot/$manifest" -o "$output/gpui-c3-prototype" @($nativeDeps.Link)
+    & "$root/$($backend.compiler)" compile @sources $optimization $safety @profileFlags @($nativeDeps.CompilerOptions) -z '/MANIFEST:EMBED' -z "/MANIFESTINPUT:$inputRoot/$manifest" -o "$output/gpui-c3-prototype" @($nativeDeps.Link)
     if($LASTEXITCODE){throw 'Windows prototype compilation failed.'}
     & $manifestTool '-nologo' "-inputresource:$output/gpui-c3-prototype.exe;#1" "-out:$output/embedded.manifest"
     if($LASTEXITCODE){throw 'Prototype embedded manifest extraction failed.'}
@@ -70,6 +72,6 @@ try {
     if($embedded -notmatch 'PerMonitorV2' -or $embedded -notmatch 'Microsoft.Windows.Common-Controls' -or $embedded -notmatch 'version="6.0.0.0"'){throw 'Prototype requires embedded PerMonitorV2 and CommonControls v6.'}
     foreach($record in $records){if((Get-FileHash "$inputRoot/$($record.path)" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $record.sha256){throw "Prototype input changed during compilation; rebuild: $($record.path)"}}
     foreach($file in $nativeDeps.RuntimeFiles){Copy-Item -LiteralPath $file -Destination $output}
-    [IO.File]::WriteAllText("$output/build-inputs.json",([ordered]@{sources=$records;examples=$examples;native_inputs=$nativeInputs;optimization=$optimization;safety=$safety;kit_sources=$false;scope='C3, app sample and Windows native source/header inputs; OS/compiler/SDK and pinned native dependency caches remain external.';binary_sha256=(Get-FileHash "$output/gpui-c3-prototype.exe" -Algorithm SHA256).Hash.ToLowerInvariant()}|ConvertTo-Json -Depth 10),[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText("$output/build-inputs.json",([ordered]@{sources=$records;examples=$examples;native_inputs=$nativeInputs;optimization=$optimization;safety=$safety;profile=[bool]$Profile;kit_sources=$false;scope='C3, app sample and Windows native source/header inputs; OS/compiler/SDK and pinned native dependency caches remain external.';binary_sha256=(Get-FileHash "$output/gpui-c3-prototype.exe" -Algorithm SHA256).Hash.ToLowerInvariant()}|ConvertTo-Json -Depth 10),[Text.UTF8Encoding]::new($false))
 } finally {Pop-Location;$env:PATH=$priorPath}
 Write-Host "Built $output/gpui-c3-prototype.exe. Use --headless for window-free checks."

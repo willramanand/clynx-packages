@@ -16,7 +16,7 @@ $output=Get-VerificationOutput $root $waveState 'windows-prototype' 'checked' ''
 $buildPath=Resolve-VerificationWorkspacePath $root "$output/build-inputs.json" -MustExist
 $buildHash=(Get-FileHash -LiteralPath $buildPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $build=Get-Content -LiteralPath $buildPath -Raw | ConvertFrom-Json
-if($build.optimization -ne '-O1' -or $build.safety -ne '--safe=yes' -or $build.kit_sources -ne $false){throw 'Packaging requires an optimized checked core-only prototype.'}
+if($build.optimization -ne '-O1' -or $build.safety -ne '--safe=yes' -or $build.kit_sources -ne $false -or [bool]$build.profile){throw 'Packaging requires an optimized checked core-only prototype.'}
 $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach($record in $build.sources){
     if(!$seen.Add($record.path)){throw "Duplicate build source: $($record.path)"}
