@@ -31,11 +31,12 @@ fn int main(String[] args)
     {
         scene.reset();scene.sprite_run(runs[i],{0,0,64,32})!!;
         device.capture(scene.paint(),output[..],{},scene.images.data()!!,{0,0,0,1})!!;
-        pixel(output[..],16,16,i==1 || i==5?(char[4]){0,255,0,255}:(char[4]){255,0,0,255});
+        // Linear sampling: x15 is in texel0's clamped half band, x48 at texel1's center.
+        pixel(output[..],15,16,i==1 || i==5?(char[4]){0,255,0,255}:(char[4]){255,0,0,255});
         pixel(output[..],48,16,i==2?(char[4]){0,0,255,255}:i==3?(char[4]){0,0,0,255}:(char[4]){255,0,0,255});
     }
     device.capture(tree.quads()!!,output[..],tree.text_pixels()!!,tree.image_pixels()!!,{0,0,0,1},tree.image_pages()!!)!!;
-    pixel(output[..],16,16,{0,255,0,255});pixel(output[..],48,16,{255,0,0,255});
+    pixel(output[..],15,16,{0,255,0,255});pixel(output[..],48,16,{255,0,0,255});
     scene.reset();scene.@clip({0,0,32,32}){scene.sprite_run(runs[2],{0,0,64,32})!!;}!!;
     device.capture(scene.paint(),output[..],{},scene.images.data()!!,{0,0,0,1})!!;
     pixel(output[..],16,16,{255,0,0,255});pixel(output[..],48,16,{0,0,0,255});

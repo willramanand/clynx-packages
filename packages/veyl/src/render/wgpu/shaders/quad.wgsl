@@ -100,6 +100,23 @@ fn pattern_color(in: Out) -> vec4f {
     color.a *= clamp(colored, 0.0, 1.0);
     return color;
 }
+// Bilinear image filtering matching GPUI's Windows sprite sampler
+// (D3D11_FILTER_MIN_MAG_MIP_LINEAR on single-mip atlas textures) evaluated
+// on decoded texels. Addressing clamps to the sprite's source texel run
+// (payload u,v,uw,vh), so unpadded atlas neighbours never bleed into edges.
+fn sample_image(uv: vec2f, run: vec4f) -> vec4f {
+    let size = vec2i(textureDimensions(images));
+    let first = clamp(vec2i(floor(run.xy)), vec2i(0), size - vec2i(1));
+    let last = clamp(vec2i(ceil(run.xy + run.zw)) - vec2i(1), first, size - vec2i(1));
+    let p = uv - vec2f(0.5);
+    let base = floor(p);
+    let f = p - base;
+    let low = clamp(vec2i(base), first, last);
+    let high = clamp(vec2i(base) + vec2i(1), first, last);
+    let top = mix(textureLoad(images, low, 0), textureLoad(images, vec2i(high.x, low.y), 0), f.x);
+    let bottom = mix(textureLoad(images, vec2i(low.x, high.y), 0), textureLoad(images, high, 0), f.x);
+    return mix(top, bottom, f.y);
+}
 // Selected GPUI Gaussian shadow integral. Evaluate its vertical Gaussian in
 // dimensionless units to avoid density overflow for very small positive sigma.
 fn pick_radius(radii: vec4f, point: vec2f) -> f32 {
@@ -297,7 +314,7 @@ fn grayscale_glyph(in: Out) -> vec4f {
     }
     if (in.style.z == 1) {
         // RGBA8 sRGB sampling decodes RGB once; source alpha stays linear.
-        var sample = textureLoad(images, vec2i(floor(in.uv)), 0);
+        var sample = sample_image(in.uv, in.payload);
         // GPUI polychrome coefficients in C3's sampled linear RGB domain.
         // Alpha is untouched; tint follows luma conversion.
         if (in.style.w == 4 || in.style.w == 5) { sample = vec4f(vec3f(dot(sample.rgb, vec3f(0.2126, 0.7152, 0.0722))), sample.a); }
