@@ -294,6 +294,18 @@ impl PlatformRange {
         Ok(())
     }
 
+    // gpui-c3 local patch (see PROVENANCE.md): checked downcast of a
+    // client-supplied range. A UIA client can pass a text range from any
+    // provider in this process (for example a common file dialog), so an
+    // unchecked `as_impl` would reinterpret a foreign object as
+    // `PlatformRange`. A foreign range is rejected with `E_INVALIDARG`.
+    fn range_param<'a>(other: &'a Ref<ITextRangeProvider>) -> Result<&'a PlatformRange> {
+        let outer = required_param(other)?
+            .cast_object_ref::<PlatformRange>()
+            .map_err(|_| invalid_arg())?;
+        Ok(outer)
+    }
+
     fn require_same_context(&self, other: &PlatformRange) -> Result<()> {
         if self.context.ptr_eq(&other.context) {
             Ok(())
@@ -316,6 +328,8 @@ impl Clone for PlatformRange {
 // parameter. We need to cast these interface pointers to their underlying
 // implementations. We assume that AccessKit is the only UIA provider
 // within this process. This seems a safe assumption for most AccessKit users.
+// gpui-c3 local patch (see PROVENANCE.md): that assumption does not hold
+// (common file dialogs, TaskDialog), so `PlatformRange::range_param` checks.
 
 #[allow(non_snake_case)]
 impl ITextRangeProvider_Impl for PlatformRange_Impl {
@@ -324,7 +338,12 @@ impl ITextRangeProvider_Impl for PlatformRange_Impl {
     }
 
     fn Compare(&self, other: Ref<ITextRangeProvider>) -> Result<BOOL> {
-        let other = unsafe { required_param(&other)?.as_impl() };
+        let other = PlatformRange::range_param(&other)?;
+        // gpui-c3 local patch (see PROVENANCE.md): a range equals itself;
+        // taking its read lock twice could block behind a queued writer.
+        if std::ptr::eq(other, &self.this) {
+            return Ok(true.into());
+        }
         Ok((self.context.ptr_eq(&other.context)
             && *self.state.read().unwrap() == *other.state.read().unwrap())
         .into())
@@ -336,16 +355,18 @@ impl ITextRangeProvider_Impl for PlatformRange_Impl {
         other: Ref<ITextRangeProvider>,
         other_endpoint: TextPatternRangeEndpoint,
     ) -> Result<i32> {
-        let other = unsafe { required_param(&other)?.as_impl() };
-        if std::ptr::eq(other as *const _, &self.this as *const _) {
+        let other = PlatformRange::range_param(&other)?;
+        if std::ptr::eq(other, &self.this) {
             // Comparing endpoints within the same range can be done
             // safely without upgrading the range. This allows ATs
             // to determine whether an old range is degenerate even if
             // that range is no longer valid.
+            // gpui-c3 local patch (see PROVENANCE.md): `other` is `self`, so
+            // take the read lock once; a second shared acquire could block
+            // behind a queued writer.
             let state = self.state.read().unwrap();
-            let other_state = other.state.read().unwrap();
             let pos = weak_comparable_position_from_endpoint(&state, endpoint)?;
-            let other_pos = weak_comparable_position_from_endpoint(&other_state, other_endpoint)?;
+            let other_pos = weak_comparable_position_from_endpoint(&state, other_endpoint)?;
             let result = pos.cmp(other_pos);
             return Ok(result as i32);
         }
@@ -575,7 +596,7 @@ impl ITextRangeProvider_Impl for PlatformRange_Impl {
         other: Ref<ITextRangeProvider>,
         other_endpoint: TextPatternRangeEndpoint,
     ) -> Result<()> {
-        let other = unsafe { required_param(&other)?.as_impl() };
+        let other = PlatformRange::range_param(&other)?;
         self.require_same_context(other)?;
         // We have to obtain the tree state and ranges manually to avoid
         // lifetime issues, and work with the two locks in a specific order
@@ -652,4 +673,198 @@ impl ITextRangeProvider_Impl for PlatformRange_Impl {
 fn platform_range_impl_send_sync() {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<PlatformRange>();
+}
+
+// gpui-c3 local patch (see PROVENANCE.md): a range from another provider in
+// the same process must be rejected, not reinterpreted as `PlatformRange`.
+#[cfg(test)]
+mod gpui_c3_foreign_range_tests {
+    use super::*;
+    use accesskit::{Node as NodeProvider, NodeId, Role, Tree as TreeData, TreeId, TreeUpdate};
+    use windows::Win32::Foundation::{E_INVALIDARG, E_NOTIMPL};
+
+    // Another in-process ITextRangeProvider (stand-in for a common file
+    // dialog or TaskDialog range). The payload is zeroed so the pre-patch
+    // unchecked cast reads deterministic bytes instead of crashing at random.
+    #[implement(ITextRangeProvider)]
+    struct ForeignRange {
+        _payload: [usize; 16],
+    }
+
+    #[allow(non_snake_case)]
+    impl ITextRangeProvider_Impl for ForeignRange_Impl {
+        fn Clone(&self) -> Result<ITextRangeProvider> {
+            Err(E_NOTIMPL.into())
+        }
+        fn Compare(&self, _: Ref<ITextRangeProvider>) -> Result<BOOL> {
+            Err(E_NOTIMPL.into())
+        }
+        fn CompareEndpoints(
+            &self,
+            _: TextPatternRangeEndpoint,
+            _: Ref<ITextRangeProvider>,
+            _: TextPatternRangeEndpoint,
+        ) -> Result<i32> {
+            Err(E_NOTIMPL.into())
+        }
+        fn ExpandToEnclosingUnit(&self, _: TextUnit) -> Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn FindAttribute(
+            &self,
+            _: UIA_TEXTATTRIBUTE_ID,
+            _: &VARIANT,
+            _: BOOL,
+        ) -> Result<ITextRangeProvider> {
+            Err(E_NOTIMPL.into())
+        }
+        fn FindText(&self, _: &BSTR, _: BOOL, _: BOOL) -> Result<ITextRangeProvider> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetAttributeValue(&self, _: UIA_TEXTATTRIBUTE_ID) -> Result<VARIANT> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetBoundingRectangles(&self) -> Result<*mut SAFEARRAY> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetEnclosingElement(&self) -> Result<IRawElementProviderSimple> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetText(&self, _: i32) -> Result<BSTR> {
+            Err(E_NOTIMPL.into())
+        }
+        fn Move(&self, _: TextUnit, _: i32) -> Result<i32> {
+            Err(E_NOTIMPL.into())
+        }
+        fn MoveEndpointByUnit(
+            &self,
+            _: TextPatternRangeEndpoint,
+            _: TextUnit,
+            _: i32,
+        ) -> Result<i32> {
+            Err(E_NOTIMPL.into())
+        }
+        fn MoveEndpointByRange(
+            &self,
+            _: TextPatternRangeEndpoint,
+            _: Ref<ITextRangeProvider>,
+            _: TextPatternRangeEndpoint,
+        ) -> Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn Select(&self) -> Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn AddToSelection(&self) -> Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn RemoveFromSelection(&self) -> Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn ScrollIntoView(&self, _: BOOL) -> Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetChildren(&self) -> Result<*mut SAFEARRAY> {
+            Err(E_NOTIMPL.into())
+        }
+    }
+
+    fn text_tree() -> Tree {
+        let update = TreeUpdate {
+            nodes: vec![
+                (NodeId(0), {
+                    let mut node = NodeProvider::new(Role::TextInput);
+                    node.set_children(vec![NodeId(1)]);
+                    node
+                }),
+                (NodeId(1), {
+                    let mut node = NodeProvider::new(Role::TextRun);
+                    node.set_value("ab");
+                    node.set_character_lengths([1, 1]);
+                    node
+                }),
+            ],
+            tree: Some(TreeData::new(NodeId(0))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(0),
+        };
+        Tree::new(update, false)
+    }
+
+    fn own_range(tree: &Tree) -> ITextRangeProvider {
+        let root = tree.state().root();
+        let range = root.document_range();
+        PlatformRange::new(&Weak::new(), range).into()
+    }
+
+    fn foreign_range() -> ITextRangeProvider {
+        ForeignRange { _payload: [0; 16] }.into()
+    }
+
+    fn assert_invalid_arg<T: std::fmt::Debug>(result: Result<T>, method: &str) {
+        match result {
+            Err(error) => assert_eq!(error.code(), E_INVALIDARG, "{method}"),
+            Ok(value) => panic!("{method} accepted a foreign range: Ok({value:?})"),
+        }
+    }
+
+    #[test]
+    fn compare_rejects_foreign_range() {
+        let tree = text_tree();
+        let range = own_range(&tree);
+        let foreign = foreign_range();
+        assert_invalid_arg(unsafe { range.Compare(&foreign) }, "Compare");
+    }
+
+    #[test]
+    fn compare_endpoints_rejects_foreign_range() {
+        let tree = text_tree();
+        let range = own_range(&tree);
+        let foreign = foreign_range();
+        assert_invalid_arg(
+            unsafe {
+                range.CompareEndpoints(
+                    TextPatternRangeEndpoint_Start,
+                    &foreign,
+                    TextPatternRangeEndpoint_Start,
+                )
+            },
+            "CompareEndpoints",
+        );
+    }
+
+    #[test]
+    fn move_endpoint_by_range_rejects_foreign_range() {
+        let tree = text_tree();
+        let range = own_range(&tree);
+        let foreign = foreign_range();
+        assert_invalid_arg(
+            unsafe {
+                range.MoveEndpointByRange(
+                    TextPatternRangeEndpoint_Start,
+                    &foreign,
+                    TextPatternRangeEndpoint_Start,
+                )
+            },
+            "MoveEndpointByRange",
+        );
+    }
+
+    #[test]
+    fn own_ranges_still_compare() {
+        let tree = text_tree();
+        let range = own_range(&tree);
+        let copy = unsafe { range.Clone() }.unwrap();
+        assert!(unsafe { range.Compare(&range) }.unwrap().as_bool());
+        assert!(unsafe { range.Compare(&copy) }.unwrap().as_bool());
+        let order = unsafe {
+            range.CompareEndpoints(
+                TextPatternRangeEndpoint_Start,
+                &range,
+                TextPatternRangeEndpoint_End,
+            )
+        }
+        .unwrap();
+        assert!(order < 0);
+    }
 }
