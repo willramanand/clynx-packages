@@ -15,3 +15,4 @@ Add rows as waves land; tick with date + evidence path when run.
 | Q7 | Package launch on clean VM | clean Windows VM | TOOLS-04 | gate plan | open |
 | Q8 | Visible GPU driver loss recovery (optional) | — | RENDER-10 | gate plan | open |
 | Q9 | Visible workbench review of takeover checkpoint (typing, search, maximize, About) | — | WINDOW-05 | takeover | open |
+| Q10 | RTL layout + vertical writing modes (vertical-rl/lr) visible review: mirroring, caret, selection, mixed scripts | — | LAYOUT-09 | W2.5 | open |

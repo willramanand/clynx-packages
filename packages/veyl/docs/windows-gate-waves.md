@@ -17,7 +17,7 @@ CODE = implementation, QUAL = user-run qualification, OOS = not pinned behavior,
 | ELEMENT-10 | No with_element_state/use_keyed_state/use_state (`window.rs:4587-4705`) → CODE 1B |
 | LAYOUT-07 | No automatic text-style cascade (`docs/styles.md:16-20`) → CODE 2A |
 | LAYOUT-08 | Local grid ≥ pinned GridTemplate; container queries done → REVIEW |
-| LAYOUT-09 | Pinned has no direction/writing mode → OOS rescope (needs user OK) |
+| LAYOUT-09 | Pinned has no direction/writing mode → CODE W2.5 (user 2026-11-13: RTL + vertical writing modes, beyond pinned) |
 | LAYOUT-10 | Retained Taffy tree already beyond pinned → REVIEW (+optional perf) |
 | INPUT-07 | Buttons/cursors done; touch gestures (pinch/long-press/touch-drag/back) missing → CODE 3A + QUAL |
 | INPUT-09 | Word/visual/paragraph/LF editing pass → REVIEW + QUAL Q5 |
@@ -26,7 +26,7 @@ CODE = implementation, QUAL = user-run qualification, OOS = not pinned behavior,
 | TEXT-10 | QUAL Q5 |
 | RENDER-05 | PathBuilder matches pinned verb-for-verb → REVIEW + 4A coverage |
 | RENDER-07 | PatternSlash/Checkerboard backgrounds missing → CODE 1C |
-| RENDER-09 | Opacity multiplicative = pinned; paint_surface macOS-only; no blend modes → OOS rescope |
+| RENDER-09 | Opacity multiplicative = pinned; paint_surface macOS-only; no blend modes → CODE W2.5 (user 2026-11-13: full CSS blend set + offscreen groups, beyond pinned) |
 | RENDER-10 | No ImageCache; point-sampled images (`quad.wgsl:275`); renderer failure latches (`renderer.c3:159,167,584,612`); readback unmap after failed map (`readback.c3:119`) → CODE 0A, 1C, 3B |
 | ASYNC-08/09 | No AnimationElement/with_animation; workbench drives Timeline by hand → CODE 1B |
 | ASYNC-10 | No spawn_when_idle, idle_time_remaining, block_with_timeout, num_cpus, RealtimeAudio → CODE 2C |
@@ -69,6 +69,12 @@ No stdx lease (2.7x slower than registry when few live).
 
 **W2** 2A text-style cascade (LAYOUT-07) · 2B App facade per pinned Windows table (CORE-10, WINDOW-04; security: bound OS-supplied URL/jump-list args) · 2C executor gaps (ASYNC-10).
 
+**W2.5 beyond-pinned (user 2026-11-13)** — no upstream to port/compare; own design doc + tests each.
+- 2.5A RTL layout direction: `direction` style, post-Taffy mirroring (rows, start/end edges, alignment, scroll origin), mirrored icons/cursors, RTL editor nav + hit-test. Doc `docs/architecture/layout-direction.md`.
+- 2.5B blend modes: fixed-function set (multiply/screen/plus/darken/lighten) via pipeline variants + full CSS set (overlay, soft-light, dodge/burn, difference, hue/sat/color/luminosity) via offscreen layer groups; groups also fix group opacity. Doc `docs/architecture/blend-layers.md`. Backdrop blur/filters = later follow-up on same layers.
+- 2.5C vertical writing modes (vertical-rl/lr): vertical shaping + glyph rotation, axis-swapped layout, vertical caret/selection. Planner design doc `docs/architecture/writing-modes.md` in parallel with 2.5A; build after 2.5A merges (shares layout files). Risky → slice: layout axis swap, then text, then editing.
+- New human check Q10: RTL + vertical text visible review.
+
 **W3** 3A touch/gestures (INPUT-07; security: bound contact count) · 3B ImageCache (RENDER-10) · 3C stdx ShelfCursor (11 copies) + FlatMap glyph staging, byte-identical pixels.
 
 **W4** 4A workbench integration of all closure features · 4B memory/frame cost (per-poll 379 KB alloc, per-row layout tree, atlas re-upload) + profile scopes, A/B vs wave 12 · 4C PNG/QOI via stdx ByteCursor (security) + guarded allocator for test builds.
@@ -93,7 +99,7 @@ No stdx lease (2.7x slower than registry when few live).
 
 - C1 stdx vendored copy.
 - C2 smallvec deferred.
-- C3 rescope LAYOUT-09/RENDER-09 → **needs user OK**; ledger untouched until then.
+- C3 resolved (user 2026-11-13): implement LAYOUT-09/RENDER-09 incl. vertical writing modes → W2.5; no rescope.
 - C4 memory budget after 4B A/B.
 - C5 port portable gesture recognizer; Windows producer only if pinned has one.
 - C6 platform-boundary refactor = first framework step, not gate blocker.
