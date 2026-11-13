@@ -6,7 +6,11 @@ import ui::layout::backend @public;
 // 3 layout nodes per element (node + flow/content pair) at the default tree
 // node cap ui::elements::NODE_MAX = 1<<17.
 const NODE_LIMIT=1<<19;
-const DEPTH_LIMIT=256;
+// Layout depth, not element depth: an element with both content and children
+// lays out as grid -> (flow, content), one extra level per element. 2 x the
+// element maximum ui::elements::DEPTH (256) + 1. Mirrors native/layout
+// DEPTH_LIMIT (backend ABI field 5).
+const DEPTH_LIMIT=2*256+1;
 excuse { REGISTRY_CLOSED, INVALID_STYLE, STALE_LAYOUT_ID, LAYOUT_BUSY, INVALID_CHILD,
     CAPACITY, GENERATION_EXHAUSTED, STALE_GEOMETRY, NOT_ROOT, MEASUREMENT_REQUIRED, INVALID_LAYOUT, INVALID_OPTIONS, BACKEND_FAILED, ABI_MISMATCH }
 struct Resource @private { Data* data; }

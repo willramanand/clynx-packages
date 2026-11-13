@@ -8,7 +8,10 @@ use taffy::prelude::*;
 // checked by the C3 backend). Every export checks count <= LIMIT and capacity >= produced
 // length before writing caller memory; all working storage is heap Vec sized from count.
 const LIMIT: usize = 1 << 19;
-const DEPTH_LIMIT: usize = 256;
+// Layout depth: up to two layout levels per C3 element (content + children
+// lay out as grid -> flow), so 2 x ui::elements::DEPTH (256) + 1. Mirrors C3
+// ui::layout::DEPTH_LIMIT (cache ABI field 5, checked by the C3 backend).
+const DEPTH_LIMIT: usize = 2 * 256 + 1;
 
 /// Copies a solved result into caller memory only when it fits the declared capacity.
 unsafe fn copy_out<T: Copy>(values: &[T], output: *mut T, capacity: u32) -> i32 {

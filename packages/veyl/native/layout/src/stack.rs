@@ -1,4 +1,5 @@
-//! Same-thread stack headroom for deep layout solves.
+//! Original same-thread stack headroom for deep layout solves (no upstream
+//! counterpart; Taffy itself is unchanged).
 //!
 //! Taffy recurses once per tree level (about 3.3 KB per level measured in a
 //! release build, 1.5H). A 1 MB Windows main-thread stack cannot hold
@@ -15,14 +16,18 @@
 /// callbacks and their text work.
 const PER_LEVEL: usize = 8 * 1024;
 const HEADROOM: usize = 512 * 1024;
+/// Error code when no fiber can be created or entered (distinct from the
+/// solve's own codes 1/2/4; the C3 backend reports any nonzero code as
+/// BACKEND_FAILED).
+pub(crate) const STACK_UNAVAILABLE: i32 = 5;
 
 pub(crate) fn needed(depth: usize) -> usize {
     depth.saturating_mul(PER_LEVEL).saturating_add(HEADROOM)
 }
 
 /// Runs `job` directly when the current stack has room for `depth` levels,
-/// otherwise on a fiber whose stack reserve is sized for it. Err(2) when no
-/// fiber can be created; a panic inside `job` resumes on the caller's stack.
+/// otherwise on a fiber whose stack reserve is sized for it. Err(STACK_UNAVAILABLE)
+/// when no fiber can be created; a panic inside `job` resumes on the caller's stack.
 pub(crate) fn run<R>(depth: usize, job: impl FnOnce() -> R) -> Result<R, i32> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
@@ -52,6 +57,18 @@ pub(crate) mod fiber {
         fn DeleteFiber(fiber: *mut c_void);
     }
     const FIBER_FLAG_FLOAT_SWITCH: u32 = 1;
+    use super::STACK_UNAVAILABLE;
+
+    #[cfg(test)]
+    thread_local! {
+        /// Test seam: makes the next CreateFiberEx on this thread report failure.
+        pub(crate) static FAIL_CREATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    fn create(reserve: usize, start: Start, parameter: *mut c_void) -> *mut c_void {
+        #[cfg(test)]
+        if FAIL_CREATE.with(|fail| fail.replace(false)) { return std::ptr::null_mut(); }
+        unsafe { CreateFiberEx(COMMIT, reserve, FIBER_FLAG_FLOAT_SWITCH, start, parameter) }
+    }
     const COMMIT: usize = 64 * 1024;
 
     /// Bytes between the current frame and the low end of this stack's
@@ -85,9 +102,9 @@ pub(crate) mod fiber {
         unsafe {
             let converted = IsThreadAFiber() == 0;
             let back = if converted { ConvertThreadToFiber(std::ptr::null_mut()) } else { current() };
-            if back.is_null() { return Err(2); }
+            if back.is_null() { return Err(STACK_UNAVAILABLE); }
             let mut task = Task { job: Some(job), result: None, back };
-            let fiber = CreateFiberEx(COMMIT, reserve, FIBER_FLAG_FLOAT_SWITCH, start::<F, R>, &mut task as *mut Task<F, R> as *mut c_void);
+            let fiber = create(reserve, start::<F, R>, &mut task as *mut Task<F, R> as *mut c_void);
             if !fiber.is_null() {
                 SwitchToFiber(fiber);
                 DeleteFiber(fiber);
@@ -96,7 +113,7 @@ pub(crate) mod fiber {
             match task.result {
                 Some(Ok(value)) => Ok(value),
                 Some(Err(payload)) => resume_unwind(payload),
-                None => Err(2),
+                None => Err(STACK_UNAVAILABLE),
             }
         }
     }
@@ -124,6 +141,14 @@ mod tests {
         let caught = std::panic::catch_unwind(|| fiber::run(1 << 20, || -> u32 { panic!("deep") }));
         assert!(caught.is_err());
         assert_eq!(fiber::run(1 << 20, || 1).unwrap(), 1);
+    }
+
+    #[test]
+    fn fiber_create_failure_reports_stack_unavailable() {
+        fiber::FAIL_CREATE.with(|fail| fail.set(true));
+        assert_eq!(fiber::run(1 << 20, || 1), Err(STACK_UNAVAILABLE));
+        // The thread conversion was undone: the next fiber runs normally.
+        assert_eq!(fiber::run(1 << 20, || 3).unwrap(), 3);
     }
 
     #[test]
