@@ -8,7 +8,8 @@ imports no engine module (D22); std only (stdx allowed, unused so far).
 
 ### File map
 - `framework/compiler/lang/diag.c3` — `DiagCode` registry (code, message), caps constants, `Diags` (bounded list,
-  `UI1999`), `Diags.render` (one line per diagnostic, `UIxxxx L:C-L:C message[: note][ (related …)]`).
+  `UI1999`), `Diags.render` (one line per diagnostic, `UIxxxx L:C-L:C [warning: ]message[: note][ (related …)]`).
+  Warnings (`Diags.add_warning`) count toward the cap like errors.
 - `framework/compiler/lang/source_map.c3` — line starts; offset → 1-based line + byte column (UTF-16 = LSP layer).
 - `framework/compiler/lang/ast.c3` — flat `Node` array (kind, flags, byte range, first/last/next child links, name
   spans into source, decoded text spans into one `strings` arena), `fix_extents`, stable `dump`.
@@ -17,7 +18,7 @@ imports no engine module (D22); std only (stdx allowed, unused so far).
 - `framework/compiler/lang/parser.c3` — entry `parse(source, ast, diags)`, declarations, expressions, statements.
 - `framework/compiler/lang/markup.c3` — byte-wise template scanner, elements, attributes, interpolation, `<style>`
   capture, whitespace normalization (extra file vs spec map: keeps parser.c3 reviewable).
-- Tests: `tests/framework/main.c3`, `tests/framework/compiler/parse/{parse_checks.c3,*.uix,*.ast}`.
+- Tests: `tests/framework/compiler/main.c3`, `tests/framework/compiler/parse/{parse_checks.c3,*.uix,*.ast}`.
 - Runner: `tools/check-framework.ps1` (`-Fast` → `-O0`, else `-O1`; `--safe=yes` unless `-Unchecked`; `-Update`
   rewrites goldens), called by `tools/check-portable.ps1` after the engine suite (not for `-Entry` / `-Wave`).
   Target = `config/targets.json` `frameworkTargets.compiler-checks`; R9 (`tools/check-layers.py`) keeps engine targets
@@ -30,7 +31,9 @@ lifetime/bounds checks stay on in optimized check builds (`--safe=yes`). No memo
 
 ### Parse model
 - Header: code lexer with `stop_at_nl` — a newline at group depth 0 ends a declaration. A token on the next line is
-  never consumed by a declaration (`nl_stop`); a missing piece is reported at the end of the previous token.
+  never consumed by a declaration (`nl_stop`: `accept`, names, types, primaries, unary operands, member names and
+  keyword words via `tok_is` such as `default` / `queue` / `as`); a missing piece is reported at the end of the
+  previous token.
   Recovery = resync to the next line (`UI1021` for trailing junk).
 - First non-declaration token starts the template (so `@unknown …` in the header is template interpolation).
 - Template: byte scanner; code regions (`@(…)`, `@if (…)`, directive values, handlers) hand the code lexer an exact
@@ -38,7 +41,9 @@ lifetime/bounds checks stay on in optimized check builds (`--safe=yes`). No memo
   statement-end position at paren depth 0 it is the closing quote.
 - `@if … else if … else`: one `if` node, children = (cond, block) pairs + optional else block (flat, no recursion).
 - Whitespace (spec Text bullet): runs → one space while scanning; whitespace-only text dropped unless between two
-  interpolations; first/last template child trimmed.
+  interpolations; first/last template child trimmed. A text run split only by an `@* *@` comment or a recovered
+  error continues the previous TEXT node (whitespace on both sides collapses to one space). CRLF inside a static
+  attribute value is stored as LF.
 - Recovery: declarations → next line; record fields → `;`/`}`; statements → `;`/`}`/closing quote; elements →
   a mismatched close tag is left for the matching ancestor (`UI1022` per unclosed element, related = open tag);
   `class:`/`style:`/`on:`/`@bind:` with a missing name skip their `="…"` value.
@@ -77,16 +82,23 @@ Resource caps are fatal (parse stops; partial AST kept); syntax errors are not. 
 - Bare `on:click="name"` = `emit name` (flag `bare`), per grammar `| ID`.
 - Language version: `@ui 1[.MINOR]`; major ≠ 1 → UI1002. UTF-8 validated up front (overlong, surrogate, truncated →
   UI1003 fatal); a leading BOM is skipped.
+- Leniencies kept (later checker steps may tighten): last record field may omit its `;` before `}`; comments and
+  blank lines are allowed before `@ui`; `<style/>` (self-closed) is an ordinary element, not a style block.
+- A top-level template line starting with `@word` within edit distance 2 of a declaration keyword (`@componnet`, or
+  `@state` after markup) gets warning UI1031 and is parsed as an interpolation. Loose tag-name checking (casing,
+  charset, unknown tags) is carried to FW-C3.
+- Unterminated string inside a directive / handler value: the code lexer already ends the literal at the newline
+  (UI1011); no extra close-at-newline rule added (review nit 11 judged not needed).
 
 ### Security review (FW-C1)
-Input = untrusted workspace bytes. Goals: never trap, never read out of bounds, bounded memory/time/recursion,
+Input = untrusted workspace bytes. Design goals (fuzzed under --safe=yes, not proven): never trap, never read out of bounds, bounded memory/time/recursion,
 bounded output.
 
 | Threat | Mitigation | Test (tests/framework/compiler/parse/parse_checks.c3) |
 |---|---|---|
 | Huge file → memory/time | 4 MiB cap before scanning | `caps` file size ±1 |
 | Token flood | 1M token cap, counted on consume | `caps` tokens ±1 (exact accounting probe) |
-| Deep nesting → stack overflow | template 64, expr 64 (counter + height), handler nesting 4 (iterative skip), AST walks capped 256 | `caps` template (elements, blocks), expr (parens, unary, left chain, `??`, member, template path), nesting ±1 |
+| Deep nesting → stack overflow | template 64, expr 64 (counter + height), handler nesting 4 (iterative skip), AST walks capped 256 | `caps` template (elements, blocks), expr (parens, unary, left chain, `??`, member, template path), nesting ±1; `deep_nesting`: 500k `(`, 500k `!`, 500k template `-`, 100k nested `if (c) {` |
 | Wide nodes | 256 attrs | `caps` attributes ±1 |
 | Long strings / names | 64 KiB decoded, 255-byte names | `caps` string literal, attr value (entity-decoded), name ±1 |
 | Diagnostic flood | 100 + UI1999, then stop | `diag_cap` (100 → no UI1999; 150 → 100 + one UI1999) |
@@ -116,6 +128,12 @@ with the named test:
 | diag range clamp removed | syntax_edges prefix invariants (diag range) |
 | `fix_extents` removed | recovery goldens differ (child ranges) |
 | header line-resync guard removed | recovery_decls golden differs |
+| `enter()` depth check removed | `deep_nesting` crashes (stack overflow; height check alone cannot stop recursion) |
+| handler nesting check removed | handler nesting: limit+1 must report UI1908 |
+| `nl_stop` removed from unary / member name / `tok_is` | unary operand / field name / slot default on next line |
+| CRLF drop in static attr removed | crlf golden differs (CR kept in value) |
+| comment text merge removed | recovery_template golden + text split by a comment |
+| stray-declaration warning removed | misspelled / late declaration warns |
 
 ### Verification (FW-C1)
 - `tools/check-framework.ps1 -Fast` (-O0 --safe=yes) and `tools/check-framework.ps1` (-O1 --safe=yes): 95 checks
