@@ -24,6 +24,7 @@ from pathlib import Path
 ALLOWLIST = 'config/engine-public-modules.json'
 TARGETS = 'config/targets.json'
 FRAMEWORK_TARGETS = 'frameworkTargets'   # R9: framework-only build targets; may list framework paths only
+FRAMEWORK_TARGET_NAMES = ('output',)  # R9: frameworkTargets keys whose values are names, not paths
 FIXTURES = 'tests/tools/layers'
 C3_EXT = ('.c3', '.c3i')
 C_EXT = ('.c', '.h', '.cc', '.cpp', '.hpp', '.cxx', '.hxx', '.inl')
@@ -540,11 +541,24 @@ class Checker:
                 report(node, 'engine target lists framework path')
             elif why := common(norm, parts):
                 report(node, f'engine target {why}')
-        for node in strings(framework):
+        # Every string is a path except FRAMEWORK_TARGET_NAMES values (build output names).
+        def framework_paths(node):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    if k not in FRAMEWORK_TARGET_NAMES:
+                        yield from framework_paths(v)
+            elif isinstance(node, list):
+                for v in node:
+                    yield from framework_paths(v)
+            elif isinstance(node, str):
+                yield node
+
+        for node in framework_paths(framework):
             norm, parts = split(node)
+            inside = parts[:1] == ['framework'] or parts[:2] == ['tests', 'framework']
             if why := common(norm, parts):
                 report(node, f'framework target {why}')
-            elif '/' in norm and not (parts[:1] == ['framework'] or parts[:2] == ['tests', 'framework']):
+            elif not inside or '..' in parts or norm.startswith('/') or ':' in norm:
                 report(node, 'framework target lists a path outside framework/ and tests/framework/')
 
 

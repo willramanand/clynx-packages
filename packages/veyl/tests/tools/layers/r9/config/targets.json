@@ -26,8 +26,12 @@
         "src/core"
       ],
       "testDirectories": [
-        "./"
-      ]
+        "./",
+        "src",
+        "..",
+        "framework/../native"
+      ],
+      "output": "src"
     }
   }
 }

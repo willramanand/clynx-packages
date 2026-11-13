@@ -55,10 +55,14 @@ class FixtureTests(unittest.TestCase):
         self.assert_reported('r9', ['config/targets.json:12', 'config/targets.json:15', 'config/targets.json:18'])
 
     def test_r9_framework_targets_list_only_framework_paths(self):
-        # frameworkTargets may name framework/ + tests/framework/ (ok fixture stays green); engine paths and '.' are red.
-        self.assert_reported('r9', ['config/targets.json:26', 'config/targets.json:29'])
+        # frameworkTargets may name framework/ + tests/framework/ (ok fixture green); engine paths, bare 'src',
+        # '..' and '.' are red.
+        self.assert_reported('r9', ['config/targets.json:26', 'config/targets.json:29', 'config/targets.json:30',
+                                   'config/targets.json:31', 'config/targets.json:32'])
         out = layers.Checker(FIXTURES / 'r9').run()
+        # Framework paths (line 25) pass; `output` holds a name, so "src" there is not a second report.
         self.assertFalse(any(line.startswith('config/targets.json:25 ') for line in out), out)
+        self.assertEqual(sum(line.endswith(': src') for line in out), 1, out)
 
     def test_r7_root_embed_and_multi_arg_exec(self):
         self.assert_reported('r7', ['framework/fw/a.c3:6', 'framework/fw/a.c3:7', 'framework/fw/a.c3:8'])
