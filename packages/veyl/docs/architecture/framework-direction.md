@@ -29,7 +29,7 @@ transactions, bundle/VM validation, keyed patches, reload, first-slice tests, bu
 | F11 | Behavior sharing: engine ships a small set of native behavior primitives usable from markup in every host language — text input/editor, scroll area, virtual list, popover/overlay, focus trap/scope, drag source/target, tooltip. Third-party components with behavior ship as plugins over the same C ABI (plugin = metadata + native implementation registered under a qualified name), so no host-language community has to rebuild widgets. No styled widget catalog (design systems own appearance). |
 | F12 | Two-way binding rules (`@bind`): engine owns the edit buffer during interaction; host writes during an active edit or IME composition are queued and applied after commit/blur (or rejected with a diagnostic, per binding policy); engine never re-emits a change event for a value the host just set (echo suppression by revision); caret/selection preserved when the committed value is unchanged. Spec'd in FW-B, tested in FW-F. |
 | F13 | Slot kinds fixed at compile time: `state` (host or inline handler writes), `prop` (parent supplies), `derived` (bound, read-only). Writing a derived slot = compile error or `READ_ONLY` ABI status; never a silent binding break (Slint/QML lesson, `docs/research/framework-precedents.md`). |
-| F15 | Same look everywhere (user 2026-11-13): engine draws every control itself through wgpu; no platform widgets, no per-OS default style. Fonts bundled with the app; system font fallback off by default. Platform-native only where the OS requires it or users expect it: IME, accessibility, file dialogs, notifications, clipboard/drag data; native menu bar opt-in. Custom window chrome available on every OS. Open: text stack for pixel consistency (see Risks). Cross-platform golden-image tests once a second OS exists. |
+| F15 | Same look everywhere (user 2026-11-13): engine draws every control itself through wgpu; no platform widgets, no per-OS default style. Fonts bundled with the app; system font fallback off by default. Platform-native only where the OS requires it or users expect it: IME, accessibility, file dialogs, notifications, clipboard/drag data; native menu bar opt-in. Custom window chrome available on every OS. Text: Chromium model (see Risks). Cross-platform golden-image tests once a second OS exists. |
 | F14 | ABI is generic and component-agnostic (mount, set/get slot, events, batches, list models). Compiler emits per-component metadata JSON + schema hash; generators build typed veneers from it. Mount/reload pass the schema hash; mismatch → `SCHEMA_MISMATCH` naming the slot, never a crash. |
 
 ## Example
@@ -93,10 +93,12 @@ defer c.release();
 - ABI cost on lists → F9 model/diff API designed and measured in the slice, not later.
 - Per-language generators → keep generators thin over one interface description.
 - Memory: engine idle footprint is the dominant cost (fonts, atlas, swapchain); slice budgets are blocking.
-- F15 text consistency: today text shapes/rasterizes via DirectWrite (Windows-only). CoreText/FreeType elsewhere
-  would differ in metrics, hinting, antialiasing → line breaks shift per OS. Same-everywhere needs one portable stack
-  (HarfBuzz-class shaper + own glyph rasterizer into the existing atlas, fixed gamma/AA) on every OS, with DirectWrite
-  kept only as fallback/comparison. Decision + design doc before second-OS work.
+- F15 text = Chromium model, Electron-level sameness (user 2026-11-13): identical shaping, positions and line breaks
+  on every OS; glyph rasterization stays native per OS (looks native-crisp, not pixel-identical). Stack: HarfBuzz-class
+  shaper on every OS (replaces DirectWrite shaping on Windows), ICU line breaking (already portable:
+  `native/text` `icu_segmenter`, `src/text/linebreak.c3`), bundled fonts + engine-owned fallback chain, native
+  rasterizer per OS (DirectWrite / CoreText / FreeType) into the existing atlas. Design doc `text-stack.md` and the
+  Windows shaping swap land before second-OS work; swap proves the portable path on Windows first.
 - New language = tooling burden; diagnostics/LSP/overlay land with the slice, not after.
 - Hot reload covers markup only; host code-behind changes need a rebuild (documented, as in Blazor).
 - Overlap with Slint: differentiators = stable public C ABI, GPUI text/rendering, design-system fidelity

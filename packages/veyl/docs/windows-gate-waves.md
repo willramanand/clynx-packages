@@ -110,6 +110,8 @@ No stdx lease (2.7x slower than registry when few live).
 
 **User qualification:** Q1 visible two-window resize/DPI/monitor move · Q2 real IME (JP/CN), emoji panel, clipboard ↔ Notepad/Word · Q3 Narrator/NVDA · Q4 touch/pen if hardware · Q5 bidi/Devanagari/CJK/emoji at 100/150/200% · Q6 dialogs/prompts/open_url/jump list · Q7 clean-VM package launch · Q8 optional visible driver loss.
 
+**Text stack (user 2026-11-13, F15 Chromium model):** design doc `docs/architecture/text-stack.md` (research lane) → HarfBuzz-class shaping on Windows replacing DirectWrite shaping, DirectWrite kept for rasterization, bundled fonts + engine fallback chain, byte-compare shaping vs current DWrite on test corpus. Build before second-OS work; not a Windows-gate blocker.
+
 **Phase B (post-gate):** ELEMENT-08 range reuse, inspector, TOOLS-05 audit, REVIEW items, platform boundary (renderer owns window `renderer.c3:29`; input polled via renderer `runtime/poll.c3:13`) = A11Y-04 seam.
 
 ## Gate checklist → framework vertical slice
