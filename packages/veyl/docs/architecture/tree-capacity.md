@@ -1,0 +1,111 @@
+# Element tree capacity — 1.5H
+
+Status: design 2026-11-13 (build lane 1.5H). Unblocks FW-D/FW-F (100k mounted nodes target).
+
+## Problem
+- One frame holds at most 64 nodes, depth 16 and 4 KiB text: `const LIMIT = 64; const DEPTH = 16;`
+  (`src/ui/elements/tree.c3:231-232`), `char[4096] text, committed_text` (`tree.c3:342-343`). Real apps exceed this
+  in one screen.
+- Taffy bridge: 4096 layout nodes per solve. C3 has `ui::layout::NODE_LIMIT=4096` with inline `Record[4096]`,
+  `uint[4096]` (`src/ui/layout/ownership.c3:5,45-46`). Native also checks `LIMIT=4096` (`native/layout/src/lib.rs:7`;
+  `rich.rs:156,178`, `retained.rs:139`). One element can need 3 layout nodes (flow + own + outer grid,
+  `taffy_layout.c3:195-213`).
+- Everything else that needs one entry per node is an inline `[LIMIT]` array in the `State` struct
+  (`tree.c3:303-395`). `State` is 2.9 MB and is `mem::new`ed per tree, including every uniform-list measurement
+  sample tree.
+
+## Current storage (all sized by `LIMIT`/`DEPTH`)
+- Per-tree `State` (`tree.c3:310-374`): nodes, slots/candidate, issued, hits×2, scroll_regions×2, tracked,
+  focus_entries×2, tracked_focus, focus_scopes×2, fields×2, actions×2, named_contexts×2, namespaces×2,
+  reserved_candidates, callback_text_start/active, text/committed_text. Also compose_stack and focus_traps
+  (`[DEPTH]`), and the shadow arena `[SHADOW_CAPACITY=1024]` (`tree.c3:345`, `src/ui/shadow.c3:6`).
+- Side stores: `HitboxStore` interactions×2 `[LIMIT]` and entries×2 / test ids `[HITBOX_LIMIT=2*LIMIT]`
+  (`hitbox.c3:10,24-33`). `CursorTree` current/draft (`cursors.c3:8`). `ListenerBank` nodes/order
+  (`listeners_ownership.c3:16`). `SemanticBank` entries (`accessibility/semantics_lifetime.c3:10`). `TabBank`
+  entries + `TabEntry.path int[DEPTH+1]` (`focus_tab_groups.c3:8-9`). `ListWheelBatch` (`list_callbacks.c3:6`).
+- Stack scratch `[LIMIT]` arrays in functions: deferred.c3:58,71,87,117,144; hitbox.c3:157-158;
+  element_state.c3:139; focus_tracking.c3:54; scroll.c3:46; scroll_handles.c3:54,180;
+  taffy_layout.c3:11-13,161-163 (per recursion level); views cache_deferred.c3:9, cache_nodes.c3:84,118.
+- `Path {Key[DEPTH] keys; ulong[DEPTH] namespaces; uint depth}` (`tree.c3:233`) is a public value. Users build Paths
+  for accessibility relations (`accessibility/properties.c3:26`), and several stores copy it (slots, element-state
+  entries, listener and semantic entries, text uses, view-cache keys).
+- These have their own caps with faults and are unchanged here: ELEMENT_STATE_LIMIT 256, TEXT_USE_LIMIT 512,
+  CACHE_NODE_LIMIT 64 (views), ACTION_LISTENERS 8, DEFERRED_DEPTH_LIMIT 10, Scene quads 8192 (SCENE_FULL).
+
+## Approach
+1. **Stable reserved buffers** (`src/ui/elements/storage.c3`). Each per-node array is a slice field over a VM range
+   (`std::core::mem::vm`, Win32 + POSIX). At tree init the range reserves `cap × sizeof(T)` address space and commits
+   nothing. Pages are committed on demand, geometrically (×2, at least 64 KiB). Addresses never move, so
+   `NodeData*` and `Slot*` stay valid across growth: there is no realloc and no dangling-pointer class. Slice length =
+   committed element count, so safe-mode bounds checks stay active. Buffers are cleared by count reset, never freed
+   before `Tree.close`. Steady state therefore commits nothing and allocates nothing. Committed pages are zeroed, so
+   `issued` generations and `alive=false` defaults hold.
+2. **Caps** (`TreeLimits {nodes, depth, text_bytes}`), passed to `Tree.init(app, limits)` and
+   `window::Registry.create(..., limits)`. Uniform measurement sample trees inherit the parent's limits. Defaults:
+   - nodes 1<<17 (131072): above the 100k target; layout needs ≤3 layout nodes/element, under the layout cap.
+   - depth 256: equals `ui::layout::DEPTH_LIMIT` and the compile-time `Path` capacity `DEPTH`.
+   - text 64 MiB: about 640 bytes per node at the cap.
+   - Configured limits are validated at init. Zero or above the maximum gives INVALID_ELEMENT.
+3. **Faults**: all three caps report the existing `ui::elements::CAPACITY` at the first item past the cap. Node cap:
+   `Frame.add`, uniform/variable row materialization, decorations. Depth cap: `Frame.add`, composition, view caches.
+   Text cap: `begin`/`Frame.add`. Admission checks run before any mutation, so the frame stays intact and the tree
+   stays usable.
+4. **Path**: stays an inline public value with `DEPTH=256` (4.1 KB). Slot paths move out of `Slot` into one
+   committed `slot_paths` buffer. New candidate paths go to a per-frame overlay list that commit applies, so the
+   per-frame `candidate=slots` copy shrinks from `sizeof(Slot)+4 KB` to `sizeof(Slot)` per slot. Hot comparisons
+   take `Path*`, not a 4 KB by-value copy.
+5. **Algorithmic fixes needed at 10k+**:
+   - Slot matching uses an open-addressing hash (path hash → committed slot) in a stable buffer, not an O(N·S) scan.
+   - Free-slot allocation uses a cursor, not a scan from 0.
+   - Layout recursion locals become shared scratch buffers, not `[LIMIT]` stack arrays per level.
+   - Remaining O(N²) passes appear only on feature flags (hidden, no_display, listeners, cache); the perf table
+     records what remains.
+6. **Layout**: `ui::layout::Data` `Record`/`children` become stable growable buffers. `NODE_LIMIT = 1<<19` (524288 ≥
+   3×nodes cap). The native shim's `LIMIT` and `DEPTH_LIMIT` match the C3 constants and are exported through
+   `gpui_c3_layout_cache_abi` fields 4/5. `backend.c3`'s ABI check refuses mismatch (ABI_MISMATCH), so one value is
+   enforced at runtime. Native count checks run before any slice creation or write.
+7. **Snapshot semantics unchanged**:
+   - Commit copies candidate→committed for `count` entries, not the whole committed buffer.
+   - Text double buffer: commit swaps `text`/`committed_text` slices and regions, so no byte copy happens.
+   - Abort leaves committed buffers untouched; candidate buffers are scratch.
+   - A failed frame (cap fault anywhere) aborts through the existing `@frame` defer, so the previous committed
+     snapshot (hits, slots, text, scene) stays published.
+
+## Memory (Windows x64, measured)
+- `NodeData` = 29 136 B before this step (+3.8 KB Path at DEPTH 256). Breakdown: TextRuns 7944, FontRuns 6536,
+  StyledLine 5520, CacheRecord 4672, Element 3224, Path 264 (old). Text-run inline arrays dominate. They move to
+  per-node side tables in follow-up **1.5H2** (NodeData slimming).
+- `Slot` 312 → ~48 B, since Path moved out. `State` 2.9 MB → small; buffers commit on demand.
+- 100k nodes ≈ 3.3 GB committed for nodes alone until 1.5H2. Scene quad cap 8192 → follow-up **1.5H3**.
+
+## File map
+- New `src/ui/elements/storage.c3`: Region, reserve/grow/release, limits.
+- `tree.c3`: State fields to slices, admission caps, commit/abort copy, `Tree.init(limits)`.
+- `candidates.c3`: hash match, free cursor, slot path overlay.
+- `scroll*.c3`, `deferred.c3`, `hitbox.c3`, `cursors.c3`, `listeners_ownership.c3`, `focus_*.c3`, `list_callbacks.c3`,
+  `element_state.c3`, `taffy_layout.c3`, `text.c3`, `uniform_*`/`variable_*` cap checks, `accessibility/semantics_*.c3`,
+  `views/cache_*.c3`: per-node arrays become stable buffers or scratch.
+- `src/ui/layout/ownership.c3`, `compute.c3`; `src/layout/taffy/backend.c3`; `native/layout/src/{lib,rich,retained}.rs`.
+- `src/ui/window/registry.c3`: limits passthrough.
+- Tests: `tests/unit/tree_capacity.c3` (+ focused entry), registered in `tests/unit/runner.c3` and
+  `tests/support/main.c3`. Existing tests that relied on the 64/16/4096 caps opt into explicit small limits.
+
+## Verification plan
+- New unit checks:
+  - A 10k-node frame and a depth-200 chain build, lay out, prepaint, paint and commit.
+  - Small configured limits: nodes, depth and text succeed at the limit and fault CAPACITY at limit+1.
+  - After a cap fault the previous committed hits, ids, text and quads are unchanged, and the next frame commits.
+  - Limits validation.
+  - Native/C3 layout cap agreement through the ABI check.
+- Old-code evidence: the 10k-node test fails on master (CAPACITY at node 65).
+- Allocations: TrackingAllocator `total_allocation_count` delta plus the region commit counter across warmed
+  frames. Steady state 0/0.
+- Perf (no gate): build+layout+prepaint+paint+commit for 1k/10k/100k simple nodes, -O1. Numbers recorded below.
+- Gates:
+  - Focused runtime entries for touched areas.
+  - `cargo test` in native/layout.
+  - `pwsh -File tools/check-portable.ps1 -Fast`.
+  - Full `pwsh tools/check-runtime.ps1`.
+
+## Implementation notes
+(filled in when done)
