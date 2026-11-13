@@ -90,6 +90,10 @@ unterminated comment / contract / raw string → `LEX` violation (fail closed); 
 (so `framework/...` form; MANUAL does not fix the base dir). R8: C3 host module decls + qualified paths under
 engine roots / `fw` banned; C includes resolved vs file dir, `src/`, `native/`, `framework/` → hit outside
 `include/ptah/` = R8. R9 also flags `.`, `tests`, globs, `tests/tools/layers`. CFG errors carry the entry's line.
+E-L2: `Invoke-LayerBoundaryCheck` (`tools/lib/verification-wave.ps1`) → live `check-portable.ps1` + `check-focused-runtime.ps1`
+once per run (before builds); `freeze-check-wave.ps1` gates before capture + stamps `layer_check:"passed"`;
+`Get-VerificationWave` rejects unstamped (pre-E-L2) waves → frozen suites never rescan live tree. `check.ps1` keeps own
+call, calls neither entry → no double run. Guard: `test_verification_wave` leak/unstamped case (red on old scripts).
 
 ## E-R rename gpui_c3 → ptah
 When: sync point after `w15/15h`, `w15/15s2`, `w3/3b3` merge. No branch open during it. One lead-slotted session.
