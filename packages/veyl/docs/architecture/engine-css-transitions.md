@@ -215,7 +215,7 @@ and a11y qualification not run; never reported passed.
 ## Open calls (defaults taken)
 - C-E1: keep around/evenly, baseline, side colours [keep; user may drop A1/A2/A6].
 - C-E2: caps: stops 16, layers 8, words 1 Mi.
-- C-E3: one `gpu::FrameTables {paint; curves; groups}` instead of defaulted slices [struct, created by whichever of
+- C-E3: one `gpu::FrameTables {paint; curves; groups; backdrops}` (`backdrops` per engine-materials.md) instead of defaulted slices [struct, created by whichever of
   A3 / 1.5P step 5 / 2.5B lands first; lead edits the other docs].
 - C-E4: dither on for CSS gradients, flag per gradient [on].
 - C-E5: legacy LinearGradient path kept, not rerouted [keep].

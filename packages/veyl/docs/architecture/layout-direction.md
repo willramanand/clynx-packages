@@ -119,12 +119,13 @@ grid lines, mixed-direction subtrees, or physical `left/right` insets.
 ## API (C3 values only)
 - `enum LayoutDirection : uint { INHERIT, LTR, RTL }` in `ui::elements`.
 - Element: `.layout_direction(LayoutDirection)`, `.rtl()`, `.ltr()`.
-  Refinement: `.with_layout_direction` (extended bit 13).
+  Refinement: `.with_layout_direction` (extended bit 13; provisional, see the extended-bit registry in [engine-materials.md](engine-materials.md) §Conflicts).
 - Logical edge setters:
   - `Element.margin_inline_start/end`, `margin_block_start/end`;
   - the same four for `padding_`, `inset_` and `border_`;
   - `corner_start_start/start_end/end_start/end_end`;
-  - Refinement equivalents use extended bits 14-33.
+  - Refinement equivalents use extended bits 14-33 (provisional; 2.5A/C reservation moved to 15-39, numbers assigned at landing, see the
+    registry in [engine-materials.md](engine-materials.md) §Conflicts).
 - `TextAlign` gains `LEFT, RIGHT`, appended so existing ordinals do not change.
 - `Element.text_direction_auto(bool=true)`, `Element.mirror_in_rtl(bool=true)`.
 - `Window.set_layout_direction(LayoutDirection)`.
