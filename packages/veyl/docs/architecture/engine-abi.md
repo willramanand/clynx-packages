@@ -72,8 +72,15 @@ Framework imports root modules with `@norecurse` (R4 would otherwise need every 
   (`handle_release` for any kind). `_clone` = a **new handle** (own slot) to the same object, so a double release is
   always `STALE_HANDLE` (EA4). Callback args and views are borrowed for the call; to keep one → `_clone`. Assignment
   never retains. `take` exists only in wrappers.
-- **Status.** `int32_t`, values fixed by framework-abi (`OK 0` … `OUT_OF_MEMORY -24`), all in `ptah.h` (one number
-  space; framework-only values reserved by name). New: `INTERNAL -25`. Out-params zeroed before validation.
+- **Status.** `int32_t`, all in `ptah.h` (one number space, engine owns it; numbers fixed, never reused).
+  Out-params zeroed before validation.
+  - Success: `OK 0`, `QUEUED 1`.
+  - Engine errors: `INVALID_ARGUMENT -1`, `STALE_HANDLE -2`, `WRONG_THREAD -3`, `VERSION_UNSUPPORTED -4`,
+    `UNSUPPORTED -9`, `BUDGET_EXHAUSTED -10`, `CALLBACK_FAILED -11`, `REENTRANT -13`, `BUFFER_TOO_SMALL -14`,
+    `NOT_FOUND -15`, `BUSY -16`, `INVALID_UTF8 -20`, `APP_CLOSED -23`, `OUT_OF_MEMORY -24`, `INTERNAL -25` (new, EA7).
+  - Framework-only, reserved by name in `ptah.h` so numbers never collide: `SCHEMA_MISMATCH -5`, `TYPE_MISMATCH -6`,
+    `READ_ONLY -7`, `MISSING_IMPORT -8`, `VM_FAILED -12`, `EDIT_ACTIVE -17`, `MODEL_INCONSISTENT -18`,
+    `DUPLICATE_KEY -19`, `NON_FINITE -21`, `BUNDLE_INVALID -22`. The engine never returns these.
   C3 faults → status through one table `src/abi/status.c3` (e.g. `gpui::WRONG_THREAD`, `APP_CLOSED`;
   `gpui::desktop::HOST_BUSY` → `BUSY`; `INVALID_OPTIONS` → `INVALID_ARGUMENT`; lease faults → `STALE_HANDLE`).
   Unmapped → `INTERNAL` + diag naming the fault. `status_name(s)` returns a static NUL-terminated string.

@@ -71,9 +71,9 @@ Not adopted:
    - Bounds are the union of the group's already-clipped quads. `scale_output` converts them to device pixels; they
      are rounded outward and clipped to the parent group and the target.
 2. Frames without groups (and, per [engine-materials.md](engine-materials.md), without backdrops: a backdrop also
-   triggers the frame texture) take today's single pass, unchanged (zero-overhead invariant). Frames with groups render the
-   root into a frame texture: surface format, UNORM view format, RENDER_ATTACHMENT | TEXTURE_BINDING | COPY_SRC. One
-   blit pass then copies it to the surface.
+   triggers the frame texture) take today's single pass, unchanged (zero-overhead invariant). Frames with groups
+   render the root into a frame texture: surface format, UNORM view format, RENDER_ATTACHMENT | TEXTURE_BINDING |
+   COPY_SRC. One blit pass then copies it to the surface.
 3. Layer path, per group:
    - end the pass;
    - clear a pooled layer texture to 0 and render the range into it recursively, using that target's origin;
@@ -115,9 +115,11 @@ Not adopted:
 - `enum gpu::BlendMode : uint { NORMAL, MULTIPLY, SCREEN, OVERLAY, DARKEN, LIGHTEN, COLOR_DODGE, COLOR_BURN, HARD_LIGHT,
   SOFT_LIGHT, DIFFERENCE, EXCLUSION, HUE, SATURATION, COLOR, LUMINOSITY, PLUS_LIGHTER }`; ordinals fixed.
 - `Element.blend_mode(gpu::BlendMode)`, `.isolate(bool=true)`, `.group_opacity(float)` in [0,1]. Normal mode, opacity 1
-  and no isolation means no group. Refinement uses extended bits 37-39 (13-35 belong to 2.5A/C, 36 to 2A); provisional, see the extended-bit registry
-  in [engine-materials.md](engine-materials.md) §Conflicts (2.5A/C reservation moved to 15-39; numbers assigned at landing).
-- `gpu::draw(..., Group[] groups={})`, `Offscreen.capture(..., groups)`, `Tree.groups()`,
+  and no isolation means no group. Refinement uses extended bits 37-39 (13-35 belong to 2.5A/C, 36 to 2A);
+  provisional, see the extended-bit registry in [engine-materials.md](engine-materials.md) §Conflicts (2.5A/C
+  reservation moved to 15-39; numbers assigned at landing).
+- `Group[]` travels in `gpu::FrameTables.groups` (C-E3, [engine-css-transitions.md](engine-css-transitions.md)), not a
+  separate `gpu::draw(..., groups)` / `Offscreen.capture(..., groups)` parameter. `Tree.groups()`,
   `Renderer.layer_fallbacks()`. Raw wgpu stays private.
 
 ## File map
@@ -171,7 +173,8 @@ New:
 - No persisted format. Quad stays 132 B (assert unchanged). `groups` rides in the one
   `gpu::FrameTables {paint; curves; groups; backdrops}` struct (no separate defaulted `draw`/`capture` slice), created
   by whichever of E-CSS A3 / 1.5P step 5 / 2.5B lands first
-  ([engine-css-transitions.md](engine-css-transitions.md) C-E3). The in-memory cache record gains group ops. New WGSL. No layout ABI change.
+  ([engine-css-transitions.md](engine-css-transitions.md) C-E3). The in-memory cache record gains group ops. New
+  WGSL. No layout ABI change.
 - Security review at the end of steps 1 and 6. Group ops are validated when the renderer admits them:
   - ranges nest inside the quad count;
   - depth ≤ 8, count ≤ 64, enum ≤ 16;

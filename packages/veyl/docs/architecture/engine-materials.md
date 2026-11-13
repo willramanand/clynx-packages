@@ -1,8 +1,8 @@
 # E-M: materials (backdrop blur/saturate, fallback, reduced transparency)
 
 Status: design 2026-11-13 (research lane, master bbe833d). Roadmap E3 box E-M (G-W); `two-track-plan.md:209` E-M ←
-2.5B. This doc is the follow-up phase that `blend-layers.md:4-5,191` calls "B2". Pinned GPUI `f0d896f2` has no backdrop
-sampling. All new code is original (§Attribution).
+2.5B. This doc is the follow-up phase that `blend-layers.md:4-5` and §Interactions call "B2". Pinned GPUI `f0d896f2`
+has no backdrop sampling. All new code is original (§Attribution).
 
 ## Problem (evidence)
 - Nothing reads the scene drawn so far. One render pass (`renderer.c3:528-563`), surface = `RENDER_ATTACHMENT` only
@@ -16,7 +16,7 @@ sampling. All new code is original (§Attribution).
 - No transparency preference. The snapshot has `high_contrast` and `reduce_motion` only (`platform/preferences.c3:6-8`).
   The packet flags have bits 1 and 2 only (`windows/native/preferences.h:37`).
 - Framework contract waits on this. `material:` = ✗, and the fallback is always taken (D9)
-  (`framework-language.md:186,369`). Material token = `{tint, blur, saturate, edge, rim, fallback}` (`:212`). The
+  (`framework-language.md:186,371`). Material token = `{tint, blur, saturate, edge, rim, fallback}` (`:212`). The
   engine takes the fallback when there is no capability, transparency is reduced, or the budget is exceeded, and it
   reports which. Layout never changes (`:217-218`). `transparency: full|reduced` → "OS preference not read" (`:215`).
 
@@ -188,8 +188,8 @@ sampling. All new code is original (§Attribution).
     `src/platform/windows/native/{preferences.h,window_background.h}`,
     `src/core/{system_preferences,frame_scheduler,frame_values}.c3`, `src/testing/inspection.c3`;
   - docs: `window-backgrounds.md`, `port-map`.
-- Lead-only: `tests/unit/runner.c3`, `ROADMAP.md`, `framework-language.md:186,215,369` (lift D9),
-  `blend-layers.md:191`, `docs/validation-*`.
+- Lead-only: `tests/unit/runner.c3`, `ROADMAP.md`, `framework-language.md:186,217,371` (lift D9),
+  `blend-layers.md` §Interactions, `docs/validation-*`.
 
 ## Steps: Phase M1 (cap 7, one session each)
 M1 [O] Scene + UI, CPU only.
@@ -277,8 +277,8 @@ R4 [S] RGBA16F chain (if banding is shown) + mirror edge mode.
   window edits. M7 last. R* after M7.
 
 ## Conflicts (flagged; default in brackets)
-- `blend-layers.md:191` B2 = "brightness + separable Gaussian + `backdrop_blur`" ↔ `Element.material`, dual-filter +
-  residual Gaussian, no brightness consumer. [this doc wins; lead edits]
+- `blend-layers.md` §Interactions B2 = "brightness + separable Gaussian + `backdrop_blur`" ↔ `Element.material`,
+  dual-filter + residual Gaussian, no brightness consumer. [this doc wins; lead edits]
 - 2.5B "no groups → single pass" ↔ backdrops also trigger the frame texture. [extend the trigger]
 - Refinement bits: E-CSS bit 14 ↔ 2.5B's "13-35 = 2.5A/C". MATERIAL takes 40. [lead owns the table]
   **Decision:** E-CSS `BORDER_COLORS` = 14 and S4 `SHADOW` = 13 stay; the 2.5A/C reservation moves from 13-35 to
@@ -301,7 +301,7 @@ Extended-bit registry (Refinement `extended_fields`):
 | 13 | S4 `SHADOW` | `api-gaps-w15.md:58` | planned |
 | 14 | E-CSS `BORDER_COLORS` (E-CSS bits 14+) | `engine-css-transitions.md:80` | planned |
 | 15-39 | 2.5A/C reservation (moved from 13-35): direction + logical edges (`layout-direction.md`, 21 bits), writing modes (`writing-modes.md`, 2 bits) | K10, postponed | reserved |
-| 36 | 2A `rem_size` | `text-style-cascade.md:100` | planned, inside 15-39: assign at landing |
+| 36 | 2A `rem_size` | `text-style-cascade.md:101` | planned, inside 15-39: assign at landing |
 | 37-39 | 2.5B `blend_mode` / `isolate` / `group_opacity` | `blend-layers.md:117` | planned, inside 15-39: assign at landing |
 | 40 | E-M `MATERIAL` | §2 above | planned |
 

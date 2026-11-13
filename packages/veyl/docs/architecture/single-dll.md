@@ -19,7 +19,7 @@ native/*/Cargo.{toml,lock}, pin.json, package-prototype.ps1, wgpu.py, c3c 0.8.5_
   built by an unknown rustc. It cannot be linked next to another Rust staticlib (below).
 - Check-script inconsistencies: a11y/layout/path/svg/text verify archive checksums *after* `cargo build`
   (`accessibility.ps1:16-24`); only image verifies first (`image.ps1:12-16`). The wave freeze skips text
-  (`freeze-check-wave.ps1:52`). Cargo tests have no committed runner (`layout-direction.md:148` only plans one).
+  (`freeze-check-wave.ps1:52`). Cargo tests have no committed runner (`layout-direction.md:150` only plans one).
 
 ### Why one Rust crate graph first (D1 before D2/D3)
 - Every Rust `staticlib` bundles libstd/liballoc/libcore/compiler_builtins plus the allocator and panic shims
@@ -89,7 +89,7 @@ New:
   (`bootstrap-unicode.ps1` stays).
 - `tools/native-pins.py` (`--check`: lock ↔ pin.json ↔ vendor checksums ↔ notice hashes; 5C extends it) +
   `tests/tools/test_native_pins.py`.
-- `tools/check-native-tests.ps1` (offline `cargo test --workspace`). Supersedes `layout-direction.md:148`.
+- `tools/check-native-tests.ps1` (offline `cargo test --workspace`). Supersedes `layout-direction.md:150`.
 - `tools/check-binary-surface.ps1` + `config/native-surface.json`: export allowlist per artifact, dependents
   allowlist, build-script allowlist.
 - `tools/measure-binary-shape.ps1` + `tests/tools/test_measure_binary_shape.py`.
@@ -277,7 +277,7 @@ Gates:
   [5C ← D2a; D3b ← E-A1]
 - `:85` E-R renames only `gpui_c3_<kernel>_*`. [KD9 widens E-R]
 - `:121` E-A DLL-export spike ↔ D3b. [spike in E-A; D3b consumes it]
-- `layout-direction.md:148` planned `check-layout-native-tests.ps1`. [superseded by `check-native-tests.ps1`]
+- `layout-direction.md:150` planned `check-layout-native-tests.ps1`. [superseded by `check-native-tests.ps1`]
 - `framework-abi.md:250,294` `gpui_c3_ui.dll`. [already K4 → `ptah.dll`]
 - `dependencies.json` / `bootstrap.ps1:7` prebuilt wgpu pin. [retired in D2a, `.local/wgpu` kept on disk]
 

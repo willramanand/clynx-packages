@@ -1,9 +1,10 @@
 # Framework C ABI — FW-A (PROPOSAL)
 
 Status: split 2026-11-13; engine half (discovery, handles, status, threads/post, callbacks, strings, diag,
-app/window/pump, plugins) = [engine-abi.md](engine-abi.md), which wins on conflict. Rescoped 2026-11-13 per
-engine-abi.md §Edits: this doc keeps only the framework provider half (bundle/component/instance, slots, events,
-batches, models, reload, metadata JSON, generators) behind `ptah_get_api(FRAMEWORK)`.
+app core E-A1 step 2, windows/run E-A2 step 4, plugins) = [engine-abi.md](engine-abi.md), which wins on conflict.
+Rescoped 2026-11-13 per engine-abi.md §Edits: this doc keeps only the framework provider half
+(bundle/component/instance, slots, events, batches, models, reload, metadata JSON, generators) behind
+`ptah_get_api(FRAMEWORK)`.
 Design proposal 2026-11-13 (research lane). Not approved API. Inputs: F1-F15
 ([framework-direction.md](framework-direction.md)), [contract draft](../framework-contract-draft.md) §C ABI, §Store,
 §Bundle, §Reload, §First slice (still the base), [precedents](../research/framework-precedents.md) ABI recs 1-9.
@@ -20,8 +21,8 @@ boundary those layers sit behind.
 
 ## Goals / non-goals
 - Goals: stable C boundary (`ptah_get_api` + function tables; engine half in engine-abi.md); checked generational
-  handles; explicit owned/borrowed rules; main-thread rule plus one thread-safe `ptah_post`; callbacks with drop; batches; per-type slots; events; two
-  list models; schema hash; reload report; plugins; generators for C, C3, C++.
+  handles; explicit owned/borrowed rules; main-thread rule plus one thread-safe `ptah_post`; callbacks with drop;
+  batches; per-type slots; events; two list models; schema hash; reload report; plugins; generators for C, C3, C++.
 - Non-goals: bundle/VM/store implementation (FW-D), language spec (FW-B), AOT (gated on profiling, no ABI hooks),
   C#/Rust/Python veneers (later, same generator), host-supplied GPU devices/surfaces, multi-process isolation.
 - Never claimed: memory safety, sandboxing, Arc-style sharing. Conventions plus runtime checks; checks stay on in
@@ -66,16 +67,16 @@ out)`; the framework registers its table from `@init` via `abi::provider`).
 
 **Handles.** → engine-abi.md "Handles". Framework kinds BUNDLE, COMPONENT, INSTANCE, MODEL in provider range 16-63.
 
-**Owned / borrowed.** → engine-abi.md "Owned / borrowed" (`_clone` = new handle slot, EA4). Framework: `_load`, `_mount`
-also return owned handles; instance also owned by its window: `ptah_unmount` detaches, window close unmounts;
-releasing last host reference does not unmount.
+**Owned / borrowed.** → engine-abi.md "Owned / borrowed" (`_clone` = new handle slot, EA4). Framework: `_load`,
+`_mount` also return owned handles; instance also owned by its window: `ptah_unmount` detaches, window close
+unmounts; releasing last host reference does not unmount.
 
-**Status.** → engine-abi.md "Status" (one number space in `ptah.h`; `INTERNAL -25` added there). Framework-only
-values used here: `SCHEMA_MISMATCH -5`, `TYPE_MISMATCH -6`, `READ_ONLY -7`, `MISSING_IMPORT -8`, `VM_FAILED -12`,
-`EDIT_ACTIVE -17`, `MODEL_INCONSISTENT -18`, `DUPLICATE_KEY -19`, `NON_FINITE -21`, `BUNDLE_INVALID -22`.
+**Status.** → engine-abi.md "Status" (full numbered list, one number space in `ptah.h`, engine-owned; includes the
+framework-only values this doc uses, reserved by name there).
 
-**Diagnostics.** → engine-abi.md "Diagnostics" (process ring, one app per process). Framework diagnostics carry
-slot/event ids through the engine ring via `abi::provider`; messages name slot/component, never addresses.
+**Diagnostics.** → engine-abi.md "Diagnostics" (process ring, one app per process; `PtahDiag` has no slot / event
+fields). Framework slot / component / event ids go in the diag `code` and UTF-8 text via `abi::provider`; messages
+never contain addresses.
 
 **Strings/slices.** → engine-abi.md "Slices / strings" (`PtahStr`, `PtahBytes`, 1 MiB cap, copy-out reads). Framework
 read: `ptah_get_string(inst, slot, char* buf, cap, size_t* len, uint64_t* rev)`. Epoch views later behind capability
@@ -96,8 +97,8 @@ Evaluation/events run after commit at next update; a set never dispatches synchr
 
 **Mount.** `bundle_load(app, PtahBytes)` copies + FW-D validation. `component_find(bundle, PtahStr qualified_name,
 uint64 interface_hash, PtahComponent* out)` → `SCHEMA_MISMATCH` (diag names first differing slot) or `NOT_FOUND`.
-`mount(window, component, const PtahMountDesc*, PtahInstance* out)`; malformed initial mount leaves no partial component.
-`unmount(inst)` cleanup once; inside the instance's own dispatch → deferred, `QUEUED`.
+`mount(window, component, const PtahMountDesc*, PtahInstance* out)`; malformed initial mount leaves no partial
+component. `unmount(inst)` cleanup once; inside the instance's own dispatch → deferred, `QUEUED`.
 
 **Slots.** `uint32` ids from metadata; generated code bakes them, mount hash check makes that safe. Dynamic hosts:
 `slot_find(component, name, type, uint32* id)`. Per type `set_/get_{bool,i64,f64,string,handle}(inst, slot, v,
@@ -119,9 +120,10 @@ Unchanged committed value keeps caret/selection.
 
 **List models (F9).**
 - (a) Engine-owned keyed (`list<Record>` slot; ≲1k rows aimed, hard cap 65,536): `list_splice(inst, slot, at,
-  remove_n, const PtahRow* rows, n)`, `list_move(inst, slot, from, n, to)`, `list_update(inst, slot, at, const PtahRow*)`,
-  `list_reset`. `PtahRow{struct_size, const PtahValue* fields, uint32 count}`. Duplicate key rejects whole op. Moves keep
-  node identity + focus.
+  remove_n, const PtahRow* rows, n)`, `list_move(inst, slot, from, n, to)`,
+  `list_update(inst, slot, at, const PtahRow*)`, `list_reset`.
+  `PtahRow{struct_size, const PtahValue* fields, uint32 count}`. Duplicate key rejects whole op. Moves keep node
+  identity + focus.
 - (b) Host-pulled virtual: `model_create(app, const PtahModelDesc*{struct_size, row_type, key_type, initial_count,
   fill, ud1, ud2, drop}, PtahModel*)`, `set_model(inst, slot, model)`. `fill(ud1, ud2, first, n, PtahRowWriter*)` once
   per newly visible range, ~2x overscan over `uniform_list` (variable height later via `ui::list::State`). Writer valid
@@ -133,15 +135,16 @@ Unchanged committed value keeps caret/selection.
 
 **Schema hash + reload.** `interface_hash` = 64-bit FNV-1a over canonical metadata JSON (sorted keys, no whitespace)
 covering slots, events, models, records (D10). Template/style changes leave it unchanged → hot reload never touches
-host code. Detects mismatch only, not authentication. `bundle_reload(app, PtahBytes, flags, PtahReloadReport*)` validates
-candidate aside (contract §Reload), counts preserved/reset/dropped slots. Held instance with changed interface hash →
-reload `SCHEMA_MISMATCH` naming slot; dev flag `ALLOW_INTERFACE_CHANGE` instead makes those instances return
-`SCHEMA_MISMATCH` on use and emits `PTAH_EVENT_RELOADED{new_hash}`. Failed reload keeps committed generation.
+host code. Detects mismatch only, not authentication. `bundle_reload(app, PtahBytes, flags, PtahReloadReport*)`
+validates candidate aside (contract §Reload), counts preserved/reset/dropped slots. Held instance with changed
+interface hash → reload `SCHEMA_MISMATCH` naming slot; dev flag `ALLOW_INTERFACE_CHANGE` instead makes those
+instances return `SCHEMA_MISMATCH` on use and emits `PTAH_EVENT_RELOADED{new_hash}`. Failed reload keeps committed generation.
 
-**Plugins (F11).** → engine-abi.md "Plugins (F11)" (registry, descriptor, caps, name rules, `BUSY`, drop; D9). Framework
-keeps only the bundle side: import resolves by name + hash through the engine's plugin lookup, absent →
-`MISSING_IMPORT`, different hash → `SCHEMA_MISMATCH`; register before the first importing bundle loads. v1
-behavior-only (input, slots, emit, children from markup); custom measure/paint later over `custom.c3`.
+**Plugins (F11).** → engine-abi.md "Plugins (F11)" (registry, descriptor, caps, name rules, `BUSY`, drop; D9).
+Framework keeps only the bundle side: import resolves by name + hash through the engine's plugin lookup, absent →
+`MISSING_IMPORT`, different hash → `SCHEMA_MISMATCH`; register before the first importing bundle loads. `create` gets
+the engine table + instance handle (borrowed); plugins call back only through the table. Same metadata JSON schema.
+v1 behavior-only (input, slots, emit, children from markup); custom measure/paint later over `custom.c3`.
 
 ## Metadata contract + generators
 Compiler (FW-C) emits one JSON per component, `"format": 1`; generators reject unknown major. Counter:
@@ -239,9 +242,12 @@ Engine-owned pieces (export, handle table, status, diag, strings, callbacks, pos
 New: `include/ptah/ptah_framework.h` (hand-written ground truth, D11; same generator as `ptah.h`);
 `framework/abi/*` (provider-side files: api table, bundle/component/instance, batch, slots, events, models, reload;
 no export, registers through `abi::provider`), `types.c3` (generated mirror),
-`runtime_seam.c3` (interface FW-D implements; fixture runtime until then); `bindings/c3/ptah.c3`; `bindings/cpp/ptah.hpp`;
-`tools/bindgen/{abi_facts.py,metadata.py,gen_c.py,gen_c3.py,gen_cpp.py,component.schema.json}`;
-`tools/build/framework.ps1` (builds into `ptah.dll`, no second DLL; single-dll.md D3b). Tests: `tests/abi/ptah_framework_facts.c`,
+`runtime_seam.c3` (interface FW-D implements; fixture runtime until then); `bindings/c3/ptah.c3`;
+`bindings/cpp/ptah.hpp`;
+`tools/bindgen/{metadata.py,gen_c.py,gen_c3.py,gen_cpp.py,component.schema.json}` (ABI facts come from engine
+`tools/bindings/ptah_abi.py`, which also generates `ptah_framework.abi.json`);
+`tools/build/framework.ps1` (builds into `ptah.dll`, no second DLL; single-dll.md D3b).
+Tests: `tests/abi/ptah_framework_facts.c`,
 `tests/framework/abi/*.c3`, `tests/framework/hosts/{counter_cpp.cpp,counter_c3.c3}` (`negotiate.c` = engine,
 `tests/abi/hosts/`), `tests/tools/test_bindgen.py` + goldens `tests/data/bindgen/`.
 Changed: none engine-side from this doc (post wake + `desktop_host.c3` pump hook = engine-abi.md §File map).
@@ -273,7 +279,8 @@ Lead-only: `config/targets.json`, `tools/build/windows.ps1`, `tests/unit/runner.
 - Every step: focused `-Fast`, then optimized with lifetime checks on, then `check-portable`. New guards shown failing
   on old code.
 - Phase end: frozen suites, `build-prototype --headless --hidden-verify`, DLL + both hosts.
-- Measured, not claimed: FFI crossings per click and per scroll frame, `ptah_post` wake latency (engine-abi.md measures it).
+- Measured, not claimed: FFI crossings per click and per scroll frame, `ptah_post` wake latency (engine-abi.md
+  measures it).
 
 ## Risks
 - C3 toolchain DLL export with C3 runtime/allocator inside: engine-abi.md E-A1 step 1 spike (EA9); fallback static

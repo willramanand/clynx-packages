@@ -181,7 +181,8 @@ Each cap tested, shown failing without the cap. Security review end of steps 2, 
 ## Format bump
 - No persisted format. Native path ABI 2 → 3 (`gpui_path_outline`); ABI 2 + AA ABI 1 deleted step 7. `raw.c3`
   `$assert` `Curve` = 40 B, offsets 0/8/16/24/32/36 = WGSL storage stride 40.
-- Quad 132 B unchanged; bind group gains binding 3; `draw`/`capture` defaulted `curves`. `pin.json` gains `upstream_path`.
+- Quad 132 B unchanged; bind group gains binding 3; curves in `gpu::FrameTables` (C-E3).
+  `pin.json` gains `upstream_path`.
 - Public API: `Options.start_cap/end_cap` → `cap` (D5); `tolerance` removed (D6); `triangle_count`/`copy_triangles`/
   `Triangle.covers` → `curve_count`; `path_aa` deprecated then removed (D4); `aa_cache_info`/`clear_aa_cache` →
   `bin_cache_info`/`clear_bin_cache`.
