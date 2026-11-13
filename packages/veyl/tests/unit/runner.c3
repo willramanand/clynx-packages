@@ -149,7 +149,7 @@ import key_context_checks;
 import conditional_binding_checks;
 import precedence_checks;
 import binding_inspection_checks;
-import keystroke_checks;
+import keystroke_checks, keymap_gap_checks;
 import keyboard_checks;
 import logical_binding_checks;
 import modifier_checks;
@@ -315,7 +315,7 @@ fn void run()
     conditional_binding_checks::run();
     precedence_checks::run();
     binding_inspection_checks::run();
-    keystroke_checks::run();
+    keystroke_checks::run(); keymap_gap_checks::run();
     keyboard_checks::run();
     logical_binding_checks::run();
     modifier_checks::run();
