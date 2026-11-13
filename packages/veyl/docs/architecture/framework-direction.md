@@ -34,18 +34,20 @@ transactions, bundle/VM validation, keyed patches, reload, first-slice tests, bu
 | F17 | Text input = largest engine surface (user 2026-11-13): port GPUI/Zed editor-side input handling (selection, word/grapheme movement, undo grouping, bidi caret, IME composition) as close to pinned upstream as possible; no redesign. FW-F `@bind` text input has IME composition as a hard slice requirement; UIA text pattern moves to engine E-A11Y2 (G-W; accepted risk: some local rework in text-input code). |
 | F14 | ABI is generic and component-agnostic (mount, set/get slot, events, batches, list models). Compiler emits per-component metadata JSON + schema hash; generators build typed veneers from it. Mount/reload pass the schema hash; mismatch → `SCHEMA_MISMATCH` naming the slot, never a crash. |
 
-## Example
+## Example (illustrative; normative syntax + canonical Counter = framework-language.md)
 
 ```
-@component Counter
-@prop int count = 0
+@ui 1
+@component demo.Counter
+@record Item { id: i64; name: string }
+@state i64 count = 0
 @prop model<Item> items
 @event clicked()
 
 <column class="gap-2 p-4">
   <text class="title">Count: @count</text>
   @if (count > 10) { <text class="warn">Big</text> }
-  @foreach (item in items key item.id) { <row>@item.name</row> }
+  <virtual-list row-height="24">@foreach (item in items key item.id) { <row>@item.name</row> }</virtual-list>
   <button on:click="clicked">Add</button>
 </column>
 ```
