@@ -196,6 +196,7 @@ fn void? App.close(&self)
     if(self.action_state){mem::free(self.action_state);self.action_state=null;}
     close_action_catalog(self);
     if(self.action_catalog){mem::free(self.action_catalog);self.action_catalog=null;}
+    release_async_app(self);
     self.closed = true;
 }
 
@@ -387,6 +388,7 @@ fn uint? App.flush(&self)
     self.pending_events = {}; self.pending_events_count = 0;
     Effect[EFFECT_LIMIT] effects = self.effects;
     uint count = self.effect_count; self.effect_count = 0;
+    order_task_effects(self, effects[:count]);
     ActivationPending[EFFECT_LIMIT] activations=self.pending_activations;self.pending_activations_count=0;
     ReleaseSubject[LIFECYCLE_LIMIT] released;take_release_batch(self,&released[0]);
     defer drop_release_batch(self,&released[0]);

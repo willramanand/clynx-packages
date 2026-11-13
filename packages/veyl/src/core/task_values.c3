@@ -116,3 +116,12 @@ fn ResultType? Task.take_result(self) @nodiscard
     *((ResultType*)slot.output) = {}; mem::free(slot.output); slot.output = null; slot.has_output = false; slot.phase = gpui::TaskPhase.TAKEN;
     return result;
 }
+// Pinned BackgroundExecutor::block_with_timeout (executor.rs:468-476). Drives
+// the App-thread run loop until this task finishes, then takes its result.
+// On TASK_TIMED_OUT the task stays pending and owned by the caller (pinned
+// returns the unfinished future). Not callable from inside a poll or flush.
+fn ResultType? Task.block_with_timeout(self, ulong timeout_ms) @nodiscard
+{
+    gpui::block_task(self.token, ResultType, timeout_ms)!;
+    return self.take_result();
+}
