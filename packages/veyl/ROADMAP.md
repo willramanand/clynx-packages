@@ -1,6 +1,14 @@
-# GPUI C3
+# Ptah
 
 ## Current product direction — 2026-11-12
+
+**Update 2026-11-13 (user): Ptah = engine + framework, one repo, two layers.** Renamed from gpui-c3.
+Engine (`src/`, `native/`) forks Zed GPUI at pin f0d896f2 to build a full GPU-driven native UI foundation; upstream
+parity is not a goal and features that don't serve the engine are not ported. Framework (`framework/`, planned;
+phases FW-A..FW-I) sits on the engine's public API only. Two tracks: **Engine** (current: W1.5 → Windows gate) then
+**Framework**. Engine gate = what the framework vertical slice and proof apps need, qualified on Windows. Plan:
+`docs/windows-gate-waves.md` §Direction. Parity percentages below are historical. Name-change follow-up: rename
+code identifiers (`gpui_c3_*` crates, binaries, temp paths) as its own step after in-flight branches merge.
 
 Priority: complete the Windows core feature prototype and measured performance
 gate, then build the native framework vertical slice. Other OS parity follows;

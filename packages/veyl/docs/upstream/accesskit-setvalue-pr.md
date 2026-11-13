@@ -1,6 +1,6 @@
 # Draft upstream PR: AccessKit Windows SetValue panic
 
-Status: **draft only, not sent.** Needs user OK before filing anywhere. Target repository:
+Status: **not to be sent (user decision 2026-11-13).** Kept as a record of the local patch rationale only; the fix stays vendored. Target repository:
 https://github.com/AccessKit/accesskit (`platforms/windows`), against current `main` (our
 vendored base is `accesskit_windows` 0.34.0, commit `c88605b96d04431f9c3c792464a0f2f253480e94`).
 Before filing, check whether `main` already changed `SetValue` and rebase the diff. Our local-only
