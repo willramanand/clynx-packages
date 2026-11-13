@@ -468,12 +468,18 @@ fn void reserved_tooltip_key() @noinline
 // Verifier blocker: list and cache builders need layout re-entry or cache
 // resolution that the prepaint-time tooltip body never gets. They are refused
 // with TOOLTIP_UNSUPPORTED and the failed tooltip resets so later frames work.
-enum TipBody { UNIFORM, VARIABLE, CACHED, FAIL_ONCE, PREPAINT_FAIL }
+enum TipBody { UNIFORM, VARIABLE, CACHED, CONTAINER_QUERY, FAIL_ONCE, PREPAINT_FAIL, PAINT_FAIL }
 TipBody tip_body;fault tip_fault;uint tip_failures;
 el::ScrollHandle tip_handle;li::State tip_model;CacheFixture* tip_cache;
 fn custom::Layout{Probe,Unit,Unit}? failing_request(Probe* value,el::CustomContext context)=>{{20,10},{true}};
 fn Unit? failing_prepaint(Probe* value,Unit* layout,el::CustomContext context)=>el::CUSTOM_INVALID~;
 fn void? failing_paint(Probe* value,Unit* layout,Unit* state,el::CustomContext context){}
+fn Unit? passing_prepaint(Probe* value,Unit* layout,el::CustomContext context)=>{true};
+fn void? fault_paint(Probe* value,Unit* layout,Unit* state,el::CustomContext context)=>el::CUSTOM_INVALID~;
+fn void? tip_query_render(QueryCapture* value,el::ContainerQueryContext context)
+{
+    context.@children(;el::ComposeContext builder){(void)builder.add(el::box((el::Key)22,10).width(el::px(10)))!;}!;
+}
 fn void? plain_cached_render(entity::Context{Model} model,el::ComposeContext builder){(void)builder.add(el::box((el::Key)21,10).width(el::px(10)))!;}
 fn void? body_tip(el::Frame frame,el::Node tooltip,void* context)
 {
@@ -486,11 +492,16 @@ fn void? body_tip(el::Frame frame,el::Node tooltip,void* context)
             if(catch err=frame.variable_list(tooltip,el::box((el::Key)20,60).width(el::px(80)),tip_model,tip_handle)){tip_fault=err;return err~;}
         case CACHED:
             if(catch err=tip_cache.cached.mount(frame,tooltip,el::box((el::Key)20,40).width(el::px(100)).column(0,0))){tip_fault=err;return err~;}
+        case CONTAINER_QUERY:
+            QueryCapture value={true};
+            if(catch err=query::adopt{QueryCapture}(frame,tooltip,el::container_query((el::Key)20).width(el::px(50)).height(el::px(20)),&value,&tip_query_render)){tip_fault=err;return err~;}
         case FAIL_ONCE:
             if(tip_failures++==0)return el::INVALID_ELEMENT~;
             (void)frame.add(tooltip,el::box((el::Key)9,12).width(el::px(30)))!;
         case PREPAINT_FAIL:
             (void)custom::add{Probe,Unit,Unit}(frame,tooltip,el::box((el::Key)20,0).height(el::content()),{},{.request=&failing_request,.prepaint=&failing_prepaint,.paint=&failing_paint})!;
+        case PAINT_FAIL:
+            (void)custom::add{Probe,Unit,Unit}(frame,tooltip,el::box((el::Key)20,0).height(el::content()),{},{.request=&failing_request,.prepaint=&passing_prepaint,.paint=&fault_paint})!;
     }
 }
 fn void? render_tip(Fixture* f)
@@ -507,7 +518,7 @@ fn void tooltip_body_case(TipBody body,String refused,String recovered) @noinlin
     c.caches.init(&f.app)!!;c.cached=c.caches.cache_clone(c.source)!!;
     render_tip(f)!!;
     send(f,mouse(input::Kind.MOVE,10,10));advance(f,500);
-    if(body==TipBody.UNIFORM || body==TipBody.VARIABLE || body==TipBody.CACHED)
+    if(body==TipBody.UNIFORM || body==TipBody.VARIABLE || body==TipBody.CACHED || body==TipBody.CONTAINER_QUERY)
     {
         check(@fault_is(render_tip(f),el::TOOLTIP_UNSUPPORTED) && tip_fault==el::TOOLTIP_UNSUPPORTED,refused);
     }
@@ -538,8 +549,10 @@ fn void tooltip_bodies() @noinline
     tooltip_body_case(TipBody.UNIFORM,"uniform_list inside a tooltip faults TOOLTIP_UNSUPPORTED","Refused uniform_list tooltip resets; next frame succeeds");
     tooltip_body_case(TipBody.VARIABLE,"variable_list inside a tooltip faults TOOLTIP_UNSUPPORTED","Refused variable_list tooltip resets; next frame succeeds");
     tooltip_body_case(TipBody.CACHED,"CachedView.mount inside a tooltip faults TOOLTIP_UNSUPPORTED","Refused cached-view tooltip resets; next frame succeeds");
+    tooltip_body_case(TipBody.CONTAINER_QUERY,"container query inside a tooltip faults TOOLTIP_UNSUPPORTED","Refused container-query tooltip resets; next frame succeeds");
     tooltip_body_case(TipBody.FAIL_ONCE,"Tooltip builder fault fails the frame","Failed tooltip build resets the tooltip to hidden");
     tooltip_body_case(TipBody.PREPAINT_FAIL,"Tooltip body prepaint fault fails the frame","Failed tooltip prepaint resets the tooltip to hidden");
+    tooltip_body_case(TipBody.PAINT_FAIL,"Tooltip body paint fault fails the frame","Failed tooltip paint resets the tooltip to hidden");
 }
 // Minor 3: a stopped mouse_exit skips pointer_leave; the fallback still redraws.
 fn void? stop_only(CaptureView capture,entity::Context{Model} context,ls::Control control,ls::Event event){control.stop_propagation()!;}
