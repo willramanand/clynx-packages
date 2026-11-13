@@ -52,7 +52,7 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
         }
         $clipboardSdk=Join-Path $ProjectSourceRoot 'tests/platform/windows/clipboard_items_sdk.cpp'
         if (Test-Path -LiteralPath $clipboardSdk) {
-            & $cl.FullName /nologo /std:c++17 /W4 /WX /O2 /MD "/Fo$Output/clipboard-sdk.obj" "/Fe$Output/clipboard-sdk.exe" $clipboardSdk "$Output/clipboard_images.obj" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" ole32.lib windowscodecs.lib uuid.lib shell32.lib
+            & $cl.FullName /nologo /std:c++17 /W4 /WX /O2 /MD "/Fo$Output/clipboard-sdk.obj" "/Fe$Output/clipboard-sdk.exe" $clipboardSdk "$Output/clipboard_images.obj" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" ole32.lib windowscodecs.lib uuid.lib shell32.lib | Out-Host
             if ($LASTEXITCODE) { throw 'Clipboard memory SDK compilation failed.' }
             & "$Output/clipboard-sdk.exe" | Out-Host
             if ($LASTEXITCODE) { throw 'Clipboard memory SDK checks failed.' }

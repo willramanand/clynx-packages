@@ -16,12 +16,14 @@ $mode=if ($Unchecked) { 'unchecked' } else { 'checked' }
 $output=Get-VerificationOutput $root $waveState "runtime-$Target" $mode "build/runtime-$Target-$mode"
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $native=if ($waveState) { & $backend.buildFunction $root $output $backend $true $false $waveState.InputRoot } else { & $backend.buildFunction $root $output $backend $true $false }
-$sources=if ($waveState) { @(Get-VerificationSources $root $waveState 'runtime' $Target -Relative) } else { @(Get-ProjectSources $root $config $backend) }
+# Root-relative source paths keep the full runtime list below the Windows
+# command-line limit; the compile runs from the input root (see build-project.ps1).
+$sources=@(if ($waveState) { Get-VerificationSources $root $waveState 'runtime' $Target -Relative } else { Get-ProjectSources $root $config $backend | ForEach-Object { Get-VerificationRelativePath $root $_ } })
 $tests=@()
 if ($waveState) { $tests=@(Get-VerificationSources $root $waveState 'runtime-tests' $Target -Relative) }
 else {
     foreach ($directory in @($config.testDirectories)+@($backend.testDirectories)) {
-        $tests+=Get-ChildItem "$root/$directory" -Filter *.c3 -Recurse | Sort-Object FullName | ForEach-Object FullName
+        $tests+=Get-ChildItem "$root/$directory" -Filter *.c3 -Recurse | Sort-Object FullName | ForEach-Object { Get-VerificationRelativePath $root $_.FullName }
     }
 }
 $safety=if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
@@ -29,7 +31,8 @@ $safety=if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
 $compileLocationPushed=$false
 try {
     if ($waveState) { Push-Location -LiteralPath $waveState.InputRoot; $compileLocationPushed=$true }
-    & (Join-Path $root $backend.compiler) compile @sources @tests (Resolve-VerificationInput $root $waveState $config.testEntry -Relative) -O1 $safety @($native.CompilerOptions) -o "$output/gpui-c3-checks" @($native.Link) @($native.Verification)
+    else { Push-Location -LiteralPath $root; $compileLocationPushed=$true }
+    & (Join-Path $root $backend.compiler) compile @sources @tests $(if ($waveState) { Resolve-VerificationInput $root $waveState $config.testEntry -Relative } else { $config.testEntry }) -O1 $safety @($native.CompilerOptions) -o "$output/gpui-c3-checks" @($native.Link) @($native.Verification)
 } finally { if ($compileLocationPushed) { Pop-Location } }
 # END SCOPED VERIFICATION COMPILE
 if ($LASTEXITCODE) { throw 'Headless runtime compilation failed.' }
