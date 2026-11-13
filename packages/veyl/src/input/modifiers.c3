@@ -1,6 +1,7 @@
 // Original C3 adaptation of selected GPUI standalone modifier recognition.
 // Pinned window.rs dispatch_key_event / key_dispatch.rs references: port-map.md.
 module input;
+import platform;
 struct ModifierState
 {
     Modifiers modifiers;
@@ -52,3 +53,17 @@ fn Key? ModifierState.update(&self, Event event)
     }
     *self = stage; return stage.recognized;
 }
+// Selected Zed f0d896f2c18a543335eb155f729d36b624695591 platform/keystroke.rs:517-642
+// Modifiers helpers (Apache-2.0). Original C3 adaptation over the bit-flag value:
+// the pinned `&App` argument becomes the explicit operating system, so callers
+// pass App platform facts instead of a hidden global (Windows: secondary = CONTROL).
+fn bool Modifiers.modified(self) => (bool)(self & ALL_MODIFIERS);
+fn uint Modifiers.number_of_modifiers(self)
+{
+    uint count = 0;
+    foreach (bit : (Modifiers[]){ SHIFT, CONTROL, ALT, SUPER, FUNCTION }) { if (self & bit) count++; }
+    return count;
+}
+fn Modifiers secondary_key(platform::OperatingSystem os) => os == platform::OperatingSystem.MACOS ? SUPER : CONTROL;
+fn bool Modifiers.secondary(self, platform::OperatingSystem os) => (bool)(self & secondary_key(os));
+fn bool Modifiers.is_subset_of(self, Modifiers other) => (other & self) == self;
