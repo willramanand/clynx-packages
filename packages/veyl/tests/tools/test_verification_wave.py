@@ -107,7 +107,7 @@ class VerificationWave(unittest.TestCase):
         self.assertEqual(manifest['original_git_head'], self.git('rev-parse', 'HEAD'))
         self.assertEqual(manifest['schema'], 1)
         entries = {entry['path']: entry for entry in manifest['files']}
-        expected = ['config/targets.json', 'tests/renderer/text_system.c3', 'tests/renderer/color_pixels.c3',
+        expected = ['config/targets.json', 'config/engine-public-modules.json', 'tests/renderer/text_system.c3', 'tests/renderer/color_pixels.c3',
                     'tests/renderer/wrapped_pixels.c3', 'tests/data/fonts/sample.ttf', 'src/assets/pattern.bin',
                     'src/platform/windows/native/native.h', 'src/platform/windows/native/window.c',
                     'tests/abi/dwrite.cpp', 'tests/platform/windows/packet.c']
