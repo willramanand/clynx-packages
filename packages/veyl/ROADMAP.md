@@ -52,7 +52,7 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] GAP-T static text queries, inline links, keyboard/a11y
 - [ ] 2B-2 custom window chrome
 - [ ] 2.5B blend modes + layer groups — blend-layers.md
-- [ ] E-M materials (backdrop blur/saturate, fallback, reduced transparency)
+- [ ] E-M materials (backdrop blur/saturate, fallback, reduced transparency) — engine-materials.md M1-M7
 - [ ] E-T style transitions — engine-css-transitions.md phase B
 - [ ] E-CSS gradients multi-stop/radial, per-side border colour, justify around/evenly, baseline — engine-css-transitions.md phase A
 - [ ] 1.5P path coverage renderer — path-coverage.md
