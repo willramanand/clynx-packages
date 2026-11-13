@@ -82,7 +82,7 @@ No stdx lease (2.7x slower than registry when few live).
 **W2** 2A text-style cascade (LAYOUT-07) · 2B App facade per pinned Windows table (CORE-10, WINDOW-04; security: bound OS-supplied URL/jump-list args) · 2C executor gaps (ASYNC-10).
 
 **W2.5 beyond-pinned (user 2026-11-13)** — no upstream to port/compare; own design doc + tests each.
-- 2.5A RTL layout direction: `direction` style, post-Taffy mirroring (rows, start/end edges, alignment, scroll origin), mirrored icons/cursors, RTL editor nav + hit-test. Doc `docs/architecture/layout-direction.md`.
+- 2.5A RTL layout direction: `direction` style resolved in C3, passed to Taffy 0.15 native `direction` (no post-mirror; D1), logical edges, scroll origin, DWrite reading direction, RTL editor nav, opt-in icon mirroring (cursors not mirrored; D2). 8 steps, needs 2A cascade. Doc `docs/architecture/layout-direction.md`. 2A must accept non-text inherited values (direction, writing-mode).
 - 2.5B blend modes: fixed-function set (multiply/screen/plus/darken/lighten) via pipeline variants + full CSS set (overlay, soft-light, dodge/burn, difference, hue/sat/color/luminosity) via offscreen layer groups; groups also fix group opacity. Doc `docs/architecture/blend-layers.md`. Backdrop blur/filters = later follow-up on same layers.
 - 2.5C vertical writing modes (vertical-rl/lr): vertical shaping + glyph rotation, axis-swapped layout, vertical caret/selection. Planner design doc `docs/architecture/writing-modes.md` in parallel with 2.5A; build after 2.5A merges (shares layout files). Risky → slice: layout axis swap, then text, then editing.
 - New human check Q10: RTL + vertical text visible review.
