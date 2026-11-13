@@ -1,8 +1,9 @@
 // Original C3 adaptation of pinned GPUI/scheduler foreground Task behavior.
 // Explicit main-thread leases and poll callbacks; source map: docs/port-map.md.
 module gpui;
+import std::thread, std::time, std::time::clock;
 excuse { STALE_TASK, STALE_POLL, TASK_PENDING, TASK_CANCELLED, RESULT_TAKEN,
-    INVALID_POLL, RESULT_ALREADY_SET, TASK_ALIAS, TASK_SELF_WAIT }
+    INVALID_POLL, RESULT_ALREADY_SET, TASK_ALIAS, TASK_SELF_WAIT, TASK_TIMED_OUT }
 enum TaskPhase : uint { PENDING, RUNNING, READY, FAILED, CANCELLED, TAKEN }
 enum TaskPoll : uint { PENDING, READY }
 struct TaskStatus { TaskPhase phase; fault error; bool detached; }
@@ -27,15 +28,24 @@ struct TaskSlot
     Deferred timer;
     TaskAbandonFn abandon;
     HandoffId handoff;
+    // Foreground lane and optional window binding (async_context.c3).
+    WindowRoute window;
+    bool idle, window_bound;
 }
 struct TaskLease { ulong generation; uint slot; bool active; }
 struct TaskWaiter { Waker source, target; bool active; }
+const uint RETIRING_WINDOW_LIMIT @private = 8;
 struct TaskRegistry
 {
     TaskSlot[LIMIT] slots;
     TaskLease[256] leases;
     TaskWaiter[LIMIT] waiters;
     uint live_leases;
+    // Windows whose bound tasks are being cancelled (dispose sees them closed).
+    // Nested removal across registries stacks; past the cap every window
+    // reports retiring (closed) until the overflowing retirement unwinds.
+    WindowRoute[RETIRING_WINDOW_LIMIT] retiring;
+    uint retiring_count, retiring_overflow;
 }
 struct TaskAdmission { uint slot, lease; }
 fn bool Waker.equals(self, Waker other) => self.app == other.app && self.app_identity == other.app_identity && self.generation == other.generation && self.slot == other.slot;
@@ -292,4 +302,104 @@ fn void? App.cancel_tasks(&self)
     self.effect_count = remaining; self.pending_tasks_count = 0;
     for (uint i = 0; i < LIMIT; i++) { if (self.tasks.slots[i].occupied) reclaim_task(self, i); }
     if (self.background) collect_handoff_deliveries(self.background);
+}
+// Foreground lanes. Pinned ForegroundExecutor::spawn_with_priority ignores
+// priority (executor.rs:385-396); only spawn_when_idle reaches the Windows
+// main-thread queue at Priority::Low (platform.rs:1505-1513, Windows dispatcher
+// keeps that default). C3 keeps every other effect of a flush batch in FIFO
+// order and moves idle task polls after the batch's other effects (stable
+// partition): deterministic, no weighted coin flip.
+fn void order_task_effects(App* app, Effect[] batch) @private
+{
+    if (!app.tasks) return;
+    Effect[LIMIT] idle; uint idle_count, kept;
+    foreach (effect : batch)
+    {
+        if (effect.kind == EffectKind.TASK && effect.index < LIMIT && app.tasks.slots[effect.index].idle)
+        {
+            if (idle_count == LIMIT) return;
+            idle[idle_count++] = effect;
+        }
+    }
+    if (!idle_count) return;
+    foreach (effect : batch)
+    {
+        if (effect.kind == EffectKind.TASK && effect.index < LIMIT && app.tasks.slots[effect.index].idle) continue;
+        batch[kept++] = effect;
+    }
+    foreach (effect : idle[:idle_count]) batch[kept++] = effect;
+}
+fn void? configure_task(TaskToken token, typeid result_type, bool idle, WindowRoute* window = null) @private
+{
+    TaskSlot* slot = task_slot(token, result_type)!;
+    slot.idle = idle;
+    if (window) { slot.window = *window; slot.window_bound = true; }
+}
+// Window-bound foreground tasks end with their window: no poll runs after the
+// retained window record is retired. A poll in progress finishes, then ends.
+fn void retire_window_tasks(App* app, WindowRoute route) @private
+{
+    if (!app.tasks) return;
+    TaskRegistry* tasks = app.tasks;
+    if (tasks.retiring_count == RETIRING_WINDOW_LIMIT)
+    {
+        tasks.retiring_overflow++;
+    }
+    else
+    {
+        tasks.retiring[tasks.retiring_count++] = route;
+    }
+    defer
+    {
+        if (tasks.retiring_overflow) { tasks.retiring_overflow--; } else { tasks.retiring_count--; }
+    }
+    for (uint i = 0; i < LIMIT; i++)
+    {
+        TaskSlot* slot = &app.tasks.slots[i];
+        if (!slot.occupied || !slot.window_bound || !same_window_route(slot.window, route)) continue;
+        slot.window_bound = false; slot.window = {};
+        cancel_task(app, i); reclaim_task(app, i);
+    }
+}
+fn bool window_tasks_retiring(App* app, WindowRoute route) @private
+{
+    if (!app.tasks) return false;
+    if (app.tasks.retiring_overflow) return true;
+    foreach (retiring : app.tasks.retiring[:app.tasks.retiring_count])
+    {
+        if (same_window_route(retiring, route)) return true;
+    }
+    return false;
+}
+// BackgroundExecutor::block_with_timeout (executor.rs:468-476) adapted to the
+// App-thread run loop: flush, then wait on background completions or timers.
+// Native monotonic deadline, independent of the injected timer clock, as in
+// App.shutdown. Timeout leaves the task pending and still owned by the caller.
+// At least one flush runs before the deadline is checked, so timeout 0 still
+// finishes ready work. Each flush delivers all pending effects: an unrelated
+// observer error ends the block with that error. No native message pumping:
+// work that needs the Win32 message loop does not progress while blocked.
+fn void? block_task(TaskToken token, typeid result_type, ulong timeout_ms) @private
+{
+    App* app = token.app;
+    TaskSlot* slot = task_slot(token, result_type)!;
+    if (app.flushing) return REENTRANT_FLUSH~;
+    time::Clock started = clock::now();
+    while (true)
+    {
+        slot = task_slot(token, result_type)!;
+        if (slot.phase != TaskPhase.PENDING && slot.phase != TaskPhase.RUNNING) return;
+        (void)app.flush()!;
+        slot = task_slot(token, result_type)!;
+        if (slot.phase != TaskPhase.PENDING && slot.phase != TaskPhase.RUNNING) return;
+        ulong elapsed = (ulong)started.to_now() / 1_000_000;
+        if (elapsed >= timeout_ms) return TASK_TIMED_OUT~;
+        if (app.effect_count) continue;
+        ulong remaining = timeout_ms - elapsed;
+        uint wait = app.timer_wait()!;
+        if ((ulong)wait > remaining) wait = (uint)remaining;
+        if (!wait) continue;
+        if (app.background) { (void)app.wait_background(wait)!; }
+        else { thread::sleep_ms(wait)!; }
+    }
 }

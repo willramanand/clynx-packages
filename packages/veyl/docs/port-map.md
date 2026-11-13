@@ -1,5 +1,17 @@
 # Port boundaries and source references
 
+W1.5 1.5C/2C async bridge, adapted from pinned GPUI `async_context.rs`,
+`executor.rs` and the Windows dispatcher:
+- `src/core/async_context.c3`: `AsyncApp` weak App handle through a checked
+  directory (`App`/`Runtime`/task `to_async`), `num_cpus`, unmetered idle time.
+- `src/ui/window/async_window.c3`: `AsyncWindowContext` and window-bound
+  `window_future` spawns; `src/core/realtime.c3`: `spawn_realtime` dedicated
+  thread (TIME_CRITICAL on Windows, normal priority on the portable backend).
+- Deviations: window-bound tasks are cancelled when their window closes (pinned
+  lets the future observe a failed update); idle tasks run after the flush
+  batch's other effects instead of a Windows low-priority queue;
+  `block_with_timeout` flushes foreground effects (no native message pumping).
+
 T170–T173 adapt pinned GPUI Windows application/menu behavior, `style.rs`
 refinements, `elements/animation.rs` and `spring.rs` into checked C3 values and
 explicit lifecycle/ownership. Source attribution remains in the implementation.
