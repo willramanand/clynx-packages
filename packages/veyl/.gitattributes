@@ -13,3 +13,5 @@ third_party/image/** -text whitespace=cr-at-eol,-blank-at-eof
 
 # Vendored stdx library keeps the exact bytes recorded in provenance.json.
 third_party/stdx/stdx.c3l/** -text
+docs/api-inventory.json text eol=lf
+docs/api-inventory.md text eol=lf
