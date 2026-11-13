@@ -77,9 +77,10 @@ fn void? frame(gpu::Offscreen* device,uint sample,float scale)
     }
     frames++;
 }
-fn void? run()
+fn void? run(gpu::PixelBackend selected={})
 {
-    checks::run(); gpu::Offscreen device; gpu::open_offscreen_backend(&device,W,H,{.disable_subpixel=true})!; defer device.close()!!;
+    selected.disable_subpixel=true;
+    checks::run(); gpu::Offscreen device; gpu::open_offscreen_backend(&device,W,H,selected)!; defer device.close()!!;
     float[2] scales={1,1.25f}; foreach(scale:scales) for(uint sample=0;sample<4;sample++) frame(&device,sample,scale)!;
     checks::check(overlaps>0 && !mismatches,"Authored native COLR overlaps exercise opacity-once group GPU result");
     io::printfn("Emoji V295 GPU: %d frames, %d channel comparisons, %d mismatches, max%d/255, %d overlapping samples; independent SDK planes + double linear group oracle,2palettes/2scales, gamma/contrast, current-black/palette alpha, plain/styled clip, owners closed",frames,comparisons,mismatches,maximum_error,overlaps);
