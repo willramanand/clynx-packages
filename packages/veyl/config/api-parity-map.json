@@ -4158,6 +4158,1002 @@
           "detail": "OS-specific row"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::start_window_resize",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for start_window_resize/ResizeEdge finds nothing. Resizing from custom chrome goes through ChromeLayout hit regions, not a method.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_input_region",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for input_region finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::native_window_state",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for native_window_state finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::restore_native_window_state",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for restore_native_window_state finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::insets",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for WindowInsets/insets finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::is_simple_fullscreen",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for simple_fullscreen finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::visual_viewport_bounds",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for visual_viewport finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::fully_visible_bounds",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for fully_visible finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::request_virtual_keyboard",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for virtual_keyboard finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::dismiss_virtual_keyboard",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for virtual_keyboard finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::show_window_menu",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for show_window_menu/system_menu finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::start_window_move",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for start_window_move finds nothing. Caption drags use ChromeLayout drag regions and Options.movable.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_client_inset",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for client_inset on windows (only src/ui/anchored uses an unrelated inset name) finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_client_corner_radii",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for client_corner_radii finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::client_inset",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for client_inset on windows (only src/ui/anchored uses an unrelated inset name) finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::window_decorations",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for Decorations/window_decorations finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::window_controls",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for WindowControls value (native window_controls.h is a Win32 header, not an API) finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_app_id",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for set_app_id finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_window_edited",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for window_edited finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_document_path",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for document_path finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::show_character_palette",
+      "status": "missing",
+      "reason": "Pinned gpui_windows does not override this PlatformWindow method, so on Windows it is a trait-default no-op/constant. C3 has no equivalent: grep of src/ for character_palette finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row; Windows behaviour is the trait default"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::is_window_hovered",
+      "status": "missing",
+      "reason": "Pinned Windows returns the hover flag fed by the platform hover callback. C3 tracks cursor_hovered only inside the native window.c for cursor restoration; no public hovered state, query or observer is exposed.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "src/ui/elements/cursors.md",
+          "detail": "documents cursor state; no public window-hover query"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::to_async",
+      "status": "missing",
+      "reason": "No AsyncWindowContext or to_async in src/ (grep finds only the visual-context construction scope names). Async window access is not part of the main-thread explicit-poll task model.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::spawn",
+      "status": "partial",
+      "reason": "C3 has App-level foreground Tasks with explicit poll callbacks and generation-checked leases (src/core/tasks.c3); there is no window-scoped spawn, no AsyncWindowContext and no async fn.",
+      "implementation": [
+        {
+          "path": "src/core/tasks.c3",
+          "detail": "foreground Task admission, poll, cancel and release"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/tasks.c3",
+          "detail": "foreground task lifecycle checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::spawn_with_priority",
+      "status": "partial",
+      "reason": "C3 has App-level foreground Tasks with explicit poll callbacks and generation-checked leases (src/core/tasks.c3); there is no window-scoped spawn, no AsyncWindowContext and no async fn. Priority exists only for background work (src/core/background_priority.c3), not a foreground window task.",
+      "implementation": [
+        {
+          "path": "src/core/tasks.c3",
+          "detail": "foreground Task admission, poll, cancel and release"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/tasks.c3",
+          "detail": "foreground task lifecycle checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::defer",
+      "status": "partial",
+      "reason": "Entity-targeted and App-level deferred callbacks exist (gpui::deferred, gpui::deferred_target) with explicit Deferred handles, delay and cancel; the callback receives an entity Context, not a window Context, so Window::defer(window, app) is not reproduced.",
+      "implementation": [
+        {
+          "path": "src/core/deferred_target.c3",
+          "detail": "entity-targeted deferred schedule/at/after"
+        },
+        {
+          "path": "src/core/deferred_app.c3",
+          "detail": "App-level deferred"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/deferred.c3",
+          "detail": "deferred delivery, cancel and ownership checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::observe",
+      "status": "adapted",
+      "reason": "window_observation::observe_in/adopt_in/clone_in: typed-capture entity observer whose callback receives Context for the entity and window; delivered main-thread after flush; explicit Subscription cancel.",
+      "implementation": [
+        {
+          "path": "src/core/window_observation.c3",
+          "detail": "observe_in/adopt_in/clone_in"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_observations.c3",
+          "detail": "window-scoped entity observation checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::subscribe",
+      "status": "adapted",
+      "reason": "window_observer_events::subscribe_in/adopt_in/clone_in: typed event subscription delivering through entity and window Contexts with explicit Subscription ownership.",
+      "implementation": [
+        {
+          "path": "src/core/window_observer_events.c3",
+          "detail": "subscribe_in/adopt_in/clone_in"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_observations.c3",
+          "detail": "window-scoped event subscription checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::observe_release",
+      "status": "adapted",
+      "reason": "window_lifecycle_release_observation observe/adopt/adopt_in register release observers (optionally with window origin) fired when the source scope dies; the payload is explicitly adopted or cloned.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_release_observation.c3",
+          "detail": "observe/adopt/adopt_in release observation"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "release observation checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::on_next_frame",
+      "status": "adapted",
+      "reason": "Context/AnyWindowHandle.on_next_frame(callback, delay_ms) returns an explicit NextFrameHandle with status/cancel/detach; callback receives Context and a FrameTick. Admission and capacity are bounded, unlike Rust Vec push.",
+      "implementation": [
+        {
+          "path": "src/ui/window/frame_context.c3",
+          "detail": "Context/AnyWindowHandle.on_next_frame and request_animation_frame with NextFrameHandle"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_frames.c3",
+          "detail": "next-frame scheduling, delay, cancel and retirement checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::request_animation_frame",
+      "status": "adapted",
+      "reason": "Context.request_animation_frame(delay_ms) schedules a refresh next frame and returns a NextFrameHandle; no platform schedule_frame wake is modelled beyond the host frame loop.",
+      "implementation": [
+        {
+          "path": "src/ui/window/frame_context.c3",
+          "detail": "Context/AnyWindowHandle.on_next_frame and request_animation_frame with NextFrameHandle"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_frames.c3",
+          "detail": "next-frame scheduling, delay, cancel and retirement checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::simulate_next_frame",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(any(test, feature = \"test-support\")) test-only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "test-only item; no C3 counterpart required"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::bounds_changed",
+      "status": "adapted",
+      "reason": "Context/AnyWindowHandle.bounds_changed() republishes retained bounds through checked set_bounds, refreshes and queues a BOUNDS window notice delivered to bounds observers; scale and mouse position are not re-sampled here.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_ui.c3",
+          "detail": "bounds_changed/set_bounds with prepare_bounds_notice"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "explicit bounds_changed notifies even at equal bounds"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::refresh_interval",
+      "status": "adapted",
+      "reason": "No Window.refresh_interval(cx): the display refresh interval is read from Context.window_display().info (refresh_interval_known, refresh_interval_ns), a copied value refreshed on display changes.",
+      "implementation": [
+        {
+          "path": "src/ui/window/window_properties.c3",
+          "detail": "window_display accessor"
+        },
+        {
+          "path": "src/ui/window/window_property_values.c3",
+          "detail": "WindowDisplay info with refresh_interval_ns"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_properties.c3",
+          "detail": "display property copy and change checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::window_bounds",
+      "status": "adapted",
+      "reason": "Host.window_bounds(handle) returns WindowBounds{state WINDOWED/MAXIMIZED/FULLSCREEN, restore Bounds} in explicit Win32 client coordinates; caller converts to logical units. Not callable from windows::Context.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_bounds/window_state"
+        },
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "WindowBounds, OpenState"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/support/window_controls.c3",
+          "detail": "Host probe with fake services: state, command, title, resize"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "Options and WindowBounds value checks"
+        },
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "native control stale-handle and owning-thread guard checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::inner_window_bounds",
+      "status": "adapted",
+      "reason": "Pinned Windows uses the trait default (inner_window_bounds == window_bounds). C3 Host.window_bounds(handle) provides that single value; no separate inner variant.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_bounds"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/support/window_controls.c3",
+          "detail": "Host probe with fake services: state, command, title, resize"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "Options and WindowBounds value checks"
+        },
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "native control stale-handle and owning-thread guard checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::bounds",
+      "status": "adapted",
+      "reason": "Host.window_state(handle).bounds is the native client rectangle in Win32 caller coordinates; lifecycle_state().bounds is the retained logical rect. Pinned Window::bounds is one window-origin logical rectangle, so callers choose the C3 source.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_state"
+        },
+        {
+          "path": "src/core/window_lifecycle_ui.c3",
+          "detail": "LifecycleState bounds"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/support/window_controls.c3",
+          "detail": "Host probe with fake services: state, command, title, resize"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "Options and WindowBounds value checks"
+        },
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "native control stale-handle and owning-thread guard checks"
+        },
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "retained bounds checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::viewport_size",
+      "status": "adapted",
+      "reason": "Context.lifecycle_state().bounds (ui::Rect logical content bounds) carries the retained viewport size, updated by set_bounds/bounds_changed from the host.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_ui.c3",
+          "detail": "LifecycleState and set_bounds"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "bounds/viewport state checks"
+        },
+        {
+          "path": "tests/unit/desktop_dpi.c3",
+          "detail": "DPI-driven bounds updates through the host"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::resize",
+      "status": "adapted",
+      "reason": "Host.resize_window(handle,width,height) validates uint sizes and calls the native resize service, then republishes host properties; sizes are client pixels, not Size<Pixels>.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.resize_window"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/support/window_controls.c3",
+          "detail": "Host probe with fake services: state, command, title, resize"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "Options and WindowBounds value checks"
+        },
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "native control stale-handle and owning-thread guard checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::is_fullscreen",
+      "status": "adapted",
+      "reason": "Host.window_state(handle).fullscreen copied from native State; toggled by Host.window_command(TOGGLE_FULLSCREEN).",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_state/window_command"
+        },
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "State.fullscreen, Command.TOGGLE_FULLSCREEN"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/support/window_controls.c3",
+          "detail": "Host probe with fake services: state, command, title, resize"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "Options and WindowBounds value checks"
+        },
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "native control stale-handle and owning-thread guard checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::appearance",
+      "status": "adapted",
+      "reason": "Context/AnyWindowHandle.window_appearance() returns cached copied WindowAppearance (LIGHT or DARK on Windows); changes arrive through the appearance observer.",
+      "implementation": [
+        {
+          "path": "src/ui/window/window_properties.c3",
+          "detail": "window_appearance"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_properties.c3",
+          "detail": "appearance copy and change checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::is_window_active",
+      "status": "adapted",
+      "reason": "Context/AnyWindowHandle.is_active() reads LifecycleState.active (retained window focus) and Host.window_state(handle).active reads the native flag.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_ui.c3",
+          "detail": "is_active/lifecycle_state"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "activation state and notice checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::zoom_window",
+      "status": "adapted",
+      "reason": "Pinned Windows zoom toggles maximize/restore. C3 exposes separate Command.MAXIMIZE and Command.RESTORE through Host.window_command; the caller chooses from State.maximized instead of a single toggle.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_command"
+        },
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "Command enum"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/support/window_controls.c3",
+          "detail": "Host probe with fake services: state, command, title, resize"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "Options and WindowBounds value checks"
+        },
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "native control stale-handle and owning-thread guard checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_window_title",
+      "status": "adapted",
+      "reason": "Host.set_window_title(handle,title) validates UTF-8/length, calls the native title service and also updates the accessibility tree title when semantics are installed, matching the pinned a11y title update.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.set_window_title"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/support/window_controls.c3",
+          "detail": "Host probe with fake services: state, command, title, resize"
+        },
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "Options and WindowBounds value checks"
+        },
+        {
+          "path": "tests/platform/windows/window_controls.c3",
+          "detail": "native control stale-handle and owning-thread guard checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_traffic_light_position",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(target_os = \"macos\") only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "OS-specific row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::is_resizable",
+      "status": "partial",
+      "reason": "Creation-time Options.resizable/minimizable exist (defaults true, passed to native creation); there is no post-creation getter on Context or Host and no C3 record of the flag for callers.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "Options.resizable/minimizable"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "Options defaults resizable and minimizable true"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::is_minimizable",
+      "status": "partial",
+      "reason": "Creation-time Options.resizable/minimizable exist (defaults true, passed to native creation); there is no post-creation getter on Context or Host and no C3 record of the flag for callers.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "Options.resizable/minimizable"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_controls.c3",
+          "detail": "Options defaults resizable and minimizable true"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_background_appearance",
+      "status": "adapted",
+      "reason": "Host.set_background_appearance(handle,appearance) with BackgroundStatus result; the Windows portion is reviewed in the existing background mappings, other OS adapters are not present.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_background.c3",
+          "detail": "Host.set_background_appearance/background_appearance"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/context_background.c3",
+          "detail": "background appearance checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::display",
+      "status": "adapted",
+      "reason": "No Rc<dyn PlatformDisplay>: Context.window_display() returns a copied WindowDisplay (monitor bounds, work area, name, DPI awareness, scale, refresh data) and displays are enumerated in platform::displays.",
+      "implementation": [
+        {
+          "path": "src/ui/window/window_properties.c3",
+          "detail": "window_display"
+        },
+        {
+          "path": "src/platform/displays.c3",
+          "detail": "display info"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_properties.c3",
+          "detail": "display copy checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::scale_factor",
+      "status": "adapted",
+      "reason": "AnyWindowHandle/Context.density() returns the tree device scale and LifecycleState.scale carries it; DPI changes are applied by the host (apply_dpi).",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_dpi.c3",
+          "detail": "density and DPI application"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/desktop_dpi.c3",
+          "detail": "DPI scale changes through host"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_scale_factor",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(any(test, feature = \"test-support\")) test-only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "test-only item"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::rem_size",
+      "status": "partial",
+      "reason": "Element layout uses a fixed ui::layout::DEFAULT_OPTIONS.rem_size (16 logical px) and LayoutOptions.rem_size exists at layout level; there is no per-window rem_size getter or override stack.",
+      "implementation": [
+        {
+          "path": "src/ui/layout/device.c3",
+          "detail": "LayoutOptions.rem_size"
+        },
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "frame rem base comment"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "rem/line-height row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_rem_size",
+      "status": "missing",
+      "reason": "No per-window rem setter: grep of src/ for rem_size finds only the constant DEFAULT_OPTIONS.rem_size and the layout-level field.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "rem/line-height row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::with_rem_size",
+      "status": "missing",
+      "reason": "No rem_size override stack or scoped rem change in src/.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "rem/line-height row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::line_height",
+      "status": "missing",
+      "reason": "No Window.line_height: text_style().line_height is a value in typography, but no window query combines current style and rem size.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "rem/line-height row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::pixel_snap",
+      "status": "partial",
+      "reason": "Layout-time device snapping exists (LayoutOptions.snap rounds half toward zero in src/ui/layout/device.c3, matching pinned round_half_toward_zero) but there is no public pixel_snap helper callable from a window or custom paint context.",
+      "implementation": [
+        {
+          "path": "src/ui/layout/device.c3",
+          "detail": "device_length with LayoutOptions.snap"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/underlines.md",
+          "detail": "documents 1x half-toward-zero snapping of underline geometry"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::pixel_snap_f64",
+      "status": "partial",
+      "reason": "Layout-time device snapping exists (LayoutOptions.snap rounds half toward zero in src/ui/layout/device.c3, matching pinned round_half_toward_zero) but there is no public pixel_snap helper callable from a window or custom paint context.",
+      "implementation": [
+        {
+          "path": "src/ui/layout/device.c3",
+          "detail": "device_length with LayoutOptions.snap"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/underlines.md",
+          "detail": "documents 1x half-toward-zero snapping of underline geometry"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::pixel_snap_bounds",
+      "status": "partial",
+      "reason": "Layout-time device snapping exists (LayoutOptions.snap rounds half toward zero in src/ui/layout/device.c3, matching pinned round_half_toward_zero) but there is no public pixel_snap helper callable from a window or custom paint context.",
+      "implementation": [
+        {
+          "path": "src/ui/layout/device.c3",
+          "detail": "device_length with LayoutOptions.snap"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/underlines.md",
+          "detail": "documents 1x half-toward-zero snapping of underline geometry"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::pixel_snap_point",
+      "status": "partial",
+      "reason": "Layout-time device snapping exists (LayoutOptions.snap rounds half toward zero in src/ui/layout/device.c3, matching pinned round_half_toward_zero) but there is no public pixel_snap helper callable from a window or custom paint context.",
+      "implementation": [
+        {
+          "path": "src/ui/layout/device.c3",
+          "detail": "device_length with LayoutOptions.snap"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docs/underlines.md",
+          "detail": "documents 1x half-toward-zero snapping of underline geometry"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::underline_bounds",
+      "status": "partial",
+      "reason": "ui::underline_geometry returns a checked copied UnderlineGeometry with selected 1x snapping and wave band rules; it is not a Window facade, not DPI-scaled beyond the documented 1x path.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/custom.c3",
+          "detail": "CustomContext.underline"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/underlines.c3",
+          "detail": "underline geometry and coverage checks"
+        },
+        {
+          "path": "docs/underlines.md",
+          "detail": "scope and limits"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::paint_underline_with_exclusions",
+      "status": "partial",
+      "reason": "CustomContext.underline(x,y,width,style,foreground,exclusions[]) accepts up to 64 finite horizontal exclusion spans and merges them; spans are caller data, no automatic glyph-ink discovery, no ShapedLine handler.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/custom.c3",
+          "detail": "CustomContext.underline with exclusions"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/underlines.c3",
+          "detail": "exclusion spans checks"
+        },
+        {
+          "path": "docs/underlines.md",
+          "detail": "scope and limits"
+        }
+      ]
     }
   ]
 }
