@@ -15,7 +15,7 @@
 // (queue wait included). These are runtime checks, not a memory-safety
 // guarantee.
 module image_cache;
-import gpui, gpui::tasks, image, assets, platform, platform::files, std::time::clock, std::core::mem;
+import gpui, gpui::tasks, image, assets, platform, platform::files, std::atomic, std::time::clock, std::core::mem;
 
 excuse { CACHE_CLOSED, CACHE_MOVED, CACHE_BUSY, INVALID_CACHE, STALE_CACHE, NOT_CACHED, TIMED_OUT }
 
@@ -69,7 +69,7 @@ struct Cache
     Cache* anchor;
     uint thread, slot;
     ulong generation;
-    bool closed, busy, changed, decoder_held;
+    bool closed, busy, changed, decoder_held, collect_pending;
     gpui::App* app;
     ulong app_identity;
     image::Registry* images;
@@ -85,6 +85,7 @@ struct Cache
     Job[MAX_IN_FLIGHT] jobs;
     uint active_jobs;
     gpui::Dedicated decoder;
+    Atomic{uint}* app_jobs;  // shared by the App's caches while decoder_held
     Collector collector;
     ulong tick, epoch, seq;
     CacheStats statistics;
@@ -222,8 +223,10 @@ fn LoadState? Cache.load(&self, ImageSource source)
         return { .phase = Phase.FAILED, .error = error };
     }
     self.busy = true;
-    defer self.busy = false;
+    defer end_busy(self);
     expire(self);
+    // Free finished slots now, not only when the collector next runs.
+    if (self.active_jobs >= self.limits.in_flight) harvest(self);
     char[] data = source_data(source);
     ulong hash = key_hash(source.kind, data);
     int found = find(self, source.kind, hash, data);
@@ -245,10 +248,7 @@ fn LoadState? Cache.load(&self, ImageSource source)
             return { .phase = Phase.FAILED, .error = image::CAPACITY };
         }
     }
-    else
-    {
-        make_room(self, true, -1);
-    }
+    bool overrun = self.policy == Policy.LRU && make_room(self, true, -1);
     int slot = -1;
     foreach (i, entry : self.entries) { if (!entry.used) { slot = (int)i; break; } }
     if (slot < 0)
@@ -257,6 +257,8 @@ fn LoadState? Cache.load(&self, ImageSource source)
         flush_changes(self);
         return { .phase = Phase.FAILED, .error = image::CAPACITY };
     }
+    // Counted only once the admission really takes a slot.
+    if (overrun) bump(&self.statistics.overruns);
     Entry* entry = &self.entries[slot];
     *entry = { .key = make_key(source), .phase = Phase.LOADING, .used = true, .started = self.clock() };
     touch(self, entry);
@@ -354,7 +356,10 @@ fn void complete_entry(Cache* cache, Entry* entry, JobResult* result, fault erro
     bump(&cache.statistics.completed);
     cache.changed = true;
     // Byte cap only: entry-count overruns were counted at admission.
-    if (cache.policy == Policy.LRU && cache.statistics.bytes > cache.limits.bytes) make_room(cache, false, (int)(entry - cache.entries.ptr));
+    if (cache.policy == Policy.LRU && cache.statistics.bytes > cache.limits.bytes)
+    {
+        if (make_room(cache, false, (int)(entry - cache.entries.ptr))) bump(&cache.statistics.overruns);
+    }
 }
 
 // Pinned has no deadline. Entries LOADING longer than deadline_ms (from
@@ -407,17 +412,18 @@ fn bool over(Cache* cache, bool incoming) @private
 }
 
 // Evicts least-recently-used entries not used this frame until under the
-// caps. If still over, the admission proceeds and is counted as an overrun;
-// end_frame trims it.
-fn void make_room(Cache* cache, bool incoming, int protect) @private
+// caps. Returns true when still over: the caller counts the overrun once its
+// admission really happens; end_frame trims it.
+fn bool make_room(Cache* cache, bool incoming, int protect) @private
 {
     while (over(cache, incoming))
     {
         int index = victim(cache, protect);
-        if (index < 0) { bump(&cache.statistics.overruns); return; }
+        if (index < 0) return true;
         drop_entry(cache, &cache.entries[index]);
         bump(&cache.statistics.evictions);
     }
+    return false;
 }
 
 // No invalidate: evicted entries were not used this frame and callers of
@@ -449,6 +455,36 @@ fn void pump_locked(Cache* cache) @private
     expire(cache);
     dispatch(cache);
     flush_changes(cache);
+    kick_waiting(cache);
+}
+
+// Ends a cache operation; runs a collector poll that arrived while busy.
+fn void end_busy(Cache* cache) @private
+{
+    cache.busy = false;
+    if (!cache.collect_pending || cache.closed) return;
+    cache.collect_pending = false;
+    cache.busy = true;
+    pump_locked(cache);
+    cache.busy = false;
+}
+
+// Starts loads other caches on this App queued behind the App job cap
+// (design D3). Only caches on this thread are in the table.
+fn void kick_waiting(Cache* cache) @private
+{
+    if (!cache.app_jobs) return;
+    foreach (entry : registered)
+    {
+        Cache* other = entry.cache;
+        if (cache.app_jobs.load() >= APP_IN_FLIGHT) return;
+        if (!other || other == cache || other.closed || other.busy || other.app_jobs != cache.app_jobs) continue;
+        if (!queued_count(other)) continue;
+        other.busy = true;
+        dispatch(other);
+        flush_changes(other);
+        end_busy(other);
+    }
 }
 
 // Collects finished jobs, applies the deadline and starts queued loads. The
@@ -457,7 +493,7 @@ fn void? Cache.pump(&self)
 {
     cache_ok(self)!;
     self.busy = true;
-    defer self.busy = false;
+    defer end_busy(self);
     pump_locked(self);
 }
 
@@ -466,9 +502,9 @@ fn void? Cache.end_frame(&self)
 {
     cache_ok(self)!;
     self.busy = true;
-    defer self.busy = false;
+    defer end_busy(self);
     self.epoch++;
-    if (self.policy == Policy.LRU) make_room(self, false, -1);
+    if (self.policy == Policy.LRU) (void)make_room(self, false, -1);
     flush_changes(self);
 }
 
@@ -482,7 +518,7 @@ fn bool? Cache.remove(&self, ImageSource source)
     int found = find(self, source.kind, key_hash(source.kind, data), data);
     if (found < 0) return false;
     self.busy = true;
-    defer self.busy = false;
+    defer end_busy(self);
     drop_entry(self, &self.entries[found]);
     flush_changes(self);
     return true;
@@ -492,7 +528,7 @@ fn void? Cache.clear(&self)
 {
     cache_ok(self)!;
     self.busy = true;
-    defer self.busy = false;
+    defer end_busy(self);
     foreach (&entry : self.entries) if (entry.used) drop_entry(self, entry);
     flush_changes(self);
 }
@@ -526,6 +562,8 @@ fn void? Cache.close(&self)
         *job = {};
     }
     self.active_jobs = 0;
+    // Jobs that already ended freed App job slots: start other caches' loads.
+    kick_waiting(self);
     foreach (&entry : self.entries)
     {
         if (!entry.used) continue;
@@ -539,6 +577,7 @@ fn void? Cache.close(&self)
     if (self.decoder_held) release_decoder(self.app, self.app_identity);
     self.decoder_held = false;
     self.decoder = {};
+    self.app_jobs = null;
     if (self.source.registry) (void)self.source.release();
     (void)self.blobs.close();
     if (self.root.len) mem::free(self.root);

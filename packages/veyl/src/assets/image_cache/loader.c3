@@ -23,10 +23,12 @@ struct JobShared @private
     char[] path, root;   // PATH only; owned copies
     files::Reader reader;
     image::Limits limits;
+    Atomic{uint}* app_jobs;  // the App's decoder job count; dropped on free
 }
 fn void release_shared(JobShared* shared) @private
 {
     if (!shared || shared.refs.sub(1) != 1) return;
+    if (shared.app_jobs) shared.app_jobs.sub(1);
     if (shared.bytes.len) mem::free(shared.bytes);
     if (shared.path.len) mem::free(shared.path);
     if (shared.root.len) mem::free(shared.root);
@@ -48,7 +50,6 @@ alias JobContext = background::Context{JobInput, JobResult};
 fn void? run_job(JobContext context) @private
 {
     JobInput input = context.take_input()!;
-    defer input.dispose();
     JobShared* shared = input.shared;
     JobResult result;
     char[] encoded = shared.bytes;
@@ -69,31 +70,46 @@ fn void? run_job(JobContext context) @private
     // Late result (deadline, remove, close): drop pixels here, off the main
     // thread, and never hand them back for publish.
     if (!result.error && shared.cancel.requested()) { result.decoded.dispose(); result.error = image::CANCELLED; }
+    // Drop the job's reference before completing: once the task reads
+    // finished, the cache's release is the last one, so the App job count
+    // drops on the main thread where waiting caches can be started.
+    input.dispose();
     if (catch error = context.complete_adopt(&result)) { result.dispose(); return error~; }
 }
 
 // One decode thread per App, shared by every cache on that App's thread.
 // The table holds the only lease; the last cache to close releases it.
-struct Decoder @private { gpui::App* app; ulong app_identity; gpui::Dedicated lease; uint users; }
+// jobs counts the App's live decode jobs across all its caches: App task
+// slots are per App, so the per-cache in_flight cap alone does not bound
+// them. Loads past APP_IN_FLIGHT stay queued until an App job ends.
+struct Decoder @private { gpui::App* app; ulong app_identity; gpui::Dedicated lease; uint users; Atomic{uint}* jobs; }
 const uint DECODER_LIMIT @private = 8;
+const uint APP_IN_FLIGHT = MAX_IN_FLIGHT;
 tlocal Decoder[DECODER_LIMIT] decoders @private;
 
-fn gpui::Dedicated? acquire_decoder(gpui::App* app) @private
+fn void? acquire_decoder(Cache* cache) @private
 {
+    gpui::App* app = cache.app;
     foreach (&decoder : decoders)
     {
         if (decoder.users && decoder.app == app && decoder.app_identity == app.identity)
         {
             decoder.users++;
-            return decoder.lease;
+            cache.decoder = decoder.lease;
+            cache.app_jobs = decoder.jobs;
+            cache.decoder_held = true;
+            return;
         }
     }
     foreach (&decoder : decoders)
     {
         if (decoder.users) continue;
         gpui::Dedicated lease = gpui::open_dedicated(app)!;
-        *decoder = { app, app.identity, lease, 1 };
-        return lease;
+        *decoder = { app, app.identity, lease, 1, mem::new(Atomic{uint}) };
+        cache.decoder = lease;
+        cache.app_jobs = decoder.jobs;
+        cache.decoder_held = true;
+        return;
     }
     return image::CAPACITY~;
 }
@@ -106,6 +122,9 @@ fn void release_decoder(gpui::App* app, ulong app_identity) @private
         // Joins the decode thread: a decoder stuck inside a native call
         // blocks here (it cannot be killed; see design Format bump, security).
         (void)decoder.lease.release();
+        // Joined: every job input is gone. A non-zero count would mean a
+        // job still references the counter, so it leaks instead.
+        if (!decoder.jobs.load()) mem::free(decoder.jobs);
         *decoder = {};
         return;
     }
@@ -121,7 +140,9 @@ fn gpui::TaskPoll? collect(CollectorContext context) @private
     CollectorState state = context.read()!;
     Cache* cache = state.handle.get() ?? null;
     if (!cache) { context.complete(0)!; return gpui::TaskPoll.READY; }
-    if (cache.busy) return gpui::TaskPoll.PENDING;
+    // Re-entered from inside a cache operation: that operation pumps when
+    // it ends (end_busy), so this poll is not lost.
+    if (cache.busy) { cache.collect_pending = true; return gpui::TaskPoll.PENDING; }
     cache.busy = true;
     pump_locked(cache);
     cache.busy = false;
@@ -143,8 +164,9 @@ fn gpui::Waker? ensure_collector(Cache* cache) @private
     return cache.collector.waker();
 }
 
-// Starts queued loads, oldest first, while job slots are free. A load that
-// cannot start fails its entry; nothing stays queued without a running job.
+// Starts queued loads, oldest first, while this cache's and the App's job
+// slots are free. A load that cannot start fails its entry. Loads held only
+// by the App cap stay queued; kick_waiting starts them when an App job ends.
 fn void dispatch(Cache* cache) @private
 {
     while (cache.active_jobs < cache.limits.in_flight)
@@ -152,6 +174,11 @@ fn void dispatch(Cache* cache) @private
         int index = oldest_queued(cache);
         if (index < 0) return;
         Entry* entry = &cache.entries[index];
+        if (!cache.decoder_held)
+        {
+            if (catch error = acquire_decoder(cache)) { entry.queued = false; fail_entry(cache, entry, error); continue; }
+        }
+        if (cache.app_jobs.load() >= APP_IN_FLIGHT) return;
         entry.queued = false;
         if (catch error = start_job(cache, index)) fail_entry(cache, entry, error);
     }
@@ -163,14 +190,11 @@ fn void? start_job(Cache* cache, int index) @private
     uint slot = MAX_IN_FLIGHT;
     foreach (i, job : cache.jobs) { if (!job.active) { slot = (uint)i; break; } }
     if (slot == MAX_IN_FLIGHT) return image::CAPACITY~;
-    if (!cache.decoder_held)
-    {
-        cache.decoder = acquire_decoder(cache.app)!;
-        cache.decoder_held = true;
-    }
     gpui::Waker collector = ensure_collector(cache)!;
     JobShared* shared = mem::new(JobShared);
     shared.refs.store(2);
+    shared.app_jobs = cache.app_jobs;
+    shared.app_jobs.add(1);
     shared.kind = entry.key.kind;
     shared.reader = cache.reader;
     shared.limits = { .max_encoded = cache.limits.encoded };
