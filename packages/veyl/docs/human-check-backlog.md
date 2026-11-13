@@ -17,4 +17,5 @@ Add rows as waves land; tick with date + evidence path when run.
 | Q9 | Visible workbench review of takeover checkpoint (typing, search, maximize, About) | — | WINDOW-05 | takeover | open |
 | Q10 | RTL layout + vertical writing modes (vertical-rl/lr) visible review: mirroring, caret, selection, mixed scripts | — | LAYOUT-09 | W2.5 | open |
 | Q10a | RTL at 100/150/200%: Arabic/Hebrew + Latin/digits in label, paragraph, editor; arrows, Ctrl+arrows, Home/End, drag select, Arabic IME; RTL list starts right; mirrored back icon; Narrator | Arabic keyboard | LAYOUT-09 | `layout-direction.md` | open |
+| Q11 | Blend modes at 100/150/200%: all 17 modes over photo + gradient vs browser reference screenshots; group opacity on overlapping cards; text in multiply group | browser | RENDER-09 | `blend-layers.md` | open |
 | Q10b | Vertical at 100/150/200%: JP vertical-rl paragraph w/ Latin, digits, 「」、。ー; upright vs sideways; caret/selection/arrows; MS-IME candidate beside column; scroll starts right; vertical-lr; Narrator | MS-IME | LAYOUT-09 | `writing-modes.md` | open |

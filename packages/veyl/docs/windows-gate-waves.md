@@ -69,7 +69,7 @@ No stdx lease (2.7x slower than registry when few live).
 
 **W1.5 API-audit gaps (from `docs/api-audit/missing-batch1.md`, 2026-11-13)** — window/app methods audited (528 reviewed); missing core items get own steps.
 - 1.5A hit-testing core: Hitbox/insert_hitbox/is_hovered/should_handle_scroll, capture_pointer/release_pointer, set_tooltip + tooltip element (tier 1).
-- 1.5B input state queries: mouse_position, modifiers, capslock, is_window_hovered (tier 5 subset) + content-mask/element-offset/text-style/rem-size stacks (tier 4; coordinate with 2A cascade).
+- 1.5B input state queries: mouse_position, modifiers, capslock, is_window_hovered (tier 5 subset) + content-mask/element-offset stacks (tier 4). Text-style + rem-size stacks moved to 2A (`text-style-cascade.md` D4).
 - 1.5C async bridge: to_async (Window/App/ApplicationHandle), spawn/spawn_with_priority (tier 2; merge with 2C executor gaps).
 - Tier 3 chrome/window actions (window_controls, decorations, insets, start_window_move/resize, show_window_menu, request_attention) → fold into 2B. Tiers 6-10 → re-rank after audit batch 2; tier 11 macOS → OOS.
 - Batch 2 (`docs/api-audit/missing-batch2.md`, div/styled/geometry/platform, 1235 mappings total) folds in:
@@ -79,11 +79,11 @@ No stdx lease (2.7x slower than registry when few live).
   2B += toasts, restart, set_app_identity (AUMID), on_open_urls/register_url_scheme, jump list, request_attention, system bell, prevent_idle_sleep, power_mode/thermal_state, native Win32 menu bar, BUTTON_LAYOUT emit;
   geometry missing (73) → batch with 2A as helper sweep. Next audit batch: element/elements/text_system/input.
 
-**W2** 2A text-style cascade (LAYOUT-07) · 2B App facade per pinned Windows table (CORE-10, WINDOW-04; security: bound OS-supplied URL/jump-list args) · 2C executor gaps (ASYNC-10).
+**W2** 2A text-style cascade (LAYOUT-07; doc `docs/architecture/text-style-cascade.md`, 7 steps, carries inherited context for 2.5A/C) · 2B App facade per pinned Windows table (CORE-10, WINDOW-04; security: bound OS-supplied URL/jump-list args) · 2C executor gaps (ASYNC-10).
 
 **W2.5 beyond-pinned (user 2026-11-13)** — no upstream to port/compare; own design doc + tests each.
 - 2.5A RTL layout direction: `direction` style resolved in C3, passed to Taffy 0.15 native `direction` (no post-mirror; D1), logical edges, scroll origin, DWrite reading direction, RTL editor nav, opt-in icon mirroring (cursors not mirrored; D2). 8 steps, needs 2A cascade. Doc `docs/architecture/layout-direction.md`. 2A must accept non-text inherited values (direction, writing-mode).
-- 2.5B blend modes: fixed-function set (multiply/screen/plus/darken/lighten) via pipeline variants + full CSS set (overlay, soft-light, dodge/burn, difference, hue/sat/color/luminosity) via offscreen layer groups; groups also fix group opacity. Doc `docs/architecture/blend-layers.md`. Backdrop blur/filters = later follow-up on same layers.
+- 2.5B (doc `docs/architecture/blend-layers.md`, 7 steps; fast path = multiply/screen/plus only, darken/lighten on layers D2) blend modes: fixed-function set via pipeline variants + full CSS set (overlay, soft-light, dodge/burn, difference, hue/sat/color/luminosity) via offscreen layer groups; groups also fix group opacity. Doc `docs/architecture/blend-layers.md`. Backdrop blur/filters = later follow-up on same layers.
 - 2.5C vertical writing modes (vertical-rl/lr): vertical shaping + glyph rotation, axis-swapped layout, vertical caret/selection. Planner design doc `docs/architecture/writing-modes.md` in parallel with 2.5A; build after 2.5A merges (shares layout files). Risky → slice: layout axis swap, then text, then editing.
 - New human check Q10: RTL + vertical text visible review.
 
