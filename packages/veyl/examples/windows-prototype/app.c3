@@ -627,14 +627,24 @@ fn void? workbench_checks(bool native=false)
         batch.window=closing?probe.inspector:probe.window;batch.input.count=1;batch.input.storage[0]={.kind=input::Kind.KEY_DOWN,.key=input::Key.K,.modifiers=input::CONTROL};bool consumed;
         (void)probe.route_key(batch.input.storage[0],&consumed,batch)!;
         ensure(consumed && ui::windows::access(batch.window)!.tree.state.chords.resolver.buffered.count==1,"Closing target owns an actual named typed pending chord");
+        uint effects=probe.app.effect_count;
         if(!native)
         {
-            TestTarget* target=&probe.test_desktop.targets[closing];
+            TestTarget* target=&probe.test_desktop.targets[closing];target.width+=16;
             target.event={.kind=input::Kind.KEY_DOWN,.key=input::Key.F5,.key_ticket={target.id,++target.sequence},.key_text={.mode=input::KeyTextMode.PREVIEW}};target.queued=true;
             ensure(probe.desktop.next(batch,false)! == desktop::Step.INPUT && ui::windows::access(batch.window)!.desktop.pending.present(),"Close proof also captures an unresolved injected native key ticket");
         }
+        else
+        {
+            platform::windowing::State state=probe.desktop.window_state(batch.window)!;
+            probe.desktop.resize_window(batch.window,state.bounds.width+16,state.bounds.height)!;
+            desktop::RoutedBatch* resized=mem::new(desktop::RoutedBatch);defer mem::free(resized);
+            for(uint poll=0;poll<16 && probe.desktop.next(resized,false)! != desktop::Step.IDLE;poll++){}
+        }
+        // The Host native-geometry producer queues the closing window's bounds notice.
+        ensure(probe.app.effect_count>effects,"Native resize queues a bounds notice without a manual bounds_changed");
         gpui::FrameHandle frame=probe.motion.request;
-        uint notices=probe.bounds_notices;batch.window.bounds_changed()!;
+        uint notices=probe.bounds_notices;
         batch.window.remove()!;
         ensure(probe.observations[closing*2].status()!.phase==gpui::SubscriptionPhase.CANCELLED && probe.observations[closing*2+1].status()!.phase==gpui::SubscriptionPhase.CANCELLED,"Removing either Window retires its bound subscriptions before queued notice delivery");
         if(closing)
