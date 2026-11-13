@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 21/55 · G-F 6/18 · G-W 1/21 · Framework 0/9 · Qual 0/15.
+Progress (`tools/roadmap-progress.py`): Engine 21/56 · G-F 6/19 · G-W 1/21 · Framework 0/9 · Qual 0/15.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages.
 
@@ -36,6 +36,7 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] A11Y-N a11y hooks N1-N4 — accessibility.md NOW 1-4
 - [ ] 2A text-style cascade — text-style-cascade.md
 - [x] 1.5M no-copy in-memory fonts
+- [ ] E-SB-A startup/idle measurement: trace, wake counters, GPU memory, floor probes, harness, baseline — engine-startup-idle-budgets.md SB1-SB6 (before 4B)
 - [ ] 4B memory/frame cost, profile scopes, budget proposal
 ### E2 boundary (G-F)
 - [x] E-L layer-boundary check
@@ -65,7 +66,7 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] E-A11Y2 UIA text pattern + UIA probe on workbench
 - [ ] 5C packaging + third-party notices
 - [ ] E-D single ptah.dll: one Rust crate → wgpu from source (D3D12 + Vulkan only) → static ptah.dll (§E-D)
-- [ ] E-SB startup + idle budgets: cold start to first frame, idle private/WS/GPU memory; pipeline cache / warm-up if over budget (wgpu cost check)
+- [ ] E-SB-B budget ladder (only if over) + wgpu verdict rule V1-V5 — engine-startup-idle-budgets.md SB7-SB13
 - [ ] 4A workbench exercises every KEEP feature
 ### E5 non-gate (before second OS)
 - [ ] 1.5L Linux portable lane
