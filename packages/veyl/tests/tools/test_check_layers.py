@@ -48,6 +48,17 @@ class FixtureTests(unittest.TestCase):
     def test_r8_c3_host_module_and_paths(self):
         self.assert_reported('r8', ['bindings/c3/shim.c3:1', 'bindings/c3/shim.c3:2'])
 
+    def test_r7_root_embed_and_multi_arg_exec(self):
+        self.assert_reported('r7', ['framework/fw/a.c3:6', 'framework/fw/a.c3:7', 'framework/fw/a.c3:8'])
+
+    def test_r7_path_must_stay_in_framework_from_file_and_root(self):
+        ok = layers._stays_in_framework
+        self.assertTrue(ok('framework/fw/a.c3', 'framework/fw/logo.png'))
+        self.assertTrue(ok('tests/framework/t.c3', 'tests/framework/data.bin'))
+        for bad in ('logo.png', 'ROADMAP.md', '../../ROADMAP.md', 'framework/../src/x', '/etc/x', 'C:/x', ''):
+            with self.subTest(path=bad):
+                self.assertFalse(ok('framework/fw/a.c3', bad))
+
     def test_self_test_passes(self):
         result = run('--self-test')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

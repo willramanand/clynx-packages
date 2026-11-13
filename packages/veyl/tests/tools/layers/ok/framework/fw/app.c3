@@ -4,7 +4,7 @@ import ui::elements @norecurse, std::io;
 import stdx::text;
 import fw::util;
 /* outer /* nested: import gpu; */ still comment: ui::elements::raw::X */
-char[*] LOGO = $embed("assets/logo.png");
+char[*] LOGO = $embed("framework/fw/assets/logo.png");
 fn void run()
 {
     ui::elements::thing();

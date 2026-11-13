@@ -15,6 +15,7 @@ import argparse
 import bisect
 import json
 import os
+import posixpath
 import re
 import sys
 import time
@@ -30,9 +31,6 @@ FRAMEWORK_ROOT = 'fw'
 NEVER_PUBLIC_ROOTS = ('testing', 'kit', 'wgpu', 'gpu')
 NEVER_PUBLIC_PARTS = ('raw', 'backend')
 FOREIGN_NAMES = re.compile(r'^(ptah_|gpui_c3_|wgpu)', re.IGNORECASE)
-# Top-level directories that are not framework; a compile-time path starting here escapes framework/.
-NON_FRAMEWORK_TOPS = {'src', 'native', 'tests', 'examples', 'bindings', 'apps', 'include', 'third_party',
-                      'tools', 'config', 'build', 'experiments', 'docs', '.local'}
 
 # Recursion handling for imports (R4). The mutation check flips this to prove the r4 fixture guards it.
 RECURSIVE_IMPORTS = True
@@ -418,16 +416,19 @@ class Checker:
     def check_compile_time_paths(self, f: C3File) -> None:
         strings = dict(f.lexed.strings)
         for i, (tok, off) in enumerate(f.toks):
-            if tok not in ('$include', '$embed', '$exec'):
+            if tok == '$exec':
+                # Runs arbitrary commands with arbitrary args at compile time: banned outright in framework.
+                self.report(f.rel, f.line(off), 'R7', '$exec is not allowed in framework code')
+                continue
+            if tok not in ('$include', '$embed'):
                 continue
             line = f.line(off)
             start = _string_at(f, f.toks[i + 1][1]) if i + 1 < len(f.toks) and f.toks[i + 1][0] == '(' else None
             if start is None:
                 self.report(f.rel, line, 'R7', f'{tok} needs a literal path inside framework/')
                 continue
-            for p in _split_exec(strings[start]) if tok == '$exec' else [strings[start]]:
-                if not _stays_in_framework(p):
-                    self.report(f.rel, line, 'R7', f'{tok}("{p}") reaches outside framework/')
+            if not _stays_in_framework(f.rel, strings[start]):
+                self.report(f.rel, line, 'R7', f'{tok}("{strings[start]}") reaches outside framework/')
 
     # R8
     def check_host_c3(self, f: C3File, roots: set[str]) -> None:
@@ -509,16 +510,22 @@ def _string_at(f: C3File, paren_off: int) -> int | None:
     return None
 
 
-def _split_exec(arg: str) -> list[str]:
-    return [p for p in arg.split(';') if p]
+FRAMEWORK_DIRS = ('framework', 'tests/framework')
 
 
-def _stays_in_framework(p: str) -> bool:
+def _in_framework_dir(rel: str) -> bool:
+    return any(rel == d or rel.startswith(d + '/') for d in FRAMEWORK_DIRS)
+
+
+def _stays_in_framework(file_rel: str, p: str) -> bool:
+    """Allow test: the path must land inside a framework dir resolved against the file's directory
+    AND against the repo root (the compiler's base directory is not specified in MANUAL.md)."""
     norm = p.replace('\\', '/')
-    parts = norm.split('/')
-    if not norm or norm.startswith('/') or re.match(r'^[A-Za-z]:', norm) or '..' in parts:
+    if not norm or norm.startswith('/') or re.match(r'^[A-Za-z]:', norm):
         return False
-    return parts[0] not in NON_FRAMEWORK_TOPS
+    from_file = posixpath.normpath(posixpath.join(posixpath.dirname(file_rel), norm))
+    from_root = posixpath.normpath(norm)
+    return all(not r.startswith('..') and _in_framework_dir(r) for r in (from_file, from_root))
 
 
 def _inside(path: Path, base: Path) -> bool:
