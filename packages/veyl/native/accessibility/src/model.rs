@@ -71,7 +71,9 @@ pub fn validate(packet:&p::Snapshot)->Result<()> {
     for relation in &packet.relations[..packet.relation_count as usize] {require(relation.kind<5&&index_by_id(packet,relation.source).is_some()&&index_by_id(packet,relation.target).is_some())?;}
     Ok(())
 }
-// Consumer 0.38 text-range roots (Node::supports_text_ranges, node.rs:545).
+// Consumer 0.38 text-range roots: Node::supports_text_ranges (text.rs:1402),
+// which accepts Label/Document/Terminal plus Node::is_text_input (node.rs:545).
+// Mirrored by C3 projection text_root (semantics_editor_projection.c3).
 fn text_root(role:u32)->bool {
     use Role::*;
     matches!(Role::n(role as u8),Some(Label|Document|Terminal|TextInput|MultilineTextInput|SearchInput|DateInput|DateTimeInput|WeekInput|MonthInput|
