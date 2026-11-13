@@ -246,14 +246,28 @@ Phase SB-B — ladder, only if over budget; each kept only if A/B wins (cap 7)
   Runner `tools/check-floor-probes.ps1 [-Windows 1..16] [-Size WxH] [-IdleSeconds 0..120]` builds (cl, `/W4 /WX`),
   runs hidden (first present + idle), validates with `tools/floor_probe_log.py` (4 MiB / 4096-line cap; test
   `tests/tools/test_floor_probe_log.py`), writes `build/floor-probes/floor-report.json`.
-  - Log: MEMORY_STAGE / ADAPTER / IDLE_RESULT = engine schemas + appended `qpc_ns`, `since_process_create_ns`
-    (MEMORY_STAGE), `luid`/`dedicated_video_memory` (dx ADAPTER), `wakes*`/`end_marker_timeouts`/`pre_idle_events`
+  - Log: MEMORY_STAGE / ADAPTER / IDLE_RESULT = engine schemas + appended fields; parsers read by name. MEMORY_STAGE
+    appends `gpu_local, gpu_nonlocal, qpc_ns, since_process_create_ns` in that order (SB3 order); gpu = null until
+    the adapter is known. ADAPTER appends `gpu_memory_matches` (+ dx `luid`/`dedicated_video_memory`; wg
+    `gpu_match_luids`, `gpu_match_ns` = DXGI match cost, inside the adapter stage), `wakes*`/`end_marker_timeouts`/`pre_idle_events`
     (IDLE_RESULT). New probe-only lines FLOOR_PRESENT (dx `hresult` + `occluded` = DXGI_STATUS_OCCLUDED; wg texture /
     present status, Occluded 0x30001 flagged) + FLOOR_RESULT.
   - Stages: `main_entered` (pre-main anchor) → window 1 `native_window_created, instance_created, [surface_created wg],
     adapter_selected, device_created, surface_configured, shader_module_created, pipeline_created` → windows 2..N
     `native_window_created, [surface_created], surface_configured` → per window `first_submitted, first_presented` →
     [`settled_idle`] → `renderer_released`. dx `shader_module_created` = empty root signature (DXBC embedded).
+  - Stage map for SB5 (engine windows 2..N, shared device, `renderer.c3:353-384`): engine `native_window_created` ↔
+    probe `native_window_created`; engine `shared_device_attached` (surface create + compatibility check) ↔ wg
+    `surface_created`, dx none (swapchain is the surface); engine `surface_configured` ↔ wg `surface_configured`, dx
+    `surface_configured` (swapchain + RTVs); engine `pipeline_created` (per window) ↔ none (probes share window 1's
+    pipeline; same format). Window 1 engine order has no `shader_module_created` / `first_submitted` (SB1 adds);
+    probe `instance_created` (dx = DXGI factory) ↔ engine `instance_created`.
+  - Adapter: P-dx walks `EnumAdapterByGpuPreference(HIGH_PERFORMANCE)`, first hardware D3D12 adapter = wgpu-hal
+    dx12 enumeration order (upstream source, not vendored here); runner throws unless every run reports the same
+    vendor:device id (dev box: 4318:11141 both).
+  - M8: QueryVideoMemoryInfo node 0 LOCAL / NON_LOCAL CurrentUsage. wg matches DXGI by vendor+device; this box lists
+    0x10DE:0x2B85 under 2 LUIDs (163D4, 27EC6) with identical per-process usage (checked: one-LUID build reads
+    exactly half the sum) → ambiguous matches report the max, never a sum; 0 matches → null.
   - Parity: FIFO ↔ Present(1,0); BGRA8 sRGB view; one device shared by all windows; dx 2 flip-discard buffers (wgpu
     default latency → 3; floor stays minimal). P-wg = engine Windows policy (DX12-only instance, `gpu_instance.c`), no
     dual-source feature.
@@ -272,5 +286,11 @@ Phase SB-B — ladder, only if over budget; each kept only if A/B wins (cap 7)
     | submit + present | 2.9 / 2.1 | 3.7 / 3.0 |
     → wgpu adapter stage already holds D3D12 device creation (wg adapter+device ≈ dx adapter+device); W at FF ≈ 8 ms
     warm here, pipeline (naga + FXC, no cache) the visible wgpu share. N=1 → indicative only; SB5/SB6 own medians.
+  - Memory, 1 window, rerun with M8 (MiB, P-dx / P-wg): first present WS 73 / 154, private 95 / 333, GPU local
+    25.6 / 186.9, non-local 25.4 / 91.4; settled idle private 95 / 323; after release private 57 / 284, GPU 0 / 0.
+    3 windows 800×600: GPU local 32.8 / 197.8. → wgpu device stage alone +229 MiB private, +164 MiB GPU local
+    (gpu-allocator / staging pre-reservation suspected, unproven). W ≈ +81 WS, +238 private, +161 GPU local → far
+    over B7 (24 / 32 / 16), would trip V2 (48 / 64 / 32) if it holds at N=15 + iGPU. The ~290 MiB private kept after
+    engine release (Problem) matches P-wg (284) not P-dx (57) → wgpu-side, not driver. Flag to lead / SB6.
   - Deviation: + `floor_probe_common.h` (4th file, avoids duplication) and `tools/floor_probe_log.py` (Python parser so
     the runner's validation is unit-tested).
