@@ -16,6 +16,15 @@ extern fn uint w_attributes(ushort* name) @cname("GetFileAttributesW");
 extern fn uint w_pid() @cname("GetCurrentProcessId");
 extern fn ulong w_ticks() @cname("GetTickCount64");
 extern fn uint w_error() @cname("GetLastError");
+extern fn void* w_pipe(ushort* name, uint mode, uint pipe_mode, uint instances, uint out_size, uint in_size, uint timeout, void* security) @cname("CreateNamedPipeW");
+extern fn int w_read(void* handle, void* buffer, uint count, uint* done, void* overlapped) @cname("ReadFile");
+extern fn int w_impersonate(void* pipe) @cname("ImpersonateNamedPipeClient");
+extern fn int w_revert() @cname("RevertToSelf");
+extern fn void* w_thread() @cname("GetCurrentThread");
+extern fn int w_thread_token(void* thread, uint access, int as_self, void** token) @cname("OpenThreadToken");
+extern fn int w_token_info(void* token, uint kind, void* output, uint size, uint* needed) @cname("GetTokenInformation");
+extern fn uint w_short_path(ushort* name, ushort* output, uint capacity) @cname("GetShortPathNameW");
+extern fn int w_to8(uint page, uint flags, ushort* value, int length, char* output, int capacity, void* unused, void* used) @cname("WideCharToMultiByte");
 extern fn int w_to16(uint page, uint flags, char* value, int length, ushort* output, int capacity) @cname("MultiByteToWideChar");
 
 const usz MIB = 1024 * 1024;
@@ -45,6 +54,50 @@ macro bool @fault_is(#expression, fault expected)
     if (catch err = #expression) return err == expected;
     return false;
 }
+// Unwrap without panicking so a failure still removes the temp tree.
+macro char[] @must(#expression)
+{
+    char[]? value = #expression;
+    if (catch err = value) { io::eprintfn("unexpected read fault: %s", err); check(false, "expected read to succeed"); }
+    return value!!; // check() exited on fault
+}
+// Impersonation level a pipe server gets from a client opened by the
+// backend's open_handle (1 = SecurityIdentification, 2 = SecurityImpersonation).
+fn uint pipe_client_level(String pipe_name)
+{
+    void* server = w_pipe(wide(pipe_name), 3, 0, 2, 512, 512, 0, null); // duplex, byte, wait
+    check(server != (void*)~(uptr)0, "create named pipe server");
+    defer w_close(server);
+    void* client = wf::open_handle(wide(pipe_name), 0xC0000000, 0, 0);
+    check(!wf::invalid(client), "backend open connects to pipe");
+    defer w_close(client);
+    char byte = 1;
+    uint moved;
+    check(w_write(client, &byte, 1, &moved, null) && w_read(server, &byte, 1, &moved, null), "pipe round trip");
+    check(w_impersonate(server) != 0, "impersonate pipe client");
+    void* token;
+    uint level;
+    uint needed;
+    bool ok = w_thread_token(w_thread(), 8, 1, &token) && w_token_info(token, 9, &level, 4, &needed);
+    w_revert();
+    if (token) w_close(token);
+    check(ok, "query impersonation level");
+    return level;
+}
+fn String upper_path(String value)
+{
+    String result = string::tformat("%s", value);
+    foreach (&byte : (char[])result) if (*byte >= 'a' && *byte <= 'z') *byte -= 32;
+    return result;
+}
+fn String narrow(ushort* value)
+{
+    int count = w_to8(65001, 0, value, -1, null, 0, null, null);
+    char[] output = mem::temp_array(char, (sz)count);
+    w_to8(65001, 0, value, -1, output.ptr, count, null, null);
+    return (String)output[:count - 1];
+}
+
 fn ushort* wide(String value)
 {
     ushort[] output = mem::temp_array(ushort, (sz)value.len + 1);
@@ -135,26 +188,47 @@ fn void run()
 
     // accepts_in_root_file: exact bytes, root with and without trailing separator, any case.
     {
-        char[] bytes = reader.read(small, root)!!;
+        char[] bytes = @must(reader.read(small, root));
         check(same_bytes(bytes, 4096), "in-root file read exactly");
         mem::free(bytes);
-        bytes = reader.read(nested, string::tformat("%s\\", root))!!;
+        bytes = @must(reader.read(nested, string::tformat("%s\\", root)));
         check(same_bytes(bytes, 100, 'b'), "nested in-root file, root with trailing separator");
         mem::free(bytes);
-        String upper = string::tformat("%s", root);
-        foreach (&byte : (char[])upper) if (*byte >= 'a' && *byte <= 'z') *byte -= 32;
-        bytes = reader.read(small, upper)!!;
-        check(bytes.len == 4096, "root compare is case-insensitive");
+        String upper = upper_path(root);
+        bytes = @must(reader.read(small, upper));
+        check(bytes.len == 4096, "root given in other case resolves to the same root by handle");
         mem::free(bytes);
-        bytes = reader.read(small)!!;
+        bytes = @must(reader.read(small));
         check(bytes.len == 4096, "rootless local read accepted (D9 allowlist optional)");
         mem::free(bytes);
-        bytes = reader.read(empty, root)!!;
+        bytes = @must(reader.read(empty, root));
         check(bytes.len == 0, "empty file reads as empty bytes");
         mem::free(bytes);
-        bytes = reader.read(chunks, root)!!;
+        bytes = @must(reader.read(chunks, root));
         check(same_bytes(bytes, 2 * MIB + MIB / 2), "multi-chunk file read exactly");
         mem::free(bytes);
+        // Drive root ("X:\", final "\\?\X:\") takes under()'s trailing-separator branch.
+        bytes = @must(reader.read(small, temp[:3]));
+        check(bytes.len == 4096, "drive-root root accepts file on that drive");
+        mem::free(bytes);
+        // File path spelled in other case than on disk: final path normalizes it.
+        bytes = @must(reader.read(upper_path(small), root));
+        check(bytes.len == 4096, "file path in other case accepted");
+        mem::free(bytes);
+        // 8.3 short name (only when the volume generates them).
+        ushort[1024] short_name;
+        uint count = w_short_path(wide(small), &short_name[0], (uint)short_name.len);
+        String short_path = count && count < short_name.len ? narrow(&short_name[0]) : "";
+        if (!short_path.len || short_path == small)
+        {
+            io::eprintn("SKIP file_read 8.3 short-name check: no short name on this volume");
+        }
+        else
+        {
+            bytes = @must(reader.read(short_path, root));
+            check(bytes.len == 4096, "8.3 short-name path accepted");
+            mem::free(bytes);
+        }
     }
     // Path rules hold on the real backend.
     check(@fault_is(reader.read(string::tformat("%s\\..\\outside\\secret.bin", root), root), files::INVALID_PATH), "dotdot rejected");
@@ -171,6 +245,18 @@ fn void run()
     // rejects_non_disk_file: the handle check alone (rules bypassed) refuses a device.
     check(@fault_is(wf::read_validated(join(root, "NUL"), root, MIB, null, mem), files::NOT_FILE), "GetFileType rejects NUL device");
     check(@fault_is(wf::read_validated(join(root, "NUL"), "", MIB, null, mem), files::NOT_FILE), "device rejected without root");
+    // pipe_open_identification_only: a redirected open that lands on a named
+    // pipe (junction + object-manager symlink) must not hand the server an
+    // impersonation-level token. Pipe reached directly via the backend's
+    // open_handle and read_validated (path rules bypassed).
+    {
+        String pipe_name = string::tformat("\\\\.\\pipe\\gpui_file_read_%d_%d", w_pid(), w_ticks());
+        check(pipe_client_level(pipe_name) == 1, "pipe server limited to SecurityIdentification");
+        void* server = w_pipe(wide(pipe_name), 3, 0, 1, 512, 512, 0, null);
+        check(server != (void*)~(uptr)0, "create named pipe for reader");
+        check(@fault_is(wf::read_validated(pipe_name, "", MIB, null, mem), files::NOT_FILE), "pipe rejected by GetFileType");
+        w_close(server);
+    }
     // over-cap: size from the handle, before any allocation.
     {
         TrackingAllocator tracker; tracker.init(mem);
@@ -178,7 +264,7 @@ fn void run()
         check(@fault_is(reader.read(big, root, allocator: &tracker), files::TOO_LARGE), "file over 32 MiB default rejected");
         check(@fault_is(reader.read(small, root, { .max_encoded = 4095 }, allocator: &tracker), files::TOO_LARGE), "Limits tighten cap");
         check(tracker.total_allocation_count() == 0, "over-cap rejected before allocating");
-        char[] bytes = reader.read(small, root, { .max_encoded = 4096 }, allocator: &tracker)!!;
+        char[] bytes = @must(reader.read(small, root, { .max_encoded = 4096 }, allocator: &tracker));
         check(bytes.len == 4096, "file exactly at cap accepted");
         alloc::free(&tracker, bytes.ptr);
         check(!tracker.has_leaks(), "no leak");
@@ -187,7 +273,7 @@ fn void run()
     {
         Grow state = { .path = chunks, .extra = MIB };
         wf::after_chunk = &grow; wf::after_chunk_context = &state;
-        char[] bytes = reader.read(chunks, root)!!;
+        char[] bytes = @must(reader.read(chunks, root));
         mem::free(bytes);
         check(state.tried && !state.opened && state.error == 32, "FILE_SHARE_READ blocks writers during read");
         // Hook loosens share mode so growth happens: past cap -> TOO_LARGE, within -> CHANGED.
@@ -212,13 +298,13 @@ fn void run()
         String linked_root = join(base, "rootlink");
         junction(linked_root, root);
         check(@fault_is(reader.read(join(escape, "secret.bin"), root), files::OUTSIDE_ROOT), "junction escaping root rejected");
-        char[] bytes = reader.read(join(escape, "secret.bin"))!!;
+        char[] bytes = @must(reader.read(join(escape, "secret.bin")));
         check(bytes.len == 64, "same junction admitted without root (root is the boundary)");
         mem::free(bytes);
-        bytes = reader.read(join(inner, "b.bin"), root)!!;
+        bytes = @must(reader.read(join(inner, "b.bin"), root));
         check(bytes.len == 100, "junction staying inside root accepted");
         mem::free(bytes);
-        bytes = reader.read(join(linked_root, "a.png"), linked_root)!!;
+        bytes = @must(reader.read(join(linked_root, "a.png"), linked_root));
         check(bytes.len == 4096, "root itself resolved by handle");
         mem::free(bytes);
         check(@fault_is(reader.read(beside, root), files::OUTSIDE_ROOT), "sibling sharing root prefix rejected");
@@ -244,7 +330,7 @@ fn void run()
             String inside = write_file(join(upper, "in.bin"), 8);
             String other = write_file(join(lower, "x.bin"), 8);
             check(@fault_is(reader.read(other, upper), files::OUTSIDE_ROOT), "case-sensitive sibling dir is outside root");
-            char[] bytes = reader.read(inside, upper)!!;
+            char[] bytes = @must(reader.read(inside, upper));
             check(bytes.len == 8, "file in case-sensitive root accepted");
             mem::free(bytes);
         }
