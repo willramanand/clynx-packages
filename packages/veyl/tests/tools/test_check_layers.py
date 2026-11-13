@@ -54,6 +54,12 @@ class FixtureTests(unittest.TestCase):
     def test_r9_dot_glob_and_fixture_paths(self):
         self.assert_reported('r9', ['config/targets.json:12', 'config/targets.json:15', 'config/targets.json:18'])
 
+    def test_r9_framework_targets_list_only_framework_paths(self):
+        # frameworkTargets may name framework/ + tests/framework/ (ok fixture stays green); engine paths and '.' are red.
+        self.assert_reported('r9', ['config/targets.json:26', 'config/targets.json:29'])
+        out = layers.Checker(FIXTURES / 'r9').run()
+        self.assertFalse(any(line.startswith('config/targets.json:25 ') for line in out), out)
+
     def test_r7_root_embed_and_multi_arg_exec(self):
         self.assert_reported('r7', ['framework/fw/a.c3:6', 'framework/fw/a.c3:7', 'framework/fw/a.c3:8'])
 

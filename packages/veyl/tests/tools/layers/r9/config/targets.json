@@ -18,5 +18,16 @@
         "tests/tools/layers/ok/src"
       ]
     }
+  },
+  "frameworkTargets": {
+    "compiler-checks": {
+      "sourceDirectories": [
+        "framework/compiler",
+        "src/core"
+      ],
+      "testDirectories": [
+        "./"
+      ]
+    }
   }
 }

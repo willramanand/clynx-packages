@@ -33,6 +33,15 @@
     "tests/data",
     "src/testing"
   ],
+  "frameworkTargets": {
+    "compiler-checks": {
+      "sourceDirectories": [
+        "framework/compiler",
+        "tests/framework"
+      ],
+      "output": "framework-checks"
+    }
+  },
   "example": "examples/counter/main.c3",
   "testEntry": "tests/main.c3",
   "targets": {

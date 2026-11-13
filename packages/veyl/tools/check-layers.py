@@ -23,6 +23,7 @@ from pathlib import Path
 
 ALLOWLIST = 'config/engine-public-modules.json'
 TARGETS = 'config/targets.json'
+FRAMEWORK_TARGETS = 'frameworkTargets'   # R9: framework-only build targets; may list framework paths only
 FIXTURES = 'tests/tools/layers'
 C3_EXT = ('.c3', '.c3i')
 C_EXT = ('.c', '.h', '.cc', '.cpp', '.hpp', '.cxx', '.hxx', '.inl')
@@ -504,29 +505,47 @@ class Checker:
             return
         lines = text.splitlines()
 
-        def visit(node) -> None:
+        def strings(node):
             if isinstance(node, dict):
                 for v in node.values():
-                    visit(v)
+                    yield from strings(v)
             elif isinstance(node, list):
                 for v in node:
-                    visit(v)
+                    yield from strings(v)
             elif isinstance(node, str):
-                norm = node.replace('\\', '/')
-                parts = [p for p in norm.split('/') if p not in ('', '.')]
-                why = None
-                if parts[:1] == ['framework'] or parts[:2] == ['tests', 'framework']:
-                    why = 'lists framework path'
-                elif parts[:3] == ['tests', 'tools', 'layers']:
-                    why = 'lists layer-check fixture path'
-                elif norm.strip() in ('.', './') or parts == ['tests']:
-                    why = 'lists a directory containing framework code'
-                elif any(c in norm for c in '*?['):
-                    why = 'uses a glob (may match framework code)'
-                if why:
-                    line = next((k + 1 for k, l in enumerate(lines) if json.dumps(node) in l), 1)
-                    self.report(TARGETS, line, 'R9', f'engine target {why}: {node}')
-        visit(data)
+                yield node
+
+        def report(node: str, msg: str) -> None:
+            line = next((k + 1 for k, l in enumerate(lines) if json.dumps(node) in l), 1)
+            self.report(TARGETS, line, 'R9', f'{msg}: {node}')
+
+        def split(node: str) -> tuple[str, list[str]]:
+            norm = node.replace('\\', '/')
+            return norm, [p for p in norm.split('/') if p not in ('', '.')]
+
+        def common(norm: str, parts: list[str]) -> str | None:
+            if parts[:3] == ['tests', 'tools', 'layers']:
+                return 'lists layer-check fixture path'
+            if norm.strip() in ('.', './') or parts == ['tests']:
+                return 'lists a directory containing framework code'
+            if any(c in norm for c in '*?['):
+                return 'uses a glob (may match framework code)'
+            return None
+
+        # `frameworkTargets` builds framework code only: it may list framework paths, never engine paths.
+        framework = data.pop(FRAMEWORK_TARGETS, None) if isinstance(data, dict) else None
+        for node in strings(data):
+            norm, parts = split(node)
+            if parts[:1] == ['framework'] or parts[:2] == ['tests', 'framework']:
+                report(node, 'engine target lists framework path')
+            elif why := common(norm, parts):
+                report(node, f'engine target {why}')
+        for node in strings(framework):
+            norm, parts = split(node)
+            if why := common(norm, parts):
+                report(node, f'framework target {why}')
+            elif '/' in norm and not (parts[:1] == ['framework'] or parts[:2] == ['tests', 'framework']):
+                report(node, 'framework target lists a path outside framework/ and tests/framework/')
 
 
 def _string_at(f: C3File, paren_off: int) -> int | None:
