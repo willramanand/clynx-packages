@@ -67,6 +67,13 @@ No stdx lease (2.7x slower than registry when few live).
 
 **W1** 1A native bounds/activation producers (CORE-09) · 1B keyed element state + with_animation (ELEMENT-10, ASYNC-08/09) · 1C pattern backgrounds + linear image sampler (RENDER-07/10).
 
+**W1.5 API-audit gaps (from `docs/api-audit/missing-batch1.md`, 2026-11-13)** — window/app methods audited (528 reviewed); missing core items get own steps.
+- 1.5A hit-testing core: Hitbox/insert_hitbox/is_hovered/should_handle_scroll, capture_pointer/release_pointer, set_tooltip + tooltip element (tier 1).
+- 1.5B input state queries: mouse_position, modifiers, capslock, is_window_hovered (tier 5 subset) + content-mask/element-offset/text-style/rem-size stacks (tier 4; coordinate with 2A cascade).
+- 1.5C async bridge: to_async (Window/App/ApplicationHandle), spawn/spawn_with_priority (tier 2; merge with 2C executor gaps).
+- Tier 3 chrome/window actions (window_controls, decorations, insets, start_window_move/resize, show_window_menu, request_attention) → fold into 2B. Tiers 6-10 → re-rank after audit batch 2; tier 11 macOS → OOS.
+- Audit continues one Sonnet slot when free: batch 2 = div, styled, geometry, platform.
+
 **W2** 2A text-style cascade (LAYOUT-07) · 2B App facade per pinned Windows table (CORE-10, WINDOW-04; security: bound OS-supplied URL/jump-list args) · 2C executor gaps (ASYNC-10).
 
 **W2.5 beyond-pinned (user 2026-11-13)** — no upstream to port/compare; own design doc + tests each.
