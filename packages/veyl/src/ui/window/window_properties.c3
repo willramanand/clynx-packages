@@ -12,8 +12,11 @@ module ui::windows;
 import gpui @public,platform::windowing @public;
 alias PropertyReader @private=fn void?(void* user,AnyWindowHandle handle,uint interest,WindowProperties* output);
 struct NativePropertySample @private {bool known,visible,minimized;char[128] display;uint display_length;}
+// Last queried native client geometry/activation and the copy last announced
+// through bounds/activation observers (Host producer, desktop_properties.c3).
+struct NativeLifecycleSample @private {bool known;platform::windowing::Bounds bounds;float scale;bool active,minimized,maximized,fullscreen;}
 struct WindowPropertyStore @private
-{WindowProperties value;NativePropertySample sample,held_sample;PropertyReader reader;void* user;bool reading;}
+{WindowProperties value;NativePropertySample sample,held_sample;PropertyReader reader;void* user;bool reading;NativeLifecycleSample lifecycle,lifecycle_published;bool lifecycle_deferred;}
 fn WindowPropertyStore* property_store(Record* record) @private
 {if(!record.properties)record.properties=mem::new(WindowPropertyStore);return record.properties;}
 fn uint property_interest(AnyWindowHandle handle) @private

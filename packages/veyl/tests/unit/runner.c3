@@ -164,7 +164,7 @@ import keystroke_observation_checks;
 import app_keystroke_checks,key_interception_checks;
 import app_action_checks;
 import programmatic_action_checks;
-import active_window_checks;
+import active_window_checks, host_activation_order_checks;
 import global_checks, global_mutating_checks, view_cache_key_checks, async_context_checks;
 import emitted_event_checks;
 import entity_resource_checks;
@@ -330,7 +330,7 @@ fn void run()
     app_keystroke_checks::run();key_interception_checks::run();
     app_action_checks::run();
     programmatic_action_checks::run();
-    active_window_checks::run();
+    active_window_checks::run(); host_activation_order_checks::run();
     global_checks::run(); global_mutating_checks::run(); view_cache_key_checks::run(); async_context_checks::run();
     emitted_event_checks::run();
     entity_resource_checks::run();

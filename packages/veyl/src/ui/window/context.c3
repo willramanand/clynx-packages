@@ -106,7 +106,19 @@ fn el::EventResult? AnyWindowHandle.dispatch_event(self, input::Event event)
     Record* record=context_data(context)!;
     gpui::WindowNoticePlan notices;
     if(event.kind==input::Kind.FOCUS_IN || event.kind==input::Kind.FOCUS_OUT)
-    {if(!event.valid())return input::INVALID_EVENT~;notices=prepare_activation_notice(self,event.kind==input::Kind.FOCUS_IN)!;}
+    {
+        if(!event.valid())return input::INVALID_EVENT~;bool active=event.kind==input::Kind.FOCUS_IN;
+        // Host windows share one announced activation state with the Host
+        // producer: skip a state already announced, record the dispatched one.
+        bool announce=true;
+        if(record.desktop.target)
+        {
+            WindowPropertyStore* store=property_store(record);
+            bool announced=store.lifecycle_published.known ? store.lifecycle_published.active : record.tree.state.window_active;
+            announce=announced!=active;if(store.lifecycle_published.known)store.lifecycle_published.active=active;
+        }
+        if(announce)notices=prepare_activation_notice(self,active)!;
+    }
     // Host has already applied queried final native geometry and reflowed.
     // Older queued RESIZE packets still traverse routing, but cannot dirty
     // that fresh layout before following logical pointer events in the batch.
