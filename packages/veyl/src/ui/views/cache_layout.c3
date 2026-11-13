@@ -5,6 +5,7 @@ alias dynamic=module ui::dynamic;
 fn el::Node? CachedView.mount(self,el::Frame frame,el::Node parent,el::Element description)
 {
     el::State* state=el::require_phase(frame,el::Phase.BUILD)!;
+    el::refuse_in_tooltip(state)!;
     CacheData* data=cache_access(self)!;
     if(self.registry.app!=frame.tree.app)return gpui::WRONG_APP~;
     if(data.busy)return CACHE_BUSY~;

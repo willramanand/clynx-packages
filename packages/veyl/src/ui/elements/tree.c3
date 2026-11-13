@@ -810,6 +810,7 @@ fn void? Frame.prepaint(self)
     ui::views::resolve_cache_roots(self)!;
     materialize_container_queries(state)!;
     prepare_interactions(self)!;
+    defer catch reset_failed_tooltip(state);
     clear_nondisplayed_layout(state);
     prepare_candidates(self)!;
     for (uint n = 0; n < state.node_count; n++)

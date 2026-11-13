@@ -4,7 +4,8 @@
 // crates/gpui/src/window.rs. Bounded per-tree C3 banks replace Frame vectors.
 module ui::elements;
 import ui, std::math, input, gpui @public;
-excuse { NO_HITBOX }
+// TOOLTIP_UNSUPPORTED: a list or cached view admitted inside a tooltip body.
+excuse { NO_HITBOX, TOOLTIP_UNSUPPORTED }
 // HITBOX_LIMIT covers one hitbox per node plus custom prepaint insertions.
 const HITBOX_LIMIT = LIMIT * 2;
 enum HitboxBehavior : uint
@@ -208,10 +209,12 @@ fn void finish_hit_event(State* state, input::Event event) @private
     if (event.kind == input::Kind.RELEASE) state.hitboxes.captured={};
     // Leave clears the hit test even when a listener stopped propagation and
     // the default pointer_leave did not run.
-    if (event.kind == input::Kind.LEAVE)
+    // It also requests the redraw pointer_leave would have requested.
+    if (event.kind == input::Kind.LEAVE && state.pointer.x != -float::max)
     {
         state.pointer.x=-float::max; state.pointer.y=-float::max;
         refresh_mouse_test(state);
+        (void)state.owner.app.invalidate();
     }
     retry_hover_delivery(state);
 }

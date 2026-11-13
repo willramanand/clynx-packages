@@ -13,6 +13,11 @@ alias listeners=module input::listeners;
 // prepaint_tooltip). `context` is borrowed from the element description and
 // must stay valid until that frame's prepaint returns; a cached view whose
 // subtree holds a tooltip context is never snapshotted, so it renders afresh.
+// Deviation from pinned (window.rs prepaint_tooltip lays the tooltip AnyView out
+// with layout_as_root, so lists work there): here the body
+// is added after list re-entry and cache-root resolution, so uniform/measured/
+// variable lists and CachedView.mount fault TOOLTIP_UNSUPPORTED inside it. Any
+// tooltip build or prepaint failure resets that tooltip to hidden.
 alias TooltipBuilder = fn void?(Frame frame, Node tooltip, void* context);
 const uint DEFAULT_TOOLTIP_DELAY_MS = 500;
 const uint HOVERABLE_TOOLTIP_HIDE_DELAY_MS = 500;
@@ -113,7 +118,7 @@ fn void? prepare_interactions(Frame frame) @private
         if (!owner.style.tooltip_builder || !node_displayed(state,i-1)) continue;
         InteractionState* active=interaction_state(owner.interaction);
         if (!active || (active.tooltip != TooltipPhase.VISIBLE && active.tooltip != TooltipPhase.WAITING_FOR_HIDE)) continue;
-        build_tooltip(frame,state,store,i-1,active)!;
+        if (catch err=build_tooltip(frame,state,store,i-1,active)) { clear_tooltip(active); return err~; }
         return;
     }
 }
@@ -150,6 +155,20 @@ fn void? schedule_tooltip(State* state, ElementStateRef handle, InteractionState
 fn void clear_tooltip(InteractionState* active) @private
 {
     (void)active.timer.cancel(); active.tooltip=TooltipPhase.NONE;
+}
+// Admission guard for builders that need layout re-entry or cache resolution.
+fn void? refuse_in_tooltip(State* state) @private
+{
+    if (state.hitboxes && state.hitboxes.building_tooltip) return TOOLTIP_UNSUPPORTED~;
+}
+// Frame.prepaint failed after the tooltip was built: hide it so the failure
+// cannot repeat on every later frame.
+fn void reset_failed_tooltip(State* state) @private
+{
+    HitboxStore* store=state.hitboxes;
+    if (!store || !store.tooltip_owner) return;
+    InteractionState* active=interaction_state(state.nodes[store.tooltip_owner-1].interaction);
+    if (active) clear_tooltip(active);
 }
 fn void? tooltip_timer_fired(deferred_app::View{TooltipTimer} view, gpui::App* app) @private
 {
