@@ -308,6 +308,7 @@ struct State @private
     ui::drag::Point drag_preview_position;
     uint drag_preview_root;ui::drag::Registry* drag_preview_registry;
     CursorTree* cursors;
+    StateStore* element_states;
     SemanticTree* semantics;
     ListenerTree* listeners;
     FileSession* file_drop;
@@ -493,6 +494,7 @@ fn void? Tree.close(&self)
     close_listeners(state)!;
     close_file_drop(state);
     close_cursors(state);
+    close_element_states(state);
     clear_timeout_owner(state);
     unbind_scrolls(self);
     drop_focus_bindings(state);
@@ -994,6 +996,7 @@ fn void? Frame.commit(self)
         if (hit.id.equals(state.armed) && hit.action == state.armed_action) { eligible = true; break; }
     }
     if (!eligible) { state.armed = {}; state.armed_action = (ui::Action)0; }
+    commit_element_states(state,self.epoch);
     finish_cache_frames(state,true);
     end_drag_preview(state);
 }
