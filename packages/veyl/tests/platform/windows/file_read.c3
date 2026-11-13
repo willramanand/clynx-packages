@@ -101,7 +101,12 @@ fn void grow(void* context, usz done)
     w_write(handle, block.ptr, (uint)block.len, &written, null);
     w_close(handle);
 }
-fn void cancel_after_first(void* context, usz done) => ((image::Cancel*)context).request();
+uint chunks_seen;
+fn void cancel_after_first(void* context, usz done)
+{
+    chunks_seen++;
+    ((image::Cancel*)context).request();
+}
 
 fn bool same_bytes(char[] bytes, usz size, char fill = 'x')
 {
@@ -234,7 +239,7 @@ fn void run()
         wf::after_chunk = &cancel_after_first; wf::after_chunk_context = &later;
         check(@fault_is(reader.read(chunks, root, cancel: &later, allocator: &tracker), image::CANCELLED), "cancel between chunks");
         wf::after_chunk = null; wf::after_chunk_context = null;
-        check(later.poll_count() >= 2 && !tracker.has_leaks(), "cancelled read frees buffer");
+        check(chunks_seen == 1 && !tracker.has_leaks(), "cancel stops before the next chunk and frees buffer");
     }
     (void)big; (void)empty;
     cleanup();
