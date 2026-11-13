@@ -6577,6 +6577,878 @@
           "detail": "ranked row"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::context_stack",
+      "status": "partial",
+      "reason": "Tree.key_contexts(target ElementId) returns a bounded ContextPath for any element; there is no Window-level call that returns the stack for the currently focused element.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/bindings.c3",
+          "detail": "Tree.key_contexts"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/bindings.c3",
+          "detail": "key context path checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::available_actions",
+      "status": "missing",
+      "reason": "grep of src/ for available_actions finds only single-action availability (is_action_available/_in, App.is_action_available); no list of all actions available at the focused element.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::bindings_for_action",
+      "status": "partial",
+      "reason": "Tree.bindings_for_action_when(map, action, &out) lists bindings for the committed focus scopes. Keymap is an explicit argument (no window-owned global keymap) and the result is a copied bounded BindingList, not Vec<KeyBinding>.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/conditions.c3",
+          "detail": "Tree.bindings_for_action_when/possible_bindings_when informational snapshots"
+        },
+        {
+          "path": "src/input/inspection.c3",
+          "detail": "NamedKeymap.bindings_for_action/_in, highest_binding_for_action_in"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/binding_inspection.c3",
+          "detail": "binding inspection and conditional snapshots"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::highest_precedence_binding_for_action",
+      "status": "partial",
+      "reason": "NamedKeymap.highest_binding_for_action_in(action, scopes, &out) returns the highest-precedence binding for an explicit ScopePath; no Window wrapper using committed focus scopes. Keymap is an explicit argument (no window-owned global keymap) and the result is a copied bounded BindingList, not Vec<KeyBinding>.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/conditions.c3",
+          "detail": "Tree.bindings_for_action_when/possible_bindings_when informational snapshots"
+        },
+        {
+          "path": "src/input/inspection.c3",
+          "detail": "NamedKeymap.bindings_for_action/_in, highest_binding_for_action_in"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/binding_inspection.c3",
+          "detail": "binding inspection and conditional snapshots"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::bindings_for_action_in_context",
+      "status": "partial",
+      "reason": "NamedKeymap.bindings_for_action_in(action, scopes, &out) takes an explicit ScopePath (the context). Keymap is an explicit argument (no window-owned global keymap) and the result is a copied bounded BindingList, not Vec<KeyBinding>.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/conditions.c3",
+          "detail": "Tree.bindings_for_action_when/possible_bindings_when informational snapshots"
+        },
+        {
+          "path": "src/input/inspection.c3",
+          "detail": "NamedKeymap.bindings_for_action/_in, highest_binding_for_action_in"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/binding_inspection.c3",
+          "detail": "binding inspection and conditional snapshots"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::highest_precedence_binding_for_action_in_context",
+      "status": "partial",
+      "reason": "NamedKeymap.highest_binding_for_action_in(action, scopes, &out) takes an explicit ScopePath. Keymap is an explicit argument (no window-owned global keymap) and the result is a copied bounded BindingList, not Vec<KeyBinding>.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/conditions.c3",
+          "detail": "Tree.bindings_for_action_when/possible_bindings_when informational snapshots"
+        },
+        {
+          "path": "src/input/inspection.c3",
+          "detail": "NamedKeymap.bindings_for_action/_in, highest_binding_for_action_in"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/binding_inspection.c3",
+          "detail": "binding inspection and conditional snapshots"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::bindings_for_action_in",
+      "status": "partial",
+      "reason": "No FocusHandle-scoped lookup: callers derive scopes (Tree.key_contexts) then call bindings_for_action_in. Keymap is an explicit argument (no window-owned global keymap) and the result is a copied bounded BindingList, not Vec<KeyBinding>.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/conditions.c3",
+          "detail": "Tree.bindings_for_action_when/possible_bindings_when informational snapshots"
+        },
+        {
+          "path": "src/input/inspection.c3",
+          "detail": "NamedKeymap.bindings_for_action/_in, highest_binding_for_action_in"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/binding_inspection.c3",
+          "detail": "binding inspection and conditional snapshots"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::highest_precedence_binding_for_action_in",
+      "status": "partial",
+      "reason": "No FocusHandle-scoped lookup: callers derive scopes then call highest_binding_for_action_in. Keymap is an explicit argument (no window-owned global keymap) and the result is a copied bounded BindingList, not Vec<KeyBinding>.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/conditions.c3",
+          "detail": "Tree.bindings_for_action_when/possible_bindings_when informational snapshots"
+        },
+        {
+          "path": "src/input/inspection.c3",
+          "detail": "NamedKeymap.bindings_for_action/_in, highest_binding_for_action_in"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/binding_inspection.c3",
+          "detail": "binding inspection and conditional snapshots"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::possible_bindings_for_input",
+      "status": "partial",
+      "reason": "Tree.possible_bindings_when(map, prefix Stroke[], &out) lists next-stroke candidates under committed scopes via NamedKeymap.possible_next; takes strokes, not Keystroke values, and returns copied BindingList.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/conditions.c3",
+          "detail": "Tree.bindings_for_action_when/possible_bindings_when informational snapshots"
+        },
+        {
+          "path": "src/input/inspection.c3",
+          "detail": "NamedKeymap.bindings_for_action/_in, highest_binding_for_action_in"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/binding_inspection.c3",
+          "detail": "binding inspection and conditional snapshots"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::listener_for",
+      "status": "adapted",
+      "reason": "C3 has no closures: callbacks are plain function pointers with an explicit typed capture payload and an entity Context target, so no helper that wraps a view + closure into a new closure exists. The same role is played by deferred/on_action/observer adopt_/clone_ entry points.",
+      "implementation": [
+        {
+          "path": "src/core/deferred_target.c3",
+          "detail": "entity-targeted callbacks with typed capture"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/deferred.c3",
+          "detail": "entity-targeted callback delivery checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::handler_for",
+      "status": "adapted",
+      "reason": "C3 has no closures: callbacks are plain function pointers with an explicit typed capture payload and an entity Context target, so no helper that wraps a view + closure into a new closure exists. The same role is played by deferred/on_action/observer adopt_/clone_ entry points.",
+      "implementation": [
+        {
+          "path": "src/core/deferred_target.c3",
+          "detail": "entity-targeted callbacks with typed capture"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/deferred.c3",
+          "detail": "entity-targeted callback delivery checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::on_window_should_close",
+      "status": "adapted",
+      "reason": "on_should_close(window,target,payload,callback) and typed adopt/clone register a CloseBinding whose callback receives Context and CloseControl and decides accept/reject; explicit CloseBinding.cancel and Host.decide_window_close for native close requests.",
+      "implementation": [
+        {
+          "path": "src/ui/window/close_callback_typed.c3",
+          "detail": "on_should_close/adopt/clone"
+        },
+        {
+          "path": "src/ui/window/close_callback.c3",
+          "detail": "CloseBinding.cancel, invoke_close_callback"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/close_callback.c3",
+          "detail": "close callback accept/reject/cancel checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::on_action",
+      "status": "adapted",
+      "reason": "on_action(window,target,payload,callback) registers a typed ActionBinding (ui::Action enum value or typed ActionOwner) with ActionControl.propagate/stop_propagation and explicit cancel; keyed by ui::Action rather than TypeId and a dyn Action listener.",
+      "implementation": [
+        {
+          "path": "src/ui/window/actions_typed.c3",
+          "detail": "on_action/adopt/clone"
+        },
+        {
+          "path": "src/ui/window/actions.c3",
+          "detail": "ActionBinding.cancel, ActionControl"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/actions.c3",
+          "detail": "action binding delivery and capture/bubble checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::on_action_when",
+      "status": "adapted",
+      "reason": "No bool condition parameter: callers register conditionally (if (cond) on_action(...)) or use conditional NamedKeymap bindings (src/ui/elements/conditions.c3); the registration itself has no when-flag.",
+      "implementation": [
+        {
+          "path": "src/ui/window/actions_typed.c3",
+          "detail": "on_action"
+        },
+        {
+          "path": "src/ui/elements/conditions.c3",
+          "detail": "conditional dispatch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/conditional_bindings.c3",
+          "detail": "conditional binding checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::gpu_specs",
+      "status": "missing",
+      "reason": "grep of src/ for gpu_specs/GpuSpecs finds nothing (render/wgpu only has adapter readback internals); no public GPU info query. Pinned Windows returns the adapter specs when available.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::titlebar_double_click",
+      "status": "missing",
+      "reason": "no equivalent in src/; documented macOS specific in the pinned source and a trait-default no-op on Windows (not cfg-gated, so not marked out_of_scope).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::window_title",
+      "status": "adapted",
+      "reason": "Host.window_state(handle) returns copied native State including title_storage/title_length; there is no Context.window_title() String getter. Pinned docs call it macOS specific.",
+      "implementation": [
+        {
+          "path": "src/platform/windowing.c3",
+          "detail": "State.title_storage/title_length"
+        },
+        {
+          "path": "src/ui/window/desktop_controls.c3",
+          "detail": "Host.window_state"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/support/window_controls.c3",
+          "detail": "Host state probe with title"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::tabbed_windows",
+      "status": "missing",
+      "reason": "macOS native window-tab feature (documented macOS specific; trait default no-op/None on Windows, not cfg-gated). grep of src/ for tabbed_windows/tabbing finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::tab_bar_visible",
+      "status": "missing",
+      "reason": "macOS native window-tab feature (documented macOS specific; trait default no-op/None on Windows, not cfg-gated). grep of src/ for tabbed_windows/tabbing finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::merge_all_windows",
+      "status": "missing",
+      "reason": "macOS native window-tab feature (documented macOS specific; trait default no-op/None on Windows, not cfg-gated). grep of src/ for tabbed_windows/tabbing finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::move_tab_to_new_window",
+      "status": "missing",
+      "reason": "macOS native window-tab feature (documented macOS specific; trait default no-op/None on Windows, not cfg-gated). grep of src/ for tabbed_windows/tabbing finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::toggle_window_tab_overview",
+      "status": "missing",
+      "reason": "macOS native window-tab feature (documented macOS specific; trait default no-op/None on Windows, not cfg-gated). grep of src/ for tabbed_windows/tabbing finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_tabbing_identifier",
+      "status": "missing",
+      "reason": "macOS native window-tab feature (documented macOS specific; trait default no-op/None on Windows, not cfg-gated). grep of src/ for tabbed_windows/tabbing finds nothing.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::play_system_bell",
+      "status": "missing",
+      "reason": "grep of src/ for system_bell/play_bell finds only unrelated accessibility value names; pinned Windows plays the system alert sound.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "src/accessibility/values.c3",
+          "detail": "only unrelated bell-named values"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::is_a11y_enabled",
+      "status": "partial",
+      "reason": "Host.accessibility_status(handle) returns ProviderStatus{installed,active,faulted,...}; installed reflects provider installation for that window, but there is no Application::new_inaccessible equivalent and no Context-level bool.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_accessibility.c3",
+          "detail": "Host.install_accessibility/accessibility_status"
+        },
+        {
+          "path": "src/accessibility/provider_status.c3",
+          "detail": "ProviderStatus"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_semantics.c3",
+          "detail": "accessibility status through host"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::is_a11y_active",
+      "status": "partial",
+      "reason": "ProviderStatus.active/demand_serial from Host.accessibility_status(handle) track assistive-technology demand; read through the Host, not Context.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_accessibility.c3",
+          "detail": "Host.accessibility_status"
+        },
+        {
+          "path": "src/accessibility/provider_status.c3",
+          "detail": "ProviderStatus.active"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_semantics.c3",
+          "detail": "accessibility status through host"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::debug_a11y_tree_json",
+      "status": "missing",
+      "reason": "grep of src/ for a11y tree json finds nothing; the published accessibility::Snapshot is a C3 struct with no JSON debug dump.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::on_a11y_action",
+      "status": "partial",
+      "reason": "Host.drain_accessibility_actions(handle,output) delivers typed ActionRequests and accessibility::action_handlers registers typed handlers; keyed by C3 node ids and action kinds, not accesskit NodeId/Action, with no listener closure receiving ActionData.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_accessibility.c3",
+          "detail": "Host.drain_accessibility_actions"
+        },
+        {
+          "path": "src/accessibility/action_handlers.c3",
+          "detail": "typed accessibility action handlers"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/accessibility_actions.c3",
+          "detail": "accessibility action delivery checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::toggle_inspector",
+      "status": "missing",
+      "reason": "cfg(any(feature = \"inspector\", debug_assertions)) developer feature. grep of src/ for inspector finds no element inspector.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::is_inspector_picking",
+      "status": "missing",
+      "reason": "cfg(any(feature = \"inspector\", debug_assertions)) developer feature. grep of src/ for inspector finds no element inspector.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::with_inspector_state",
+      "status": "missing",
+      "reason": "cfg(any(feature = \"inspector\", debug_assertions)) developer feature. grep of src/ for inspector finds no element inspector.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::insert_inspector_hitbox",
+      "status": "missing",
+      "reason": "cfg(any(feature = \"inspector\", debug_assertions)) developer feature. grep of src/ for inspector finds no element inspector.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::set_modifiers",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(any(test, feature = \"test-support\")) test-only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::Window::method::simulate_mouse_move",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(any(test, feature = \"test-support\")) test-only.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::WindowHandle::method::new",
+      "status": "adapted",
+      "reason": "Handles are not constructed from a bare id: windows::downcast(AnyWindowHandle) validates generation and root type and returns the typed handle; the registry creates AnyWindowHandle values.",
+      "implementation": [
+        {
+          "path": "src/ui/window/typed.c3",
+          "detail": "typed WindowHandle{Type}: downcast, erase, info, root_clone, entity, @read, @update"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/windows.c3",
+          "detail": "typed window handle read/entity checks"
+        },
+        {
+          "path": "tests/unit/app_windows.c3",
+          "detail": "downcast and handle info checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::WindowHandle::method::root",
+      "status": "out_of_scope",
+      "reason": "Pinned item is cfg(any(test, feature = \"test-support\")) test-only; WindowHandle.root_clone covers the production need.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch1.md",
+          "detail": "ranked row"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::WindowHandle::method::update",
+      "status": "adapted",
+      "reason": "WindowHandle.@update(app){ body(model, window) } scoped macro gives entity and window Contexts with checked generation; no closure and no generic AppContext C.",
+      "implementation": [
+        {
+          "path": "src/ui/window/typed.c3",
+          "detail": "typed WindowHandle{Type}: downcast, erase, info, root_clone, entity, @read, @update"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/current_window.c3",
+          "detail": "scoped window update checks"
+        },
+        {
+          "path": "tests/unit/windows.c3",
+          "detail": "typed update/read checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::WindowHandle::method::read",
+      "status": "adapted",
+      "reason": "WindowHandle.@read(app){ body(model) } gives a readonly entity Context scope; no borrowed &V is returned.",
+      "implementation": [
+        {
+          "path": "src/ui/window/typed.c3",
+          "detail": "typed WindowHandle{Type}: downcast, erase, info, root_clone, entity, @read, @update"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/windows.c3",
+          "detail": "typed read checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::WindowHandle::method::read_with",
+      "status": "adapted",
+      "reason": "Same scoped WindowHandle.@read macro: the body receives the readonly entity Context, with output via captured variables.",
+      "implementation": [
+        {
+          "path": "src/ui/window/typed.c3",
+          "detail": "typed WindowHandle{Type}: downcast, erase, info, root_clone, entity, @read, @update"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/windows.c3",
+          "detail": "typed read checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::WindowHandle::method::entity",
+      "status": "adapted",
+      "reason": "WindowHandle.entity(app) returns a checked Entity{Type} clone of the root entity or a fault on stale window/type mismatch.",
+      "implementation": [
+        {
+          "path": "src/ui/window/typed.c3",
+          "detail": "typed WindowHandle{Type}: downcast, erase, info, root_clone, entity, @read, @update"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/windows.c3",
+          "detail": "typed entity checks"
+        },
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "entity access through window handle"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::WindowHandle::method::is_active",
+      "status": "adapted",
+      "reason": "Active state is read via the erased AnyWindowHandle.is_active() / Context.is_active() (LifecycleState.active); no Option<bool> and no typed wrapper.",
+      "implementation": [
+        {
+          "path": "src/core/window_lifecycle_ui.c3",
+          "detail": "AnyWindowHandle.is_active"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/window_lifecycle.c3",
+          "detail": "activation state checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::AnyWindowHandle::method::window_id",
+      "status": "adapted",
+      "reason": "AnyWindowHandle.info().id returns WindowId{registry,generation,slot} with equals().",
+      "implementation": [
+        {
+          "path": "src/ui/window/registry.c3",
+          "detail": "AnyWindowHandle info/refresh/remove and WindowId"
+        },
+        {
+          "path": "src/ui/window/context.c3",
+          "detail": "AnyWindowHandle.@update scoped Context"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/app_windows.c3",
+          "detail": "handle info, ids and removal checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::AnyWindowHandle::method::root_entity_type_name",
+      "status": "adapted",
+      "reason": "AnyWindowHandle.info().root_type is a typeid rather than a &'static str name.",
+      "implementation": [
+        {
+          "path": "src/ui/window/registry.c3",
+          "detail": "AnyWindowHandle info/refresh/remove and WindowId"
+        },
+        {
+          "path": "src/ui/window/context.c3",
+          "detail": "AnyWindowHandle.@update scoped Context"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/app_windows.c3",
+          "detail": "handle info, ids and removal checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::AnyWindowHandle::method::downcast",
+      "status": "adapted",
+      "reason": "windows::downcast{Type}(AnyWindowHandle) returns a typed WindowHandle or TYPE_MISMATCH/STALE faults.",
+      "implementation": [
+        {
+          "path": "src/ui/window/typed.c3",
+          "detail": "typed WindowHandle{Type}: downcast, erase, info, root_clone, entity, @read, @update"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/app_windows.c3",
+          "detail": "downcast checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::AnyWindowHandle::method::update",
+      "status": "adapted",
+      "reason": "AnyWindowHandle.@update(app){ body(Context window) } scoped macro; the body receives the window Context (root via root_clone), not (AnyView, &mut Window, &mut App).",
+      "implementation": [
+        {
+          "path": "src/ui/window/registry.c3",
+          "detail": "AnyWindowHandle info/refresh/remove and WindowId"
+        },
+        {
+          "path": "src/ui/window/context.c3",
+          "detail": "AnyWindowHandle.@update scoped Context"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/active_window.c3",
+          "detail": "scoped update through handle"
+        },
+        {
+          "path": "tests/unit/current_window.c3",
+          "detail": "current window update checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::AnyWindowHandle::method::read",
+      "status": "adapted",
+      "reason": "Typed read goes through windows::downcast then WindowHandle.@read; AnyWindowHandle has no direct read<T> macro.",
+      "implementation": [
+        {
+          "path": "src/ui/window/typed.c3",
+          "detail": "typed WindowHandle{Type}: downcast, erase, info, root_clone, entity, @read, @update"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/windows.c3",
+          "detail": "typed read checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::ElementId::method::named_usize",
+      "status": "missing",
+      "reason": "no (name, integer) element-id constructor: elements are keyed by typedef Key = ulong chosen by the caller and located with Tree.find(keys).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "typedef Key = ulong"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::PaintQuad::method::corner_radii",
+      "status": "adapted",
+      "reason": "No PaintQuad value or builder: the same attributes are explicit parameters of CustomContext.rounded/rounded_corners (radii), border (widths, colour via Color, style) and gradient (background) painted from local rectangles.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/custom.c3",
+          "detail": "CustomContext rounded/border/gradient painting"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/custom_element.c3",
+          "detail": "custom paint checks"
+        },
+        {
+          "path": "tests/unit/corners.c3",
+          "detail": "corner radii checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::PaintQuad::method::border_widths",
+      "status": "adapted",
+      "reason": "No PaintQuad value or builder: the same attributes are explicit parameters of CustomContext.rounded/rounded_corners (radii), border (widths, colour via Color, style) and gradient (background) painted from local rectangles.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/custom.c3",
+          "detail": "CustomContext rounded/border/gradient painting"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/custom_element.c3",
+          "detail": "custom paint checks"
+        },
+        {
+          "path": "tests/unit/corners.c3",
+          "detail": "corner radii checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::PaintQuad::method::border_color",
+      "status": "adapted",
+      "reason": "No PaintQuad value or builder: the same attributes are explicit parameters of CustomContext.rounded/rounded_corners (radii), border (widths, colour via Color, style) and gradient (background) painted from local rectangles.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/custom.c3",
+          "detail": "CustomContext rounded/border/gradient painting"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/custom_element.c3",
+          "detail": "custom paint checks"
+        },
+        {
+          "path": "tests/unit/corners.c3",
+          "detail": "corner radii checks"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/window.rs::PaintQuad::method::background",
+      "status": "adapted",
+      "reason": "No PaintQuad value or builder: the same attributes are explicit parameters of CustomContext.rounded/rounded_corners (radii), border (widths, colour via Color, style) and gradient (background) painted from local rectangles.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/custom.c3",
+          "detail": "CustomContext rounded/border/gradient painting"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/custom_element.c3",
+          "detail": "custom paint checks"
+        },
+        {
+          "path": "tests/unit/corners.c3",
+          "detail": "corner radii checks"
+        }
+      ]
     }
   ]
 }
