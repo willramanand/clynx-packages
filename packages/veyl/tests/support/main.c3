@@ -21,6 +21,7 @@ import visibility_hidden_checks;
 import credential_checks,credential_backend_probe;
 import application_path_checks;
 import app_quit_checks;
+import app_facade_checks;
 import editor_visual_checks;
 import input_handler_utf16_checks;
 import input_handler_host_checks;
@@ -276,6 +277,7 @@ fn int main()
     application_path_checks::run();
     app_quit_checks::run();
     app_quit_checks::runtime();
+    app_facade_checks::run();
     editor_visual_checks::run();
     input_handler_utf16_checks::run();
     input_handler_host_checks::run();

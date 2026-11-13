@@ -19,8 +19,9 @@ struct MenuModel { MenuNode[MENU_LIMIT] nodes; uint count; }
 struct CommandToken { ulong runtime,revision; uint node; }
 struct MenuSnapshot { MenuModel model; ulong runtime,revision; }
 enum Phase : uint { CREATED, STARTING, RUNNING, FINISHING, FINISHED, FAILED }
-enum CallbackKind : uint { LAUNCH, QUIT, WILL_OPEN_MENU, VALIDATE_COMMAND, COMMAND, SYSTEM_SLEEP, SYSTEM_WAKE }
-const CALLBACK_COUNT @private=7;
+enum CallbackKind : uint { LAUNCH, QUIT, WILL_OPEN_MENU, VALIDATE_COMMAND, COMMAND, SYSTEM_SLEEP, SYSTEM_WAKE,
+    KEYBOARD_LAYOUT_CHANGE, POWER_MODE_CHANGE, RESTART, OPEN_URLS, NOTIFICATION_RESPONSE }
+const CALLBACK_COUNT @private=CallbackKind::values.len;
 struct Event { CallbackKind kind; gpui::action::Id action; }
 struct Status { Phase phase; bool quit_requested,quit_posted; fault last_error; ulong menu_revision; }
 // Keep address-stable Runtime/App storage alive through close and any checked
@@ -44,7 +45,8 @@ struct State @private
     Phase phase; fault last_error;
     CallbackRecord[CALLBACK_COUNT] callbacks; Invocation invocation;
     ulong callback_generation,invocation_generation;
-    bool busy,closing,mutating,quit_requested,quit_posted;
+    bool busy,closing,mutating,quit_requested,quit_posted,quit_due;
     gpui::Deferred quit_deferred; QuitFn quit;
     PowerDriver power_driver; void* power_source;
+    FacadeState* facade;
 }

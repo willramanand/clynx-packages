@@ -28,6 +28,7 @@ fn application::CallbackKind? next_power(void* source)
     {
         case 1: return application::CallbackKind.SYSTEM_SLEEP;
         case 2: return application::CallbackKind.SYSTEM_WAKE;
+        case 3: return application::CallbackKind.POWER_MODE_CHANGE;
         default: return application::UNAVAILABLE~;
     }
 }
