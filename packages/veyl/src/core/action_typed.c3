@@ -26,6 +26,9 @@ fn gpui::ActionType? declare(gpui::App* app,gpui::ActionDescriptor descriptor,Bu
     gpui::ActionOps ops={&clone_payload,&equal_payload,&drop_payload};
     return gpui::declare_action(app,Type,descriptor,ops,(void*)builder,&build);
 }
+// Action::name_for_type for this payload type; copy owned by the caller allocator.
+fn String? name_for_type(gpui::App* app,Allocator allocator)
+{if(!app)return gpui::INVALID_CALLBACK~;return app.action_name_for_type(Type,allocator);}
 fn gpui::ActionOwner? adopt(gpui::ActionType type,Type* source)
 {
     if(!source)return gpui::INVALID_CALLBACK~;

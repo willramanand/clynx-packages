@@ -122,6 +122,15 @@ fn ActionType? App.action_type_by_id(&self,typeid concrete)
     foreach(i,entry:catalog.types[:catalog.type_count])if(entry.registered && entry.concrete==concrete)return {self,self.identity,(uint)i+1,concrete};
     return ACTION_NOT_FOUND~;
 }
+// Action::name_for_type (action.rs:127-130): static type name, including
+// no_register declarations. Copied with the caller allocator; never borrowed.
+fn String? App.action_name_for_type(&self,typeid concrete,Allocator allocator)
+{
+    ActionCatalog* catalog=action_catalog(self)!;
+    foreach(entry:catalog.types[:catalog.type_count])if(entry.concrete==concrete)return entry.name.copy(allocator);
+    return ACTION_NOT_FOUND~;
+}
+fn String? ActionType.name_copy(self,Allocator allocator)=>action_declaration(self)!.name.copy(allocator);
 fn ActionType? App.action_type_by_name(&self,String name)
 {
     ActionCatalog* catalog=action_catalog(self)!;uint found=find_action_name(catalog,name);if(!found)return ACTION_NOT_FOUND~;
