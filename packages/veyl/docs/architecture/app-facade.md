@@ -56,8 +56,23 @@ strict UTF-16 decode, FNV tag, XML escape), `facade.c3` (Runtime methods, poll),
 - Jump-list `"path"` arguments double trailing backslashes (pinned does not; `C:\` would escape its quote).
 - Removed jump-list entries: strict decode into caller `RemovedJumpList`; invalid ones counted in `rejected`, never
   matched. Dock action indices re-checked at delivery; queue bounded (16).
-- Restart cancelled by `finish`, failed `start` and `close`; spawn failure records `last_error`, no quit.
+- Restart cancelled by `finish`, failed `start` and facade close; spawn failure records `last_error`, no quit.
+- Restart callable from any callback (pinned: any action handler). Busy → RESTART observers deferred to the spawn;
+  spawn flushed inside a callback → kept (`restart_due`), finished by the next `poll_events`. Path/arguments taken at
+  spawn. Restart path must end `.exe` (Start-Process on `.cmd`/`.bat` → cmd re-parses `&`; pinned has no restart path
+  validation). Native restart overwrites + clears `GPUI_C3_RESTART_*` env vars in the parent process.
+- `power_mode()` live query each call (pinned caches from its subscription); with a live power source it reads the
+  source's cached broadcast state, else `GetSystemPowerStatus`.
+- `set_app_identity` rejects empty app name (pinned accepts any string).
+- Native notifier, response queue and apartment are process-wide/main-thread: C3 counts open facades; only the last
+  close calls `driver.shutdown`. Native `toast_open` rejects a second owner thread. Shared response queue: a
+  response for Runtime A's toast drained by Runtime B is rejected as unknown tag (single-Runtime apps unaffected).
+- Toast XML bounded in UTF-16 units on both sides (C3 32766; native `facade_wide_units`), checked before the previous
+  same-tag toast is retired.
 - Mutation guards (each mitigation removed → `tests/unit/app_facade.c3` fails): jump quote, UTF-16 NUL, AUMID `\`,
   response bounds (safe-mode bounds panic), jump trailing backslash, restart trailing backslash.
+  Regression tests added after review: restart inside COMMAND callback / flushed inside callback, shared shutdown,
+  `.cmd`/`.bat` restart path, removed count > 16, 32-toast eviction, failed-start and facade-close cancel, attribute
+  and `'` escaping, native power packet decode (`platform_power_saving_decode` hook).
 - Follow-ups (other owners): desktop host calls `quit_if_last_window_closed`; window key dispatch reads
   `cursor_hide_mode`; `Window.play_system_bell` forwarder; URL forwarding when single-instance lands.
