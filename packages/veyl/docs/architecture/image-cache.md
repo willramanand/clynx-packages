@@ -89,7 +89,9 @@ Pinned:
      `overrun`, trim at next `end_frame`.
    - RETAIN_ALL policy (pinned parity): never evict; at cap new load → FAILED(CAPACITY) (D1).
    - LOADING entries count toward entry cap; encoded bytes count until decode finishes.
-   - `remove`/`clear`/`close` cancel jobs; late results disposed off main thread; never publish after close.
+   - `remove`/`clear`/`close` cancel jobs; never publish after close. A job that sees the cancel before it ends
+     disposes its pixels on the worker; a result that finished first is disposed on the main thread at harvest or
+     close (task release), unpublished.
 4. **Img** (`Frame.img(parent, Element, ImageSource, ImgOptions)`):
    - Resolve `opts.cache`, else `Frame.@with_image_cache` stack top, else App default cache.
    - READY: set picture; auto size/aspect from logical size (size / density).
@@ -291,6 +293,19 @@ image panel. 4B profiles load bursts.
   - Deadline from admission (queue wait included); checked in `load`, `pump`, collector polls. No timer: a hung
     job with no frame and no other completion stays LOADING until next load/pump (step 5 frames drive it).
   - Timed-out / removed jobs keep their in-flight slot until they really end (hung decoder cannot pile up jobs).
+  - Per-App job cap (review fix): decoder table entry holds an atomic App job count (`APP_IN_FLIGHT` = 8), shared by
+    every cache on the App through `JobShared`; dropped when the shared state is freed. Dispatch leaves loads queued
+    while the App is at cap; when a harvest (or close) frees App jobs, `kick_waiting` starts other caches' queued
+    loads. Worker drops its job reference before `complete_adopt`, so the count falls on the main thread. A job of
+    a closed cache that ends later drops the count on the worker; waiting caches then start on their next
+    load/pump/collector poll. Counter leaks (4 bytes) instead of freeing if non-zero after the lease joins.
+  - Collector poll during a busy cache op sets `collect_pending`; the op's `end_busy` pumps. `load` harvests when
+    its slots are full. Overruns counted only once the admission takes a slot.
+  - Collectors are App tasks too: one per cache with work (plus <= 8 App jobs); many caches on one App still share
+    the App's 64 task slots. Not capped here: when no slot is free the collector or job fails to start and the load
+    fails (FAILED, counted), never silently.
+  - Perf (step 7): linear key scan, `queued_count`/`oldest_queued` scans and `kick_waiting` table walk per pump;
+    measure there before indexing.
   - Eviction/remove/clear never invalidate (evicted = unused this frame); timeouts/completions do.
   - Invalid inputs rejected before copy, uncached, counted: BYTES > encoded cap, PATH failing `files::check_path`,
     EMBEDDED name > 256 bytes. OWNER passes through uncached.
@@ -301,3 +316,7 @@ image panel. 4B profiles load bursts.
   - Mutations (focused, each fails a check): exact byte compare dropped -> `exact_key_no_hash_collision`;
     this-frame protection dropped -> `lru_evicts_oldest_not_this_frame`; invalidate dropped ->
     `invalidates_app_on_complete`; first frame only charged -> `byte_cap_counts_frames`.
+  - Review-fix mutations (focused, each fails): App cap gate dropped -> `app_in_flight_cap_shared`; `kick_waiting`
+    dropped -> settle stall check; queue picked by slot -> `in_flight_cap_queues` order log; overrun counted
+    before slot -> `stats_never_silent_overrun`; no decoder sharing -> `two_caches_share_decoder`; decoder
+    release dropped -> App.close OWNERS_REMAIN; embedded encoded cap dropped -> `embedded_source_loads`.
