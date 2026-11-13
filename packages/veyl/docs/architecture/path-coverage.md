@@ -143,9 +143,16 @@ split integer + fraction for precision at large window coordinates. Upstream re-
 - GPUI Apache-2.0 (`third_party/gpui/LICENSE-APACHE.txt`). Headers on `winding.c3`, `fs_path` section of `quad.wgsl`,
   native outline glue: "Adapted from Zed GPUI `crates/gpui/src/path_winding.rs` (or `path_builder.rs` /
   `gpui_wgpu/src/shaders.wgsl`) @ ffe0fa29, Copyright Zed Industries, Apache-2.0; modified" + change notice (§4(b)).
-- Slug: upstream shader cites `EricLengyel/Slug@be3c13eb`, MIT; repo LICENSE MIT OR Apache-2.0. README: "patent has
-  been dedicated to the public domain … required to give credit" when distributed → credit in shader comment +
-  `docs/third-party-notices.md`. Step 1 re-reads README + referenced blog before merge (legal check).
+- Slug (verified 2026-11-13 at `EricLengyel/Slug@be3c13eb7d63f9e8aa5c583e42d92c374cb91d98` = HEAD, 2026-04-15):
+  repo LICENSE MIT OR Apache-2.0; adapted file `SlugPixelShader.hlsl` header says MIT only → we take MIT
+  ("Copyright (c) 2017 Eric Lengyel"; full MIT text in `docs/third-party-notices.md`). README: "The code in this
+  repository may be freely used by anyone for any purpose. The patent has been dedicated to the public domain. If you
+  do use this code in software that gets distributed in any way, then you are required to give credit." → credit in
+  shader comment + `winding.c3` header + notices. Patent US 10,373,352: terminal disclaimer (USPTO SB/43) effective
+  2026-03-17 per https://terathon.com/blog/decade-slug.html; no commercial-use or other conditions.
+  Shader comment: `// Coverage estimate adapted from https://github.com/EricLengyel/Slug/blob/be3c13eb7d63f9e8aa5c583e42d92c374cb91d98/SlugPixelShader.hlsl`
+  / `// Slug algorithm and reference shader by Eric Lengyel. Copyright (c) 2017 Eric Lengyel. Licensed under the MIT license.`
+  / `// Via Zed GPUI crates/gpui_wgpu/src/shaders.wgsl @ ffe0fa29, Copyright Zed Industries, Apache-2.0; modified.`
 - lyon_path / lyon_geom 1.0.19 MIT OR Apache-2.0; archives omit license files → texts from lyon 1.0.19 tag, record blob
   ids (method of `pin.json:110-112`). tiny-skia-path 0.11.4 BSD-3-Clause already noticed
   (`third_party/path-dependencies.md`). Drop removed packages from notices.
@@ -240,8 +247,14 @@ Delete (step 7): `native/path/src/{aa.rs, aa_tests.rs}`; `src/render/path/aa_bac
   (PR notes it). Measured step 6; upstream accepted.
 - MARGIN assumes 1/256 rasterizer snapping; Vulkan guarantees only 4 subpixel bits → rare 1 px speckles. Step 4 Vulkan
   run checks; fallback widen to `0.5 + 1/32` (recorded divergence).
-- `--fp-math` default unverified (`c3c --help`: strict/relaxed/fast; project sets none). Contraction would drift
-  floats from harness and break cross-OS tile identity. Step 3 checks; require `strict` for `winding.c3` or project-wide.
+- c3c fp-math (verified 0.8.5_1 / d1b1e445): default strict at -O0..-O3 (`builder.c:189`), -O4 → relaxed, -O5 → fast;
+  explicit `--fp-math` overrides. Strict = no fast-math flags, no fmuladd, backend no contraction (native asm
+  `vmulss,vaddss`). Relaxed/fast emit `llvm.fmuladd` + reassoc → fused on FMA CPUs (`--x86cpu=native`, all aarch64),
+  vectorized reductions. Flag is build-global; no per-module/function attribute. `$$fmuladd`/`math::mad` fuse per CPU
+  even under strict → banned in `winding.c3`; `math::fma` (`llvm.fma`) deterministic. Pin `--fp-math=strict` in every
+  compile line (`tools/build/windows.ps1` CompilerOptions + build-project/check-portable/check-taffy); guard = IR grep
+  of winding module for `fmuladd|contract|reassoc|fast` + source grep, shown failing under relaxed. Cost: no float
+  reduction vectorization. GPU shader compilers contract independently → GPU goldens keep tolerance.
 - GPU f32 vendor differences ±LSB at edges → goldens vs CPU twin with tolerance.
 - Strokes build 2–8x slower (upstream); bins + curves cached per Path → paid once per scale.
 - Partial-pin skew: ffe0 `PathPaint.color` is `Background` (gradients); we keep solid color, fields reserved. 1.5U
