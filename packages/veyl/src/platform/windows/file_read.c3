@@ -50,6 +50,16 @@ tlocal ChunkHook after_chunk;
 tlocal void* after_chunk_context;
 tlocal bool share_write_for_test;
 
+// SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION: if a junction plus an
+// object-manager symlink (e.g. under \RPC Control) redirects the open to a
+// named pipe, CreateFileW connects before GetFileType can reject it; these
+// flags cap the pipe server at identifying our token (no impersonation).
+// Every open in this backend goes through here.
+const uint SQOS_PRESENT = 0x00100000;
+const uint SQOS_IDENTIFICATION = 0x00010000;
+fn void* open_handle(ushort* name, uint access, uint share, uint flags)
+    => native_create(name, access, share, null, OPEN_EXISTING, flags | SQOS_PRESENT | SQOS_IDENTIFICATION, null);
+
 fn bool invalid(void* handle) => handle == null || (uptr)handle == ~(uptr)0;
 
 fn void? wide(String value, ushort[] output)
@@ -114,13 +124,13 @@ fn void Root.close(&self)
     *self = {};
 }
 // Root resolved by handle (attributes-only access + backup semantics to open a
-// directory). No FILE_SHARE_DELETE: the root cannot be renamed or deleted while
-// a read holds it.
+// directory). The handle does not pin the root's name; containment relies only
+// on comparing final paths taken from handles.
 fn Root? open_root(String root)
 {
     ushort[f::PATH_LIMIT + 1] name;
     if (catch wide(root, &name)) return f::INVALID_ROOT~;
-    Root result = { .handle = native_create(&name[0], READ_ATTRIBUTES, SHARE_READ | SHARE_WRITE, null, OPEN_EXISTING, FLAG_BACKUP_SEMANTICS, null) };
+    Root result = { .handle = open_handle(&name[0], READ_ATTRIBUTES, SHARE_READ | SHARE_WRITE, FLAG_BACKUP_SEMANTICS) };
     if (invalid(result.handle)) return f::INVALID_ROOT~;
     FileInfo info;
     if (native_type(result.handle) != TYPE_DISK || !native_info(result.handle, &info) || !(info.attributes & ATTRIBUTE_DIRECTORY))
@@ -191,7 +201,7 @@ fn char[]? read_validated(String path, String root, usz cap, image::Cancel* canc
     ushort[f::PATH_LIMIT + 1] name;
     wide(path, &name)!;
     uint share = SHARE_READ | (share_write_for_test ? SHARE_WRITE : 0);
-    void* handle = native_create(&name[0], GENERIC_READ, share, null, OPEN_EXISTING, FLAG_SEQUENTIAL_SCAN, null);
+    void* handle = open_handle(&name[0], GENERIC_READ, share, FLAG_SEQUENTIAL_SCAN);
     if (invalid(handle)) return open_fault(&name[0])~;
     defer native_close(handle);
     check_handle(handle, scope)!;
