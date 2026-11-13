@@ -1,14 +1,16 @@
 # Frozen project inputs only. OS, compiler, SDK and pinned dependency caches
 # remain those of the original workspace; this is not a hermetic build system.
-. "$PSScriptRoot/python.ps1"
-$script:LayerCheckScript=Join-Path (Split-Path $PSScriptRoot -Parent) 'check-layers.py'
 
 # Layer-boundary gate (E-L): live focused entries run it once per invocation;
-# freeze-check-wave runs it before capture and stamps the manifest, so frozen
-# suites never rescan a live tree that no longer matches the snapshot.
+# freeze-check-wave runs it on the workspace and on the captured inputs, then
+# stamps the manifest, so frozen suites never rescan a live tree that no longer
+# matches the snapshot. Python helpers load lazily: wave callers that never
+# gate (and their fixtures) do not depend on tools/lib/python.ps1.
 function Invoke-LayerBoundaryCheck($Root) {
+    if (!(Get-Command Get-ProjectPython -CommandType Function -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'python.ps1') }
     $python=Get-ProjectPython
-    & $python -I $script:LayerCheckScript --root ([IO.Path]::GetFullPath($Root)) | Out-Host
+    $checker=Join-Path (Split-Path $PSScriptRoot -Parent) 'check-layers.py'
+    & $python -I $checker --root ([IO.Path]::GetFullPath($Root)) | Out-Host
     if ($LASTEXITCODE) { throw "Layer-boundary check failed (engine/framework/host), exit $LASTEXITCODE; violations above." }
 }
 function Resolve-VerificationWorkspacePath($Root, [string]$Path, [switch]$MustExist) {
