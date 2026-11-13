@@ -281,6 +281,14 @@ fn gpui::TaskPoll? wait_cancel(future::Context{WaitState, uint} context)
     if (catch error = state.source.read_result()) waiter_saw = error;
     context.complete(0)!; return gpui::TaskPoll.READY;
 }
+uint watch_disposed; bool watch_open_in_dispose, watch_update_stale;
+struct WatchState { w::AsyncWindowContext cx; }
+fn void WatchState.dispose(&self)
+{
+    watch_disposed++; watch_open_in_dispose = self.cx.is_open();
+    watch_update_stale = @fault_is(self.cx.@update(; w::Context window) {}, w::STALE_WINDOW);
+}
+fn gpui::TaskPoll? watch_poll(future::Context{WatchState, uint} context) => gpui::TaskPoll.PENDING;
 fn void window_removed_by_bound_poll()
 {
     WindowFixture* f = mem::new(WindowFixture); defer mem::free(f); f.init();
@@ -308,6 +316,13 @@ fn void window_removed_by_bound_poll()
     (void)f.app.flush()!!;
     check(self_polls == 0 && owned_disposed == 1, "Unpolled task never polls after removal");
     unpolled.release()!!; (void)f.app.flush()!!;
+    // Dispose during retirement sees the window closed.
+    w::AnyWindowHandle watched = f.open(); UintTask watching; watch_disposed = 0;
+    watched.@update(&f.app; w::Context window)
+    { WatchState state = {window.to_async()!!}; watching = window_future::adopt{WatchState, uint}(window, &state, &watch_poll)!!; }!!;
+    watched.remove()!!;
+    check(watch_disposed == 1 && !watch_open_in_dispose && watch_update_stale, "Dispose during retirement sees the window closed");
+    watching.release()!!; (void)f.app.flush()!!;
     f.windows.close()!!; f.views.close()!!; f.model.release()!!; f.models.close()!!;
     f.app.close()!!;
 }
@@ -320,6 +335,21 @@ fn void realtime_body(gpui::RealtimeContext context)
     rt_was_realtime.store(platform::current_thread_realtime());
     while (!context.stopping()) { rt_loops.add(1); thread::sleep_ms(1)!!; }
 }
+fault rt_self_join; Atomic{bool} rt_self_tried;
+fn void self_joiner(gpui::RealtimeContext context)
+{
+    if (catch error = context.thread().join()) rt_self_join = error;
+    rt_self_tried.store(true);
+    while (!context.stopping()) thread::sleep_ms(1)!!;
+}
+gpui::RealtimeThread rt_raced; Atomic{bool} rt_stopper_done;
+fn int stop_until_stale(void* unused)
+{
+    for (;;)
+    {
+        if (catch error = rt_raced.request_stop()) { rt_stopper_done.store(error == gpui::REALTIME_STOPPED); return 0; }
+    }
+}
 fn void realtime_thread()
 {
     rt_loops.store(0); rt_was_realtime.store(false);
@@ -331,6 +361,29 @@ fn void realtime_thread()
     check(elevated == platform::realtime_threads_supported(), "Realtime elevation matches backend support");
     check(rt_was_realtime.load() == platform::realtime_threads_supported(), "Thread priority observed TIME_CRITICAL where supported");
     check(@fault_is(worker.join(), gpui::REALTIME_STOPPED), "Joined handle is spent");
+    // Copies share one checked handle: one join wins, the rest are stale.
+    rt_loops.store(0);
+    gpui::RealtimeThread first = gpui::spawn_realtime(&realtime_body)!!;
+    gpui::RealtimeThread copy = first;
+    (void)first.join()!!;
+    check(@fault_is(copy.request_stop(), gpui::REALTIME_STOPPED), "Stop through a joined copy is rejected");
+    check(@fault_is(copy.join(), gpui::REALTIME_STOPPED), "Join through a joined copy is rejected");
+    // Join from the realtime thread itself is rejected, not a deadlock.
+    rt_self_join = {};
+    gpui::RealtimeThread selfish = gpui::spawn_realtime(&self_joiner)!!;
+    for (uint i = 0; i < 2000 && !rt_self_tried.load(); i++) thread::sleep_ms(1)!!;
+    (void)selfish.join()!!;
+    check(rt_self_join == gpui::REALTIME_SELF_JOIN, "Self-join rejected");
+    // Stop racing join from another thread: never touches freed state.
+    for (uint round = 0; round < 8; round++)
+    {
+        gpui::RealtimeThread raced = gpui::spawn_realtime(&realtime_body)!!;
+        rt_raced = raced; rt_stopper_done.store(false);
+        thread::Thread stopper; stopper.create(&stop_until_stale, null)!!;
+        (void)raced.join()!!;
+        (void)stopper.join()!!;
+        check(rt_stopper_done.load(), "Racing stopper sees REALTIME_STOPPED after join");
+    }
     check(@fails(gpui::spawn_realtime(null)), "Realtime spawn needs a callback");
     check(@fails(gpui::validate_background_priority(gpui::Priority.REALTIME_AUDIO)), "Queued spawns reject REALTIME_AUDIO");
 }
