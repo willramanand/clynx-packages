@@ -92,8 +92,16 @@ fn el::EventResult? AnyWindowHandle.dispatch_event(self, input::Event event)
     if(event.kind==input::Kind.FOCUS_IN || event.kind==input::Kind.FOCUS_OUT)
     {
         if(!event.valid())return input::INVALID_EVENT~;bool active=event.kind==input::Kind.FOCUS_IN;
-        // Host windows: native activation already announced this state.
-        if(!record.desktop.target || record.tree.state.window_active!=active)notices=prepare_activation_notice(self,active)!;
+        // Host windows share one announced activation state with the Host
+        // producer: skip a state already announced, record the dispatched one.
+        bool announce=true;
+        if(record.desktop.target)
+        {
+            WindowPropertyStore* store=property_store(record);
+            bool announced=store.lifecycle_published.known ? store.lifecycle_published.active : record.tree.state.window_active;
+            announce=announced!=active;if(store.lifecycle_published.known)store.lifecycle_published.active=active;
+        }
+        if(announce)notices=prepare_activation_notice(self,active)!;
     }
     // Host has already applied queried final native geometry and reflowed.
     // Older queued RESIZE packets still traverse routing, but cannot dirty

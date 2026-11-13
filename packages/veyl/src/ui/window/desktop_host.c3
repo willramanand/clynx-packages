@@ -109,7 +109,7 @@ fn Step? poll_one(State* state, uint index, RoutedBatch* output, bool wait=false
         return consume_pending_poll(state,output);
     }
     if(polled.repaint_error)return polled.repaint_error~;
-    if(!polled.captured)return Step.IDLE;
+    if(!polled.captured){reconcile_native_activation(state,handle)!;return Step.IDLE;}
     return consume_pending_poll(state,output);
 }
 fn Step? consume_pending_poll(State* state,RoutedBatch* output) @private
@@ -144,7 +144,7 @@ fn Step? consume_pending_poll(State* state,RoutedBatch* output) @private
     prepare_accessibility_demand(state,handle)!;
     (void)prepare_dpi_layout(state,handle,geometry,true)!;
     if(record.remove_requested)return consume_pending_poll(state,output);
-    publish_native_lifecycle(state,handle)!;
+    publish_native_lifecycle(state,handle,batch_has_focus(&state.scratch))!;
     if(record.remove_requested)return consume_pending_poll(state,output);
     publish_committed_accessibility(state,handle)!;
     publish_host_properties(state,handle)!;

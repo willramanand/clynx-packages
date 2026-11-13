@@ -3,7 +3,7 @@
 // GPUI Windows window/events/display at Zed f0d896f2c18a543335eb155f729d36b624695591,
 // Apache-2.0. Reads are demanded; manual native frame policy remains independent.
 module gpui::desktop;
-import gpui @public,ui::windows @public,platform::displays @public,platform::preferences @public,platform::windowing @public;
+import gpui @public,input,ui::windows @public,platform::displays @public,platform::preferences @public,platform::windowing @public;
 alias observed_windows=module ui::windows;
 alias observed_displays=module platform::displays;
 alias observed_prefs=module platform::preferences;
@@ -25,6 +25,12 @@ fn void remember_property_sample(State* state,observed_windows::AnyWindowHandle 
 // f0d896f2c18a543335eb155f729d36b624695591, Apache-2.0. C3 adaptation: the
 // Host compares one checked query per consumed batch with the last announced
 // sample, so a move+resize (or WM_DPICHANGED) burst queues one bounds notice.
+// The comparison is state-based: changes that cancel out inside one consumed
+// batch (minimize+restore, move and back) queue no notice, unlike upstream's
+// per-message callbacks. Activation ordering: upstream events.rs:844 runs
+// on_active_status_change after synchronous input handling, so when the batch
+// carries FOCUS_IN/FOCUS_OUT the dispatched events own activation and the
+// Host only reconciles leftovers on a later poll (deferred flag).
 fn bool same_lifecycle_geometry(observed_windows::NativeLifecycleSample a,observed_windows::NativeLifecycleSample b) @private
 {
     return a.bounds.x==b.bounds.x && a.bounds.y==b.bounds.y && a.bounds.width==b.bounds.width && a.bounds.height==b.bounds.height &&
@@ -46,7 +52,12 @@ fn void seed_native_lifecycle(observed_windows::AnyWindowHandle handle) @private
     observed_windows::WindowPropertyStore* store=observed_windows::property_store(observed_windows::access(handle)!!);
     store.lifecycle_published=store.lifecycle;
 }
-fn void? publish_native_lifecycle(State* state,observed_windows::AnyWindowHandle handle) @private
+fn bool batch_has_focus(input::Batch* batch) @private
+{
+    foreach(event:batch.storage[:batch.count])if(event.kind==input::Kind.FOCUS_IN || event.kind==input::Kind.FOCUS_OUT)return true;
+    return false;
+}
+fn void? publish_native_lifecycle(State* state,observed_windows::AnyWindowHandle handle,bool focus_in_batch) @private
 {
     observed_windows::Record* record=target(state,handle)!;
     observed_windows::WindowPropertyStore* store=observed_windows::property_store(record);
@@ -54,6 +65,12 @@ fn void? publish_native_lifecycle(State* state,observed_windows::AnyWindowHandle
     if(!latest.known)return;
     if(!store.lifecycle_published.known){store.lifecycle_published=latest;return;}
     bool activation=latest.active!=store.lifecycle_published.active;
+    store.lifecycle_deferred=false;
+    if(activation && focus_in_batch)
+    {
+        // Earlier input in this batch must dispatch under the old active state.
+        store.lifecycle_deferred=true;activation=false;latest.active=store.lifecycle_published.active;
+    }
     if(!activation && same_lifecycle_geometry(latest,store.lifecycle_published))return;
     if(activation)
     {
@@ -68,6 +85,25 @@ fn void? publish_native_lifecycle(State* state,observed_windows::AnyWindowHandle
         handle.refresh()!;gpui::publish_window_notices(state.windows.app,plan);
     }
     (void)target(state,handle)!;store.lifecycle_published=latest;
+}
+// Idle poll after a batch whose focus events owned activation: query native
+// activation once and announce only what dispatch left unannounced.
+fn void? reconcile_native_activation(State* state,observed_windows::AnyWindowHandle handle) @private
+{
+    observed_windows::Record* record=target(state,handle)!;
+    observed_windows::WindowPropertyStore* store=observed_windows::property_store(record);
+    if(!store.lifecycle_deferred)return;
+    store.lifecycle_deferred=false;
+    if(!state.services.query || !store.lifecycle_published.known)return;
+    platform::windowing::State native=state.services.query(state.driver.user,record.desktop.target)!;
+    if(!native.valid())return platform::windowing::INVALID_STATE~;
+    (void)target(state,handle)!;store.lifecycle.active=native.active;
+    if(native.active==store.lifecycle_published.active)return;
+    {
+        observed_windows::Context context=observed_windows::begin_context(handle)!;defer observed_windows::end_context(context);
+        context.activation_changed(native.active)!;
+    }
+    (void)target(state,handle)!;store.lifecycle_published.active=native.active;
 }
 fn void? collect_host_properties(State* state,observed_windows::AnyWindowHandle handle,uint interest,bool cached,observed_windows::WindowProperties* output) @private
 {
