@@ -119,8 +119,10 @@ split integer + fraction for precision at large window coordinates. Upstream re-
 5. **Renderer.** Binding 3 = read-only storage buffer of `Curve` (frame cap), lazy, recreated in
    `device_recovery.c3`. `fs_path` separate fragment entry in `quad.wgsl`, own pipeline, same vertex layout; batch
    splits on path/non-path transitions (D7); paint order kept. Port `add_curve_winding`, `correct_for_endpoint`,
-   coverage formula, `monotone_quadratic_root` verbatim with Slug + GPUI credit. `draw`/`capture` gain defaulted
-   `curves` slice.
+   coverage formula, `monotone_quadratic_root` verbatim with Slug + GPUI credit. `curves` rides in the one
+   `gpu::FrameTables {paint; curves; groups; backdrops}` struct (no separate defaulted `draw`/`capture` slice), created
+   by whichever of E-CSS A3 / 1.5P step 5 / 2.5B lands first
+   ([engine-css-transitions.md](engine-css-transitions.md) C-E3).
 6. **Replace/remove.** `Scene.path_aa`/`CustomContext.path_aa` thin aliases one phase, then deleted (D4). Then delete
    binary mode 2 + `coverage.c3` (→ CPU twin), `aa.rs`, `aa_*.c3`, `PathAAPlacementCache`, Lyon tessellation ABI 2,
    `lyon_tessellation`/`lyon_algorithms`/`tiny-skia` from `native/path`.

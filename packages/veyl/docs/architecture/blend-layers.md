@@ -166,8 +166,10 @@ New:
    - Check `pwsh tools/check-blend-pixels.ps1` plus the frozen suites.
 
 ## Format bump, security
-- No persisted format. Quad stays 132 B (assert unchanged). `draw` and `capture` gain a defaulted `groups` slice. The
-  in-memory cache record gains group ops. New WGSL. No layout ABI change.
+- No persisted format. Quad stays 132 B (assert unchanged). `groups` rides in the one
+  `gpu::FrameTables {paint; curves; groups; backdrops}` struct (no separate defaulted `draw`/`capture` slice), created
+  by whichever of E-CSS A3 / 1.5P step 5 / 2.5B lands first
+  ([engine-css-transitions.md](engine-css-transitions.md) C-E3). The in-memory cache record gains group ops. New WGSL. No layout ABI change.
 - Security review at the end of steps 1 and 6. Group ops are validated when the renderer admits them:
   - ranges nest inside the quad count;
   - depth ≤ 8, count ≤ 64, enum ≤ 16;
