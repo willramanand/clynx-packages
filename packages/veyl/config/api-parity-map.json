@@ -26832,6 +26832,903 @@
           "detail": "sprite_transform.c3:21 fn SpriteTransform SpriteTransform.rotate(self,flo"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::background_executor",
+      "status": "partial",
+      "reason": "No executor handle; background::spawn takes App*, reached from AsyncApp via AsyncApp.app().",
+      "implementation": [
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "background_values.c3:108 macro Task? spawn(gpui::App* app, InputType value, RunF"
+        },
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:79 fn App*? AsyncApp.app(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/background_values.c3",
+          "detail": "background_values.c3:108 macro Task? spawn(gpui::App* app, InputType value, RunF"
+        },
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:79 fn App*? AsyncApp.app(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::foreground_executor",
+      "status": "partial",
+      "reason": "No executor handle; future::spawn accepts an AsyncApp origin and polls on the App thread.",
+      "implementation": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::has_global",
+      "status": "partial",
+      "reason": "globals::has{T}(app) after AsyncApp.app(); no AsyncApp-direct method.",
+      "implementation": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:11 fn bool? has(gpui::App* app)"
+        },
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:79 fn App*? AsyncApp.app(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:11 fn bool? has(gpui::App* app)"
+        },
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:79 fn App*? AsyncApp.app(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::is_test",
+      "status": "out_of_scope",
+      "reason": "Reports the test executor; no test-dispatcher mode in the Windows build (test-support).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "classified out of scope with reason"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::on_drop",
+      "status": "partial",
+      "reason": "release_observation via AsyncApp.app(); no AsyncApp-direct on_drop.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:123 fn gpui::ReleaseWatch? Entity.watch_release(self, gpui::App* app) "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:123 fn gpui::ReleaseWatch? Entity.watch_release(self, gpui::App* app) "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::open_window",
+      "status": "partial",
+      "reason": "Host.open on the main thread; no AsyncApp-initiated open_window.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_prompts.c3",
+          "detail": "desktop_prompts.c3:17 fn PromptTask? Host.prompt_async(&self,ui::windows::AnyWin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/desktop_prompts.c3",
+          "detail": "desktop_prompts.c3:17 fn PromptTask? Host.prompt_async(&self,ui::windows::AnyWin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::read_default_global",
+      "status": "partial",
+      "reason": "globals::ensure{T} plus get{T}; no single read-default helper.",
+      "implementation": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:45 macro bool? ensure(gpui::App* app, Type value = {})"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:45 macro bool? ensure(gpui::App* app, Type value = {})"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::read_global",
+      "status": "adapted",
+      "reason": "AsyncApp is a context origin: @read_global(origin) validates the App then runs the scoped body.",
+      "implementation": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "context_facade.c3:102 macro void? @read_global(origin; @body(GlobalContext conte"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "context_facade.c3:102 macro void? @read_global(origin; @body(GlobalContext conte"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::refresh",
+      "status": "adapted",
+      "reason": "AsyncApp.refresh schedules every window redraw.",
+      "implementation": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:102 fn void? AsyncApp.refresh(self) { self.app()!.invalidate()!"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:102 fn void? AsyncApp.refresh(self) { self.app()!.invalidate()!"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::spawn",
+      "status": "adapted",
+      "reason": "future::spawn(origin) accepts AsyncApp and polls a main-thread Task.",
+      "implementation": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/future.c3",
+          "detail": "future.c3:31 macro Task? spawn(origin, StateType state, PollFn poll)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::subscribe",
+      "status": "partial",
+      "reason": "event_subscription::subscribe takes App*; reached via AsyncApp.app().",
+      "implementation": [
+        {
+          "path": "src/core/event_subscription.c3",
+          "detail": "event_subscription.c3:22 fn gpui::Subscription? subscribe(gpui::App* app, Source"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/event_subscription.c3",
+          "detail": "event_subscription.c3:22 fn gpui::Subscription? subscribe(gpui::App* app, Source"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::try_read_global",
+      "status": "partial",
+      "reason": "globals::try_get{T}(app, &out) after AsyncApp.app().",
+      "implementation": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:38 macro bool? try_get(gpui::App* app, Type* output)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/global_values.c3",
+          "detail": "global_values.c3:38 macro bool? try_get(gpui::App* app, Type* output)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::update",
+      "status": "adapted",
+      "reason": "AsyncApp.@update runs the body with the checked App inside the current turn.",
+      "implementation": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:96 macro void? AsyncApp.@update(self; @body(App* app))"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/async_context.c3",
+          "detail": "async_context.c3:96 macro void? AsyncApp.@update(self; @body(App* app))"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncApp::method::update_global",
+      "status": "adapted",
+      "reason": "@update_global(origin) works for an AsyncApp origin.",
+      "implementation": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "context_facade.c3:107 macro void? @update_global(origin; @body(GlobalContext con"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/context_facade.c3",
+          "detail": "context_facade.c3:107 macro void? @update_global(origin; @body(GlobalContext con"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::on_next_frame",
+      "status": "partial",
+      "reason": "NextFrame scheduler is on the window Context, not the async handle.",
+      "implementation": [
+        {
+          "path": "src/ui/window/frame_callbacks.c3",
+          "detail": "frame_callbacks.c3:54 fn NextFrameHandle publish_next_frame(NextFrameAdmission* "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/frame_callbacks.c3",
+          "detail": "frame_callbacks.c3:54 fn NextFrameHandle publish_next_frame(NextFrameAdmission* "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::prompt",
+      "status": "partial",
+      "reason": "Host.prompt_async needs the owner window handle; no AsyncWindowContext.prompt.",
+      "implementation": [
+        {
+          "path": "src/ui/window/desktop_prompts.c3",
+          "detail": "desktop_prompts.c3:17 fn PromptTask? Host.prompt_async(&self,ui::windows::AnyWin"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/desktop_prompts.c3",
+          "detail": "desktop_prompts.c3:17 fn PromptTask? Host.prompt_async(&self,ui::windows::AnyWin"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::read_global",
+      "status": "partial",
+      "reason": "Global reads go through AsyncWindowContext.app() and globals::get.",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:21 fn gpui::App*? AsyncWindowContext.app(self) => self.cx.app();"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:21 fn gpui::App*? AsyncWindowContext.app(self) => self.cx.app();"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::spawn",
+      "status": "adapted",
+      "reason": "Window-bound spawn: task cancelled on window close (Window::spawn adaptation).",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:49 // Pinned Window::spawn / spawn_with_priority (window.rs:2965"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:49 // Pinned Window::spawn / spawn_with_priority (window.rs:2965"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::update",
+      "status": "adapted",
+      "reason": "AsyncWindowContext.@update with APP_CLOSED/STALE_WINDOW checks.",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:24 macro void? AsyncWindowContext.@update(self; @body(Context wi"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:24 macro void? AsyncWindowContext.@update(self; @body(Context wi"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::update_global",
+      "status": "partial",
+      "reason": "Global writes go through AsyncWindowContext.app() and globals::set/@update.",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:21 fn gpui::App*? AsyncWindowContext.app(self) => self.cx.app();"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:21 fn gpui::App*? AsyncWindowContext.app(self) => self.cx.app();"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::update_root",
+      "status": "partial",
+      "reason": "Root view update via window handle @update; no root-typed helper.",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:24 macro void? AsyncWindowContext.@update(self; @body(Context wi"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:24 macro void? AsyncWindowContext.@update(self; @body(Context wi"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/async_context.rs::AsyncWindowContext::method::window_handle",
+      "status": "adapted",
+      "reason": "AsyncWindowContext.window_handle returns the AnyWindowHandle.",
+      "implementation": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:18 fn AnyWindowHandle AsyncWindowContext.window_handle(self) => "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/window/async_window.c3",
+          "detail": "async_window.c3:18 fn AnyWindowHandle AsyncWindowContext.window_handle(self) => "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyEntity::method::downcast",
+      "status": "partial",
+      "reason": "Entity is already type-erased; typed reads validate the concrete type at the call (Entity.read{T}).",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:250 macro Type? Entity.read(self, gpui::App* app)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:250 macro Type? Entity.read(self, gpui::App* app)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyEntity::method::downgrade",
+      "status": "adapted",
+      "reason": "Entity.downgrade yields WeakEntity.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:137 fn WeakEntity? Entity.downgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:137 fn WeakEntity? Entity.downgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyEntity::method::entity_id",
+      "status": "adapted",
+      "reason": "Entity.id(app) returns the EntityId.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:122 fn gpui::EntityId? Entity.id(self, gpui::App* app) => data_for(sel"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:122 fn gpui::EntityId? Entity.id(self, gpui::App* app) => data_for(sel"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyEntity::method::entity_type",
+      "status": "partial",
+      "reason": "Type identity checked in typed reads; no public entity_type accessor on Entity (AnyView has one).",
+      "implementation": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:115 fn typeid? AnyView.entity_type(self) => access(self)!.info.value_type"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/view/any.c3",
+          "detail": "any.c3:115 fn typeid? AnyView.entity_type(self) => access(self)!.info.value_type"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyWeakEntity::method::assert_released",
+      "status": "missing",
+      "reason": "No assert_released leak-test helper.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyWeakEntity::method::entity_id",
+      "status": "adapted",
+      "reason": "WeakEntity carries a checked weak pin; id obtained after upgrade (Entity.id).",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyWeakEntity::method::is_upgradable",
+      "status": "partial",
+      "reason": "Upgrade returns a fault when released; no bool probe.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyWeakEntity::method::new_invalid",
+      "status": "missing",
+      "reason": "No invalid-weak constructor; zero value fails upgrade.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::AnyWeakEntity::method::upgrade",
+      "status": "adapted",
+      "reason": "WeakEntity.upgrade checked against store and cancel state.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::as_mut",
+      "status": "adapted",
+      "reason": "Entity.@as_mut scoped MutableBorrow replaces GpuiBorrow.",
+      "implementation": [
+        {
+          "path": "src/core/entity_borrow.c3",
+          "detail": "entity_borrow.c3:43 macro void? Entity.@as_mut(self, gpui::App* app; @body(Mutab"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity_borrow.c3",
+          "detail": "entity_borrow.c3:43 macro void? Entity.@as_mut(self, gpui::App* app; @body(Mutab"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::downgrade",
+      "status": "adapted",
+      "reason": "Entity.downgrade.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:137 fn WeakEntity? Entity.downgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:137 fn WeakEntity? Entity.downgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::entity_id",
+      "status": "adapted",
+      "reason": "Entity.id(app).",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:122 fn gpui::EntityId? Entity.id(self, gpui::App* app) => data_for(sel"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:122 fn gpui::EntityId? Entity.id(self, gpui::App* app) => data_for(sel"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::into_any",
+      "status": "adapted",
+      "reason": "Entity is already the erased handle; no conversion needed.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:41 struct Entity { Store* store; Pin pin; }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:41 struct Entity { Store* store; Pin pin; }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::read",
+      "status": "adapted",
+      "reason": "Entity.read{T}(app) copies a plain value; @read scopes borrowed access.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:250 macro Type? Entity.read(self, gpui::App* app)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:250 macro Type? Entity.read(self, gpui::App* app)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::read_with",
+      "status": "adapted",
+      "reason": "Entity.@read(app) scoped body.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:236 macro void? Entity.@read(self, gpui::App* app; @body(Context conte"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:236 macro void? Entity.@read(self, gpui::App* app; @body(Context conte"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::update",
+      "status": "adapted",
+      "reason": "Entity.@update(app) scoped body with Context.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:243 macro void? Entity.@update(self, gpui::App* app; @body(Context con"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:243 macro void? Entity.@update(self, gpui::App* app; @body(Context con"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::update_in",
+      "status": "partial",
+      "reason": "Window-scoped entity update is via window observer origins; no direct update_in method.",
+      "implementation": [
+        {
+          "path": "src/core/window_observation.c3",
+          "detail": "window_observation.c3:44 macro gpui::Subscription? observe_in(gpui::App* app,Sou"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/window_observation.c3",
+          "detail": "window_observation.c3:44 macro gpui::Subscription? observe_in(gpui::App* app,Sou"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::Entity::method::write",
+      "status": "adapted",
+      "reason": "Context.set / Context.adopt inside @update; MutableBorrow.set.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:209 macro void? Context.set(self, Type value)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:209 macro void? Context.set(self, Type value)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::WeakEntity::method::new_invalid",
+      "status": "missing",
+      "reason": "No invalid-weak constructor; zero value fails upgrade.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::WeakEntity::method::read_with",
+      "status": "adapted",
+      "reason": "WeakEntity.read{T}(app) upgrades then reads.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:256 macro Type? WeakEntity.read(self, gpui::App* app)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:256 macro Type? WeakEntity.read(self, gpui::App* app)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::WeakEntity::method::update",
+      "status": "partial",
+      "reason": "Upgrade then Entity.@update; no one-call weak update.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:243 macro void? Entity.@update(self, gpui::App* app; @body(Context con"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:243 macro void? Entity.@update(self, gpui::App* app; @body(Context con"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::WeakEntity::method::update_in",
+      "status": "partial",
+      "reason": "Upgrade then window-scoped update; no one-call weak update_in.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/app/entity_map.rs::WeakEntity::method::upgrade",
+      "status": "adapted",
+      "reason": "WeakEntity.upgrade.",
+      "implementation": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/core/entity.c3",
+          "detail": "entity.c3:143 fn Entity? WeakEntity.upgrade(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/asset_cache.rs::Asset::method::load",
+      "status": "partial",
+      "reason": "assets::source Source.load/LoadContext cover byte loads; no generic keyed Asset trait.",
+      "implementation": [
+        {
+          "path": "src/assets/source/source.c3",
+          "detail": "source.c3:35 struct LoadContext { SourceRegistry* registry; ulong registry_ident"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/source/source.c3",
+          "detail": "source.c3:35 struct LoadContext { SourceRegistry* registry; ulong registry_ident"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::AssetSource::method::list",
+      "status": "adapted",
+      "reason": "Source.list via ListContext.",
+      "implementation": [
+        {
+          "path": "src/assets/source/source.c3",
+          "detail": "source.c3:36 struct ListContext { SourceRegistry* registry; ulong registry_ident"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/source/source.c3",
+          "detail": "source.c3:36 struct ListContext { SourceRegistry* registry; ulong registry_ident"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::AssetSource::method::load",
+      "status": "adapted",
+      "reason": "Source.load via LoadContext.",
+      "implementation": [
+        {
+          "path": "src/assets/source/source.c3",
+          "detail": "source.c3:35 struct LoadContext { SourceRegistry* registry; ulong registry_ident"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/source/source.c3",
+          "detail": "source.c3:35 struct LoadContext { SourceRegistry* registry; ulong registry_ident"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::RenderImage::method::as_bytes",
+      "status": "partial",
+      "reason": "Owner.copy_rgba copies frame pixels; no borrowed byte view.",
+      "implementation": [
+        {
+          "path": "src/assets/image.c3",
+          "detail": "image.c3:71 fn sz? Owner.copy_rgba(self, char[] destination,uint frame=0)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/image.c3",
+          "detail": "image.c3:71 fn sz? Owner.copy_rgba(self, char[] destination,uint frame=0)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::RenderImage::method::delay",
+      "status": "adapted",
+      "reason": "Owner.delay(frame).",
+      "implementation": [
+        {
+          "path": "src/assets/animation.c3",
+          "detail": "animation.c3:15 fn Delay? Owner.delay(self,uint frame=0)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/animation.c3",
+          "detail": "animation.c3:15 fn Delay? Owner.delay(self,uint frame=0)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::RenderImage::method::frame_count",
+      "status": "adapted",
+      "reason": "Owner.frame_count.",
+      "implementation": [
+        {
+          "path": "src/assets/animation.c3",
+          "detail": "animation.c3:14 fn uint? Owner.frame_count(self)=>1+(uint)resource(self)!.frames"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/animation.c3",
+          "detail": "animation.c3:14 fn uint? Owner.frame_count(self)=>1+(uint)resource(self)!.frames"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::RenderImage::method::new",
+      "status": "adapted",
+      "reason": "image::from_frames / rgba registry constructors.",
+      "implementation": [
+        {
+          "path": "src/assets/animation.c3",
+          "detail": "animation.c3:17 fn Owner? from_frames(Registry* registry,Frame[] frames)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/animation.c3",
+          "detail": "animation.c3:17 fn Owner? from_frames(Registry* registry,Frame[] frames)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/assets.rs::RenderImage::method::size",
+      "status": "adapted",
+      "reason": "Owner.size(frame).",
+      "implementation": [
+        {
+          "path": "src/assets/image.c3",
+          "detail": "image.c3:69 fn Size? Owner.size(self,uint frame=0)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/assets/image.c3",
+          "detail": "image.c3:69 fn Size? Owner.size(self,uint frame=0)"
+        }
+      ]
     }
   ]
 }

@@ -23,7 +23,7 @@ The [JSON inventory](api-inventory.json) retains every item, source identity, sk
 |---|---:|
 | lexical items | 5177 |
 | review eligible candidates | 4166 |
-| reviewed items | 1502 |
+| reviewed items | 1555 |
 | skipped records | 1579 |
 | unresolved records | 2156 |
 
@@ -43,8 +43,6 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::app::visual_test_context` | 32 | 36 |
 | `gpui::app::bench_context` | 27 | 42 |
 | `gpui::scene` | 25 | 146 |
-| `gpui::app::entity_map` | 23 | 67 |
-| `gpui::app::async_context` | 22 | 28 |
 | `gpui::color` | 22 | 67 |
 | `gpui::spring` | 20 | 45 |
 | `gpui::path_builder` | 18 | 25 |
@@ -56,7 +54,6 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::queue` | 9 | 17 |
 | `gpui::view` | 9 | 17 |
 | `gpui::profiler::hang` | 8 | 48 |
-| `gpui::assets` | 7 | 17 |
 | `gpui::util` | 6 | 17 |
 | `gpui::colors` | 5 | 20 |
 | `gpui::gestures` | 5 | 63 |
@@ -69,7 +66,6 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::subscription` | 3 | 19 |
 | `gpui::window::a11y` | 3 | 38 |
 | `gpui::platform::visual_test` | 2 | 3 |
-| `gpui::asset_cache` | 1 | 17 |
 | `gpui::debug_overlay` | 1 | 13 |
 | `gpui::inspector::inspector_reflection` | 1 | 6 |
 | `gpui::platform::platform_info` | 1 | 15 |
@@ -278,8 +274,61 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `SystemWindowTabController::update_last_active` | missing | macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here. [docs/api-audit/missing-batch1.md](../docs/api-audit/missing-batch1.md) |
 | `SystemWindowTabController::update_tab_position` | missing | macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here. [docs/api-audit/missing-batch1.md](../docs/api-audit/missing-batch1.md) |
 | `SystemWindowTabController::update_tab_title` | missing | macOS native window-tab controller (documented as macOS feature; the type is not cfg-gated). grep of src/ for SystemWindowTab/tab_groups of windows finds nothing; Windows has no native tabs here. [docs/api-audit/missing-batch1.md](../docs/api-audit/missing-batch1.md) |
+| `AsyncApp::background_executor` | partial | No executor handle; background::spawn takes App*, reached from AsyncApp via AsyncApp.app(). [src/core/background_values.c3](../src/core/background_values.c3), [src/core/async_context.c3](../src/core/async_context.c3), [src/core/background_values.c3](../src/core/background_values.c3), [src/core/async_context.c3](../src/core/async_context.c3) |
+| `AsyncApp::foreground_executor` | partial | No executor handle; future::spawn accepts an AsyncApp origin and polls on the App thread. [src/core/future.c3](../src/core/future.c3), [src/core/future.c3](../src/core/future.c3) |
+| `AsyncApp::has_global` | partial | globals::has{T}(app) after AsyncApp.app(); no AsyncApp-direct method. [src/core/global_values.c3](../src/core/global_values.c3), [src/core/async_context.c3](../src/core/async_context.c3), [src/core/global_values.c3](../src/core/global_values.c3), [src/core/async_context.c3](../src/core/async_context.c3) |
+| `AsyncApp::is_test` | out_of_scope | Reports the test executor; no test-dispatcher mode in the Windows build (test-support). [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `AsyncApp::on_drop` | partial | release_observation via AsyncApp.app(); no AsyncApp-direct on_drop. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `AsyncApp::open_window` | partial | Host.open on the main thread; no AsyncApp-initiated open_window. [src/ui/window/desktop_prompts.c3](../src/ui/window/desktop_prompts.c3), [src/ui/window/desktop_prompts.c3](../src/ui/window/desktop_prompts.c3) |
+| `AsyncApp::read_default_global` | partial | globals::ensure{T} plus get{T}; no single read-default helper. [src/core/global_values.c3](../src/core/global_values.c3), [src/core/global_values.c3](../src/core/global_values.c3) |
+| `AsyncApp::read_global` | adapted | AsyncApp is a context origin: @read_global(origin) validates the App then runs the scoped body. [src/core/context_facade.c3](../src/core/context_facade.c3), [src/core/context_facade.c3](../src/core/context_facade.c3) |
+| `AsyncApp::refresh` | adapted | AsyncApp.refresh schedules every window redraw. [src/core/async_context.c3](../src/core/async_context.c3), [src/core/async_context.c3](../src/core/async_context.c3) |
+| `AsyncApp::spawn` | adapted | future::spawn(origin) accepts AsyncApp and polls a main-thread Task. [src/core/future.c3](../src/core/future.c3), [src/core/future.c3](../src/core/future.c3) |
+| `AsyncApp::subscribe` | partial | event_subscription::subscribe takes App*; reached via AsyncApp.app(). [src/core/event_subscription.c3](../src/core/event_subscription.c3), [src/core/event_subscription.c3](../src/core/event_subscription.c3) |
+| `AsyncApp::try_read_global` | partial | globals::try_get{T}(app, &out) after AsyncApp.app(). [src/core/global_values.c3](../src/core/global_values.c3), [src/core/global_values.c3](../src/core/global_values.c3) |
+| `AsyncApp::update` | adapted | AsyncApp.@update runs the body with the checked App inside the current turn. [src/core/async_context.c3](../src/core/async_context.c3), [src/core/async_context.c3](../src/core/async_context.c3) |
+| `AsyncApp::update_global` | adapted | @update_global(origin) works for an AsyncApp origin. [src/core/context_facade.c3](../src/core/context_facade.c3), [src/core/context_facade.c3](../src/core/context_facade.c3) |
+| `AsyncWindowContext::on_next_frame` | partial | NextFrame scheduler is on the window Context, not the async handle. [src/ui/window/frame_callbacks.c3](../src/ui/window/frame_callbacks.c3), [src/ui/window/frame_callbacks.c3](../src/ui/window/frame_callbacks.c3) |
+| `AsyncWindowContext::prompt` | partial | Host.prompt_async needs the owner window handle; no AsyncWindowContext.prompt. [src/ui/window/desktop_prompts.c3](../src/ui/window/desktop_prompts.c3), [src/ui/window/desktop_prompts.c3](../src/ui/window/desktop_prompts.c3) |
+| `AsyncWindowContext::read_global` | partial | Global reads go through AsyncWindowContext.app() and globals::get. [src/ui/window/async_window.c3](../src/ui/window/async_window.c3), [src/ui/window/async_window.c3](../src/ui/window/async_window.c3) |
+| `AsyncWindowContext::spawn` | adapted | Window-bound spawn: task cancelled on window close (Window::spawn adaptation). [src/ui/window/async_window.c3](../src/ui/window/async_window.c3), [src/ui/window/async_window.c3](../src/ui/window/async_window.c3) |
+| `AsyncWindowContext::update` | adapted | AsyncWindowContext.@update with APP_CLOSED/STALE_WINDOW checks. [src/ui/window/async_window.c3](../src/ui/window/async_window.c3), [src/ui/window/async_window.c3](../src/ui/window/async_window.c3) |
+| `AsyncWindowContext::update_global` | partial | Global writes go through AsyncWindowContext.app() and globals::set/@update. [src/ui/window/async_window.c3](../src/ui/window/async_window.c3), [src/ui/window/async_window.c3](../src/ui/window/async_window.c3) |
+| `AsyncWindowContext::update_root` | partial | Root view update via window handle @update; no root-typed helper. [src/ui/window/async_window.c3](../src/ui/window/async_window.c3), [src/ui/window/async_window.c3](../src/ui/window/async_window.c3) |
+| `AsyncWindowContext::window_handle` | adapted | AsyncWindowContext.window_handle returns the AnyWindowHandle. [src/ui/window/async_window.c3](../src/ui/window/async_window.c3), [src/ui/window/async_window.c3](../src/ui/window/async_window.c3) |
 | `Context::observe_keystrokes` | adapted | V253 immediate App-global weak-target typed registration takes no Window; actual scoped consumer completion publishes received keys, preference, accepted Action or none, and copied context paths. Deferred App.flush uses the event Window regardless of target association, respects publication cutoff, and cleans queued/in-flight retirement and faults. Explicit adopt/clone/cancel, finite reservations, captured-layout admission and scoped copied views are C3 adaptations. Interceptor policy/API closure remains T211. T259 accepted typed commands now carry a report-owned semantic payload clone; checked report @with_action and clone_action expose borrowed or explicitly owned payload access. Report authority expires at callback exit; full native/UI qualification remains open. [src/core/keystroke_observation.c3](../src/core/keystroke_observation.c3), [src/core/keystroke_reports.c3](../src/core/keystroke_reports.c3), [src/ui/window/key_consumer.c3](../src/ui/window/key_consumer.c3), [src/core/keystroke_values.c3](../src/core/keystroke_values.c3), [docs/validation-keystroke-observation.md](../docs/validation-keystroke-observation.md), [docs/typed-keyboard.md](../docs/typed-keyboard.md) |
 | `Context::observe_pending_input` | adapted | V250 fixed-Window weak-target subscriptions are immediately active without a fabricated initial callback; real resolver/focus/timeout transitions enqueue independent snapshots with registration cutoff and expiring capture/Window/model scopes. Heap cancellation packet, notice/effect capacity and serial budget are reserved before nonempty publication. Explicit adopt/clone/cancel, bounded capacity and App.flush timing are C3 adaptations; App-global resolved-keystroke observation and scoped consumption remain T211 gaps. [src/core/window_pending_observation.c3](../src/core/window_pending_observation.c3), [src/core/window_pending_packets.c3](../src/core/window_pending_packets.c3), [src/ui/elements/timeout.c3](../src/ui/elements/timeout.c3), [docs/validation-pending-observation.md](../docs/validation-pending-observation.md), [tests/unit/pending_observation.c3](../tests/unit/pending_observation.c3) |
+| `AnyEntity::downcast` | partial | Entity is already type-erased; typed reads validate the concrete type at the call (Entity.read{T}). [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `AnyEntity::downgrade` | adapted | Entity.downgrade yields WeakEntity. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `AnyEntity::entity_id` | adapted | Entity.id(app) returns the EntityId. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `AnyEntity::entity_type` | partial | Type identity checked in typed reads; no public entity_type accessor on Entity (AnyView has one). [src/ui/view/any.c3](../src/ui/view/any.c3), [src/ui/view/any.c3](../src/ui/view/any.c3) |
+| `AnyWeakEntity::assert_released` | missing | No assert_released leak-test helper. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `AnyWeakEntity::entity_id` | adapted | WeakEntity carries a checked weak pin; id obtained after upgrade (Entity.id). [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `AnyWeakEntity::is_upgradable` | partial | Upgrade returns a fault when released; no bool probe. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `AnyWeakEntity::new_invalid` | missing | No invalid-weak constructor; zero value fails upgrade. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `AnyWeakEntity::upgrade` | adapted | WeakEntity.upgrade checked against store and cancel state. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `Entity::as_mut` | adapted | Entity.@as_mut scoped MutableBorrow replaces GpuiBorrow. [src/core/entity_borrow.c3](../src/core/entity_borrow.c3), [src/core/entity_borrow.c3](../src/core/entity_borrow.c3) |
+| `Entity::downgrade` | adapted | Entity.downgrade. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `Entity::entity_id` | adapted | Entity.id(app). [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `Entity::into_any` | adapted | Entity is already the erased handle; no conversion needed. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `Entity::read` | adapted | Entity.read{T}(app) copies a plain value; @read scopes borrowed access. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `Entity::read_with` | adapted | Entity.@read(app) scoped body. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `Entity::update` | adapted | Entity.@update(app) scoped body with Context. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `Entity::update_in` | partial | Window-scoped entity update is via window observer origins; no direct update_in method. [src/core/window_observation.c3](../src/core/window_observation.c3), [src/core/window_observation.c3](../src/core/window_observation.c3) |
+| `Entity::write` | adapted | Context.set / Context.adopt inside @update; MutableBorrow.set. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `WeakEntity::new_invalid` | missing | No invalid-weak constructor; zero value fails upgrade. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `WeakEntity::read_with` | adapted | WeakEntity.read{T}(app) upgrades then reads. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `WeakEntity::update` | partial | Upgrade then Entity.@update; no one-call weak update. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `WeakEntity::update_in` | partial | Upgrade then window-scoped update; no one-call weak update_in. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `WeakEntity::upgrade` | adapted | WeakEntity.upgrade. [src/core/entity.c3](../src/core/entity.c3), [src/core/entity.c3](../src/core/entity.c3) |
+| `Asset::load` | partial | assets::source Source.load/LoadContext cover byte loads; no generic keyed Asset trait. [src/assets/source/source.c3](../src/assets/source/source.c3), [src/assets/source/source.c3](../src/assets/source/source.c3) |
+| `AssetSource::list` | adapted | Source.list via ListContext. [src/assets/source/source.c3](../src/assets/source/source.c3), [src/assets/source/source.c3](../src/assets/source/source.c3) |
+| `AssetSource::load` | adapted | Source.load via LoadContext. [src/assets/source/source.c3](../src/assets/source/source.c3), [src/assets/source/source.c3](../src/assets/source/source.c3) |
+| `RenderImage::as_bytes` | partial | Owner.copy_rgba copies frame pixels; no borrowed byte view. [src/assets/image.c3](../src/assets/image.c3), [src/assets/image.c3](../src/assets/image.c3) |
+| `RenderImage::delay` | adapted | Owner.delay(frame). [src/assets/animation.c3](../src/assets/animation.c3), [src/assets/animation.c3](../src/assets/animation.c3) |
+| `RenderImage::frame_count` | adapted | Owner.frame_count. [src/assets/animation.c3](../src/assets/animation.c3), [src/assets/animation.c3](../src/assets/animation.c3) |
+| `RenderImage::new` | adapted | image::from_frames / rgba registry constructors. [src/assets/animation.c3](../src/assets/animation.c3), [src/assets/animation.c3](../src/assets/animation.c3) |
+| `RenderImage::size` | adapted | Owner.size(frame). [src/assets/image.c3](../src/assets/image.c3), [src/assets/image.c3](../src/assets/image.c3) |
 | `AnyElement::downcast_mut` | missing | AnyElement type-erased borrow is private (begin_borrow); only value_type() is public. [docs/api-audit/missing-batch3.md](../docs/api-audit/missing-batch3.md) |
 | `AnyElement::layout_as_root` | adapted | ManualElement.layout_as_root. [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3), [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3) |
 | `AnyElement::paint` | adapted | ManualElement.paint. [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3), [src/ui/dynamic/manual.c3](../src/ui/dynamic/manual.c3) |
@@ -1589,28 +1638,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 
 | Source | Owner and method | Conditions |
 |---|---|---|
-| [crates/gpui/src/app/async_context.rs:150](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L150) | `AsyncApp::refresh` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:159](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L159) | `AsyncApp::background_executor` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:165](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L165) | `AsyncApp::is_test` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:170](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L170) | `AsyncApp::foreground_executor` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:175](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L175) | `AsyncApp::update` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:184](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L184) | `AsyncApp::subscribe` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:199](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L199) | `AsyncApp::open_window` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:216](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L216) | `AsyncApp::spawn` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:229](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L229) | `AsyncApp::has_global` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:238](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L238) | `AsyncApp::read_global` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:248](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L248) | `AsyncApp::try_read_global` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:259](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L259) | `AsyncApp::read_default_global` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:273](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L273) | `AsyncApp::update_global` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:280](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L280) | `AsyncApp::on_drop` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:309](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L309) | `AsyncWindowContext::window_handle` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:314](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L314) | `AsyncWindowContext::update` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:322](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L322) | `AsyncWindowContext::update_root` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:332](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L332) | `AsyncWindowContext::on_next_frame` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:339](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L339) | `AsyncWindowContext::read_global` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:349](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L349) | `AsyncWindowContext::update_global` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:363](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L363) | `AsyncWindowContext::spawn` | unconditional lexical declaration |
-| [crates/gpui/src/app/async_context.rs:378](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/async_context.rs#L378) | `AsyncWindowContext::prompt` | unconditional lexical declaration |
 | [crates/gpui/src/app/bench_context.rs:118](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/bench_context.rs#L118) | `BenchReport::with_fps` | module gpui::app::bench_context: cfg ( feature = "bench-support" ) |
 | [crates/gpui/src/app/bench_context.rs:125](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/bench_context.rs#L125) | `BenchReport::with_frame_budget_nanos` | module gpui::app::bench_context: cfg ( feature = "bench-support" ) |
 | [crates/gpui/src/app/bench_context.rs:140](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/bench_context.rs#L140) | `BenchReport::metrics` | module gpui::app::bench_context: cfg ( feature = "bench-support" ) |
@@ -1679,29 +1706,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/app/context.rs:709](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/context.rs#L709) | `Context::on_action` | unconditional lexical declaration |
 | [crates/gpui/src/app/context.rs:726](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/context.rs#L726) | `Context::focus_self` | unconditional lexical declaration |
 | [crates/gpui/src/app/context.rs:739](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/context.rs#L739) | `Context::emit` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:378](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L378) | `AnyEntity::entity_id` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:384](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L384) | `AnyEntity::entity_type` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:390](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L390) | `AnyEntity::downgrade` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:400](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L400) | `AnyEntity::downcast` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:543](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L543) | `Entity::entity_id` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:549](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L549) | `Entity::downgrade` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:558](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L558) | `Entity::into_any` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:564](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L564) | `Entity::read` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:570](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L570) | `Entity::read_with` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:576](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L576) | `Entity::update` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:586](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L586) | `Entity::as_mut` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:592](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L592) | `Entity::write` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:602](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L602) | `Entity::update_in` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:678](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L678) | `AnyWeakEntity::entity_id` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:684](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L684) | `AnyWeakEntity::is_upgradable` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:694](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L694) | `AnyWeakEntity::upgrade` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:748](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L748) | `AnyWeakEntity::assert_released` | cfg ( any ( test , feature = "test-support" , gpui_leak_detection ) ) |
-| [crates/gpui/src/app/entity_map.rs:773](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L773) | `AnyWeakEntity::new_invalid` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:872](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L872) | `WeakEntity::upgrade` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:882](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L882) | `WeakEntity::update` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:898](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L898) | `WeakEntity::update_in` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:917](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L917) | `WeakEntity::read_with` | unconditional lexical declaration |
-| [crates/gpui/src/app/entity_map.rs:927](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/entity_map.rs#L927) | `WeakEntity::new_invalid` | unconditional lexical declaration |
 | [crates/gpui/src/app/headless_app_context.rs:51](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/headless_app_context.rs#L51) | `HeadlessAppContext::new` | module gpui::app::headless_app_context: cfg ( any ( test , feature = "test-support" ) ) |
 | [crates/gpui/src/app/headless_app_context.rs:56](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/headless_app_context.rs#L56) | `HeadlessAppContext::with_asset_source` | module gpui::app::headless_app_context: cfg ( any ( test , feature = "test-support" ) ) |
 | [crates/gpui/src/app/headless_app_context.rs:65](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/headless_app_context.rs#L65) | `HeadlessAppContext::with_platform` | module gpui::app::headless_app_context: cfg ( any ( test , feature = "test-support" ) ) |
@@ -1883,14 +1887,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/app/visual_test_context.rs:354](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/visual_test_context.rs#L354) | `VisualTestAppContext::wait_for` | module gpui::app::visual_test_context: cfg ( all ( target_os = "macos" , any ( test , feature = "test-support" ) ) ) |
 | [crates/gpui/src/app/visual_test_context.rs:384](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/visual_test_context.rs#L384) | `VisualTestAppContext::capture_screenshot` | module gpui::app::visual_test_context: cfg ( all ( target_os = "macos" , any ( test , feature = "test-support" ) ) ); cfg ( any ( test , feature = "test-support" ) ) |
 | [crates/gpui/src/app/visual_test_context.rs:390](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/app/visual_test_context.rs#L390) | `VisualTestAppContext::wait_for_animations` | module gpui::app::visual_test_context: cfg ( all ( target_os = "macos" , any ( test , feature = "test-support" ) ) ) |
-| [crates/gpui/src/asset_cache.rs:107](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/asset_cache.rs#L107) | `Asset::load` | unconditional lexical declaration |
-| [crates/gpui/src/assets.rs:15](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/assets.rs#L15) | `AssetSource::load` | unconditional lexical declaration |
-| [crates/gpui/src/assets.rs:18](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/assets.rs#L18) | `AssetSource::list` | unconditional lexical declaration |
-| [crates/gpui/src/assets.rs:61](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/assets.rs#L61) | `RenderImage::new` | unconditional lexical declaration |
-| [crates/gpui/src/assets.rs:72](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/assets.rs#L72) | `RenderImage::as_bytes` | unconditional lexical declaration |
-| [crates/gpui/src/assets.rs:79](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/assets.rs#L79) | `RenderImage::size` | unconditional lexical declaration |
-| [crates/gpui/src/assets.rs:96](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/assets.rs#L96) | `RenderImage::delay` | unconditional lexical declaration |
-| [crates/gpui/src/assets.rs:104](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/assets.rs#L104) | `RenderImage::frame_count` | unconditional lexical declaration |
 | [crates/gpui/src/color.rs:58](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L58) | `Rgba::blend` | unconditional lexical declaration |
 | [crates/gpui/src/color.rs:95](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L95) | `Rgba::alpha` | unconditional lexical declaration |
 | [crates/gpui/src/color.rs:126](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/color.rs#L126) | `Rgba::opacity` | unconditional lexical declaration |
