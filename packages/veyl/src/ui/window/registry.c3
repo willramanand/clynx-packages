@@ -127,7 +127,7 @@ fn void? Registry.close(&self)
 fn bool valid_bounds(ui::Rect bounds) @private => math::is_finite(bounds.x) && math::is_finite(bounds.y) &&
     math::is_finite(bounds.width) && math::is_finite(bounds.height) && bounds.width >= 0 && bounds.height >= 0 &&
     math::is_finite(bounds.x+bounds.width) && math::is_finite(bounds.y+bounds.height);
-fn AnyWindowHandle? Registry.create(&self, views::AnyView* root, ui::Rect bounds={0,0,960,640})
+fn AnyWindowHandle? Registry.create(&self, views::AnyView* root, ui::Rect bounds={0,0,960,640}, el::TreeLimits limits=el::DEFAULT_TREE_LIMITS)
 {
     registry_ok(self)!;
     if (self.mutating) return WINDOW_BUSY~;
@@ -140,7 +140,7 @@ fn AnyWindowHandle? Registry.create(&self, views::AnyView* root, ui::Rect bounds
     foreach (i,slot : self.slots) if (!slot.record && slot.generation != ulong::max) { free=(uint)i; break; }
     if (free == 64) return gpui::CAPACITY~;
     Record* record=mem::new(Record); defer catch mem::free(record);
-    record.tree.init(self.app)!;
+    record.tree.init(self.app, limits)!;
     record.bounds=bounds; record.dirty=true; record.root=root.take();
     Slot* slot=&self.slots[free]; slot.record=record; slot.generation++; slot.order=++self.order; self.count++;
     self.app.dirty=true;

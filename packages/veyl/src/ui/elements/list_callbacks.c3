@@ -3,10 +3,13 @@ import ui::list @public,ui::list::callbacks @public,ownership::lease @public,own
 alias lcb=module ui::list::callbacks;
 struct ListWheelEntry @private
 {ui::list::State model;lcb::ScrollHandler handler;ScrollData* scroll;lcb::ScrollEvent event;bool stop_tail;}
-struct ListWheelBatch @private {ListWheelEntry[LIMIT] entries;uint count;ScrollData*[LIMIT] touched;uint touched_count;}
+// One entry per scroll region on the target's ancestor chain, which is at most
+// one region per path level.
+const WHEEL_BATCH_LIMIT = DEPTH;
+struct ListWheelBatch @private {ListWheelEntry[WHEEL_BATCH_LIMIT] entries;uint count;ScrollData*[WHEEL_BATCH_LIMIT] touched;uint touched_count;}
 fn bool? list_callbacks_busy(Tree* tree) @private
 {
-    if(tree.state.tracked_count>LIMIT)return INVALID_ELEMENT~;
+    if(tree.state.tracked_count>tree.state.limits.nodes)return INVALID_ELEMENT~;
     foreach(tracked:tree.state.tracked[:tree.state.tracked_count])if(scroll_data(tracked.owner)!.list_callback_busy)return true;
     return false;
 }
@@ -36,7 +39,7 @@ fn void? list_wheel_plan(ListWheelBatch* batch,Tree* tree,ScrollRegion region,do
         if(resource.captured)return FRAME_BUSY~;
         // Source reset suppresses wheel callbacks until a new paint snapshot.
         if(resource.data.reset_revision!=scroll.variable_data.reset_revision){*permitted=false;model.release()!;return;}
-        if(batch.touched_count==LIMIT)return CAPACITY~;
+        if(batch.touched_count==WHEEL_BATCH_LIMIT)return CAPACITY~;
         batch.touched[batch.touched_count++]=scroll;
         if(!resource.scroll.value.registry){model.release()!;return;}
         lcb::Data* callback=lcb::handler_data(resource.scroll.value)!;
@@ -45,7 +48,7 @@ fn void? list_wheel_plan(ListWheelBatch* batch,Tree* tree,ScrollRegion region,do
         foreach(entry:batch.entries[:batch.count])if(entry.handler.value.registry==callback.registry)needed++;
         if(callback.registry.serial>ulong::max-needed)return gpui::GENERATION_EXHAUSTED~;
         if(tree.app.global_mutating)return gpui::GLOBAL_BUSY~;
-        if(batch.count==LIMIT)return CAPACITY~;
+        if(batch.count==WHEEL_BATCH_LIMIT)return CAPACITY~;
         ui::list::Position top;
         // The source handler closes over the actual prepaint offset, rather
         // than its mutable logical anchor (notably Bottom's count sentinel).

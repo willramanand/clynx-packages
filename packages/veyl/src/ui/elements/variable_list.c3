@@ -167,12 +167,12 @@ fn void? plan_variable(Frame frame, Node list) @private
         case ScrollRequest.ANCHOR: target_row=true;
         case ScrollRequest.KEY:
         {
-            Slot*? resolved=resolve(frame.tree,scroll.target);
+            Path*? resolved=resolve_path(frame.tree,scroll.target);
             if (catch resolved) { node.tracker_error=STALE_ELEMENT; break; }
-            Slot* target=resolved;
-            if (!path_ancestor(node.path,target.path) || target.path.depth < node.path.depth+2 ||
-                target.path.keys[node.path.depth] != (Key)model.identity) { node.tracker_error=STALE_ELEMENT; break; }
-            index=variable_find(model,(ulong)target.path.keys[node.path.depth+1]); target_row=true;
+            Path* target=resolved;
+            if (!path_ancestor(&node.path,target) || target.depth < node.path.depth+2 ||
+                target.keys[node.path.depth] != (Key)model.identity) { node.tracker_error=STALE_ELEMENT; break; }
+            index=variable_find(model,(ulong)target.keys[node.path.depth+1]); target_row=true;
             if (index == model.count) { node.tracker_error=STALE_ELEMENT; target_row=false; }
         }
         default:
@@ -221,7 +221,7 @@ macro void? @build_variable_rows(Frame self, Node list; @body(uint index, Node r
     uint extra=variable_extra_focus(node);
     uint rows=extra<data.count ? 1:0;
     for (uint i=node.variable_plan.first;i<node.variable_plan.end;i++) if (data.items[i].size.height > 0) rows++;
-    if (rows > LIMIT-state.node_count) return CAPACITY~;
+    if (rows > state.limits.nodes-state.node_count) return CAPACITY~;
     state.uniform_build=true; state.phase=Phase.BUILD;
     defer
     {
@@ -258,10 +258,10 @@ macro void? Frame.@variable_rows(self, Node list; @body(uint index, Node row))
 }
 fn void? validate_variable_coverage(State* state) @private
 {
-    foreach (index,node : state.nodes[:state.node_count])
+    foreach (index,&node : state.nodes[:state.node_count])
     {
         if (!node.variable || !node_displayed(state,(uint)index)) continue;
-        ui::Rect area=content_bounds(&node); uint first; uint end;
+        ui::Rect area=content_bounds(node); uint first; uint end;
         if (area.width != node.variable_plan.viewport.width || area.height != node.variable_plan.viewport.height) return LAYOUT_UNSTABLE~;
         variable_range(node.variable_capture.data,state.candidate[node.id.slot-1].offset,area.height,&first,&end);
         if (area.width > 0 && end > first && (first < node.variable_plan.first || end > node.variable_plan.end)) return LAYOUT_UNSTABLE~;

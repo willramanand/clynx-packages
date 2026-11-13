@@ -7,7 +7,9 @@ struct SemanticEntry @private
     sem::Owned* description;ElementId element;Path path;ui::Rect bounds;
     a11y::NodeId node,text_run;uint[] offsets;bool exposed,editable,disabled;
 }
-struct SemanticBank @private {SemanticEntry[LIMIT] entries;uint text_count;ulong epoch;}
+// `entries` is reserved to limits.nodes and committed through node_capacity
+// (grow_side_stores); `used` bounds the entries ever written.
+struct SemanticBank @private {SemanticEntry[] entries;uint used,text_count;ulong epoch;}
 struct SemanticTree @private
 {
     a11y::Store store;a11y::Frame frame;SemanticBank* current;SemanticBank* draft;
@@ -22,9 +24,13 @@ fn void? Tree.enable_accessibility(&self,String title="",bool force_disabled=fal
     if(state.semantics)return gpui::ALREADY_INITIALIZED~;
     if(self.app.global_mutating)return gpui::GLOBAL_BUSY~;
     if(title.len>a11y::PROPERTY_TEXT_LIMIT || !unicode::valid_utf8(title))return a11y::INVALID_PROPERTY~;
-    SemanticTree* runtime=mem::new(SemanticTree);defer catch mem::free(runtime);
+    SemanticTree* runtime=mem::new(SemanticTree);
+    defer catch {release_semantic_bank(runtime.current,state.limits);release_semantic_bank(runtime.draft,state.limits);mem::free(runtime);}
+    runtime.current=mem::new(SemanticBank);runtime.draft=mem::new(SemanticBank);
+    foreach(bank:(SemanticBank*[]){runtime.current,runtime.draft})
+    {@stable_reserve(bank.entries,state.limits.nodes)!;grow_semantic_bank(bank,state.node_capacity,state.limits)!;}
     runtime.store.init(self.app,force_disabled)!;
-    runtime.current=mem::new(SemanticBank);runtime.draft=mem::new(SemanticBank);runtime.next_node=1;
+    runtime.next_node=1;
     foreach(i,byte:title)runtime.title[i]=byte;runtime.title_length=(uint)title.len;state.semantics=runtime;
 }
 fn bool? Tree.request_accessibility(&self,bool requested)
@@ -64,10 +70,14 @@ fn void? Tree.copy_accessibility_snapshot(&self,a11y::Snapshot* output)
     if(!state.semantics)return a11y::NO_SNAPSHOT~;
     state.semantics.store.copy_snapshot(output)!;
 }
+fn void? grow_semantic_bank(SemanticBank* bank,sz count,TreeLimits limits) @private
+{@stable_ensure(bank.entries,count,limits.nodes)!;}
+fn void release_semantic_bank(SemanticBank* bank,TreeLimits limits) @private
+{if(!bank)return;@stable_release(bank.entries,limits.nodes);mem::free(bank);}
 fn void drop_semantic_bank(SemanticBank* bank) @private
 {
-    foreach(&entry:bank.entries){sem::drop_description(entry.description);mem::free(entry.offsets);}
-    *bank={};
+    foreach(&entry:bank.entries[:bank.used]){sem::drop_description(entry.description);mem::free(entry.offsets);}
+    @stable_clear(bank.entries,bank.used);bank.used=0;bank.text_count=0;bank.epoch=0;
 }
 fn void abort_semantics(State* state) @private
 {
@@ -88,6 +98,7 @@ fn void? begin_semantics(State* state,sem::SemanticRef root) @private
     defer catch abort_semantics(state);
     if(runtime.frame.store)
     {
+        if(!runtime.draft.used)runtime.draft.used=1;
         runtime.draft.entries[0].description=sem::copy_description(root,state.owner.app)!;
         if(runtime.draft.entries[0].description)runtime.draft.text_count=(uint)runtime.draft.entries[0].description.bytes.len;
     }
@@ -102,6 +113,7 @@ fn sem::Owned*? capture_semantics(State* state,sem::SemanticRef value) @private
 fn void admit_semantics(State* state,uint index,sem::Owned* description) @private
 {
     if(!state.semantics)return;
+    if(state.semantics.draft.used<=index)state.semantics.draft.used=index+1;
     state.semantics.draft.entries[index].description=description;
     if(description)state.semantics.draft.text_count+=(uint)description.bytes.len;
 }
@@ -112,7 +124,7 @@ fn void? close_semantics(State* state) @private
     if(runtime.building || runtime.delivering || runtime.store.state.delivering || runtime.store.state.draft)return FRAME_BUSY~;
     uint guard=enter_listener_tree(state.owner)!;defer leave_listener_tree(guard);
     runtime.store.close()!;drop_semantic_bank(runtime.draft);drop_semantic_bank(runtime.current);
-    mem::free(runtime.draft);mem::free(runtime.current);mem::free(runtime);state.semantics=null;
+    release_semantic_bank(runtime.draft,state.limits);release_semantic_bank(runtime.current,state.limits);mem::free(runtime);state.semantics=null;
 }
 fn bool semantic_cache_unsupported(State* state,uint index) @private
 {return !state.nodes[index].style.semantic_description.empty() || (state.nodes[index].cache.description && !state.nodes[index].cache.description.value.semantic_description.empty()) || (state.semantics && state.semantics.draft.entries[index].description!=null);}

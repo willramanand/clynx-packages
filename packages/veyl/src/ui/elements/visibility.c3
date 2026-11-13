@@ -18,8 +18,8 @@ fn bool node_visible(State* state,uint index) @private
     if(!state.has_hidden)return true;
     NodeData* node=&state.nodes[index];
     if(node.style.paint_visibility==Visibility.HIDDEN)return false;
-    foreach(ancestor:state.nodes[:state.node_count])
-        if(ancestor.style.paint_visibility==Visibility.HIDDEN && path_ancestor(ancestor.path,node.path))return false;
+    foreach (&ancestor:state.nodes[:state.node_count])
+        if(ancestor.style.paint_visibility==Visibility.HIDDEN && path_ancestor(&ancestor.path,&node.path))return false;
     return true;
 }
 fn bool node_displayed(State* state,uint index) @private
@@ -27,8 +27,8 @@ fn bool node_displayed(State* state,uint index) @private
     if(!state.has_no_display)return true;
     NodeData* node=&state.nodes[index];
     if(node.style.no_display)return false;
-    foreach(ancestor:state.nodes[:state.node_count])
-        if(ancestor.style.no_display && path_ancestor(ancestor.path,node.path))return false;
+    foreach (&ancestor:state.nodes[:state.node_count])
+        if(ancestor.style.no_display && path_ancestor(&ancestor.path,&node.path))return false;
     return true;
 }
 fn void clear_nondisplayed_layout(State* state) @private

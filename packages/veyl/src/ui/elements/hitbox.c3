@@ -6,8 +6,8 @@ module ui::elements;
 import ui, std::math, input, gpui @public;
 // TOOLTIP_UNSUPPORTED: a list or cached view admitted inside a tooltip body.
 excuse { NO_HITBOX, TOOLTIP_UNSUPPORTED }
-// HITBOX_LIMIT covers one hitbox per node plus custom prepaint insertions.
-const HITBOX_LIMIT = LIMIT * 2;
+// Hitboxes per frame: one per node plus custom prepaint insertions.
+fn sz hitbox_capacity(TreeLimits limits) @private => (sz)limits.nodes * 2;
 enum HitboxBehavior : uint
 {
     NORMAL,                    // Hovered with every other hitbox under the mouse.
@@ -21,16 +21,17 @@ fn bool HitboxId.equals(self, HitboxId other) => self.tree == other.tree && self
 fn bool HitboxId.present(self) => self.value != 0;
 struct Hitbox { HitboxId id; ui::Rect bounds, content_mask; HitboxBehavior behavior; }
 struct HitboxEntry @private { Hitbox box; ElementId element; uint node, seq, sub; ulong order; }
-struct HitTestRecord @private { HitboxId[HITBOX_LIMIT] ids; uint count, hover_count; }
+// `ids` is reserved to hitbox_capacity and grown in lockstep with the draft bank.
+struct HitTestRecord @private { HitboxId[] ids; uint count, hover_count; }
 struct HitboxStore @private
 {
-    HitboxEntry[HITBOX_LIMIT] current, draft;
+    HitboxEntry[] current, draft; // double buffer, swapped at commit
     uint current_count, draft_count, draft_seq;
     ulong next_id;
-    HitTestRecord mouse_test, draft_test;
+    HitTestRecord mouse_test, draft_test, query_test;
     bool draft_ready, keyboard;
     HitboxId captured;
-    InteractionNode[LIMIT] interactions, draft_interactions;
+    InteractionNode[] interactions, draft_interactions; // reserved to limits.nodes
     uint interaction_count, draft_interaction_count;
     uint tooltip_node; // draft tooltip anchored container index + 1
     uint tooltip_owner; // draft tooltip source node index + 1
@@ -40,16 +41,33 @@ struct HitboxStore @private
     gpui::Deferred hover_delivery;
     bool hover_retry, building_tooltip;
 }
-fn HitboxStore* ensure_hitboxes(State* state) @private
+fn void release_hitbox_buffers(HitboxStore* store, TreeLimits limits) @private
 {
-    if (!state.hitboxes) state.hitboxes=mem::new(HitboxStore);
-    return state.hitboxes;
+    sz boxes=hitbox_capacity(limits);
+    @stable_release(store.current,boxes); @stable_release(store.draft,boxes);
+    @stable_release(store.mouse_test.ids,boxes); @stable_release(store.draft_test.ids,boxes);
+    @stable_release(store.query_test.ids,boxes);
+    @stable_release(store.interactions,limits.nodes); @stable_release(store.draft_interactions,limits.nodes);
+}
+fn HitboxStore*? ensure_hitboxes(State* state) @private
+{
+    if (state.hitboxes) return state.hitboxes;
+    HitboxStore* store=mem::new(HitboxStore);
+    defer catch { release_hitbox_buffers(store,state.limits); mem::free(store); }
+    sz boxes=hitbox_capacity(state.limits);
+    @stable_reserve(store.current,boxes)!; @stable_reserve(store.draft,boxes)!;
+    @stable_reserve(store.mouse_test.ids,boxes)!; @stable_reserve(store.draft_test.ids,boxes)!;
+    @stable_reserve(store.query_test.ids,boxes)!;
+    @stable_reserve(store.interactions,state.limits.nodes)!; @stable_reserve(store.draft_interactions,state.limits.nodes)!;
+    state.hitboxes=store;
+    return store;
 }
 fn void close_hitboxes(State* state) @private
 {
     HitboxStore* store=state.hitboxes;
     if (!store) return;
     (void)store.hover_delivery.cancel();
+    release_hitbox_buffers(store,state.limits);
     mem::free(store); state.hitboxes=null;
 }
 // Pinned Frame::hit_test: reverse paint order; the first BLOCK_MOUSE_EXCEPT_SCROLL
@@ -100,18 +118,22 @@ fn void refresh_mouse_test(State* state) @private
     if (!store) return;
     hit_test(store.current[:store.current_count],state.pointer.x,state.pointer.y,&store.mouse_test);
 }
-fn void begin_hitboxes(State* state) @private
+fn void? begin_hitboxes(State* state) @private
 {
-    HitboxStore* store=ensure_hitboxes(state);
-    store.draft_count=0; store.draft_seq=0; store.draft_ready=false; store.draft_test={};
+    HitboxStore* store=ensure_hitboxes(state)!;
+    store.draft_count=0; store.draft_seq=0; store.draft_ready=false; store.draft_test.count=0; store.draft_test.hover_count=0;
     store.draft_interaction_count=0; store.draft_tooltip_present=false; store.draft_tooltip_source={};
     foreach (&node : state.nodes[:state.node_count]) node.hitbox={};
 }
 fn Hitbox? push_hitbox(State* state, uint node, ui::Rect bounds, ui::Rect mask, HitboxBehavior behavior, bool custom) @private
 {
-    HitboxStore* store=ensure_hitboxes(state);
+    HitboxStore* store=ensure_hitboxes(state)!;
     if (!finite_rect(bounds) || !finite_rect(mask) || (uint)behavior > 2) return INVALID_ELEMENT~;
-    if (store.draft_count == HITBOX_LIMIT) return CAPACITY~;
+    // Every bank and test record grows together, so hit_test never outruns its output.
+    sz boxes=hitbox_capacity(state.limits); sz need=(sz)store.draft_count+1;
+    @stable_ensure(store.draft,need,boxes)!; @stable_ensure(store.current,need,boxes)!;
+    @stable_ensure(store.mouse_test.ids,need,boxes)!; @stable_ensure(store.draft_test.ids,need,boxes)!;
+    @stable_ensure(store.query_test.ids,need,boxes)!;
     if (store.next_id == ulong::max) return GENERATION_EXHAUSTED~;
     uint seq; uint sub;
     if (custom)
@@ -144,7 +166,7 @@ fn void drop_subtree_hitboxes(State* state, uint root) @private
     for (uint i=0;i<store.draft_count;i++)
     {
         uint node=store.draft[i].node;
-        if (node == root || path_ancestor(state.nodes[root].path,state.nodes[node].path)) { state.nodes[node].hitbox={}; continue; }
+        if (node == root || path_ancestor(&state.nodes[root].path,&state.nodes[node].path)) { state.nodes[node].hitbox={}; continue; }
         store.draft[kept++]=store.draft[i];
     }
     store.draft_count=kept;
@@ -153,9 +175,10 @@ fn void drop_subtree_hitboxes(State* state, uint root) @private
 // rank, exactly like legacy hits, so the stack matches the painted overlay.
 fn void? finish_hitboxes(State* state) @private
 {
-    HitboxStore* store=ensure_hitboxes(state);
-    uint[LIMIT] sorted; uint count=deferred_round(state,sorted[..],false);
-    uint[LIMIT] ranks;
+    HitboxStore* store=ensure_hitboxes(state)!;
+    uint[] sorted=state.scratch_order; uint count=deferred_round(state,sorted,false);
+    uint[] ranks=state.scratch_rank;
+    @stable_clear(ranks,state.node_count);
     if (count)
     {
         for (uint index=0;index<state.node_count;index++)
@@ -179,8 +202,8 @@ fn void commit_hitboxes(State* state) @private
 {
     HitboxStore* store=state.hitboxes;
     if (!store) return;
-    store.current=store.draft; store.current_count=store.draft_count;
-    store.mouse_test=store.draft_test;
+    @stable_swap(store.current,store.draft); store.current_count=store.draft_count;
+    @stable_swap(store.mouse_test,store.draft_test);
     store.draft_ready=false;
     commit_interactions(state,store);
 }
@@ -188,7 +211,7 @@ fn void commit_hitboxes(State* state) @private
 // Window::dispatch_event + dispatch_mouse_event against the rendered frame).
 fn void? track_hit_event(State* state, input::Event event) @private
 {
-    HitboxStore* store=ensure_hitboxes(state);
+    HitboxStore* store=ensure_hitboxes(state)!;
     bool keyboard=store.keyboard;
     if (event.kind == input::Kind.KEY_DOWN) keyboard=true;
     if (event.kind == input::Kind.MOVE || event.kind == input::Kind.PRESS) keyboard=false;
@@ -234,7 +257,7 @@ fn bool? Tree.is_hovered_at(&self, HitboxId id, float x, float y)
     if (id.present() && id.tree != self.identity) return NO_HITBOX~;
     HitboxStore* store=state.hitboxes;
     if (!store) return false;
-    HitTestRecord* test=mem::new(HitTestRecord); defer mem::free(test);
+    HitTestRecord* test=&store.query_test;
     hit_test(store.current[:store.current_count],x,y,test);
     return test_hovers(test,id);
 }
@@ -275,7 +298,7 @@ fn void? Tree.capture_pointer(&self, HitboxId id)
 {
     State* state=validate_tree(self)!;
     if (!id.present() || id.tree != self.identity) return NO_HITBOX~;
-    ensure_hitboxes(state).captured=id;
+    ensure_hitboxes(state)!.captured=id;
     self.app.dirty=true;
 }
 fn void? Tree.release_pointer(&self)

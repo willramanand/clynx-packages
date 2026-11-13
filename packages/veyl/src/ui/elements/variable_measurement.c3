@@ -37,7 +37,7 @@ macro void? Frame.@measured_variable_rows(self, Node list; @body(Frame frame, ui
     VariableGoal goal=variable_goal(self,list)!;
     uint focused=node.variable_behavior.focused_index;
     bool[ui::list::ITEM_LIMIT] sampled; float previous_width=-1; uint samples=0;
-    uint budget=all ? ui::list::ITEM_LIMIT*2 : LIMIT;
+    uint budget=all ? ui::list::ITEM_LIMIT*2 : source.limits.nodes;
     for (uint pass=0;pass<=budget;pass++)
     {
         plan_variable(self,list)!;

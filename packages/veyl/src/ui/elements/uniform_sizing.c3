@@ -4,6 +4,8 @@
 // blob ad31cda493de9cbd6b7bc9a8bca60fa7288ac48e. No Rust text copied.
 module ui::elements;
 import ui, std::math;
+// Width/height fixed-point passes; the pre-1.5H node cap, kept as its own bound.
+const UNIFORM_SIZING_PASSES = 64;
 
 alias UniformSizing=ListSizing;
 fn float uniform_intrinsic_width(NodeData* node) @private
@@ -31,7 +33,7 @@ fn void? reconcile_uniform_measure(Frame source, Node list, Frame sample, Node r
     node.uniform_measurement.natural_width=natural_width;
     if (node.uniform_options.horizontal == UniformWidth.UNCONSTRAINED) node.uniform_measurement.width=natural_width;
     if (node.uniform_options.sizing == UniformSizing.INFER) relayout_measure_source(source)!;
-    for (uint pass=0;pass<LIMIT;pass++)
+    for (uint pass=0;pass<UNIFORM_SIZING_PASSES;pass++)
     {
         float width=uniform_row_width(node,content_bounds(node));
         State* temporary=validate_frame(sample)!;

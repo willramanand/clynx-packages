@@ -18,5 +18,5 @@ fn bool? Frame.mount_drag_preview(self,Node parent,Key key){
 fn void end_drag_preview(State* state) @private {if(state.drag_preview_registry){state.drag_preview_registry.previewing--;state.drag_preview_registry=null;}}
 fn bool terminal_drag_node(State* state,uint index) @private {
  if(!state.drag_preview_root)return false;uint root=state.drag_preview_root-1;
- return root==index||path_ancestor(state.nodes[root].path,state.nodes[index].path);
+ return root==index||path_ancestor(&state.nodes[root].path,&state.nodes[index].path);
 }

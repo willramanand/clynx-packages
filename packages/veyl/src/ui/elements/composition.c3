@@ -17,13 +17,13 @@ fn NamespaceAdmission? prepare_namespace(State* state, NamespaceKind kind, typei
         if (same_namespace(value,kind,value_type,entity)) return {value,(uint)i};
     }
     Namespace value={.value_type=value_type,.entity=entity,.kind=kind,.alive=true};
-    foreach (prior : state.namespaces)
+    foreach (&prior : state.namespaces)
     {
-        if (same_namespace(prior,kind,value_type,entity)) { value.token=prior.token; break; }
+        if (same_namespace(*prior,kind,value_type,entity)) { value.token=prior.token; break; }
     }
-    uint index=LIMIT;
+    uint index=uint::max;
     foreach (i,candidate : state.namespace_candidates) if (!candidate.alive) { index=(uint)i; break; }
-    if (index == LIMIT) return CAPACITY~;
+    if (index == uint::max) return CAPACITY~;
     if (!value.token)
     {
         if (state.namespace_serial == ulong::max) return GENERATION_EXHAUSTED~;

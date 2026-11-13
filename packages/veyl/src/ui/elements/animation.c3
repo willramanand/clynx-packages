@@ -26,7 +26,7 @@ fn void mark_animation_cache_volatile(State* state, Node parent) @private
             if (scope.state != state) continue;
             Path root=state.nodes[scope.root].path;
             Path path=state.nodes[parent.index].path;
-            if (path_equals(root,path) || path_ancestor(root,path)) state.nodes[scope.root].cache.volatile_read=true;
+            if (path_equals(&root,&path) || path_ancestor(&root,&path)) state.nodes[scope.root].cache.volatile_read=true;
         }
     }
 }

@@ -210,16 +210,16 @@ fn void? route_listener_event(State* state,input::Event event,listeners::Routing
             ElementId origin=captured_origin.slot?captured_origin:state.focused;
             if(!state.window_active || !origin.slot)return;
             Path target;
-            foreach(node:bank.nodes)if(node.id.equals(origin)){target=node.path;break;}
+            foreach(&node:bank.nodes[:bank.used])if(node.id.equals(origin)){target=node.path;break;}
             if(!target.depth)return;
             for(uint phase=0;phase<2;phase++)
             {
                 for(uint ordinal=0;ordinal<target.depth;ordinal++)
                 {
                     uint depth=phase==0 ? ordinal+1 : target.depth-ordinal;
-                    foreach(&node:bank.nodes)
+                    foreach(&node:bank.nodes[:bank.used])
                     {
-                        if(node.path.depth!=depth || (!path_equals(node.path,target) && !path_ancestor(node.path,target)))continue;
+                        if(node.path.depth!=depth || (!path_equals(&node.path,&target) && !path_ancestor(&node.path,&target)))continue;
                         if(key_node(state,node,event,(listeners::Phase)phase,route)!)return;
                     }
                 }
@@ -228,12 +228,12 @@ fn void? route_listener_event(State* state,input::Event event,listeners::Routing
             if(!state.window_active || !route.propagate)return;
             ElementId origin=captured_origin.slot?captured_origin:(state.focused.slot?state.focused:state.action_root);
             Path target;
-            foreach(node:bank.nodes)if(node.id.equals(origin)){target=node.path;break;}
+            foreach(&node:bank.nodes[:bank.used])if(node.id.equals(origin)){target=node.path;break;}
             for(uint depth=target.depth;depth>0;depth--)
             {
-                foreach(&node:bank.nodes)
+                foreach(&node:bank.nodes[:bank.used])
                 {
-                    if(!node.enabled || node.path.depth!=depth || (!path_equals(node.path,target) && !path_ancestor(node.path,target)))continue;
+                    if(!node.enabled || node.path.depth!=depth || (!path_equals(&node.path,&target) && !path_ancestor(&node.path,&target)))continue;
                     foreach(listener:node.owners.items[:node.owners.count])
                     {
                         if(listener.spec()!.kind!=listeners::Kind.MODIFIERS_CHANGED)continue;

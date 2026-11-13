@@ -228,12 +228,12 @@ fn Element Element.scroll_y(self) { self.scrolls = true; self.clips = true; retu
 fn Element Element.scroll_x(self) { self.scrolls_x = true; self.clips = true; return self; }
 fn Element Element.scroll_xy(self) => self.scroll_x().scroll_y();
 
-const LIMIT = 64;
-const DEPTH = 16;
 struct Path { Key[DEPTH] keys; ulong[DEPTH] namespaces; uint depth; }
+// Committed slot paths live in State.slot_paths; Slot stays small because
+// prepaint copies every committed slot into the candidate set.
 struct Slot
 {
-    Path path; ulong generation, activations;
+    ulong generation, activations;
     bool alive, scrollable, scrollable_x;
     float offset, scroll_max, text_scroll, scroll_min;
     float offset_x, scroll_max_x, scroll_min_x;
@@ -304,11 +304,31 @@ struct State @private
 {
     bool has_no_display;
     bool has_hidden;
+    // Any variable row retained as an off-screen focused row (prepaint).
+    bool has_retained_focus_rows;
     text::WindowTextSystem window_text; text::WindowTextTransaction text_transaction;
     text::TextSystem* text_parent; ulong text_binding; bool text_bound;
     ui::GlyphRenderContext glyph_context; text::SubpixelSettings glyph_settings; bool glyph_context_enabled;
+    // Per-frame caps and stable per-node buffers (storage.c3). Node-domain
+    // slices hold node_capacity elements, slot-domain slices slot_capacity.
+    TreeLimits limits;
+    uint node_capacity, slot_capacity;
     TextLayoutUse[TEXT_USE_LIMIT] text_uses; uint text_use_count;
-    text::LineLayoutIndex[LIMIT] callback_text_start; bool[LIMIT] callback_text_active;
+    text::LineLayoutIndex[] callback_text_start; bool[] callback_text_active;
+    // Node-domain scratch reused by deferred ordering, hitbox ranking, scroll
+    // publication, layout and view-cache passes; never live across calls.
+    uint[] scratch_order, scratch_rank, scratch_index, scratch_paint;
+    float[] scratch_x, scratch_y;
+    bool[] scratch_flag;
+    uint[] slot_lookup; // open-addressing path hash -> committed slot + 1
+    bool[] candidate_fresh; // candidate slot assigned a new generation this frame
+    uint[] slot_scratch; // slot -> bank position + 1; all zero between uses
+    bool[] scroll_changed; float[] scroll_offset_x, scroll_offset_y; // Tree.scroll_by per-slot scratch
+    // Layout pass scratch (one pass at a time: the engine is shared per tree).
+    ui::layout::LayoutId[] layout_ids, layout_arena; bool[] layout_included; uint[] layout_source;
+    ui::layout::Style[] layout_styles; // request_frame_node per-level styles (limits.depth)
+    SiblingKey[] sibling_keys; uint sibling_stamp; // Frame.add duplicate-key index (storage.c3)
+    uint slot_cursor;
     ui::drag::Point drag_preview_position;
     uint drag_preview_root;ui::drag::Registry* drag_preview_registry;
     CursorTree* cursors;
@@ -326,7 +346,7 @@ struct State @private
     uint compose_depth;
     ulong compose_serial, namespace_serial;
     bool compose_failed;
-    Namespace[LIMIT] namespaces, namespace_candidates;
+    Namespace[] namespaces, namespace_candidates;
     ui::layout::Registry layout_registry;
     ui::layout::Engine layout_engine;
     bool active, layout_dirty, measurement, measure_max_width;
@@ -334,44 +354,47 @@ struct State @private
     bool uniform_build, uniform_wrapper;
     uint uniform_row;
     bool candidate_started;
-    bool[LIMIT] reserved_candidates;
+    bool[] reserved_candidates;
     Phase phase;
     ulong epoch, committed_epoch;
-    NodeData[LIMIT] nodes;
+    NodeData[] nodes;
     uint node_count;
-    char[4096] text;
-    char[4096] committed_text;
+    // Text arenas hold limits.text_bytes; commit swaps them, so the committed
+    // arena keeps the last published frame's bytes.
+    char[] text;
+    char[] committed_text;
     sz text_count;
-    ui::BoxShadow[ui::SHADOW_CAPACITY] shadow_styles;
+    ui::BoxShadow[] shadow_styles;
     sz shadow_count;
-    Slot[LIMIT] slots, candidate;
-    ulong[LIMIT] issued; // generations consumed by aborted frames must never revive
-    Hit[LIMIT] hits, candidate_hits;
+    Slot[] slots, candidate;
+    Path[] slot_paths; // committed path per slot
+    ulong[] issued; // generations consumed by aborted frames must never revive
+    Hit[] hits, candidate_hits;
     uint hit_count, candidate_hit_count;
-    ScrollRegion[LIMIT] scroll_regions, candidate_scroll_regions;
+    ScrollRegion[] scroll_regions, candidate_scroll_regions;
     uint scroll_count, candidate_scroll_count;
-    TrackedScroll[LIMIT] tracked;
+    TrackedScroll[] tracked;
     uint tracked_count;
-    FocusEntry[LIMIT] focus_entries, candidate_focus;
+    FocusEntry[] focus_entries, candidate_focus;
     uint focus_count, candidate_focus_count;
-    TrackedFocus[LIMIT] tracked_focus;
+    TrackedFocus[] tracked_focus, retired_focus;
     uint tracked_focus_count;
     gpui::WeakFocusHandle logical_focus;
     gpui::FocusSnapshot committed_focus_snapshot,staged_focus_snapshot;
     bool focus_disabled;
     TabOrder* tab_order;
-    ElementId[LIMIT] focus_scopes,candidate_focus_scopes;
+    ElementId[] focus_scopes,candidate_focus_scopes;
     uint focus_scope_count,candidate_focus_scope_count;
     FocusTrapEntry[DEPTH] focus_traps;
     uint focus_trap_count;
     ulong focus_trap_serial;
-    TextField[LIMIT] fields, candidate_fields;
+    TextField[] fields, candidate_fields;
     uint field_count, candidate_field_count;
     ElementId focused;
     ElementId action_root;
-    ActionNode[LIMIT] actions, candidate_actions;
+    ActionNode[] actions, candidate_actions;
     uint action_count, candidate_action_count;
-    input::context::KeyContext[LIMIT] named_contexts, candidate_named_contexts;
+    input::context::KeyContext[] named_contexts, candidate_named_contexts;
     KeyArm key_arm;
     ChordState chords;
     ChordRetire chord_retire;void* chord_retire_context;
@@ -464,13 +487,19 @@ fn State*? validate_tree(Tree* tree) @private
     sync_owned_focus(tree.state);
     return tree.state;
 }
-fn void? Tree.init(&self, gpui::App* app)
+// `limits` caps every frame of this tree; buffers commit on demand up to them.
+fn void? Tree.init(&self, gpui::App* app, TreeLimits limits = DEFAULT_TREE_LIMITS)
 {
     if (self.anchor) return gpui::ALREADY_INITIALIZED~;
+    if (!limits.valid()) return INVALID_ELEMENT~;
     if (next_tree_identity == ulong::max) return GENERATION_EXHAUSTED~;
     gpui::attach_resource(app)!;
     defer catch gpui::detach_resource(app);
     State* state=mem::new(State); defer catch mem::free(state);
+    state.limits=limits;
+    defer catch release_tree_storage(state);
+    reserve_tree_storage(state)!;
+    grow_node_domain(state,1)!; grow_slot_domain(state,1)!;
     state.layout_registry.init(app)!; defer catch state.layout_registry.close()!!;
     state.layout_engine=state.layout_registry.create()!;
     self.anchor = self; self.app = app; self.app_identity = app.identity;
@@ -478,7 +507,6 @@ fn void? Tree.init(&self, gpui::App* app)
     self.state = state;
     state.owner=self;
     state.device_scale=1;
-    state.tab_order=mem::new(TabOrder);
     self.state.window_active = true;
     self.state.binding_generation = 1;
     self.state.chords.resolver.timeout_ms = 1000;
@@ -512,9 +540,9 @@ fn void? Tree.close(&self)
     unbind_scrolls(self);
     drop_focus_bindings(state);
     state.layout_engine.release()!; state.layout_registry.close()!;
-    mem::free(state.tab_order);
     state.scene.images.close()!; state.staging.images.close()!;
-    mem::free(state.scene); mem::free(state.staging); mem::free(state);
+    mem::free(state.scene); mem::free(state.staging);
+    release_tree_storage(state); mem::free(state);
     self.state = null;
     gpui::detach_resource(self.app);
 }
@@ -539,20 +567,32 @@ fn NodeData*? validate_node(Frame frame, Node node) @private
     if (node.frame.tree != frame.tree || node.frame.epoch != frame.epoch || node.index >= state.node_count) return STALE_NODE~;
     if (state.compose_depth && state.phase == Phase.BUILD)
     {
-        Path root=state.nodes[state.compose_stack[state.compose_depth-1].root].path;
-        Path target=state.nodes[node.index].path;
+        Path* root=&state.nodes[state.compose_stack[state.compose_depth-1].root].path;
+        Path* target=&state.nodes[node.index].path;
         if (!path_equals(root,target) && !path_ancestor(root,target)) return WRONG_PHASE~;
     }
     return &state.nodes[node.index];
 }
-fn bool path_equals(Path a, Path b) @private
+// Path helpers take pointers: a Path is DEPTH*16 bytes and recursion-heavy
+// passes must not copy it per call.
+fn bool path_equals(Path* a, Path* b) @private
 {
     if (a.depth != b.depth) return false;
-    for (uint i = 0; i < a.depth; i++) if (!path_segment_equal(a,b,i)) return false;
+    for (uint i = a.depth; i > 0; i--) if (!path_segment_equal(a,b,i-1)) return false;
     return true;
 }
-fn bool path_segment_equal(Path a, Path b, uint i) @private => a.keys[i] == b.keys[i] && a.namespaces[i] == b.namespaces[i];
-fn bool path_keys_equal(Path a, Path b) @private
+fn bool path_segment_equal(Path* a, Path* b, uint i) @private => a.keys[i] == b.keys[i] && a.namespaces[i] == b.namespaces[i];
+fn ulong path_hash(Path* path) @private
+{
+    ulong hash=0xcbf29ce484222325UL ^ path.depth;
+    for (uint i=0;i<path.depth;i++)
+    {
+        hash=(hash ^ (ulong)path.keys[i]) * 0x100000001b3UL;
+        hash=(hash ^ path.namespaces[i]) * 0x100000001b3UL;
+    }
+    return hash ^ (hash >> 29);
+}
+fn bool path_keys_equal(Path* a, Path* b) @private
 {
     if (a.depth != b.depth) return false;
     for (uint i=0;i < a.depth;i++) if (a.keys[i] != b.keys[i]) return false;
@@ -603,8 +643,9 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     text::TextRuns styled;
     if (root.rich) styled=root.hard_text ? text::paragraph_styles(root.text,root.styled_runs)! : text::text_runs(root.text,root.styled_runs)!;
     normalize_typography(&root,&runs,&styled)!;
-    if (root.text.len > state.text.len) return CAPACITY~;
+    if (root.text.len > state.limits.text_bytes || root.shadow_styles.len > shadow_capacity(state.limits)) return CAPACITY~;
     if (state.epoch == ulong::max) return GENERATION_EXHAUSTED~;
+    grow_text(state,root.text.len)!; grow_shadows(state,root.shadow_styles.len)!;
     begin_tree_text(state)!;
     defer catch state.text_transaction.dispose();
     state.staging.images.reset()!;
@@ -632,13 +673,15 @@ fn Frame? begin(Tree* tree, ui::Rect viewport, Element root) @private
     reset_listener_draft(state,&listeners,&input_handler)!;
     state.epoch++; state.active = true; state.phase = Phase.BUILD;
     state.custom_failed=false;
-    state.compose_failed=false; state.compose_depth=0; state.namespace_candidates={};
+    state.compose_failed=false; state.compose_depth=0; @stable_clear(state.namespace_candidates,state.namespace_candidates.len);
     state.drag_preview_root=0;state.drag_preview_registry=null;
+    begin_sibling_keys(state);
     state.node_count = 1; state.text_count = 0; state.shadow_count=0; state.uniform_build = false; state.uniform_wrapper = false;
-    state.candidate_started=false; state.reserved_candidates={};
+    state.candidate_started=false; @stable_clear(state.reserved_candidates,state.reserved_candidates.len);
     state.nodes[0] = {};
     state.has_no_display=false;
     state.has_hidden=false;
+    state.has_retained_focus_rows=false;
     state.nodes[0].tracker=tracker;
     state.nodes[0].focus_tracker=focus_tracker.take();
     copy_description(state, &state.nodes[0], root, image_run,runs,styled);
@@ -690,8 +733,8 @@ fn Node? Frame.add(self, Node parent, Element element)
     if (owner.uniform_deco_group && !state.uniform_wrapper) return WRONG_PHASE~;
     if (owner.uniform_deco_root && !state.uniform_wrapper && !(state.uniform_build && state.uniform_row == parent.index)) return WRONG_PHASE~;
     if (state.uniform_build && !state.uniform_wrapper &&
-        !path_equals(state.nodes[state.uniform_row].path,owner.path) &&
-        !path_ancestor(state.nodes[state.uniform_row].path,owner.path)) return WRONG_PHASE~;
+        !path_equals(&state.nodes[state.uniform_row].path,&owner.path) &&
+        !path_ancestor(&state.nodes[state.uniform_row].path,&owner.path)) return WRONG_PHASE~;
     if (!owner.style.is_container || !valid_element(element)) return INVALID_ELEMENT~;
     element.hard_text=false;
     if (element.shaped)
@@ -707,12 +750,16 @@ fn Node? Frame.add(self, Node parent, Element element)
     text::TextRuns styled;
     if (element.rich) styled=element.hard_text ? text::paragraph_styles(element.text,element.styled_runs)! : text::text_runs(element.text,element.styled_runs)!;
     normalize_typography(&element,&runs,&styled)!;
-    for (uint child = owner.first_child; child; child = state.nodes[child - 1].next_sibling)
-    {
-        if (state.nodes[child - 1].style.key == element.key) return DUPLICATE_KEY~;
-    }
+    if (sibling_key_taken(state, parent.index, element.key)) return DUPLICATE_KEY~;
     if (!parent.index && element.key == TOOLTIP_KEY && !(state.hitboxes && state.hitboxes.building_tooltip)) return INVALID_ELEMENT~;
-    if (state.node_count == LIMIT || owner.path.depth == DEPTH || element.text.len > state.text.len - state.text_count || element.shadow_styles.len>state.shadow_styles.len-state.shadow_count) return CAPACITY~;
+    // Cap admission precedes every capture and mutation, so a refused add
+    // leaves the frame unchanged and still usable.
+    if (state.node_count >= state.limits.nodes || owner.path.depth >= state.limits.depth ||
+        (sz)element.text.len > state.limits.text_bytes - state.text_count ||
+        (sz)element.shadow_styles.len > shadow_capacity(state.limits) - state.shadow_count) return CAPACITY~;
+    grow_node_domain(state,state.node_count+1)!;
+    grow_text(state,state.text_count+element.text.len)!;
+    grow_shadows(state,state.shadow_count+element.shadow_styles.len)!;
     ScrollHandle tracker;
     if (element.has_tracker)
     {
@@ -732,6 +779,9 @@ fn Node? Frame.add(self, Node parent, Element element)
     ui::input_handler::Handler input_handler=clone_input_handler(element.text_input_handler,self.tree.app)!;
     defer input_handler.dispose();
     ui::accessibility::Owned* semantic=capture_semantics(state,element.semantic_description)!;
+    defer catch {if(semantic)ui::accessibility::drop_description(semantic);}
+    // The listener banks exist before the node is admitted; nothing below fails.
+    if (listeners.count || input_handler.registry) (void)ensure_listener_tree(state)!;
     uint index = state.node_count++;
     admit_semantics(state,index,semantic);
     publish_listener_node(state,index,&listeners,&input_handler);
@@ -746,13 +796,17 @@ fn Node? Frame.add(self, Node parent, Element element)
     if (owner.last_child) { state.nodes[owner.last_child - 1].next_sibling = index + 1; }
     else { owner.first_child = index + 1; }
     owner.last_child = index + 1;
+    insert_sibling_key(state, parent.index, element.key);
     return {self, index};
 }
-fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect inherited, uint scroll_parent) @private
+// prepare_regions recurses once per tree level; the per-node work lives in
+// prepare_region_node (@noinline) so the recursive frame stays small.
+// Returns false when the node's children are not walked here.
+fn bool? prepare_region_node(State* state, uint index, ScrollDelta* shift_io, ui::Rect inherited, uint* scroll_parent_io, ui::Rect* child_clip_out, ScrollDelta* child_shift_out) @noinline @private
 {
     NodeData* node = &state.nodes[index];
-    if (!node_displayed(state,index)) return;
-    if (capture_deferred_region(state,index,shift,inherited,scroll_parent)!) return;
+    ScrollDelta shift=*shift_io; uint scroll_parent=*scroll_parent_io;
+    if (capture_deferred_region(state,index,shift,inherited,scroll_parent)!) return false;
     node.bounds = node.layout_bounds;
     node.bounds.x -= shift.x; node.bounds.y -= shift.y;
     if (!finite_rect(node.bounds)) return INVALID_ELEMENT~;
@@ -793,6 +847,15 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
         child_shift.y += (float)((double)slot.offset-virtual_base(node));
         if (!math::is_finite(child_shift.x) || !math::is_finite(child_shift.y)) return INVALID_ELEMENT~;
     }
+    *shift_io=shift; *scroll_parent_io=scroll_parent; *child_clip_out=child_clip; *child_shift_out=child_shift;
+    return true;
+}
+fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect inherited, uint scroll_parent) @private
+{
+    if (!node_displayed(state,index)) return;
+    ui::Rect child_clip; ScrollDelta child_shift;
+    if (!prepare_region_node(state,index,&shift,inherited,&scroll_parent,&child_clip,&child_shift)!) return;
+    NodeData* node = &state.nodes[index];
     for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
     {
         if (state.nodes[child-1].uniform_deco_group) continue;
@@ -807,7 +870,7 @@ fn void? Frame.prepaint(self)
 {
     State* state = require_phase(self, Phase.LAYOUT)!;
     if (state.measurement) return WRONG_PHASE~;
-    foreach (index,node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && ((node.uniform && !node.uniform_ready) || (node.variable && !node.variable_ready))) return WRONG_PHASE~;
+    foreach (index,&node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && ((node.uniform && !node.uniform_ready) || (node.variable && !node.variable_ready))) return WRONG_PHASE~;
     ui::views::resolve_cache_roots(self)!;
     materialize_container_queries(state)!;
     prepare_interactions(self)!;
@@ -840,7 +903,7 @@ fn void? Frame.prepaint(self)
     state.candidate_focus_scope_count = 0;
     state.candidate_field_count = 0;
     state.candidate_action_count = 0;
-    foreach (index,node : state.nodes[:state.node_count])
+    foreach (index,&node : state.nodes[:state.node_count])
     {
         if (node_displayed(state,(uint)index) && node_visible(state,(uint)index) && !node.style.disabled && (node.style.action_listener_count || node.style.context_tag || node.context_index))
         {
@@ -849,7 +912,8 @@ fn void? Frame.prepaint(self)
                 .named_index = node.context_index};
         }
     }
-    begin_hitboxes(state);
+    begin_hitboxes(state)!;
+    refresh_retained_focus_rows(state);
     prepare_regions(state, 0, {}, state.nodes[0].layout_bounds, 0)!;
     prepare_deferred_regions(state)!;
     order_deferred_hits(state);
@@ -863,15 +927,14 @@ fn Hit hit_at(Hit[] hits, float x, float y) @private
     for (sz i = hits.len; i > 0; i--) if (hits[i - 1].bounds.contains(x, y)) return hits[i - 1];
     return {};
 }
-fn void? paint_node(State* state, uint index) @private
+// paint_node recurses once per tree level, so its frame holds only the clip
+// scope and scalars; the per-node work lives in @noinline helpers.
+fn bool? paint_node_open(State* state, uint index, float inherited, float* opacity_out, sz* own_first_out) @noinline @private
 {
     NodeData* node = &state.nodes[index];
-    if (!node_displayed(state,index) || !node_visible(state,index)) return;
-    if (node.deferred.enabled && !node.deferred.painting) return;
-    if(begin_cache_paint(state,index)!)return;
-    defer end_cache_paint(state,index);
-    float opacity=inherited_opacity(state,index);
+    float opacity=inherited*element_opacity(&node.style);
     sz own_first=state.staging.count;
+    *opacity_out=opacity; *own_first_out=own_first;
     if (node.shadow_clip_bounds.width && node.shadow_clip_bounds.height)
     {
         state.staging.@clip(node.shadow_clip_bounds)
@@ -884,10 +947,14 @@ fn void? paint_node(State* state, uint index) @private
             }
         }!;
     }
-    if (!node.clip_bounds.width || !node.clip_bounds.height) { ui::fade_quads(state.staging,own_first,opacity); return; }
+    if (!node.clip_bounds.width || !node.clip_bounds.height) { ui::fade_quads(state.staging,own_first,opacity); return false; }
     paint_listeners(state,index);
     register_tab_node(state,index);
-    state.staging.@clip(node.clip_bounds)
+    return true;
+}
+fn void? paint_node_own(State* state, uint index, float opacity, sz own_first) @noinline @private
+{
+    NodeData* node = &state.nodes[index];
     {
         if (node.style.has_background)
         {
@@ -924,29 +991,48 @@ fn void? paint_node(State* state, uint index) @private
         paint_text(state, node)!;
         paint_custom(state,index)!;
         ui::fade_quads(state.staging,own_first,opacity);
+    }
+}
+fn void? paint_node_focus(State* state, uint index, float opacity) @noinline @private
+{
+    sz focus_first=state.staging.count;
+    paint_focus(state, &state.nodes[index])!;
+    ui::fade_quads(state.staging,focus_first,opacity);
+}
+// `inherited` is the product of the ancestors' opacity (1 at the root).
+fn void? paint_node(State* state, uint index, float inherited) @private
+{
+    NodeData* node = &state.nodes[index];
+    if (!node_displayed(state,index) || !node_visible(state,index)) return;
+    if (node.deferred.enabled && !node.deferred.painting) return;
+    if(begin_cache_paint(state,index)!)return;
+    defer end_cache_paint(state,index);
+    float opacity; sz own_first;
+    if (!paint_node_open(state,index,inherited,&opacity,&own_first)!) return;
+    state.staging.@clip(node.clip_bounds)
+    {
+        paint_node_own(state,index,opacity,own_first)!;
         for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
         {
-            if (!state.nodes[child-1].uniform_deco_group) paint_node(state,child-1)!;
+            if (!state.nodes[child-1].uniform_deco_group) paint_node(state,child-1,opacity)!;
         }
         for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
         {
-            if (state.nodes[child-1].uniform_deco_group) paint_node(state,child-1)!;
+            if (state.nodes[child-1].uniform_deco_group) paint_node(state,child-1,opacity)!;
         }
-        sz focus_first=state.staging.count;
-        paint_focus(state, node)!;
-        ui::fade_quads(state.staging,focus_first,opacity);
+        paint_node_focus(state,index,opacity)!;
     }!;
 }
 fn void? Frame.paint(self)
 {
     State* state = require_phase(self, Phase.PREPAINT)!;
     defer catch reset_failed_tooltip(state);
-    foreach (index,node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && node.uniform_deco_root && !node.uniform_deco_ready) return WRONG_PHASE~;
+    foreach (index,&node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && node.uniform_deco_root && !node.uniform_deco_ready) return WRONG_PHASE~;
     state.staging.reset();
-    prepare_cursor_nodes(state);
+    prepare_cursor_nodes(state)!;
     prepare_listener_nodes(state);
-    begin_tab_order(state);
-    paint_node(state, 0)!;
+    begin_tab_order(state)!;
+    paint_node(state, 0, 1)!;
     paint_deferred_nodes(state)!;
     finish_cursor_nodes(state)!;
     complete_tab_order(state);
@@ -957,10 +1043,16 @@ fn void? Frame.paint(self)
 fn Slot*? resolve(Tree* tree, ElementId id) @private
 {
     State* state = validate_tree(tree)!;
-    if (id.tree != tree.identity || !id.slot || id.slot > LIMIT) return STALE_ELEMENT~;
+    if (id.tree != tree.identity || !id.slot || id.slot > state.slot_capacity) return STALE_ELEMENT~;
     Slot* slot = &state.slots[id.slot - 1];
     if (!slot.alive || slot.generation != id.generation) return STALE_ELEMENT~;
     return slot;
+}
+// Committed path of a live slot (slot_paths is parallel to slots).
+fn Path*? resolve_path(Tree* tree, ElementId id) @private
+{
+    (void)resolve(tree, id)!;
+    return &tree.state.slot_paths[id.slot - 1];
 }
 fn void? Frame.commit(self)
 {
@@ -968,16 +1060,17 @@ fn void? Frame.commit(self)
     defer catch reset_failed_tooltip(state);
     uint listener_guard=64;
     bool retires_capture=false;
-    foreach(node:state.nodes[:state.node_count])if(node.variable_capture){retires_capture=true;break;}
+    foreach (&node:state.nodes[:state.node_count])if(node.variable_capture){retires_capture=true;break;}
     if(state.listeners || state.semantics || retires_capture)listener_guard=enter_listener_tree(self.tree)!;
     defer {if(listener_guard<64)leave_listener_tree(listener_guard);}
     prepare_semantics(state)!;
-    stage_focus_snapshot(state);
+    stage_focus_snapshot(state)!;
+    reserve_scroll_children(state)!;
     drop_customs(state);
     if(state.text_transaction.active)state.text_transaction.preflight_commit()!;
     if(state.text_transaction.active)state.text_transaction.commit()!!;
-    state.namespaces=state.namespace_candidates;
-    foreach (index, slot : state.candidate)
+    state.namespaces[:state.namespace_candidates.len]=state.namespace_candidates[..];
+    foreach (index, &slot : state.candidate[:state.slot_capacity])
     {
         if (slot.alive && slot.generation == state.slots[index].generation &&
             (slot.offset != state.slots[index].offset || slot.offset_x != state.slots[index].offset_x))
@@ -988,20 +1081,30 @@ fn void? Frame.commit(self)
         }
     }
     publish_scrolls(self.tree);
-    state.slots = state.candidate;
-    state.hits = state.candidate_hits; state.hit_count = state.candidate_hit_count;
-    state.scroll_regions = state.candidate_scroll_regions; state.scroll_count = state.candidate_scroll_count;
-    state.focus_entries = state.candidate_focus; state.focus_count = state.candidate_focus_count;
+    // Committed buffers receive element copies of the candidate prefix; the
+    // slices themselves (reservations) never move between the two sets.
+    state.slots[:state.slot_capacity] = state.candidate[:state.slot_capacity];
+    foreach (&node : state.nodes[:state.node_count])
+    {
+        uint slot=node.id.slot;
+        if (slot && state.candidate_fresh[slot-1]) { state.slot_paths[slot-1]=node.path; state.candidate_fresh[slot-1]=false; }
+    }
+    state.hits[:state.candidate_hit_count] = state.candidate_hits[:state.candidate_hit_count]; state.hit_count = state.candidate_hit_count;
+    state.scroll_regions[:state.candidate_scroll_count] = state.candidate_scroll_regions[:state.candidate_scroll_count]; state.scroll_count = state.candidate_scroll_count;
+    state.focus_entries[:state.candidate_focus_count] = state.candidate_focus[:state.candidate_focus_count]; state.focus_count = state.candidate_focus_count;
     commit_tab_order(state);
-    state.focus_scopes=state.candidate_focus_scopes; state.focus_scope_count=state.candidate_focus_scope_count;
-    state.fields = state.candidate_fields; state.field_count = state.candidate_field_count;
-    state.actions = state.candidate_actions; state.action_count = state.candidate_action_count;
-    state.named_contexts = state.candidate_named_contexts;
+    state.focus_scopes[:state.candidate_focus_scope_count]=state.candidate_focus_scopes[:state.candidate_focus_scope_count]; state.focus_scope_count=state.candidate_focus_scope_count;
+    state.fields[:state.candidate_field_count] = state.candidate_fields[:state.candidate_field_count]; state.field_count = state.candidate_field_count;
+    state.actions[:state.candidate_action_count] = state.candidate_actions[:state.candidate_action_count]; state.action_count = state.candidate_action_count;
+    // Candidate contexts are read only at indices this frame wrote, so swap.
+    input::context::KeyContext[] prior_contexts = state.named_contexts;
+    state.named_contexts = state.candidate_named_contexts; state.candidate_named_contexts = prior_contexts;
     state.action_root = state.nodes[0].id; state.committed_epoch = self.epoch;
     commit_listeners(state);
     commit_hitboxes(state);
     commit_cursors(state);
-    state.committed_text = state.text;
+    // Swap the arenas: the next frame rewrites `text` from offset zero.
+    char[] published = state.committed_text; state.committed_text = state.text; state.text = published;
     publish_focus_bindings(state);
     commit_focus_scopes(state);
     FocusEntry focused = focus_entry(state.focus_entries[:state.focus_count], state.focused);
@@ -1043,11 +1146,14 @@ fn ElementId? Tree.find(&self, Key[] keys)
 {
     State* state = validate_tree(self)!;
     if (!keys.len || keys.len > DEPTH) return STALE_ELEMENT~;
-    Path path = {.depth = (uint)keys.len};
-    foreach (index, key : keys) path.keys[index] = key;
-    foreach (index, slot : state.slots)
+    foreach (index, &slot : state.slots[:state.slot_capacity])
     {
-        if (slot.alive && path_keys_equal(slot.path, path)) return {self.identity, slot.generation, (uint)index + 1};
+        if (!slot.alive) continue;
+        Path* path=&state.slot_paths[index];
+        if (path.depth != keys.len) continue;
+        bool same=true;
+        foreach (depth, key : keys) if (path.keys[depth] != key) { same=false; break; }
+        if (same) return {self.identity, slot.generation, (uint)index + 1};
     }
     return STALE_ELEMENT~;
 }

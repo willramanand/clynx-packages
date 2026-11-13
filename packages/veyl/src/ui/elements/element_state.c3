@@ -123,7 +123,7 @@ fn bool state_entry_reused(State* state, uint[] reused, StateEntry* entry) @priv
     foreach (index : reused)
     {
         Path path=state.nodes[index].path;
-        if (path_equals(path,entry.path) || path_ancestor(path,entry.path)) return true;
+        if (path_equals(&path,&entry.path) || path_ancestor(&path,&entry.path)) return true;
     }
     return false;
 }
@@ -136,7 +136,7 @@ fn void commit_element_states(State* state, ulong epoch) @private
     store.frame_requested=store.frame_draft_epoch == epoch;
     store.frame_wait_ms=store.frame_requested ? store.frame_draft_wait_ms : 0;
     // Collect reused cache roots once instead of rescanning nodes per entry.
-    uint[LIMIT] reused; uint reused_count;
+    uint[] reused=state.scratch_order; uint reused_count;
     foreach (index, &node : state.nodes[:state.node_count])
     {
         if (node.cache.data && (node.cache.hit || node.cache.replay_only)) reused[reused_count++]=(uint)index;
@@ -184,7 +184,7 @@ fn StateEntry*? element_state_entry(Frame frame, Node node, StateKey key, typeid
     foreach (&entry : store.entries)
     {
         if (!entry.alive) { if (!free_entry) free_entry=entry; continue; }
-        if (entry.type != type || !entry.key.equals(key) || !path_equals(entry.path,data.path) || !state_scope_equal(entry,store)) continue;
+        if (entry.type != type || !entry.key.equals(key) || !path_equals(&entry.path,&data.path) || !state_scope_equal(entry,store)) continue;
         if (entry.busy) return ELEMENT_STATE_BUSY~;
         entry.accessed_epoch=frame.epoch;
         *fresh=false;

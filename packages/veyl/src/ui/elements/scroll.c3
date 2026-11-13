@@ -32,18 +32,22 @@ fn ScrollResult2D? Tree.scroll_by(&self, float x, float y, ScrollDelta delta)
     if(list_callbacks_busy(self)!)return ui::list::callbacks::HANDLER_BUSY~;
     if (!math::is_finite(x) || !math::is_finite(y) || !math::is_finite(delta.x) || !math::is_finite(delta.y)) return INVALID_ELEMENT~;
     if (state.layout_dirty) return STALE_LAYOUT~;
-    if (state.scroll_count > LIMIT) return INVALID_ELEMENT~;
+    if (state.scroll_count > state.limits.nodes) return INVALID_ELEMENT~;
     uint target=0; uint paint_order=0;
-    HitTestRecord blocking; bool occlusion=scroll_hit_test(state,x,y,&blocking);
+    HitTestRecord* blocking=scroll_hit_test(state,x,y); bool occlusion=blocking!=null;
     for (uint i=0;i<state.scroll_count;i++)
     {
         ScrollRegion region=state.scroll_regions[i];
-        if (region.bounds.contains(x,y) && (!occlusion || scroll_region_reached(&blocking,state,region.id)) && (!target || region.paint_order>=paint_order))
+        if (region.bounds.contains(x,y) && (!occlusion || scroll_region_reached(blocking,state,region.id)) && (!target || region.paint_order>=paint_order))
         { target=i+1; paint_order=region.paint_order; }
     }
     double remaining_x=delta.x; double remaining_y=delta.y;
     double consumed_x=0; double consumed_y=0;
-    float[LIMIT] offsets_x; float[LIMIT] offsets_y; bool[LIMIT] changed;
+    // Slot-indexed scratch; nested scroll_by from list callbacks runs only after
+    // the last read below.
+    uint slots=state.slot_capacity;
+    float[] offsets_x=state.scroll_offset_x[:slots]; float[] offsets_y=state.scroll_offset_y[:slots];
+    bool[] changed=state.scroll_changed[:slots]; @stable_clear(changed,slots);
     uint callback_guard=64;
     defer {if(callback_guard<64)leave_listener_tree(callback_guard);}
     ListWheelBatch* callbacks=mem::new(ListWheelBatch);defer {callbacks.dispose();mem::free(callbacks);}
@@ -75,7 +79,7 @@ fn ScrollResult2D? Tree.scroll_by(&self, float x, float y, ScrollDelta delta)
     if(consumed_x || consumed_y || callbacks.count || callbacks.touched_count)self.app.invalidate()!;
     if (consumed_x || consumed_y)
     {
-        if (consumed_y) cancel_variable_pending(self,changed[..],offsets_y[..])!;
+        if (consumed_y) cancel_variable_pending(self,changed,offsets_y)!;
         foreach (i,value : changed)
         {
             if (!value) continue;
@@ -99,11 +103,12 @@ fn ScrollResult? Tree.scroll_horizontal(&self, float x, float y, float delta)
 }
 // Pinned should_handle_scroll: a BLOCK_MOUSE hitbox in front hides scroll
 // containers behind it; BLOCK_MOUSE_EXCEPT_SCROLL does not.
-fn bool scroll_hit_test(State* state, float x, float y, HitTestRecord* out) @private
+fn HitTestRecord* scroll_hit_test(State* state, float x, float y) @private
 {
-    if (!state.hitboxes) return false;
+    if (!state.hitboxes) return null;
+    HitTestRecord* out=&state.hitboxes.query_test;
     hit_test(state.hitboxes.current[:state.hitboxes.current_count],x,y,out);
-    return true;
+    return out;
 }
 fn bool scroll_region_reached(HitTestRecord* test, State* state, ElementId id) @private
 {

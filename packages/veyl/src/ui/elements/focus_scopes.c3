@@ -20,9 +20,10 @@ fn bool live_focus_scope(State* state,ElementId id) @private
 }
 fn bool focus_inside(State* state,ElementId scope,ElementId target) @private
 {
-    if (!scope.slot || !target.slot || scope.tree!=target.tree || scope.slot>LIMIT || target.slot>LIMIT) return false;
-    Slot a=state.slots[scope.slot-1]; Slot b=state.slots[target.slot-1];
-    return a.alive && b.alive && a.generation==scope.generation && b.generation==target.generation && ancestor(a.path,b.path);
+    if (!scope.slot || !target.slot || scope.tree!=target.tree || scope.slot>state.slot_capacity || target.slot>state.slot_capacity) return false;
+    Slot* a=&state.slots[scope.slot-1]; Slot* b=&state.slots[target.slot-1];
+    return a.alive && b.alive && a.generation==scope.generation && b.generation==target.generation &&
+        ancestor(&state.slot_paths[scope.slot-1],&state.slot_paths[target.slot-1]);
 }
 fn bool focus_allowed(State* state,ElementId target) @private
 {
@@ -43,9 +44,9 @@ fn void focus_boundary(State* state,ElementId target) @private
 }
 fn FocusTrap? Tree.push_focus_trap(&self,ElementId scope)
 {
-    State* state=focus_mutation(self)!; Slot* slot=resolve(self,scope)!;
+    State* state=focus_mutation(self)!; Path* path=resolve_path(self,scope)!;
     if (!live_focus_scope(state,scope)) return NOT_FOCUS_SCOPE~;
-    if (state.focus_trap_count && !path_ancestor(state.slots[state.focus_traps[state.focus_trap_count-1].scope.slot-1].path,slot.path)) return NOT_FOCUS_DESCENDANT~;
+    if (state.focus_trap_count && !path_ancestor(&state.slot_paths[state.focus_traps[state.focus_trap_count-1].scope.slot-1],path)) return NOT_FOCUS_DESCENDANT~;
     if (state.focus_trap_count==DEPTH) return CAPACITY~;
     if (state.focus_trap_serial==ulong::max) return GENERATION_EXHAUSTED~;
     self.app.invalidate()!;

@@ -44,6 +44,6 @@ fn bool valid_grid_element(Element e) @private
     if(catch e.grid_row.start.validate())return false;if(catch e.grid_row.end.validate())return false;
     return true;
 }
-fn bool has_grid_placement(Element e) @private =>
+fn bool has_grid_placement(Element* e) @private =>
     e.grid_column.start.kind!=gr::GridPlacementKind.AUTO || e.grid_column.end.kind!=gr::GridPlacementKind.AUTO ||
     e.grid_row.start.kind!=gr::GridPlacementKind.AUTO || e.grid_row.end.kind!=gr::GridPlacementKind.AUTO;
