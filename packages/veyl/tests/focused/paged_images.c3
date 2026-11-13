@@ -10,6 +10,7 @@ fn int main(String[] args)
         {
             case "Auto":selected={};
             case "DX12":selected.backend=wgpu::raw::BACKEND_TYPE_D3_D12;
+            case "Vulkan":selected.backend=wgpu::raw::BACKEND_TYPE_VULKAN;
             default:return 2;
         }
     }

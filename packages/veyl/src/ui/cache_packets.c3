@@ -104,6 +104,16 @@ fn bool? import_cache_packets(ui::Scene* scene,CachePackets* packets,gpu::Quad[]
         if (patch_index)
         {
             CachePatch patch=packets.patches[patch_index-1]; PatchPlacement at=placements[patch_index-1];
+            if(quad.image_mode==1 && quad.stop0)
+            {
+                // Source run shrinks to the copied patch (uv run plus one texel
+                // margin), so filtering never reads texels the cache did not copy.
+                float x0=math::max(quad.gradient_x,(float)patch.x); float y0=math::max(quad.gradient_y,(float)patch.y);
+                float x1=math::min(quad.gradient_x+quad.stop0,(float)(patch.x+patch.width));
+                float y1=math::min(quad.gradient_y+quad.stop1,(float)(patch.y+patch.height));
+                quad.gradient_x=x0+(float)at.x-(float)patch.x; quad.gradient_y=y0+(float)at.y-(float)patch.y;
+                quad.stop0=x1-x0; quad.stop1=y1-y0;
+            }
             quad.u+=(float)at.x-(float)patch.x; quad.v+=(float)at.y-(float)patch.y;
             if(patch.image)quad.image_page=at.page;
         }

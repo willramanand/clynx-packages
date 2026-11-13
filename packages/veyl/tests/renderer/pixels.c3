@@ -226,8 +226,28 @@ fn void? run(gpu::PixelBackend selected={})
             color::Linear expected=black;
             if (destination.contains(x+0.5f,y+0.5f))
             {
-                uint offset=(((y-8)/16)*4+(x-12)/16)*4;
-                color::Linear source={color::decode_channel(texels[offset]/255.0f)*ink.r,color::decode_channel(texels[offset+1]/255.0f)*ink.g,color::decode_channel(texels[offset+2]/255.0f)*ink.b,texels[offset+3]/255.0f*ink.a};
+                // GPUI's linear sprite sampler: bilinear between texel centers,
+                // clamped to this 4x4 source run. Filter in C3's linear domain;
+                // pinned filters sRGB-encoded UNORM texels (directx_atlas.rs:185-190,
+                // directx_renderer.rs:27) - visible midpoint difference.
+                float u=(x+0.5f-12)/16-0.5f; float v=(y+0.5f-8)/16-0.5f;
+                float fu=u-math::floor(u); float fv=v-math::floor(v);
+                int u0=(int)math::floor(u); int v0=(int)math::floor(v);
+                uint[2] cols={(uint)math::clamp(u0,0,3),(uint)math::clamp(u0+1,0,3)};
+                uint[2] rows={(uint)math::clamp(v0,0,3),(uint)math::clamp(v0+1,0,3)};
+                float[4] texel;
+                for (uint c=0;c<4;c++)
+                {
+                    float[4] corner;
+                    for (uint k=0;k<4;k++)
+                    {
+                        char raw=texels[(rows[k/2]*4+cols[k%2])*4+c];
+                        corner[k]=c == 3 ? raw/255.0f : color::decode_channel(raw/255.0f);
+                    }
+                    float top=corner[0]+(corner[1]-corner[0])*fu; float bottom=corner[2]+(corner[3]-corner[2])*fu;
+                    texel[c]=top+(bottom-top)*fv;
+                }
+                color::Linear source={texel[0]*ink.r,texel[1]*ink.g,texel[2]*ink.b,texel[3]*ink.a};
                 expected=over(source,black,radii.coverage(destination,x+0.5f,y+0.5f)!);
             }
             pixel("RGBA image",bytes,x,y,expected);

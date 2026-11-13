@@ -2,8 +2,10 @@
 // native window. Tile the existing bounded diagnostic; source geometry stays
 // unchanged and all three triangle vertices translate together.
 module gpu;
-import waypoint, render::color, std::io, std::io::file, std::math;
+import waypoint, render::color, wgpu::raw @public, std::io, std::io::file, std::math;
 const TILE=512;
+// Optional Auto|DX12|Vulkan argument; no argument keeps the default adapter.
+PixelBackend preview_backend;
 fn bool image_uv_tie(Quad[] quads,uint x,uint y)
 {
     double px=(double)x+0.5; double py=(double)y+0.5;
@@ -31,7 +33,8 @@ fn void? capture_preview(waypoint::Session* session,Offscreen* device,char[] rgb
         foreach (i,quad : original)
         {
             quad.x-=(float)x; quad.y-=(float)y;
-            quad.shape_x-=(float)x; quad.shape_y-=(float)y;
+            // Subpixel/grayscale glyphs (image_mode 7/8) keep zero shape lanes.
+            if (quad.image_mode!=7 && quad.image_mode!=8) { quad.shape_x-=(float)x; quad.shape_y-=(float)y; }
             if (quad.image_mode==2)
             { quad.shape_width-=(float)x; quad.shape_height-=(float)y; quad.radius-=(float)x; quad.stroke-=(float)y; }
             shifted[i]=quad;
@@ -54,7 +57,7 @@ fn void? preview(waypoint::Skin skin,waypoint::Screen screen,String[] outputs)
     foreach (i,density : densities)
     {
         // Each density stays below the diagnostic's64-readback lifetime bound.
-        Offscreen device; device.open(TILE,TILE)!; defer device.close()!!;
+        Offscreen device; open_offscreen_backend(&device,TILE,TILE,preview_backend)!; defer device.close()!!;
         session.monitor_scale(density,{(uint)(1160*density),(uint)(780*density)})!;
         (void)session.refresh(true)!;
         sz bytes=(sz)session.size.width*session.size.height*4;
@@ -102,8 +105,19 @@ fn void? preview(waypoint::Skin skin,waypoint::Screen screen,String[] outputs)
         io::printfn("Prototype GPU DPI preview: %f scale, %dx%d, %d production quads, max tile delta %d, strict changed channels %d, permitted integer-image-UV channels %d, return96 %s, no window",density,session.size.width,session.size.height,session.tree.quads()!.len,maximum,differences+image_ties,image_ties,i==3?"exact":"pending");
     }
 }
-fn int main()
+fn int main(String[] args)
 {
+    if (args.len>2) return 2;
+    if (args.len==2)
+    {
+        switch (args[1])
+        {
+            case "Auto": preview_backend={};
+            case "DX12": preview_backend.backend=wgpu::raw::BACKEND_TYPE_D3_D12;
+            case "Vulkan": preview_backend.backend=wgpu::raw::BACKEND_TYPE_VULKAN;
+            default: return 2;
+        }
+    }
     String[3] glacier={"build/windows-prototype/glacier-overview.rgba","build/windows-prototype/glacier-overview-144dpi.rgba","build/windows-prototype/glacier-overview-192dpi.rgba"};
     String[3] copper={"build/windows-prototype/copper-library.rgba","build/windows-prototype/copper-library-144dpi.rgba","build/windows-prototype/copper-library-192dpi.rgba"};
     if (catch error=preview(waypoint::Skin.GLACIER,waypoint::Screen.OVERVIEW,glacier[..]))

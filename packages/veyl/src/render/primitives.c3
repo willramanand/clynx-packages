@@ -19,6 +19,7 @@ excuse { INITIALIZATION_FAILED, RENDER_FAILED, INVALID_SCENE, WRONG_THREAD }
 // Sprite paint_mode3: actual transformed origin, X edge, Y edge occupy
 // shape4 + radius/stroke; corner4 is world clip left/top/right/bottom.
 // Image paint_mode4: linear sampled RGB luma before tint; mode5 combines both.
+// Background paint_mode6 PatternSlash / 7 Checkerboard: see valid_shape.
 struct Quad
 {
     float x, y, width, height, r, g, b, a, u, v, uw, vh;
@@ -46,6 +47,23 @@ fn bool dash_range(float width,float height,float top,float right,float bottom,f
     double perimeter=2*((double)width+height)+3.141592653589793*math::min((double)width,(double)height);
     double limit=(double)float::max/16;
     return math::is_finite(width) && math::is_finite(height) && width>=0 && height>=0 && maximum<=limit && maximum*perimeter<=limit;
+}
+// RGBA image (image_mode 1) source run: gradient.xy = untrimmed sprite origin,
+// stop0/stop1 = its texel size; all zero = clamp to the uv run. Filtering clamps
+// to this run, so it must lie in its page and contain the sampled uv run.
+fn bool valid_source_run(Quad q) @private
+{
+    if (!q.gradient_x && !q.gradient_y && !q.stop0 && !q.stop1) return true;
+    float[4] lanes={q.gradient_x,q.gradient_y,q.stop0,q.stop1};
+    foreach (value : lanes) if (!math::is_finite(value)) return false;
+    float width=q.image_page ? (float)image::MAX_DIMENSION : (float)image::WIDTH;
+    float height=q.image_page ? (float)image::MAX_DIMENSION : (float)image::HEIGHT;
+    // 1/1024 texel absorbs float rounding of clip offsets added to integer origins.
+    float slack=1.0f/1024;
+    return q.gradient_x>=0 && q.gradient_y>=0 && q.stop0>0 && q.stop1>0 &&
+        q.gradient_x+q.stop0<=width && q.gradient_y+q.stop1<=height &&
+        q.u>=q.gradient_x-slack && q.v>=q.gradient_y-slack &&
+        q.u+q.uw<=q.gradient_x+q.stop0+slack && q.v+q.vh<=q.gradient_y+q.stop1+slack;
 }
 fn bool has_corners(Quad q) @private => q.corner_tl || q.corner_tr || q.corner_br || q.corner_bl;
 fn bool valid_corners(Quad q) @private
@@ -110,10 +128,23 @@ fn bool valid_shape(Quad q) @private
         if (q.stroke == 1 && !dash_range(q.shape_width,q.shape_height,q.u,q.v,q.uw,q.vh)) return false;
         return math::is_finite(q.shape_x+q.shape_width) && math::is_finite(q.shape_y+q.shape_height) && q.x>=q.shape_x && q.y>=q.shape_y && q.x+q.width<=q.shape_x+q.shape_width && q.y+q.height<=q.shape_y+q.shape_height;
     }
-    if (q.paint_mode != 0 && q.paint_mode != 1 && q.paint_mode != 2) return false;
-    if (!q.paint_mode)
+    if (q.paint_mode != 0 && q.paint_mode != 1 && q.paint_mode != 2 && q.paint_mode != 6 && q.paint_mode != 7) return false;
+    if (q.paint_mode == 6 || q.paint_mode == 7)
     {
-        if (q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.gradient_x || q.gradient_y || q.stop0 || q.stop1) return false;
+        // GPUI PatternSlash(6): gradient.xy = width, interval. Checkerboard(7):
+        // gradient.x = cell size. Device-pixel parameters, linear solid color.
+        if (q.image_mode || q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.stop0 || q.stop1 || q.shape_width<=0 || q.shape_height<=0) return false;
+        if (!math::is_finite(q.gradient_x) || !math::is_finite(q.gradient_y) || q.gradient_x<0 || q.gradient_y<0 || q.gradient_x>1000000 || q.gradient_y>1000000) return false;
+        // Nonzero lengths are at least one 1/255 quantization step.
+        float step=1.0f/255;
+        if ((q.gradient_x && q.gradient_x<step) || (q.gradient_y && q.gradient_y<step)) return false;
+        if (q.paint_mode == 6 ? q.gradient_x+q.gradient_y<step : (q.gradient_x<step || q.gradient_y)) return false;
+        if (q.r<0 || q.r>1 || q.g<0 || q.g>1 || q.b<0 || q.b>1 || q.a<0 || q.a>1) return false;
+    }
+    else if (!q.paint_mode)
+    {
+        if (q.color1_r || q.color1_g || q.color1_b || q.color1_a) return false;
+        if (q.image_mode == 1 ? !valid_source_run(q) : (q.gradient_x || q.gradient_y || q.stop0 || q.stop1)) return false;
     }
     else
     {
@@ -170,6 +201,7 @@ fn void? validate_scene(Quad[] quads, char[] pixels = {}, char[] image_pixels = 
             if (quad.image_mode!=1 || quad.image_page>image_pages.len) return INVALID_SCENE~;
             image::Page page=image_pages[quad.image_page-1];
             if (quad.u+quad.uw>page.width || quad.v+quad.vh>page.height) return INVALID_SCENE~;
+            if (quad.gradient_x+quad.stop0>page.width || quad.gradient_y+quad.stop1>page.height) return INVALID_SCENE~;
         }
         if (!valid_quad(quad) || ((quad.image_mode == 1 || quad.image_mode == 7) && !quad.image_page && !image_pixels.len) ||
             ((!quad.image_mode || quad.image_mode==8) && !pixels.len && (quad.image_mode==8 || quad.u || quad.v || quad.uw || quad.vh))) return INVALID_SCENE~;
