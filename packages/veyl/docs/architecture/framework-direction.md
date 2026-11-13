@@ -29,7 +29,9 @@ transactions, bundle/VM validation, keyed patches, reload, first-slice tests, bu
 | F11 | Behavior sharing: engine ships a small set of native behavior primitives usable from markup in every host language — text input/editor, scroll area, virtual list, popover/overlay, focus trap/scope, drag source/target, tooltip. Third-party components with behavior ship as plugins over the same C ABI (plugin = metadata + native implementation registered under a qualified name), so no host-language community has to rebuild widgets. No styled widget catalog (design systems own appearance). |
 | F12 | Two-way binding rules (`@bind`): engine owns the edit buffer during interaction; host writes during an active edit or IME composition are queued and applied after commit/blur (or rejected with a diagnostic, per binding policy); engine never re-emits a change event for a value the host just set (echo suppression by revision); caret/selection preserved when the committed value is unchanged. Spec'd in FW-B, tested in FW-F. |
 | F13 | Slot kinds fixed at compile time: `state` (host or inline handler writes), `prop` (parent supplies), `derived` (bound, read-only). Writing a derived slot = compile error or `READ_ONLY` ABI status; never a silent binding break (Slint/QML lesson, `docs/research/framework-precedents.md`). |
-| F15 | Same look everywhere (user 2026-11-13): engine draws every control itself through wgpu; no platform widgets, no per-OS default style. Fonts bundled with the app; system font fallback off by default. Platform-native only where the OS requires it or users expect it: IME, accessibility, file dialogs, notifications, clipboard/drag data; native menu bar opt-in. Custom window chrome available on every OS. Text: Chromium model (see Risks). Cross-platform golden-image tests once a second OS exists. |
+| F15 | Same look everywhere (user 2026-11-13): engine draws every control itself through wgpu; no platform widgets, no per-OS default style. Fonts: app bundles its UI fonts (Latin UI identical everywhere); fallback order = engine-owned bundled chain → system fonts for uncovered scripts (CJK/emoji/etc., as Chromium does; never tofu); strict bundled-only mode opt-in (user 2026-11-13, revises "system fallback off"). Platform-native only where the OS requires it or users expect it: IME, accessibility, file dialogs, notifications, clipboard/drag data; native menu bar opt-in. Custom window chrome available on every OS. Text: Chromium model (see Risks). Cross-platform golden-image tests once a second OS exists. |
+| F16 | Accessibility is engine-owned (user 2026-11-13): engine draws every control, so the engine builds and exposes its own accessibility tree (UI Automation on Windows; AccessKit-style tree, per-OS adapter behind a platform seam). FW-B markup gives every element role, accessible name/label, state (checked/expanded/disabled/selected), value, and focus order; missing name on an interactive element = compile diagnostic. Design doc `docs/architecture/accessibility.md` before FW-F; minimal UIA tree (roles, names, focus, invoke, value/text) proven in the FW-F slice; full qualification deferred, never reported passed. |
+| F17 | Text input = largest engine surface (user 2026-11-13): port GPUI/Zed editor-side input handling (selection, word/grapheme movement, undo grouping, bidi caret, IME composition) as close to pinned upstream as possible; no redesign. FW-F `@bind` text input has IME composition + accessibility text pattern as hard slice requirements, not deferred checks. |
 | F14 | ABI is generic and component-agnostic (mount, set/get slot, events, batches, list models). Compiler emits per-component metadata JSON + schema hash; generators build typed veneers from it. Mount/reload pass the schema hash; mismatch → `SCHEMA_MISMATCH` naming the slot, never a crash. |
 
 ## Example
@@ -71,9 +73,14 @@ defer c.release();
 
 ## Roadmap slots (framework milestone, after Windows gate)
 
+Early start (user 2026-11-13): FW-C compiler front end and the FW-E binding generator touch no GPUI core files, so
+they start once the FW-B spec lands, in the research lane or a free build lane, in parallel with the Windows gate.
+This tests the language, static dependency graph (F5) and generated bindings early. FW-D/FW-F still wait for the gate.
+
 1. FW-A ABI design doc (handles, ownership, threading, strings/slices, callbacks, errors, versioning, list models).
    Security review. Inputs: contract draft §C ABI + precedent research (Slint, QML, XAML/Blazor, Sciter, cimgui).
-2. FW-B markup + expression language spec, CSS subset/utility table, token schema.
+2. FW-B markup + expression language spec, CSS subset/utility table, token schema, accessibility attributes (F16).
+   Then `docs/architecture/accessibility.md` (research lane).
 3. FW-C compiler front end (parse, type check, dependency graph) + bytecode bundle writer.
 4. FW-D engine runtime: bundle validation, VM, store, keyed patches over GPUI elements.
 5. FW-E C header + generated C3 module + generated C++ wrappers.
@@ -98,7 +105,15 @@ defer c.release();
   shaper on every OS (replaces DirectWrite shaping on Windows), ICU line breaking (already portable:
   `native/text` `icu_segmenter`, `src/text/linebreak.c3`), bundled fonts + engine-owned fallback chain, native
   rasterizer per OS (DirectWrite / CoreText / FreeType) into the existing atlas. Design doc `text-stack.md` and the
-  Windows shaping swap land before second-OS work; swap proves the portable path on Windows first.
+  Windows shaping swap land before second-OS work; swap proves the portable path on Windows first. Once shaping is
+  portable, glyph-position/line-break golden tests (positions, not pixels) run on Linux CI too, before any second-OS
+  port, so cross-OS sameness is checked early.
+- Accessibility (F16): engine-drawn controls are invisible to screen readers unless the engine builds the tree;
+  retrofitting later touches every control → roles/names in FW-B, UIA tree in FW-F.
+- Upstream drift: port pins one GPUI snapshot; upstream fixes don't flow in. Record pinned upstream commit per ported
+  module (port-progress) and run a periodic upstream-diff audit (extend `tools/audit-public-api.py` lane).
+- C3 churn: C3 is pre-1.0; generated C3 bindings tie hosts to a compiler version. Pin c3c per release; CI builds the
+  generated C3 bindings against the pinned compiler and flags drift on compiler bumps.
 - New language = tooling burden; diagnostics/LSP/overlay land with the slice, not after.
 - Hot reload covers markup only; host code-behind changes need a rebuild (documented, as in Blazor).
 - Overlap with Slint: differentiators = stable public C ABI, GPUI text/rendering, design-system fidelity
