@@ -23,7 +23,7 @@ The [JSON inventory](api-inventory.json) retains every item, source identity, sk
 |---|---:|
 | lexical items | 5177 |
 | review eligible candidates | 4166 |
-| reviewed items | 1667 |
+| reviewed items | 1722 |
 | skipped records | 1579 |
 | unresolved records | 2156 |
 
@@ -37,7 +37,6 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::app::test_app` | 48 | 50 |
 | `gpui::profiler` | 44 | 179 |
 | `gpui::randomized_element_tree` | 44 | 105 |
-| `gpui::platform::keystroke` | 35 | 53 |
 | `gpui::app::visual_test_context` | 32 | 36 |
 | `gpui::app::bench_context` | 27 | 42 |
 | `gpui::scene` | 25 | 146 |
@@ -46,7 +45,6 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::path_builder` | 18 | 25 |
 | `gpui::profiler::journal` | 16 | 113 |
 | `gpui::style` | 16 | 168 |
-| `gpui::platform::app_menu` | 15 | 49 |
 | `gpui::app::headless_app_context` | 14 | 18 |
 | `gpui::profiler::actions` | 9 | 18 |
 | `gpui::profiler::hang` | 8 | 48 |
@@ -54,13 +52,11 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `gpui::colors` | 5 | 20 |
 | `gpui::gestures` | 5 | 63 |
 | `gpui::inspector::conditional` | 4 | 17 |
-| `gpui::platform::keyboard` | 4 | 7 |
 | `gpui::svg_renderer` | 4 | 15 |
 | `gpui::window::a11y` | 3 | 38 |
 | `gpui::platform::visual_test` | 2 | 3 |
 | `gpui::debug_overlay` | 1 | 13 |
 | `gpui::inspector::inspector_reflection` | 1 | 6 |
-| `gpui::platform::platform_info` | 1 | 15 |
 | `gpui::taffy` | 1 | 15 |
 | `gpui::window::prompts` | 1 | 15 |
 
@@ -1247,6 +1243,61 @@ Prioritize review of the largest unreviewed candidate method groups. Resolve rea
 | `WindowVisibility::is_visible` | adapted | WindowVisibility is a VISIBLE/HIDDEN enum with a checked query (Context.window_visibility); is_visible is the comparison with VISIBLE. [src/ui/window/window_property_values.c3](../src/ui/window/window_property_values.c3), [src/ui/window/window_properties.c3](../src/ui/window/window_properties.c3), [tests/unit/window_properties.c3](../tests/unit/window_properties.c3) |
 | `gpui::platform::WindowBackgroundAppearance` | adapted | T216/V259 Copied five-mode enum, bounded validation and checked source clear policy; this value mapping does not claim any OS material is visibly supported. [src/platform/window_background.c3](../src/platform/window_background.c3), [src/platform/windows/native/window_background.h](../src/platform/windows/native/window_background.h), [src/render/wgpu/window_background.c3](../src/render/wgpu/window_background.c3), [src/ui/window/desktop_background.c3](../src/ui/window/desktop_background.c3), [docs/validation-window-backgrounds.md](../docs/validation-window-backgrounds.md) |
 | `gpui::platform::WindowBounds` | adapted | T217/V260 Copied OpenState plus normal restore Bounds represent the three variants. Bounded nonempty caller-client geometry and checked admission are explicit C3 adaptations; no implicit logical/display conversion. [src/platform/windowing.c3](../src/platform/windowing.c3), [src/platform/windows/native/window_control_impl.h](../src/platform/windows/native/window_control_impl.h), [src/platform/windows/window_controls.c3](../src/platform/windows/window_controls.c3), [src/ui/window/desktop_controls.c3](../src/ui/window/desktop_controls.c3), [docs/validation-window-placement.md](../docs/validation-window-placement.md) |
+| `Menu::disabled` | adapted | MenuModel.menu(disabled). [src/platform/application/menus.c3](../src/platform/application/menus.c3), [src/platform/application/menus.c3](../src/platform/application/menus.c3) |
+| `Menu::items` | partial | MenuNode children by parent index; no items vector accessor. [src/platform/application/menus.c3](../src/platform/application/menus.c3), [src/platform/application/menus.c3](../src/platform/application/menus.c3) |
+| `Menu::new` | adapted | MenuModel.menu(name, parent). [src/platform/application/menus.c3](../src/platform/application/menus.c3), [src/platform/application/menus.c3](../src/platform/application/menus.c3) |
+| `Menu::owned` | out_of_scope | Rust owned/borrowed duplicate; MenuModel copies labels into fixed storage. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `MenuItem::action` | adapted | MenuModel.command(parent, name, action). [src/platform/application/menus.c3](../src/platform/application/menus.c3), [src/platform/application/menus.c3](../src/platform/application/menus.c3) |
+| `MenuItem::checked` | adapted | MenuModel.command(checked). [src/platform/application/menus.c3](../src/platform/application/menus.c3), [src/platform/application/menus.c3](../src/platform/application/menus.c3) |
+| `MenuItem::disabled` | adapted | MenuModel.command(disabled). [src/platform/application/menus.c3](../src/platform/application/menus.c3), [src/platform/application/menus.c3](../src/platform/application/menus.c3) |
+| `MenuItem::is_checked` | adapted | MenuNode.checked field. [src/platform/application/values.c3](../src/platform/application/values.c3), [src/platform/application/values.c3](../src/platform/application/values.c3) |
+| `MenuItem::is_disabled` | adapted | MenuNode.disabled field. [src/platform/application/values.c3](../src/platform/application/values.c3), [src/platform/application/values.c3](../src/platform/application/values.c3) |
+| `MenuItem::os_action` | adapted | MenuModel.command(os_action). [src/platform/application/menus.c3](../src/platform/application/menus.c3), [src/platform/application/menus.c3](../src/platform/application/menus.c3) |
+| `MenuItem::os_submenu` | out_of_scope | macOS Services submenu; MenuKind.SYSTEM_SERVICES is a no-op on Windows. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `MenuItem::owned` | out_of_scope | Rust owned/borrowed duplicate; MenuModel copies labels. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `MenuItem::separator` | adapted | MenuModel.separator. [src/platform/application/menus.c3](../src/platform/application/menus.c3), [src/platform/application/menus.c3](../src/platform/application/menus.c3) |
+| `MenuItem::submenu` | adapted | MenuModel.menu(name, parent) nests a submenu. [src/platform/application/menus.c3](../src/platform/application/menus.c3), [src/platform/application/menus.c3](../src/platform/application/menus.c3) |
+| `OsMenu::owned` | out_of_scope | Rust owned/borrowed duplicate; macOS OS-menu kinds only. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `PlatformKeyboardLayout::id` | adapted | keyboard::Snapshot.id carries the layout identifier. [src/input/keyboard.c3](../src/input/keyboard.c3), [src/input/keyboard.c3](../src/input/keyboard.c3) |
+| `PlatformKeyboardLayout::name` | partial | Snapshot has id only; no separate display name. [src/input/keyboard.c3](../src/input/keyboard.c3), [src/input/keyboard.c3](../src/input/keyboard.c3) |
+| `PlatformKeyboardMapper::get_key_equivalents` | partial | Windows equivalents live inside Snapshot entries; no HashMap accessor. [src/input/keyboard.c3](../src/input/keyboard.c3), [src/input/keyboard.c3](../src/input/keyboard.c3) |
+| `PlatformKeyboardMapper::map_key_equivalent` | adapted | Snapshot.map with Policy.US_EQUIVALENTS. [src/input/keyboard.c3](../src/input/keyboard.c3), [src/input/keyboard.c3](../src/input/keyboard.c3) |
+| `AsKeystroke::as_keystroke` | partial | No trait; keystroke::Keystroke is used directly. [src/input/keystroke.c3](../src/input/keystroke.c3), [src/input/keystroke.c3](../src/input/keystroke.c3) |
+| `KeybindingKeystroke::display` | partial | BindingDisplay / keyboard::Mapped carry display_key and display_modifiers. [src/input/keyboard.c3](../src/input/keyboard.c3), [src/input/keyboard.c3](../src/input/keyboard.c3) |
+| `KeybindingKeystroke::from_keystroke` | partial | keyboard::Snapshot.map maps a Keystroke to Mapped (native plus display form). [src/input/keyboard.c3](../src/input/keyboard.c3), [src/input/keyboard.c3](../src/input/keyboard.c3) |
+| `KeybindingKeystroke::inner` | missing | No KeybindingKeystroke wrapper; Mapped holds key/modifiers directly. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `KeybindingKeystroke::key` | missing | No KeybindingKeystroke wrapper. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `KeybindingKeystroke::modifiers` | missing | No KeybindingKeystroke wrapper. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `KeybindingKeystroke::new` | partial | keyboard::Snapshot.map builds the mapped pair from a Keystroke. [src/input/keyboard.c3](../src/input/keyboard.c3), [src/input/keyboard.c3](../src/input/keyboard.c3) |
+| `KeybindingKeystroke::new_with_mapper` | partial | Snapshot.map with Policy (CURRENT_LAYOUT or US_EQUIVALENTS) is the mapper. [src/input/keyboard.c3](../src/input/keyboard.c3), [src/input/keyboard.c3](../src/input/keyboard.c3) |
+| `KeybindingKeystroke::remove_key_char` | missing | No mutable KeybindingKeystroke. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `KeybindingKeystroke::set_key` | missing | No mutable KeybindingKeystroke. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `KeybindingKeystroke::set_modifiers` | missing | No mutable KeybindingKeystroke. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `KeybindingKeystroke::unparse` | partial | Keystroke.format(os) renders; Mapped has no own unparse. [src/input/keystroke.c3](../src/input/keystroke.c3), [src/input/keystroke.c3](../src/input/keystroke.c3) |
+| `Keystroke::display` | adapted | Keystroke.format(output, os) renders the display string. [src/input/keystroke.c3](../src/input/keystroke.c3), [src/input/keystroke.c3](../src/input/keystroke.c3) |
+| `Keystroke::is_ime_in_progress` | partial | InputText.present/length exposes the field; no helper predicate. [src/input/keystroke.c3](../src/input/keystroke.c3), [src/input/keystroke.c3](../src/input/keystroke.c3) |
+| `Keystroke::is_modifier_key` | missing | No is-modifier-key predicate on Keystroke (input::modifier_key maps Modifiers to Key only). [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Keystroke::parse` | adapted | keystroke::parse(String) with Windows defaults. [src/input/keystroke.c3](../src/input/keystroke.c3), [src/input/keystroke.c3](../src/input/keystroke.c3) |
+| `Keystroke::parse_with_os` | adapted | keystroke::parse_with_os. [src/input/keystroke.c3](../src/input/keystroke.c3), [src/input/keystroke.c3](../src/input/keystroke.c3) |
+| `Keystroke::should_match` | partial | Snapshot.matches(target, event, Policy) checks typed vs target both ways. [src/input/keyboard.c3](../src/input/keyboard.c3), [src/input/keyboard.c3](../src/input/keyboard.c3) |
+| `Keystroke::unparse` | adapted | Keystroke.format. [src/input/keystroke.c3](../src/input/keystroke.c3), [src/input/keystroke.c3](../src/input/keystroke.c3) |
+| `Keystroke::with_simulated_ime` | missing | No simulated-IME key_char fill for dispatched keystrokes. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Modifiers::alt` | partial | input::ALT flag constant; no constructor method. [src/input/keys.c3](../src/input/keys.c3), [src/input/keys.c3](../src/input/keys.c3) |
+| `Modifiers::command` | partial | Maps to input::SUPER; Windows has no Command modifier. [src/input/keys.c3](../src/input/keys.c3), [src/input/keys.c3](../src/input/keys.c3) |
+| `Modifiers::command_shift` | partial | Combine SUPER plus SHIFT flags; no named constructor. [src/input/keys.c3](../src/input/keys.c3), [src/input/keys.c3](../src/input/keys.c3) |
+| `Modifiers::control` | partial | input::CONTROL flag constant. [src/input/keys.c3](../src/input/keys.c3), [src/input/keys.c3](../src/input/keys.c3) |
+| `Modifiers::control_shift` | partial | Combine CONTROL plus SHIFT flags; no named constructor. [src/input/keys.c3](../src/input/keys.c3), [src/input/keys.c3](../src/input/keys.c3) |
+| `Modifiers::function` | partial | input::FUNCTION flag constant. [src/input/keys.c3](../src/input/keys.c3), [src/input/keys.c3](../src/input/keys.c3) |
+| `Modifiers::is_subset_of` | missing | No subset predicate; flags are raw bit masks. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Modifiers::modified` | missing | No modified predicate; compare the flag value to zero. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Modifiers::none` | partial | Zero-valued Modifiers; no named constructor. [src/input/keys.c3](../src/input/keys.c3), [src/input/keys.c3](../src/input/keys.c3) |
+| `Modifiers::number_of_modifiers` | missing | No modifier count helper. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Modifiers::secondary` | missing | No platform-secondary modifier selector (Control on Windows). [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Modifiers::secondary_key` | missing | No platform-secondary modifier selector. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
+| `Modifiers::shift` | partial | input::SHIFT flag constant. [src/input/keys.c3](../src/input/keys.c3), [src/input/keys.c3](../src/input/keys.c3) |
+| `Modifiers::super_key` | partial | input::SUPER flag constant. [src/input/keys.c3](../src/input/keys.c3), [src/input/keys.c3](../src/input/keys.c3) |
+| `Modifiers::windows` | partial | input::SUPER flag (Windows key). [src/input/keys.c3](../src/input/keys.c3), [src/input/keys.c3](../src/input/keys.c3) |
+| `PlatformInfo::is_mac` | partial | platform::OperatingSystem enum; no is_mac helper (Windows build always false). [src/input/keystroke.c3](../src/input/keystroke.c3), [src/input/keystroke.c3](../src/input/keystroke.c3) |
 | `ThreadedDispatcher::cancel_pending_timers` | out_of_scope | Test/benchmark dispatcher, not used by gpui_windows. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
 | `ThreadedDispatcher::debug_state` | out_of_scope | Test/benchmark dispatcher. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
 | `ThreadedDispatcher::new` | out_of_scope | Test/benchmark dispatcher. [docs/api-audit/missing-batch4.md](../docs/api-audit/missing-batch4.md) |
@@ -2006,61 +2057,6 @@ Each method below has an ordinary lexical public route and still needs an explic
 | [crates/gpui/src/path_builder.rs:232](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/path_builder.rs#L232) | `PathBuilder::rotate` | unconditional lexical declaration |
 | [crates/gpui/src/path_builder.rs:243](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/path_builder.rs#L243) | `PathBuilder::build` | unconditional lexical declaration |
 | [crates/gpui/src/path_builder.rs:322](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/path_builder.rs#L322) | `PathBuilder::build_path` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:17](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L17) | `Menu::new` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:26](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L26) | `Menu::items` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:32](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L32) | `Menu::disabled` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:38](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L38) | `Menu::owned` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:60](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L60) | `OsMenu::owned` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:108](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L108) | `MenuItem::separator` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:113](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L113) | `MenuItem::submenu` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:118](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L118) | `MenuItem::os_submenu` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:126](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L126) | `MenuItem::action` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:137](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L137) | `MenuItem::os_action` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:152](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L152) | `MenuItem::owned` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:176](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L176) | `MenuItem::checked` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:189](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L189) | `MenuItem::is_checked` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:198](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L198) | `MenuItem::disabled` | unconditional lexical declaration |
-| [crates/gpui/src/platform/app_menu.rs:214](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/app_menu.rs#L214) | `MenuItem::is_disabled` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keyboard.rs:8](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keyboard.rs#L8) | `PlatformKeyboardLayout::id` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keyboard.rs:10](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keyboard.rs#L10) | `PlatformKeyboardLayout::name` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keyboard.rs:16](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keyboard.rs#L16) | `PlatformKeyboardMapper::map_key_equivalent` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keyboard.rs:23](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keyboard.rs#L23) | `PlatformKeyboardMapper::get_key_equivalents` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:13](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L13) | `AsKeystroke::as_keystroke` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:82](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L82) | `Keystroke::should_match` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:120](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L120) | `Keystroke::parse` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:125](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L125) | `Keystroke::parse_with_os` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:241](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L241) | `Keystroke::unparse` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:246](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L246) | `Keystroke::display` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:256](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L256) | `Keystroke::is_ime_in_progress` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:268](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L268) | `Keystroke::with_simulated_ime` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:293](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L293) | `Keystroke::is_modifier_key` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:303](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L303) | `KeybindingKeystroke::display` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:311](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L311) | `KeybindingKeystroke::new` | cfg ( target_os = "windows" ) |
-| [crates/gpui/src/platform/keystroke.rs:322](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L322) | `KeybindingKeystroke::new_with_mapper` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:331](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L331) | `KeybindingKeystroke::from_keystroke` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:349](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L349) | `KeybindingKeystroke::inner` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:359](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L359) | `KeybindingKeystroke::modifiers` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:375](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L375) | `KeybindingKeystroke::key` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:387](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L387) | `KeybindingKeystroke::set_modifiers` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:396](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L396) | `KeybindingKeystroke::set_key` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:405](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L405) | `KeybindingKeystroke::unparse` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:417](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L417) | `KeybindingKeystroke::remove_key_char` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:519](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L519) | `Modifiers::modified` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:527](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L527) | `Modifiers::secondary` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:536](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L536) | `Modifiers::number_of_modifiers` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:545](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L545) | `Modifiers::none` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:550](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L550) | `Modifiers::command` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:558](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L558) | `Modifiers::secondary_key` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:573](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L573) | `Modifiers::windows` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:581](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L581) | `Modifiers::super_key` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:589](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L589) | `Modifiers::control` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:597](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L597) | `Modifiers::alt` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:605](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L605) | `Modifiers::shift` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:613](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L613) | `Modifiers::function` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:621](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L621) | `Modifiers::command_shift` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:630](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L630) | `Modifiers::control_shift` | unconditional lexical declaration |
-| [crates/gpui/src/platform/keystroke.rs:639](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/keystroke.rs#L639) | `Modifiers::is_subset_of` | unconditional lexical declaration |
-| [crates/gpui/src/platform/platform_info.rs:46](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/platform_info.rs#L46) | `PlatformInfo::is_mac` | unconditional lexical declaration |
 | [crates/gpui/src/platform/visual_test.rs:44](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/visual_test.rs#L44) | `VisualTestPlatform::new` | module gpui::platform::visual_test: cfg ( all ( target_os = "macos" , any ( test , feature = "test-support" ) ) ) |
 | [crates/gpui/src/platform/visual_test.rs:62](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/platform/visual_test.rs#L62) | `VisualTestPlatform::dispatcher` | module gpui::platform::visual_test: cfg ( all ( target_os = "macos" , any ( test , feature = "test-support" ) ) ) |
 | [crates/gpui/src/profiler.rs:108](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/src/profiler.rs#L108) | `TaskTiming::placeholder` | unconditional lexical declaration |

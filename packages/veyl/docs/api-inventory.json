@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "62e1472c52d5905ffce58c03ee5a9f54a056e1b43f810031d3755e7dbd95dfec",
+  "parity_map_digest": "5802a82c1ac3cca9e69db7166d370d13107958d171fa7f7edd5bb6662588ce5b",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -79151,7 +79151,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::Menu::method::disabled",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "MenuModel.menu(disabled).",
+        "implementation": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:34 fn uint? MenuModel.menu(&self,String name,uint parent=0,bool disable"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:34 fn uint? MenuModel.menu(&self,String name,uint parent=0,bool disable"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79171,7 +79186,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::Menu::method::items",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "MenuNode children by parent index; no items vector accessor.",
+        "implementation": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:39 fn MenuNode? MenuModel.node(&self,uint index)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:39 fn MenuNode? MenuModel.node(&self,uint index)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79191,7 +79221,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::Menu::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "MenuModel.menu(name, parent).",
+        "implementation": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:34 fn uint? MenuModel.menu(&self,String name,uint parent=0,bool disable"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:34 fn uint? MenuModel.menu(&self,String name,uint parent=0,bool disable"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79211,7 +79256,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::Menu::method::owned",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Rust owned/borrowed duplicate; MenuModel copies labels into fixed storage.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79231,7 +79286,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::action",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "MenuModel.command(parent, name, action).",
+        "implementation": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79251,7 +79321,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::checked",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "MenuModel.command(checked).",
+        "implementation": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79271,7 +79356,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::disabled",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "MenuModel.command(disabled).",
+        "implementation": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79291,7 +79391,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::is_checked",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "MenuNode.checked field.",
+        "implementation": [
+          {
+            "path": "src/platform/application/values.c3",
+            "detail": "values.c3:13 struct MenuNode"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/platform/application/values.c3",
+            "detail": "values.c3:13 struct MenuNode"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79311,7 +79426,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::is_disabled",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "MenuNode.disabled field.",
+        "implementation": [
+          {
+            "path": "src/platform/application/values.c3",
+            "detail": "values.c3:13 struct MenuNode"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/platform/application/values.c3",
+            "detail": "values.c3:13 struct MenuNode"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79331,7 +79461,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::os_action",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "MenuModel.command(os_action).",
+        "implementation": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:35 fn uint? MenuModel.command(&self,uint parent,String name,gpui::actio"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79351,7 +79496,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::os_submenu",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "macOS Services submenu; MenuKind.SYSTEM_SERVICES is a no-op on Windows.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79371,7 +79526,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::owned",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Rust owned/borrowed duplicate; MenuModel copies labels.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79391,7 +79556,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::separator",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "MenuModel.separator.",
+        "implementation": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:37 fn uint? MenuModel.separator(&self,uint parent) => add_node(self,Men"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:37 fn uint? MenuModel.separator(&self,uint parent) => add_node(self,Men"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79411,7 +79591,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::MenuItem::method::submenu",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "MenuModel.menu(name, parent) nests a submenu.",
+        "implementation": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:34 fn uint? MenuModel.menu(&self,String name,uint parent=0,bool disable"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/platform/application/menus.c3",
+            "detail": "menus.c3:34 fn uint? MenuModel.menu(&self,String name,uint parent=0,bool disable"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -79671,7 +79866,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/app_menu.rs::OsMenu::method::owned",
-      "status": "unreviewed"
+      "status": "out_of_scope",
+      "review": {
+        "reason": "Rust owned/borrowed duplicate; macOS OS-menu kinds only.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "classified out of scope with reason"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80071,7 +80276,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keyboard.rs::PlatformKeyboardLayout::method::id",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "keyboard::Snapshot.id carries the layout identifier.",
+        "implementation": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:12 struct Snapshot { platform::OperatingSystem os; ks::Name id; Entr"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:12 struct Snapshot { platform::OperatingSystem os; ks::Name id; Entr"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80091,7 +80311,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keyboard.rs::PlatformKeyboardLayout::method::name",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Snapshot has id only; no separate display name.",
+        "implementation": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:12 struct Snapshot { platform::OperatingSystem os; ks::Name id; Entr"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:12 struct Snapshot { platform::OperatingSystem os; ks::Name id; Entr"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80111,7 +80346,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keyboard.rs::PlatformKeyboardMapper::method::get_key_equivalents",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Windows equivalents live inside Snapshot entries; no HashMap accessor.",
+        "implementation": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:11 struct Entry { input::Key key; ks::Name plain, shifted; bool plai"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:11 struct Entry { input::Key key; ks::Name plain, shifted; bool plai"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80131,7 +80381,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keyboard.rs::PlatformKeyboardMapper::method::map_key_equivalent",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Snapshot.map with Policy.US_EQUIVALENTS.",
+        "implementation": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80211,7 +80476,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::AsKeystroke::method::as_keystroke",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "No trait; keystroke::Keystroke is used directly.",
+        "implementation": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:14 struct Keystroke { input::Modifiers modifiers; Name key; InputTe"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:14 struct Keystroke { input::Modifiers modifiers; Name key; InputTe"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80271,7 +80551,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::display",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "BindingDisplay / keyboard::Mapped carry display_key and display_modifiers.",
+        "implementation": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:13 struct Mapped"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:13 struct Mapped"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80291,7 +80586,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::from_keystroke",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "keyboard::Snapshot.map maps a Keystroke to Mapped (native plus display form).",
+        "implementation": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80311,7 +80621,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::inner",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No KeybindingKeystroke wrapper; Mapped holds key/modifiers directly.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80331,7 +80651,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::key",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No KeybindingKeystroke wrapper.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80351,7 +80681,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::modifiers",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No KeybindingKeystroke wrapper.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80373,7 +80713,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::new",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "keyboard::Snapshot.map builds the mapped pair from a Keystroke.",
+        "implementation": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:80 fn Mapped? Snapshot.map(&self, ks::Keystroke* target, Policy poli"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80393,7 +80748,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::new_with_mapper",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Snapshot.map with Policy (CURRENT_LAYOUT or US_EQUIVALENTS) is the mapper.",
+        "implementation": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:10 enum Policy : uint { CURRENT_LAYOUT, US_EQUIVALENTS }"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:10 enum Policy : uint { CURRENT_LAYOUT, US_EQUIVALENTS }"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80413,7 +80783,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::remove_key_char",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No mutable KeybindingKeystroke.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80433,7 +80813,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::set_key",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No mutable KeybindingKeystroke.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80453,7 +80843,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::set_modifiers",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No mutable KeybindingKeystroke.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80473,7 +80873,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::KeybindingKeystroke::method::unparse",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Keystroke.format(os) renders; Mapped has no own unparse.",
+        "implementation": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80553,7 +80968,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::display",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Keystroke.format(output, os) renders the display string.",
+        "implementation": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80573,7 +81003,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::is_ime_in_progress",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "InputText.present/length exposes the field; no helper predicate.",
+        "implementation": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:13 struct InputText { char[TEXT_LIMIT] storage; uint length; bool p"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:13 struct InputText { char[TEXT_LIMIT] storage; uint length; bool p"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80593,7 +81038,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::is_modifier_key",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No is-modifier-key predicate on Keystroke (input::modifier_key maps Modifiers to Key only).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80613,7 +81068,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::parse",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "keystroke::parse(String) with Windows defaults.",
+        "implementation": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:153 fn Keystroke? parse(String source) => parse_internal(source, fa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:153 fn Keystroke? parse(String source) => parse_internal(source, fa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80633,7 +81103,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::parse_with_os",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "keystroke::parse_with_os.",
+        "implementation": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:154 fn Keystroke? parse_with_os(String source, platform::OperatingS"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:154 fn Keystroke? parse_with_os(String source, platform::OperatingS"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80653,7 +81138,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::should_match",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Snapshot.matches(target, event, Policy) checks typed vs target both ways.",
+        "implementation": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:128 fn bool? Snapshot.matches(&self, ks::Keystroke* target, input::E"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keyboard.c3",
+            "detail": "keyboard.c3:128 fn bool? Snapshot.matches(&self, ks::Keystroke* target, input::E"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80673,7 +81173,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::unparse",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Keystroke.format.",
+        "implementation": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:186 fn String? Keystroke.format(&self, char[] output, platform::Ope"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80693,7 +81208,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Keystroke::method::with_simulated_ime",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No simulated-IME key_char fill for dispatched keystrokes.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80813,7 +81338,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::alt",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "input::ALT flag constant; no constructor method.",
+        "implementation": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:14 const ALT = (Modifiers)4;"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:14 const ALT = (Modifiers)4;"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80833,7 +81373,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::command",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Maps to input::SUPER; Windows has no Command modifier.",
+        "implementation": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80853,7 +81408,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::command_shift",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Combine SUPER plus SHIFT flags; no named constructor.",
+        "implementation": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80873,7 +81443,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::control",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "input::CONTROL flag constant.",
+        "implementation": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:13 const CONTROL = (Modifiers)2;"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:13 const CONTROL = (Modifiers)2;"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80893,7 +81478,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::control_shift",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Combine CONTROL plus SHIFT flags; no named constructor.",
+        "implementation": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:13 const CONTROL = (Modifiers)2;"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:13 const CONTROL = (Modifiers)2;"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80913,7 +81513,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::function",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "input::FUNCTION flag constant.",
+        "implementation": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:16 const FUNCTION = (Modifiers)16;"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:16 const FUNCTION = (Modifiers)16;"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80933,7 +81548,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::is_subset_of",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No subset predicate; flags are raw bit masks.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80953,7 +81578,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::modified",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No modified predicate; compare the flag value to zero.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80973,7 +81608,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::none",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Zero-valued Modifiers; no named constructor.",
+        "implementation": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:19 fn bool valid_modifiers(Modifiers modifiers) => !((uint)modifiers & ~"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:19 fn bool valid_modifiers(Modifiers modifiers) => !((uint)modifiers & ~"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -80993,7 +81643,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::number_of_modifiers",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No modifier count helper.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -81013,7 +81673,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::secondary",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No platform-secondary modifier selector (Control on Windows).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -81033,7 +81703,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::secondary_key",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No platform-secondary modifier selector.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -81053,7 +81733,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::shift",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "input::SHIFT flag constant.",
+        "implementation": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:12 const SHIFT = (Modifiers)1;"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:12 const SHIFT = (Modifiers)1;"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -81073,7 +81768,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::super_key",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "input::SUPER flag constant.",
+        "implementation": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -81093,7 +81803,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/keystroke.rs::Modifiers::method::windows",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "input::SUPER flag (Windows key).",
+        "implementation": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keys.c3",
+            "detail": "keys.c3:15 const SUPER = (Modifiers)8;"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -81849,7 +82574,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/platform/platform_info.rs::PlatformInfo::method::is_mac",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "platform::OperatingSystem enum; no is_mac helper (Windows build always false).",
+        "implementation": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:153 fn Keystroke? parse(String source) => parse_internal(source, fa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/input/keystroke.c3",
+            "detail": "keystroke.c3:153 fn Keystroke? parse(String source) => parse_internal(source, fa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -175194,13 +175934,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 1667,
+    "reviewed_items": 1722,
     "statuses": {
-      "adapted": 822,
-      "missing": 451,
-      "out_of_scope": 164,
-      "partial": 230,
-      "unreviewed": 3510
+      "adapted": 838,
+      "missing": 464,
+      "out_of_scope": 168,
+      "partial": 252,
+      "unreviewed": 3455
     },
     "skipped_records": 1579,
     "unresolved_records": 2156
