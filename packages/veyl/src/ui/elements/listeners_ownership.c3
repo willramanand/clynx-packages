@@ -8,10 +8,10 @@ alias listeners=module input::listeners;
 struct ListenerNode @private
 {
     platform::cursor::Request drag_cursor;
-    listeners::Set owners; ElementId id; Path path; ui::Rect bounds,hit;
+    listeners::Set owners; ElementId id; Path path; ui::Rect bounds,hit; HitboxId hitbox;
     ui::input_handler::Handler input_handler;
     listeners::MouseDown down,captured; ulong key_generation; input::Key key;
-    bool pending,captured_down,enabled,focusable,click,aux,drag_source,drag_spent;
+    bool pending,captured_down,enabled,focusable,click,aux,drag_source,drag_spent,hover;
 }
 struct ListenerBank @private { ListenerNode[LIMIT] nodes; uint[LIMIT] order; uint count; bool has_listeners; }
 struct ListenerTree @private
@@ -96,11 +96,11 @@ fn void prepare_listener_nodes(State* state) @private
         node.hit=source.bounds.intersection(source.clip_bounds)!!;
         node.enabled=node_visible(state,(uint)index) && !source.style.disabled && node.hit.width>0 && node.hit.height>0;
         foreach(ancestor:state.nodes[:state.node_count])if(ancestor.style.disabled && path_ancestor(ancestor.path,source.path))node.enabled=false;
-        node.drag_cursor=source.style.mouse_cursor;node.focusable=source.style.accepts_focus;node.click=false;node.aux=false;node.drag_source=false;node.drag_spent=false;
+        node.drag_cursor=source.style.mouse_cursor;node.focusable=source.style.accepts_focus;node.click=false;node.aux=false;node.drag_source=false;node.drag_spent=false;node.hover=false;node.hitbox=source.hitbox;
         foreach(listener:node.owners.items[:node.owners.count])
         {
             listeners::Spec spec=listener.spec()!!;
-            node.click|=spec.kind==listeners::Kind.CLICK;node.aux|=spec.kind==listeners::Kind.AUX_CLICK;node.drag_source|=spec.kind==listeners::Kind.DRAG_START;
+            node.click|=spec.kind==listeners::Kind.CLICK;node.aux|=spec.kind==listeners::Kind.AUX_CLICK;node.drag_source|=spec.kind==listeners::Kind.DRAG_START;node.hover|=spec.kind==listeners::Kind.HOVER;
         }
     }
 }

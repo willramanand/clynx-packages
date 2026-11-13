@@ -7,6 +7,7 @@ import ui::list @public;
 fn void? Frame.variable_row_ready(self, Node row, bool ready)
 {
     State* state=require_phase(self,Phase.BUILD)!; NodeData* node=validate_node(self,row)!;
+    confine_tooltip(state,row.index)!;
     if (!state.uniform_build || state.uniform_row != row.index || !node.variable_row || node.variable_ready_declared) return WRONG_PHASE~;
     if (node.variable_sample)
     {

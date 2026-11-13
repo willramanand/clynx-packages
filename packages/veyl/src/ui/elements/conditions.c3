@@ -6,6 +6,7 @@ fn void? Frame.named_context(self, Node node, input::context::KeyContext* contex
 {
     State* state = require_phase(self, Phase.BUILD)!;
     NodeData* data = validate_node(self, node)!;
+    confine_tooltip(state,node.index)!;
     if (state.uniform_build && !path_equals(state.nodes[state.uniform_row].path,data.path) &&
         !path_ancestor(state.nodes[state.uniform_row].path,data.path)) return WRONG_PHASE~;
     if (!context || !context.valid()) return input::context::INVALID_CONTEXT~;

@@ -45,7 +45,7 @@ fn bool valid_uniform_spec(UniformListSpec spec) @private
 }
 fn Node? admit_uniform(Frame frame, Node parent, Element description, UniformListSpec spec, ScrollHandle handle, UniformListMeasurement measurement={}, UniformListOptions options={}) @private
 {
-    (void)require_phase(frame,Phase.BUILD)!;
+    refuse_in_tooltip(require_phase(frame,Phase.BUILD)!)!;
     if (!valid_uniform_options(options) || (!measurement.enabled && !valid_uniform_spec(spec)) ||
         description.text.len || description.has_image || description.has_tracker || description.editable) return INVALID_ELEMENT~;
     description=description.column(description.padding,0).no_wrap().scroll_y().track_scroll(handle);

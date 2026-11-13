@@ -42,6 +42,7 @@ fn float variable_row_width(NodeData* node, ui::Rect area) @private
 fn Node? Frame.variable_list(self, Node parent, Element description, ui::list::State model, ScrollHandle handle, VariableListOptions options={})
 {
     State* state=require_phase(self,Phase.BUILD)!;
+    refuse_in_tooltip(state)!;
     if (state.measurement || !math::is_finite(options.overdraw) || options.overdraw < 0 ||
         options.measuring < ListMeasuring.VISIBLE || options.measuring > ListMeasuring.ALL || (uint)options.alignment>1 ||
         !valid_uniform_options({options.horizontal,options.content_width,options.sizing}) ||

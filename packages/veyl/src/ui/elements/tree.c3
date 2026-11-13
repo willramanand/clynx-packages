@@ -44,6 +44,9 @@ fn bool ElementId.equals(self, ElementId other) =>
 struct Element
 {
     platform::cursor::Request mouse_cursor;
+    TooltipBuilder tooltip_builder; void* tooltip_context; // context borrowed until that frame's layout
+    uint tooltip_delay_ms; bool tooltip_hoverable;
+    HitboxBehavior hitbox_mode;
     ui::accessibility::SemanticRef semantic_description;
     listeners::Set event_listeners; // borrowed until checked frame/description admission
     ui::input_handler::Handler text_input_handler; // borrowed until frame/description admission
@@ -248,6 +251,7 @@ struct Pointer { float x, y; bool pressed, released, down, cancelled; }
 struct NodeData
 {
     gpui::FocusHandle focus_tracker;
+    HitboxId hitbox; ElementStateRef interaction;
     CacheRecord cache;
     CustomRecord custom;
     AnchoredRecord anchored; DeferredRecord deferred;
@@ -311,6 +315,7 @@ struct State @private
     StateStore* element_states; bool closing;
     SemanticTree* semantics;
     ListenerTree* listeners;
+    HitboxStore* hitboxes;
     FileSession* file_drop;
     Tree* owner;
     bool custom_busy, custom_failed, query_materializing;
@@ -445,7 +450,7 @@ fn bool valid_element(Element e) @private =>
     e.color_palette<=65535 && (!e.colored_text || (e.shaped && !e.editable)) &&
     (!(e.overflow.enabled || e.max_text_lines) || (e.shaped && !e.editable)) &&
     (!e.composing || e.editable) && (!e.run_styles.len || (e.shaped && !e.editable)) &&
-    valid_typography_paint(e.typography_paint,e.shaped,e.editable) && (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) && e.event_listeners.valid() && e.semantic_description.valid() &&
+    valid_typography_paint(e.typography_paint,e.shaped,e.editable) && valid_interactivity(e) && (!e.rich || (e.shaped && !e.editable && !e.run_styles.len)) && (!e.styled_runs.len || e.rich) && valid_action_listeners(e) && e.event_listeners.valid() && e.semantic_description.valid() &&
     (!(e.scrolls || e.scrolls_x) || e.is_container) &&
     (!e.has_tracker || e.scrolls || e.scrolls_x) && (!e.has_focus_scope || e.is_container) &&
     ui::valid_shadows(e.shadow_styles) && (!e.has_gradient || e.gradient_fill.valid()) && finite_color(e.background) && finite_color(e.hover) && finite_color(e.pressed) && finite_color(e.foreground) && finite_color(e.focus_color) && finite_color(e.border_color);
@@ -492,6 +497,7 @@ fn void? Tree.close(&self)
     // Element state dispose() runs first, against an otherwise intact tree;
     // closing refuses Tree.close and Frame begin from inside it.
     close_element_states(state);
+    close_hitboxes(state);
     if(state.pending_input_source)
     {
         uint guard=enter_listener_tree(self)!;defer leave_listener_tree(guard);
@@ -678,6 +684,7 @@ fn Node? Frame.add(self, Node parent, Element element)
 {
     State* state = require_phase(self, Phase.BUILD)!;
     NodeData* owner = validate_node(self, parent)!;
+    confine_tooltip(state,parent.index)!;
     if(owner.custom.post_layout && !(state.compose_depth && state.custom_step==CustomStep.POST_LAYOUT && state.custom_node==parent.index && state.compose_stack[state.compose_depth-1].root==parent.index))return WRONG_PHASE~;
     if ((owner.uniform || owner.variable || owner.variable_group) && !state.uniform_wrapper) return WRONG_PHASE~;
     if (owner.uniform_deco_group && !state.uniform_wrapper) return WRONG_PHASE~;
@@ -704,6 +711,7 @@ fn Node? Frame.add(self, Node parent, Element element)
     {
         if (state.nodes[child - 1].style.key == element.key) return DUPLICATE_KEY~;
     }
+    if (!parent.index && element.key == TOOLTIP_KEY && !(state.hitboxes && state.hitboxes.building_tooltip)) return INVALID_ELEMENT~;
     if (state.node_count == LIMIT || owner.path.depth == DEPTH || element.text.len > state.text.len - state.text_count || element.shadow_styles.len>state.shadow_styles.len-state.shadow_count) return CAPACITY~;
     ScrollHandle tracker;
     if (element.has_tracker)
@@ -752,6 +760,7 @@ fn void? prepare_regions(State* state, uint index, ScrollDelta shift, ui::Rect i
     node.shadow_clip_bounds=inherited;
     node.clip_bounds = node.style.clips ? inherited.intersection(node.bounds)! : inherited;
     update_text_scroll(state, node)!;
+    insert_node_hitbox(state,index)!;
     ui::Rect hit = node.bounds.intersection(node.clip_bounds)!;
     bool visible=node_visible(state,index);
     if (!node.style.disabled && hit.width && hit.height)
@@ -801,6 +810,8 @@ fn void? Frame.prepaint(self)
     foreach (index,node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && ((node.uniform && !node.uniform_ready) || (node.variable && !node.variable_ready))) return WRONG_PHASE~;
     ui::views::resolve_cache_roots(self)!;
     materialize_container_queries(state)!;
+    prepare_interactions(self)!;
+    defer catch reset_failed_tooltip(state);
     clear_nondisplayed_layout(state);
     prepare_candidates(self)!;
     for (uint n = 0; n < state.node_count; n++)
@@ -838,10 +849,13 @@ fn void? Frame.prepaint(self)
                 .named_index = node.context_index};
         }
     }
+    begin_hitboxes(state);
     prepare_regions(state, 0, {}, state.nodes[0].layout_bounds, 0)!;
     prepare_deferred_regions(state)!;
     order_deferred_hits(state);
     prepaint_deferred_customs(state)!;
+    finish_interactions(state)!;
+    finish_hitboxes(state)!;
     state.phase = Phase.PREPAINT;
 }
 fn Hit hit_at(Hit[] hits, float x, float y) @private
@@ -849,7 +863,7 @@ fn Hit hit_at(Hit[] hits, float x, float y) @private
     for (sz i = hits.len; i > 0; i--) if (hits[i - 1].bounds.contains(x, y)) return hits[i - 1];
     return {};
 }
-fn void? paint_node(State* state, uint index, ElementId hovered) @private
+fn void? paint_node(State* state, uint index) @private
 {
     NodeData* node = &state.nodes[index];
     if (!node_displayed(state,index) || !node_visible(state,index)) return;
@@ -879,7 +893,8 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
         {
             ui::Color color = node.style.background;
             bool gradient=node.style.has_gradient;
-            if (node.id.equals(hovered))
+            // Pinned Div hover style: any hovered hitbox, not only the topmost action.
+            if (!node.style.disabled && state.hitboxes && hovered_in(state.hitboxes,frame_test(state.hitboxes),node.hitbox))
             {
                 if (node.style.has_hover) { color = node.style.hover; gradient=false; }
                 if (node.style.has_pressed && state.pointer.down && node.id.equals(state.armed) && node.style.action == state.armed_action) { color = node.style.pressed; gradient=false; }
@@ -911,11 +926,11 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
         ui::fade_quads(state.staging,own_first,opacity);
         for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
         {
-            if (!state.nodes[child-1].uniform_deco_group) paint_node(state,child-1,hovered)!;
+            if (!state.nodes[child-1].uniform_deco_group) paint_node(state,child-1)!;
         }
         for (uint child = node.first_child; child; child = state.nodes[child - 1].next_sibling)
         {
-            if (state.nodes[child-1].uniform_deco_group) paint_node(state,child-1,hovered)!;
+            if (state.nodes[child-1].uniform_deco_group) paint_node(state,child-1)!;
         }
         sz focus_first=state.staging.count;
         paint_focus(state, node)!;
@@ -925,14 +940,14 @@ fn void? paint_node(State* state, uint index, ElementId hovered) @private
 fn void? Frame.paint(self)
 {
     State* state = require_phase(self, Phase.PREPAINT)!;
+    defer catch reset_failed_tooltip(state);
     foreach (index,node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && node.uniform_deco_root && !node.uniform_deco_ready) return WRONG_PHASE~;
     state.staging.reset();
     prepare_cursor_nodes(state);
     prepare_listener_nodes(state);
     begin_tab_order(state);
-    Hit hovered = hit_at(state.candidate_hits[:state.candidate_hit_count], state.pointer.x, state.pointer.y);
-    paint_node(state, 0, hovered.id)!;
-    paint_deferred_nodes(state,hovered.id)!;
+    paint_node(state, 0)!;
+    paint_deferred_nodes(state)!;
     finish_cursor_nodes(state)!;
     complete_tab_order(state);
     state.staging.scale_output(state.device_scale)!;
@@ -950,6 +965,7 @@ fn Slot*? resolve(Tree* tree, ElementId id) @private
 fn void? Frame.commit(self)
 {
     State* state = require_phase(self, Phase.PAINTED)!;
+    defer catch reset_failed_tooltip(state);
     uint listener_guard=64;
     bool retires_capture=false;
     foreach(node:state.nodes[:state.node_count])if(node.variable_capture){retires_capture=true;break;}
@@ -983,6 +999,7 @@ fn void? Frame.commit(self)
     state.named_contexts = state.candidate_named_contexts;
     state.action_root = state.nodes[0].id; state.committed_epoch = self.epoch;
     commit_listeners(state);
+    commit_hitboxes(state);
     commit_cursors(state);
     state.committed_text = state.text;
     publish_focus_bindings(state);

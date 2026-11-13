@@ -15,6 +15,7 @@ fn void? Frame.defer_draw(self,Node node,DeferredOptions options={})
 {
     State* state=require_phase(self,Phase.BUILD)!;
     NodeData* data=validate_node(self,node)!;
+    confine_tooltip(state,node.index)!;
     if (!node.index || (options.has_clip && !finite_rect(options.clip))) return INVALID_ELEMENT~;
     data.deferred={.options=options,.enabled=true};
 }
@@ -138,7 +139,7 @@ fn void? prepaint_deferred_customs(State* state) @private
         }
     }
 }
-fn void? paint_deferred_nodes(State* state,ElementId hovered) @private
+fn void? paint_deferred_nodes(State* state) @private
 {
     uint[LIMIT] pending; uint count=deferred_round(state,pending[..],false);
     foreach (index : pending[:count])
@@ -146,6 +147,6 @@ fn void? paint_deferred_nodes(State* state,ElementId hovered) @private
         DeferredRecord* entry=&state.nodes[index].deferred;
         if (!entry.prepared || entry.painting) return DEFERRED_CYCLE~;
         entry.painting=true; defer entry.painting=false;
-        paint_node(state,index,hovered)!;
+        paint_node(state,index)!;
     }
 }

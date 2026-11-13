@@ -18,7 +18,7 @@ fn bool valid(el::Element description,RenderFn callback) @private =>
     callback && description.is_container && !description.text.len && !description.has_image && !description.shaped && !description.editable && !description.has_tracker;
 fn el::Node? adopt(el::Frame frame,el::Node parent,el::Element description,Type* source,RenderFn callback)
 {
-    (void)el::require_phase(frame,el::Phase.BUILD)!;
+    el::refuse_in_tooltip(el::require_phase(frame,el::Phase.BUILD)!)!;
     if(!source || !valid(description,callback))return el::CUSTOM_INVALID~;
     Box* box=mem::new(Box);defer catch mem::free(box);
     *box={*source,callback};

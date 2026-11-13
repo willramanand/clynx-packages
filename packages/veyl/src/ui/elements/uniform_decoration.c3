@@ -39,6 +39,7 @@ fn bool pending_decoration_target(Tree* tree, ElementId target) @private
 fn Node? Frame.uniform_decoration(self, Node list, Key key)
 {
     State* state=require_phase(self,Phase.BUILD)!; NodeData* owner=validate_node(self,list)!;
+    confine_tooltip(state,list.index)!;
     if (!owner.uniform || owner.uniform_planned) return WRONG_PHASE~;
     if (!key) return INVALID_ELEMENT~;
     if (state.uniform_build && !path_equals(state.nodes[state.uniform_row].path,owner.path) &&

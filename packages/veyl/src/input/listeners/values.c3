@@ -4,7 +4,8 @@ module input::listeners;
 import input,gpui,ownership::lease @public,ui::drag @public;
 excuse { REGISTRY_CLOSED, LISTENER_BUSY, INVALID_LISTENER, STALE_LISTENER_SCOPE,
          STALE_DEFAULT_TOKEN, MISSING_DEFAULT_TOKEN }
-enum Kind : uint { MOUSE_DOWN, MOUSE_UP, MOUSE_MOVE, SCROLL, KEY_DOWN, KEY_UP, CLICK, AUX_CLICK, FILE_DROP, FILE_OVER, FILE_EXIT, DRAG_START, DRAG_MOVE, DROP, MODIFIERS_CHANGED }
+enum Kind : uint { MOUSE_DOWN, MOUSE_UP, MOUSE_MOVE, SCROLL, KEY_DOWN, KEY_UP, CLICK, AUX_CLICK, FILE_DROP, FILE_OVER, FILE_EXIT, DRAG_START, DRAG_MOVE, DROP, MODIFIERS_CHANGED,
+    MOUSE_DOWN_OUT, MOUSE_UP_OUT, MOUSE_EXIT, HOVER }
 enum Phase : uint { CAPTURE, BUBBLE }
 enum ClickSource : uint { MOUSE, KEYBOARD }
 struct Spec { Kind kind; Phase phase; input::MouseButton button; bool any_button; }
@@ -19,12 +20,23 @@ fn Spec key_up(Phase phase=Phase.BUBBLE) => {.kind=Kind.KEY_UP,.phase=phase};
 fn Spec modifiers_changed() => {.kind=Kind.MODIFIERS_CHANGED,.phase=Phase.BUBBLE};
 fn Spec click() => {.kind=Kind.CLICK,.phase=Phase.BUBBLE};
 fn Spec aux_click() => {.kind=Kind.AUX_CLICK,.phase=Phase.BUBBLE};
+// Pinned on_mouse_down_out (any button) / on_mouse_up_out (one button) run in
+// the capture phase when the pointer is outside the element's hitbox.
+fn Spec mouse_down_out() => {.kind=Kind.MOUSE_DOWN_OUT,.phase=Phase.CAPTURE,.button=input::MouseButton.NONE,.any_button=true};
+fn Spec mouse_up_out(input::MouseButton button=input::MouseButton.LEFT) => {Kind.MOUSE_UP_OUT,Phase.CAPTURE,button,false};
+// Pinned on_mouse_exit: bubble phase, window LEAVE while the hitbox is hovered.
+fn Spec mouse_exit() => {.kind=Kind.MOUSE_EXIT,.phase=Phase.BUBBLE};
+// Pinned on_hover: Event.hovered carries the new state; enter/leave only.
+fn Spec hover() => {.kind=Kind.HOVER,.phase=Phase.BUBBLE};
 fn Spec file_drop()=>{.kind=Kind.FILE_DROP,.phase=Phase.BUBBLE};
 fn Spec file_drag_over()=>{.kind=Kind.FILE_OVER,.phase=Phase.BUBBLE};
 fn Spec file_drag_exit()=>{.kind=Kind.FILE_EXIT,.phase=Phase.BUBBLE};
 fn bool Spec.valid(self)
 {
-    if((uint)self.kind>(uint)Kind.MODIFIERS_CHANGED || (uint)self.phase>1 || (uint)self.button>5)return false;
+    if((uint)self.kind>(uint)Kind.HOVER || (uint)self.phase>1 || (uint)self.button>5)return false;
+    if(self.kind==Kind.MOUSE_DOWN_OUT)return self.phase==Phase.CAPTURE&&self.any_button&&self.button==input::MouseButton.NONE;
+    if(self.kind==Kind.MOUSE_UP_OUT)return self.phase==Phase.CAPTURE&&!self.any_button&&self.button!=input::MouseButton.NONE;
+    if(self.kind==Kind.MOUSE_EXIT||self.kind==Kind.HOVER)return self.phase==Phase.BUBBLE&&!self.any_button&&self.button==input::MouseButton.NONE;
     if(self.kind==Kind.MODIFIERS_CHANGED)return self.phase==Phase.BUBBLE&&!self.any_button&&self.button==input::MouseButton.NONE;
     if(self.kind==Kind.DRAG_MOVE)return self.phase==Phase.CAPTURE&&!self.any_button&&self.button==input::MouseButton.NONE;
     if(self.kind==Kind.DRAG_START||self.kind==Kind.DROP)return self.phase==Phase.BUBBLE&&!self.any_button&&self.button==input::MouseButton.NONE;
@@ -35,7 +47,8 @@ struct NodeRef { ulong tree,generation; uint slot; }
 struct Bounds { float x,y,width,height; }
 struct MouseDown { float x,y; input::Modifiers modifiers; input::MouseButton button; ulong click_count; }
 struct Click { ClickSource source; MouseDown down,up; input::Key key; }
-struct Event { Kind kind; Phase phase; input::Event input; NodeRef current; Bounds bounds; Click click; }
+// hovered: HOVER only, the new hover state (pinned on_hover &bool).
+struct Event { Kind kind; Phase phase; input::Event input; NodeRef current; Bounds bounds; Click click; bool hovered; }
 // Explicit, copied authority; never inferred by matching a later event value.
 struct DefaultToken { ulong tree,epoch,serial; }
 struct Routing @private { bool propagate,default_prevented; input::FilePaths* files;ui::drag::Call* drag; }

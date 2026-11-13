@@ -11,7 +11,7 @@ fn listeners::MouseDown listener_mouse(input::Event event) @private
 fn listeners::Event listener_event(ListenerNode* node,input::Event event,listeners::Kind kind,listeners::Phase phase,listeners::Click click={}) @private
 {
     return {kind,phase,event,{node.id.tree,node.id.generation,node.id.slot},
-        {node.bounds.x,node.bounds.y,node.bounds.width,node.bounds.height},click};
+        {node.bounds.x,node.bounds.y,node.bounds.width,node.bounds.height},click,false};
 }
 fn bool mouse_spec(listeners::Spec spec,input::Event event) @private
 {
@@ -37,7 +37,7 @@ fn void? click_group(ListenerNode* node,input::Event event,listeners::Routing* r
 fn void? mouse_click_step(State* state,ListenerNode* node,input::Event event,listeners::Phase phase,listeners::Routing* route) @private
 {
     if(!node.enabled || (!node.click && !node.aux && !node.drag_source))return;
-    bool hover=node.hit.contains(event.x,event.y);
+    bool hover=listener_hovered(state,node,event);
     if(event.kind==input::Kind.PRESS && phase==listeners::Phase.BUBBLE)
     {
         if(hover && (listener_button(event)==input::MouseButton.LEFT || node.aux))
@@ -62,16 +62,72 @@ fn void? mouse_click_step(State* state,ListenerNode* node,input::Event event,lis
         click_group(node,event,route,click,node.captured.button==input::MouseButton.LEFT ? listeners::Kind.CLICK : listeners::Kind.AUX_CLICK)!;
     }
 }
+// Pinned Div gates mouse listeners with hitbox.is_hovered (scroll with
+// should_handle_scroll), so occluding hitboxes hide listeners behind them.
+// LEAVE carries no coordinates: the fallback probes the last pointer position.
+fn bool listener_fallback_hit(State* state,ListenerNode* node,input::Event event) @private
+{
+    if(event.kind==input::Kind.LEAVE)return node.hit.contains(state.pointer.x,state.pointer.y);
+    return node.hit.contains(event.x,event.y);
+}
+fn bool listener_hovered(State* state,ListenerNode* node,input::Event event) @private
+{
+    if(!state.hitboxes || !node.hitbox.present())return listener_fallback_hit(state,node,event);
+    return hitbox_hovered(state,node.hitbox);
+}
+fn bool listener_scroll_target(State* state,ListenerNode* node,input::Event event) @private
+{
+    if(!state.hitboxes || !node.hitbox.present())return listener_fallback_hit(state,node,event);
+    return hitbox_scroll_target(state,node.hitbox);
+}
+fn void? invoke_kind(ListenerNode* node,input::Event event,listeners::Routing* route,listeners::Kind kind,listeners::Phase phase) @private
+{
+    foreach(listener:node.owners.items[:node.owners.count])
+    {
+        if(listener.spec()!.kind!=kind)continue;
+        (void)listeners::invoke(listener,route,listener_event(node,event,kind,phase))!;
+        if(!route.propagate)return;
+    }
+}
+// Pinned on_mouse_down_out (outside the element bounds, any button) and
+// on_mouse_up_out (matching button, element not hovered); capture phase.
+fn void? out_listeners(State* state,ListenerNode* node,input::Event event,listeners::Routing* route) @private
+{
+    foreach(listener:node.owners.items[:node.owners.count])
+    {
+        listeners::Spec spec=listener.spec()!;
+        bool fire=false;
+        if(event.kind==input::Kind.PRESS && spec.kind==listeners::Kind.MOUSE_DOWN_OUT)fire=!node.bounds.contains(event.x,event.y);
+        if(event.kind==input::Kind.RELEASE && spec.kind==listeners::Kind.MOUSE_UP_OUT)fire=spec.button==listener_button(event) && !listener_hovered(state,node,event);
+        if(!fire)continue;
+        (void)listeners::invoke(listener,route,listener_event(node,event,spec.kind,listeners::Phase.CAPTURE))!;
+        if(!route.propagate)return;
+    }
+}
+// Window LEAVE: pinned on_mouse_exit (hovered element) and on_hover(false).
+fn void? leave_node(State* state,ListenerNode* node,input::Event event,listeners::Phase phase,listeners::Routing* route) @private
+{
+    if(phase!=listeners::Phase.BUBBLE)return;
+    if(listener_hovered(state,node,event)){invoke_kind(node,event,route,listeners::Kind.MOUSE_EXIT,phase)!;if(!route.propagate)return;}
+    hover_step(state,node,false,event,route)!;
+}
 fn void? mouse_node(State* state,ListenerNode* node,input::Event event,listeners::Phase phase,listeners::Routing* route) @private
 {
     if(!node.enabled)return;
+    if(event.kind==input::Kind.LEAVE){leave_node(state,node,event,phase,route)!;return;}
     drag_node(state,node,event,phase,route)!;if(!route.propagate)return;
     if(phase==listeners::Phase.BUBBLE)
     {
         mouse_click_step(state,node,event,phase,route)!;
         if(!route.propagate)return;
     }
-    if(node.hit.contains(event.x,event.y))
+    if(phase==listeners::Phase.CAPTURE && (event.kind==input::Kind.PRESS || event.kind==input::Kind.RELEASE))
+    {
+        out_listeners(state,node,event,route)!;
+        if(!route.propagate)return;
+    }
+    bool scroll=event.kind==input::Kind.WHEEL || event.kind==input::Kind.WHEEL_HORIZONTAL;
+    if(scroll ? listener_scroll_target(state,node,event) : listener_hovered(state,node,event))
     {
         for(uint ordinal=0;ordinal<node.owners.count;ordinal++)
         {
@@ -81,6 +137,11 @@ fn void? mouse_node(State* state,ListenerNode* node,input::Event event,listeners
             (void)listeners::invoke(listener,route,listener_event(node,event,spec.kind,phase))!;
             if(!route.propagate)return;
         }
+    }
+    if(phase==listeners::Phase.BUBBLE && event.kind==input::Kind.MOVE)
+    {
+        hover_step(state,node,hover_target(state,node),event,route)!;
+        if(!route.propagate)return;
     }
     if(phase==listeners::Phase.CAPTURE)mouse_click_step(state,node,event,phase,route)!;
 }
@@ -135,7 +196,7 @@ fn void? route_listener_event(State* state,input::Event event,listeners::Routing
     ListenerBank* bank=state.listeners.current;
     switch(event.kind)
     {
-        case input::Kind.PRESS:case input::Kind.RELEASE:case input::Kind.MOVE:case input::Kind.WHEEL:case input::Kind.WHEEL_HORIZONTAL:
+        case input::Kind.PRESS:case input::Kind.RELEASE:case input::Kind.MOVE:case input::Kind.WHEEL:case input::Kind.WHEEL_HORIZONTAL:case input::Kind.LEAVE:
             for(uint phase=0;phase<2;phase++)
             {
                 for(uint ordinal=0;ordinal<bank.count;ordinal++)
@@ -200,7 +261,10 @@ fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_ap
     defer ui::drag::end_dispatch(drag_dispatch,event.kind==input::Kind.RELEASE);
     if(!has_event_listeners(state))
     {
+        track_hit_event(state,event)!;
+        defer finish_hit_event(state,event);
         track_cursor_event(state,event)!;
+        dispatch_tooltips(state,event)!;
         ui::Action action;
         if(initial_propagate && !key_defaults_deferred && !(resize_applied && event.kind==input::Kind.RESIZE))action=dispatch_default(self,event)!;
         return {.action=action,.propagate=initial_propagate,.consumed=!initial_propagate || (bool)action};
@@ -209,10 +273,13 @@ fn EventResult? dispatch_tree_event(Tree* self,input::Event event,bool resize_ap
     if(state.layout_dirty && (event.kind==input::Kind.PRESS || event.kind==input::Kind.RELEASE || event.kind==input::Kind.MOVE || event.kind==input::Kind.WHEEL || event.kind==input::Kind.WHEEL_HORIZONTAL || event.kind==input::Kind.KEY_DOWN || event.kind==input::Kind.KEY_UP || event.kind==input::Kind.MODIFIERS_CHANGED || event.kind==input::Kind.MODIFIERS_SYNC))return STALE_LAYOUT~;
     ListenerTree* runtime=state.listeners;
     if(runtime.serial==ulong::max)return GENERATION_EXHAUSTED~;
+    track_hit_event(state,event)!;
+    defer finish_hit_event(state,event);
     uint guard=enter_listener_tree(self)!;defer leave_listener_tree(guard);
     defer catch {runtime.token={};runtime.token_used=true;cancel_listener_pending(state);cancel_held(state);}
     track_cursor_event(state,event)!;
     listeners::Routing route={.propagate=initial_propagate};route_listener_event(state,event,&route,captured_origin)!;
+    dispatch_tooltips(state,event)!;
     ui::Action action;
     if(route.propagate && !route.default_prevented && !key_defaults_deferred && !(resize_applied && event.kind==input::Kind.RESIZE))action=dispatch_default(self,event)!;
     runtime.token={self.identity,state.committed_epoch,++runtime.serial};runtime.token_kind=event.kind;
