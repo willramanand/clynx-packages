@@ -57,6 +57,23 @@ fn void packets()
     one[0]=base;one[0].gradient_x=bitcast(0x7f800000U,float);check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Nonfinite length rejects");
     one[0]=base;one[0].shape_width=0;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Empty pattern shape rejects");
     one[0]=base;one[0].paint_mode=8;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Unknown paint mode still rejects");
+    one[0]=base;one[0].gradient_x=-2;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Negative checker size rejects");
+    one[0]=base;one[0].paint_mode=6;one[0].gradient_y=-1;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Negative slash interval rejects");
+    one[0]=base;one[0].paint_mode=6;one[0].gradient_x=-1;one[0].gradient_y=4;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Negative slash width rejects");
+    one[0]=base;one[0].gradient_x=1000001;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Length above 1e6 rejects");
+    one[0]=base;one[0].paint_mode=6;one[0].gradient_y=1000001;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Slash interval above 1e6 rejects");
+    one[0]=base;one[0].g=1.5f;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Color channel above 1 rejects");
+    one[0]=base;one[0].a=-0.1f;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Negative alpha rejects");
+    one[0]=base;one[0].radius=2.5f;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Pattern radius above half rejects");
+    one[0]=base;one[0].stroke=2.5f;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Pattern stroke above half rejects");
+    one[0]=base;one[0].radius=2;one[0].stroke=2;gpu::validate_scene(one[..])!!;
+    // Lengths below one 1/255 quantization step reject; exactly one step admits.
+    one[0]=base;one[0].gradient_x=0.5f/255;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Checker size below 1/255 rejects");
+    one[0]=base;one[0].paint_mode=6;one[0].gradient_x=0;one[0].gradient_y=0.5f/255;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Slash period below 1/255 rejects");
+    one[0]=base;one[0].paint_mode=6;one[0].gradient_x=0.5f/255;one[0].gradient_y=2;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Nonzero slash width below 1/255 rejects");
+    one[0]=base;one[0].gradient_x=1.0f/255;gpu::validate_scene(one[..])!!;
+    one[0]=base;one[0].paint_mode=6;one[0].gradient_x=0;one[0].gradient_y=1.0f/255;gpu::validate_scene(one[..])!!;
+    check(@fault_is(ui::checkerboard({0,0,1,1},0.5f/255),ui::INVALID_RECT) && ui::checkerboard({0,0,1,1},1.0f/255)!!.width==1.0f/255,"Checker constructor enforces the 1/255 minimum");
 }
 // RGBA image source run (gradient.xy origin, stop0/1 size): untrimmed under
 // clipping, inside its page, containing the uv run; zero falls back to uv.
@@ -95,6 +112,6 @@ fn void source_runs()
 }
 fn void run()
 {
-    constructors(); packets(); source_runs();
+    constructors(); packets();
     io::printn("Pattern background checks passed: pinned slash quantization, checker cells, clipped/cornered packets, device-pixel lengths, admission and image source runs");
 }

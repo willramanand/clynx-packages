@@ -135,7 +135,10 @@ fn bool valid_shape(Quad q) @private
         // gradient.x = cell size. Device-pixel parameters, linear solid color.
         if (q.image_mode || q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.stop0 || q.stop1 || q.shape_width<=0 || q.shape_height<=0) return false;
         if (!math::is_finite(q.gradient_x) || !math::is_finite(q.gradient_y) || q.gradient_x<0 || q.gradient_y<0 || q.gradient_x>1000000 || q.gradient_y>1000000) return false;
-        if (q.paint_mode == 6 ? q.gradient_x+q.gradient_y<=0 : (q.gradient_x<=0 || q.gradient_y)) return false;
+        // Nonzero lengths are at least one 1/255 quantization step.
+        float step=1.0f/255;
+        if ((q.gradient_x && q.gradient_x<step) || (q.gradient_y && q.gradient_y<step)) return false;
+        if (q.paint_mode == 6 ? q.gradient_x+q.gradient_y<step : (q.gradient_x<step || q.gradient_y)) return false;
         if (q.r<0 || q.r>1 || q.g<0 || q.g>1 || q.b<0 || q.b>1 || q.a<0 || q.a>1) return false;
     }
     else if (!q.paint_mode)

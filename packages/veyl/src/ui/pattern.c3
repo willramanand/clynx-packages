@@ -8,16 +8,20 @@
 module ui;
 import gpu, std::math;
 enum PatternKind : uint { SLASH, CHECKERBOARD }
-// SLASH: stripe width + gap (interval), both quantized to 1/255 like pinned's
-// packed f32. CHECKERBOARD: width is the cell size, interval stays zero.
+// SLASH: stripe width + gap (interval), quantized to 1/255 steps like pinned.
+// C3 keeps exact two-lane values; pinned packs both into one f32, which is
+// lossy (precision loss above ~1px, u32 overflow above ~257px).
+// CHECKERBOARD: width is the cell size, interval stays zero. Nonzero lengths
+// are at least 1/255.
 struct PatternBackground { PatternKind kind; Color color; float width, interval; }
 const float PATTERN_LIMIT @private = 1000000;
-fn bool pattern_length(float value) @private => math::is_finite(value) && value>=0 && value<=PATTERN_LIMIT;
+const float PATTERN_STEP @private = 1.0f/255;
+fn bool pattern_length(float value) @private => math::is_finite(value) && value>=0 && value<=PATTERN_LIMIT && (!value || value>=PATTERN_STEP);
 fn bool PatternBackground.valid(self)
 {
     if (!self.color.bounded() || !pattern_length(self.width) || !pattern_length(self.interval)) return false;
-    if (self.kind == PatternKind.SLASH) return self.width+self.interval>0;
-    return self.kind == PatternKind.CHECKERBOARD && self.width>0 && !self.interval;
+    if (self.kind == PatternKind.SLASH) return self.width+self.interval>=PATTERN_STEP;
+    return self.kind == PatternKind.CHECKERBOARD && self.width>=PATTERN_STEP && !self.interval;
 }
 // Pinned: (width * 255.0) as u32, decoded by the shader as scaled / 255.
 fn float pattern_quantized(float value) @private => (float)(uint)(value*255.0f)/255.0f;
