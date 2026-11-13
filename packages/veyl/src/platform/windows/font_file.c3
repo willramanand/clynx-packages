@@ -1,6 +1,6 @@
 // Private DirectWrite 5 in-memory collection backend, no global font installation.
 module platform::windows::dwrite @private;
-import platform::windows::dwrite::slots @public, libc;
+import platform::windows::dwrite::slots @public, platform, libc, std::atomic;
 alias CreateObject=fn int(Object*,Object**);
 alias LoaderRegistration=fn int(Object*,Object*);
 alias MemoryReference=fn int(Object*,Object*,void*,uint,Object*,Object**);
@@ -12,6 +12,59 @@ alias LocalizedString=fn int(Object*,uint,ushort*,uint);
 alias LocaleIndex=fn int(Object*,ushort*,uint*,int*);
 extern fn int from_utf16(uint codepage,uint flags,ushort* source,int length,char* output,int capacity,char* fallback,int* substituted) @cname("WideCharToMultiByte");
 Guid factory5_guid={0x958db99a,0xbe2a,0x4f09,{0xaf,0x7d,0x65,0x18,0x98,0x03,0xd1,0xd3}};
+// IUnknown owner passed to CreateInMemoryFontFileReference so DirectWrite
+// borrows the bytes instead of copying them. DirectWrite AddRefs it per file
+// reference and drops it when its last file/face/loader user goes away, which
+// may happen on any thread that releases a DirectWrite object. The refcount
+// is atomic and final release only frees libc memory, so no main-thread C3
+// state (lease registries, C3 allocator) is touched from that path.
+alias OwnerQuery=fn int(FontBytesOwner*,Guid*,void**);
+alias OwnerRef=fn uint(FontBytesOwner*);
+struct FontBytesOwnerTable { OwnerQuery query; OwnerRef add, release; }
+struct FontBytesOwner { FontBytesOwnerTable* table; uint refs; char* bytes; usz len; bool owned; }
+// Diagnostics: owners created, finally released, last final-release thread,
+// total bytes copied into owners (borrowing owners add none).
+Atomic{uint} font_owners_created;
+Atomic{uint} font_owners_released;
+Atomic{uint} font_owner_release_thread;
+Atomic{usz} font_owner_copied_bytes;
+fn int owner_query(FontBytesOwner* self,Guid* iid,void** result)
+{
+    if (!result) return -2147467261; // E_POINTER
+    if (!iid || !equals(*iid,unknown_guid)) { *result=null; return -2147467262; } // E_NOINTERFACE
+    (void)owner_add(self); *result=self; return 0;
+}
+fn uint owner_add(FontBytesOwner* self) => atomic::fetch_add(&self.refs,(uint)1)+1;
+fn uint owner_release(FontBytesOwner* self)
+{
+    uint previous=atomic::fetch_sub(&self.refs,(uint)1);
+    if (previous==0) libc::abort(); // over-release is a DirectWrite/bridge bug, never recoverable
+    if (previous>1) return previous-1;
+    font_owner_release_thread.store(platform::thread_id());
+    if (self.owned) libc::free(self.bytes);
+    libc::free(self);
+    font_owners_released.add(1);
+    return 0;
+}
+FontBytesOwnerTable font_bytes_owner_table={&owner_query,&owner_add,&owner_release};
+// Copying owners take one libc copy that lives until DirectWrite's final
+// Release; borrowing owners reference caller bytes that must outlive the process.
+fn FontBytesOwner* new_font_bytes_owner(char[] bytes,bool borrow)
+{
+    FontBytesOwner* owner=libc::malloc(FontBytesOwner::size);
+    if (!owner) return null;
+    *owner={.table=&font_bytes_owner_table,.refs=1,.len=bytes.len,.owned=!borrow};
+    owner.bytes=bytes.ptr;
+    if (!borrow)
+    {
+        owner.bytes=libc::malloc(bytes.len);
+        if (!owner.bytes) { libc::free(owner); return null; }
+        libc::memcpy(owner.bytes,bytes.ptr,bytes.len);
+        font_owner_copied_bytes.add(bytes.len);
+    }
+    font_owners_created.add(1);
+    return owner;
+}
 struct FontCollection { Object* factory; Object* loader; Object* collection; bool registered; }
 fn void FontCollection.close(&self)
 {
@@ -23,19 +76,23 @@ fn void FontCollection.close(&self)
     }
     release(&self.loader); release(&self.factory);
 }
-fn bool FontCollection.open(&self,char[] bytes)
+fn bool FontCollection.open(&self,char[] bytes,bool borrow=false)
 {
     if (self.factory || !bytes.len || bytes.len > 16*1024*1024) return false;
-    Object* file; Object* builder; Object* set;
-    defer { release(&set); release(&builder); release(&file); }
+    Object* file; Object* builder; Object* set; FontBytesOwner* owner;
+    defer { release(&set); release(&builder); release(&file); if (owner) (void)owner_release(owner); }
     int status=create_factory(0,&factory5_guid,&self.factory); // shared text/loader context; per-resource registration lifetime
     if (!acquired(status,self.factory)) return false;
     status=((CreateObject)self.factory.table[slots::IDWRITEFACTORY5_CREATEINMEMORYFONTFILELOADER])(self.factory,&self.loader);
     if (!acquired(status,self.loader)) return false;
     if (((LoaderRegistration)self.factory.table[slots::IDWRITEFACTORY_REGISTERFONTFILELOADER])(self.factory,self.loader)<0) return false;
     self.registered=true;
-    // A null owner asks DirectWrite to copy the caller's bytes.
-    status=((MemoryReference)self.loader.table[slots::IDWRITEINMEMORYFONTFILELOADER_CREATEINMEMORYFONTFILEREFERENCE])(self.loader,self.factory,bytes.ptr,(uint)bytes.len,null,&file);
+    // A null owner would make DirectWrite copy the bytes. The owner instead
+    // keeps one buffer alive (or vouches for static bytes) until DirectWrite's
+    // final Release; our creation reference drops in the defer above.
+    owner=new_font_bytes_owner(bytes,borrow);
+    if (!owner) return false;
+    status=((MemoryReference)self.loader.table[slots::IDWRITEINMEMORYFONTFILELOADER_CREATEINMEMORYFONTFILEREFERENCE])(self.loader,self.factory,owner.bytes,(uint)owner.len,(Object*)owner,&file);
     if (!acquired(status,file)) return false;
     status=((CreateObject)self.factory.table[slots::IDWRITEFACTORY5_CREATEFONTSETBUILDER])(self.factory,&builder);
     if (!acquired(status,builder)) return false;
@@ -86,11 +143,11 @@ fn uint FontCollection.family(&self,uint index,char[] output)
 module text::backend;
 import platform::windows::dwrite @public;
 alias dw=module platform::windows::dwrite;
-fn bool FontData.open(&self,char[] bytes)
+fn bool FontData.open(&self,char[] bytes,bool borrow=false)
 {
     if (self.state) return false;
     dw::FontCollection* data=mem::new(dw::FontCollection);
-    if (!data.open(bytes)) { data.close(); mem::free(data); return false; }
+    if (!data.open(bytes,borrow)) { data.close(); mem::free(data); return false; }
     self.state=data; return true;
 }
 fn void FontData.close(&self)

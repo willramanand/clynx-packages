@@ -293,7 +293,7 @@ uint font_set_find_calls;
 bool font_names_probe_enabled;
 String[] font_names_probe;
 uint font_names_extra;
-fn bool FontData.open(&self,char[] bytes)
+fn bool FontData.open(&self,char[] bytes,bool borrow=false)
 {
     if (self.state || ((String)bytes != (String)font_fixture::NARROW[..] && (String)bytes != (String)font_fixture::WIDE[..])) return false;
     self.state=mem::new(char); return true;
