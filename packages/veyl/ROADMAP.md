@@ -9,6 +9,10 @@ phases FW-A..FW-I) sits on the engine's public API only. Two tracks: **Engine** 
 **Framework**. Engine gate = what the framework vertical slice and proof apps need, qualified on Windows. Plan:
 `docs/windows-gate-waves.md` §Direction. Parity percentages below are historical. Name-change follow-up: rename
 code identifiers (`gpui_c3_*` crates, binaries, temp paths) as its own step after in-flight branches merge.
+**Single DLL (user approved 2026-11-13), Engine track after the rename:** today 7 DLLs (`wgpu_native` + 6 Rust
+cdylibs). D1 merge the 6 Rust crates into one → D2 build wgpu from source into it → D3 static-link Rust + C3 engine
+into one `ptah.dll` (+ C header; also static-exe option). Measure size/startup/build time per step. Design doc
+`docs/architecture/single-dll.md` (pending). Long-term backlog only: port Taffy/text/path to C3 (not scheduled).
 
 Priority: complete the Windows core feature prototype and measured performance
 gate, then build the native framework vertical slice. Other OS parity follows;
