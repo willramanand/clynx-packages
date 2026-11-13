@@ -4,7 +4,7 @@
   "commit": "f0d896f2c18a543335eb155f729d36b624695591",
   "coverage_percentage": null,
   "source_index_digest": "ed434f9b9fe8feb8acf8e6cf21f1973c18a709092cbe838b42590d99c3627ebc",
-  "parity_map_digest": "262625b368c2d5bcaf20f3380a1ac56c5eaedfb5a59ae2e54e07314a363b2b4a",
+  "parity_map_digest": "ed61670dc45599f26cbb06fce1ff2a39ea6c5c23208eaa1ebe861d3cd04e95d3",
   "extraction_limits": [
     "Lexical declaration inventory/checklist seed, not a complete semantic Rust API audit.",
     "Ordinary module/use-tree reachability only; macros, cfg evaluation, external exports, aliases and type resolution may add or hide API.",
@@ -60260,7 +60260,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::add_polygon",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::Builder.add_polygon.",
+        "implementation": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:48 fn void? Builder.add_polygon(&self,Point[] points,bool closed=true"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:48 fn void? Builder.add_polygon(&self,Point[] points,bool closed=true"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60280,7 +60295,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::arc_to",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::Builder.arc_to.",
+        "implementation": [
+          {
+            "path": "src/ui/path/arcs.c3",
+            "detail": "arcs.c3:4 fn void? Builder.arc_to(&self,Point radii,float rotation_degrees,bool "
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/arcs.c3",
+            "detail": "arcs.c3:4 fn void? Builder.arc_to(&self,Point radii,float rotation_degrees,bool "
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60300,7 +60330,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::build",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "render::path Builder.build(registry) triangulates into a Path resource.",
+        "implementation": [
+          {
+            "path": "src/render/path/backend.c3",
+            "detail": "backend.c3:14 fn Path? Builder.build(&self,Registry* registry)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/render/path/backend.c3",
+            "detail": "backend.c3:14 fn Path? Builder.build(&self,Registry* registry)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60320,7 +60365,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::build_path",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "Builder.build(registry) covers the Path-producing build.",
+        "implementation": [
+          {
+            "path": "src/render/path/backend.c3",
+            "detail": "backend.c3:14 fn Path? Builder.build(&self,Registry* registry)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/render/path/backend.c3",
+            "detail": "backend.c3:14 fn Path? Builder.build(&self,Registry* registry)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60340,7 +60400,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::close",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::Builder.close.",
+        "implementation": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:47 fn void? Builder.close(&self) => push(self,{.verb=Verb.CLOSE});"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:47 fn void? Builder.close(&self) => push(self,{.verb=Verb.CLOSE});"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60360,7 +60435,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::cubic_bezier_to",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::Builder.cubic_bezier_to.",
+        "implementation": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:46 fn void? Builder.cubic_bezier_to(&self,Point to,Point first,Point "
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:46 fn void? Builder.cubic_bezier_to(&self,Point to,Point first,Point "
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60380,7 +60470,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::curve_to",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::Builder.curve_to (quadratic).",
+        "implementation": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:45 fn void? Builder.curve_to(&self,Point to,Point control) => push(se"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:45 fn void? Builder.curve_to(&self,Point to,Point control) => push(se"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60400,7 +60505,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::dash_array",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::Builder.dash_array.",
+        "implementation": [
+          {
+            "path": "src/ui/path/dashes.c3",
+            "detail": "dashes.c3:21 fn void? Builder.dash_array(&self,float[] lengths)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/dashes.c3",
+            "detail": "dashes.c3:21 fn void? Builder.dash_array(&self,float[] lengths)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60420,7 +60540,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::fill",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::fill(rule) starts a fill Builder.",
+        "implementation": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:23 fn Builder fill(FillRule rule=FillRule.EVEN_ODD) => {.options={.fi"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:23 fn Builder fill(FillRule rule=FillRule.EVEN_ODD) => {.options={.fi"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60440,7 +60575,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::line_to",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::Builder.line_to.",
+        "implementation": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:44 fn void? Builder.line_to(&self,Point to) => push(self,{.verb=Verb."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:44 fn void? Builder.line_to(&self,Point to) => push(self,{.verb=Verb."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60460,7 +60610,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::move_to",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::Builder.move_to.",
+        "implementation": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:43 fn void? Builder.move_to(&self,Point to) => push(self,{.verb=Verb."
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:43 fn void? Builder.move_to(&self,Point to) => push(self,{.verb=Verb."
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60480,7 +60645,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::relative_arc_to",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::Builder.relative_arc_to.",
+        "implementation": [
+          {
+            "path": "src/ui/path/arcs.c3",
+            "detail": "arcs.c3:11 fn void? Builder.relative_arc_to(&self,Point radii,float rotation_deg"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/arcs.c3",
+            "detail": "arcs.c3:11 fn void? Builder.relative_arc_to(&self,Point radii,float rotation_deg"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60500,7 +60680,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::rotate",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::Builder.rotate(degrees).",
+        "implementation": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:66 fn void? Builder.rotate(&self,float degrees)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:66 fn void? Builder.rotate(&self,float degrees)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60520,7 +60715,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::scale",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::Builder.scale.",
+        "implementation": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:61 fn void? Builder.scale(&self,float amount)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:61 fn void? Builder.scale(&self,float amount)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60540,7 +60750,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::stroke",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::stroke(width) starts a stroke Builder.",
+        "implementation": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:24 fn Builder stroke(float width) { Builder result=fill(); result.opt"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:24 fn Builder stroke(float width) { Builder result=fill(); result.opt"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60560,7 +60785,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::transform",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::Builder.transform.",
+        "implementation": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:57 fn void? Builder.transform(&self,Transform transform)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:57 fn void? Builder.transform(&self,Transform transform)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60580,7 +60820,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::translate",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "path::Builder.translate.",
+        "implementation": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:59 fn void? Builder.translate(&self,Point point)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:59 fn void? Builder.translate(&self,Point point)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -60600,7 +60855,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::with_style",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Builder.set_options replaces style/options; no PathStyle enum builder.",
+        "implementation": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:33 fn void? Builder.set_options(&self,Options options)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/path/builder.c3",
+            "detail": "builder.c3:33 fn void? Builder.set_options(&self,Options options)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101306,7 +101576,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::AnimationPhase::method::clamp",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "AnimationPhase.clamp.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_motion.c3",
+            "detail": "spring_motion.c3:37 fn AnimationPhase? AnimationPhase.clamp(self,float first=0,f"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_motion.c3",
+            "detail": "spring_motion.c3:37 fn AnimationPhase? AnimationPhase.clamp(self,float first=0,f"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101326,7 +101611,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::AnimationPhase::method::interpolate",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "AnimationPhase.interpolate.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_motion.c3",
+            "detail": "spring_motion.c3:43 fn float? AnimationPhase.interpolate(self,float from,float t"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_motion.c3",
+            "detail": "spring_motion.c3:43 fn float? AnimationPhase.interpolate(self,float from,float t"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101346,7 +101646,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::AnimationPhase::method::interpolate_between",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "AnimationPhase.interpolate_between.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_motion.c3",
+            "detail": "spring_motion.c3:51 fn float? AnimationPhase.interpolate_between(self,float star"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_motion.c3",
+            "detail": "spring_motion.c3:51 fn float? AnimationPhase.interpolate_between(self,float star"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101366,7 +101681,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::AnimationPhase::method::interpolate_between_clamped",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "interpolate_between with clamped=true.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_motion.c3",
+            "detail": "spring_motion.c3:51 fn float? AnimationPhase.interpolate_between(self,float star"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_motion.c3",
+            "detail": "spring_motion.c3:51 fn float? AnimationPhase.interpolate_between(self,float star"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101386,7 +101716,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::AnimationPhase::method::interpolate_clamped",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "AnimationPhase.interpolate_clamped.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_motion.c3",
+            "detail": "spring_motion.c3:50 fn float? AnimationPhase.interpolate_clamped(self,float from"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_motion.c3",
+            "detail": "spring_motion.c3:50 fn float? AnimationPhase.interpolate_clamped(self,float from"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101406,7 +101751,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::Interpolate::method::interpolate",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Float interpolation only; no generic Interpolate trait for Point/Hsla.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_motion.c3",
+            "detail": "spring_motion.c3:43 fn float? AnimationPhase.interpolate(self,float from,float t"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_motion.c3",
+            "detail": "spring_motion.c3:43 fn float? AnimationPhase.interpolate(self,float from,float t"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101526,7 +101886,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringAnimation::method::from",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpringAnimation.from.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:40 fn SpringAnimation SpringAnimation.from(self,float initial) "
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:40 fn SpringAnimation SpringAnimation.from(self,float initial) "
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101546,7 +101921,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringAnimation::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "spring_animation(config, target).",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig config,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig config,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101566,7 +101956,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringAnimation::method::playback",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpringAnimation.with_playback and SpringPlayback.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:42 fn SpringAnimation SpringAnimation.with_playback(self,Spring"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:42 fn SpringAnimation SpringAnimation.with_playback(self,Spring"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101586,7 +101991,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringAnimation::method::to",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Target is the spring_animation constructor argument; no to() setter.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig config,floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig config,floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101606,7 +102026,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringAnimation::method::with_epsilon",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpringAnimation.with_epsilon.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:41 fn SpringAnimation SpringAnimation.with_epsilon(self,float e"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:41 fn SpringAnimation SpringAnimation.with_epsilon(self,float e"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101686,7 +102121,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringConfig::method::canonical",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpringConfig.canonical returns SpringParameters.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:28 fn SpringParameters? SpringConfig.canonical(self)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:28 fn SpringParameters? SpringConfig.canonical(self)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101706,7 +102156,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringConfig::method::is_settled",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpringConfig.is_settled.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_step.c3",
+            "detail": "spring_step.c3:50 fn bool? SpringConfig.is_settled(self,SpringState state,float "
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_step.c3",
+            "detail": "spring_step.c3:50 fn bool? SpringConfig.is_settled(self,SpringState state,float "
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101726,7 +102191,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringConfig::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "spring(stiffness, damping, mass).",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:27 fn SpringConfig spring(float stiffness,float damping,float m"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_values.c3",
+            "detail": "spring_values.c3:27 fn SpringConfig spring(float stiffness,float damping,float m"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101746,7 +102226,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringConfig::method::propagator",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpringConfig.propagator.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_step.c3",
+            "detail": "spring_step.c3:5 fn SpringMatrix? SpringConfig.propagator(self,float seconds)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_step.c3",
+            "detail": "spring_step.c3:5 fn SpringMatrix? SpringConfig.propagator(self,float seconds)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101766,7 +102261,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringConfig::method::settle_time",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpringConfig.settle_time.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_settle.c3",
+            "detail": "spring_settle.c3:23 fn SpringDuration? SpringConfig.settle_time(self,SpringState"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_settle.c3",
+            "detail": "spring_settle.c3:23 fn SpringDuration? SpringConfig.settle_time(self,SpringState"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101786,7 +102296,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringConfig::method::step",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpringConfig.step.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_step.c3",
+            "detail": "spring_step.c3:31 fn SpringState? SpringConfig.step(self,SpringState state,float"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_step.c3",
+            "detail": "spring_step.c3:31 fn SpringState? SpringConfig.step(self,SpringState state,float"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101806,7 +102331,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringConfig::method::step_ramp",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "SpringConfig.step_ramp.",
+        "implementation": [
+          {
+            "path": "src/ui/animation/spring_step.c3",
+            "detail": "spring_step.c3:39 fn SpringState? SpringConfig.step_ramp(self,SpringState state,"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/animation/spring_step.c3",
+            "detail": "spring_step.c3:39 fn SpringState? SpringConfig.step_ramp(self,SpringState state,"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -101986,7 +102526,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringTarget::method::resolve",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No SpringTarget trait (spring targets are plain floats).",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -102006,7 +102556,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/spring.rs::SpringTarget::method::target",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No SpringTarget trait.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -102606,7 +103166,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::BoxShadow::method::blur_radius",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "blur is a box_shadow() argument and BoxShadow field; no builder method.",
+        "implementation": [
+          {
+            "path": "src/ui/shadow.c3",
+            "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/shadow.c3",
+            "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -102626,7 +103201,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::BoxShadow::method::inset",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "inset is a box_shadow() argument and BoxShadow field.",
+        "implementation": [
+          {
+            "path": "src/ui/shadow.c3",
+            "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/shadow.c3",
+            "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -102646,7 +103236,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::BoxShadow::method::new",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "box_shadow(x, y, color, blur, spread, inset) validated constructor.",
+        "implementation": [
+          {
+            "path": "src/ui/shadow.c3",
+            "detail": "shadow.c3:9 fn BoxShadow? box_shadow(float x,float y,Color color,float blur=0,fl"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/shadow.c3",
+            "detail": "shadow.c3:9 fn BoxShadow? box_shadow(float x,float y,Color color,float blur=0,fl"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -102666,7 +103271,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::BoxShadow::method::spread_radius",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "spread is a box_shadow() argument and BoxShadow field.",
+        "implementation": [
+          {
+            "path": "src/ui/shadow.c3",
+            "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/shadow.c3",
+            "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -102766,7 +103386,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::Fill::method::color",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "style::Fill.kind/color plus FillKind.SOLID.",
+        "implementation": [
+          {
+            "path": "src/ui/style/values.c3",
+            "detail": "values.c3:14 struct Fill { FillKind kind; ui::Color color; ui::LinearGradient gr"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/style/values.c3",
+            "detail": "values.c3:14 struct Fill { FillKind kind; ui::Color color; ui::LinearGradient gr"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -103186,7 +103821,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::HighlightStyle::method::color",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "HighlightStyle built from a TextRefinement color; no color accessor.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/values.c3",
+            "detail": "values.c3:65 fn HighlightStyle highlight_style(TextRefinement refinement={},floa"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/typography/values.c3",
+            "detail": "values.c3:65 fn HighlightStyle highlight_style(TextRefinement refinement={},floa"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -103206,7 +103856,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::HighlightStyle::method::highlight",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "TextStyle.highlight applies a HighlightStyle; no HighlightStyle-on-HighlightStyle merge.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/highlight.c3",
+            "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightStyle highlight)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/typography/highlight.c3",
+            "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightStyle highlight)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -103226,7 +103891,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::ObjectFit::method::get_bounds",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "ImageFit supports CONTAIN, STRETCH and COVER only; no ScaleDown or None.",
+        "implementation": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:26 enum ImageFit { CONTAIN, STRETCH, COVER }"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/elements/tree.c3",
+            "detail": "tree.c3:26 enum ImageFit { CONTAIN, STRETCH, COVER }"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -104270,7 +104950,17 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::Style::method::has_opaque_background",
-      "status": "unreviewed"
+      "status": "missing",
+      "review": {
+        "reason": "No opaque-background predicate for occlusion.",
+        "implementation": [],
+        "evidence": [
+          {
+            "path": "docs/api-audit/missing-batch4.md",
+            "detail": "ranked gap entry; items without a counterpart"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -104290,7 +104980,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::Style::method::overflow_mask",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Overflow clipping via Scene.@clip and element clip; no overflow_mask value.",
+        "implementation": [
+          {
+            "path": "src/ui/scene.c3",
+            "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/scene.c3",
+            "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -104310,7 +105015,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::Style::method::paint",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "Element tree paints quads, borders and shadows directly; no Style.paint entry.",
+        "implementation": [
+          {
+            "path": "src/ui/style/element.c3",
+            "detail": "element.c3:99 fn Element? Element.refine(self,style::Refinement patch)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/style/element.c3",
+            "detail": "element.c3:99 fn Element? Element.refine(self,style::Refinement patch)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -104330,7 +105050,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::Style::method::text_style",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "TextRefinement.resolve derives the text style from refinements.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/refinement.c3",
+            "detail": "refinement.c3:40 fn TextStyle? TextRefinement.resolve(self,TextStyle base=text_s"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/typography/refinement.c3",
+            "detail": "refinement.c3:40 fn TextStyle? TextRefinement.resolve(self,TextStyle base=text_s"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -104790,7 +105525,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::TextStyle::method::font",
-      "status": "unreviewed"
+      "status": "partial",
+      "review": {
+        "reason": "TextStyle.font_face field holds the text::Font; no font() method.",
+        "implementation": [
+          {
+            "path": "src/ui/typography/values.c3",
+            "detail": "values.c3:16 struct TextStyle"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/typography/values.c3",
+            "detail": "values.c3:16 struct TextStyle"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -104810,7 +105560,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::TextStyle::method::highlight",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "TextStyle.highlight(HighlightStyle).",
+        "implementation": [
+          {
+            "path": "src/ui/typography/highlight.c3",
+            "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightStyle highlight)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/typography/highlight.c3",
+            "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightStyle highlight)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -104830,7 +105595,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::TextStyle::method::line_height_in_pixels",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "TextStyle.line_height_in_pixels(rem_size).",
+        "implementation": [
+          {
+            "path": "src/ui/typography/resolve.c3",
+            "detail": "resolve.c3:12 fn float? TextStyle.line_height_in_pixels(self,float rem_size=16)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/typography/resolve.c3",
+            "detail": "resolve.c3:12 fn float? TextStyle.line_height_in_pixels(self,float rem_size=16)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -104850,7 +105630,22 @@
       },
       "review_eligible": true,
       "id": "crates/gpui/src/style.rs::TextStyle::method::to_run",
-      "status": "unreviewed"
+      "status": "adapted",
+      "review": {
+        "reason": "TextStyle.to_run(length).",
+        "implementation": [
+          {
+            "path": "src/ui/typography/resolve.c3",
+            "detail": "resolve.c3:27 fn text::TextRun? TextStyle.to_run(self,uint length)"
+          }
+        ],
+        "evidence": [
+          {
+            "path": "src/ui/typography/resolve.c3",
+            "detail": "resolve.c3:27 fn text::TextRun? TextStyle.to_run(self,uint length)"
+          }
+        ]
+      }
     },
     {
       "source": {
@@ -176584,13 +177379,13 @@
   "summary": {
     "lexical_items": 5177,
     "review_eligible_candidates": 4166,
-    "reviewed_items": 1774,
+    "reviewed_items": 1828,
     "statuses": {
-      "adapted": 848,
-      "missing": 483,
+      "adapted": 886,
+      "missing": 486,
       "out_of_scope": 175,
-      "partial": 268,
-      "unreviewed": 3403
+      "partial": 281,
+      "unreviewed": 3349
     },
     "skipped_records": 1579,
     "unresolved_records": 2156

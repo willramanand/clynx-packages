@@ -31027,6 +31027,909 @@
           "detail": "theme.c3:21 fn Theme dark() => {"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::add_polygon",
+      "status": "adapted",
+      "reason": "path::Builder.add_polygon.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:48 fn void? Builder.add_polygon(&self,Point[] points,bool closed=true"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:48 fn void? Builder.add_polygon(&self,Point[] points,bool closed=true"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::arc_to",
+      "status": "adapted",
+      "reason": "path::Builder.arc_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/arcs.c3",
+          "detail": "arcs.c3:4 fn void? Builder.arc_to(&self,Point radii,float rotation_degrees,bool "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/arcs.c3",
+          "detail": "arcs.c3:4 fn void? Builder.arc_to(&self,Point radii,float rotation_degrees,bool "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::build",
+      "status": "adapted",
+      "reason": "render::path Builder.build(registry) triangulates into a Path resource.",
+      "implementation": [
+        {
+          "path": "src/render/path/backend.c3",
+          "detail": "backend.c3:14 fn Path? Builder.build(&self,Registry* registry)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/render/path/backend.c3",
+          "detail": "backend.c3:14 fn Path? Builder.build(&self,Registry* registry)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::build_path",
+      "status": "adapted",
+      "reason": "Builder.build(registry) covers the Path-producing build.",
+      "implementation": [
+        {
+          "path": "src/render/path/backend.c3",
+          "detail": "backend.c3:14 fn Path? Builder.build(&self,Registry* registry)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/render/path/backend.c3",
+          "detail": "backend.c3:14 fn Path? Builder.build(&self,Registry* registry)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::close",
+      "status": "adapted",
+      "reason": "path::Builder.close.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:47 fn void? Builder.close(&self) => push(self,{.verb=Verb.CLOSE});"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:47 fn void? Builder.close(&self) => push(self,{.verb=Verb.CLOSE});"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::cubic_bezier_to",
+      "status": "adapted",
+      "reason": "path::Builder.cubic_bezier_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:46 fn void? Builder.cubic_bezier_to(&self,Point to,Point first,Point "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:46 fn void? Builder.cubic_bezier_to(&self,Point to,Point first,Point "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::curve_to",
+      "status": "adapted",
+      "reason": "path::Builder.curve_to (quadratic).",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:45 fn void? Builder.curve_to(&self,Point to,Point control) => push(se"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:45 fn void? Builder.curve_to(&self,Point to,Point control) => push(se"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::dash_array",
+      "status": "adapted",
+      "reason": "path::Builder.dash_array.",
+      "implementation": [
+        {
+          "path": "src/ui/path/dashes.c3",
+          "detail": "dashes.c3:21 fn void? Builder.dash_array(&self,float[] lengths)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/dashes.c3",
+          "detail": "dashes.c3:21 fn void? Builder.dash_array(&self,float[] lengths)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::fill",
+      "status": "adapted",
+      "reason": "path::fill(rule) starts a fill Builder.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:23 fn Builder fill(FillRule rule=FillRule.EVEN_ODD) => {.options={.fi"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:23 fn Builder fill(FillRule rule=FillRule.EVEN_ODD) => {.options={.fi"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::line_to",
+      "status": "adapted",
+      "reason": "path::Builder.line_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:44 fn void? Builder.line_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:44 fn void? Builder.line_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::move_to",
+      "status": "adapted",
+      "reason": "path::Builder.move_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:43 fn void? Builder.move_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:43 fn void? Builder.move_to(&self,Point to) => push(self,{.verb=Verb."
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::relative_arc_to",
+      "status": "adapted",
+      "reason": "path::Builder.relative_arc_to.",
+      "implementation": [
+        {
+          "path": "src/ui/path/arcs.c3",
+          "detail": "arcs.c3:11 fn void? Builder.relative_arc_to(&self,Point radii,float rotation_deg"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/arcs.c3",
+          "detail": "arcs.c3:11 fn void? Builder.relative_arc_to(&self,Point radii,float rotation_deg"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::rotate",
+      "status": "adapted",
+      "reason": "path::Builder.rotate(degrees).",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:66 fn void? Builder.rotate(&self,float degrees)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:66 fn void? Builder.rotate(&self,float degrees)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::scale",
+      "status": "adapted",
+      "reason": "path::Builder.scale.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:61 fn void? Builder.scale(&self,float amount)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:61 fn void? Builder.scale(&self,float amount)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::stroke",
+      "status": "adapted",
+      "reason": "path::stroke(width) starts a stroke Builder.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:24 fn Builder stroke(float width) { Builder result=fill(); result.opt"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:24 fn Builder stroke(float width) { Builder result=fill(); result.opt"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::transform",
+      "status": "adapted",
+      "reason": "path::Builder.transform.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:57 fn void? Builder.transform(&self,Transform transform)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:57 fn void? Builder.transform(&self,Transform transform)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::translate",
+      "status": "adapted",
+      "reason": "path::Builder.translate.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:59 fn void? Builder.translate(&self,Point point)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:59 fn void? Builder.translate(&self,Point point)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/path_builder.rs::PathBuilder::method::with_style",
+      "status": "partial",
+      "reason": "Builder.set_options replaces style/options; no PathStyle enum builder.",
+      "implementation": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:33 fn void? Builder.set_options(&self,Options options)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/path/builder.c3",
+          "detail": "builder.c3:33 fn void? Builder.set_options(&self,Options options)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::BoxShadow::method::blur_radius",
+      "status": "partial",
+      "reason": "blur is a box_shadow() argument and BoxShadow field; no builder method.",
+      "implementation": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::BoxShadow::method::inset",
+      "status": "partial",
+      "reason": "inset is a box_shadow() argument and BoxShadow field.",
+      "implementation": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::BoxShadow::method::new",
+      "status": "adapted",
+      "reason": "box_shadow(x, y, color, blur, spread, inset) validated constructor.",
+      "implementation": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:9 fn BoxShadow? box_shadow(float x,float y,Color color,float blur=0,fl"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:9 fn BoxShadow? box_shadow(float x,float y,Color color,float blur=0,fl"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::BoxShadow::method::spread_radius",
+      "status": "partial",
+      "reason": "spread is a box_shadow() argument and BoxShadow field.",
+      "implementation": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/shadow.c3",
+          "detail": "shadow.c3:5 struct BoxShadow { Color color; float offset_x,offset_y,blur_radius,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::Fill::method::color",
+      "status": "adapted",
+      "reason": "style::Fill.kind/color plus FillKind.SOLID.",
+      "implementation": [
+        {
+          "path": "src/ui/style/values.c3",
+          "detail": "values.c3:14 struct Fill { FillKind kind; ui::Color color; ui::LinearGradient gr"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/style/values.c3",
+          "detail": "values.c3:14 struct Fill { FillKind kind; ui::Color color; ui::LinearGradient gr"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::HighlightStyle::method::color",
+      "status": "partial",
+      "reason": "HighlightStyle built from a TextRefinement color; no color accessor.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/values.c3",
+          "detail": "values.c3:65 fn HighlightStyle highlight_style(TextRefinement refinement={},floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/values.c3",
+          "detail": "values.c3:65 fn HighlightStyle highlight_style(TextRefinement refinement={},floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::HighlightStyle::method::highlight",
+      "status": "partial",
+      "reason": "TextStyle.highlight applies a HighlightStyle; no HighlightStyle-on-HighlightStyle merge.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/highlight.c3",
+          "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightStyle highlight)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/highlight.c3",
+          "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightStyle highlight)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::ObjectFit::method::get_bounds",
+      "status": "partial",
+      "reason": "ImageFit supports CONTAIN, STRETCH and COVER only; no ScaleDown or None.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:26 enum ImageFit { CONTAIN, STRETCH, COVER }"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "tree.c3:26 enum ImageFit { CONTAIN, STRETCH, COVER }"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::Style::method::has_opaque_background",
+      "status": "missing",
+      "reason": "No opaque-background predicate for occlusion.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::Style::method::overflow_mask",
+      "status": "partial",
+      "reason": "Overflow clipping via Scene.@clip and element clip; no overflow_mask value.",
+      "implementation": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/scene.c3",
+          "detail": "scene.c3:54 macro void? Scene.@clip(&self, Rect bounds; @body())"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::Style::method::paint",
+      "status": "partial",
+      "reason": "Element tree paints quads, borders and shadows directly; no Style.paint entry.",
+      "implementation": [
+        {
+          "path": "src/ui/style/element.c3",
+          "detail": "element.c3:99 fn Element? Element.refine(self,style::Refinement patch)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/style/element.c3",
+          "detail": "element.c3:99 fn Element? Element.refine(self,style::Refinement patch)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::Style::method::text_style",
+      "status": "partial",
+      "reason": "TextRefinement.resolve derives the text style from refinements.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/refinement.c3",
+          "detail": "refinement.c3:40 fn TextStyle? TextRefinement.resolve(self,TextStyle base=text_s"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/refinement.c3",
+          "detail": "refinement.c3:40 fn TextStyle? TextRefinement.resolve(self,TextStyle base=text_s"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::TextStyle::method::font",
+      "status": "partial",
+      "reason": "TextStyle.font_face field holds the text::Font; no font() method.",
+      "implementation": [
+        {
+          "path": "src/ui/typography/values.c3",
+          "detail": "values.c3:16 struct TextStyle"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/values.c3",
+          "detail": "values.c3:16 struct TextStyle"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::TextStyle::method::highlight",
+      "status": "adapted",
+      "reason": "TextStyle.highlight(HighlightStyle).",
+      "implementation": [
+        {
+          "path": "src/ui/typography/highlight.c3",
+          "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightStyle highlight)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/highlight.c3",
+          "detail": "highlight.c3:21 fn TextStyle? TextStyle.highlight(self,HighlightStyle highlight)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::TextStyle::method::line_height_in_pixels",
+      "status": "adapted",
+      "reason": "TextStyle.line_height_in_pixels(rem_size).",
+      "implementation": [
+        {
+          "path": "src/ui/typography/resolve.c3",
+          "detail": "resolve.c3:12 fn float? TextStyle.line_height_in_pixels(self,float rem_size=16)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/resolve.c3",
+          "detail": "resolve.c3:12 fn float? TextStyle.line_height_in_pixels(self,float rem_size=16)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/style.rs::TextStyle::method::to_run",
+      "status": "adapted",
+      "reason": "TextStyle.to_run(length).",
+      "implementation": [
+        {
+          "path": "src/ui/typography/resolve.c3",
+          "detail": "resolve.c3:27 fn text::TextRun? TextStyle.to_run(self,uint length)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/typography/resolve.c3",
+          "detail": "resolve.c3:27 fn text::TextRun? TextStyle.to_run(self,uint length)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::AnimationPhase::method::clamp",
+      "status": "adapted",
+      "reason": "AnimationPhase.clamp.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:37 fn AnimationPhase? AnimationPhase.clamp(self,float first=0,f"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:37 fn AnimationPhase? AnimationPhase.clamp(self,float first=0,f"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::AnimationPhase::method::interpolate",
+      "status": "adapted",
+      "reason": "AnimationPhase.interpolate.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:43 fn float? AnimationPhase.interpolate(self,float from,float t"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:43 fn float? AnimationPhase.interpolate(self,float from,float t"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::AnimationPhase::method::interpolate_between",
+      "status": "adapted",
+      "reason": "AnimationPhase.interpolate_between.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:51 fn float? AnimationPhase.interpolate_between(self,float star"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:51 fn float? AnimationPhase.interpolate_between(self,float star"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::AnimationPhase::method::interpolate_between_clamped",
+      "status": "adapted",
+      "reason": "interpolate_between with clamped=true.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:51 fn float? AnimationPhase.interpolate_between(self,float star"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:51 fn float? AnimationPhase.interpolate_between(self,float star"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::AnimationPhase::method::interpolate_clamped",
+      "status": "adapted",
+      "reason": "AnimationPhase.interpolate_clamped.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:50 fn float? AnimationPhase.interpolate_clamped(self,float from"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:50 fn float? AnimationPhase.interpolate_clamped(self,float from"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::Interpolate::method::interpolate",
+      "status": "partial",
+      "reason": "Float interpolation only; no generic Interpolate trait for Point/Hsla.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:43 fn float? AnimationPhase.interpolate(self,float from,float t"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_motion.c3",
+          "detail": "spring_motion.c3:43 fn float? AnimationPhase.interpolate(self,float from,float t"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringAnimation::method::from",
+      "status": "adapted",
+      "reason": "SpringAnimation.from.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:40 fn SpringAnimation SpringAnimation.from(self,float initial) "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:40 fn SpringAnimation SpringAnimation.from(self,float initial) "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringAnimation::method::new",
+      "status": "adapted",
+      "reason": "spring_animation(config, target).",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig config,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig config,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringAnimation::method::playback",
+      "status": "adapted",
+      "reason": "SpringAnimation.with_playback and SpringPlayback.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:42 fn SpringAnimation SpringAnimation.with_playback(self,Spring"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:42 fn SpringAnimation SpringAnimation.with_playback(self,Spring"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringAnimation::method::to",
+      "status": "partial",
+      "reason": "Target is the spring_animation constructor argument; no to() setter.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig config,floa"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:39 fn SpringAnimation spring_animation(SpringConfig config,floa"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringAnimation::method::with_epsilon",
+      "status": "adapted",
+      "reason": "SpringAnimation.with_epsilon.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:41 fn SpringAnimation SpringAnimation.with_epsilon(self,float e"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:41 fn SpringAnimation SpringAnimation.with_epsilon(self,float e"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::canonical",
+      "status": "adapted",
+      "reason": "SpringConfig.canonical returns SpringParameters.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:28 fn SpringParameters? SpringConfig.canonical(self)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:28 fn SpringParameters? SpringConfig.canonical(self)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::is_settled",
+      "status": "adapted",
+      "reason": "SpringConfig.is_settled.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:50 fn bool? SpringConfig.is_settled(self,SpringState state,float "
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:50 fn bool? SpringConfig.is_settled(self,SpringState state,float "
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::new",
+      "status": "adapted",
+      "reason": "spring(stiffness, damping, mass).",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:27 fn SpringConfig spring(float stiffness,float damping,float m"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_values.c3",
+          "detail": "spring_values.c3:27 fn SpringConfig spring(float stiffness,float damping,float m"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::propagator",
+      "status": "adapted",
+      "reason": "SpringConfig.propagator.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:5 fn SpringMatrix? SpringConfig.propagator(self,float seconds)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:5 fn SpringMatrix? SpringConfig.propagator(self,float seconds)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::settle_time",
+      "status": "adapted",
+      "reason": "SpringConfig.settle_time.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_settle.c3",
+          "detail": "spring_settle.c3:23 fn SpringDuration? SpringConfig.settle_time(self,SpringState"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_settle.c3",
+          "detail": "spring_settle.c3:23 fn SpringDuration? SpringConfig.settle_time(self,SpringState"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::step",
+      "status": "adapted",
+      "reason": "SpringConfig.step.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:31 fn SpringState? SpringConfig.step(self,SpringState state,float"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:31 fn SpringState? SpringConfig.step(self,SpringState state,float"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringConfig::method::step_ramp",
+      "status": "adapted",
+      "reason": "SpringConfig.step_ramp.",
+      "implementation": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:39 fn SpringState? SpringConfig.step_ramp(self,SpringState state,"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "src/ui/animation/spring_step.c3",
+          "detail": "spring_step.c3:39 fn SpringState? SpringConfig.step_ramp(self,SpringState state,"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringTarget::method::resolve",
+      "status": "missing",
+      "reason": "No SpringTarget trait (spring targets are plain floats).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/spring.rs::SpringTarget::method::target",
+      "status": "missing",
+      "reason": "No SpringTarget trait.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch4.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
     }
   ]
 }
