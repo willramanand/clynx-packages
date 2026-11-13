@@ -33,8 +33,9 @@ impl<H: ActionHandler + Send> ActionHandlerNoMut for ActionHandlerWrapper<H> {
     }
 }
 
-// gpui-c3 local patch (see PROVENANCE.md): read-only, cloneable count of client
+/// Read-only, cloneable count of client
 /// requests rejected at the UIA boundary (malformed or oversized input).
+// gpui-c3 local patch (see PROVENANCE.md).
 #[derive(Clone, Debug, Default)]
 pub struct RejectedRequests(Arc<AtomicU64>);
 

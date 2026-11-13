@@ -385,7 +385,7 @@ pub(crate) fn client_top_left(hwnd: WindowHandle) -> Result<Point> {
     Ok(Point::new(result.x.into(), result.y.into()))
 }
 
-// gpui-c3 local patch (see PROVENANCE.md): copy a client-supplied NUL-terminated
+/// Copy a client-supplied NUL-terminated
 /// UTF-16 string without trusting its length. Reads at most `max_units + 1`
 /// code units, so no conversion or allocation happens for over-long input.
 /// Returns `None` for null, longer than `max_units`, or ill-formed UTF-16
@@ -394,6 +394,7 @@ pub(crate) fn client_top_left(hwnd: WindowHandle) -> Result<Point> {
 ///
 /// # Safety
 /// `value` must be null or point to a readable NUL-terminated UTF-16 string.
+// gpui-c3 local patch (see PROVENANCE.md).
 pub(crate) unsafe fn bounded_wide_to_string(value: PCWSTR, max_units: usize) -> Option<String> {
     if value.is_null() {
         return None;

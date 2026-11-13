@@ -453,11 +453,12 @@ impl Adapter {
         }
     }
 
-    // gpui-c3 local patch (see PROVENANCE.md): client requests rejected at the
+    /// Client requests rejected at the
     /// UIA boundary before reaching the action handler (for example a
     /// `SetValue` string that is ill-formed UTF-16 or longer than
     /// [`crate::MAX_SET_VALUE_UTF16_UNITS`]). The handle is shared with every
     /// tree context this adapter creates and may be read from any thread.
+    // gpui-c3 local patch (see PROVENANCE.md).
     pub fn rejected_requests(&self) -> RejectedRequests {
         self.rejected_requests.clone()
     }
