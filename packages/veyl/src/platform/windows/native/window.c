@@ -20,6 +20,7 @@
 #include "window_preferences.h"
 #include "window_session.h"
 #include "window_power.h"
+#include "app_facade.h"
 
 struct NativeWindow {
     HWND window;
@@ -383,7 +384,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         simple_event(app, INPUT_TEXT_BOUNDARY); return 0;
     case WM_INPUTLANGCHANGE:
         composition_cancel(app); app->text.high = 0; app->dead_key = 0;
-        simple_event(app, INPUT_KEYBOARD_LAYOUT); break;
+        keyboard_layout_serial++; simple_event(app, INPUT_KEYBOARD_LAYOUT); break;
     case WM_IME_SETCONTEXT:
         return DefWindowProcW(window, msg, wp, lp & ~(LPARAM)ISC_SHOWUICOMPOSITIONWINDOW);
     case WM_IME_STARTCOMPOSITION:

@@ -49,7 +49,12 @@ fn bool? observe(callback_values::View{Plain} capture,app::Runtime* runtime,app:
             return trace.allow;
         case app::CallbackKind.COMMAND: trace.commands++; trace.last_action=event.action;
         case app::CallbackKind.SYSTEM_SLEEP:
-        case app::CallbackKind.SYSTEM_WAKE: break;
+        case app::CallbackKind.SYSTEM_WAKE:
+        case app::CallbackKind.KEYBOARD_LAYOUT_CHANGE:
+        case app::CallbackKind.POWER_MODE_CHANGE:
+        case app::CallbackKind.RESTART:
+        case app::CallbackKind.OPEN_URLS:
+        case app::CallbackKind.NOTIFICATION_RESPONSE: break;
     }
     return true;
 }

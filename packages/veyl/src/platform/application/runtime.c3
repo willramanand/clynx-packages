@@ -10,16 +10,17 @@ fn State*? runtime_state(Runtime* runtime) @private
     if (runtime.state.closing || runtime.state.mutating) return BUSY~;
     return runtime.state;
 }
-fn void? init_driver(Runtime* runtime,gpui::App* app,QuitFn quit,PowerDriver power={}) @private
+fn void? init_driver(Runtime* runtime,gpui::App* app,QuitFn quit,PowerDriver power={},FacadeDriver facade={}) @private
 {
     if (!runtime || runtime.anchor) return gpui::ALREADY_INITIALIZED~;
     gpui::validate_app(app)!;
     if (!quit) return gpui::INVALID_CALLBACK~;
     if (next_runtime_identity==ulong::max || app.live_resources==uint::max) return GENERATION_EXHAUSTED~;
     State* state=mem::new(State); state.menu_revision=1; state.quit=quit; state.power_driver=power;
+    open_facade(state,facade);
     *runtime={runtime,app,app.identity,next_runtime_identity++,state,false}; app.live_resources++;
 }
-fn void? Runtime.init(&self,gpui::App* app) => init_driver(self,app,&adapter::post_quit,system_power_driver());
+fn void? Runtime.init(&self,gpui::App* app) => init_driver(self,app,&adapter::post_quit,system_power_driver(),system_facade_driver());
 fn Status? Runtime.status(&self)
 { State* state=runtime_state(self)!; return {state.phase,state.quit_requested,state.quit_posted,state.last_error,state.menu_revision}; }
 fn void retire_callback(State* state,uint index) @private
@@ -33,6 +34,7 @@ fn void? Runtime.close(&self)
     if (state.busy) return BUSY~;
     state.closing=true;
     state.quit_deferred.cancel()!;
+    close_facade(state)!;
     retire_power_source(state);
     for (uint i=0;i<CALLBACK_COUNT;i++) retire_callback(state,i);
     self.app.live_resources--; mem::free(state); self.state=null; self.closed=true;
@@ -44,9 +46,9 @@ fn CallbackToken? register_callback(Runtime* runtime,CallbackKind kind,void* cap
     State* state=runtime_state(runtime)!;
     if ((uint)kind>=CALLBACK_COUNT || !capture || !payload || !deliver || !drop) return gpui::INVALID_CALLBACK~;
     if (kind==CallbackKind.LAUNCH && state.phase!=Phase.CREATED) return INVALID_PHASE~;
-    if (kind==CallbackKind.SYSTEM_SLEEP || kind==CallbackKind.SYSTEM_WAKE) validate_power_phase(state)!;
+    if (power_kind(kind)) validate_power_phase(state)!;
     if (state.callback_generation==ulong::max) return GENERATION_EXHAUSTED~;
-    if (kind==CallbackKind.SYSTEM_SLEEP || kind==CallbackKind.SYSTEM_WAKE) ensure_power_source(state)!;
+    if (power_kind(kind)) ensure_power_source(state)!;
     state.mutating=true; defer state.mutating=false;
     retire_callback(state,(uint)kind);
     ulong generation=++state.callback_generation;
@@ -58,7 +60,7 @@ fn void? admit_callback(Runtime* runtime,CallbackKind kind,void* source) @privat
     State* state=runtime_state(runtime)!;
     if ((uint)kind>=CALLBACK_COUNT || !source) return INVALID_CAPTURE~;
     if (kind==CallbackKind.LAUNCH && state.phase!=Phase.CREATED) return INVALID_PHASE~;
-    if (kind==CallbackKind.SYSTEM_SLEEP || kind==CallbackKind.SYSTEM_WAKE) validate_power_phase(state)!;
+    if (power_kind(kind)) validate_power_phase(state)!;
     if (state.callback_generation==ulong::max) return GENERATION_EXHAUSTED~;
     if (state.invocation.active && state.invocation.payload==source) return INVALID_CAPTURE~;
     foreach (slot : state.callbacks) if (slot.payload==source) return INVALID_CAPTURE~;

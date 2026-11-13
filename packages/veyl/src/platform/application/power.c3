@@ -3,6 +3,8 @@
 // Zed Industries, Apache-2.0. Checked deferred C3 delivery is original.
 module platform::application;
 import gpui, gpui::action;
+fn bool power_kind(CallbackKind kind) @private
+    => kind==CallbackKind.SYSTEM_SLEEP || kind==CallbackKind.SYSTEM_WAKE || kind==CallbackKind.POWER_MODE_CHANGE;
 fn void? validate_power_phase(State* state) @private
 {
     if (state.phase!=Phase.CREATED && state.phase!=Phase.STARTING && state.phase!=Phase.RUNNING) return INVALID_PHASE~;
@@ -31,7 +33,7 @@ fn uint? Runtime.poll_events(&self)
     State* state=runtime_state(self)!;
     if (state.busy) return BUSY~;
     if (state.phase!=Phase.RUNNING) return INVALID_PHASE~;
-    if (!state.power_source) return 0;
+    if (!state.power_source) return poll_facade(self,state)!;
     uint count;
     uint? pending=state.power_driver.count(state.power_source);
     if (catch error=pending) { state.last_error=error; return error~; }
@@ -39,8 +41,8 @@ fn uint? Runtime.poll_events(&self)
     for (uint i=0;i<count;i++)
     {
         CallbackKind kind=state.power_driver.next(state.power_source)!;
-        if (kind!=CallbackKind.SYSTEM_SLEEP && kind!=CallbackKind.SYSTEM_WAKE) return gpui::INVALID_CALLBACK~;
+        if (!power_kind(kind)) return gpui::INVALID_CALLBACK~;
         (void)invoke(self,{kind,(gpui::action::Id)0})!;
     }
-    return count;
+    return count+poll_facade(self,state)!;
 }

@@ -4,6 +4,7 @@ fn void? post_quit() => application::UNAVAILABLE~;
 
 module platform::application;
 fn PowerDriver system_power_driver() @private => {};
+fn FacadeDriver system_facade_driver() @private => {};
 
 module application_probe_checks;
 import platform::application, gpui, application_checks, std::io;
