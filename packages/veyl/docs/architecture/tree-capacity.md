@@ -36,15 +36,17 @@ Status: design 2026-11-13 (build lane 1.5H). Unblocks FW-D/FW-F (100k mounted no
 1. **Stable reserved buffers** (`src/ui/elements/storage.c3`). Each per-node array is a slice field over a VM range
    (`std::core::mem::vm`, Win32 + POSIX). At tree init the range reserves `cap × sizeof(T)` address space and commits
    nothing. Pages are committed on demand, geometrically (×2, at least 64 KiB). Addresses never move, so
-   `NodeData*` and `Slot*` stay valid across growth: there is no realloc and no dangling-pointer class. Slice length =
+   `NodeData*` and `Slot*` stay valid across growth: addresses do not move on growth (no realloc). Slice length =
    committed element count, so safe-mode bounds checks stay active. Buffers are cleared by count reset, never freed
    before `Tree.close`. Steady state therefore commits nothing and allocates nothing. Committed pages are zeroed, so
    `issued` generations and `alive=false` defaults hold.
 2. **Caps** (`TreeLimits {nodes, depth, text_bytes}`), passed to `Tree.init(app, limits)` and
    `window::Registry.create(..., limits)`. Uniform measurement sample trees inherit the parent's limits. Defaults:
    - nodes 1<<17 (131072): above the 100k target; layout needs ≤3 layout nodes/element, under the layout cap.
-   - depth 128 (`DEFAULT_DEPTH`). The maximum, `DEPTH` = 256, equals `ui::layout::DEPTH_LIMIT` and the
-     compile-time `Path` capacity; it is opt-in through `TreeLimits.depth` (see Stack depth).
+   - depth 128 (`DEFAULT_DEPTH`). The maximum, `DEPTH` = 256, is the compile-time `Path` capacity; it is opt-in
+     through `TreeLimits.depth` (see Stack depth). Layout depth differs from element depth: an element with both
+     content and children lays out as grid -> (flow, content), one extra level. `ui::layout::DEPTH_LIMIT` is
+     therefore 2 x DEPTH + 1 = 513 (`$assert` in storage.c3; native `DEPTH_LIMIT` and cache ABI field 5 match).
    - text 64 MiB: about 640 bytes per node at the cap.
    - Configured limits are validated at init. Zero or above the maximum gives INVALID_ELEMENT.
 3. **Faults**: all three caps report the existing `ui::elements::CAPACITY` at the first item past the cap. Node cap:
@@ -76,11 +78,11 @@ Status: design 2026-11-13 (build lane 1.5H). Unblocks FW-D/FW-F (100k mounted no
      snapshot (hits, slots, text, scene) stays published.
 
 ## Memory (Windows x64, measured)
-- `NodeData` = 29 136 B before this step (+3.8 KB Path at DEPTH 256). Breakdown: TextRuns 7944, FontRuns 6536,
-  StyledLine 5520, CacheRecord 4672, Element 3224, Path 264 (old). Text-run inline arrays dominate. They move to
-  per-node side tables in follow-up **1.5H2** (NodeData slimming).
+- `NodeData` = 53 136 B as built (29 136 B before this step at DEPTH 16; Path is 4104 B at DEPTH 256). Old
+  breakdown: TextRuns 7944, FontRuns 6536, StyledLine 5520, CacheRecord 4672, Element 3224, Path 264. Text-run
+  inline arrays dominate. They move to per-node side tables in follow-up **1.5H2** (NodeData slimming).
 - `Slot` 312 → ~48 B, since Path moved out. `State` 2.9 MB → small; buffers commit on demand.
-- 100k nodes ≈ 3.3 GB committed for nodes alone until 1.5H2. Scene quad cap 8192 → follow-up **1.5H3**.
+- 100k nodes ≈ 5.3 GB committed for nodes alone until 1.5H2 (~7 GB at the 131072 default cap). Scene quad cap 8192 → follow-up **1.5H3**.
 
 ## File map
 - New `src/ui/elements/storage.c3`: Region, reserve/grow/release, limits.
@@ -117,16 +119,23 @@ Done 2026-11-13 on `w15/15h`.
 **As built**
 - `storage.c3`: VM-reserved stable buffers, as designed. Macros: `@stable_reserve/commit/ensure/clear/swap/release`.
   Node-domain growth also grows the per-node side stores and the sibling-key index. `stable_commit_count()` counts
-  page commits so tests can check that warm frames commit nothing.
-- Defaults: `DEFAULT_TREE_LIMITS = {NODE_MAX 1<<17, DEPTH 256, 64 MiB}`. `LEGACY_TREE_LIMITS = {64,16,4096}` is
+  page commits so tests can check that warm frames commit nothing. `node_capacity` is published only after the
+  sibling-key index and side stores grew, so a failed growth never reports a capacity some store lacks; the
+  `stable_commit_failure` seam (one compare, zero in production) injects a commit failure for `grow_failure`,
+  which walks every commit of a growth.
+- Review guards shown failing on pre-fix code: `grow_failure` (capacity published before the sibling index),
+  `wrapper_depth` (layout `DEPTH_LIMIT` 256 in C3 and native: CAPACITY), `variable_discovery` default-limits
+  check (budget `limits.nodes`).
+- Defaults: `DEFAULT_TREE_LIMITS = {NODE_MAX 1<<17, DEFAULT_DEPTH 128, 64 MiB}`; depth up to `DEPTH` 256 is opt-in. `LEGACY_TREE_LIMITS = {64,16,4096}` is
   available for callers that want the old caps. `Tree.init(app, limits = DEFAULT)` and
   `Registry.create(..., limits)` validate limits (INVALID_ELEMENT).
 - Sibling-key admission: an (owner, key) open-addressing table with a per-frame stamp replaces the O(fanout)
   duplicate scan in `Frame.add`. Without it, a flat 20k fanout was O(N²) and the default-cap fill hung.
-- Layout pass scratch lives in State: `layout_ids/included/source/arena/styles`. The arena holds 3 Ã— children + 2
+- Layout pass scratch lives in State: `layout_ids/included/source/arena/styles`. The arena holds 3 × children + 2
   entries per level; levels on one recursion chain are disjoint (`layout_arena_capacity`).
-- Native layout: `LIMIT = 1<<19`. `copy_out` checks the output capacity before it writes. ABI revision 5 adds field
-  4 = LIMIT and field 5 = DEPTH_LIMIT; `backend.c3` refuses a mismatch.
+- Native layout: `LIMIT = 1<<19`, `DEPTH_LIMIT = 513` (layout levels). `copy_out` checks the output capacity before
+  it writes. ABI revision 5 adds field 4 = LIMIT and field 5 = DEPTH_LIMIT; `backend.c3` refuses a mismatch through
+  `cache_abi_matches` (C3 check `tree_capacity::cache_abi` tampers fields 4, 5 and the version).
 - `ui::layout::Data` records and children are heap buffers that grow geometrically. A pending-parent mark
   (restored by `defer catch`) replaces the `bool[NODE_LIMIT]` seen array.
 
@@ -147,6 +156,13 @@ Done 2026-11-13 on `w15/15h`.
   the solve runs on a temporary Win32 fiber with that reserve. The fiber belongs to the calling thread, so
   measurement callbacks still run on the C3 main thread. No crate is added (stacker/psm would need new registry
   archives). Panics resume on the caller. Other targets call directly (deferred with non-Windows parity).
+  - Fiber creation failure returns code 5 (`STACK_UNAVAILABLE`, distinct from the solve's 1/2/4); C3 reports it
+    as BACKEND_FAILED. Test: `fiber_create_failure_reports_stack_unavailable` (injected through a test-only seam).
+  - HEADROOM 512 KB is sized from -O1 measurements: one rich-paragraph measure callback needs about 380-400 KB.
+    The -O0 callback cost is unmeasured; checked -O0 builds run deep text measurement at their own risk.
+  - UCRT per-thread data lives in fiber-local storage, so CRT state a callback sets on the fiber (errno, strtok,
+    locale) is not seen by the caller after the solve. Measurement callbacks report only through their return
+    value and the Invocation context, so nothing relies on it.
   Regression: `depth_limit_chain_solves_on_a_short_stack` (DEPTH_LIMIT chain on a 256 KB thread) overflows
   without the fiber path (STATUS_STACK_OVERFLOW) and passes with it.
 - Default depth is 128. At checked -O0 a test function that builds many `Element` values (3224 B each) inline
@@ -170,6 +186,11 @@ Done 2026-11-13 on `w15/15h`.
 - `variable_retained_focus_node` scanned every node for each off-screen node (prepare_regions) and in
   `complete_tab_order`: 390 ms of prepaint plus 420 ms of paint at 10k. Prepaint now computes
   `has_retained_focus_rows` once. Without a retained variable row the check is O(1).
+- Namespace admission (`prepare_namespace`) scanned the node-capacity-sized candidate and committed namespace
+  stores per composed component: O(N·capacity). Admitted namespaces are a dense prefix, so State keeps
+  `namespace_candidate_count` / `namespace_count`; lookups, frame-start clear and commit touch only those.
+  Remaining cost is O(distinct namespaces) per admission; many distinct view entities in one frame would want a
+  hash (not needed by current proof apps).
 - Still O(N²) only behind feature flags: hidden/no-display ancestry (`node_visible/displayed`), a retained focus row,
   tab-group registration (O(depth·N) per focusable), and `drop_subtree_hitboxes` (deferred).
 
@@ -202,12 +223,15 @@ then the last frame's split)
   `input::bindings::CONTEXT_LIMIT` (16) named contexts: that cap was equal to the old DEPTH, and stays 16. A
   focused element with more than 16 named key contexts on its path faults CAPACITY from `key_scopes`.
 - Checks that pin the pre-1.5H caps (64 nodes, depth 16, 4 KiB text) init with `LEGACY_TREE_LIMITS`.
+- Variable-list visible-only discovery keeps a fixed 64-sample budget (`VARIABLE_SAMPLE_BUDGET`, the pre-1.5H
+  element cap) instead of scaling with `TreeLimits.nodes`; a distant physical offset stays bounded work. Checked
+  under default limits in `variable_discovery`.
 
 **Security-relevant bounds (native layout)**
 - count ≤ LIMIT is checked before any caller memory is read.
 - Output capacity ≥ count is checked before writing; `copy_out` checks the length.
 - Every parent index must be lower than its child's index.
-- Depth must be ≤ DEPTH_LIMIT.
+- Layout depth must be ≤ DEPTH_LIMIT (513).
 - ABI fields 4/5 must equal the C3 constants.
 - Tests: `node_limit_and_output_capacity_are_checked_before_access` and `trees_above_former_cap_solve`. The
   second fails with the old LIMIT=4096.
