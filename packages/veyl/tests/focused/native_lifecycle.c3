@@ -3,8 +3,12 @@
 // WM_DPICHANGED/WM_ACTIVATE -> window.rs bounds_changed/activation observers).
 // No manual bounds_changed/activation_changed calls. Maximize uses a hidden
 // WS_MAXIMIZE style transition (IsZoomed) instead of a visible SW_MAXIMIZE;
-// DPI keeps the current OS scale. Visible maximize, real monitor DPI moves and
-// foreground activation stay human-check items; no OS parity claim.
+// DPI keeps the current OS scale: a synthetic WM_DPICHANGED cannot change the
+// GetDpiForWindow value the Host queries, so only same-scale geometry is
+// covered. SetActiveWindow on hidden same-thread windows needs an interactive
+// desktop session (not a service/session-0 or locked workstation run).
+// Visible maximize, real monitor DPI moves and foreground activation stay
+// human-check items (Q1); no OS parity claim.
 module native_lifecycle_focused;
 import gpui @public,gpui::entity,gpui::desktop @public,gpui::lifecycle_values;
 import ui,ui::windows @public,ui::view,ui::views,ui::elements @public;
@@ -67,6 +71,27 @@ fn void pump(gpui::App* app,host::Host* desktop,host::RoutedBatch* batch,Trace* 
         foreach(i,event:batch.input.events()!!)(void)desktop.dispatch_batch_event(batch.window,&batch.input,(uint)i)!!;
     }
     check(false,"Native lifecycle pump settles within bounded polls");
+}
+// Producer-only pump: Host.next + App.flush, no dispatch. Routed batches are
+// held so the caller can dispatch them afterwards; any notice seen here came
+// from the Host producer, not from dispatched FOCUS_IN/FOCUS_OUT.
+fn uint pump_held(gpui::App* app,host::Host* desktop,host::RoutedBatch* batch,host::RoutedBatch* held,uint capacity,Trace* trace)
+{
+    trace.count=0;uint length;
+    for(uint poll=0;poll<64;poll++)
+    {
+        host::Step step=desktop.next(batch,false)!!;
+        if(step==host::Step.IDLE){(void)app.flush()!!;return length;}
+        check(step==host::Step.INPUT&&length<capacity,"Held Host pump retains bounded routed batches");
+        held[length++]=*batch;
+    }
+    check(false,"Held lifecycle pump settles within bounded polls");return length;
+}
+fn void dispatch_held(gpui::App* app,host::Host* desktop,host::RoutedBatch* held,uint length,Trace* trace)
+{
+    trace.count=0;
+    for(uint i=0;i<length;i++)foreach(index,event:held[i].input.events()!!)(void)desktop.dispatch_batch_event(held[i].window,&held[i].input,(uint)index)!!;
+    (void)app.flush()!!;
 }
 fn uint count(Trace* trace,uint window,windows::LifecycleKind kind)
 {uint result;foreach(notice:trace.log[:trace.count])if(notice.window==window&&notice.kind==kind)result++;return result;}
@@ -159,10 +184,16 @@ fn void exercise() @noinline
     viewport(&desktop,window[1],last(trace,1,windows::LifecycleKind.BOUNDS),"Restore notice carries the usable logical viewport again");
 
     // Thread-local activation between the two hidden windows.
+    // Producer only: nothing dispatched, so these notices come from the Host.
     (void)set_active_window(native[0]);check(get_active_window()==native[0],"SetActiveWindow activates hidden window 0");
-    pump(&app,&desktop,batch,trace);
-    check(trace.count==2&&count(trace,0,windows::LifecycleKind.ACTIVATION)==1&&count(trace,0,windows::LifecycleKind.BOUNDS)==1,"Activation publishes one activation then one bounds notice (dispatched FOCUS_IN adds none)");
-    check(trace.log[0].kind==windows::LifecycleKind.ACTIVATION&&trace.log[0].active&&window[0].is_active()!!,"Activation precedes bounds and reports active state");
+    host::RoutedBatch[] held=mem::new_array(host::RoutedBatch,4);defer mem::free(held);
+    uint held_count=pump_held(&app,&desktop,batch,held.ptr,4,trace);
+    check(held_count>0,"Native activation routes a held FOCUS batch");
+    check(trace.count==2&&trace.log[0].window==0&&trace.log[0].kind==windows::LifecycleKind.ACTIVATION&&trace.log[0].active&&trace.log[1].window==0&&trace.log[1].kind==windows::LifecycleKind.BOUNDS,"Host producer publishes ACTIVATION then BOUNDS without dispatch");
+    check(window[0].is_active()!!,"Host producer applies native activation");
+    dispatch_held(&app,&desktop,held.ptr,held_count,trace);
+    check(trace.count==0,"Dispatching the held FOCUS batch afterwards announces nothing new");
+    pump(&app,&desktop,batch,trace);check(trace.count==0,"Settled producer activation does not repeat notices");
     (void)set_active_window(native[1]);check(get_active_window()==native[1],"SetActiveWindow moves activation to hidden window 1");
     pump(&app,&desktop,batch,trace);
     check(count(trace,0,windows::LifecycleKind.ACTIVATION)==1&&count(trace,1,windows::LifecycleKind.ACTIVATION)==1&&count(trace,0,windows::LifecycleKind.BOUNDS)==1&&count(trace,1,windows::LifecycleKind.BOUNDS)==1&&trace.count==4,"Activation transfer notifies each window exactly once");

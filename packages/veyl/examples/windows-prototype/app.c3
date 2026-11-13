@@ -357,7 +357,7 @@ fn void ensure(bool condition,String message)
 {if(!condition){io::eprintfn("Waypoint headless check failed: %s",message);libc::exit(1);}}
 // Injected desktop adapter exercises the actual Host/Window/root ownership path
 // without creating, focusing or sending input to any operating-system window.
-struct TestTarget {uint width,height;float scale;bool closed,alive,queued,inactive;uint draws,id;input::Event event;input::KeyTicket pending;ulong sequence;platform::windowing::CloseRequest close_request;}
+struct TestTarget {int x;uint width,height;float scale;bool closed,alive,queued,inactive;uint draws,id;input::Event event;input::KeyTicket pending;ulong sequence;platform::windowing::CloseRequest close_request;}
 struct TestDesktop {TestTarget[2] targets;uint opens,closes,keys;uint[2] close_acks;bool fail_close_ack;}
 fn void*? test_open(void* user,String title,uint width,uint height)
 {TestDesktop* test=user;TestTarget* target=&test.targets[test.opens++];*target={.width=width,.height=height,.scale=1,.alive=true,.id=test.opens};return target;}
@@ -365,8 +365,15 @@ fn void test_close(void* user,void* value)
 {TestDesktop* test=user;TestTarget* target=value;ensure(!target.closed,"Host releases each injected native target once");target.closed=true;test.closes++;}
 fn bool? test_poll(void* user,void* value,input::Batch* output,bool wait,uint timeout,platform::wake::Signal signal)
 {TestTarget* target=value;if(target.pending.present())return input::KEY_PENDING~;*output={.size={target.width,target.height}};if(target.queued){output.count=1;output.storage[0]=target.event;target.pending=target.event.key_ticket;target.queued=false;}return target.alive;}
+// Ready (undelivered) BOUNDS notices routed to one window.
+fn uint ready_bounds_notices(gpui::App* app,ui::windows::AnyWindowHandle window)
+{
+    gpui::WindowRoute route=ui::windows::window_route(window);gpui::WindowLifecycleState* state=app.window_lifecycle;uint result;
+    foreach(i,ready:state.ready_notices)if(ready && state.notices[i].kind==gpui::WindowNoticeKind.BOUNDS && gpui::same_window_route(state.notices[i].route,route))result++;
+    return result;
+}
 fn platform::windowing::State? test_query(void* user,void* value)
-{TestTarget* target=value;return {.bounds={0,0,target.width,target.height},.restore_bounds={0,0,target.width,target.height},.dpi=(uint)(96*target.scale),.scale=target.scale,.awareness=platform::windowing::DpiAwareness.PER_MONITOR_V2,.visible=true,.active=!target.inactive,.close_request=target.close_request};}
+{TestTarget* target=value;return {.bounds={target.x,0,target.width,target.height},.restore_bounds={0,0,target.width,target.height},.dpi=(uint)(96*target.scale),.scale=target.scale,.awareness=platform::windowing::DpiAwareness.PER_MONITOR_V2,.visible=true,.active=!target.inactive,.close_request=target.close_request};}
 fn bool? test_draw(void* user,void* value,gpu::Quad[] quads,char[] text,char[] images)
 {TestTarget* target=value;gpu::validate_scene(quads,text,images)!;target.draws++;return true;}
 fn bool? test_draw_pages(void* user,void* value,gpu::Quad[] quads,char[] text,char[] images,image::Page[] pages)
@@ -627,10 +634,10 @@ fn void? workbench_checks(bool native=false)
         batch.window=closing?probe.inspector:probe.window;batch.input.count=1;batch.input.storage[0]={.kind=input::Kind.KEY_DOWN,.key=input::Key.K,.modifiers=input::CONTROL};bool consumed;
         (void)probe.route_key(batch.input.storage[0],&consumed,batch)!;
         ensure(consumed && ui::windows::access(batch.window)!.tree.state.chords.resolver.buffered.count==1,"Closing target owns an actual named typed pending chord");
-        uint effects=probe.app.effect_count;
+        uint bounds=ready_bounds_notices(&probe.app,batch.window);
         if(!native)
         {
-            TestTarget* target=&probe.test_desktop.targets[closing];target.width+=16;
+            TestTarget* target=&probe.test_desktop.targets[closing];target.x+=16;
             target.event={.kind=input::Kind.KEY_DOWN,.key=input::Key.F5,.key_ticket={target.id,++target.sequence},.key_text={.mode=input::KeyTextMode.PREVIEW}};target.queued=true;
             ensure(probe.desktop.next(batch,false)! == desktop::Step.INPUT && ui::windows::access(batch.window)!.desktop.pending.present(),"Close proof also captures an unresolved injected native key ticket");
         }
@@ -641,8 +648,10 @@ fn void? workbench_checks(bool native=false)
             desktop::RoutedBatch* resized=mem::new(desktop::RoutedBatch);defer mem::free(resized);
             for(uint poll=0;poll<16 && probe.desktop.next(resized,false)! != desktop::Step.IDLE;poll++){}
         }
-        // The Host native-geometry producer queues the closing window's bounds notice.
-        ensure(probe.app.effect_count>effects,"Native resize queues a bounds notice without a manual bounds_changed");
+        // Injected: a move-only change, which only the Host producer announces.
+        // Native: a resize, announced once (DPI layout and producer do not
+        // double-publish). No manual bounds_changed either way.
+        ensure(ready_bounds_notices(&probe.app,batch.window)==bounds+1,"Host producer queues exactly one bounds notice for the closing window");
         gpui::FrameHandle frame=probe.motion.request;
         uint notices=probe.bounds_notices;
         batch.window.remove()!;
