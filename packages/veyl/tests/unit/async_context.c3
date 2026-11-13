@@ -4,7 +4,8 @@
 module async_context_checks;
 import gpui @public, gpui::entity, gpui::future, gpui::tasks, gpui::background @public, gpui::window_future;
 import ui, ui::elements, ui::view, ui::views, ui::windows @public;
-import platform, std::thread, std::time, std::time::clock, std::io, libc;
+import platform, platform::application @public, std::thread, std::time, std::time::clock, std::io, std::atomic, libc;
+alias rt = module platform::application;
 alias w = module ui::windows;
 alias e = module ui::elements;
 alias UintTask = tasks::Task{uint};
@@ -42,6 +43,31 @@ fn void app_upgrade_is_checked()
     check(!(fresh.slot == cx.slot && fresh.generation == cx.generation), "Reused entry gets a new generation");
     check(@fault_is(cx.app(), gpui::APP_CLOSED) && fresh.app()!! == next, "Old handle stays stale after reuse");
     next.close()!!; mem::free(next);
+    // Free-without-close reuse at one address: init scrubs the stale entry and
+    // the identity recheck rejects the old handle.
+    gpui::App* reused = mem::new(gpui::App); reused.init()!!;
+    gpui::AsyncApp before = reused.to_async()!!;
+    gpui::App saved = *reused;
+    *reused = {}; reused.init()!!;
+    check(@fault_is(before.app(), gpui::APP_CLOSED), "Handle to an App re-initialized in place fails");
+    check(reused.to_async()!!.app()!! == reused, "Re-initialized App mints a fresh handle");
+    reused.close()!!;
+    *reused = saved; reused.close()!!; mem::free(reused);
+}
+
+// --- Runtime.to_async (ApplicationHandle counterpart) -------------------------
+fn void? fake_quit() {}
+fn void runtime_to_async()
+{
+    gpui::App* core = mem::new(gpui::App); defer mem::free(core); core.init()!!;
+    rt::Runtime runtime; rt::init_driver(&runtime, core, &fake_quit)!!;
+    gpui::AsyncApp cx = runtime.to_async()!!;
+    check(cx.app()!! == core, "Runtime.to_async upgrades to its App");
+    runtime.close()!!;
+    check(@fails(runtime.to_async()), "Closed Runtime cannot mint AsyncApp");
+    check(cx.app()!! == core, "AsyncApp outlives its Runtime while the App lives");
+    core.close()!!;
+    check(@fault_is(cx.app(), gpui::APP_CLOSED), "Runtime handle fails after App close");
 }
 
 // --- Background -> foreground hop --------------------------------------------
@@ -107,6 +133,21 @@ fn void foreground_lanes()
     idle.release()!!; normal.release()!!; low.release()!!; high.release()!!;
     app.close()!!;
 }
+fn void? record_deferred(gpui::deferred_app::View{uint} capture, gpui::App* app) { order[order_count++] = 5; }
+fn void idle_after_batch_effects()
+{
+    gpui::App* app = mem::new(gpui::App); defer mem::free(app); app.init()!!;
+    order_count = 0;
+    UintTask idle = future::spawn_when_idle{uint, uint}(app, 1, &record)!!;
+    (void)gpui::deferred_app::schedule{uint}(app, 0, &record_deferred)!!;
+    UintTask normal = future::spawn{uint, uint}(app, 2, &record)!!;
+    (void)app.flush()!!;
+    check(order_count == 3, "Every effect ran in its batch");
+    check(order[0] == 5 && order[1] == 2, "Non-idle effects keep their order");
+    check(order[2] == 1, "Idle task runs after the batch's other effects");
+    idle.release()!!; normal.release()!!;
+    app.close()!!;
+}
 
 // --- block_with_timeout / num_cpus -------------------------------------------
 fn gpui::TaskPoll? never(future::Context{uint, uint} context) { (void)context.read()!; return gpui::TaskPoll.PENDING; }
@@ -133,6 +174,9 @@ fn void block_with_timeout_and_cpus()
     check(!stuck.is_finished()!!, "Timed-out task stays pending and owned");
     UintTask napping = future::spawn{uint, uint}(app, 0, &nap)!!;
     check(napping.block_with_timeout(5000)!! == 7, "Timer-driven task completes while blocked");
+    UintTask ready = future::spawn{uint, uint}(app, 9, &record)!!;
+    check(ready.block_with_timeout(0)!! == 9, "Zero timeout still flushes once for a ready task");
+    ready.release()!!;
     UintTask outer = future::spawn{UintTask, uint}(app, stuck, &nested_block)!!;
     (void)app.flush()!!;
     check(outer.is_finished()!!, "Nested block check ran");
@@ -210,6 +254,87 @@ fn void window_tasks_end_with_window()
     check(@fault_is(cx.@update(; w::Context window) { bodies++; }, gpui::APP_CLOSED) && bodies == 1, "Closed App fails window update first");
 }
 
+// --- Window removal from inside / before a bound poll ---------------------------
+uint owned_disposed;
+struct OwnedState { uint tag; }
+fn void OwnedState.dispose(&self) { owned_disposed++; }
+uint self_polls; bool self_removed;
+fn gpui::TaskPoll? remove_own_window(future::Context{OwnedState, uint} context)
+{
+    self_polls++;
+    w::AsyncWindowContext bound = window_future::window{OwnedState, uint}(context)!;
+    bound.@update(; w::Context window) { window.remove_window()!!; }!;
+    self_removed = !bound.is_open();
+    // The slot is already cancelled; later poll-side calls must stay harmless.
+    (void)context.sleep_for(5);
+    (void)context.complete(3);
+    return gpui::TaskPoll.READY;
+}
+struct WaitState { UintTask source; }
+fault waiter_saw;
+uint waiter_polls;
+fn gpui::TaskPoll? wait_cancel(future::Context{WaitState, uint} context)
+{
+    WaitState state = context.read()!; waiter_polls++;
+    if (!state.source.is_finished()!)
+    { (void)state.source.register_waker(context.waker()!)!; return gpui::TaskPoll.PENDING; }
+    if (catch error = state.source.read_result()) waiter_saw = error;
+    context.complete(0)!; return gpui::TaskPoll.READY;
+}
+fn void window_removed_by_bound_poll()
+{
+    WindowFixture* f = mem::new(WindowFixture); defer mem::free(f); f.init();
+    w::AnyWindowHandle win = f.open();
+    UintTask bound; owned_disposed = 0; self_polls = 0; self_removed = false;
+    win.@update(&f.app; w::Context window)
+    { OwnedState state = {1}; bound = window_future::adopt{OwnedState, uint}(window, &state, &remove_own_window)!!; }!!;
+    UintTask waiter = future::spawn{WaitState, uint}(&f.app, {bound}, &wait_cancel)!!;
+    waiter_saw = {}; waiter_polls = 0;
+    (void)f.app.flush()!!;
+    check(self_polls == 1 && self_removed, "Bound poll removed its own window");
+    check(bound.status()!!.phase == gpui::TaskPhase.CANCELLED, "Self-removal cancels the polling task");
+    check(owned_disposed == 1, "Cancelled bound state disposed exactly once");
+    thread::sleep_ms(20)!!; (void)f.app.flush()!!; (void)f.app.flush()!!;
+    check(self_polls == 1 && owned_disposed == 1, "No poll after self-removal; no double dispose");
+    check(waiter.is_finished()!! && waiter_saw == gpui::TASK_CANCELLED, "Waiter woken with TASK_CANCELLED");
+    check(@fault_is(bound.take_result(), gpui::TASK_CANCELLED), "Late complete does not publish a result");
+    bound.release()!!; waiter.release()!!;
+    // Removal before the first poll.
+    w::AnyWindowHandle early = f.open(); UintTask unpolled; self_polls = 0; owned_disposed = 0;
+    early.@update(&f.app; w::Context window)
+    { OwnedState state = {2}; unpolled = window_future::adopt{OwnedState, uint}(window, &state, &remove_own_window)!!; }!!;
+    early.remove()!!;
+    check(unpolled.status()!!.phase == gpui::TaskPhase.CANCELLED && owned_disposed == 1, "Removal before first poll cancels and disposes");
+    (void)f.app.flush()!!;
+    check(self_polls == 0 && owned_disposed == 1, "Unpolled task never polls after removal");
+    unpolled.release()!!; (void)f.app.flush()!!;
+    f.windows.close()!!; f.views.close()!!; f.model.release()!!; f.models.close()!!;
+    f.app.close()!!;
+}
+
+// --- Realtime thread ---------------------------------------------------------------
+Atomic{uint} rt_loops;
+Atomic{bool} rt_was_realtime;
+fn void realtime_body(gpui::RealtimeContext context)
+{
+    rt_was_realtime.store(platform::current_thread_realtime());
+    while (!context.stopping()) { rt_loops.add(1); thread::sleep_ms(1)!!; }
+}
+fn void realtime_thread()
+{
+    rt_loops.store(0); rt_was_realtime.store(false);
+    gpui::RealtimeThread worker = gpui::spawn_realtime(&realtime_body)!!;
+    for (uint i = 0; i < 2000 && rt_loops.load() < 3; i++) thread::sleep_ms(1)!!;
+    check(rt_loops.load() >= 3, "Realtime thread runs");
+    worker.request_stop()!!;
+    bool elevated = worker.join()!!;
+    check(elevated == platform::realtime_threads_supported(), "Realtime elevation matches backend support");
+    check(rt_was_realtime.load() == platform::realtime_threads_supported(), "Thread priority observed TIME_CRITICAL where supported");
+    check(@fault_is(worker.join(), gpui::REALTIME_STOPPED), "Joined handle is spent");
+    check(@fails(gpui::spawn_realtime(null)), "Realtime spawn needs a callback");
+    check(@fails(gpui::validate_background_priority(gpui::Priority.REALTIME_AUDIO)), "Queued spawns reject REALTIME_AUDIO");
+}
+
 fn void run()
 {
     app_upgrade_is_checked();
@@ -217,4 +342,8 @@ fn void run()
     foreground_lanes();
     block_with_timeout_and_cpus();
     window_tasks_end_with_window();
+    runtime_to_async();
+    idle_after_batch_effects();
+    window_removed_by_bound_poll();
+    realtime_thread();
 }
