@@ -1,5 +1,5 @@
 module ui::windows;
-import gpui @public, ui::views @public, ui::elements @public, ui, gpu, input,image;
+import gpui @public, ui::views @public, ui::elements @public, ui, gpu, input,image,ui::window_frame;
 alias views=module ui::views;
 alias el=module ui::elements;
 fn Context? begin_context(AnyWindowHandle handle, gpui::App* app=null) @private
@@ -63,6 +63,20 @@ fn bool? render_window_body(AnyWindowHandle self,ModalAccess* permit=null) @priv
     record.dirty=record.dirty || app.capture.changed;
     return true;
 }
+// Pinned AnimationElement calls window.request_animation_frame (or a max_fps
+// timer) while it runs. The committed tree request becomes at most one pending
+// refresh per Window; a running delivery may schedule its successor.
+fn void? schedule_animation_frame(AnyWindowHandle self,Record* record) @private
+{
+    el::AnimationFrameRequest request=record.tree.animation_frame_request()!;
+    if(!request.requested)return;
+    if(record.animation_frame.origin.owner)
+    {
+        if(try status=record.animation_frame.status())
+        {if(status.phase==gpui::FramePhase.WAITING||status.phase==gpui::FramePhase.READY)return;}
+    }
+    record.animation_frame=window_frame::schedule{NextFrameRefresh}(self.frame_scheduler()!,{},&refresh_next_frame,request.wait_ms)!;
+}
 fn bool? render_window(AnyWindowHandle self,ModalAccess* permit=null) @private
 {
     Record* record=access(self)!;if(record.focus_dispatching)return WINDOW_BUSY~;
@@ -70,7 +84,8 @@ fn bool? render_window(AnyWindowHandle self,ModalAccess* permit=null) @private
     bool rendered=render_window_body(self,permit)!;if(!rendered)return false;
     // A callback fault is postcommit. Preserve actual Scene/pending presentation.
     record.desktop.needs_present=true;
-    fault callback_error;if(catch error=deliver_committed_focus(self,previous))callback_error=error;
+    fault callback_error;if(catch error=schedule_animation_frame(self,record))callback_error=error;
+    if(catch error=deliver_committed_focus(self,previous))callback_error=callback_error?callback_error:error;
     if(record.remove_requested&&!record.desktop.target&&!record.desktop_busy)self.remove()!;
     if(callback_error)return callback_error~;
     return true;
