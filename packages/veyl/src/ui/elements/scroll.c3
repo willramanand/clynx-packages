@@ -34,10 +34,11 @@ fn ScrollResult2D? Tree.scroll_by(&self, float x, float y, ScrollDelta delta)
     if (state.layout_dirty) return STALE_LAYOUT~;
     if (state.scroll_count > LIMIT) return INVALID_ELEMENT~;
     uint target=0; uint paint_order=0;
+    HitTestRecord blocking; bool occlusion=scroll_hit_test(state,x,y,&blocking);
     for (uint i=0;i<state.scroll_count;i++)
     {
         ScrollRegion region=state.scroll_regions[i];
-        if (region.bounds.contains(x,y) && (!target || region.paint_order>=paint_order))
+        if (region.bounds.contains(x,y) && (!occlusion || scroll_region_reached(&blocking,state,region.id)) && (!target || region.paint_order>=paint_order))
         { target=i+1; paint_order=region.paint_order; }
     }
     double remaining_x=delta.x; double remaining_y=delta.y;
@@ -95,4 +96,18 @@ fn ScrollResult? Tree.scroll_horizontal(&self, float x, float y, float delta)
 {
     ScrollResult2D result=self.scroll_by(x,y,{delta,0})!;
     return {result.consumed.x,result.remaining.x};
+}
+// Pinned should_handle_scroll: a BLOCK_MOUSE hitbox in front hides scroll
+// containers behind it; BLOCK_MOUSE_EXCEPT_SCROLL does not.
+fn bool scroll_hit_test(State* state, float x, float y, HitTestRecord* out) @private
+{
+    if (!state.hitboxes) return false;
+    hit_test(state.hitboxes.current[:state.hitboxes.current_count],x,y,out);
+    return true;
+}
+fn bool scroll_region_reached(HitTestRecord* test, State* state, ElementId id) @private
+{
+    Hitbox? box=committed_hitbox(state,id);
+    if (catch box) return true;
+    return test_contains(test,box.id);
 }

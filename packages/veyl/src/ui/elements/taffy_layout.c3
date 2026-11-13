@@ -375,6 +375,7 @@ fn void? Frame.layout(self)
     if (state.uniform_build) return WRONG_PHASE~;
     if (state.compose_depth)
     {if(layout_cached_composition(self,state)!)return;return WRONG_PHASE~;}
+    prepare_interactions(self)!;
     prepare_customs(state)!;
     prepare_content(state)!;
     layout_children(state,0)!;
