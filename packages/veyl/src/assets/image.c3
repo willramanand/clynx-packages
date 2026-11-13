@@ -3,7 +3,7 @@
 module image;
 import ownership, ownership::lease @public, platform, libc;
 
-excuse { INVALID_IMAGE, INVALID_FRAME, CAPACITY, WRONG_THREAD, REGISTRY_CLOSED, REGISTRY_MOVED, ALREADY_INITIALIZED, IDENTITY_EXHAUSTED, STALE_RUN, ATLAS_MOVED, UNSUPPORTED_FORMAT, DECODE_FAILED }
+excuse { INVALID_IMAGE, INVALID_FRAME, CAPACITY, WRONG_THREAD, REGISTRY_CLOSED, REGISTRY_MOVED, ALREADY_INITIALIZED, IDENTITY_EXHAUSTED, STALE_RUN, ATLAS_MOVED, UNSUPPORTED_FORMAT, DECODE_FAILED, CANCELLED }
 const WIDTH = 512;
 const HEIGHT = 512;
 const CHANNELS = 4;
@@ -12,7 +12,8 @@ const MAX_DIMENSION = 4096;
 const EXTRA_PAGE_LIMIT = 7;
 const EXTRA_PAGE_BYTES = 64 * 1024 * 1024;
 struct Size { uint width, height; }
-struct Resource @private { char[] pixels; Size size; uint thread; ulong identity; Delay delay; Frame[] frames; }
+// density = source pixels per logical pixel (1 raster, 2 SVG bytes at 2x).
+struct Resource @private { char[] pixels; Size size; uint thread; ulong identity; Delay delay; Frame[] frames; uint density; }
 fn void Resource.dispose(&self)
 {
     if (self.thread != platform::thread_id()) libc::abort();
@@ -58,7 +59,7 @@ fn Owner? rgba(Registry* registry, uint width, uint height, char[] pixels)
     if (!width || !height || width > MAX_DIMENSION || height > MAX_DIMENSION || pixels.len != (sz)width * height * CHANNELS) return INVALID_IMAGE~;
     if (next_image_identity == ulong::max) return IDENTITY_EXHAUSTED~;
     Resource candidate = {.pixels = mem::new_array(char, pixels.len), .size = {width, height},
-        .thread = registry.thread, .identity = next_image_identity,.delay={100,1}};
+        .thread = registry.thread, .identity = next_image_identity,.delay={100,1},.density=1};
     bool published = false;
     defer { if (!published) candidate.dispose(); }
     foreach (i, byte : pixels) candidate.pixels[i] = byte;
@@ -68,6 +69,8 @@ fn Owner? rgba(Registry* registry, uint width, uint height, char[] pixels)
 }
 fn Size? Owner.size(self,uint frame=0)
 {Resource* source=resource(self)!;if(!frame)return source.size;if(frame>source.frames.len)return INVALID_FRAME~;return source.frames[frame-1].size;}
+// Zero (constructors predating density) reads as 1.
+fn uint? Owner.density(self) { uint density = resource(self)!.density; return density ? density : 1; }
 fn sz? Owner.copy_rgba(self, char[] destination,uint frame=0)
 {
     Resource* source = resource(self)!;
