@@ -1,7 +1,7 @@
 module ui::elements;
 import ui::drag @public,gpui @public,ui::views @public,ui,std::math;
 fn bool? Frame.mount_drag_preview(self,Node parent,Key key){
- State* state=require_phase(self,Phase.BUILD)!;(void)validate_node(self,parent)!;
+ State* state=require_phase(self,Phase.BUILD)!;(void)validate_node(self,parent)!;confine_tooltip(state,parent.index)!;
  if(parent.index||state.drag_preview_root||state.drag_preview_registry)return INVALID_ELEMENT~;
  ui::drag::Registry* registry=ui::drag::from_app(self.tree.app)!;if(!registry||!registry.active)return false;
  if(registry.previewing||registry.cleanup||registry.dispatching)return ui::drag::DRAG_BUSY~;

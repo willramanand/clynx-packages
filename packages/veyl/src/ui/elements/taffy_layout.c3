@@ -372,6 +372,7 @@ fn bool? measure(State* state, uint index) @private
 fn void? Frame.layout(self)
 {
     State* state=require_phase(self,Phase.BUILD)!;
+    refuse_in_tooltip(state)!;
     if (state.uniform_build) return WRONG_PHASE~;
     if (state.compose_depth)
     {if(layout_cached_composition(self,state)!)return;return WRONG_PHASE~;}

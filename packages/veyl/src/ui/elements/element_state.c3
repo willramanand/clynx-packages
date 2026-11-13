@@ -175,6 +175,7 @@ fn StateEntry*? element_state_entry(Frame frame, Node node, StateKey key, typeid
 {
     State* state=validate_frame(frame)!;
     NodeData* data=validate_node(frame,node)!;
+    confine_tooltip(state,node.index)!;
     if (!key.valid()) return INVALID_STATE_KEY~;
     if (!size || size > ELEMENT_STATE_SIZE_LIMIT || alignment > 16) return INVALID_STATE_KEY~;
     StateStore* store=ensure_state_store(state);

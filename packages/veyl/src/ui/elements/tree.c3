@@ -684,6 +684,7 @@ fn Node? Frame.add(self, Node parent, Element element)
 {
     State* state = require_phase(self, Phase.BUILD)!;
     NodeData* owner = validate_node(self, parent)!;
+    confine_tooltip(state,parent.index)!;
     if(owner.custom.post_layout && !(state.compose_depth && state.custom_step==CustomStep.POST_LAYOUT && state.custom_node==parent.index && state.compose_stack[state.compose_depth-1].root==parent.index))return WRONG_PHASE~;
     if ((owner.uniform || owner.variable || owner.variable_group) && !state.uniform_wrapper) return WRONG_PHASE~;
     if (owner.uniform_deco_group && !state.uniform_wrapper) return WRONG_PHASE~;

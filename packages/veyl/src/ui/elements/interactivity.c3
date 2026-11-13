@@ -14,11 +14,23 @@ alias listeners=module input::listeners;
 // must stay valid until that frame's prepaint returns; a cached view whose
 // subtree holds a tooltip context is never snapshotted, so it renders afresh.
 // Deviation from pinned (window.rs prepaint_tooltip lays the tooltip AnyView out
-// with layout_as_root, so lists work there): here the body
-// is added after list re-entry, cache-root resolution and container-query
-// materialization, so uniform/measured/variable lists, CachedView.mount and
-// container queries (the only post-layout custom) fault TOOLTIP_UNSUPPORTED
-// inside it. A tooltip build, prepaint, paint or commit failure resets that
+// with layout_as_root, so lists work there and it cannot reach the outer tree):
+// here the body joins the outer frame mid-prepaint, so the builder is confined.
+// Faults TOOLTIP_UNSUPPORTED while building:
+// - Frame.add (so anchored, with_animation(s), custom/compose adds) outside the
+//   tooltip subtree; set_anchor, named_context, defer_draw, mount_drag_preview,
+//   variable_row_ready, uniform_decoration and element state (@use_state,
+//   @with_element_state, sample_animation...) on a node outside it.
+// - Frame.layout/finish; uniform/measured/variable lists, CachedView.mount and
+//   container queries (the only post-layout custom): list re-entry, cache-root
+//   resolution and query materialization already ran.
+// Already refused by phase (WRONG_PHASE in BUILD): prepaint, paint, commit,
+// @uniform_rows/@variable_rows/@measure_*/@measured_*, @decorate_uniform.
+// Read-only and safe: root, id, bounds, hitbox, is_hovered, text_system,
+// @with_state_id. Tree mutators (focus, traps, scroll, pointer/key input,
+// chords, semantics title, new frames) return FRAME_BUSY during any frame;
+// capture/release_pointer touch window input state only, as from any build
+// body. A tooltip build, prepaint, paint or commit failure resets that
 // tooltip to hidden.
 alias TooltipBuilder = fn void?(Frame frame, Node tooltip, void* context);
 const uint DEFAULT_TOOLTIP_DELAY_MS = 500;
@@ -162,6 +174,16 @@ fn void clear_tooltip(InteractionState* active) @private
 fn void? refuse_in_tooltip(State* state) @private
 {
     if (state.hitboxes && state.hitboxes.building_tooltip) return TOOLTIP_UNSUPPORTED~;
+}
+// While a tooltip builder runs, node-targeting Frame APIs may only touch the
+// tooltip container or its descendants (pinned: the tooltip is its own root).
+fn void? confine_tooltip(State* state, uint index) @private
+{
+    HitboxStore* store=state.hitboxes;
+    if (!store || !store.building_tooltip || !store.tooltip_node) return;
+    NodeData* tooltip=&state.nodes[store.tooltip_node-1];
+    if (index == store.tooltip_node-1 || path_ancestor(tooltip.path,state.nodes[index].path)) return;
+    return TOOLTIP_UNSUPPORTED~;
 }
 // Frame.prepaint, paint or commit failed after the tooltip was built: hide it
 // so the failure cannot repeat on every later frame.

@@ -19,6 +19,7 @@ fn void? Frame.set_anchor(self,Node node,anchored::Options options)
     if (state.phase!=Phase.BUILD && state.phase!=Phase.LAYOUT) return WRONG_PHASE~;
     (void)require_phase(self,state.phase)!;
     NodeData* data=validate_node(self,node)!;
+    confine_tooltip(state,node.index)!;
     options.validate()!;
     if (!data.style.is_container || (state.phase==Phase.LAYOUT && data.style.placement!=Placement.ABSOLUTE)) return INVALID_ELEMENT~;
     data.style.placement=Placement.ABSOLUTE; data.anchored={options,true};
