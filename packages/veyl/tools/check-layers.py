@@ -435,6 +435,13 @@ class Checker:
             root = mod.split('::', 1)[0]
             if root in roots or root == FRAMEWORK_ROOT:
                 self.report(f.rel, f.line(off), 'R8', f'host imports engine/framework module {mod}')
+        for mod, off in f.modules:
+            root = mod.split('::', 1)[0]
+            if root in roots or root == FRAMEWORK_ROOT:
+                self.report(f.rel, f.line(off), 'R8', f'host declares {mod} inside an engine/framework root')
+        for parts, off in f.paths:
+            if parts[0] in roots or parts[0] == FRAMEWORK_ROOT:
+                self.report(f.rel, f.line(off), 'R8', f'host references {"::".join(parts)}')
 
     def check_host_c(self, rel: str) -> None:
         text = (self.root / rel).read_text(encoding='utf-8', errors='replace')

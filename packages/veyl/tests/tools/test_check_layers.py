@@ -40,6 +40,14 @@ class FixtureTests(unittest.TestCase):
                 for line in result.stdout.splitlines():
                     self.assertRegex(line, r'^[^ :]+:\d+ R\d [^ ].*$')
 
+    def assert_reported(self, fixture, locations):
+        out = layers.Checker(FIXTURES / fixture).run()
+        got = {line.split(' ', 1)[0] for line in out}
+        self.assertTrue(set(locations) <= got, f'missing {sorted(set(locations) - got)} in {out}')
+
+    def test_r8_c3_host_module_and_paths(self):
+        self.assert_reported('r8', ['bindings/c3/shim.c3:1', 'bindings/c3/shim.c3:2'])
+
     def test_self_test_passes(self):
         result = run('--self-test')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
