@@ -125,7 +125,7 @@ No stdx lease (2.7x slower than registry when few live).
 
 **Upstream drift (audit `docs/reviews/upstream-drift-2026-11-13.md`):**
 - 1.5U drift tooling: `config/upstream-drift-map.json` + `tools/upstream-drift.py` (audit §Proposed); add gpui_wgpu to Windows source index; stamp missing attributions with full `crates/…/src/` paths; fix shorthand/ambiguous refs; update stale parity-map tooltip rows + port-inventory.md:83,86,87; port-map entries for undocumented divergences (renderer source, path AA, display-change defer, window placement). Check: script runs offline + mirror, lint clean on master.
-- 1.5P path renderer per upstream #66809 (winding coverage, drop Lyon tessellation/MSAA). Design doc first (`docs/architecture/path-coverage.md`); closes path edge AA.
+- 1.5P path renderer per upstream #66809 (winding coverage, drop Lyon tessellation/MSAA). Design `docs/architecture/path-coverage.md` (7 steps; security review steps 2, 3, 5; partial pin ffe0fa29); closes path edge AA. Renderer steps after 1.5H3 or coordinate Scene ownership.
 - 1.5V Levien shadow (#66812) + window placement on active display (#61459). Small slices.
 - Renderer perf PRs #66806/07/10/11/98 → fold into W4B after measurement.
 
