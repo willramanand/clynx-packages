@@ -97,7 +97,7 @@ fn void modes_and_failure(gpui::App* app)
 {
     li::Registry models; models.init(app)!!; li::State model=models.create(20)!!;
     el::ScrollRegistry scrolls; scrolls.init(app)!!; el::ScrollHandle handle=scrolls.create()!!;
-    el::Tree tree; tree.init(app)!!; ulong revision=model.revision()!!; uint resources=app.live_resources;
+    el::Tree tree; tree.init(app,el::LEGACY_TREE_LIMITS)!!; ulong revision=model.revision()!!; uint resources=app.live_resources;
     (void)draw(&tree,model,handle,60,false)!!;
     check(model.revision()!! == revision && model.summary()!!.unknown == 20 && !handle.info()!!.bound,"Painted discovery abort preserves all original unknowns and unbound snapshot");
     handle.scroll_to_top_of_item(10)!!;

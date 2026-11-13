@@ -136,11 +136,11 @@ fn void? render_layer(Layer* value, el::ComposeContext context)
 }
 fn void bounded_nesting(gpui::App* app)
 {
-    el::Tree tree; tree.init(app)!!; Trace trace; Layer source={&trace,100,true};
+    el::Tree tree; tree.init(app,el::LEGACY_TREE_LIMITS)!!; Trace trace; Layer source={&trace,100,true};
     tree.@frame({0,0,50,40},el::box((el::Key)1,0).column(0,0); el::Frame frame)
     {
         check(@fault_is(component::adopt{Layer}(frame,frame.root()!!,root_description(),&source,&render_layer),el::CAPACITY),"Path/depth capacity bounds recursive component construction");
-        check(!source.owned && tree.state.compose_depth == 0 && trace.renders == el::DEPTH-1 && trace.drops == el::DEPTH,"Recursive failure unwinds every admitted scope/source and caller retains/disposes failed child");
+        check(!source.owned && tree.state.compose_depth == 0 && trace.renders == el::LEGACY_TREE_LIMITS.depth-1 && trace.drops == el::LEGACY_TREE_LIMITS.depth,"Recursive failure unwinds every admitted scope/source and caller retains/disposes failed child");
         check(@fault_is(frame.finish(),el::COMPOSITION_FAILED),"Nested builder failure poisons outer staging frame");
     }!!;
     tree.close()!!;

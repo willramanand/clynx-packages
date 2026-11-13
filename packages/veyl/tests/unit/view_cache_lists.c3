@@ -52,7 +52,7 @@ fn void Fixture.init(&self,Model model={.count=20})
 {
  self.app.init()!!;self.models.init(&self.app)!!;self.model=self.models.new(model)!!;self.erased.init(&self.app)!!;self.caches.init(&self.app)!!;self.scrolls.init(&self.app)!!;self.scroll=self.scrolls.create()!!;self.focus=self.app.focus_handle()!!;
  self.listeners.init(&self.app)!!;self.targets.init(&self.app)!!;self.target=self.targets.new({})!!;self.listener=capture::bind{Target,uint}(&self.listeners,ls::mouse_move(),self.target.downgrade()!!,0,&event)!!;
- view::View{Model} typed=view::clone_entity{Model}(&self.app,self.model,&render)!!;self.source=view::erase{Model}(&self.erased,&typed)!!;self.cached=self.caches.cache_clone(self.source)!!;self.tree.init(&self.app)!!;active=self;
+ view::View{Model} typed=view::clone_entity{Model}(&self.app,self.model,&render)!!;self.source=view::erase{Model}(&self.erased,&typed)!!;self.cached=self.caches.cache_clone(self.source)!!;self.tree.init(&self.app,el::LEGACY_TREE_LIMITS)!!;active=self;
 }
 fn void Fixture.close(&self)
 {self.tree.close()!!;self.cached.dispose();self.caches.close()!!;self.source.dispose();self.erased.close()!!;self.model.release()!!;self.models.close()!!;self.listener.dispose();self.listeners.close()!!;self.target.release()!!;self.targets.close()!!;self.focus.dispose();if(self.scroll.registry)self.scroll.dispose();self.scrolls.close()!!;self.app.close()!!;active=null;}
