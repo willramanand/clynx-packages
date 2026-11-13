@@ -12434,6 +12434,882 @@
           "detail": "accessibility property coverage"
         }
       ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::aria_level",
+      "status": "adapted",
+      "reason": "Authored as typed ui::accessibility::Semantics source values referenced by Element.semantics(&Semantics) (Semantics.text/number/index/flag, selected/expanded/toggled/orientation fields); borrowed, no closure. Property is set on the Semantics source (StringProperty/NumberProperty/IndexProperty/flags) rather than a per-property Element method.",
+      "implementation": [
+        {
+          "path": "src/ui/accessibility/values.c3",
+          "detail": "struct Semantics"
+        },
+        {
+          "path": "src/ui/accessibility/properties.c3",
+          "detail": "Semantics.text/number/index"
+        },
+        {
+          "path": "src/ui/accessibility/builders.c3",
+          "detail": "Element.semantics"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_semantics.c3",
+          "detail": "semantic properties projected"
+        },
+        {
+          "path": "tests/unit/accessibility.c3",
+          "detail": "accessibility property coverage"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::aria_position_in_set",
+      "status": "partial",
+      "reason": "Authored as typed ui::accessibility::Semantics source values referenced by Element.semantics(&Semantics) (Semantics.text/number/index/flag, selected/expanded/toggled/orientation fields); borrowed, no closure. IndexProperty.POSITION_IN_SET/SIZE_OF_SET/COLUMN_INDEX/COLUMN_COUNT exist in the value model but no test in the repo exercises them; no per-property Element method.",
+      "implementation": [
+        {
+          "path": "src/ui/accessibility/values.c3",
+          "detail": "struct Semantics"
+        },
+        {
+          "path": "src/ui/accessibility/properties.c3",
+          "detail": "Semantics.index"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_semantics.c3",
+          "detail": "shared Semantics.index/number projection (these four indices untested)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::aria_size_of_set",
+      "status": "partial",
+      "reason": "Authored as typed ui::accessibility::Semantics source values referenced by Element.semantics(&Semantics) (Semantics.text/number/index/flag, selected/expanded/toggled/orientation fields); borrowed, no closure. IndexProperty.POSITION_IN_SET/SIZE_OF_SET/COLUMN_INDEX/COLUMN_COUNT exist in the value model but no test in the repo exercises them; no per-property Element method.",
+      "implementation": [
+        {
+          "path": "src/ui/accessibility/values.c3",
+          "detail": "struct Semantics"
+        },
+        {
+          "path": "src/ui/accessibility/properties.c3",
+          "detail": "Semantics.index"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_semantics.c3",
+          "detail": "shared Semantics.index/number projection (these four indices untested)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::aria_row_index",
+      "status": "adapted",
+      "reason": "Authored as typed ui::accessibility::Semantics source values referenced by Element.semantics(&Semantics) (Semantics.text/number/index/flag, selected/expanded/toggled/orientation fields); borrowed, no closure. Property is set on the Semantics source (StringProperty/NumberProperty/IndexProperty/flags) rather than a per-property Element method.",
+      "implementation": [
+        {
+          "path": "src/ui/accessibility/values.c3",
+          "detail": "struct Semantics"
+        },
+        {
+          "path": "src/ui/accessibility/properties.c3",
+          "detail": "Semantics.text/number/index"
+        },
+        {
+          "path": "src/ui/accessibility/builders.c3",
+          "detail": "Element.semantics"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_semantics.c3",
+          "detail": "semantic properties projected"
+        },
+        {
+          "path": "tests/unit/accessibility.c3",
+          "detail": "accessibility property coverage"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::aria_column_index",
+      "status": "partial",
+      "reason": "Authored as typed ui::accessibility::Semantics source values referenced by Element.semantics(&Semantics) (Semantics.text/number/index/flag, selected/expanded/toggled/orientation fields); borrowed, no closure. IndexProperty.POSITION_IN_SET/SIZE_OF_SET/COLUMN_INDEX/COLUMN_COUNT exist in the value model but no test in the repo exercises them; no per-property Element method.",
+      "implementation": [
+        {
+          "path": "src/ui/accessibility/values.c3",
+          "detail": "struct Semantics"
+        },
+        {
+          "path": "src/ui/accessibility/properties.c3",
+          "detail": "Semantics.index"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_semantics.c3",
+          "detail": "shared Semantics.index/number projection (these four indices untested)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::aria_row_count",
+      "status": "adapted",
+      "reason": "Authored as typed ui::accessibility::Semantics source values referenced by Element.semantics(&Semantics) (Semantics.text/number/index/flag, selected/expanded/toggled/orientation fields); borrowed, no closure. Property is set on the Semantics source (StringProperty/NumberProperty/IndexProperty/flags) rather than a per-property Element method.",
+      "implementation": [
+        {
+          "path": "src/ui/accessibility/values.c3",
+          "detail": "struct Semantics"
+        },
+        {
+          "path": "src/ui/accessibility/properties.c3",
+          "detail": "Semantics.text/number/index"
+        },
+        {
+          "path": "src/ui/accessibility/builders.c3",
+          "detail": "Element.semantics"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_semantics.c3",
+          "detail": "semantic properties projected"
+        },
+        {
+          "path": "tests/unit/accessibility.c3",
+          "detail": "accessibility property coverage"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::aria_column_count",
+      "status": "partial",
+      "reason": "Authored as typed ui::accessibility::Semantics source values referenced by Element.semantics(&Semantics) (Semantics.text/number/index/flag, selected/expanded/toggled/orientation fields); borrowed, no closure. IndexProperty.POSITION_IN_SET/SIZE_OF_SET/COLUMN_INDEX/COLUMN_COUNT exist in the value model but no test in the repo exercises them; no per-property Element method.",
+      "implementation": [
+        {
+          "path": "src/ui/accessibility/values.c3",
+          "detail": "struct Semantics"
+        },
+        {
+          "path": "src/ui/accessibility/properties.c3",
+          "detail": "Semantics.index"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_semantics.c3",
+          "detail": "shared Semantics.index/number projection (these four indices untested)"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::on_a11y_action",
+      "status": "adapted",
+      "reason": "Element.a11y_handlers(Handler[]) attaches leased typed handlers bound to an accesskit-style Action; delivery via SemanticDispatch with built-in fallback; at most HANDLER_LIMIT handlers.",
+      "implementation": [
+        {
+          "path": "src/ui/accessibility/builders.c3",
+          "detail": "Element.a11y_handlers"
+        },
+        {
+          "path": "src/ui/accessibility/handlers.c3",
+          "detail": "Handler lease"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_semantics.c3",
+          "detail": "handler dispatch"
+        },
+        {
+          "path": "tests/unit/accessibility_actions.c3",
+          "detail": "action requests routed"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::focusable",
+      "status": "adapted",
+      "reason": "Element.focusable() marks the node as accepting focus (accepts_focus) and registers a focus entry; keyboard focus order uses it.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/focus_snapshot.c3",
+          "detail": "focus entries"
+        },
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "accepts_focus"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "focusable elements in tree"
+        },
+        {
+          "path": "tests/unit/element_semantics.c3",
+          "detail": "focusable semantic projection"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::overflow_scroll",
+      "status": "adapted",
+      "reason": "Element.scroll_xy/scroll_x/scroll_y mark the node scrollable and clipping; scroll offsets live in the tree/ScrollHandle, not a style overflow field.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.scroll_x/scroll_y/scroll_xy"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_input.c3",
+          "detail": "wheel scrolling x/y with residual"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::overflow_x_scroll",
+      "status": "adapted",
+      "reason": "Element.scroll_xy/scroll_x/scroll_y mark the node scrollable and clipping; scroll offsets live in the tree/ScrollHandle, not a style overflow field.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.scroll_x/scroll_y/scroll_xy"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_input.c3",
+          "detail": "wheel scrolling x/y with residual"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::overflow_y_scroll",
+      "status": "adapted",
+      "reason": "Element.scroll_xy/scroll_x/scroll_y mark the node scrollable and clipping; scroll offsets live in the tree/ScrollHandle, not a style overflow field.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.scroll_x/scroll_y/scroll_xy"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_input.c3",
+          "detail": "wheel scrolling x/y with residual"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::restrict_scroll_to_axis",
+      "status": "missing",
+      "reason": "No restrict-to-axis flag: grep of src/ finds none; dispatch_scroll applies both axes per ScrollResult2D.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::track_scroll",
+      "status": "adapted",
+      "reason": "Element.track_scroll(ScrollHandle) binds a leased ScrollHandle (explicit clone/take/release) to the scroll container.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_handles.c3",
+          "detail": "Element.track_scroll"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_handles.c3",
+          "detail": "bind and read handle"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::anchor_scroll",
+      "status": "missing",
+      "reason": "C3 ScrollAnchor is a copied {index,offset} value used for restore_anchor, not Rust ScrollAnchor::for_handle(handle) tied to a non-child element; no anchor_scroll builder.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::active",
+      "status": "partial",
+      "reason": "Element.pressed_bg(Color) paints while the primary press is armed on the element; no refinement of other properties.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.pressed_bg / armed press branch"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/gradients.c3",
+          "detail": "pressed_bg state"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::group_active",
+      "status": "missing",
+      "reason": "No named group styling: grep of src/ finds no group() builder or group_hover/active/drag_over style; hover/pressed are element-local colours.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::on_click",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec click() delivers Click with down/up MouseDown values and source MOUSE or KEYBOARD; Element.on_click(ui::Action) remains the action form.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec click / Click"
+        },
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Element.on_click(ui::Action)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "click_source_state"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::on_aux_click",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Spec aux_click() fires for non-primary buttons.",
+      "implementation": [
+        {
+          "path": "src/input/listeners/values.c3",
+          "detail": "Spec aux_click"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "aux click recorded for non-left buttons"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::on_drag",
+      "status": "adapted",
+      "reason": "Rust takes a closure receiving (&Event, &mut Window, &mut App); C3 binds a typed Listener (weak entity model + copied Event/Control) leased in a Registry and attached with Element.listen. Typed DRAG_START listener carries a payload Item and a Preview view with cursor offset; no closure constructor.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/drag.c3",
+          "detail": "Element.on_drag"
+        },
+        {
+          "path": "src/ui/drag/source.c3",
+          "detail": "start with preview"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/internal_drag.c3",
+          "detail": "drag start, preview and session"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::external_drag_payload",
+      "status": "missing",
+      "reason": "Only ExternalPaths file lists route through on_file_drop; no resolver turning an external platform payload into a typed drag value.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::on_hover",
+      "status": "missing",
+      "reason": "No hover listener or tooltip: grep of src/ finds no on_hover, HoverListenerMode or tooltip builder; hover is only a background colour and a cursor query.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::hover_listener_mode",
+      "status": "missing",
+      "reason": "No hover listener or tooltip: grep of src/ finds no on_hover, HoverListenerMode or tooltip builder; hover is only a background colour and a cursor query.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::tooltip",
+      "status": "missing",
+      "reason": "No hover listener or tooltip: grep of src/ finds no on_hover, HoverListenerMode or tooltip builder; hover is only a background colour and a cursor query.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::hoverable_tooltip",
+      "status": "missing",
+      "reason": "No hover listener or tooltip: grep of src/ finds no on_hover, HoverListenerMode or tooltip builder; hover is only a background colour and a cursor query.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::StatefulInteractiveElement::method::tooltip_show_delay",
+      "status": "missing",
+      "reason": "No hover listener or tooltip: grep of src/ finds no on_hover, HoverListenerMode or tooltip builder; hover is only a background colour and a cursor query.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Div::method::on_children_prepainted",
+      "status": "missing",
+      "reason": "No children-prepainted callback: grep of src/ finds none; prepaint results are consumed internally (custom/deferred elements keep their own prepainted flags).",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Div::method::image_cache",
+      "status": "missing",
+      "reason": "No per-element image cache provider or dynamic prepaint order hook; image assets use the asset registry and prepaint order follows tree order.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Div::method::with_dynamic_prepaint_order",
+      "status": "missing",
+      "reason": "No per-element image cache provider or dynamic prepaint order hook; image assets use the asset registry and prepaint order follows tree order.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::request_layout",
+      "status": "partial",
+      "reason": "The Rust Interactivity lifecycle (layout request, prepaint hitbox/listener registration, paint, style computation) is internal to Tree frame stages (layout, ListenerBank registration, paint_node style resolution); no public per-element hooks.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Tree layout/commit/paint stages"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "prepaint listener bank registration"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "frame cycle through listeners"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "style resolution"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::prepaint",
+      "status": "partial",
+      "reason": "The Rust Interactivity lifecycle (layout request, prepaint hitbox/listener registration, paint, style computation) is internal to Tree frame stages (layout, ListenerBank registration, paint_node style resolution); no public per-element hooks.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Tree layout/commit/paint stages"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "prepaint listener bank registration"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "frame cycle through listeners"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "style resolution"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::paint",
+      "status": "partial",
+      "reason": "The Rust Interactivity lifecycle (layout request, prepaint hitbox/listener registration, paint, style computation) is internal to Tree frame stages (layout, ListenerBank registration, paint_node style resolution); no public per-element hooks.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Tree layout/commit/paint stages"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "prepaint listener bank registration"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "frame cycle through listeners"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "style resolution"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::Interactivity::method::compute_style",
+      "status": "partial",
+      "reason": "The Rust Interactivity lifecycle (layout request, prepaint hitbox/listener registration, paint, style computation) is internal to Tree frame stages (layout, ListenerBank registration, paint_node style resolution); no public per-element hooks.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/tree.c3",
+          "detail": "Tree layout/commit/paint stages"
+        },
+        {
+          "path": "src/ui/elements/listeners_dispatch.c3",
+          "detail": "prepaint listener bank registration"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/element_listeners.c3",
+          "detail": "frame cycle through listeners"
+        },
+        {
+          "path": "tests/unit/style_refinement.c3",
+          "detail": "style resolution"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollAnchor::method::for_handle",
+      "status": "missing",
+      "reason": "C3 ScrollAnchor is a copied {index,offset} value used for restore_anchor, not Rust ScrollAnchor::for_handle(handle) tied to a non-child element; no anchor_scroll builder.",
+      "implementation": [],
+      "evidence": [
+        {
+          "path": "docs/api-audit/missing-batch2.md",
+          "detail": "ranked gap entry; items without a counterpart"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollAnchor::method::scroll_to",
+      "status": "partial",
+      "reason": "ScrollAnchor::scroll_to would scroll the handle so a bound non-child element is at the viewport origin next frame; C3 offers ScrollHandle.reveal(ElementId) for descendants (queued, applied in frame) but no anchor object.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_handles.c3",
+          "detail": "ScrollHandle.reveal (descendant ElementId)"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_handles.c3",
+          "detail": "reveal request applied next frame"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::new",
+      "status": "adapted",
+      "reason": "ScrollRegistry.create() returns an owned ScrollHandle (explicit clone/take/release/downgrade); no free-standing constructor because lifetime is registry-scoped.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_handles.c3",
+          "detail": "ScrollRegistry.create"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_handles.c3",
+          "detail": "registry.create handles"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::offset",
+      "status": "adapted",
+      "reason": "ScrollHandle.offset() returns a ScrollDelta{x,y} checked result.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_handles.c3",
+          "detail": "ScrollHandle.offset (from info())"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_queries.c3",
+          "detail": "offset queries"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::max_offset",
+      "status": "adapted",
+      "reason": "ScrollHandle.max_offset() returns ScrollDelta of the maximum scroll.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_queries.c3",
+          "detail": "ScrollHandle.max_offset"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_queries.c3",
+          "detail": "max_offset queries"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::top_item",
+      "status": "adapted",
+      "reason": "ScrollHandle.top_item()/bottom_item() return the first/last visible child index, checked.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_queries.c3",
+          "detail": "ScrollHandle.top_item / bottom_item"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_queries.c3",
+          "detail": "top/bottom item queries"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::bottom_item",
+      "status": "adapted",
+      "reason": "ScrollHandle.top_item()/bottom_item() return the first/last visible child index, checked.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_queries.c3",
+          "detail": "ScrollHandle.top_item / bottom_item"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_queries.c3",
+          "detail": "top/bottom item queries"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::bounds",
+      "status": "adapted",
+      "reason": "ScrollHandle.bounds() returns the viewport ui::Rect.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_handles.c3",
+          "detail": "ScrollHandle.bounds"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_handles.c3",
+          "detail": "bounds query reports STALE_LAYOUT before layout"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::bounds_for_item",
+      "status": "adapted",
+      "reason": "ScrollHandle.child_bounds(index) returns the child rect, checked.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_handles.c3",
+          "detail": "ScrollHandle.child_bounds"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_handles.c3",
+          "detail": "child bounds"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::scroll_to_item",
+      "status": "adapted",
+      "reason": "ScrollHandle.scroll_to_item(index) queues a reveal applied in frame.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_handles.c3",
+          "detail": "ScrollHandle.scroll_to_item / reveal_item"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_handles.c3",
+          "detail": "scroll_to_item"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::scroll_to_top_of_item",
+      "status": "adapted",
+      "reason": "ScrollHandle.scroll_to_top_of_item(index) aligns the child start to the viewport start.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_handles.c3",
+          "detail": "ScrollHandle.scroll_to_top_of_item"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/uniform_list.c3",
+          "detail": "scroll_to_top_of_item on a uniform list handle"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::scroll_to_bottom",
+      "status": "adapted",
+      "reason": "ScrollHandle.scroll_to_bottom() queues scroll to the end.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_handles.c3",
+          "detail": "ScrollHandle.scroll_to_bottom"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_handles.c3",
+          "detail": "scroll_to_bottom"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::set_offset",
+      "status": "adapted",
+      "reason": "ScrollHandle.set_offset(ScrollDelta) queues an offset clamped at frame time.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_handles.c3",
+          "detail": "ScrollHandle.set_offset"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_handles.c3",
+          "detail": "set_offset"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::logical_scroll_top",
+      "status": "adapted",
+      "reason": "ScrollHandle.logical_scroll_top()/bottom() return ScrollAnchor{index,offset} for the first/last logical item.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_queries.c3",
+          "detail": "ScrollHandle.logical_scroll_top / bottom"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_queries.c3",
+          "detail": "logical position queries"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::logical_scroll_bottom",
+      "status": "adapted",
+      "reason": "ScrollHandle.logical_scroll_top()/bottom() return ScrollAnchor{index,offset} for the first/last logical item.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_queries.c3",
+          "detail": "ScrollHandle.logical_scroll_top / bottom"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_queries.c3",
+          "detail": "logical position queries"
+        }
+      ]
+    },
+    {
+      "id": "crates/gpui/src/elements/div.rs::ScrollHandle::method::children_count",
+      "status": "adapted",
+      "reason": "ScrollHandle.children_count() returns the child count, checked.",
+      "implementation": [
+        {
+          "path": "src/ui/elements/scroll_handles.c3",
+          "detail": "ScrollHandle.children_count"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "tests/unit/scroll_handles.c3",
+          "detail": "children_count"
+        }
+      ]
     }
   ]
 }

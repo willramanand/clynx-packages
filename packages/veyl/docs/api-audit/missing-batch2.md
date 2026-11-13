@@ -23,6 +23,12 @@ Hover cards, tooltips, pressed/focus states and outside-click dismissal are base
 - [missing] elements::div::Interactivity::on_mouse_up_out: no click-outside listener (popover/menu dismissal needs it)
 - [missing] elements::div::Interactivity::tooltip: no on_hover listener / tooltip / hover-delay API
 - [missing] elements::div::Interactivity::tooltip_show_delay: no on_hover listener / tooltip / hover-delay API
+- [missing] elements::div::StatefulInteractiveElement::group_active: no group() name or group_hover/active/drag_over styling
+- [missing] elements::div::StatefulInteractiveElement::hover_listener_mode: no on_hover listener / tooltip / hover-delay API
+- [missing] elements::div::StatefulInteractiveElement::hoverable_tooltip: no on_hover listener / tooltip / hover-delay API
+- [missing] elements::div::StatefulInteractiveElement::on_hover: no on_hover listener / tooltip / hover-delay API
+- [missing] elements::div::StatefulInteractiveElement::tooltip: no on_hover listener / tooltip / hover-delay API
+- [missing] elements::div::StatefulInteractiveElement::tooltip_show_delay: no on_hover listener / tooltip / hover-delay API
 - [partial] elements::div::InteractiveElement::capture_any_mouse_down: any-button down/up constructors exist but their own paths are untested
 - [partial] elements::div::InteractiveElement::capture_any_mouse_up: any-button down/up constructors exist but their own paths are untested
 - [partial] elements::div::InteractiveElement::focus: focus style is ring colour only; no refinement closure
@@ -31,6 +37,7 @@ Hover cards, tooltips, pressed/focus states and outside-click dismissal are base
 - [partial] elements::div::Interactivity::capture_any_mouse_down: any-button down/up constructors exist but their own paths are untested
 - [partial] elements::div::Interactivity::capture_any_mouse_up: any-button down/up constructors exist but their own paths are untested
 - [partial] elements::div::Interactivity::on_any_mouse_down: any-button down/up constructors exist but their own paths are untested
+- [partial] elements::div::StatefulInteractiveElement::active: active is pressed background only; no refinement of other style fields
 
 ## 2. Element identity, groups, tab order, occlusion and debug hooks
 Stateful elements, group styling and mouse occlusion underpin menus, popovers and overlays.
@@ -50,6 +57,18 @@ Stateful elements, group styling and mouse occlusion underpin menus, popovers an
 Windows UIA coverage comes from typed Semantics sources; gaps are authoring conveniences and synthetic children.
 
 - [partial] elements::div::StatefulInteractiveElement::a11y_synthetic_children: no author synthetic-children hook (editor-only synthetic run)
+- [partial] elements::div::StatefulInteractiveElement::aria_column_count: set-position and column index/count properties modelled but untested; no Element method
+- [partial] elements::div::StatefulInteractiveElement::aria_column_index: set-position and column index/count properties modelled but untested; no Element method
+- [partial] elements::div::StatefulInteractiveElement::aria_position_in_set: set-position and column index/count properties modelled but untested; no Element method
+- [partial] elements::div::StatefulInteractiveElement::aria_size_of_set: set-position and column index/count properties modelled but untested; no Element method
+
+## 4. Scrolling: overflow, anchors and handle queries
+Scrollable panes, lists and reveal-on-focus need these; C3 has a leased ScrollHandle registry.
+
+- [missing] elements::div::ScrollAnchor::for_handle: no element-bound ScrollAnchor (scroll to non-child element target)
+- [missing] elements::div::StatefulInteractiveElement::anchor_scroll: no element-bound ScrollAnchor (scroll to non-child element target)
+- [missing] elements::div::StatefulInteractiveElement::restrict_scroll_to_axis: no restrict_scroll_to_axis (diagonal wheel gets both axes)
+- [partial] elements::div::ScrollAnchor::scroll_to: scroll-to-anchor only via ScrollHandle.reveal(ElementId); no ScrollAnchor object
 
 ## 5. Gestures, pressure, drag payloads and window-control areas
 Touch/trackpad gestures, external drag payloads and per-element caption areas.
@@ -67,7 +86,19 @@ Touch/trackpad gestures, external drag payloads and per-element caption areas.
 - [missing] elements::div::Interactivity::on_mouse_pressure: no mouse-pressure event or listener kind (macOS force touch)
 - [missing] elements::div::Interactivity::on_pinch: no pinch/back-gesture event or listener
 - [missing] elements::div::Interactivity::window_control_area: no per-element window control area (drag/min/max/close regions)
+- [missing] elements::div::StatefulInteractiveElement::external_drag_payload: no external drag-payload resolver (only ExternalPaths via on_file_drop)
 - [partial] elements::div::DragMoveEvent::dragged_item: no &dyn Any dragged_item; typed Ref only
+
+## 9. Element lifecycle hooks and rendering internals
+Per-element request_layout/prepaint/paint/compute_style protocol and image caching.
+
+- [missing] elements::div::Div::image_cache: no per-element image_cache / dynamic prepaint order
+- [missing] elements::div::Div::on_children_prepainted: no on_children_prepainted bounds callback
+- [missing] elements::div::Div::with_dynamic_prepaint_order: no per-element image_cache / dynamic prepaint order
+- [partial] elements::div::Interactivity::compute_style: lifecycle is internal to Tree frame stages; no public per-element hook
+- [partial] elements::div::Interactivity::paint: lifecycle is internal to Tree frame stages; no public per-element hook
+- [partial] elements::div::Interactivity::prepaint: lifecycle is internal to Tree frame stages; no public per-element hook
+- [partial] elements::div::Interactivity::request_layout: lifecycle is internal to Tree frame stages; no public per-element hook
 
 ## Out of scope (not ranked)
 Pinned items cfg-gated to other OSes, test-only, or not part of the Windows prototype surface. Recorded for completeness; no work implied.
