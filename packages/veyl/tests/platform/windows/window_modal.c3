@@ -37,7 +37,8 @@ fn void run()
     checks::check(fresh.width==900&&state.input.width==900&&state.input.height==600&&queries==1&&!polls,"Fresh queried extent replaces stale post-open/poll size without input polling");
     fail_extent=true;checks::check(checks::@fault_is(gpu::refresh_surface_extent(state),EXPECTED_EXTENT_ERROR)&&state.input.width==900,"Extent query error preserves cached client size");fail_extent=false;
     extent={20000,1};checks::check(checks::@fault_is(gpu::refresh_surface_extent(state),gpu::INVALID_SCENE)&&state.input.width==900,"Invalid native extent rejects before surface/input mutation");
-    extent={0,0};checks::check(!gpu::draw(owner,{})!!&&!state.input.width&&!state.input.height&&!state.config.width,"Actual draw refreshes zero/minimized extent and skips configure/acquire/present");
+    extent={16,16};checks::check(checks::@fault_is(gpu::draw(owner,{}),gpu::INITIALIZATION_FAILED),"Nonzero draw rejects absent device context before native GPU calls");
+    extent={0,0};checks::check(!gpu::draw(owner,{})!!&&!state.input.width&&!state.input.height&&!state.config.width,"Zero/minimized draw skips device-context access and configure/acquire/present");
     input::Batch* output=mem::new(input::Batch);defer mem::free(output);output.size.width=777;
     bad_abi=true;checks::check(checks::@fault_is(gpu::poll_modal_signal(owner,output,false,0,{},&repaint,&marker),window::WINDOW_FAILED)&&!polls&&output.size.width==777&&!state.modal_polling,"Wrong private packet version rejects before poll/output and releases temporary bridge pin");bad_abi=false;
     desktop::ModalResult result=gpu::poll_modal_signal(owner,output,false,0,{},&repaint,&marker)!!;

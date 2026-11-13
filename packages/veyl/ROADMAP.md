@@ -13,6 +13,11 @@ T266–T271 now pass the combined optimized Windows/portable runtime gate,
 Vulkan/D3D12 sprite pixels. This adds native style authoring, image pages,
 container/grid geometry and per-window callbacks; visible Windows and memory
 qualification remain open. See [feature evidence](docs/validation-windows-feature-wave.md).
+T272 shares compatible GPU devices while keeping window resources separate.
+Three fresh-process pairs reduce median sampled idle private memory37.63% and
+working set26.50%; optimized runtime, hidden ownership and production workbench
+checks pass. Memory budgets and device-loss recovery remain open; see
+[shared-device evidence](docs/validation-shared-devices.md).
 The [framework contract draft](docs/framework-contract-draft.md) now defines
 provisional ABI/store/bundle/VM/reload boundaries and a script-free first slice;
 it is a reviewable design, not an implemented runtime or frozen API.

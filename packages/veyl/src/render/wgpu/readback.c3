@@ -31,14 +31,18 @@ fn void? Offscreen.validate(&self)
 fn void? Offscreen.open(&self,uint width,uint height)
 {open_offscreen_backend(self,width,height)!;}
 fn void? open_offscreen_backend(Offscreen* self,uint width,uint height,PixelBackend selected={}) @private
+{open_offscreen_device(self,width,height,selected,false)!;}
+fn void? open_offscreen_device(Offscreen* self,uint width,uint height,PixelBackend selected,bool share_device) @private
 {
     if (self.anchor || !width || !height || width>512 || height>512) return INVALID_SCENE~;
     self.anchor=self; self.thread=platform::thread_id(); self.width=width; self.height=height;
     self.state=mem::new(State); self.state.thread=self.thread;self.state.force_no_subpixel=selected.disable_subpixel;
     defer catch { destroy(self.state); self.state=null; self.closed=true; }
-    self.state.instance=selected.factory?selected.factory():w::wgpuCreateInstance(null);
-    if (!self.state.instance) return INITIALIZATION_FAILED~;
-    initialize_device(self.state,selected.backend)!;
+    if(!share_device || !reuse_offscreen_device(self.state,selected.backend,selected.factory)!)
+    {
+        new_device_context(self.state,selected.backend,selected.factory)!;
+        initialize_device(self.state,selected.backend)!;
+    }
     w::WGPUAdapterInfo info=w::init_adapter_info();
     if (w::wgpuAdapterGetInfo(self.state.adapter,&info) != w::STATUS_SUCCESS) return INITIALIZATION_FAILED~;
     defer w::wgpuAdapterInfoFreeMembers(info);
@@ -49,6 +53,7 @@ fn void? open_offscreen_backend(Offscreen* self,uint width,uint height,PixelBack
     io::printfn("Offscreen adapter %s / %s, backend enum %d",device,description,(uint)info.backendType);
     self.state.config.format=w::TEXTURE_FORMAT_RGBA8_UNORM_SRGB;
     create_pipeline(self.state)!;
+    if(share_device)publish_device_context(self.state.context);
 }
 fn bool? Offscreen.supports_subpixel(&self) {self.validate()!;return self.state.subpixel_enabled;}
 fn void? Offscreen.close(&self)
@@ -76,7 +81,7 @@ fn void? Offscreen.capture(&self,Quad[] quads,char[] output,char[] pixels={},cha
     validate_scene(quads,pixels,image_pixels,image_pages)!;
     State* state=self.state;
     validate_subpixel_support(state,quads)!;
-    if (state.errors.load()) return RENDER_FAILED~;
+    if (state.context.errors.load()) return RENDER_FAILED~;
     prepare_image_pages(state,image_pages)!;
     Frame frame;
     defer close_frame(&frame);
@@ -112,7 +117,7 @@ fn void? Offscreen.capture(&self,Quad[] quads,char[] output,char[] pixels={},cha
     (void)w::wgpuDevicePoll(state.device,1,null);
     w::wgpuInstanceProcessEvents(state.instance);
     defer w::wgpuBufferUnmap(buffer);
-    if (mailbox.result.load() != 1 || state.errors.load()) return RENDER_FAILED~;
+    if (mailbox.result.load() != 1 || state.context.errors.load()) return RENDER_FAILED~;
     char* mapped=w::wgpuBufferGetConstMappedRange(buffer,0,bytes);
     if (!mapped) return RENDER_FAILED~;
     for (uint y=0;y<self.height;y++)

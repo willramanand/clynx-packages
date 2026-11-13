@@ -31,7 +31,7 @@ fn ExtraImagePage? create_image_page(State* state,image::Page source) @private
     w::WGPUBindGroupDescriptor group=w::init_bind_group_descriptor();
     group.layout=state.atlas_layout;group.entryCount=3;group.entries=&bindings[0];
     result.group=w::wgpuDeviceCreateBindGroup(state.device,&group);
-    if(!result.group||state.errors.load())return RENDER_FAILED~;
+    if(!result.group||state.context.errors.load())return RENDER_FAILED~;
     result.width=source.width;result.height=source.height;return result;
 }
 fn void? prepare_image_pages(State* state,image::Page[] sources) @private

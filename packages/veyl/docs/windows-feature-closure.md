@@ -37,11 +37,12 @@ The [framework draft](framework-contract-draft.md) may be reviewed in parallel.
 Its implementation starts after the [Windows behavior gate](windows-framework-gate.md),
 with the eventual cross-platform backlog retained.
 
-Memory follow-up: the two-window Host diagnostic currently creates two wgpu
-devices. The pinned [Windows renderer](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui_windows/src/directx_renderer.rs#L114-L158)
-receives shared DirectX devices and clones their references into each renderer,
-while keeping window resources and pipelines separate. C3 currently requests a
-device in every renderer initialization. Investigate explicit checked shared
-device ownership first; retain per-window surfaces/resources and correct callback
-lifetime, backend compatibility, failure rollback and last-owner cleanup. The
-source difference identifies a candidate improvement, not its measured savings.
+T272 now shares compatible wgpu devices, following the pinned
+[Windows renderer](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui_windows/src/directx_renderer.rs#L114-L158)
+resource split. Stable callback storage, independent window resources and
+close-either/failure paths pass optimized hidden checks. Three fresh-process
+pairs reduce median sampled private memory37.63% and working set26.50% with one
+device instead of two. [Evidence](validation-shared-devices.md) distinguishes
+this result from visible desktop and final budget qualification. Footprint
+remains excessive; automatic recovery of existing windows after device loss
+also remains open.

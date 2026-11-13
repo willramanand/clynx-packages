@@ -607,6 +607,8 @@ V304: sprites ! finite copied affine values, composition other-then-self, clockw
 
 V305: per-Window frames ! lazy bounded checked queue with explicit capture adopt/clone/take/cancel/detach and stale-origin rejection; accepted Window-specific signal snapshots callbacks before composition, even when no draw needed. Callback changes affect same frame, draw failure never replays delivered callbacks; paused ready queue has no repeated deadline/draw demand. Retirement releases all captures, weak targets checked; foreground timer pacing, no native display-link claim. Existing App-global presentation callbacks remain separate.
 
+V306: shared GPU devices ! private thread-owned context owns instance/adapter/device/queue and stable atomic callback mailbox; each Window State owns one explicit reference and separate surface/pipelines/buffers/atlases. Reuse requires equal requested backend/factory/feature policy, healthy context and compatible new surface. Failed construction releases only candidate ownership; last release unlinks and retires GPU callbacks before freeing context. Zero extent skips context access; missing nonzero context fails checked. Diagnostics distinguish unique live contexts from windows/device attempts; offscreen defaults remain isolated. No implicit retain, Arc, cross-thread ownership or measured savings claim without paired evidence.
+
 ## §T
 
 id|status|task|cites
@@ -938,6 +940,8 @@ T268|x|bounded lazy image pages through Scene/GPU/cache and checked rollback/cle
 T269|x|final-prepaint container queries and own-content grid absolute placement; nested cache/virtual-row/geometry regressions plus full1250input nativechecked/portableunchecked O1 pass|V175,V301,V303,I.layout,I.check
 T270|x|affine sprites and linear grayscale through page-aware GPU/cache; same production source,13captures32808channels0mismatch each Vulkan/D3D12, full1250input native/portable O1 pass|V175,V302,V304,I.gpu,I.check
 T271|x|checked per-Window pre-composition frame queue, independent scheduling/cancellation/removal/no-replay; full1250input nativechecked/portableunchecked O1 and fake-driver geometry/failure/paused/weak-lifetime checks pass|V175,V305,I.check
+
+T272|x|private shared GPU contexts, stable callback userdata and per-window resources;1264input frozen nativechecked O1, D3D12/Vulkan ownership/pixels, minimized guard and production100frame/hidden lifecycle pass. Samebinary3pairs median sampledprivate37.63% andWS26.50% lower;1vs2devices, forcedfallback3attempts1live; portable794sources/72nativeinputs unchanged. Memory budget/visible/device-recovery qualification open|V175,V263,V264,V265,V306,I.gpu,I.check,I.run
 
 ## §B
 
@@ -1580,3 +1584,9 @@ B634|2026-11-12|optional paged-image Driver callback left two legacy test adapte
 B635|2026-11-12|local snapshot staging helper appended text newline to newly added binary PNG|preserve binary bytes exactly when staging/verifying, restage captured fixture and require exact binary equality; V175 unchanged
 B636|2026-11-12|old deferred-cache failure fixture assumed full inline image shelf must reject; lazy paging now succeeds and reaches deliberately poisoned text atlas|exhaust overflow capacity too, preserve original transactional mask/packing/output assertions; V302,V175 unchanged
 B637|2026-11-12|cursor/typography fixtures equated legacy60-bit mask with total field count after explicit64–74 extension|assert preserved legacy IDs/low mask plus new extended identities/count; add fast full portable development preflight with separate outputs, optimized gates remain required; V301,V304,V175 unchanged
+B638|2026-11-12|shared-device draft assigned void-null to distinct raw handles and omitted module-local private surface/ownership imports|use typed zero initializers and explicit internal imports; frontend catches before GPU execution, V306 unchanged
+B639|2026-11-12|new GPU fixture omitted length in C3 start:length argument slice|supply args.len-1 explicitly; mechanical frontend correction, V306 unchanged
+B640|2026-11-12|new shared-device pixel fixture used image Atlas before explicit reset/initialization|initialize both Scene image Atlases before preparing sources; existing lifetime checks correctly reject, V302,V306 unchanged
+B641|2026-11-12|paired-measurement draft built explicit backend argument from output tag containing isolated suffix|derive backend argument from selection and append isolated flag separately before execution; V306 unchanged
+B642|2026-11-12|new shared GPU error precheck preceded zero/minimized extent admission and dereferenced absent device context in valid native-free skip fixture|restore extent/zero skip first, reject absent context only for nonzero draws; native modal regression preserves GPU-free minimized behavior, V306
+B643|2026-11-12|focused native-modal invocation omitted desktop_checks imported by its existing unit helper|include tests/unit/desktop.c3 before rerun; no source/oracle change, V175 unchanged

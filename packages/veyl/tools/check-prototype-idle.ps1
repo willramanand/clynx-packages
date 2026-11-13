@@ -1,5 +1,5 @@
 # Observe bounded hidden native idle behavior and explicit process memory counters.
-param([switch]$Unchecked,[switch]$ReuseBuild,[string]$Wave,[ValidateSet('Auto','DX12','Vulkan','DX12Only','VulkanOnly','AllEmptyFlags','D3D12First','D3D12Fallback')][string]$BackendSelection='Auto')
+param([switch]$Unchecked,[switch]$ReuseBuild,[switch]$IsolatedDevices,[string]$Wave,[ValidateSet('Auto','DX12','Vulkan','DX12Only','VulkanOnly','AllEmptyFlags','D3D12First','D3D12Fallback')][string]$BackendSelection='Auto')
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$root/tools/lib/project.ps1"
@@ -65,8 +65,11 @@ function Read-IdleLog([string]$Path) {
 }
 
 $tag=$BackendSelection.ToLowerInvariant()
+if($IsolatedDevices){$tag+='-isolated'}
 $stdout="$output/observation-$tag.log";$stderr="$output/observation-$tag-errors.log"
-$arguments=switch($BackendSelection){'Auto'{@()};'DX12Only'{@('--dx12-only')};'VulkanOnly'{@('--vulkan-only')};'AllEmptyFlags'{@('--all-empty-flags')};'D3D12First'{@('--d3d12-first')};'D3D12Fallback'{@('--d3d12-fallback')};default{@('--'+$tag)}}
+$arguments=switch($BackendSelection){'Auto'{@()};'DX12Only'{@('--dx12-only')};'VulkanOnly'{@('--vulkan-only')};'AllEmptyFlags'{@('--all-empty-flags')};'D3D12First'{@('--d3d12-first')};'D3D12Fallback'{@('--d3d12-fallback')};default{@('--'+$BackendSelection.ToLowerInvariant())}}
+$arguments=@($arguments)
+if($IsolatedDevices){$arguments+='--isolated'}
 $launch=@{FilePath="$output/prototype-idle.exe";WorkingDirectory=$output;PassThru=$true;WindowStyle='Hidden';RedirectStandardOutput=$stdout;RedirectStandardError=$stderr}
 if($arguments.Count){$launch.ArgumentList=$arguments}
 $child=Start-Process @launch
@@ -92,21 +95,30 @@ try {
     $stageNames=@('before_session','session_initialized','native_window_created','instance_created','surface_created','adapter_selected','device_created','surface_configured','pipeline_created','gpu_opened','first_composed','first_presented','settled_idle','renderer_released','session_released')
     if($BackendSelection -eq 'D3D12Fallback'){$stageNames=@('before_session','session_initialized','native_window_created','instance_created','surface_created','adapter_selected','device_created','preferred_attempt_released')+$stageNames[2..14]}
     $hostWorkbench=$components.window_count -eq 2
+    $identified=$adapters.Count -eq 2 -and $adapters[0].PSObject.Properties.Name -contains 'context_identity'
+    $sharing=$identified -and !$IsolatedDevices
+    $expectedDevices=if($sharing){1}else{2}
     if($hostWorkbench) {
-        $gpuStages=@('native_window_created','instance_created','surface_created','adapter_selected','device_created','surface_configured','pipeline_created')
-        if($BackendSelection -eq 'D3D12Fallback'){$gpuStages=@('native_window_created','instance_created','surface_created','adapter_selected','device_created','preferred_attempt_released')+$gpuStages}
-        $stageNames=@('before_session','session_initialized')+$gpuStages+$gpuStages+@('gpu_opened','first_composed','first_presented','settled_idle','host_released','session_released')
-        if($adapters.Count -ne 2 -or $adapters[0].window -ne 1 -or $adapters[1].window -ne 2 -or $components.live_gpu_devices -ne 2){throw 'Workbench requires two observed Host windows and two live GPU devices.'}
+        $firstStages=@('native_window_created','instance_created','surface_created','adapter_selected','device_created','surface_configured','pipeline_created')
+        $nextStages=if($sharing){@('native_window_created','shared_device_attached','surface_configured','pipeline_created')}else{$firstStages}
+        if($BackendSelection -eq 'D3D12Fallback'){
+            $failed=@('native_window_created','instance_created','surface_created','adapter_selected','device_created','preferred_attempt_released')
+            $firstStages=$failed+$firstStages;$nextStages=$failed+$nextStages
+        }
+        $gpuStages=@($firstStages+$nextStages|Select-Object -Unique)
+        $stageNames=@('before_session','session_initialized')+$firstStages+$nextStages+@('gpu_opened','first_composed','first_presented','settled_idle','host_released','session_released')
+        if($adapters.Count -ne 2 -or $adapters[0].window -ne 1 -or $adapters[1].window -ne 2 -or $components.live_gpu_devices -ne $expectedDevices){throw 'Workbench window/device count differs from selected sharing policy.'}
+        if($identified -and @($adapters.context_identity|Sort-Object -Unique).Count -ne $expectedDevices){throw 'Observed unique context identities differ from live-device count.'}
         $gpuRecords=@($stages|Where-Object {$_.stage -in $gpuStages})
-        if(($gpuRecords.window -join ',') -cne ((@(1)*$gpuStages.Count+@(2)*$gpuStages.Count) -join ',')){throw 'GPU memory stages must stay grouped by their owning Host window.'}
+        if(($gpuRecords.window -join ',') -cne ((@(1)*$firstStages.Count+@(2)*$nextStages.Count) -join ',')){throw 'GPU memory stages must stay grouped by their owning Host window.'}
     }
     if(!$adapter -or (($stages.stage -join ',') -cne ($stageNames -join ','))){throw 'Missing or out-of-order memory stage/adapter observations.'}
     if($BackendSelection -eq 'D3D12First' -and @($adapters|Where-Object {$_.backend -ne 4}).Count){throw 'Preferred backend did not initialize on every adapter; no D3D12 reduction case.'}
     $observed=[regex]::Match($content,'(?m)^IDLE_RESULT (.+)$').Groups[1].Value|ConvertFrom-Json
     if(!$observed -or $samples.Count -lt 2){throw 'Missing idle observation or process samples.'}
     if($hostWorkbench) {
-        $attempts=if($BackendSelection -eq 'D3D12Fallback'){4}else{2}
-        if($observed.window_count -ne 2 -or $observed.live_gpu_devices -ne 2 -or $observed.device_creation_attempts -ne $attempts){throw 'Workbench window/device ownership or creation attempts differ from the selected policy.'}
+        $attempts=if($BackendSelection -eq 'D3D12Fallback'){if($sharing){3}else{4}}else{$expectedDevices}
+        if($observed.window_count -ne 2 -or $observed.live_gpu_devices -ne $expectedDevices -or $observed.device_creation_attempts -ne $attempts){throw 'Workbench window/device ownership or creation attempts differ from the selected policy.'}
     }
     if($observed.visible -or $observed.active -or $observed.rapid_polls_under_5ms -or $observed.input_batches -or $observed.events -or $observed.redraws -or $observed.frames -or $observed.zero_waits){throw 'Hidden settled-idle invariants failed.'}
     $first=$samples[0];$last=$samples[$samples.Count-1];$seconds=$last.elapsed_s-$first.elapsed_s;$cpu=$last.cpu_s-$first.cpu_s
@@ -115,8 +127,8 @@ try {
     foreach($sample in $samples){$peakWorking=[Math]::Max($peakWorking,[long]$sample['working_set_bytes']);$peakPrivate=[Math]::Max($peakPrivate,[long]$sample['private_bytes'])}
     if($peakWorking -le 0 -or $peakPrivate -le 0){throw 'Missing process memory counters.'}
     foreach($record in $records){if((Get-FileHash "$inputRoot/$($record.path)" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $record.sha256){throw "Idle observation input changed during measurement: $($record.path)"}}
-    $scope=if($hostWorkbench){'Two hidden Host-owned workbench windows, shared model/root ownership, two live GPU devices and initial presentations; host_released includes native GPU targets plus retained Window trees/roots; not comparable to the historical single-window footprint or visible-compositor qualification.'}else{'Historical hidden owned window; one initial GPU presentation, no visible/active window; not visible-compositor qualification'}
-    $report=[ordered]@{requested_backend=$BackendSelection;wave_manifest_sha256=$manifestHash;measurement_script_sha256=(Get-FileHash $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();scope=$scope;binary_sha256=(Get-FileHash "$output/prototype-idle.exe" -Algorithm SHA256).Hash.ToLowerInvariant();logical_processors=[Environment]::ProcessorCount;sample_seconds=$seconds;cpu_seconds=$cpu;cpu_percent_one_core=100*$cpu/$seconds;cpu_percent_normalized=100*$cpu/$seconds/[Environment]::ProcessorCount;peak_sampled_working_set_bytes=$peakWorking;peak_sampled_private_bytes=$peakPrivate;components=$components;adapter=$adapter;adapters=$adapters;memory_stages=$stages;observed=$observed;samples=$samples}
+    $scope=if($hostWorkbench){'Two hidden Host-owned workbench windows, shared model/root ownership, observed unique device identities and initial presentations; shared and isolated runs use the same binary. Sampled idle interval only; no visible-compositor or final performance-budget qualification.'}else{'Historical hidden owned window; one initial GPU presentation, no visible/active window; not visible-compositor qualification'}
+    $report=[ordered]@{requested_backend=$BackendSelection;device_sharing=$sharing;isolated_devices_requested=$IsolatedDevices.IsPresent;wave_manifest_sha256=$manifestHash;measurement_script_sha256=(Get-FileHash $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();scope=$scope;binary_sha256=(Get-FileHash "$output/prototype-idle.exe" -Algorithm SHA256).Hash.ToLowerInvariant();logical_processors=[Environment]::ProcessorCount;sample_seconds=$seconds;cpu_seconds=$cpu;cpu_percent_one_core=100*$cpu/$seconds;cpu_percent_normalized=100*$cpu/$seconds/[Environment]::ProcessorCount;peak_sampled_working_set_bytes=$peakWorking;peak_sampled_private_bytes=$peakPrivate;components=$components;adapter=$adapter;adapters=$adapters;memory_stages=$stages;observed=$observed;samples=$samples}
     [IO.File]::WriteAllText("$output/idle-report-$tag.json",($report|ConvertTo-Json -Depth 8))
     if($BackendSelection -eq 'Auto'){Copy-Item -LiteralPath "$output/idle-report-$tag.json" -Destination "$output/idle-report.json" -Force}
     $report.Remove('samples');$report|ConvertTo-Json -Depth 5

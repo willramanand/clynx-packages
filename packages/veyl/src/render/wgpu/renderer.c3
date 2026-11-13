@@ -22,12 +22,13 @@ fn w::WGPUTextureFormat? srgb_surface(w::WGPUTextureFormat[] formats) @private
     return INITIALIZATION_FAILED~;
 }
 
-// Stable heap state owns callback userdata through device and instance retirement.
-// Only the error mailbox is touched by foreign threads, never UI or lease state.
+// State owns only its window resources and one explicit device-context reference.
+// Persistent foreign callback userdata belongs to that shared context.
 struct State @private
 {
     win::Window window;
     uint thread;
+    DeviceContext* context;
     w::WGPUInstance instance;
     w::WGPUSurface surface;
     w::WGPUAdapter adapter;
@@ -44,7 +45,6 @@ struct State @private
     w::WGPUBindGroupLayout atlas_layout;
     ExtraImagePage[image::EXTRA_PAGE_LIMIT] extra_images;
     w::WGPUSurfaceConfiguration config;
-    Atomic{uint} errors;
     bool configured,modal_polling;platform::preferences::FrameBinding frame_preferences;
     windowing::BackgroundStatus background;
     uint retries;
@@ -103,10 +103,7 @@ fn void destroy(State* state) @private
         if (state.configured) w::wgpuSurfaceUnconfigure(state.surface);
         w::wgpuSurfaceRelease(state.surface);
     }
-    if (state.queue) w::wgpuQueueRelease(state.queue);
-    if (state.device) w::wgpuDeviceRelease(state.device);
-    if (state.adapter) w::wgpuAdapterRelease(state.adapter);
-    if (state.instance) w::wgpuInstanceRelease(state.instance);
+    release_device_context(state.context);
     win::close(&state.window);
     mem::free(state);
 }
@@ -131,6 +128,7 @@ fn void adapter_ready(w::WGPURequestAdapterStatus status, w::WGPUAdapter adapter
     if (status == w::REQUEST_ADAPTER_STATUS_SUCCESS)
     {
         state.adapter = adapter;
+        state.context.adapter=adapter;
         return;
     }
     io::eprintfn("Adapter request failed: %d", (uint)status);
@@ -144,6 +142,7 @@ fn void device_ready(w::WGPURequestDeviceStatus status, w::WGPUDevice device,
     if (status == w::REQUEST_DEVICE_STATUS_SUCCESS)
     {
         state.device = device;
+        state.context.device=device;
         return;
     }
     io::eprintfn("Device request failed: %d", (uint)status);
@@ -152,16 +151,16 @@ fn void device_ready(w::WGPURequestDeviceStatus status, w::WGPUDevice device,
 fn void gpu_error(w::WGPUDevice* device, w::WGPUErrorType type, w::WGPUStringView message,
                   void* data, void* unused) @private
 {
-    State* state = data;
+    DeviceContext* context = data;
     // May run on a backend thread. Never re-enter wgpu here.
-    (void)state.errors.add(1);
+    (void)context.errors.add(1);
 }
 
 fn void device_lost(w::WGPUDevice* device, w::WGPUDeviceLostReason reason, w::WGPUStringView message,
                     void* data, void* unused) @private
 {
-    State* state = data;
-    (void)state.errors.add(1);
+    DeviceContext* context = data;
+    (void)context.errors.add(1);
 }
 
 fn void? create_pipeline(State* state) @private
@@ -261,7 +260,7 @@ fn void? create_pipeline(State* state) @private
     state.atlas_group = w::wgpuDeviceCreateBindGroup(state.device, &binding_desc);
     if (!state.atlas_group) return INITIALIZATION_FAILED~;
     state.pipeline = w::wgpuDeviceCreateRenderPipeline(state.device, &desc);
-    if (!state.pipeline || state.errors.load()) return INITIALIZATION_FAILED~;
+    if (!state.pipeline || state.context.errors.load()) return INITIALIZATION_FAILED~;
     if (state.subpixel_enabled)
     {
         // Separate shader: unsupported devices never parse dual-source WGSL.
@@ -274,14 +273,14 @@ fn void? create_pipeline(State* state) @private
         blend.color.dstFactor=w::BLEND_FACTOR_ONE_MINUS_SRC1;
         target.writeMask=w::COLOR_WRITE_MASK_RED | w::COLOR_WRITE_MASK_GREEN | w::COLOR_WRITE_MASK_BLUE;
         state.subpixel_pipeline=w::wgpuDeviceCreateRenderPipeline(state.device,&desc);
-        if (!state.subpixel_pipeline || state.errors.load()) return INITIALIZATION_FAILED~;
+        if (!state.subpixel_pipeline || state.context.errors.load()) return INITIALIZATION_FAILED~;
     }
 
     w::WGPUBufferDescriptor buffer = w::init_buffer_descriptor();
     buffer.usage = w::BUFFER_USAGE_VERTEX | w::BUFFER_USAGE_COPY_DST;
     buffer.size = Quad::size * QUAD_CAPACITY;
     state.buffer = w::wgpuDeviceCreateBuffer(state.device, &buffer);
-    if (!state.buffer || state.errors.load()) return INITIALIZATION_FAILED~;
+    if (!state.buffer || state.context.errors.load()) return INITIALIZATION_FAILED~;
 }
 
 alias InitObserver @private=fn void?(String stage);
@@ -307,9 +306,9 @@ fn void? initialize_device(State* state,w::WGPUBackendType backend=w::BACKEND_TY
     state.subpixel_enabled=!state.force_no_subpixel && w::wgpuAdapterHasFeature(state.adapter,dual_source)!=0;
     if (state.subpixel_enabled) { device.requiredFeatureCount=1; device.requiredFeatures=&dual_source; }
     device.uncapturedErrorCallbackInfo.callback = &gpu_error;
-    device.uncapturedErrorCallbackInfo.userdata1 = state;
+    device.uncapturedErrorCallbackInfo.userdata1 = state.context;
     device.deviceLostCallbackInfo.callback = &device_lost;
-    device.deviceLostCallbackInfo.userdata1 = state;
+    device.deviceLostCallbackInfo.userdata1 = state.context;
     w::WGPURequestDeviceCallbackInfo device_cb = w::init_request_device_callback_info();
     device_cb.mode = w::CALLBACK_MODE_ALLOW_PROCESS_EVENTS;
     device_cb.callback = &device_ready;
@@ -318,24 +317,32 @@ fn void? initialize_device(State* state,w::WGPUBackendType backend=w::BACKEND_TY
     if (!state.device_callback_seen || !state.device) return INITIALIZATION_FAILED~;
     state.queue = w::wgpuDeviceGetQueue(state.device);
     if (!state.queue) return INITIALIZATION_FAILED~;
+    state.context.queue=state.queue;state.context.subpixel_enabled=state.subpixel_enabled;
     observe_init(observer,"device_created")!;
 
 }
 
-fn void? initialize(State* state, windowing::Options options,w::WGPUBackendType backend=w::BACKEND_TYPE_UNDEFINED,InstanceFactory factory=null,InitObserver observer=null) @private
+fn void? initialize(State* state, windowing::Options options,w::WGPUBackendType backend=w::BACKEND_TYPE_UNDEFINED,InstanceFactory factory=null,InitObserver observer=null,bool share_device=true) @private
 {
     state.window = win::open_options(options)!;
     observe_init(observer,"native_window_created")!;
     windowing::State window=win::query(state.window)!;
     uint width=window.bounds.width; uint height=window.bounds.height;
     state.input={width,height};
-    state.instance = factory?factory():w::wgpuCreateInstance(null);
-    if (!state.instance) return INITIALIZATION_FAILED~;
-    observe_init(observer,"instance_created")!;
-    state.surface = surface::create(state.instance, state.window)!;
-    observe_init(observer,"surface_created")!;
-
-    initialize_device(state,backend,observer)!;
+    if(share_device && reuse_window_device(state,backend,factory)!)
+    {
+        // This enclosing stage includes surface creation and compatibility
+        // validation; it does not claim a new adapter/device was allocated.
+        observe_init(observer,"shared_device_attached")!;
+    }
+    else
+    {
+        new_device_context(state,backend,factory)!;
+        observe_init(observer,"instance_created")!;
+        state.surface = surface::create(state.instance, state.window)!;
+        observe_init(observer,"surface_created")!;
+        initialize_device(state,backend,observer)!;
+    }
 
     w::WGPUSurfaceCapabilities caps = w::init_surface_capabilities();
     defer w::wgpuSurfaceCapabilitiesFreeMembers(caps);
@@ -358,6 +365,7 @@ fn void? initialize(State* state, windowing::Options options,w::WGPUBackendType 
     observe_init(observer,"surface_configured")!;
     create_pipeline(state)!;
     observe_init(observer,"pipeline_created")!;
+    if(share_device)publish_device_context(state.context);
     io::printn("C3 wgpu-native ready: generated ABI, device, sRGB surface and instanced quad pipeline");
 }
 
@@ -367,32 +375,33 @@ fn RendererOwner? open_named(RendererRegistry* registry, String title, uint widt
     => open_with_options(registry,windowing::options(title,width,height)!);
 fn RendererOwner? open_with_options(RendererRegistry* registry,windowing::Options options,BackendPreference preference=BackendPreference.AUTO) @nodiscard
     => open_preferred_with_options(registry,options,preference);
-fn RendererOwner? open_preferred_with_options(RendererRegistry* registry,windowing::Options options,BackendPreference preference,InitObserver observer=null,InitObserver preferred_observer=null) @private
+fn RendererOwner? open_preferred_with_options(RendererRegistry* registry,windowing::Options options,BackendPreference preference,InitObserver observer=null,InitObserver preferred_observer=null,bool share_device=true) @private
 {
     options=options.canonical()!;
-    if(preference==BackendPreference.AUTO)return open_backend_with_options(registry,options,w::BACKEND_TYPE_UNDEFINED,null,observer);
+    if(preference==BackendPreference.AUTO)return open_backend_with_options(registry,options,w::BACKEND_TYPE_UNDEFINED,null,observer,share_device);
     if(preference!=BackendPreference.WINDOWS_D3D12_FIRST)return INVALID_SCENE~;
-    RendererOwner? preferred=open_backend_with_options(registry,options,w::BACKEND_TYPE_D3_D12,&backend::preferred_instance,preferred_observer?preferred_observer:observer);
+    RendererOwner? preferred=open_backend_with_options(registry,options,w::BACKEND_TYPE_D3_D12,&backend::preferred_instance,preferred_observer?preferred_observer:observer,share_device);
     if(catch error=preferred)
     {
         // Retry only GPU construction failures. Invalid window options, native
         // window failures, ownership admission and observer faults propagate.
         if(error!=INITIALIZATION_FAILED && error!=surface::SURFACE_FAILED)return error~;
         // The failed opener's defer-catch has retired its entire State/window.
-        // Auto gets a fresh ordinary instance, not the restricted failed one.
+        // Auto opens a fresh State/window under ordinary instance policy. It
+        // may share a healthy ordinary context, never the failed restricted one.
         observe_init(observer,"preferred_attempt_released")!;
-        return open_backend_with_options(registry,options,w::BACKEND_TYPE_UNDEFINED,null,observer);
+        return open_backend_with_options(registry,options,w::BACKEND_TYPE_UNDEFINED,null,observer,share_device);
     }
     return preferred;
 }
 // Private diagnostic selection; public opening retains automatic selection.
-fn RendererOwner? open_backend_with_options(RendererRegistry* registry,windowing::Options options,w::WGPUBackendType backend,InstanceFactory factory=null,InitObserver observer=null) @private
+fn RendererOwner? open_backend_with_options(RendererRegistry* registry,windowing::Options options,w::WGPUBackendType backend,InstanceFactory factory=null,InitObserver observer=null,bool share_device=true) @private
 {
     options=options.canonical()!;
     State* state = mem::new(State);
     state.thread = platform::thread_id();
     defer catch destroy(state);
-    initialize(state,options,backend,factory,observer)!;
+    initialize(state,options,backend,factory,observer,share_device)!;
     return registry.new({state});
 }
 // Checked policy: per-channel text requires enabled hardware support and an opaque window.
@@ -536,6 +545,8 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] imag
     uint width = actual.width;
     uint height = actual.height;
     if (!width || !height) return false;
+    if(!state.context)return INITIALIZATION_FAILED~;
+    if(state.context.errors.load())return RENDER_FAILED~;
     prepare_image_pages(state,image_pages)!;
     RendererOwner preference_pin;
     if(state.frame_preferences.policy==platform::preferences::FollowPolicy.FOLLOW_SYSTEM&&state.frame_preferences.dirty)preference_pin=owner.clone()!;
@@ -574,7 +585,7 @@ fn bool? draw(RendererOwner owner, Quad[] quads, char[] pixels = {}, char[] imag
     submit_frame(state,&frame)!;
     if (w::wgpuSurfacePresent(state.surface) != w::STATUS_SUCCESS) return RENDER_FAILED~;
     w::wgpuInstanceProcessEvents(state.instance);
-    if (state.errors.load()) return RENDER_FAILED~;
+    if (state.context.errors.load()) return RENDER_FAILED~;
     return true;
 }
 fn bool? text_input(RendererOwner owner, input::TextInput settings) @nodiscard
@@ -583,18 +594,17 @@ fn bool? text_input(RendererOwner owner, input::TextInput settings) @nodiscard
     return win::text_input(state.window, settings);
 }
 
-fn uint? errors(RendererOwner owner) @nodiscard => state_for(owner)!.errors.load();
+fn uint? errors(RendererOwner owner) @nodiscard => state_for(owner)!.context.errors.load();
 fn ulong ticks() => platform::ticks();
 
 // Diagnostic only: validates the real pipeline without a window/surface/present.
 fn void? validate_pipeline_headless()
 {
     State* state=mem::new(State); state.thread=platform::thread_id(); defer destroy(state);
-    state.instance=w::wgpuCreateInstance(null);
-    if (!state.instance) return INITIALIZATION_FAILED~;
+    new_device_context(state,w::BACKEND_TYPE_UNDEFINED)!;
     initialize_device(state)!;
     state.config.format=w::TEXTURE_FORMAT_BGRA8_UNORM_SRGB;
     create_pipeline(state)!;
     (void)w::wgpuDevicePoll(state.device,1,null);
-    if (state.errors.load()) return RENDER_FAILED~;
+    if (state.context.errors.load()) return RENDER_FAILED~;
 }

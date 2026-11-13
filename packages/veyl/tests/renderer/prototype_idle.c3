@@ -10,7 +10,7 @@ struct IdleRig
 {
     platform::desktop::Target*[2] targets;platform::desktop::Driver base;
     wgpu::raw::WGPUBackendType backend;gpu::InstanceFactory factory;
-    bool preferred,fail_device;uint opened,closed,device_attempts,current;
+    bool preferred,fail_device,isolated;uint opened,closed,device_attempts,current;
 }
 IdleRig* measuring @private;
 fn void? memory_stage(String name) @private
@@ -30,7 +30,7 @@ fn void*? idle_open_options(void* user,windowing::Options options) @private
     rig.current=rig.opened+1;
     if(options.show || options.focus)return gpu::INVALID_SCENE~;
     platform::desktop::Target* target=mem::new(platform::desktop::Target);defer catch mem::free(target);
-    target.renderer=rig.preferred?gpu::open_preferred_with_options(&target.registry,options,gpu::BackendPreference.WINDOWS_D3D12_FIRST,&memory_stage,rig.fail_device?&fail_preferred_device:null)!:gpu::open_backend_with_options(&target.registry,options,rig.backend,rig.factory,&memory_stage)!;
+    target.renderer=rig.preferred?gpu::open_preferred_with_options(&target.registry,options,gpu::BackendPreference.WINDOWS_D3D12_FIRST,&memory_stage,rig.fail_device?&fail_preferred_device:null,!rig.isolated)!:gpu::open_backend_with_options(&target.registry,options,rig.backend,rig.factory,&memory_stage,!rig.isolated)!;
     rig.targets[rig.opened++]=target;return target;
 }
 fn void*? idle_open(void* user,String title,uint width,uint height) @private
@@ -49,9 +49,14 @@ fn void? inspect_adapters(IdleRig* rig) @private
         wgpu::raw::WGPUAdapterInfo info=wgpu::raw::init_adapter_info();
         if(wgpu::raw::wgpuAdapterGetInfo(gpu::state_for(target.renderer)!.adapter,&info)!=wgpu::raw::STATUS_SUCCESS)return gpu::INITIALIZATION_FAILED~;
         bool matched=rig.backend==wgpu::raw::BACKEND_TYPE_UNDEFINED || info.backendType==rig.backend;
-        io::printfn("ADAPTER {\"window\":%d,\"backend\":%d,\"adapter_type\":%d,\"vendor_id\":%d,\"device_id\":%d}",index+1,info.backendType,info.adapterType,info.vendorID,info.deviceID);
+        io::printfn("ADAPTER {\"window\":%d,\"backend\":%d,\"adapter_type\":%d,\"vendor_id\":%d,\"device_id\":%d,\"context_identity\":%d}",index+1,info.backendType,info.adapterType,info.vendorID,info.deviceID,gpu::state_for(target.renderer)!.context.identity);
         wgpu::raw::wgpuAdapterInfoFreeMembers(info);if(!matched)return gpu::INITIALIZATION_FAILED~;
     }
+}
+fn uint? live_devices(IdleRig* rig) @private
+{
+    if(rig.opened!=2 || !rig.targets[0] || !rig.targets[1])return gpu::INVALID_SCENE~;
+    return gpu::state_for(rig.targets[0].renderer)!.context==gpu::state_for(rig.targets[1].renderer)!.context?1:2;
 }
 fn void? require_hidden(Session* session,IdleRig* rig) @private
 {
@@ -69,14 +74,15 @@ fn void? idle_input(Session* session,desktop::RoutedBatch* batch) @private
         else{ui::Action action=batch.window.dispatch(event)!;if(action)session.action(action)!;}
     }
 }
-fn void? idle_probe(wgpu::raw::WGPUBackendType backend,gpu::InstanceFactory factory,bool preferred=false,bool fail_device=false)
+fn void? idle_probe(wgpu::raw::WGPUBackendType backend,gpu::InstanceFactory factory,bool preferred=false,bool fail_device=false,bool isolated=false)
 {
     memory_stage("before_session")!;
-    io::printfn("MEMORY_COMPONENTS {\"session\":%d,\"app\":%d,\"tree_state\":%d,\"scene\":%d,\"text_atlas\":%d,\"image_atlas\":%d,\"renderer_state\":%d,\"input_batch\":%d,\"window_count\":2,\"live_gpu_devices\":2}",Session::size,gpui::App::size,ui::elements::State::size,ui::Scene::size,text::Atlas::size,image::Atlas::size,gpu::State::size,input::Batch::size);
-    IdleRig rig={.base=platform::desktop::system_driver(),.backend=backend,.factory=factory,.preferred=preferred,.fail_device=fail_device};measuring=&rig;defer measuring=null;
+    IdleRig rig={.base=platform::desktop::system_driver(),.backend=backend,.factory=factory,.preferred=preferred,.fail_device=fail_device,.isolated=isolated};measuring=&rig;defer measuring=null;
     platform::desktop::Driver driver=rig.base;driver.user=&rig;driver.open=&idle_open;driver.close=&idle_close;
     platform::desktop::WindowServices services=platform::desktop::system_window_services();services.open=&idle_open_options;
     Session* session=mem::new(Session);defer mem::free(session);session.init(false,&driver,&services)!;defer session.dispose();
+    uint devices=live_devices(&rig)!;
+    io::printfn("MEMORY_COMPONENTS {\"session\":%d,\"app\":%d,\"tree_state\":%d,\"scene\":%d,\"text_atlas\":%d,\"image_atlas\":%d,\"renderer_state\":%d,\"input_batch\":%d,\"window_count\":2,\"live_gpu_devices\":%d}",Session::size,gpui::App::size,ui::elements::State::size,ui::Scene::size,text::Atlas::size,image::Atlas::size,gpu::State::size,input::Batch::size,devices);
     rig.current=0;memory_stage("gpu_opened")!;inspect_adapters(&rig)!;require_hidden(session,&rig)!;
     (void)session.refresh()!;memory_stage("first_composed")!;
     if(session.desktop.draw()! != 2)return gpu::RENDER_FAILED~;memory_stage("first_presented")!;
@@ -102,7 +108,7 @@ fn void? idle_probe(wgpu::raw::WGPUBackendType backend,gpu::InstanceFactory fact
         if(session.desktop.draw()!)return gpu::RENDER_FAILED~;
     }
     require_hidden(session,&rig)!;memory_stage("settled_idle")!;
-    io::printfn("IDLE_RESULT {\"elapsed_ms\":%d,\"polls\":%d,\"rapid_polls_under_5ms\":%d,\"input_batches\":%d,\"events\":%d,\"redraws\":%d,\"frames\":%d,\"zero_waits\":%d,\"window_count\":%d,\"live_gpu_devices\":2,\"device_creation_attempts\":%d,\"visible\":false,\"active\":false}",gpu::ticks()-start,polls,rapid,batches,events,redraws,session.frames-frames,zero_waits,rig.opened,rig.device_attempts);
+    io::printfn("IDLE_RESULT {\"elapsed_ms\":%d,\"polls\":%d,\"rapid_polls_under_5ms\":%d,\"input_batches\":%d,\"events\":%d,\"redraws\":%d,\"frames\":%d,\"zero_waits\":%d,\"window_count\":%d,\"live_gpu_devices\":%d,\"device_creation_attempts\":%d,\"visible\":false,\"active\":false}",gpu::ticks()-start,polls,rapid,batches,events,redraws,session.frames-frames,zero_waits,rig.opened,live_devices(&rig)!,rig.device_attempts);
     io::stdout().flush()!;
     session.desktop.close()!;session.desktop_ready=false;session.tree=null;session.tree_ready=false;
     if(rig.closed!=2)return gpu::INVALID_SCENE~;memory_stage("host_released")!;
@@ -112,14 +118,19 @@ fn int main(String[] args)
 {
     wgpu::raw::WGPUBackendType backend=wgpu::raw::BACKEND_TYPE_UNDEFINED;
     gpu::InstanceFactory factory;
-    bool preferred,fail_device;
-    if(args.len==2 && args[1]=="--dx12"){backend=wgpu::raw::BACKEND_TYPE_D3_D12;}
-    else if(args.len==2 && args[1]=="--vulkan"){backend=wgpu::raw::BACKEND_TYPE_VULKAN;}
-    else if(args.len==2 && args[1]=="--dx12-only"){backend=wgpu::raw::BACKEND_TYPE_D3_D12;factory=&dx12_instance;}
-    else if(args.len==2 && args[1]=="--vulkan-only"){backend=wgpu::raw::BACKEND_TYPE_VULKAN;factory=&vulkan_instance;}
-    else if(args.len==2 && args[1]=="--all-empty-flags"){factory=&all_instance;}
-    else if(args.len==2 && args[1]=="--d3d12-first"){preferred=true;}
-    else if(args.len==2 && args[1]=="--d3d12-fallback"){preferred=true;fail_device=true;}
-    else if(args.len!=1){return 2;}
-    if(catch error=idle_probe(backend,factory,preferred,fail_device)){io::eprintfn("Idle probe failed: %s",error);return 1;}return 0;
+    bool preferred,fail_device,isolated,selected;
+    foreach(arg:args[1:args.len-1])
+    {
+        if(arg=="--isolated"){if(isolated)return 2;isolated=true;continue;}
+        if(selected)return 2;selected=true;
+        if(arg=="--dx12"){backend=wgpu::raw::BACKEND_TYPE_D3_D12;}
+        else if(arg=="--vulkan"){backend=wgpu::raw::BACKEND_TYPE_VULKAN;}
+        else if(arg=="--dx12-only"){backend=wgpu::raw::BACKEND_TYPE_D3_D12;factory=&dx12_instance;}
+        else if(arg=="--vulkan-only"){backend=wgpu::raw::BACKEND_TYPE_VULKAN;factory=&vulkan_instance;}
+        else if(arg=="--all-empty-flags"){factory=&all_instance;}
+        else if(arg=="--d3d12-first"){preferred=true;}
+        else if(arg=="--d3d12-fallback"){preferred=true;fail_device=true;}
+        else{return 2;}
+    }
+    if(catch error=idle_probe(backend,factory,preferred,fail_device,isolated)){io::eprintfn("Idle probe failed: %s",error);return 1;}return 0;
 }
