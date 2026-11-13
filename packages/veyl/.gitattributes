@@ -15,3 +15,6 @@ third_party/image/** -text whitespace=cr-at-eol,-blank-at-eof
 third_party/stdx/stdx.c3l/** -text
 docs/api-inventory.json text eol=lf
 docs/api-inventory.md text eol=lf
+
+# Framework parser corpora and goldens are compared byte-for-byte (CRLF corpus included).
+tests/framework/** -text whitespace=cr-at-eol
