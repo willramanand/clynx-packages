@@ -264,11 +264,17 @@ Steps 1, 3, 4 touch only GPUI-core files → can run before FW-D. Steps 5-8 ride
   units of the `PCWSTR` (IDL `LPCWSTR`, not a guaranteed BSTR → no `SysStringLen`), `from_utf16`, else `E_INVALIDARG`
   + `RejectedRequests` counter → bridge adds to `Status.unsupported`; provider cap == `REQUEST_TEXT` (const assert).
   Sweep also fixed stale pattern getters, `ClientToScreen` after destroy, `Move(i32::MIN)`, two text unwraps.
+- Review fixes: `text.rs` client range args (`Compare`/`CompareEndpoints`/`MoveEndpointByRange`) unchecked
+  `as_impl()` → `cast_object_ref::<PlatformRange>()`, foreign in-process range (file dialog, TaskDialog) →
+  `E_INVALIDARG` instead of type confusion; same-range compare takes one read lock (recursive read could block
+  behind queued writer). Vendored-crate tests: `text::gpui_c3_foreign_range_tests` (foreign
+  `#[implement(ITextRangeProvider)]` dummy; `Compare` test fails on `as_impl`), `util::gpui_c3_bounded_wide_tests`.
 - Evidence: native smoke (`tests/native-smoke/provider.cpp`) surrogate / 1 MiB / 2049-unit → each `0x80070057`,
-  unsupported +3, nothing queued, child alive. Unpatched crate: surrogate → child abort `0xC0000409` (panic
+  unsupported +3, nothing queued, child alive. 1025 × U+00E9 (≤ 2048 UTF-16 units, 2050 UTF-8 bytes) → provider
+  `S_OK`, bridge `normalize` rejects → unsupported +1 (total 4), nothing queued. Unpatched crate: surrogate → child abort `0xC0000409` (panic
   `node.rs:1350`); 1 MiB → `S_OK`.
-- Open: `text.rs` `as_impl()` on client-supplied range providers (memory-safety assumption, upstream);
-  poisoned tree lock → later UIA calls abort (needs fallible `read_tree`). COM/RPC still marshals the full client
+- Open: `accesskit_consumer` 0.38.0 not swept (`text_position_at_point`, range move helpers reachable from
+  clients); poisoned tree lock → later UIA calls abort (needs fallible `read_tree`). COM/RPC still marshals the full client
   string into the process before the provider's cap. Upstream PR draft: `docs/upstream/accesskit-setvalue-pr.md`
   (not sent).
 - Wave freeze rejects a worktree whose `.local` is a junction (`gpu_instance.c` includes `.local/wgpu`), so worktree

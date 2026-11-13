@@ -92,7 +92,8 @@ fn SetValue(&self, value: &PCWSTR) -> Result<()> {
 
 ### Testing
 
-A test in `src/tests/` (same harness as `simple.rs`) calls `ValuePattern.SetValue`:
+To write before filing (not written yet): a test in `src/tests/` (same harness as
+`simple.rs`) calls `ValuePattern.SetValue`:
 
 - with `"ab\u{D800}cd"` (passed as raw UTF-16): expect `Err(E_INVALIDARG)` and no action
   request; the test process stays alive. Before the fix the test process aborts.
@@ -101,7 +102,9 @@ A test in `src/tests/` (same harness as `simple.rs`) calls `ValuePattern.SetValu
 
 Downstream evidence: our hidden-window UIA smoke test (an out-of-tree C++ client against the
 0.34.0 adapter) aborts with `0xC0000409` on the surrogate before the fix and returns
-`0x80070057` after it.
+`0x80070057` after it. Our vendored copy also has unit tests for the bounded copy
+(`util.rs`: null, NUL before the cap, exactly the cap, cap + 1, lone low surrogate, surrogate
+pair split at the cap).
 
 ### Related (possible follow-ups, separate PRs/issues)
 
@@ -113,5 +116,15 @@ Downstream evidence: our hidden-window UIA smoke test (an out-of-tree C++ client
   `ElementProviderFromPoint` after the window is destroyed aborts the process.
 - `text::move_position` calls `count.abs()` on a client `i32`. `i32::MIN` overflows (panics with
   overflow checks).
-- `text.rs` `as_impl()` on client-supplied `ITextRangeProvider` arguments assumes every range in
-  the process is AccessKit's. An identity check would remove that assumption.
+- `text.rs` `as_impl()` on client-supplied `ITextRangeProvider` arguments (`Compare`,
+  `CompareEndpoints`, `MoveEndpointByRange`) assumes every range in the process is
+  AccessKit's. A range from another in-process provider (common file dialog, `TaskDialog`) is
+  reinterpreted as `PlatformRange`. Fixed in our copy with
+  `cast_object_ref::<PlatformRange>()` (windows-core `DYNAMIC_CAST_IID`; foreign object →
+  `E_NOINTERFACE`) mapped to `E_INVALIDARG`, with a unit test that passes a foreign
+  `#[implement(ITextRangeProvider)]` object to all three methods. Separate PR.
+- `Compare` / `CompareEndpoints` with the range itself as the argument take the same `RwLock`
+  read lock twice; a recursive shared acquire can block behind a queued writer. Our copy
+  short-circuits the same-object case.
+- `accesskit_consumer` text-position helpers reached from `RangeFromPoint` and range moves
+  were not audited for panics.

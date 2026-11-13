@@ -54,6 +54,22 @@ UIA worker threads.
    `Move`/`MoveEndpointByUnit` with `i32::MIN` overflowed `abs()` under overflow checks) and
    a saturating move count; `CompareEndpoints` maps a `None` `partial_cmp` to
    `E_INVALIDARG`; `GetAttributeValue` propagates a `UiaGetReservedNotSupportedValue` error.
+7. **Foreign text ranges** (`src/text.rs` `PlatformRange::range_param`; callers `Compare`,
+   `CompareEndpoints`, `MoveEndpointByRange`): upstream cast the client-supplied
+   `ITextRangeProvider` with unchecked `as_impl()`, assuming every range in the process is
+   AccessKit's. Any other in-process provider (common file dialog, `TaskDialog`, a hosted
+   control) breaks that: its object was reinterpreted as `PlatformRange` (type confusion,
+   out-of-bounds read). Now `cast_object_ref::<PlatformRange>()` (windows-core 0.62
+   `DYNAMIC_CAST_IID` query; a foreign object answers `E_NOINTERFACE`) → `E_INVALIDARG`.
+   Test: `text::gpui_c3_foreign_range_tests` (own `#[implement(ITextRangeProvider)]`
+   dummy). Against the `as_impl` version `Compare` returns `Ok(FALSE)` and the test fails;
+   the other two happen to return `E_INVALIDARG` there only because the dummy's zeroed bytes
+   read as a context pointer that differs (undefined behaviour, not a check).
+8. **Same-range lock** (`src/text.rs` `Compare`, `CompareEndpoints`): with `other == self`
+   upstream took the range's `RwLock` read lock twice in one expression; a second shared
+   acquire may block behind a queued writer (std documents recursive read as possibly
+   deadlocking). `Compare` now returns `TRUE` for the same object and `CompareEndpoints`
+   reads both endpoints under one guard.
 
 ## Swept, not changed (reasoning)
 
@@ -87,8 +103,14 @@ from a COM entry point with client-controlled input.
 - `ElementProviderFromPoint`/`RangeFromPoint` with NaN/inf coordinates: float math only, no
   panic.
 
-**Open (memory safety, not a panic):** `text.rs` casts client-supplied
-`ITextRangeProvider` arguments (`Compare`, `CompareEndpoints`, `MoveEndpointByRange`) with
-`as_impl()`, assuming every range in the process is AccessKit's (upstream comment). This
-relies on UIA core passing back only this provider's own ranges. Not changed here; tracked
-as a follow-up (needs an identity check such as a private marker interface).
+**Fixed:** the former open `as_impl()` type confusion is local change 7.
+
+**Not swept (open):** `accesskit_consumer` 0.38.0 is a registry dependency, not vendored,
+and was not audited. Client-controlled input reaches it through `RangeFromPoint` →
+`text_position_at_point` and the range move helpers (`Move`, `MoveEndpointByUnit`,
+`ExpandToEnclosingUnit` → `TextPosition` forward/backward-to-unit functions). A panic there
+would also abort. Follow-up: sweep it and, if needed, vendor it the same way.
+
+**Open (upstream hang risk):** change 8 removes the recursive read lock on the same range;
+`MoveEndpointByRange` with `other == self` drops the read guard before taking the write lock,
+so it does not recurse. Poisoned-lock `.unwrap()` remains (see above).
