@@ -17,6 +17,8 @@ if ($LASTEXITCODE) { throw 'WIC declarations drifted from pinned SDK.' }
 if ($LASTEXITCODE) { throw 'Original image fixtures drifted.' }
 & $python "$PSScriptRoot/bindings/unicode.py" --check
 if ($LASTEXITCODE) { throw 'Unicode tables/fixtures drifted from pinned data.' }
+& $python -I "$PSScriptRoot/check-layers.py"
+if ($LASTEXITCODE) { throw 'Layer-boundary check failed (engine/framework/host).' }
 & $python -m unittest discover -s "$root/tests/tools" -p 'test_*.py'
 if ($LASTEXITCODE) { throw 'Tooling/architecture regression failed.' }
 & "$PSScriptRoot/build.ps1" -Target $Target -Checks -CheckWindow:(!$Headless)
