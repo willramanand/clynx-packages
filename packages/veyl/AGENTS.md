@@ -1,13 +1,18 @@
-# GPUI C3 experiment
+# Ptah
 
 Independent of Helios and Vortex. Use SPEC.md and ROADMAP.md directly. No GSD.
-Fork of Zed GPUI at pin f0d896f2 (user 2026-11-13), own direction: a full
-native UI foundation built on GPUI's core. Upstream = reference and idea
-source, not a parity target; port only what serves that foundation, adopt
-later upstream changes only on merit. Keep Apache-2.0 attribution on ported
-code and notices. Scope: GPUI core only, without component-library work or
-reuse. Finish the Windows foundation first, then the native framework
-vertical slice. Defer other OS parity; retain clean platform interfaces.
+Ptah (renamed from gpui-c3, user 2026-11-13) = one repo, two layers:
+- Engine (`src/`, `native/`): fork of Zed GPUI at pin f0d896f2, own direction,
+  using GPU features for a full native UI foundation. Upstream = reference and
+  idea source, not a parity target; port only what serves the engine, adopt
+  later upstream changes only on merit. GPUI core only, no component library.
+- Framework (`framework/`, planned): Razor-flavored markup, expression language,
+  CSS subset, host code-behind over the C ABI. Uses only the engine's public
+  API, never engine internals; the engine never depends on the framework.
+Engine requirements come from what the framework and proof apps need. Keep
+Apache-2.0 attribution on ported code and notices. Finish the Windows engine
+first, then the framework vertical slice. Defer other OS parity; retain clean
+platform interfaces.
 Keep raw platform/wgpu ABI private; public APIs use C3 values, slices, optionals,
 typed handles and scoped macros. C3 has no implicit destructors or copy hooks:
 never claim assignment retains or that moves are compiler-enforced.

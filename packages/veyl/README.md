@@ -1,7 +1,10 @@
-# GPUI C3
+# Ptah
 
-A C3 native UI engine experiment using pinned GPUI behavior, Taffy layout,
-DirectWrite text and wgpu-native rendering. Windows x64 is the first target.
+A native UI engine and framework in C3, in one repo with two layers. The engine
+(`src/`, `native/`) is a fork of Zed GPUI's core (pin f0d896f2) taken in its own
+direction, with Taffy layout, DirectWrite text and wgpu-native rendering. The
+framework (`framework/`, planned) adds Razor-flavored markup and a CSS subset on
+the engine's public API. Formerly `gpui-c3`. Windows x64 is the first target.
 
 Finish the Windows core prototype and its behavior/performance gate before the
 native-framework vertical slice. Other OS adapters remain separate backlog work.
