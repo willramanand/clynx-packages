@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 15/53 · G-F 0/16 · G-W 1/21 · Framework 0/9 · Qual 0/18.
+Progress (`tools/roadmap-progress.py`): Engine 17/53 · G-F 2/16 · G-W 1/21 · Framework 0/9 · Qual 0/15.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages.
 
@@ -27,11 +27,11 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [x] 3B-1 image decode seam
 - [x] 3B-2 bounded image file read
 ### E1 capacity + framework-facing core (G-F)
-- [ ] 1.5S2 AccessKit consumer guards (in flight w15/15s2)
+- [x] 1.5S2 AccessKit consumer guards
 - [ ] 1.5H element tree capacity (in flight w15/15h)
 - [ ] 1.5H2 NodeData slimming — node-storage.md
 - [ ] 1.5H3 Scene capacity — scene-capacity.md
-- [ ] GAP-G1 colour helpers — api-gaps-w15.md step 1
+- [x] GAP-G1 colour helpers — api-gaps-w15.md step 1
 - [ ] GAP-S state styles H0+S1-S3 — api-gaps-w15.md steps 2-5
 - [ ] A11Y-N a11y hooks N1-N4 — accessibility.md NOW 1-4
 - [ ] 2A text-style cascade — text-style-cascade.md
@@ -86,7 +86,7 @@ Conditional, uncounted: FW-H AOT (only if FW-F/FW-G profiling shows VM cost).
 
 ## Qualification (user-run; docs/human-check-backlog.md)
 - [ ] Q2 real IME, emoji panel, clipboard (G-F)
-- [ ] Q1 · [ ] Q3 · [ ] Q5 · [ ] Q6 · [ ] Q7 · [ ] Q9 · [ ] Q10 · [ ] Q10a · [ ] Q10b · [ ] Q11 · [ ] Q12 · [ ] Q13 (G-W)
+- [ ] Q1 · [ ] Q3 · [ ] Q5 · [ ] Q6 · [ ] Q7 · [ ] Q9 · [ ] Q11 · [ ] Q12 · [ ] Q13 (G-W)
 - [ ] Q14 · [ ] Q14a · [ ] Q14b · [ ] Q15 · [ ] Q16 (FW-A11Y)
 
 
@@ -104,6 +104,7 @@ Conditional, uncounted: FW-H AOT (only if FW-F/FW-G profiling shows VM cost).
 - Q4 touch/pen, Q8 visible driver loss [hardware / optional]
 - Engine facade modules [allowlist > 25 or churn]
 - 2.5A RTL direction, 2.5C vertical writing modes — layout-direction.md / writing-modes.md [user postponed 2026-11-13; trigger: proof app or framework needs RTL/vertical]
+- Q10, Q10a, Q10b RTL/vertical human checks (docs/human-check-backlog.md) [with 2.5A/2.5C; user postponed 2026-11-13, K10]
 - Done-item follow-ups: waves §Items "Done, open follow-ups"
 
 ## Sign-off
@@ -117,5 +118,5 @@ G-F
 G-W
 - [ ] Frozen `gate-w`: all G-F commands + check-native-accessibility + UIA probe + package-prototype
 - [ ] Budgets within thresholds vs G-F baseline
-- [ ] Manual: Q1, Q3, Q5-Q7, Q9-Q13 recorded; workbench visible review; platform-boundary decision recorded;
+- [ ] Manual: Q1, Q3, Q5-Q7, Q9, Q11-Q13 recorded; workbench visible review; platform-boundary decision recorded;
   unqualified list explicit

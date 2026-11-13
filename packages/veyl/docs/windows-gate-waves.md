@@ -45,11 +45,11 @@ No stdx lease (2.7x slower than registry when few live).
   identity; shared response queue drops other Runtime's responses (documented).
 
 **G-F**
-- **1.5S2 AccessKit consumer guards (security, next free build lane):** sweep `docs/reviews/accesskit-consumer-sweep-2026-11-13.md` → 2 client-triggerable aborts (D stale range root, A valueless TextRun), infinite hang B1 (empty run before paragraph nav, holds tree lock → UI freeze), count-bounded hangs B2-B4/C (≤2^31 steps). Fix plan §Fix plan items 1-5 at bridge `model.rs validate` + vendored W `upgrade_range`/`move_position`; no consumer vendoring. Check: harness cases D/A/B1/C as model rejects + W unit tests (timeouts), shown failing on old code; vendor + bridge cargo tests, provider smoke, check-native-accessibility. Reviewer high; verifier if fixes. User 2026-11-13: C3 semantics projection omits non-trailing empty text runs (editor stays exposed) so legit forms never fail publish.
+- **1.5S2 AccessKit consumer guards (security; merged 02ac3af):** sweep `docs/reviews/accesskit-consumer-sweep-2026-11-13.md` → 2 client-triggerable aborts (D stale range root, A valueless TextRun), infinite hang B1 (empty run before paragraph nav, holds tree lock → UI freeze), count-bounded hangs B2-B4/C (≤2^31 steps). Fix plan §Fix plan items 1-5 at bridge `model.rs validate` + vendored W `upgrade_range`/`move_position`; no consumer vendoring. Check: harness cases D/A/B1/C as model rejects + W unit tests (timeouts), shown failing on old code; vendor + bridge cargo tests, provider smoke, check-native-accessibility. Reviewer high; verifier if fixes. User 2026-11-13: C3 semantics projection omits non-trailing empty text runs (editor stays exposed) so legit forms never fail publish.
 - 1.5H (new, after 1.5A merges; owns tree.c3) element tree capacity: `tree.c3:227-238` caps a frame at 64 nodes, depth 16, 4 KiB text — too small for real apps and blocks framework FW-D/FW-F (100k mounted nodes target). Heap-backed growable node/text storage with configurable hard caps + capacity faults tested; keep committed-snapshot semantics; measure per-frame alloc (4B).
 - 1.5H2 (after 1.5H) NodeData slimming: measured 53,136 B/node post-1.5H (DEPTH 256 grows Path/CacheKey ×15) → 6.4–8.4 GB per 100k nodes incl. side stores. Design `docs/architecture/node-storage.md` (7 steps: baseline harness → lists by count → text run pools → CacheRecord out of line → PathTable → path consumers → NodeStyle split; target NodeData ≤ 1,920 B, 100k W2 ≤ 768 MiB). Follow-up 1.5H2b backlog in doc.
 - 1.5H3 Scene caps: `ui::Scene` quads capped 8192 (SCENE_FULL) → growable. Design `docs/architecture/scene-capacity.md` (7 steps: baseline → shared stable buffer → scene core + glyph tail staging (kills 1 MiB/line staging alloc) → tree/view cache → renderer pow2 GPU growth + 100k DX12 pixels → trim → gate; QUAD_LIMIT 1M). After 1.5H merge; one lane at a time with 1.5H2. 3C FlatMap glyph staging folds into step 3 if same path (lead check).
-- GAP-G1/S/S4/W1/T: api-gaps-w15.md §Steps + §Lanes.
+- GAP-G1/S/S4/W1/T: api-gaps-w15.md §Steps + §Lanes. G1 merged 3e24eff.
 - A11Y-N: accessibility.md NOW 1-4 (GPUI-core only; N2 after 1.5H); N5-N8 ride FW-D/FW-F.
 - 2A text-style cascade (LAYOUT-07; text-style-cascade.md, 7 steps; must accept direction/writing-mode).
 - **1.5M No-copy in-memory fonts:** `font_file.c3` passes null owner to `CreateInMemoryFontFileReference` → DWrite copies every bundled font (resident twice). Pass owner COM object over the C3 font lease (text-stack T9). Check: private bytes A/B after loading test fonts; font lifetime tests (lease released only after DWrite releases owner).
@@ -58,12 +58,10 @@ No stdx lease (2.7x slower than registry when few live).
 - E-L, E-R, E-A, E-A1, E-A2: two-track-plan.md.
 
 **G-W**
-- 3B-3 ImageCache (image-cache.md; Img fallback/loading, ObjectFit ScaleDown/None, Svg data/external/transform).
+- 3B-3 ImageCache (image-cache.md; Img fallback/loading, ObjectFit ScaleDown/None, Svg data/external/transform). Merged e657b44.
 - 2B-2 custom chrome: start_window_move/resize, decorations, insets, window_controls, show_window_menu,
   request_attention.
-- 2.5A RTL layout direction: `direction` style resolved in C3, passed to Taffy 0.15 native `direction` (no post-mirror; D1), logical edges, scroll origin, DWrite reading direction, RTL editor nav, opt-in icon mirroring (cursors not mirrored; D2). 8 steps, needs 2A cascade. Doc `docs/architecture/layout-direction.md`. 2A must accept non-text inherited values (direction, writing-mode).
 - 2.5B (doc `docs/architecture/blend-layers.md`, 7 steps; fast path = multiply/screen/plus only, darken/lighten on layers D2) blend modes: fixed-function set via pipeline variants + full CSS set (overlay, soft-light, dodge/burn, difference, hue/sat/color/luminosity) via offscreen layer groups; groups also fix group opacity. Doc `docs/architecture/blend-layers.md`. Backdrop blur/filters = later follow-up on same layers.
-- 2.5C vertical writing modes (vertical-rl/lr): vertical shaping + glyph rotation, axis-swapped layout, vertical caret/selection. Planner design doc `docs/architecture/writing-modes.md` in parallel with 2.5A; build after 2.5A merges (shares layout files). Risky → slice: layout axis swap, then text, then editing.
 - E-M materials, E-T transitions, E-CSS gaps: design docs first (research lane); inputs framework-language.md
   CSS table + docs/reference/veryaos/docs/Materials.md + Vortex reference.
 - 1.5P path renderer per upstream #66809 (winding coverage, drop Lyon tessellation/MSAA). Design `docs/architecture/path-coverage.md` (7 steps; security review steps 2, 3, 5; partial pin ffe0fa29); closes path edge AA. Renderer steps after 1.5H3 or coordinate Scene ownership.
@@ -80,6 +78,10 @@ No stdx lease (2.7x slower than registry when few live).
 - **Text stack (user 2026-11-13, F15 Chromium model):** design doc `docs/architecture/text-stack.md` (research lane) → HarfBuzz-class shaping on Windows replacing DirectWrite shaping, DirectWrite kept for rasterization, bundled fonts + engine fallback chain then system fonts for uncovered scripts (F15 revised), byte-compare shaping vs current DWrite on test corpus; then glyph-position/line-break golden tests also on Linux CI. Build before second-OS work; not a Windows-gate blocker.
 - **Text stack S1-S8:** `docs/architecture/text-stack.md` (HarfRust shaper + read-fonts/skrifa + ICU4X, DWrite raster only). S1 (corpus + DWrite oracle) can start anytime; S2/S3/S7 security review.
 
+**LATER (user postponed 2026-11-13, K10; ROADMAP Backlog; Q10/Q10a/Q10b with them)**
+- 2.5A RTL layout direction: `direction` style resolved in C3, passed to Taffy 0.15 native `direction` (no post-mirror; D1), logical edges, scroll origin, DWrite reading direction, RTL editor nav, opt-in icon mirroring (cursors not mirrored; D2). 8 steps, needs 2A cascade. Doc `docs/architecture/layout-direction.md`. 2A must accept non-text inherited values (direction, writing-mode).
+- 2.5C vertical writing modes (vertical-rl/lr): vertical shaping + glyph rotation, axis-swapped layout, vertical caret/selection. Planner design doc `docs/architecture/writing-modes.md` in parallel with 2.5A; build after 2.5A merges (shares layout files). Risky → slice: layout axis swap, then text, then editing.
+
 **E-D** single ptah.dll (two-track-plan.md §E-D), user approved 2026-11-13, after E-R + E-A1.
 
 **Framework early start (user 2026-11-13):** FW-C after FW-B approved + E-L; FW-E after FW-B + E-A design. No
@@ -92,7 +94,7 @@ G-F / G-W: windows-framework-gate.md. Sign-off: ROADMAP.md §Sign-off.
 
 - C1 stdx vendored copy.
 - C2 smallvec deferred.
-- C3 resolved (user 2026-11-13): implement LAYOUT-09/RENDER-09 incl. vertical writing modes → W2.5; no rescope.
+- C3 resolved (user 2026-11-13): implement LAYOUT-09/RENDER-09 incl. vertical writing modes → W2.5; no rescope. RTL/vertical postponed by user 2026-11-13 (K10); blend 2.5B kept.
 - C4 memory budget after 4B A/B.
 - C5 port portable gesture recognizer; Windows producer only if pinned has one.
 - C6 platform-boundary refactor = engine LATER (second OS); a11y seam in E-A11Y1 (changed 2026-11-13, plan C12).
