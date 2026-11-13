@@ -39,9 +39,12 @@ input once: a caller can clear or release its input buffer after success. For
 immutable bytes that live for the rest of the process, such as `$embed`
 constants, `text::font_static_bytes(&registry, bytes)` loads without any copy.
 The platform text service may keep reading those bytes after every `FontFile`
-and the registry are released, and nothing checks that lifetime, so never pass
-heap or stack buffers to it. On Windows both paths hand DirectWrite an owner
-object, so DirectWrite borrows the bytes instead of keeping a second copy. The current
+and the registry are released. Windows checks that the bytes lie in committed,
+image-backed read-only memory and rejects heap/stack buffers with
+`INVALID_FONT_FILE`; that narrows misuse but does not prove lifetime (a module
+can still unload), so it is no memory-safety guarantee. Use `font_bytes` for
+buffers. On Windows both paths hand DirectWrite an owner object, so DirectWrite
+borrows the bytes instead of keeping a second copy. The current
 limit is 16 MiB per file; malformed/empty/oversized input rejects. Windows uses
 a private per-file DirectWrite in-memory collection and does not install a system
 font. Since T121, its independently owned loader registration uses the shared
