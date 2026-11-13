@@ -22,7 +22,19 @@ use crate::{context::Context, util::*};
 
 fn upgrade_range<'a>(weak: &WeakRange, tree_state: &'a TreeState) -> Result<Range<'a>> {
     if let Some(range) = weak.upgrade(tree_state) {
-        Ok(range)
+        // gpui-c3 local patch (see PROVENANCE.md): `WeakTextRange::upgrade`
+        // resolves each endpoint's run by id without checking that it is
+        // still under the range root. After an update moves that run
+        // elsewhere, `comparable()` walks past the root and `unwrap()`s
+        // `None` (abort in a COM method). Treat such a range as stale.
+        let root = range.node();
+        if range.start().inner_node().is_descendant_of(root)
+            && range.end().inner_node().is_descendant_of(root)
+        {
+            Ok(range)
+        } else {
+            Err(element_not_available())
+        }
     } else {
         Err(element_not_available())
     }
@@ -179,7 +191,11 @@ fn move_position(
     let forward = count > 0;
     // gpui-c3 local patch (see PROVENANCE.md): `i32::MIN.abs()` overflows (panics
     // with overflow checks); client-supplied `count` must not abort.
-    let count = count.unsigned_abs();
+    // Steps are also capped at `MAX_TEXT_MOVE_STEPS` (more than a bounded
+    // document has positions), and the loop stops when a consumer step makes
+    // no progress or leaves an index past its run, so a client count of
+    // `i32::MAX` cannot spin with the tree read lock held.
+    let count = count.unsigned_abs().min(crate::MAX_TEXT_MOVE_STEPS);
     let mut moved = 0i32;
     for _ in 0..count {
         let at_end = if forward {
@@ -190,7 +206,7 @@ fn move_position(
         if at_end {
             break;
         }
-        pos = if forward {
+        let next = if forward {
             if to_end {
                 move_forward_to_end(pos, unit)
             } else {
@@ -199,6 +215,11 @@ fn move_position(
         } else {
             move_backward(pos, unit)
         }?;
+        let length = next.inner_node().data().character_lengths().len();
+        if next == pos || next.to_raw().character_index > length {
+            break;
+        }
+        pos = next;
         moved = moved.saturating_add(1);
     }
     if !forward {
@@ -866,5 +887,154 @@ mod gpui_c3_foreign_range_tests {
         }
         .unwrap();
         assert!(order < 0);
+    }
+}
+
+// gpui-c3 local patch (see PROVENANCE.md): guards in front of
+// `accesskit_consumer` text navigation (docs/reviews/accesskit-consumer-sweep-2026-11-13.md).
+// No COM: `upgrade_range` and `move_position` are called directly.
+#[cfg(test)]
+mod gpui_c3_consumer_guard_tests {
+    use super::*;
+    use accesskit::{Node as NodeProvider, NodeId, Role, Tree as TreeData, TreeId, TreeUpdate};
+    use accesskit_consumer::TreeChangeHandler;
+    use std::{sync::mpsc, time::Duration};
+
+    struct NoChanges;
+    impl TreeChangeHandler for NoChanges {
+        fn node_added(&mut self, _: &Node) {}
+        fn node_updated(&mut self, _: &Node, _: &Node) {}
+        fn focus_moved(&mut self, _: Option<&Node>, _: Option<&Node>) {}
+        fn node_removed(&mut self, _: &Node) {}
+    }
+
+    fn run(text: &str) -> NodeProvider {
+        let mut node = NodeProvider::new(Role::TextRun);
+        node.set_value(text);
+        node.set_character_lengths(vec![1u8; text.len()]);
+        node
+    }
+
+    fn document(runs: Vec<NodeProvider>) -> Tree {
+        let ids: Vec<_> = (0..runs.len()).map(|i| NodeId(10 + i as u64)).collect();
+        let mut root = NodeProvider::new(Role::Document);
+        root.set_children(ids.clone());
+        let mut nodes = vec![(NodeId(0), root)];
+        nodes.extend(ids.into_iter().zip(runs));
+        Tree::new(
+            TreeUpdate {
+                nodes,
+                tree: Some(TreeData::new(NodeId(0))),
+                tree_id: TreeId::ROOT,
+                focus: NodeId(0),
+            },
+            false,
+        )
+    }
+
+    // A pre-fix run of `f` may loop for minutes; fail instead of hanging.
+    fn within<T: Send + 'static>(name: &str, f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(f());
+        });
+        match receiver.recv_timeout(Duration::from_secs(10)) {
+            Ok(value) => value,
+            Err(mpsc::RecvTimeoutError::Timeout) => panic!("{name} hung for 10 s"),
+            Err(_) => panic!("{name} panicked"),
+        }
+    }
+
+    // Two text inputs; `first` and `second` list their run ids.
+    fn two_inputs(first: &[u64], second: &[u64]) -> TreeUpdate {
+        let mut root = NodeProvider::new(Role::Window);
+        root.set_children(vec![NodeId(1), NodeId(2)]);
+        let mut a = NodeProvider::new(Role::TextInput);
+        a.set_children(first.iter().map(|id| NodeId(*id)).collect::<Vec<_>>());
+        let mut b = NodeProvider::new(Role::TextInput);
+        b.set_children(second.iter().map(|id| NodeId(*id)).collect::<Vec<_>>());
+        let mut nodes = vec![(NodeId(0), root), (NodeId(1), a), (NodeId(2), b)];
+        for id in first.iter().chain(second) {
+            nodes.push((NodeId(*id), run(if *id == 11 { "xy" } else { "ab" })));
+        }
+        TreeUpdate {
+            nodes,
+            tree: Some(TreeData::new(NodeId(0))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(0),
+        }
+    }
+
+    // Sweep D: a client keeps a range on input 1 while an update moves the
+    // same-id run into input 2. Upstream upgrades it; the next `comparable()`
+    // walks past the root and `unwrap()`s `None` (abort in a COM method).
+    #[test]
+    fn upgrade_range_rejects_run_moved_out_of_root() {
+        let mut tree = Tree::new(two_inputs(&[10], &[20]), false);
+        let weak = tree
+            .state()
+            .root()
+            .children()
+            .next()
+            .unwrap()
+            .document_range()
+            .downgrade();
+        assert!(upgrade_range(&weak, tree.state()).is_ok());
+        tree.update_and_process_changes(two_inputs(&[11], &[20, 10]), &mut NoChanges);
+        match upgrade_range(&weak, tree.state()) {
+            Err(error) => assert_eq!(error.code(), element_not_available().code()),
+            Ok(range) => panic!(
+                "stale range upgraded with start run {:?} outside root {:?}",
+                range.start().inner_node().id(),
+                range.node().id()
+            ),
+        }
+    }
+
+    // Sweep C: `forward_to_format_end` stops making progress after the first
+    // format run; `MoveEndpointByUnit(End, Format, i32::MAX)` then spun
+    // 2^31 times holding the tree read lock.
+    #[test]
+    fn move_position_stops_without_progress() {
+        let moved = within("Format move", || {
+            let mut first = run("ab");
+            first.set_language("en");
+            let mut second = run("cd");
+            second.set_language("fr");
+            let tree = document(vec![first, second]);
+            let start = tree.state().root().document_start();
+            move_position(start, TextUnit_Format, true, i32::MAX).unwrap().1
+        });
+        assert!((1..=2).contains(&moved), "moved {moved}");
+    }
+
+    // Sweep B3/B4 defence: a non-final empty run lets character moves store
+    // an index past the run's length and keep counting.
+    #[test]
+    fn move_position_stops_at_invalid_index() {
+        let (index, length, moved) = within("Character move", || {
+            let tree = document(vec![run("ab"), run(""), run("cd")]);
+            let start = tree.state().root().document_start().forward_to_line_end();
+            let (pos, moved) = move_position(start, TextUnit_Character, false, i32::MAX).unwrap();
+            let length = pos.inner_node().data().character_lengths().len();
+            (pos.to_raw().character_index, length, moved)
+        });
+        assert!(index <= length, "index {index} > length {length}");
+        assert!(moved < 8, "moved {moved}");
+    }
+
+    // Valid documents keep upstream counts in both directions.
+    #[test]
+    fn move_position_counts_valid_characters() {
+        let tree = document(vec![run("ab"), run("cd")]);
+        let state = tree.state();
+        let (end, moved) =
+            move_position(state.root().document_start(), TextUnit_Character, false, i32::MAX)
+                .unwrap();
+        assert_eq!(moved, 4);
+        assert!(end.is_document_end());
+        let (start, moved) = move_position(end, TextUnit_Character, false, i32::MIN).unwrap();
+        assert_eq!(moved, -4);
+        assert!(start.is_document_start());
     }
 }
