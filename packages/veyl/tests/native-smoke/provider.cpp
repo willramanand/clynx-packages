@@ -163,6 +163,13 @@ void client_main(Exchange& exchange) {
             const HRESULT over=set_value(original_value.Get(),boundary);
             report_hr("over-capacity-value",over);
             require(FAILED(over),"over copied value capacity must fail");
+            // Within the UTF-16 cap (1025 units) but over the copied UTF-8 cap
+            // (2050 bytes): the provider forwards it (S_OK) and the bridge
+            // counts it unsupported without queueing.
+            const std::wstring wide_utf8(A11Y_REQUEST_TEXT/2+1,static_cast<wchar_t>(0x00E9));
+            const HRESULT utf8_over=set_value(original_value.Get(),wide_utf8);
+            report_hr("utf8-over-capacity-value",utf8_over);
+            require(utf8_over==S_OK,"UTF-16-bounded value over UTF-8 cap reaches bridge");
             exchange.phase.store(3,std::memory_order_release);
             client_wait(exchange,4);
             hr_ok(set_value(original_value.Get(),L"queued before publication"),"queued revision SetValue");
@@ -341,7 +348,7 @@ int child_main() {
         require(request[3].action==value_action&&request[3].kind==2&&request[3].length==A11Y_REQUEST_TEXT,"exact 2048 byte native value accepted");
         for(uint32_t index=0;index<request[3].length;++index)require(request[3].value[index]=='x',"boundary native value bytes");
         for(unsigned index=1;index<4;++index)require(request[index].target.tree==tree_id&&request[index].target.revision==1&&request[index].target.id==editor_id&&request[index].target.incarnation==1,"original editor action stamps");
-        require(owner.status().unsupported==3&&owner.status().pending==0,"malformed, 1 MiB and over-capacity values rejected without queue admission");
+        require(owner.status().unsupported==4&&owner.status().pending==0,"malformed, 1 MiB, over-capacity and over-UTF-8-capacity values rejected without queue admission");
         require(owner.dirty_polls>before_action,"real native scoped action wake");
         make_snapshot(*snapshot,2,true);owner.publish(snapshot.get());owner.exchange.phase.store(4,std::memory_order_release);owner.wait_phase(5);
         require(owner.status().pending==1,"queued native value before next publication");

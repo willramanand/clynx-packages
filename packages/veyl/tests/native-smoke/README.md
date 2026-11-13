@@ -37,7 +37,9 @@ and client BSTR storage are overwritten after their calls. Exact 2048-byte
 values are admitted. Hostile client input (1.5S): a value with an unpaired
 surrogate (`0xD800`), a 1 MiB value and a 2049-unit value each fail the client
 call (`E_INVALIDARG` from the vendored provider, before conversion), add one
-unsupported admission each and queue nothing; the child must stay alive. Against
+unsupported admission each and queue nothing; the child must stay alive. A
+1025 x U+00E9 value (within the UTF-16 cap, 2050 UTF-8 bytes) returns `S_OK` and
+the bridge counts it unsupported without queueing (total 4). Against
 the unpatched 0.34.0 crate the surrogate aborts the child (`0xC0000409`, panic at
 `node.rs:1350`) and the 1 MiB call returns `S_OK`. The 128-request queue preserves FIFO, drops two excess requests and
 survives a nonconsuming zero-capacity drain. A queued request retains its old

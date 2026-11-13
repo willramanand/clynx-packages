@@ -565,3 +565,79 @@ mod tests {
         });
     }
 }
+
+// gpui-c3 local patch (see PROVENANCE.md): bounds of the SetValue input copy.
+#[cfg(test)]
+mod gpui_c3_bounded_wide_tests {
+    use super::*;
+
+    const CAP: usize = crate::MAX_SET_VALUE_UTF16_UNITS;
+
+    fn convert(units: &[u16]) -> Option<String> {
+        unsafe { bounded_wide_to_string(PCWSTR(units.as_ptr()), CAP) }
+    }
+
+    fn terminated(mut units: Vec<u16>) -> Vec<u16> {
+        units.push(0);
+        units
+    }
+
+    #[test]
+    fn null_is_rejected() {
+        assert_eq!(unsafe { bounded_wide_to_string(PCWSTR::null(), CAP) }, None);
+    }
+
+    #[test]
+    fn stops_at_first_nul_before_cap() {
+        let units: Vec<u16> = "ab\0cd\0".encode_utf16().collect();
+        assert_eq!(convert(&units).as_deref(), Some("ab"));
+        assert_eq!(convert(&[0]).as_deref(), Some(""));
+    }
+
+    #[test]
+    fn exactly_cap_units_is_accepted() {
+        let units = terminated(vec![u16::from(b'x'); CAP]);
+        assert_eq!(convert(&units).map(|s| s.len()), Some(CAP));
+    }
+
+    #[test]
+    fn cap_plus_one_units_is_rejected() {
+        let units = terminated(vec![u16::from(b'x'); CAP + 1]);
+        assert_eq!(convert(&units), None);
+    }
+
+    #[test]
+    fn reads_at_most_cap_plus_one_units() {
+        // No terminator anywhere: the scan must stop at index CAP, the last
+        // unit of this buffer, and never read past it.
+        let units = vec![u16::from(b'x'); CAP + 1];
+        assert_eq!(convert(&units), None);
+    }
+
+    #[test]
+    fn lone_low_surrogate_is_rejected() {
+        assert_eq!(
+            convert(&[u16::from(b'a'), 0xDC00, u16::from(b'b'), 0]),
+            None
+        );
+    }
+
+    #[test]
+    fn high_surrogate_at_cap_boundary() {
+        // Pair split across the cap: unit CAP - 1 is the high half and unit
+        // CAP the low half, so the string is CAP + 1 units long.
+        let mut split = vec![u16::from(b'a'); CAP - 1];
+        split.extend([0xD83D, 0xDE00]);
+        assert_eq!(convert(&terminated(split)), None);
+        // High half as the last unit within the cap is unpaired.
+        let mut lone = vec![u16::from(b'a'); CAP - 1];
+        lone.push(0xD83D);
+        assert_eq!(convert(&terminated(lone)), None);
+        // A whole pair ending exactly at the cap is accepted.
+        let mut pair = vec![u16::from(b'a'); CAP - 2];
+        pair.extend([0xD83D, 0xDE00]);
+        let text = convert(&terminated(pair)).unwrap();
+        assert!(text.ends_with('\u{1F600}'));
+        assert_eq!(text.encode_utf16().count(), CAP);
+    }
+}
