@@ -101,9 +101,12 @@ fn pattern_color(in: Out) -> vec4f {
     return color;
 }
 // Bilinear image filtering matching GPUI's Windows sprite sampler
-// (D3D11_FILTER_MIN_MAG_MIP_LINEAR on single-mip atlas textures) evaluated
-// on decoded texels. Addressing clamps to the sprite's source texel run
-// (payload u,v,uw,vh), so unpadded atlas neighbours never bleed into edges.
+// (D3D11_FILTER_MIN_MAG_MIP_LINEAR on single-mip atlas textures). Filter in
+// C3's linear domain; pinned filters sRGB-encoded UNORM texels
+// (directx_atlas.rs:185-190, directx_renderer.rs:27) - visible midpoint
+// difference. Addressing clamps to the sprite's untrimmed source run
+// (gradient lanes; payload uv run when zero), so unpadded atlas neighbours
+// never bleed in and clipping never changes visible texels.
 fn sample_image(uv: vec2f, run: vec4f) -> vec4f {
     let size = vec2i(textureDimensions(images));
     let first = clamp(vec2i(floor(run.xy)), vec2i(0), size - vec2i(1));
@@ -314,7 +317,7 @@ fn grayscale_glyph(in: Out) -> vec4f {
     }
     if (in.style.z == 1) {
         // RGBA8 sRGB sampling decodes RGB once; source alpha stays linear.
-        var sample = sample_image(in.uv, in.payload);
+        var sample = sample_image(in.uv, select(in.payload, in.gradient, in.gradient.z > 0.0));
         // GPUI polychrome coefficients in C3's sampled linear RGB domain.
         // Alpha is untouched; tint follows luma conversion.
         if (in.style.w == 4 || in.style.w == 5) { sample = vec4f(vec3f(dot(sample.rgb, vec3f(0.2126, 0.7152, 0.0722))), sample.a); }

@@ -77,7 +77,8 @@ fn void? stage_glyph_sprite(Scene* self,text::GlyphSprite sprite,GlyphPlacement 
         if(batch) tile=stage_emoji_bitmap(self,entry,layers,settings,batch)!;
         staged[count++]={.x=bounds.x,.y=bounds.y,.width=bounds.width,.height=bounds.height,
             .r=1,.g=1,.b=1,.a=opacity,.image_mode=1,
-            .u=(float)tile.x+bounds.x-original.x,.v=(float)tile.y+bounds.y-original.y,.uw=bounds.width,.vh=bounds.height};
+            .u=(float)tile.x+bounds.x-original.x,.v=(float)tile.y+bounds.y-original.y,.uw=bounds.width,.vh=bounds.height,
+            .gradient_x=(float)tile.x,.gradient_y=(float)tile.y,.stop0=original.width,.stop1=original.height};
         *used=count; return;
     }
     foreach (tile : layers)

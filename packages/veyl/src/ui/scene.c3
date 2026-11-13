@@ -100,7 +100,8 @@ fn void? Scene.sprite_run(&self, image::Run run, Rect original, Color tint = {1,
     if (!original.valid() || !transform.valid() || !tint.bounded()) return INVALID_RECT~;
     if(!transform.is_identity())
     {
-        gpu::Quad quad={.r=tint.r,.g=tint.g,.b=tint.b,.a=tint.a,.u=(float)run.x,.v=(float)run.y,.uw=(float)run.width,.vh=(float)run.height,.image_mode=1,.image_page=run.page};
+        gpu::Quad quad={.r=tint.r,.g=tint.g,.b=tint.b,.a=tint.a,.u=(float)run.x,.v=(float)run.y,.uw=(float)run.width,.vh=(float)run.height,.image_mode=1,.image_page=run.page,
+            .gradient_x=(float)run.x,.gradient_y=(float)run.y,.stop0=(float)run.width,.stop1=(float)run.height};
         if(!transform_sprite_quad(&quad,original,transform,self.clip_bounds,self.clipping)!)return;
         if(self.count==self.quads.len)return SCENE_FULL~;
         if(grayscale)quad.paint_mode=5;
@@ -118,7 +119,9 @@ fn void? Scene.sprite_run(&self, image::Run run, Rect original, Color tint = {1,
     if (right <= u || bottom <= v) return;
     self.quads[self.count++] = {.x = bounds.x, .y = bounds.y, .width = bounds.width, .height = bounds.height,
         .r = tint.r, .g = tint.g, .b = tint.b, .a = tint.a,
-        .u = u, .v = v, .uw = right - u, .vh = bottom - v, .image_mode = 1,.image_page=run.page,.paint_mode=grayscale ? 4 : 0};
+        .u = u, .v = v, .uw = right - u, .vh = bottom - v, .image_mode = 1,.image_page=run.page,.paint_mode=grayscale ? 4 : 0,
+        // Untrimmed source run: filtering clamps here, so clipping never shifts edge texels.
+        .gradient_x = (float)run.x, .gradient_y = (float)run.y, .stop0 = (float)run.width, .stop1 = (float)run.height};
 }
 fn float sprite_coordinate(uint origin, uint extent, double offset) @private
 {

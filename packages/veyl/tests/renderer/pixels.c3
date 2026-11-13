@@ -226,8 +226,10 @@ fn void? run(gpu::PixelBackend selected={})
             color::Linear expected=black;
             if (destination.contains(x+0.5f,y+0.5f))
             {
-                // GPUI's linear sprite sampler: bilinear between decoded texel
-                // centers, addressing clamped to this 4x4 source run.
+                // GPUI's linear sprite sampler: bilinear between texel centers,
+                // clamped to this 4x4 source run. Filter in C3's linear domain;
+                // pinned filters sRGB-encoded UNORM texels (directx_atlas.rs:185-190,
+                // directx_renderer.rs:27) - visible midpoint difference.
                 float u=(x+0.5f-12)/16-0.5f; float v=(y+0.5f-8)/16-0.5f;
                 float fu=u-math::floor(u); float fv=v-math::floor(v);
                 int u0=(int)math::floor(u); int v0=(int)math::floor(v);

@@ -1,6 +1,6 @@
 // CPU encoding of GPUI PatternSlash/Checkerboard background packets.
 module pattern_checks;
-import ui @public, gpu, std::math, std::io, libc;
+import ui @public, gpu, image, text, std::math, std::io, libc;
 fn void check(bool value,String message)
 { if (!value) { io::eprintfn("PATTERN CHECK FAILED: %s",message); libc::exit(1); } }
 macro bool @fault_is(#expression,fault expected)
@@ -58,8 +58,43 @@ fn void packets()
     one[0]=base;one[0].shape_width=0;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Empty pattern shape rejects");
     one[0]=base;one[0].paint_mode=8;check(@fault_is(gpu::validate_scene(one[..]),gpu::INVALID_SCENE),"Unknown paint mode still rejects");
 }
+// RGBA image source run (gradient.xy origin, stop0/1 size): untrimmed under
+// clipping, inside its page, containing the uv run; zero falls back to uv.
+fn void source_runs()
+{
+    char[] pixels=mem::new_array(char,image::WIDTH*image::HEIGHT*image::CHANNELS);defer mem::free(pixels);
+    gpu::Quad base={.width=8,.height=8,.r=1,.g=1,.b=1,.a=1,.image_mode=1,.u=11,.v=20,.uw=2,.vh=4,.gradient_x=10,.gradient_y=20,.stop0=4,.stop1=4};
+    gpu::Quad[1] one={base};gpu::validate_scene(one[..],{},pixels)!!;
+    one[0]=base;one[0].gradient_x=0;one[0].gradient_y=0;one[0].stop0=0;one[0].stop1=0;gpu::validate_scene(one[..],{},pixels)!!;
+    one[0]=base;one[0].gradient_x=11.5f;check(@fault_is(gpu::validate_scene(one[..],{},pixels),gpu::INVALID_SCENE),"Run must start at or before uv");
+    one[0]=base;one[0].stop0=2.5f;check(@fault_is(gpu::validate_scene(one[..],{},pixels),gpu::INVALID_SCENE),"Run must end at or after uv run");
+    one[0]=base;one[0].stop1=0;check(@fault_is(gpu::validate_scene(one[..],{},pixels),gpu::INVALID_SCENE),"Partial run lanes reject");
+    one[0]=base;one[0].gradient_x=-1;one[0].u=0;check(@fault_is(gpu::validate_scene(one[..],{},pixels),gpu::INVALID_SCENE),"Negative run origin rejects");
+    one[0]=base;one[0].stop0=(float)image::WIDTH;check(@fault_is(gpu::validate_scene(one[..],{},pixels),gpu::INVALID_SCENE),"Run past page 0 rejects");
+    one[0]=base;one[0].stop1=bitcast(0x7fc00000U,float);check(@fault_is(gpu::validate_scene(one[..],{},pixels),gpu::INVALID_SCENE),"Nonfinite run rejects");
+    char[] atlas=mem::new_array(char,text::WIDTH*text::HEIGHT);defer mem::free(atlas);atlas[0]=255;
+    one[0]=base;one[0].image_mode=0;one[0].gradient_x=0;one[0].gradient_y=0;one[0].stop0=0;one[0].stop1=0;gpu::validate_scene(one[..],atlas)!!;
+    one[0]=base;one[0].image_mode=0;check(@fault_is(gpu::validate_scene(one[..],atlas),gpu::INVALID_SCENE),"Run lanes on text quads reject");
+    // Extra pages bound the run by their own size.
+    char[] page_pixels=mem::new_array(char,16*32*4);defer mem::free(page_pixels);
+    image::Page[1] pages={{16,32,page_pixels}};
+    one[0]=base;one[0].image_page=1;gpu::validate_scene(one[..],{},{},pages[..])!!;
+    one[0]=base;one[0].image_page=1;one[0].stop0=7;check(@fault_is(gpu::validate_scene(one[..],{},{},pages[..]),gpu::INVALID_SCENE),"Run past its extra page rejects");
+    // Clipped sprite keeps the untrimmed run; scale/opacity leave it intact.
+    ui::Scene* scene=mem::new(ui::Scene);defer {scene.images.close()!!;mem::free(scene);}
+    scene.images.reset()!!;
+    image::Registry registry;registry.init()!!;defer registry.close()!!;
+    char[64] bytes;
+    image::Owner owner=image::rgba(&registry,4,4,bytes[..])!!;
+    image::Run run=scene.images.prepare(owner)!!;owner.release()!!;
+    scene.@clip({3,0,10,16}){scene.@opacity(0.5f){scene.sprite_run(run,{0,0,16,16})!!;}!!;}!!;
+    scene.scale_output(2)!!;
+    gpu::Quad q=scene.paint()[0];
+    check(q.gradient_x==(float)run.x && q.gradient_y==(float)run.y && q.stop0==4 && q.stop1==4 && q.uw<4 && q.u>q.gradient_x,"Clipped sprite carries untrimmed run");
+    gpu::validate_scene(scene.paint(),{},scene.images.data()!!,scene.images.pages()!!)!!;
+}
 fn void run()
 {
-    constructors(); packets();
-    io::printn("Pattern background checks passed: pinned slash quantization, checker cells, clipped/cornered packets, device-pixel lengths and admission");
+    constructors(); packets(); source_runs();
+    io::printn("Pattern background checks passed: pinned slash quantization, checker cells, clipped/cornered packets, device-pixel lengths, admission and image source runs");
 }

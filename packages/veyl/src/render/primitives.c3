@@ -48,6 +48,23 @@ fn bool dash_range(float width,float height,float top,float right,float bottom,f
     double limit=(double)float::max/16;
     return math::is_finite(width) && math::is_finite(height) && width>=0 && height>=0 && maximum<=limit && maximum*perimeter<=limit;
 }
+// RGBA image (image_mode 1) source run: gradient.xy = untrimmed sprite origin,
+// stop0/stop1 = its texel size; all zero = clamp to the uv run. Filtering clamps
+// to this run, so it must lie in its page and contain the sampled uv run.
+fn bool valid_source_run(Quad q) @private
+{
+    if (!q.gradient_x && !q.gradient_y && !q.stop0 && !q.stop1) return true;
+    float[4] lanes={q.gradient_x,q.gradient_y,q.stop0,q.stop1};
+    foreach (value : lanes) if (!math::is_finite(value)) return false;
+    float width=q.image_page ? (float)image::MAX_DIMENSION : (float)image::WIDTH;
+    float height=q.image_page ? (float)image::MAX_DIMENSION : (float)image::HEIGHT;
+    // 1/1024 texel absorbs float rounding of clip offsets added to integer origins.
+    float slack=1.0f/1024;
+    return q.gradient_x>=0 && q.gradient_y>=0 && q.stop0>0 && q.stop1>0 &&
+        q.gradient_x+q.stop0<=width && q.gradient_y+q.stop1<=height &&
+        q.u>=q.gradient_x-slack && q.v>=q.gradient_y-slack &&
+        q.u+q.uw<=q.gradient_x+q.stop0+slack && q.v+q.vh<=q.gradient_y+q.stop1+slack;
+}
 fn bool has_corners(Quad q) @private => q.corner_tl || q.corner_tr || q.corner_br || q.corner_bl;
 fn bool valid_corners(Quad q) @private
 {
@@ -123,7 +140,8 @@ fn bool valid_shape(Quad q) @private
     }
     else if (!q.paint_mode)
     {
-        if (q.color1_r || q.color1_g || q.color1_b || q.color1_a || q.gradient_x || q.gradient_y || q.stop0 || q.stop1) return false;
+        if (q.color1_r || q.color1_g || q.color1_b || q.color1_a) return false;
+        if (q.image_mode == 1 ? !valid_source_run(q) : (q.gradient_x || q.gradient_y || q.stop0 || q.stop1)) return false;
     }
     else
     {
@@ -180,6 +198,7 @@ fn void? validate_scene(Quad[] quads, char[] pixels = {}, char[] image_pixels = 
             if (quad.image_mode!=1 || quad.image_page>image_pages.len) return INVALID_SCENE~;
             image::Page page=image_pages[quad.image_page-1];
             if (quad.u+quad.uw>page.width || quad.v+quad.vh>page.height) return INVALID_SCENE~;
+            if (quad.gradient_x+quad.stop0>page.width || quad.gradient_y+quad.stop1>page.height) return INVALID_SCENE~;
         }
         if (!valid_quad(quad) || ((quad.image_mode == 1 || quad.image_mode == 7) && !quad.image_page && !image_pixels.len) ||
             ((!quad.image_mode || quad.image_mode==8) && !pixels.len && (quad.image_mode==8 || quad.u || quad.v || quad.uw || quad.vh))) return INVALID_SCENE~;

@@ -2,7 +2,8 @@
 // image sampling. Oracles evaluate pinned shaders.hlsl formulas independently
 // in f64 from authored coordinates; no production helper supplies expectations.
 module pattern_pixel_check;
-import ui @public,gpu @public,image,wgpu::raw @public,std::math,std::io,libc;
+import ui @public,ui::views @public,gpu @public,image,wgpu::raw @public,std::math,std::io,libc;
+alias views=module ui::views;
 uint comparisons;
 fn void check(bool ok,String message){if(!ok){io::eprintfn("PATTERN PIXELS FAILED: %s",message);libc::exit(1);}}
 fn double encode(double x)=>x<=0.0031308 ? x*12.92 : 1.055*math::pow(x,1.0/2.4)-0.055;
@@ -118,10 +119,58 @@ fn void filtering(gpu::Offscreen* device)
         comparisons+=6;
     }
 }
+// Clipping must not change visible texels: the shader clamps filtering to the
+// untrimmed source run, not the clip-trimmed uv run. Clip edges at x9 and x22
+// fall between texel centers, so a trimmed clamp would return a pure texel.
+fn void clipped(gpu::Offscreen* device)
+{
+    ui::Scene* scene=mem::new(ui::Scene);defer {scene.images.close()!!;mem::free(scene);}
+    scene.reset_text()!!;scene.images.reset()!!;
+    image::Registry images;images.init()!!;defer images.close()!!;
+    char[32] bytes;
+    char[4][4] colors={{255,0,0,255},{0,255,0,255},{0,0,255,255},{255,255,255,255}};
+    for(uint y=0;y<2;y++)for(uint x=0;x<4;x++)for(uint c=0;c<4;c++)bytes[(y*4+x)*4+c]=colors[x][c];
+    image::Owner strip=image::rgba(&images,4,2,bytes[..])!!;
+    char[32*32*4] full;char[32*32*4] output;
+    scene.sprite(strip,{0,0,32,16})!!;
+    device.capture(scene.paint(),full[..],scene.atlas.data(),scene.images.data()!!,{0,0,0,1},scene.images.pages()!!)!!;
+    // Independent bilinear oracle at the clip-edge columns: u=(x+0.5)/8-0.5.
+    double f9=9.5/8-0.5;pixel(full[..],9,8,1-f9,f9,0,"Unclipped x9 blends texels 0..1");
+    double f22=22.5/8-0.5-2;pixel(full[..],22,8,f22,f22,1,"Unclipped x22 blends texels 2..3");
+    scene.reset();
+    scene.@clip({9,0,14,16}){scene.sprite(strip,{0,0,32,16})!!;}!!;
+    check(scene.count==1 && scene.quads[0].uw<4 && scene.quads[0].stop0==4 && scene.quads[0].u>scene.quads[0].gradient_x,"Clipped quad keeps the untrimmed run");
+    device.capture(scene.paint(),output[..],scene.atlas.data(),scene.images.data()!!,{0,0,0,1},scene.images.pages()!!)!!;
+    for(uint y=0;y<16;y++)for(uint x=0;x<32;x++)for(uint c=0;c<4;c++)
+    {
+        sz at=((sz)y*32+x)*4+c;comparisons++;
+        char expected=x>=9 && x<23 ? full[at] : (c==3 ? 255 : 0);
+        if(output[at]!=expected)io::eprintfn("clip pixel%d,%d channel%d actual%d expected%d",x,y,c,output[at],expected);
+        check(output[at]==expected,"Clipping keeps visible pixels byte-identical");
+    }
+    // Cache replay remaps the run into a fresh Atlas; the copied one-texel
+    // margin keeps the clip-edge columns identical there too.
+    views::CachePackets packets;
+    check(views::capture_cache_packets(scene,0,(uint)scene.count,&packets)!!==views::CacheSkip.NONE,"Cache captures clipped sprite");
+    defer packets.dispose();
+    ui::Scene* replay=mem::new(ui::Scene);defer {replay.images.close()!!;mem::free(replay);}
+    replay.reset_text()!!;replay.images.reset()!!;
+    image::Owner pad=image::rgba(&images,4,2,bytes[..])!!;(void)replay.images.prepare(pad)!!;pad.release()!!;
+    gpu::Quad[] imported;defer mem::free(imported);
+    check(views::import_cache_packets(replay,&packets,&imported)!!,"Cache replay imports clipped sprite");
+    check(imported[0].gradient_x<=imported[0].u && imported[0].gradient_x+imported[0].stop0>=imported[0].u+imported[0].uw,"Remapped run contains uv run");
+    device.capture(imported,output[..],replay.atlas.data(),replay.images.data()!!,{0,0,0,1},replay.images.pages()!!)!!;
+    for(uint y=0;y<16;y++)for(uint x=9;x<23;x++)for(uint c=0;c<4;c++)
+    {
+        sz at=((sz)y*32+x)*4+c;comparisons++;
+        check(output[at]==full[at],"Cache replay keeps clipped pixels byte-identical");
+    }
+    strip.release()!!;
+}
 fn void run(gpu::PixelBackend backend)
 {
     gpu::Offscreen device;gpu::open_offscreen_backend(&device,32,32,backend)!!;defer device.close()!!;
-    patterns(&device);filtering(&device);
+    patterns(&device);filtering(&device);clipped(&device);
     io::printfn("PATTERN_GPU_RESULT frames=%d channel_comparisons=%d mismatches=0",device.captures,comparisons);
 }
 fn int main(String[] args)
