@@ -19,7 +19,7 @@ $sources=@(Get-ProjectSources $root $config $backend | ForEach-Object { [IO.Path
 $safety=if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
 Push-Location -LiteralPath $root
 try {
-    & "$root/$($backend.compiler)" compile @sources "$root/tests/data/font_fixture.c3" "$root/tests/platform/windows/dwrite_abi.c3" "$root/tests/unit/truncation.c3" "$root/tests/unit/color_text.c3" "$root/tests/platform/windows/color_text.c3" "$root/tests/renderer/color_text.c3" -O1 $safety @($native.CompilerOptions) -o "$output/color-text" @($native.Link) -z "$output/dwrite.obj"
+    & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) "$root/tests/data/font_fixture.c3" "$root/tests/platform/windows/dwrite_abi.c3" "$root/tests/unit/truncation.c3" "$root/tests/unit/color_text.c3" "$root/tests/platform/windows/color_text.c3" "$root/tests/renderer/color_text.c3" -O1 $safety @($native.CompilerOptions) -o "$output/color-text" @($native.Link) -z "$output/dwrite.obj"
 } finally { Pop-Location }
 if ($LASTEXITCODE) { throw 'Color text check compilation failed.' }
 foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }

@@ -279,14 +279,16 @@ class VerificationWave(unittest.TestCase):
         self.freeze(name)
         fake = self.root / 'fake-compiler.ps1'
         fake.write_text('''if ($env:WAVE_FAKE_FAIL -eq 'yes') { throw 'fixture compile failure' }
-            foreach ($value in $args) {
+            $flat=@($args | ForEach-Object { $_ })
+            foreach ($value in $flat) {
                 if ($value.EndsWith('.c3') -and !(Test-Path -LiteralPath $value -PathType Leaf)) { throw "missing compact input $value" }
             }
-            [ordered]@{location=(Get-Location).Path; arguments=@($args)} | ConvertTo-Json -Compress
+            [ordered]@{location=(Get-Location).Path; arguments=$flat} | ConvertTo-Json -Compress
             ''', encoding='utf-8')
         script = (ROOT / 'tools/check-portable.ps1').read_text(encoding='utf-8')
         compile_block = script.split('# BEGIN SCOPED VERIFICATION COMPILE', 1)[1].split('# END SCOPED VERIFICATION COMPILE', 1)[0]
-        result = self.helper('''$waveState=Get-VerificationWave $root $env:WAVE_TEST_MANIFEST;
+        result = self.helper('''. (Join-Path (Split-Path $env:WAVE_TEST_HELPER) 'project.ps1');
+            $waveState=Get-VerificationWave $root $env:WAVE_TEST_MANIFEST;
             $absolute=@(Get-VerificationSources $root $waveState portable);
             $sources=@(Get-VerificationSources $root $waveState portable -Relative);
             $absoluteLength=($absolute -join ' ').Length;
@@ -302,13 +304,19 @@ class VerificationWave(unittest.TestCase):
             $observed=$compiled -join "`n" | ConvertFrom-Json;
             if ($observed.location -ne $waveState.InputRoot) { throw 'compiler did not run from input root' };
             if (!($observed.arguments -contains $link[1]) -or !($observed.arguments -contains "$output/core-ui-checks")) { throw 'absolute link/output changed' };
+            $inputs=@($observed.arguments | Where-Object { $_ -ne 'compile' -and $_ -notmatch '^-' -and $_ -ne $link[1] -and $_ -ne "$output/core-ui-checks" });
+            $compiledFiles=@(Expand-C3InputArguments $inputs $waveState.InputRoot | Sort-Object -Unique);
+            if (Compare-Object $compiledFiles @($sources | Sort-Object -Unique)) { throw 'directory arguments changed the compiled file set' };
+            $compactLength=($inputs -join ' ').Length;
             $env:WAVE_FAKE_FAIL='yes'; $caught=$false;
             try { & {''' + compile_block + '''} } catch { $caught=$true } finally { Remove-Item Env:WAVE_FAKE_FAIL };
             if (!$caught -or (Get-Location).Path -ne $before) { throw 'compile failure did not restore caller location' };
-            [ordered]@{absolute_length=$absoluteLength; relative_length=$relativeLength; sources=$sources.Count; restored=$true} | ConvertTo-Json -Compress''')
+            [ordered]@{absolute_length=$absoluteLength; relative_length=$relativeLength; compact_length=$compactLength; sources=$sources.Count; restored=$true} | ConvertTo-Json -Compress''')
         observed = json.loads(result.stdout)
         self.assertGreater(observed['absolute_length'], 32767)
         self.assertLess(observed['relative_length'], 30000)
+        # Directory arguments keep the line flat as the file count grows.
+        self.assertLess(observed['compact_length'], observed['relative_length'] // 2)
         self.assertGreaterEqual(observed['sources'], 600)
         self.assertTrue(observed['restored'])
 

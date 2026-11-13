@@ -28,7 +28,7 @@ $safety=if ($Unchecked) { '--safe=no' } else { '--safe=yes' }
 $compileLocationPushed=$false
 try {
     Push-Location -LiteralPath $compileRoot; $compileLocationPushed=$true
-    & "$root/$($backend.compiler)" compile @sources @focused -O1 $safety @($native.CompilerOptions) -o "$output/styled-wrapped-pixels" @($native.Link)
+    & "$root/$($backend.compiler)" compile @(Get-C3InputArguments $sources) @focused -O1 $safety @($native.CompilerOptions) -o "$output/styled-wrapped-pixels" @($native.Link)
 } finally { if ($compileLocationPushed) { Pop-Location } }
 if ($LASTEXITCODE) { throw 'Styled-wrapped pixel compilation failed.' }
 foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }
