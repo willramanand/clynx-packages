@@ -143,6 +143,9 @@ point into it. Guards sit at our choke points instead of patching the consumer:
   text-root ancestor (`Label`, `Document`, `Terminal`, text inputs; consumer
   `Node::supports_text_ranges`). Tests in the bridge's `src/tests.rs` project each shape
   and, if accepted, run consumer navigation under a 10 s timeout.
+  The C3 editor projection never produces the rejected empty-run shape: it omits each empty
+  editor run that a later run follows inside a shared text root (`src/ui/accessibility/semantics_editor_projection.c3`
+  `plan_editor_runs`), so only other producers see `INVALID` (→ `PROVIDER_FAILED`).
 - Latent, unreachable because the bridge never sets the property: `next_on_line` /
   `previous_on_line` unwraps and cycles, `character_positions` / `character_widths`
   length, `word_starts` truncation and order. Validate before the bridge projects them.
