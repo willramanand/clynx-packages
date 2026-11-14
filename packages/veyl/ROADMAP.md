@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 25/63 · G-F 9/20 · G-W 2/24 · Framework 2/11 · Qual 0/15 · Steps 8/37.
+Progress (`tools/roadmap-progress.py`): Engine 25/63 · G-F 9/20 · G-W 2/24 · Framework 2/11 · Qual 0/15 · Steps 8/36.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages. Steps nest under an item (two-space indent) once its first
 step merges; the item box ticks when all steps are done.
@@ -131,7 +131,6 @@ step merges; the item box ticks when all steps are done.
   - [ ] FW-BI4 Interpreter fw::vm: cells, arena, builtins, fmt, totality, budget, fallback counters
   - [ ] FW-BI5 Section write + decode + validate (TYPE..A11Y); deps derivation; interface hash
   - [ ] FW-BI6 STYL/TOKN/THEM/ASST write + decode + validate; mode index; degrade rules
-  - [ ] FW-BI7 = FW-C step 8: IR to writer, SMAP, `ptah build` emits .uib, `ptah bundle dump|verify`
   - [ ] FW-BI8 Load pipeline fw::bundle::load + 1e6 mutation fuzz + phase-end security review
 - [ ] FW-E generators C/C3/C++ (early; after FW-B, E-A design)
 - [ ] FW-A host surface over engine ABI — framework-abi.md (after E-A2)
