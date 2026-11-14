@@ -125,5 +125,19 @@ class FloorProbeLog(unittest.TestCase):
         self.assertTrue(any('qpc_ns' in e for e in check(missing, 'dx12')))
 
 
+class DescriptorBoundMirrorTest(unittest.TestCase):
+    """L4a: P-wg must request the engine's descriptor heap bound, or floor vs engine is not like for like."""
+
+    def test_probe_mirrors_engine_bound(self):
+        import re
+        engine = (ROOT/'src/render/wgpu/descriptor_budget.c3').read_text(encoding='utf-8')
+        probe = (ROOT/'tests/platform/windows/wgpu_floor_probe.c').read_text(encoding='utf-8')
+        engine_bound = re.findall(r'^const uint NON_SAMPLER_BINDINGS\b[^=]*=(\d+);', engine, re.M)
+        probe_bound = re.findall(r'^#define FLOOR_NON_SAMPLER_BINDINGS (\d+)u$', probe, re.M)
+        self.assertEqual(len(engine_bound), 1, 'engine bound not found as one integer literal')
+        self.assertEqual(len(probe_bound), 1, 'probe bound not found as one integer literal')
+        self.assertEqual(engine_bound[0], probe_bound[0], 'P-wg descriptor bound drifted from the engine')
+
+
 if __name__ == '__main__':
     unittest.main()
