@@ -123,14 +123,18 @@ wgpu → rhi map (all 58 entry points):
   - slangc GitHub release v2026.22 (2026-11-10, weekly cadence;
     https://api.github.com/repos/shader-slang/slang/releases). License Apache-2.0 WITH LLVM-exception
     (https://github.com/shader-slang/slang/blob/master/LICENSE).
-  - DXC v1.9.2609 `dxcompiler.dll` (NCSA, https://github.com/microsoft/DirectXShaderCompiler/blob/main/LICENSE.TXT).
+  - DXC v1.9.2609 `dxcompiler.dll` (package carries NCSA + MIT + Microsoft license terms "solely for use on
+    Windows" — treat as both; build-time only, never shipped). Exact files, hashes, bootstrap diff: gpu-rhi-r1.1-pins.md.
   - Both get a sha256 in `dependencies.json` (pattern `:1-11`) and are bootstrapped to `.local/toolchain/`.
   - Evidence ran on slangc 2026.1 from Vulkan SDK 1.4.341.1 → R1.1 re-runs the evidence on the pin.
 - DXIL needs downstream DXC (https://github.com/shader-slang/slang/blob/master/docs/user-guide/08-compiling.md).
-  - Isolated run without dxcompiler.dll → "failed to load downstream compiler 'dxc'".
+  - Isolated run (clean PATH) without dxcompiler.dll → "failed to load downstream compiler 'dxc'". With a dirty PATH
+    (Vulkan SDK Bin) slangc silently loads another dxcompiler/slang-glslang → different bytes → build-shaders.py
+    runs slangc with PATH = shader dir + System32, `-dxc-path <dir>`, and checks all 5 tool hashes vs the lock.
   - **No dxil.dll**: DXC has had internal validator hashing since v1.8.2502/2505
     (https://github.com/microsoft/DirectXShaderCompiler/releases).
-  - D3D12 accepted Slang DXIL built without dxil.dll (Present S_OK, non-zero hash). Slang warning 52001 is noise.
+  - D3D12 accepted Slang DXIL built without dxil.dll (Present S_OK, non-zero hash). Warning 52001 appears only when dxc fails to load (then fatal
+    anyway) → `-warnings-as-errors all` is safe.
   - Profile `sm_6_0` (`ps_5_1` rejected by dxc).
 - Targets: DXIL (D3D12), SPIR-V (Vulkan + wgpu oracle via `WGPUShaderSourceSPIRV`, `webgpu.h:949`).
   **WGSL output unused**:
