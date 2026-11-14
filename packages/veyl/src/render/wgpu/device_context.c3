@@ -17,7 +17,7 @@ struct DeviceContext @private
     InstanceFactory factory;
     w::WGPUBackendType requested_backend;
     ulong identity;
-    uint thread,references;
+    uint thread,references,non_sampler_bindings;
     bool subpixel_enabled,force_no_subpixel,pooled;
 }
 // Each UI thread owns its list. Backend callbacks touch only errors in the
@@ -32,6 +32,7 @@ fn void? new_device_context(State* state,w::WGPUBackendType backend,InstanceFact
     context.thread=state.thread;context.references=1;
     context.identity=next_device_identity++;context.factory=factory;
     context.requested_backend=backend;context.force_no_subpixel=state.force_no_subpixel;
+    context.non_sampler_bindings=state.non_sampler_bindings;
     state.context=context;
     context.instance=factory?factory():w::wgpuCreateInstance(null);
     state.instance=context.instance;
@@ -82,7 +83,7 @@ fn void clear_device_aliases(State* state) @private
 // never stop existing windows drawing; this is admission policy only.
 fn bool matching_device_context(DeviceContext* context,State* state,w::WGPUBackendType backend,InstanceFactory factory) @private =>
     context.thread==state.thread && context.requested_backend==backend && context.factory==factory &&
-    context.force_no_subpixel==state.force_no_subpixel && !context.errors.load() && !context.lost.load();
+    context.force_no_subpixel==state.force_no_subpixel && context.non_sampler_bindings==state.non_sampler_bindings && !context.errors.load() && !context.lost.load();
 fn void? pin_device_context(State* state,DeviceContext* context) @private
 {
     if(state.context || context.thread!=state.thread || state.thread!=platform::thread_id())return WRONG_THREAD~;

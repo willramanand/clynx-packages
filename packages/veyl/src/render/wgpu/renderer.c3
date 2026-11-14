@@ -36,6 +36,7 @@ struct State @private
     w::WGPUQueue queue;
     w::WGPURenderPipeline pipeline, subpixel_pipeline;
     bool subpixel_enabled, force_no_subpixel;
+    uint non_sampler_bindings; // test seam: 0 = engine bound (descriptor_budget.c3)
     w::WGPUBuffer buffer;
     w::WGPUTexture atlas;
     w::WGPUTextureView atlas_view;
@@ -317,6 +318,8 @@ fn void? initialize_device(State* state,w::WGPUBackendType backend=w::BACKEND_TY
     w::WGPUFeatureName dual_source=w::FEATURE_NAME_DUAL_SOURCE_BLENDING;
     state.subpixel_enabled=!state.force_no_subpixel && w::wgpuAdapterHasFeature(state.adapter,dual_source)!=0;
     if (state.subpixel_enabled) { device.requiredFeatureCount=1; device.requiredFeatures=&dual_source; }
+    w::WGPULimits limits; w::WGPUNativeLimits native_limits;
+    device.requiredLimits = required_limits(&limits, &native_limits, state.non_sampler_bindings);
     device.uncapturedErrorCallbackInfo.callback = &gpu_error;
     device.uncapturedErrorCallbackInfo.userdata1 = state.context;
     device.deviceLostCallbackInfo.callback = &device_lost;
@@ -565,6 +568,10 @@ fn void? submit_frame(State* state,Frame* frame) @private
 {
     frame.commands = w::wgpuCommandEncoderFinish(frame.encoder, null);
     if (!frame.commands) return RENDER_FAILED~;
+    // wgpu-native aborts the process when a submit fails. A device lost since
+    // the frame began (e.g. a full descriptor heap, which wgpu-core treats as
+    // out of memory and loses the device) reports its callback by Finish.
+    if (state.context.lost.load()) return RENDER_FAILED~;
     w::wgpuQueueSubmit(state.queue, 1, &frame.commands);
 }
 
