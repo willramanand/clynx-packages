@@ -3,10 +3,11 @@
 #   . "$PSScriptRoot/lib/quiet-gate.ps1"
 #   if (Invoke-QuietGate $PSCommandPath $MyInvocation.PSCommandPath $PSBoundParameters) { return }
 # so a top-level run re-runs the same script in a child pwsh, keeps its output (c3c, cargo, unit tests, Write-Host)
-# in build/gate-logs/<script>.log and prints one summary line on success. On failure it throws, with the tail of the
-# output and the log path in the message, so a failing gate still shows its failure and `pwsh -File` / in-process
-# callers still see the same non-zero exit / terminating error. What a gate checks is untouched: the child runs the
-# unmodified script.
+# in build/gate-logs/<script>.log (ANSI colour codes stripped) and prints one summary line on success. On failure it
+# replays the tail of the output on the streams it came from. Under `pwsh -File` it then exits with the child's own
+# exit code; called in-process it throws a terminating error instead (an in-process call has no exit code to forward,
+# and `exit` would close the caller's shell), and on success it leaves $LASTEXITCODE at 0. What a gate checks is
+# untouched: the child runs the unmodified script.
 # Runs raw (full output, no child) when: -Verbose is passed, PTAH_GATE_VERBOSE is set, the script is called from
 # another script (the outer gate summarises), or this is already the child (PTAH_GATE_CHILD).
 
@@ -28,7 +29,7 @@ function Invoke-QuietGate {
     $savedChild = $env:PTAH_GATE_CHILD
     $env:PTAH_GATE_CHILD = '1'
     try {
-        & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $Script @arguments 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { [void]$errors.Add($lines.Count) }; $lines.Add("$_") }
+        & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $Script @arguments 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { [void]$errors.Add($lines.Count) }; $lines.Add(("$_" -replace '\x1b\[[0-9;]*m', '')) }
         $code = $LASTEXITCODE
     } finally {
         $env:PTAH_GATE_CHILD = $savedChild
@@ -60,5 +61,6 @@ function Invoke-QuietGate {
     }
     $summary = (@($lines | Where-Object { $_.Trim() } | Select-Object -Last 6) | ForEach-Object { $_.Trim() }) -join ' | '
     if ($summary.Length -gt 600) { $summary = $summary.Substring($summary.Length - 600) }
+    if ([Environment]::CommandLine -match '(?i)\s-(f|file)\s') { exit $code }  # `pwsh -File gate.ps1`: same exit code as a raw run
     throw "FAIL $name (exit $code): $summary"
 }

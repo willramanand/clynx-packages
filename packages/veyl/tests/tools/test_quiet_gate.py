@@ -11,13 +11,15 @@ POWERSHELL = shutil.which('pwsh')
 
 FIXTURE = '''# fixture gate
 [CmdletBinding()]
-param([switch]$Fail, [string]$Label = 'none', [int]$Lines = 30)
+param([switch]$Fail, [string]$Label = 'none', [int]$Lines = 30, [int]$ExitCode = 0)
 . "$PSScriptRoot/lib/quiet-gate.ps1"
 if (Invoke-QuietGate $PSCommandPath $MyInvocation.PSCommandPath $PSBoundParameters) { return }
 $VerbosePreference = 'SilentlyContinue'
 1..$Lines | ForEach-Object { Write-Host "noise line $_" }
 cmd /c "echo native stdout & echo native stderr 1>&2"
 Write-Host "label=$Label"
+[Console]::Out.WriteLine("$([char]27)[31;1mcolored$([char]27)[0m")
+if ($ExitCode) { exit $ExitCode }
 if ($Fail) { throw 'fixture gate exploded' }
 Write-Host 'fixture gate passed'
 '''
@@ -75,6 +77,21 @@ class QuietGate(unittest.TestCase):
         self.assertIn('earlier lines hidden', result.stdout)
         self.assertNotIn('noise line 2\n', result.stdout)  # bounded tail, not the whole 200 lines
         self.assertIn('noise line 1', (self.root / 'build/gate-logs/gate.log').read_text())
+
+    def test_exit_code_of_the_gate_is_forwarded_under_pwsh_file(self):
+        quiet = self.gate('-ExitCode', '4')
+        raw = self.gate('-ExitCode', '4', env={**self.env, 'PTAH_GATE_VERBOSE': '1'})
+        self.assertEqual(raw.returncode, 4)
+        self.assertEqual(quiet.returncode, 4, quiet.stdout + quiet.stderr)
+        self.assertIn('FAIL gate (exit 4', quiet.stdout)
+
+    def test_ansi_colour_codes_are_stripped_from_the_log_and_the_failure_output(self):
+        result = self.gate('-Fail')
+        log = (self.root / 'build/gate-logs/gate.log').read_text()
+        self.assertIn('colored', log)
+        self.assertNotIn(chr(27), log)
+        self.assertNotIn(chr(27) + '[31;1mcolored', result.stdout)
+        self.assertIn('colored', result.stdout)
 
     def test_verbose_runs_raw_with_full_output(self):
         result = self.gate('-Verbose', '-Lines', '12')
