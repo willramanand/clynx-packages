@@ -440,7 +440,7 @@ Runner `tools/check-framework-bundle.ps1 [-Fast] [-Unchecked] [-Mutation]`.
 Files: `framework/bundle/primitives.json` (data), `framework/bundle/vocab.lock.json` (append-only id record),
 `tools/gen-fw-vocab.py` (stdlib, `python -I`) → `framework/bundle/vocab_gen.c3` (committed), hand-written
 `framework/bundle/vocab.c3`; module `fw::bundle::vocab` (imports std + `fw::bundle` only). Tests
-`tests/tools/test_fw_vocab.py` (42), `tests/framework/bundle/vocab/vocab_checks.c3` (wired in `main.c3`).
+`tests/tools/test_fw_vocab.py` (45), `tests/framework/bundle/vocab/vocab_checks.c3` (wired in `main.c3`).
 `tools/check-framework-bundle.ps1` runs `gen-fw-vocab.py --check` before compiling.
 - Tables (rows, 1.0): element 16, attr 19, event 16 (+ typed args), bindable 4 (D6), style_prop 77 (kind, units mask,
   degrade, engine fields), unit 8, state 6, media 3, role 182, a11y_prop 15, builtin 20; 145 nested values (attr enums,
@@ -457,7 +457,11 @@ Files: `framework/bundle/primitives.json` (data), `framework/bundle/vocab.lock.j
   1.0 unreleased) reject new rows stamped with a frozen minor. Generator appends new rows to the lock; `--check` never
   writes; a malformed lock (entry shape, frozen, versions) → generator error, never a traceback.
 - Width caps (encoding operands): builtin ≤ 256 (CALL u8), a11y enum values ≤ 256 (A11Y `u8 live`), every other
-  table / value list ≤ 65,536 (u16), since ≤ 255, unit ≤ 32 (u32 mask).
+  table / value list ≤ 65,536 (u16), since ≤ 255, unit ≤ 32 (u32 mask). Offset / count arrays are `uint`, so a
+  list at its cap still emits. Each cap has a committed red test with its edge green: builtin 257, aria-live values
+  256 / 257, unit 32 / 33, attr `axis` values 65,536 / 65,537, since 256; each fails with its guard removed.
+- `vocab_gen.c3` + `vocab.lock.json` are `eol=lf` (`.gitattributes`): the golden test byte-compares them, and a
+  `core.autocrlf=true` checkout otherwise gets CRLF (golden red on such a clone before the attribute, green after).
 - Engine drift (names as data, D22; files read as text): `engine_enums` maps alias → `path#Enum`. Table/row `mirror`
   → active names == kebab of the engine enum (role table ↔ `Role`, aria-live values ↔ `Live`). Every `engine`
   `Enum.MEMBER` (style fields, cursor/align/… keywords, listener kinds, a11y properties) must exist. FW-D may build
@@ -477,7 +481,7 @@ Files: `framework/bundle/primitives.json` (data), `framework/bundle/vocab.lock.j
     since past reader minor, new row in a frozen minor, id gap, duplicate name, lexical, unknown reference, unknown
     unit/degrade, decreasing since, constant collision, stale `vocab_gen.c3`, missing lock, since moved with the
     reader minor raised (lock guard alone), element attr / event removed, new required attr, style unit removed,
-    degrade changed, table version changed, malformed lock entries / versions, 257 builtins, since 256. Drift:
+    degrade changed, table version changed, malformed lock entries / versions, cap overflows (see width caps). Drift:
     engine `CHECK_BOX` → `CHECKBOX` (renamed-role fixture red both ways), added engine role, `Field.WIDTH` rename,
     `Live` member removed, `CursorStyle.POINTING_HAND` rename, listener enum renamed. Retire + append makes the renamed
     role green again. The 11 review-fix guards failed against the pre-fix generator + lock.
@@ -510,7 +514,8 @@ Files: `framework/bundle/primitives.json` (data), `framework/bundle/vocab.lock.j
 - Deviation: no `config/targets.json` / `check-portable` wiring (fw/c1 owns framework target wiring). `tools/check.ps1`
   runs `tests/tools` (includes `--check` on the repo) but not the C3 suite; lead folds the runner in.
 - Gates (2026-11-13, after review fixes): `-Fast` / `-O1 --safe=yes` / `-O1 --safe=no` 348/348 (151 step 1 + 197
-  vocab); mutation `-O0` + `-O1` 62/62 red; `tests/tools` 207 OK; `check-layers` 0; `check-portable -Fast` pass.
+  vocab); mutation `-O0` + `-O1` 62/62 red; `tests/tools` 210 OK; `check-layers` 0; `check-portable -Fast` pass.
+  `test_fw_vocab` 45/45 on a `core.autocrlf=true` clone.
 
 ## Edits for lead (with this doc)
 - `ROADMAP.md:80` tick FW-BD on approval; add box "FW-BD impl steps 1-6, 8 (framework-bundle.md, B7)"; FW-C box notes
