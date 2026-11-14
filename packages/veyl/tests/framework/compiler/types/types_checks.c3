@@ -295,6 +295,19 @@ fn void cost_bounds()
             }
         }
     }
+    // `>` / `>=` have no opcode: operands are emitted swapped into LT / LE (framework-bundle.md ISA), so the depth is
+    // max(d(r), 1 + d(l)). min(n, n) has depth 2: `min > 1` = 3 but `min < 1` = 2, and the mirrored forms flip.
+    String[8] forms = { "min(n, n) > 1", "min(n, n) >= 1", "min(n, n) < 1", "min(n, n) <= 1",
+                        "1 > min(n, n)", "1 >= min(n, n)", "1 < min(n, n)", "1 <= min(n, n)" };
+    uint[8] depths = { 3, 3, 2, 2, 2, 2, 3, 3 };
+    foreach (k, form : forms)
+    {
+        Run r = check_text(string::tformat("@ui 1\n@component t.Swap\n@prop i64 n\n@derived bool a = %s\n", form));
+        defer r.free();
+        expect_clean(form, &r);
+        CodeUnit* u = unit_of(&r, DERIVED);
+        expect(u && u.max_stack == depths[k], string::tformat("%s: stack %d (got %d)", form, depths[k], u ? u.max_stack : 0));
+    }
 }
 
 fn void string_bounds()

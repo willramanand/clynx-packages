@@ -252,6 +252,7 @@ comparison raised by one or check removed) and `check-framework.ps1 -Fast` re-ru
 | records / fields / content slots / slots / events / event args `+ 1` | each cap: limit+1 must report UI2601 |
 | instrs `+ 1` | 4097 instructions must report UI2501 |
 | stack `+ 1` | expression + handler stack 65 must report UI2501 |
+| `GT` / `GE` swap case removed (default rule) | `min(n, n) > 1` / `>=` stack 3, mirrored `1 > min(n, n)` / `>=` stack 2 |
 | spec width `+ 1` | spec `065d`, `.65f` rejected |
 | spec leading-zero rule removed | spec `.05f`, `.00f` rejected |
 | checker walk depth guard removed | **stays green**: unreachable from source (UI1904 caps expression height at 64 and is fatal, so the gate skips the checker); kept as defense in depth, not red-provable without hand-built ASTs |
