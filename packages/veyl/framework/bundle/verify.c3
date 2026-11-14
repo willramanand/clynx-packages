@@ -46,6 +46,12 @@ struct CodeEnv
 	uint own_event_count;
 	uint row_depth;
 	uint[MAX_EACH_NESTING] row_records;
+	// What the code's single user expects (step 5 fills these from the real user, never from the DESC):
+	// kind (EXPR for a binding / derived slot, HANDLER for ONEV), result type word (EXPR), arg_schema (HANDLER:
+	// the ONEV event's schema). A DESC that disagrees would let the VM read past the real args or results.
+	char want_kind;
+	uint want_result;
+	uint want_arg_schema;
 }
 
 // ---- Scratch (S-c): one block per load, reused for every code -------------
@@ -262,6 +268,7 @@ fn bool Verifier.check_desc(&self, char[] all)
 	CodeEnv* env = self.env;
 	if (c.kind > CODE_KIND_HANDLER && self.dreject(CODE_DESC_KIND, UNSUPPORTED, UI5140_CODE_DESC, 8, "DESC kind unknown")) return false;
 	self.kind_bit = c.kind == CODE_KIND_HANDLER ? IN_HANDLER : IN_EXPR;
+	if (c.kind != env.want_kind && self.dreject(CODE_DESC_WANT_KIND, BUNDLE_INVALID, UI5140_CODE_DESC, 8, "DESC kind differs from its user")) return false;
 	if (c.flags && self.dreject(CODE_DESC_FLAGS, UNSUPPORTED, UI5140_CODE_DESC, 11, "DESC flags nonzero")) return false;
 	if (c.comp != env.comp && self.dreject(CODE_DESC_COMP, BUNDLE_INVALID, UI5140_CODE_DESC, 16, "DESC comp is not its user's component")) return false;
 	ulong end;
@@ -282,10 +289,12 @@ fn bool Verifier.check_desc(&self, char[] all)
 	if (c.kind == CODE_KIND_EXPR)
 	{
 		if (!self.check_type(c.result_type, SUB_CODE_DESC, 12)) return false;
+		if (c.result_type != env.want_result && self.dreject(CODE_DESC_WANT_RESULT, BUNDLE_INVALID, UI5149_RESULT, 12, "DESC result_type differs from its user")) return false;
 		if (c.arg_schema != ARG_SCHEMA_NONE && self.dreject(CODE_ARG_SCHEMA_EXPR, BUNDLE_INVALID, UI5154_EFFECTS, 20, "expression arg_schema is not NONE")) return false;
 		return true;
 	}
 	if (c.result_type && self.dreject(CODE_DESC_HANDLER_RESULT, BUNDLE_INVALID, UI5149_RESULT, 12, "handler result_type nonzero")) return false;
+	if (c.arg_schema != env.want_arg_schema && self.dreject(CODE_DESC_WANT_SCHEMA, BUNDLE_INVALID, UI5154_EFFECTS, 20, "DESC arg_schema differs from its user's event")) return false;
 	return self.resolve_args();
 }
 
@@ -501,7 +510,7 @@ fn uint Verifier.field_type(&self, uint record_word, uint f)
 	FieldRange r = env.records[rec];
 	if (f >= r.count)
 	{
-		if (self.ireject(CODE_OPERAND_FIELD, UI5142_OPERAND, "field index past the record")) self.failed = true;
+		self.ireject(CODE_OPERAND_FIELD, UI5142_OPERAND, "field index past the record");
 		return TYPE_POISON;
 	}
 	ulong at = (ulong)r.first + f;
@@ -734,6 +743,7 @@ fn bool Verifier.emit_event(&self, ushort ev, char n)
 	{
 		ulong at = (ulong)r.first + i - 1;
 		uint want = i - 1 < r.count && at < env.event_args.len ? env.event_args[at] : TYPE_POISON;
+		if (is_list_word(want) && self.ireject(CODE_LIST_USE, UI5144_STACK_TYPE, "list / model passed as an EMIT arg")) return false;
 		if (!self.pop_exact(want)) return false;
 	}
 	return self.effect();

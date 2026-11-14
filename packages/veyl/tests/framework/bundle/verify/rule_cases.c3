@@ -46,6 +46,9 @@ fn void verify_cases(VCaseList* l)
 	l.add("expr arg_schema set", &c_arg_schema_expr, CODE_ARG_SCHEMA_EXPR, BUNDLE_INVALID, bundle::UI5154_EFFECTS);
 	l.add("arg_schema vocab event unknown", &c_arg_schema_vocab, CODE_ARG_SCHEMA_VOCAB, UNSUPPORTED, bundle::UI5154_EFFECTS);
 	l.add("arg_schema EVNT out of range", &c_arg_schema_event, CODE_ARG_SCHEMA_EVENT, BUNDLE_INVALID, bundle::UI5154_EFFECTS);
+	l.add("desc kind differs from user", &c_want_kind, CODE_DESC_WANT_KIND, BUNDLE_INVALID, bundle::UI5140_CODE_DESC);
+	l.add("desc result differs from user", &c_want_result, CODE_DESC_WANT_RESULT, BUNDLE_INVALID, bundle::UI5149_RESULT);
+	l.add("arg_schema 7-arg vocab, user 0 args", &c_want_schema, CODE_DESC_WANT_SCHEMA, BUNDLE_INVALID, bundle::UI5154_EFFECTS);
 	// Decode
 	l.add("instrs differs from actual", &c_instr_count, CODE_INSTR_COUNT, BUNDLE_INVALID, bundle::UI5150_CODE_SIZE);
 	l.add("opcode past table", &c_opcode_unknown, CODE_OPCODE_UNKNOWN, UNSUPPORTED, bundle::UI5141_OPCODE);
@@ -77,6 +80,7 @@ fn void verify_cases(VCaseList* l)
 	l.add("FIELD on an optional record", &c_stack_type_field, CODE_STACK_TYPE, BUNDLE_INVALID, bundle::UI5144_STACK_TYPE);
 	l.add("list returned", &c_list_use, CODE_LIST_USE, BUNDLE_INVALID, bundle::UI5144_STACK_TYPE);
 	l.add("list wrapped", &c_list_use_wrap, CODE_LIST_USE, BUNDLE_INVALID, bundle::UI5144_STACK_TYPE);
+	l.add("list emitted", &c_list_use_emit, CODE_LIST_USE, BUNDLE_INVALID, bundle::UI5144_STACK_TYPE);
 	l.add("WRAP of an optional", &c_wrap_optional, CODE_WRAP_OPTIONAL, BUNDLE_INVALID, bundle::UI5144_STACK_TYPE);
 	l.add("EQ_H across handle kinds", &c_eq_handle, CODE_EQ_HANDLE, BUNDLE_INVALID, bundle::UI5144_STACK_TYPE);
 	l.add("EQ_O on a record", &c_eq_record, CODE_EQ_RECORD, BUNDLE_INVALID, bundle::UI5144_STACK_TYPE);
@@ -126,6 +130,44 @@ fn Outcome rx(char[] code, ushort instrs, char max_stack, uint result)
 	CodeDesc d = { .bytes = (ushort)code.len, .instrs = instrs, .kind = bundle::CODE_KIND_EXPR, .max_stack = max_stack,
 		.result_type = result, .comp = TEST_COMP, .arg_schema = bundle::ARG_SCHEMA_NONE };
 	return verify_one(code, d);
+}
+
+<* DESC ↔ user match: the DESC is self-consistent, but its single user expects something else. *>
+fn Outcome c_want_kind()
+{
+	CodeBuilder* b = fresh();
+	b.emit(bundle::OP_END);
+	CodeOut o = built(b);
+	CodeDesc d = handler_desc(o);
+	CodeEnv env = test_env();
+	want_desc(&env, &d);
+	env.want_kind = bundle::CODE_KIND_EXPR;
+	return verify_in(o.bytes, d, &env);
+}
+
+fn Outcome c_want_result()
+{
+	CodeOut o = simple_bool();
+	CodeDesc d = expr_desc(o, bundle::TYPE_B);
+	CodeEnv env = test_env();
+	want_desc(&env, &d);
+	env.want_result = bundle::TYPE_S;
+	return verify_in(o.bytes, d, &env);
+}
+
+<* The ONEV event takes 0 args, the DESC names pointer_down (7 args) and the code reads arg 6 (meta). *>
+fn Outcome c_want_schema()
+{
+	CodeBuilder* b = fresh();
+	b.emit(bundle::OP_ARG, 6);
+	b.emit(bundle::OP_STORE, SL_ON);
+	b.emit(bundle::OP_END);
+	CodeOut o = built(b);
+	CodeDesc d = handler_desc(o, bundle::ARG_SCHEMA_VOCAB | vocab::EVENT_POINTER_DOWN);
+	CodeEnv env = test_env();
+	want_desc(&env, &d);
+	env.want_arg_schema = EV_CLICKED;
+	return verify_in(o.bytes, d, &env);
 }
 
 <* A valid expression `on` → RET, for DESC-field fixtures. *>
@@ -449,6 +491,26 @@ fn Outcome c_list_use()
 	return ex(b, bundle::type_word(bundle::TYPE_L, REC_TILE));
 }
 
+<* An own event whose arg is a list: EMIT of a list value is refused like any other list use. *>
+fn Outcome c_list_use_emit()
+{
+	init_test_env();
+	FieldRange[4] events = { { 0, 1 }, { 1, 1 }, { 2, 2 }, { 4, 1 } };
+	uint[5] args = { bundle::TYPE_S, bundle::TYPE_S, bundle::TYPE_I, bundle::type_opt(bundle::TYPE_B),
+		bundle::type_word(bundle::TYPE_L, REC_TILE) };
+	CodeBuilder* b = fresh();
+	b.emit(bundle::OP_SLOT, SL_TILES);
+	b.emit(bundle::OP_EMIT, EV_CLICKED, 1);
+	b.emit(bundle::OP_END);
+	CodeOut o = built(b);
+	CodeDesc d = handler_desc(o);
+	CodeEnv env = test_env();
+	env.events = events[..];
+	env.event_args = args[..];
+	want_desc(&env, &d);
+	return verify_in(o.bytes, d, &env);
+}
+
 fn Outcome c_list_use_wrap()
 {
 	CodeBuilder* b = fresh();
@@ -619,7 +681,7 @@ fn Outcome c_type_desc_result()
 
 fn Outcome c_type_ref() => none_case(bundle::type_word(bundle::TYPE_S, 1, true), bundle::type_opt(bundle::TYPE_S));
 fn Outcome c_type_ref_handle() => none_case(bundle::type_word(bundle::TYPE_H, 0, true), bundle::type_opt(bundle::TYPE_S));
-fn Outcome c_type_ref_record() => none_case(bundle::type_word(bundle::TYPE_R, 3, true), bundle::type_opt(bundle::TYPE_S));
+fn Outcome c_type_ref_record() => none_case(bundle::type_word(bundle::TYPE_R, 2, true), bundle::type_opt(bundle::TYPE_S));
 fn Outcome c_type_opt_list() => none_case(bundle::type_word(bundle::TYPE_L, REC_TILE, true), bundle::type_opt(bundle::TYPE_S));
 fn Outcome c_type_not_optional() => none_case(bundle::TYPE_I, bundle::TYPE_I);
 

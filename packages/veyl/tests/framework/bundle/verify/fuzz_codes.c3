@@ -39,7 +39,12 @@ enum Gt : char
 	S,
 	SO,   // string?
 	IO,   // i64?
+	RO,   // R(tile)?
+	HO,   // H(icon)?
 }
+
+<* The handler being generated binds EV_CHANGED (I, B?), so ARG 0 / ARG 1 are in scope. *>
+bool g_args;
 
 struct Cost
 {
@@ -64,6 +69,8 @@ fn uint gt_word(Gt t)
 		case S: return bundle::TYPE_S;
 		case SO: return bundle::type_opt(bundle::TYPE_S);
 		case IO: return bundle::type_opt(bundle::TYPE_I);
+		case RO: return bundle::type_word(bundle::TYPE_R, REC_TILE, true);
+		case HO: return bundle::type_word(bundle::TYPE_H, S_ICON, true);
 	}
 }
 
@@ -178,7 +185,7 @@ fn Cost gen(Rng* r, CodeBuilder* b, Gt t, uint budget)
 	switch (t)
 	{
 		case B:
-			switch (leaf_only ? r.below(3) : r.below(16))
+			switch (leaf_only ? r.below(3) : r.below(19))
 			{
 				case 0:
 					b.emit(bundle::OP_PUSH_B, r.below(2));
@@ -249,14 +256,32 @@ fn Cost gen(Rng* r, CodeBuilder* b, Gt t, uint budget)
 					b.emit(bundle::OP_FIELD, 3);
 					b.emit(bundle::OP_EQ_H);
 					return bin(leaf(1), leaf(2), 1);
+				case 14:
+					Cost a = gen(r, b, F, sub);
+					Cost c = gen(r, b, F, sub);
+					b.emit(bundle::OP_EQ_F);
+					return bin(a, c, 1);
+				case 15:
+					Cost a = gen(r, b, r.one_in(2) ? RO : HO, sub);
+					b.emit(bundle::OP_HAS);
+					return { a.n + 1, a.d };
+				case 16:
+					Cost a = gen(r, b, HO, sub);
+					Cost c = gen(r, b, HO, sub);
+					b.emit(bundle::OP_EQ_O, gt_word(HO));
+					return bin(a, c, 1);
 				default:
 					return gen_ternary(r, b, B, sub);
 			}
 		case I:
-			switch (leaf_only ? r.below(3) : r.below(10))
+			switch (leaf_only ? r.below(3) : r.below(11))
 			{
 				case 0:
 					b.emit(bundle::OP_PUSH_I, r.below(4));
+					return leaf(1);
+				case 9:
+					// handler arg (EV_CHANGED arg 0: I)
+					if (g_args) { b.emit(bundle::OP_ARG, 0); } else { b.emit(bundle::OP_PUSH_I, 1); }
 					return leaf(1);
 				case 1:
 					b.emit(bundle::OP_SLOT, SL_COUNT);
@@ -382,6 +407,11 @@ fn Cost gen(Rng* r, CodeBuilder* b, Gt t, uint budget)
 					Cost a = gen(r, b, S, sub);
 					b.emit(bundle::OP_WRAP);
 					return { a.n + 1, a.d };
+				case 4:
+					// maybe_tile?.label = OFIELD 1
+					Cost a = gen(r, b, RO, sub);
+					b.emit(bundle::OP_OFIELD, 1);
+					return { a.n + 1, a.d };
 				default:
 					return gen_ternary(r, b, SO, sub);
 			}
@@ -401,13 +431,47 @@ fn Cost gen(Rng* r, CodeBuilder* b, Gt t, uint budget)
 				default:
 					return gen_ternary(r, b, IO, sub);
 			}
+		case RO:
+			switch (leaf_only ? r.below(2) : r.below(4))
+			{
+				case 0:
+					b.emit(bundle::OP_SLOT, SL_MAYBE_TILE);
+					return leaf(1);
+				case 1:
+					b.emit(bundle::OP_PUSH_NONE, gt_word(RO));
+					return leaf(1);
+				case 2:
+					b.emit(bundle::OP_SLOT, SL_TILE);
+					b.emit(bundle::OP_WRAP);
+					return leaf(2);
+				default:
+					return gen_ternary(r, b, RO, sub);
+			}
+		case HO:
+			switch (leaf_only ? 0 : r.below(4))
+			{
+				case 0:
+					b.emit(bundle::OP_PUSH_NONE, gt_word(HO));
+					return leaf(1);
+				case 1:
+					b.emit(bundle::OP_SLOT, SL_ICON);
+					b.emit(bundle::OP_WRAP);
+					return leaf(2);
+				case 2:
+					b.emit(bundle::OP_ROW, 0);
+					b.emit(bundle::OP_FIELD, 3);
+					b.emit(bundle::OP_WRAP);
+					return leaf(3);
+				default:
+					return gen_ternary(r, b, HO, sub);
+			}
 	}
 }
 
-<* One handler statement: assign own @state, emit own event, or if/else (JF + JMP default). *>
+<* One handler statement: assign own @state, emit own event, if (cond + JF + then) or if/else (+ JMP + else). *>
 fn Cost gen_stmt(Rng* r, CodeBuilder* b, uint budget, bool allow_if)
 {
-	switch (allow_if ? r.below(4) : r.below(3))
+	switch (allow_if ? r.below(5) : r.below(3))
 	{
 		case 0:
 			ushort[*] slots = { SL_COUNT, SL_ON, SL_RATIO, SL_MAYBE_S, SL_MAYBE_I };
@@ -421,7 +485,13 @@ fn Cost gen_stmt(Rng* r, CodeBuilder* b, uint budget, bool allow_if)
 			Cost c = { 1, 0 };
 			Cost a = gen(r, b, ev == EV_TOGGLED ? S : I, budget);
 			c = { c.n + a.n, umax(c.d, a.d) };
-			if (ev == EV_CHANGED)
+			if (ev == EV_CHANGED && g_args && r.one_in(2))
+			{
+				// re-emit the handler's own B? arg
+				b.emit(bundle::OP_ARG, 1);
+				c = { c.n + 1, umax(c.d, 2) };
+			}
+			else if (ev == EV_CHANGED)
 			{
 				Cost w = gen(r, b, B, budget);
 				b.emit(bundle::OP_WRAP);
@@ -432,6 +502,13 @@ fn Cost gen_stmt(Rng* r, CodeBuilder* b, uint budget, bool allow_if)
 		case 2:
 			b.emit(bundle::OP_EMIT, EV_CLICKED, 0);
 			return { 1, 0 };
+		case 3:
+			uint l_end = b.label();
+			Cost c = gen(r, b, B, budget);
+			b.jump(bundle::OP_JF, l_end);
+			Cost x = gen_stmt(r, b, budget, false);
+			b.bind(l_end);
+			return branch(c, x, 1);
 		default:
 			uint l_else = b.label();
 			uint l_end = b.label();
@@ -461,10 +538,12 @@ fn void property_checks()
 	uint built_n;
 	uint max_instrs;
 	uint handlers;
+	bool[bundle::OP_COUNT] seen;
 	for (uint it = 0; it < iters; it++)
 	{
 		CodeBuilder* b = fresh();
 		bool handler = r.one_in(4);
+		g_args = handler && r.one_in(2);
 		Gt t = Gt::from_ordinal(r.below(Gt::values.len));
 		Cost c;
 		if (handler)
@@ -493,12 +572,15 @@ fn void property_checks()
 		built_n++;
 		if (handler) handlers++;
 		if (o.instrs > max_instrs) max_instrs = o.instrs;
+		for (usz pc = 0; pc < o.bytes.len; pc += bundle::instr_bytes(o.bytes[pc])) seen[o.bytes[pc]] = true;
 		if (o.instrs != c.n || o.max_stack != c.d)
 		{
 			if (bad_cost++ < 5) io::printfn("  property %d: encoder %d / %d, cost rule %d / %d", it, o.instrs, o.max_stack, c.n, c.d);
 			continue;
 		}
-		CodeDesc desc = handler ? handler_desc(o, bundle::ARG_SCHEMA_VOCAB | vocab::EVENT_CLICK, 2) : expr_desc(o, gt_word(t), 2);
+		uint schema = g_args ? EV_CHANGED : bundle::ARG_SCHEMA_VOCAB | vocab::EVENT_CLICK;
+		CodeDesc desc = handler ? handler_desc(o, schema, 2) : expr_desc(o, gt_word(t), 2);
+		want_desc(&env, &desc);
 		if (bundle::verify_code(o.bytes, it, &desc, &env, &s, &d) != OK)
 		{
 			if (bad_verify++ < 5)
@@ -521,7 +603,16 @@ fn void property_checks()
 			}
 		}
 	}
+	g_args = false;
 	io::printfn("  property: %d codes (%d handlers), largest %d instrs", built_n, handlers, max_instrs);
+	uint unseen;
+	for (char op = 1; op < bundle::OP_COUNT; op++)
+	{
+		if (seen[op]) continue;
+		unseen++;
+		io::printfn("  property: opcode %s never generated", bundle::OPS[op].name);
+	}
+	check(unseen == 0, "property: every opcode generated");
 	check(bad_cost == 0, "property: encoder count + depth == cost rule");
 	check(bad_verify == 0, "property: well-typed codes verify OK");
 	check(bad_cap == 0, "property: max_stack - 1 → UI5145");
@@ -660,6 +751,18 @@ fn usz mutate_code(Rng* r, char[] src, char[] buf)
 	return len;
 }
 
+<* Sometimes the user expects something else than the DESC claims (kind, result word, arg_schema). *>
+fn void fuzz_want(Rng* r, CodeEnv* env)
+{
+	if (!r.one_in(16)) return;
+	switch (r.below(3))
+	{
+		case 0: env.want_kind = (char)r.below(2);
+		case 1: env.want_result = FUZZ_TYPES[r.below(FUZZ_TYPES.len)];
+		default: env.want_arg_schema = r.one_in(2) ? bundle::ARG_SCHEMA_VOCAB | r.below(20) : r.below(7);
+	}
+}
+
 <* One fuzz case: verify, timed; the blob may carry the code at an offset or be shorter than DESC claims. *>
 fn void fuzz_one(Rng* r, char[] code, CodeDesc* d, CodeEnv* env, VerifyScratch* s, FuzzStats* st, char[] blob)
 {
@@ -689,6 +792,8 @@ fn FuzzStats fuzz_random(uint n, VerifyScratch* s)
 		CodeDesc d;
 		random_desc(&r, &d, len);
 		d.instrs = r.one_in(10) ? (ushort)r.below(70) : count_instrs(buf[:len]);
+		want_desc(&env, &d);
+		fuzz_want(&r, &env);
 		fuzz_one(&r, buf[:len], &d, &env, s, &st, blob[..]);
 	}
 	return st;
@@ -720,6 +825,7 @@ fn void build_seed_pool(SeedPool* p)
 		CodeBuilder* b = fresh();
 		Gt t = Gt::from_ordinal(r.below(Gt::values.len));
 		bool handler = r.one_in(3);
+		g_args = handler && r.one_in(2);
 		if (handler)
 		{
 			gen_stmt(&r, b, 2, true);
@@ -736,9 +842,11 @@ fn void build_seed_pool(SeedPool* p)
 		if (o.bytes.len > FUZZ_BUF - 8) continue;
 		p.code[p.count][:o.bytes.len] = o.bytes[..];
 		p.len[p.count] = o.bytes.len;
-		p.desc[p.count] = handler ? handler_desc(o, bundle::ARG_SCHEMA_VOCAB | vocab::EVENT_CLICK, 2) : expr_desc(o, gt_word(t), 2);
+		uint schema = g_args ? EV_CHANGED : bundle::ARG_SCHEMA_VOCAB | vocab::EVENT_CLICK;
+		p.desc[p.count] = handler ? handler_desc(o, schema, 2) : expr_desc(o, gt_word(t), 2);
 		p.count++;
 	}
+	g_args = false;
 }
 
 fn FuzzStats fuzz_mutated(uint n, SeedPool* p, VerifyScratch* s)
@@ -753,6 +861,8 @@ fn FuzzStats fuzz_mutated(uint n, SeedPool* p, VerifyScratch* s)
 		uint k = r.below(p.count);
 		usz len = mutate_code(&r, p.code[k][:p.len[k]], buf[..]);
 		CodeDesc d = p.desc[k];
+		want_desc(&env, &p.desc[k]);
+		fuzz_want(&r, &env);
 		d.bytes = r.one_in(10) ? (ushort)r.below(600) : (ushort)len;
 		if (!r.one_in(4)) d.instrs = count_instrs(buf[:len]);
 		if (r.one_in(8))

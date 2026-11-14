@@ -28,7 +28,6 @@ String[16] test_strings = { "", "Count: ", "All off", " on", "Open ", " settings
 
 const uint REC_TILE = 0;     // {id S, label S, detail S?, icon H(icon), on B}
 const uint REC_ITEM = 1;     // {id I, name S}
-const uint REC_HOLDER = 2;   // {maybe R(tile)?, tiles L(tile), items M(item)}
 
 const ushort SL_COUNT = 0;        // I    @state
 const ushort SL_LABEL = 1;        // S    derived
@@ -46,8 +45,7 @@ const ushort SL_DND = 12;         // B    @prop (not storable)
 const ushort SL_MAYBE_I = 13;     // I?   @state
 const ushort SL_MAYBE_B = 14;     // B?   @state
 const ushort SL_MAYBE_F = 15;     // F?   @state
-const ushort SL_HOLDER = 16;      // R(holder) @prop
-const uint SLOT_COUNT = 17;
+const uint SLOT_COUNT = 16;
 
 const ushort EV_TOGGLED = 0;   // (S)
 const ushort EV_DETAILS = 1;   // (S)
@@ -60,8 +58,8 @@ char[(16 + 1) * 4] g_str_offs;
 uint g_str_total;
 uint[SLOT_COUNT] g_slot_types;
 SlotKind[SLOT_COUNT] g_slot_kinds;
-FieldRange[3] g_records;
-uint[10] g_field_types;
+FieldRange[2] g_records;
+uint[7] g_field_types;
 FieldRange[5] g_events;
 uint[5] g_event_args;
 bool g_env_ready;
@@ -84,15 +82,14 @@ fn void init_test_env()
 		bundle::TYPE_I, bundle::TYPE_S, bundle::TYPE_S, bundle::TYPE_B, bundle::TYPE_F, bundle::type_word(bundle::TYPE_L, REC_TILE), bundle::type_opt(bundle::TYPE_S),
 		bundle::type_word(bundle::TYPE_H, S_ICON), bundle::type_word(bundle::TYPE_H, S_ASSET), bundle::type_opt(tile), tile,
 		bundle::type_word(bundle::TYPE_M, REC_ITEM), bundle::TYPE_B, bundle::type_opt(bundle::TYPE_I), bundle::type_opt(bundle::TYPE_B),
-		bundle::type_opt(bundle::TYPE_F), bundle::type_word(bundle::TYPE_R, REC_HOLDER) };
+		bundle::type_opt(bundle::TYPE_F) };
 	g_slot_types = st;
 	SlotKind[SLOT_COUNT] sk = { STATE, DERIVED, PROP, STATE, STATE, PROP, STATE, PROP, PROP, PROP, PROP, PROP, PROP,
-		STATE, STATE, STATE, PROP };
+		STATE, STATE, STATE };
 	g_slot_kinds = sk;
-	g_records = { { 0, 5 }, { 5, 2 }, { 7, 3 } };
-	uint[10] ft = { bundle::TYPE_S, bundle::TYPE_S, bundle::type_opt(bundle::TYPE_S), bundle::type_word(bundle::TYPE_H, S_ICON), bundle::TYPE_B,
-		bundle::TYPE_I, bundle::TYPE_S,
-		bundle::type_opt(tile), bundle::type_word(bundle::TYPE_L, REC_TILE), bundle::type_word(bundle::TYPE_M, REC_ITEM) };
+	g_records = { { 0, 5 }, { 5, 2 } };
+	uint[7] ft = { bundle::TYPE_S, bundle::TYPE_S, bundle::type_opt(bundle::TYPE_S), bundle::type_word(bundle::TYPE_H, S_ICON), bundle::TYPE_B,
+		bundle::TYPE_I, bundle::TYPE_S };
 	g_field_types = ft;
 	g_events = { { 0, 1 }, { 1, 1 }, { 2, 2 }, { 4, 0 }, { 4, 1 } };
 	uint[5] ea = { bundle::TYPE_S, bundle::TYPE_S, bundle::TYPE_I, bundle::type_opt(bundle::TYPE_B), bundle::TYPE_I };
@@ -167,7 +164,16 @@ fn CodeDesc handler_desc(CodeOut o, uint schema = bundle::ARG_SCHEMA_NONE, char 
 fn Outcome verify_one(char[] blob, CodeDesc desc)
 {
 	CodeEnv env = test_env();
+	want_desc(&env, &desc);
 	return verify_in(blob, desc, &env);
+}
+
+<* The env's user expects exactly what the DESC says (kind, result, arg_schema). *>
+fn void want_desc(CodeEnv* e, CodeDesc* d)
+{
+	e.want_kind = d.kind;
+	e.want_result = d.result_type;
+	e.want_arg_schema = d.arg_schema;
 }
 
 fn Outcome verify_in(char[] blob, CodeDesc desc, CodeEnv* env)
@@ -315,6 +321,29 @@ fn void builder_rules()
 	for (uint i = 0; i < bundle::MAX_CODE_INSTRS + 1; i++) b.emit(bundle::OP_PUSH_B, 0);
 	check(!@ok(b.finish()), "builder: > 4096 instrs refused");
 	b = fresh();
+	b.emit(bundle::OP_ARG, 256);
+	check(!@ok(b.finish()), "builder: u8 operand overflow is misuse");
+	b = fresh();
+	b.emit(bundle::OP_SLOT, 0x1_0000);
+	check(!@ok(b.finish()), "builder: u16 operand overflow is misuse");
+	b = fresh();
+	b.emit(bundle::OP_PUSH_S, S_EMPTY);
+	b.emit(bundle::OP_EMIT, EV_TOGGLED, 256);
+	check(!@ok(b.finish()), "builder: EMIT arg count overflow is misuse");
+	b = fresh();
+	b.emit(bundle::OP_PUSH_B, 0);
+	b.emit(bundle::OP_NOT, 1);
+	check(!@ok(b.finish()), "builder: operand on a no-operand op is misuse");
+	b = fresh();
+	b.emit(bundle::OP_SLOT, SL_TILES);
+	b.emit(bundle::OP_CALL, vocab::BUILTIN_COUNT);
+	check(!@ok(b.finish()), "builder: CALL past the builtin table is misuse");
+	b = fresh();
+	b.emit(bundle::OP_SLOT, SL_TILES);
+	b.emit(bundle::OP_CALL, vocab::BUILTIN_LEN_L);
+	b.emit(bundle::OP_RET);
+	check(@ok(b.finish()), "builder: CALL of a known builtin encodes");
+	b = fresh();
 	b.emit(bundle::OP_PUSH_B, 1);
 	b.emit(bundle::OP_RET);
 	check(@ok(b.finish()), "builder: reset clears misuse");
@@ -400,6 +429,7 @@ fn void scratch_bound()
 	for (uint i = 0; i < example_count(); i++)
 	{
 		ExampleCode* x = example_code(i);
+		want_desc(&env, &x.desc);
 		if (bundle::verify_code(x.bytes, i, &x.desc, &env, &s, &d) == OK) ok_count++;
 	}
 	check(ok_count == example_count() && tracker.total_allocation_count() == 1, "S-c: verifying every example code allocates nothing");

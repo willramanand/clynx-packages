@@ -345,6 +345,23 @@ fn void CodeBuilder.emit(&self, char op, uint a = 0, uint b = 0)
 		return;
 	}
 	OpInfo* info = &OPS[op];
+	// Operands must fit their encoded width; a CALL must name a known builtin (no silent truncation).
+	bool fits;
+	switch (info.operands)
+	{
+		case NONE: fits = a == 0 && b == 0;
+		case U8: fits = a <= 0xFF && b == 0;
+		case U16: fits = a <= 0xFFFF && b == 0;
+		case U32: fits = b == 0;
+		case JUMP: fits = false;
+		case U16_U8: fits = a <= 0xFFFF && b <= 0xFF;
+	}
+	if (op == OP_CALL && a >= vocab::BUILTIN_COUNT) fits = false;
+	if (!fits)
+	{
+		self.bad = true;
+		return;
+	}
 	self.buf.u8(op);
 	switch (info.operands)
 	{

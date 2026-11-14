@@ -162,7 +162,7 @@ fn void build_examples()
 	b = fresh();
 	b.emit(bundle::OP_PUSH_I, 2);
 	b.emit(bundle::OP_SLOT, SL_TILES);
-	b.emit(bundle::OP_CALL, 17);
+	b.emit(bundle::OP_CALL, vocab::BUILTIN_LEN_L);
 	b.emit(bundle::OP_LT_I);
 	b.emit(bundle::OP_RET);
 	add_example("quick_settings", "any_tiles", bundle::CODE_KIND_EXPR, bundle::TYPE_B, 0, 5, 2);
@@ -231,6 +231,7 @@ fn void example_checks()
 	{
 		ExampleCode* x = example_code(i);
 		String name = string::tformat("example %s.%s", x.group, x.name);
+		want_desc(&env, &x.desc);
 		expect_ok(verify_in(x.bytes, x.desc, &env), name);
 		bool cost_ok = x.desc.instrs == x.rule_instrs && x.desc.max_stack == x.rule_depth;
 		if (!cost_ok) io::printfn("  %s: encoder %d instrs depth %d, cost rule %d / %d", name, x.desc.instrs, x.desc.max_stack, x.rule_instrs, x.rule_depth);
