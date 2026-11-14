@@ -13,7 +13,7 @@ Risk: two worktrees can overwrite each other's DLL in the shared dir. Copy the o
 or share only deps. Measure the cold vs warm rebuild time first.
 Push after each merge with green gates.
 User 2026-11-14: (1) nested step boxes + (2) both lanes on E1 (G-F) items next.
-Next free slot 1: builder-sonnet "roadmap steps": roadmap-progress.py counts indented `  - [ ] ID` lines as a
+In flight: builder-sonnet a25bbbe0d70270fd8 "roadmap steps" (wt C:/repos/gpui-c3-wt/steps, branch docs/steps): roadmap-progress.py counts indented `  - [ ] ID` lines as a
 separate `Steps d/t` label (not in Engine/G-F/Framework totals); header line gains it; tests/tools test + red proof.
 ROADMAP: nest steps under items with a merged step (ID = item prefix + step): FW-C C1-C8 (framework-language.md
 §Steps 1-8; C1 C2 done), FW-BI BI1-BI8 (framework-bundle.md:313; 1-3 done), E-SB-A SB1-SB6 (SB4 done), E-RHI1
