@@ -122,7 +122,8 @@ Extends E-D D0 (`single-dll.md:116-121`, metrics M1-M6 `:185-196`); no second ha
   FXC explicit (D2b).
 - L4a no patch, before D2a: `WGPUNativeLimits.maxNonSamplerBindings` (default 1M → one 30.5 MiB shader-visible
   heap) chained on `requiredLimits` at `renderer.c3:316-329`; value from live descriptor count (16384 ≈ +0.5 MiB vs
-  2048); probe mirrors engine. Heap full → bind-group create fails → check in the A/B.
+  2048); probe mirrors engine. Heap full → bind-group create fails → check in the A/B. DONE 2026-11-13: 32768
+  (derived, not 16384), see Implementation notes L4a.
 - L5/L6 MOOT (2026-11-13): offline Slang DXIL/SPIR-V (gpu-rhi.md §3). L7 → gpu-rhi.md R2.5/R3. Kept for record:
 - L5 persistent DXBC cache in vendored wgpu-hal dx12 (← D2a):
   - key SHA-256(naga HLSL, entry, profile, flags, d3dcompiler_47 version, wgpu commit);
@@ -315,3 +316,40 @@ Phase SB-B — ladder, only if over budget; each kept only if A/B wins (cap 7)
     sb0 baseline (SB6) stays unpatched for honest attribution.
   - Deviation: + `floor_probe_common.h` (4th file, avoids duplication) and `tools/floor_probe_log.py` (Python parser so
     the runner's validation is unit-tested).
+- L4a (2026-11-13, branch sb/l4a): `src/render/wgpu/descriptor_budget.c3` chains `WGPUNativeLimits` on
+  `requiredLimits` in `initialize_device`; all other limits stay UNDEFINED (device reads back byte-identical standard
+  limits). Bindings: generator adds `wgpuDeviceGetLimits`, `WGPUNativeSType`, `WGPU_(NATIVE_)LIMITS_INIT`.
+  - Value: need = reserve 1 (wgpu dx12 takes one descriptor per device, measured) + 3 views per group (atlas, image,
+    coverage; no other bindings) × peak groups per State 36 (atlas 1 + 7 live pages + 7 candidates built before old
+    pages close + 7 × 3 pages retired in in-flight frames: frame latency 2 + encoding 1) × 256 States per device
+    (= `gpui::CURRENT_WINDOW_LIMIT`; renderer has no cap) = 27649 → 32768 (next pow2) = 1 MiB heap (vs 16384 in the
+    plan: that would not cover 256 windows at peak). Conservative: every State charged its peak at once. `$assert`
+    fails the build if bound < need; focused check pins the formula and budget ≥ window limit.
+  - Measured live need (DX12 offscreen, 1 State): open = reserve + 3; first 7 pages = 25; replacement = 46
+    (candidates); 2 States sharing a device = reserve + 2×24 + 21 = 70 (candidate builds never overlap: main thread).
+  - Heap full: bind group fails as OOM (Validation, "Not enough memory left") → wgpu-core loses the device → lost
+    callback fires on the next wgpu call; wgpu-native `wgpuQueueSubmit` aborts the process on a lost device. Fix:
+    `submit_frame` checks `context.lost` after Finish → RENDER_FAILED. Residual race (loss between check and submit)
+    is inside wgpu-native, not closable here.
+  - Check: `tests/renderer/descriptor_heap.c3` (focused `descriptor_heap`, 44 checks): device reports exactly 32768
+    on DX12 + Vulkan, unchained default 1000000, standard limits identical, 24-round 7-page churn clean; DX12 edges:
+    atlas−1 → INITIALIZATION_FAILED, exact/live−1/live/candidates−1 → RENDER_FAILED + loss reported (no abort),
+    candidates and +1 churn clean, shared device 70 clean / 69 fails as shared loss, different bound never reuses a
+    device (bound is in the reuse key). Seam: `PixelBackend.non_sampler_bindings` (0 = engine, `WGPU_DEFAULT_BINDINGS`
+    = chain nothing). Red: bound 16384 → `$assert` build error; chain removed → "Device reports exactly the engine
+    bound" fails; submit guard removed → process abort in `wgpuQueueSubmit`.
+  - Probe: P-wg requests `FLOOR_NON_SAMPLER_BINDINGS` 32768, ADAPTER appends `non_sampler_bindings`; trailing
+    `--wgpu-default-bindings` keeps wgpu default (SB6 unpatched baseline must pass it). `test_floor_probe_log.py`
+    fails on engine/probe drift (shown red with 32767).
+  - A/B, dev box (NVIDIA 0x10DE:0x2B85), hidden, interleaved. P-wg 1 window 960×640, N=4 each, zero spread (MiB):
+    | stage | default | L4a | Δ |
+    |---|---:|---:|---:|
+    | device GPU local | 179.69 | 150.13 | −29.56 |
+    | first present GPU local | 186.88 | 157.32 | −29.56 |
+    | first present private | 333.6 | 302.9 | −30.7 |
+    | first present WS | 153.3 | 152.9 | ≈0 |
+    Engine `check-prototype-idle.ps1 -BackendSelection DX12Only` (`-O1 --safe=yes`), master cc0c396 vs sb/l4a, N=5
+    each, medians private MiB: device_created 350.72 → 319.76 (−31.0); first present 396.60 → 368.39 (−28.2); peak
+    400.16 → 371.57 (−28.6); after host release 300.93 → 272.54 (−28.4); peak WS 204.0 → 203.9 (≈0). Engine has no
+    GPU-memory metric (SB3); GPU side from probe. Auto selection on this box picked Vulkan (backend 6) → no heap
+    effect there; DX12Only used.
