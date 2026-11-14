@@ -2,6 +2,7 @@
 Lanes: max 2 sub-agents (AGENTS.md). Briefs cite docs/builder-checklist.md; written-down steps -> builder-sonnet.
 Done: E-R rename on master (tools/rename-ptah.py; --check residual 0). Merged: fw/c1, fw/bi2, rhi/r11, os-shell doc, 1.5H (c7ab54f), fw/bi3 (3965479), fw/c2 (82777ca).
 In flight (output: %TEMP%/claude/919e84c9d78bdf7d/a61c0310-11e6-4eb0-bbb4-e8237aac0962/tasks/<id>.output):
+- E-SB-L4a builder ace15bbc5d45801b7, wt C:/repos/gpui-c3-wt/l4a, branch sb/l4a (maxNonSamplerBindings + A/B).
 - Tooling-speed slice (builder-sonnet, branch tools/speed, wt C:/repos/gpui-c3-wt/speed). It covers:
 (a) tools/gates-for-diff.py: changed paths -> gate list. framework/** -> bundle+vocab+layers; src/,native/ ->
 check.ps1; docs only -> roadmap-progress --check + diff --check. Print the commands; --run executes them.
@@ -11,7 +12,7 @@ check.ps1; docs only -> roadmap-progress --check + diff --check. Print the comma
 Risk: two worktrees can overwrite each other's DLL in the shared dir. Copy the outputs while holding cargo's lock,
 or share only deps. Measure the cold vs warm rebuild time first.
 Push after each merge with green gates.
-Next after: E-SB-L4a, E-A1 (+ os-shell R-3 host-loop hooks), E-SB-A, R1.2 (Slang migration incl. texel type).
+Next after: E-A1 (+ os-shell R-3 host-loop hooks), E-SB-A, R1.2 (Slang migration incl. texel type).
 Gates: tools/check.ps1, check-framework(-bundle).ps1 -Fast, gen-fw-vocab.py --check, check-layers.py,
 `python -m unittest discover -s tests/tools` (no -I), check-shaders.ps1, roadmap-progress.py --check.
 Heavy gates via tools/with-gate-lock.ps1 -Run '<cmd>'.
