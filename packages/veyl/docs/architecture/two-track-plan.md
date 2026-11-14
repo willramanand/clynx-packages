@@ -185,12 +185,18 @@ Depends on E-R, E-A1, 5C. If approved → G-W item.
 ## Progress (replaces 62% / 69%)
 - Source = ROADMAP.md boxes. Line grammar: `- [ ]` / `- [x]` + ID, under `## Engine track` (subheadings tagged
   `G-F` / `G-W` / `non-gate`), `## Framework track`, `## Qualification`.
-- One box = one wave item or one design-doc phase. Design-doc steps stay in their docs.
+- One box = one wave item or one design-doc phase. Design-doc steps stay in their docs until an item's first step
+  merges; then they nest under the item as step lines (below).
+- Steps: a box line indented by exactly two spaces (`  - [ ] ID title`) is a step of the item above it. It must
+  directly follow its parent item line, that item's wrapped continuation lines, or another step line (else
+  `step without parent`). IDs are unique across items and steps; one box per step line; any other indent on a box
+  line is an error. Steps count only in the `Steps` label, never in the item labels. The item box ticks when all
+  its steps are done.
 - Tick only when merged on master with the doc's checks green and reviewer PASS (verifier PASS where required).
   Qual boxes are ticked only after the user run is recorded in `docs/human-check-backlog.md`.
 - LATER items sit in Backlog without boxes (not counted). DROP items are removed. Conditional items (FW-H) are
   uncounted until triggered.
-- `tools/roadmap-progress.py` prints `Engine d/n · G-F d/n · G-W d/n · Framework d/n · Qual d/n`. No percentages,
+- `tools/roadmap-progress.py` prints `Engine d/n · G-F d/n · G-W d/n · Framework d/n · Qual d/n · Steps d/n`. No percentages,
   no weights. `--check` fails if the ROADMAP header line is stale.
 - Denominators grow when scope is found; never rescored silently. The commit adding boxes says why.
 - Baseline after edits: **Engine 14/55 · G-F 0/16 · G-W 0/23 · Framework 0/9 · Qual 0/18.**
