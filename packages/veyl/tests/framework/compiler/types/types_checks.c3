@@ -358,6 +358,21 @@ fn void string_bounds()
             expect_clean("fold budget", &r);
         }
     }
+    // Arena reset: the budget is per fold root, so ~9 MiB roots in separate units, or separate closed subtrees of
+    // one unit, never accumulate (without the reset the second root would exceed 16 MiB).
+    String[2] reset_forms = { "@prop i64 k\n@derived i64 a = len(%s)\n@derived i64 b = len(%s)\n",
+                              "@prop i64 k\n@derived i64 a = len(%s) + k + len(%s)\n" };
+    foreach (form : reset_forms)
+    {
+        DString src;
+        src.init(mem);
+        defer src.free();
+        src.append_string("@ui 1\n@component t.Reset\n");
+        src.appendf(form, tree.str_view(), tree.str_view());
+        Run r = check_text(src.str_view());
+        defer r.free();
+        expect_clean("fold arena reset per root", &r);
+    }
 }
 
 fn void balanced(DString* out, uint n)
