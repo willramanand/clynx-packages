@@ -519,7 +519,7 @@ class Vocab:
                     value_names += [v['name'] for v in vs]
                     value_since += [v.get('since', 0) for v in vs]
                 out.array('uint', f'{prefix}_VALUE_FIRST', first)
-                out.array('ushort', f'{prefix}_VALUE_COUNT', count)
+                out.array('uint', f'{prefix}_VALUE_COUNT', count)
             self._emit_table_extras(out, key, prefix, rows)
             out.line()
         out.line('// ---- nested value lists (attr enums, style keywords, a11y enums): id = index within the owner list')
@@ -545,8 +545,8 @@ class Vocab:
                     count.append(str(len(r[table])))
                     flat += [str(ids[n]) for n in r[table]]
                     req += [str(n in r.get('required', [])).lower() for n in r[table]]
-                out.array('ushort', f'ELEMENT_{field}_FIRST', first)
-                out.array('ushort', f'ELEMENT_{field}_COUNT', count)
+                out.array('uint', f'ELEMENT_{field}_FIRST', first)
+                out.array('uint', f'ELEMENT_{field}_COUNT', count)
                 out.array('ushort', f'ELEMENT_{field}S', flat)
                 if field == 'ATTR':
                     out.array('bool', 'ELEMENT_ATTR_REQUIRED', req)
@@ -560,8 +560,8 @@ class Vocab:
                 names += [c3_string(a[0]) for a in r['args']]
                 kinds += [vk(a[1]) for a in r['args']]
                 opt += [str(a[1].endswith('?')).lower() for a in r['args']]
-            out.array('ushort', 'EVENT_ARG_FIRST', first)
-            out.array('ushort', 'EVENT_ARG_COUNT', count)
+            out.array('uint', 'EVENT_ARG_FIRST', first)
+            out.array('uint', 'EVENT_ARG_COUNT', count)
             out.const('uint', 'EVENT_ARG_TOTAL', len(names))
             out.array('String', 'EVENT_ARG_NAMES', names)
             out.array('ValueKind', 'EVENT_ARG_KIND', kinds)
@@ -586,8 +586,8 @@ class Vocab:
                 first.append(str(len(params)))
                 count.append(str(len(r['params'])))
                 params += [vk(p) for p in r['params']]
-            out.array('ushort', 'BUILTIN_PARAM_FIRST', first)
-            out.array('ushort', 'BUILTIN_PARAM_COUNT', count)
+            out.array('uint', 'BUILTIN_PARAM_FIRST', first)
+            out.array('uint', 'BUILTIN_PARAM_COUNT', count)
             out.array('ValueKind', 'BUILTIN_PARAMS', params)
             out.array('ValueKind', 'BUILTIN_RESULT', [vk(r['result']) for r in rows])
 

@@ -309,6 +309,58 @@ class SchemaTests(VocabTestCase):
         r = self.mutate(f)
         self.assertRed(r, 'builtin: 257 ids > cap 256')
 
+    def _letters(self, i: int) -> str:
+        out = ''
+        while True:
+            out = chr(ord('a') + i % 26) + out
+            i = i // 26 - 1
+            if i < 0:
+                return 'z' + out          # 'z' prefix: no clash with existing unit names
+
+    def _units_to(self, n):
+        def f(t):
+            rows = t['unit']['rows']
+            for i in range(len(rows), n):
+                rows.append({'id': i, 'name': self._letters(i), 'css': self._letters(i)})
+        return f
+
+    def _a11y_live_to(self, n):
+        # aria-live mirrors the engine Live enum; drop the mirror so only the cap speaks.
+        def f(t):
+            row = next(r for r in t['a11y_prop']['rows'] if r['name'] == 'aria-live')
+            row.pop('mirror', None)
+            vs = row['values']
+            for i in range(len(vs), n):
+                vs.append({'id': i, 'name': f'v{i}'})
+        return f
+
+    def _attr_axis_to(self, n):
+        def f(t):
+            vs = next(r for r in t['attr']['rows'] if r['name'] == 'axis')['values']
+            for i in range(len(vs), n):
+                vs.append({'id': i, 'name': f'v{i}'})
+        return f
+
+    def test_unit_cap_red_and_edge_green(self):
+        self.assertGreen(self.mutate(self._units_to(32)))
+        self.t = TempRoot()
+        self.addCleanup(self.t.close)
+        self.assertRed(self.mutate(self._units_to(33)), 'unit: more than 32 units')
+
+    def test_a11y_value_cap_red_and_edge_green(self):
+        # A11Y record stores the live value as u8.
+        self.assertGreen(self.mutate(self._a11y_live_to(256)))
+        self.t = TempRoot()
+        self.addCleanup(self.t.close)
+        self.assertRed(self.mutate(self._a11y_live_to(257)), 'a11y_prop/aria-live/values: 257 ids > cap 256')
+
+    def test_u16_value_list_cap_red_and_edge_green(self):
+        self.assertGreen(self.mutate(self._attr_axis_to(65536)))
+        self.assertIn('65536', self.t.path(OUTPUT).read_text(encoding='utf-8'))
+        self.t = TempRoot()
+        self.addCleanup(self.t.close)
+        self.assertRed(self.mutate(self._attr_axis_to(65537)), 'attr/axis/values: 65537 ids > cap 65536')
+
     def test_since_cap_red(self):
         def f(t):
             t['unit']['rows'][-1]['since'] = 256

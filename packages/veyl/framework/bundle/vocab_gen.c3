@@ -42,15 +42,15 @@ const bool[*] ELEMENT_RETIRED = {
 };
 const ushort[*] ELEMENT_SORTED = { 0, 7, 2, 13, 14, 12, 3, 6, 5, 11, 1, 9, 4, 8, 15, 10 };
 const ushort[*] ELEMENT_ROLE = { 14, 14, 14, 14, 3, 4, 4, 18, 17, 108, 24, 78, 14, 14, 14, 128 };
-const ushort[*] ELEMENT_ATTR_FIRST = { 0, 0, 0, 0, 0, 0, 2, 4, 5, 9, 10, 12, 15, 18, 20, 21 };
-const ushort[*] ELEMENT_ATTR_COUNT = { 0, 0, 0, 0, 0, 2, 2, 1, 4, 1, 2, 3, 3, 2, 1, 3 };
+const uint[*] ELEMENT_ATTR_FIRST = { 0, 0, 0, 0, 0, 0, 2, 4, 5, 9, 10, 12, 15, 18, 20, 21 };
+const uint[*] ELEMENT_ATTR_COUNT = { 0, 0, 0, 0, 0, 2, 2, 1, 4, 1, 2, 3, 3, 2, 1, 3 };
 const ushort[*] ELEMENT_ATTRS = { 0, 1, 0, 1, 2, 3, 4, 5, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 17, 18, 10 };
 const bool[*] ELEMENT_ATTR_REQUIRED = {
 	false, false, false, false, false, false, false, false, false, false, true, false, false, false, false, false, false,
 	false, false, false, false, false, false, false
 };
-const ushort[*] ELEMENT_EVENT_FIRST = { 0, 6, 12, 18, 24, 24, 24, 24, 25, 30, 31, 31, 32, 32, 33, 36 };
-const ushort[*] ELEMENT_EVENT_COUNT = { 6, 6, 6, 6, 0, 0, 0, 1, 5, 1, 0, 1, 0, 1, 3, 0 };
+const uint[*] ELEMENT_EVENT_FIRST = { 0, 6, 12, 18, 24, 24, 24, 24, 25, 30, 31, 31, 32, 32, 33, 36 };
+const uint[*] ELEMENT_EVENT_COUNT = { 6, 6, 6, 6, 0, 0, 0, 1, 5, 1, 0, 1, 0, 1, 3, 0 };
 const ushort[*] ELEMENT_EVENTS = {
 	0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 0, 6, 7, 8, 9, 4, 10, 11, 12, 13, 14, 15
 };
@@ -87,7 +87,7 @@ const bool[*] ATTR_RETIRED = {
 };
 const ushort[*] ATTR_SORTED = { 9, 14, 6, 18, 2, 11, 1, 16, 5, 4, 8, 15, 3, 10, 13, 7, 0, 17, 12 };
 const uint[*] ATTR_VALUE_FIRST = { 0, 0, 3, 3, 3, 3, 3, 6, 6, 6, 6, 10, 14, 14, 14, 14, 14, 14, 14 };
-const ushort[*] ATTR_VALUE_COUNT = { 0, 3, 0, 0, 0, 0, 3, 0, 0, 0, 4, 4, 0, 0, 0, 0, 0, 0, 0 };
+const uint[*] ATTR_VALUE_COUNT = { 0, 3, 0, 0, 0, 0, 3, 0, 0, 0, 4, 4, 0, 0, 0, 0, 0, 0, 0 };
 const ValueKind[*] ATTR_TYPE = {
 	ValueKind.ASSET, ValueKind.ENUM, ValueKind.BOOL, ValueKind.STRING, ValueKind.BOOL, ValueKind.I64, ValueKind.ENUM,
 	ValueKind.F64, ValueKind.I64, ValueKind.REF, ValueKind.ENUM, ValueKind.ENUM, ValueKind.BOOL, ValueKind.BOOL,
@@ -121,8 +121,8 @@ const bool[*] EVENT_RETIRED = {
 	false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false
 };
 const ushort[*] EVENT_SORTED = { 9, 0, 7, 11, 13, 14, 12, 15, 8, 6, 4, 5, 1, 3, 2, 10 };
-const ushort[*] EVENT_ARG_FIRST = { 0, 0, 7, 14, 20, 26, 31, 32, 33, 33, 33, 35, 36, 36, 37, 38 };
-const ushort[*] EVENT_ARG_COUNT = { 0, 7, 7, 6, 6, 5, 1, 1, 0, 0, 2, 1, 0, 1, 1, 3 };
+const uint[*] EVENT_ARG_FIRST = { 0, 0, 7, 14, 20, 26, 31, 32, 33, 33, 33, 35, 36, 36, 37, 38 };
+const uint[*] EVENT_ARG_COUNT = { 0, 7, 7, 6, 6, 5, 1, 1, 0, 0, 2, 1, 0, 1, 1, 3 };
 const uint EVENT_ARG_TOTAL = 41;
 const String[*] EVENT_ARG_NAMES = {
 	"x", "y", "button", "shift", "ctrl", "alt", "meta", "x", "y", "button", "shift", "ctrl", "alt", "meta", "x", "y",
@@ -271,7 +271,7 @@ const uint[*] PROP_VALUE_FIRST = {
 	71, 73, 74, 75, 76, 77, 82, 87, 87, 87, 87, 87, 91, 91, 91, 91, 91, 91, 91, 91, 91, 91, 93, 93, 93, 93, 93, 93, 93,
 	95, 116, 116, 116, 116, 116, 116, 116, 116, 118, 127, 127, 127, 130, 132, 136, 137, 140, 142
 };
-const ushort[*] PROP_VALUE_COUNT = {
+const uint[*] PROP_VALUE_COUNT = {
 	4, 4, 3, 0, 0, 1, 0, 0, 0, 6, 7, 9, 4, 4, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 2, 1, 1, 1, 1, 5, 5, 0, 0, 0,
 	0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 21, 0, 0, 0, 0, 0, 0, 0, 2, 9, 0, 0, 3, 2, 4, 1, 3, 2, 0
 };
@@ -619,7 +619,7 @@ const bool[*] A11Y_RETIRED = {
 };
 const ushort[*] A11Y_SORTED = { 4, 3, 7, 5, 13, 1, 2, 12, 6, 8, 10, 9, 11, 0, 14 };
 const uint[*] A11Y_VALUE_FIRST = { 142, 142, 142, 142, 142, 142, 142, 142, 142, 142, 142, 142, 142, 145, 145 };
-const ushort[*] A11Y_VALUE_COUNT = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0 };
+const uint[*] A11Y_VALUE_COUNT = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0 };
 const ValueKind[*] A11Y_TYPE = {
 	ValueKind.ROLE, ValueKind.STRING, ValueKind.REF, ValueKind.STRING, ValueKind.TRISTATE, ValueKind.BOOL,
 	ValueKind.BOOL, ValueKind.BOOL, ValueKind.F64, ValueKind.F64, ValueKind.F64, ValueKind.STRING, ValueKind.ENUM,
@@ -658,8 +658,8 @@ const bool[*] BUILTIN_RETIRED = {
 	false, false, false, false
 };
 const ushort[*] BUILTIN_SORTED = { 7, 6, 10, 5, 4, 14, 18, 12, 16, 9, 17, 11, 3, 2, 1, 0, 19, 8, 15, 13 };
-const ushort[*] BUILTIN_PARAM_FIRST = { 0, 2, 4, 6, 8, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 26, 28, 29, 30 };
-const ushort[*] BUILTIN_PARAM_COUNT = { 2, 2, 2, 2, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 3 };
+const uint[*] BUILTIN_PARAM_FIRST = { 0, 2, 4, 6, 8, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 26, 28, 29, 30 };
+const uint[*] BUILTIN_PARAM_COUNT = { 2, 2, 2, 2, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 3 };
 const ValueKind[*] BUILTIN_PARAMS = {
 	ValueKind.I64, ValueKind.I64, ValueKind.F64, ValueKind.F64, ValueKind.I64, ValueKind.I64, ValueKind.F64,
 	ValueKind.F64, ValueKind.I64, ValueKind.I64, ValueKind.I64, ValueKind.F64, ValueKind.F64, ValueKind.F64,
