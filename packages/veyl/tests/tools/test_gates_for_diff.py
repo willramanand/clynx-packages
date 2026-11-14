@@ -146,6 +146,22 @@ class Run(unittest.TestCase):
             self.assertIn('FAIL gates-for-diff: 0/1 gates green', result.stdout)
             self.assertTrue((Path(temp) / 'build/gate-logs/gfd-diff-check.log').is_file())
 
+    def test_summary_line_is_ascii_even_when_the_gate_prints_other_characters(self):
+        with tempfile.TemporaryDirectory(prefix='ptah-gfd-ascii-') as temp:
+            probe = Path(temp) / 'probe.py'
+            probe.write_text("import sys\nsys.stdout.buffer.write('Engine 1/2 \\u00b7 Qual 0/3\\n'.encode('utf-8'))\n", encoding='utf-8')
+            GFD.GATES['probe'] = GFD.Gate('probe', ('python', str(probe)))
+            try:
+                with tempfile.TemporaryDirectory(prefix='ptah-gfd-root-') as root:
+                    import io, contextlib
+                    buffer = io.StringIO()
+                    with contextlib.redirect_stdout(buffer):
+                        GFD.run_gates([GFD.GATES['probe']], Path(root))
+                    self.assertTrue(buffer.getvalue().isascii(), buffer.getvalue())
+                    self.assertIn('Qual 0/3', buffer.getvalue())
+            finally:
+                del GFD.GATES['probe']
+
     def test_run_sets_the_child_env_so_quiet_scripts_run_raw(self):
         # The env contract is exercised for real by running a gate that prints it.
         with tempfile.TemporaryDirectory(prefix='ptah-gfd-env-') as temp:

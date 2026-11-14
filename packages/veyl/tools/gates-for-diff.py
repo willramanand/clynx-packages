@@ -144,6 +144,11 @@ def changed_paths(root: Path, base: str) -> list[str]:
     return sorted(set(paths))
 
 
+def ascii_text(text: str) -> str:
+    """Summary/tail lines are echoed to whatever console codepage is active; keep them ASCII."""
+    return text.encode('ascii', 'replace').decode('ascii')
+
+
 def run_gates(gates: list[Gate], root: Path) -> int:
     env = dict(os.environ, PTAH_GATE_CHILD='1')
     logs = root / 'build/gate-logs'
@@ -160,7 +165,7 @@ def run_gates(gates: list[Gate], root: Path) -> int:
         log.write_text('\n'.join(output) + '\n', encoding='utf-8')
         non_empty = [line for line in output if line.strip()]
         if result.returncode == 0:
-            last = non_empty[-1].strip() if non_empty else ''
+            last = ascii_text(non_empty[-1].strip()) if non_empty else ''
             last = last if len(last) <= 100 else last[:97] + '...'
             print(f"PASS {gate.key} ({seconds:.1f} s, {len(output)} output lines; log build/gate-logs/gfd-{gate.key}.log)"
                   + (f": {last}" if last else ''), flush=True)
@@ -168,7 +173,7 @@ def run_gates(gates: list[Gate], root: Path) -> int:
             failed += 1
             print(f"FAIL {gate.key} (exit {result.returncode}, {seconds:.1f} s; log build/gate-logs/gfd-{gate.key}.log)", flush=True)
             for line in output[-40:]:
-                print(f"  | {line}")
+                print(f"  | {ascii_text(line)}")
             print(flush=True)
     verdict = 'FAIL' if failed else 'PASS'
     print(f"{verdict} gates-for-diff: {len(gates) - failed}/{len(gates)} gates green in {time.monotonic() - started:.1f} s")
