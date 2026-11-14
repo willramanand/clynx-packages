@@ -468,8 +468,7 @@ Bundle side: framework-bundle.md §Clarifications.
 
 **Cost rule** (normative; must equal the ISA encoder's count; FW-C8 asserts equality on every emitted code):
 - 1 instruction each: literal, `none`, slot, row, `event.x`, field.
-- `!=` = EQ + NOT. `>`/`>=` swap operands (no extra op): emitted r then l into LT / LE, so depth =
-  max(d(r), 1 + d(l)). `&&` / `||` / `??` add 1. Ternary adds 2 (JF + JMP).
+- `!=` = EQ + NOT. `>`/`>=` swap operands, no extra op (depth: per-form list below). `&&` / `||` / `??` add 1. Ternary adds 2 (JF + JMP).
 - Implicit wrap (C2) adds 1. CALL / conversion (`f64`, `i64`) / `has` / `fmt` add 1. `str(string)` adds 0 (identity).
 - Interpolation with k parts = parts + (k−1) CAT.
 - Every code ends with +1 RET (expression) or +1 END (handler).
