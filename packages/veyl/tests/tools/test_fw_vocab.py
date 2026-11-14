@@ -300,6 +300,15 @@ class SchemaTests(VocabTestCase):
         self.t.save(d)
         self.assertRed(run(self.t.root), "unit[3] 'percent': since 0 < earlier row since 1")
 
+    def test_since_past_reader_minor_red(self):
+        # New (unlocked) row stamped minor 1 while format.c3 says reader minor 0: only the reader-minor guard fires.
+        def f(t):
+            t['element']['rows'].append({'id': 16, 'name': 'panel', 'role': 'group', 'attrs': [], 'events': [],
+                                         'since': 1})
+        r = self.mutate(f)
+        self.assertRed(r, "element[16] 'panel': since 1 > reader minor 0")
+        self.assertEqual(r.stderr.count('since'), 1, r.stderr)
+
     def test_builtin_cap_red(self):
         # CALL carries the builtin id as u8: 257 builtins cannot be encoded.
         def f(t):
