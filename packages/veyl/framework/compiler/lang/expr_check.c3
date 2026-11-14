@@ -109,6 +109,10 @@ fn void Checker.err(&self, DiagCode code, uint n, String note = "")
     self.diags.add(code, x.start, x.end, note);
 }
 
+<* A recursion guard fired. Unreachable from source (UI1904 caps expression height at 64 and is fatal), but a hand-built
+   or future AST must not pass with a partial walk: report it so the unit is poisoned (fail closed). *>
+fn void Checker.too_deep(&self, uint n, String where) => self.err(EXPR_TOO_DEEP, n, where);
+
 fn void Checker.err_at(&self, DiagCode code, uint start, uint end, String note = "")
 {
     self.diags.add(code, start, end, note);
@@ -459,6 +463,11 @@ fn void Checker.end_unit(&self, uint u)
                 end = self.node(cu.node).end;
             }
             c.instrs++;   // RET
+    }
+    if (self.unit_bad())
+    {
+        cu.poisoned = true;
+        return;
     }
     cu.instrs = c.instrs;
     cu.max_stack = c.stack;
@@ -950,7 +959,11 @@ fn bool Checker.need(&self, uint n, Ty t, TyKind kind, String what)
 fn Ty Checker.expr(&self, uint n, Ty hint, uint depth)
 {
     if (!n) return TY_POISON;
-    if (depth > MAX_AST_DEPTH) return self.set(n, TY_POISON);
+    if (depth > MAX_AST_DEPTH)
+    {
+        self.too_deep(n, "checker depth guard (256): type");
+        return self.set(n, TY_POISON);
+    }
     Node* x = self.node(n);
     switch (x.kind)
     {
@@ -1552,7 +1565,12 @@ fn uint umax(uint a, uint b) @inline => a > b ? a : b;
 
 fn Cost Checker.cost(&self, uint n, uint depth)
 {
-    if (!n || depth > MAX_AST_DEPTH) return { 1, 1 };
+    if (!n) return { 1, 1 };
+    if (depth > MAX_AST_DEPTH)
+    {
+        self.too_deep(n, "checker depth guard (256): cost");
+        return { 1, 1 };
+    }
     NodeInfo* i = self.info(n);
     Node* x = self.node(n);
     Cost c = { 1, 1 };

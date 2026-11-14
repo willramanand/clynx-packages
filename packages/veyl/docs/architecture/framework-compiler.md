@@ -201,7 +201,7 @@ with the named test:
 | Cap | Limit | Code | Where |
 |---|---|---|---|
 | Parse-fatal gate | any fatal parse diag | (checker skipped) | `check()` entry |
-| Checker walk depth | 256 | (structural, unreachable after UI1904) | every recursive walk |
+| Checker walk depth | 256 | UI1904 + note naming the walk (type / fold / cost / eval); unit poisoned (fail closed). Unreachable from source (UI1904 at 64 is fatal) | `expr`, `closed`, `cost`, `eval`; other walks (template, dump) stop silently |
 | Folded string | 1 MiB | UI2503 | `Folder.room` before any copy |
 | Fold scratch budget | 16 MiB peak per fold root: arena + `contains` KMP table (4 B per needle byte) (**impl**) | UI2503 (note names budget) | `Folder.room`, `Folder.contains`; arena reset per root |
 | Code size | 4096 instrs / 64 stack | UI2501 | `end_unit` |
@@ -236,9 +236,10 @@ deterministic output. No code execution, no I/O, no network.
 | Deep `@foreach` | 8 | `foreach_bounds` 8/9 |
 | Bundle-table overflow | caps above | `bundle_caps` each cap ±1 |
 | Diagnostic flood | shared 100 cap | checker fuzz (≤ 101 diags) |
+| Partial walk accepted (AST deeper than the 256 walk bound) | depth guards report UI1904, unit poisoned | `depth_guards`: hand-built PAREN chain, literal at depth 256 folds, 257 and 301 = one UI1904 + poisoned |
 
 Guards shown failing: each guard weakened in the worktree (one string replacement, then `git checkout` restore; cap
-comparison raised by one or check removed) and `check-framework.ps1 -Fast` re-run; every run but one went red:
+comparison raised by one or check removed) and `check-framework.ps1 -Fast` re-run; every run went red (depth guards: cumulative, the note shows which guard fired next):
 
 | Guard weakened | Red test |
 |---|---|
@@ -255,7 +256,10 @@ comparison raised by one or check removed) and `check-framework.ps1 -Fast` re-ru
 | `GT` / `GE` swap case removed (default rule) | `min(n, n) > 1` / `>=` stack 3, mirrored `1 > min(n, n)` / `>=` stack 2 |
 | spec width `+ 1` | spec `065d`, `.65f` rejected |
 | spec leading-zero rule removed | spec `.05f`, `.00f` rejected |
-| checker walk depth guard removed | **stays green**: unreachable from source (UI1904 caps expression height at 64 and is fatal, so the gate skips the checker); kept as defense in depth, not red-provable without hand-built ASTs |
+| type walk guard silent (old) | depth 257 / 301: one UI1904 with the `type` note (got the `fold` note) |
+| + fold (`closed`) guard silent | got the `cost` note |
+| + cost guard silent | no diagnostic, unit accepted (= the old fail-open behaviour) |
+| type + fold walks widened ×4 (eval reachable) | got the `eval` note; with eval + cost guards also silent: no diagnostic |
 
 ### Verification (FW-C2)
 - `tools/check-framework.ps1 -Fast` and default (-O1), both `--safe=yes`: 118 parse + 255 type checks green (3 typed

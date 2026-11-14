@@ -72,6 +72,7 @@ fn uint run(String root, bool update)
     cost_bounds();
     string_bounds();
     contains_bounds();
+    depth_guards();
     foreach_bounds();
     bundle_caps();
     folder_tables();
@@ -387,6 +388,61 @@ fn void string_bounds()
         Run r = check_text(src.str_view());
         defer r.free();
         expect_clean("fold arena reset per root", &r);
+    }
+}
+
+// Depth guards fail closed. Source cannot reach the checker's 256-level walk bound (UI1904 caps expression height at
+// 64 and is fatal), so the PAREN chain is spliced in by hand: `(1)` gets `extra` more PARENs, which puts the literal
+// at depth extra + 1. At 256 it checks and folds; one deeper poisons the unit with exactly one UI1904.
+fn Run check_deep(uint extra)
+{
+    String src = "@ui 1\n@component t.Deep\n@derived i64 d = (1)\n";
+    Run r;
+    r.src = src;
+    r.ast.init(mem, src);
+    r.diags.init(mem);
+    r.out.init(mem);
+    lang::parse(src, &r.ast, &r.diags);
+    uint p = 0;
+    for (uint k = 1; k < r.ast.nodes.len(); k++)
+    {
+        if (r.ast.at(k).kind == PAREN) p = k;
+    }
+    uint leaf = r.ast.at(p).first;
+    uint start = r.ast.at(p).start;
+    uint end = r.ast.at(p).end;
+    uint at = p;
+    for (uint k = 0; k < extra; k++)
+    {
+        uint c = r.ast.add(PAREN, start, end);
+        r.ast.at(at).first = c;
+        r.ast.at(at).last = c;
+        at = c;
+    }
+    r.ast.at(at).first = leaf;
+    r.ast.at(at).last = leaf;
+    lang::check(&r.ast, null, &r.diags, &r.out);
+    return r;
+}
+
+fn void depth_guards()
+{
+    uint[3] extras = { lang::MAX_AST_DEPTH - 1, lang::MAX_AST_DEPTH, 300 };
+    foreach (extra : extras)
+    {
+        Run r = check_deep(extra);
+        defer r.free();
+        CodeUnit* u = unit_of(&r, DERIVED);
+        String what = string::tformat("hand-built PAREN chain, literal at depth %d", extra + 1);
+        if (extra < lang::MAX_AST_DEPTH)
+        {
+            expect(r.diags.len() == 0 && u && !u.poisoned && u.folded && u.value.i == 1, string::tformat("%s checks and folds", what));
+        }
+        else
+        {
+            expect(r.diags.len() == 1 && r.diags.has(EXPR_TOO_DEEP) && r.diag_text().contains("guard (256): type") && u && u.poisoned,
+                   string::tformat("%s: one UI1904, unit poisoned (%s)", what, r.diag_text()));
+        }
     }
 }
 
@@ -900,7 +956,8 @@ fn void unit_cases()
 
 // ---------------------------------------------------------------------------------------------------------------
 // Fuzz: every prefix + byte mutations of the corpora through parse + check. No trap, <= limit + 1 diagnostics, every
-// range inside the source, and the same input twice gives the same dump + diagnostics.
+// range inside the source, and the same input twice gives the same dump + diagnostics (Run.render = Checked.dump,
+// then the rendered diagnostics).
 
 const char[*] MUTATORS = { '"', '(', ')', '@', '{', '}', '.', '?', '1', 'e', '+', ' ', '\n' };
 const String[*] FUZZ_CORPUS = { "types/counter.uix", "types/quick_settings.uix", "types/exprs.uix", "parse/syntax_edges.uix" };

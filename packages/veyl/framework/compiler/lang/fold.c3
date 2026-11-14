@@ -506,6 +506,7 @@ struct Folder
     bool failed;
     String fail_note;
     uint fail_node;
+    DiagCode fail_code;  // UI2503 (size / budget) unless a depth guard set EXPR_TOO_DEEP
 }
 
 fn void Folder.init(&self, Allocator a)
@@ -533,6 +534,7 @@ fn void Folder.reset(&self)
     self.failed = false;
     self.fail_note = "";
     self.fail_node = 0;
+    self.fail_code = FOLDED_STRING_TOO_LONG;
 }
 
 fn void Folder.fallback(&self, String why)
@@ -695,7 +697,12 @@ fn double round_half_away(double x)
 <* Marks NI_CLOSED bottom-up; true when `n` reads nothing at runtime. *>
 fn bool Checker.closed(&self, uint n, uint depth)
 {
-    if (!n || depth > MAX_AST_DEPTH) return false;
+    if (!n) return false;
+    if (depth > MAX_AST_DEPTH)
+    {
+        self.too_deep(n, "checker depth guard (256): fold");
+        return false;
+    }
     Node* x = self.node(n);
     bool c;
     switch (x.kind)
@@ -829,7 +836,7 @@ fn void Checker.end_fold(&self, uint n, Value v)
     if (f.failed)
     {
         Node* x = self.node(f.fail_node);
-        self.diags.add(FOLDED_STRING_TOO_LONG, x.start, x.end, f.fail_note);
+        self.diags.add(f.fail_code, x.start, x.end, f.fail_note);
         return;
     }
     if (f.fallbacks)
@@ -952,7 +959,13 @@ fn Value Checker.format(&self, uint n, Value v, String spec_text)
 fn Value Checker.eval(&self, uint n, uint depth)
 {
     Folder* f = &self.folder;
-    if (!n || depth > MAX_AST_DEPTH || f.failed) return V_POISON;
+    if (!n || f.failed) return V_POISON;
+    if (depth > MAX_AST_DEPTH)
+    {
+        f.fail_code = EXPR_TOO_DEEP;
+        f.fail(n, "checker depth guard (256): eval");
+        return V_POISON;
+    }
     Node* x = self.node(n);
     NodeInfo* i = self.info(n);
     switch (x.kind)
