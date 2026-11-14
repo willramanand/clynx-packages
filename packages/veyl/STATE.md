@@ -1,16 +1,8 @@
 # Ptah status (handoff 2026-11-13)
 Lanes: max 2 sub-agents (AGENTS.md). Briefs cite docs/builder-checklist.md; written-down steps -> builder-sonnet.
-Done: E-R rename on master (tools/rename-ptah.py; --check residual 0). Merged: fw/c1, fw/bi2, rhi/r11, os-shell doc, 1.5H (c7ab54f), fw/bi3 (3965479), fw/c2 (82777ca), sb/l4a.
+Done: E-R rename on master (tools/rename-ptah.py; --check residual 0). Merged: fw/c1, fw/bi2, rhi/r11, os-shell doc, 1.5H (c7ab54f), fw/bi3 (3965479), fw/c2 (82777ca), sb/l4a, tools/speed (+fix/gfd-cli-test).
 In flight (output: %TEMP%/claude/919e84c9d78bdf7d/a61c0310-11e6-4eb0-bbb4-e8237aac0962/tasks/<id>.output):
-- Tooling-speed tools/speed @ 420edc4 (wt C:/repos/gpui-c3-wt/speed): review fixes done (real-path lock key,
-  gate-map fallback, descriptor_heap mapping). Fresh verifier a363d8aef521188fb running. It covers:
-(a) tools/gates-for-diff.py: changed paths -> gate list. framework/** -> bundle+vocab+layers; src/,native/ ->
-check.ps1; docs only -> roadmap-progress --check + diff --check. Print the commands; --run executes them.
-(b) Gate scripts print a summary line + failures only (-Verbose for the full output).
-(c) Shared cargo target: tools/build/*.ps1 set CARGO_TARGET_DIR=.local/cargo-target/<crate> on the workspace path
-(today it is <wt>/build/<crate>-native, so each worktree rebuilds crates.io deps). Keep the captured-source path as is.
-Risk: two worktrees can overwrite each other's DLL in the shared dir. Copy the outputs while holding cargo's lock,
-or share only deps. Measure the cold vs warm rebuild time first.
+  Follow-up (non-blocking): changed tools/check-<x>.ps1 should map to running <x> itself (now only unittest+layers).
 Push after each merge with green gates.
 User 2026-11-14: (1) nested step boxes + (2) both lanes on E1 (G-F) items next.
 In flight: builder-sonnet a25bbbe0d70270fd8 "roadmap steps" (wt C:/repos/gpui-c3-wt/steps, branch docs/steps): roadmap-progress.py counts indented `  - [ ] ID` lines as a
