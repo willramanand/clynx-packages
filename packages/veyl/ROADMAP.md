@@ -120,6 +120,9 @@ Conditional, uncounted: FW-H AOT (only if FW-F/FW-G profiling shows VM cost).
 - Engine facade modules [allowlist > 25 or churn]
 - 2.5A RTL direction, 2.5C vertical writing modes — layout-direction.md / writing-modes.md [user postponed 2026-11-13; trigger: proof app or framework needs RTL/vertical]
 - Q10, Q10a, Q10b RTL/vertical human checks (docs/human-check-backlog.md) [with 2.5A/2.5C; user postponed 2026-11-13, K10]
+- Embedded mode for host engines (Vortex C++ game engine, user 2026-11-13; shares hooks with VeryaOS compositor
+  embedding): host loop + input, render into host texture or hand host a draw list for its own renderer — os-shell.md
+  [after FW-F; user: long-term, not immediate]
 - Done-item follow-ups: waves §Items "Done, open follow-ups"
 
 ## Sign-off
