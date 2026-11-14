@@ -47,7 +47,7 @@ Conditional, uncounted: FW-H AOT (no box).
 ## Sign-off
 - [x] not counted either
 '''
-EXPECTED = 'Engine 4/10 · G-F 1/4 · G-W 2/3 · Framework 1/2 · Qual 1/4'
+EXPECTED = 'Engine 4/10 · G-F 1/4 · G-W 2/3 · Framework 1/2 · Qual 1/4 · Steps 0/0'
 
 
 def fixture(summary=EXPECTED, replace=None):
@@ -120,6 +120,65 @@ class RoadmapProgress(unittest.TestCase):
             PROGRESS.header_summary(fixture() + '\nProgress (x): Engine 0/0.\n')
         with self.assertRaises(PROGRESS.RoadmapError):
             PROGRESS.header_summary('# no header\n')
+
+    def test_step_counts_only_in_steps_label(self):
+        text = fixture(replace={'- [ ] B2 open': '- [ ] B2 open\n  - [x] B2a one\n  - [ ] B2b two\n  - [ ] B2c three'})
+        counts = PROGRESS.parse(text)
+        self.assertEqual(counts['Steps'], [1, 3])
+        self.assertEqual(counts['Engine'], [4, 10])
+        self.assertEqual(counts['G-F'], [1, 4])
+        self.assertEqual(PROGRESS.summary(counts), EXPECTED.replace('Steps 0/0', 'Steps 1/3'))
+
+    def test_steps_under_framework_and_qualification_items_leave_parents_unchanged(self):
+        text = fixture(replace={'- [ ] FW-C compiler': '- [ ] FW-C compiler\n  - [x] FW-C1 lexer',
+                                '- [ ] Q2 IME (G-F)': '- [ ] Q2 IME (G-F)\n  - [ ] Q2a probe'})
+        counts = PROGRESS.parse(text)
+        self.assertEqual(counts['Framework'], [1, 2])
+        self.assertEqual(counts['Qual'], [1, 4])
+        self.assertEqual(counts['Steps'], [1, 2])
+
+    def test_step_after_wrapped_item_continuation_lines(self):
+        text = fixture(replace={'- [ ] B2 open': '- [ ] B2 open and a long\n  wrapped title (see note)\n  more text\n'
+                                                 '  - [x] B2a one\n  - [ ] B2b two'})
+        counts = PROGRESS.parse(text)
+        self.assertEqual(counts['Steps'], [1, 2])
+        self.assertEqual(counts['Engine'], [4, 10])
+
+    def test_step_without_parent_is_an_error(self):
+        for old, new in (('### E1 core (G-F)', '### E1 core (G-F)\n  - [ ] S1 orphan after heading'),
+                         ('- [ ] B2 open', '\n  - [ ] S1 orphan after blank line\n- [ ] B2 open'),
+                         ('- [ ] B2 open', 'plain text\n  - [ ] S1 orphan after text\n- [ ] B2 open'),
+                         ('- [ ] B2 open', '- [link](docs/x.md) note\n  - [ ] S1 orphan after link\n- [ ] B2 open'),
+                         ('- [ ] B3 open', '- [ ] B3 open\n\n  - [ ] S1 orphan after item and blank line')):
+            with self.subTest(new=new):
+                with self.assertRaisesRegex(PROGRESS.RoadmapError, 'step without parent'):
+                    PROGRESS.parse(fixture(replace={old: new}))
+
+    def test_duplicate_step_id_is_an_error(self):
+        with self.assertRaisesRegex(PROGRESS.RoadmapError, 'duplicate ID S1'):
+            PROGRESS.parse(fixture(replace={'- [ ] B2 open': '- [ ] B2 open\n  - [ ] S1 a\n  - [x] S1 b'}))
+        with self.assertRaisesRegex(PROGRESS.RoadmapError, 'duplicate ID B3'):
+            PROGRESS.parse(fixture(replace={'- [ ] B2 open': '- [ ] B2 open\n  - [ ] B3 clashes with an item'}))
+
+    def test_malformed_step_boxes_are_errors(self):
+        for step in ('  - [X] S1 a', '  - [-] S1 a', '  - [x]S1 a', '  - [x]', '  - [x] '):
+            with self.subTest(step=step):
+                with self.assertRaises(PROGRESS.RoadmapError):
+                    PROGRESS.parse(fixture(replace={'- [ ] B2 open': '- [ ] B2 open\n' + step}))
+
+    def test_non_box_indented_list_lines_are_ignored(self):
+        text = fixture(replace={'- [ ] B2 open': '- [ ] B2 open\n  - [link](docs/x.md) note\n  - [ ] S1 a'})
+        self.assertEqual(PROGRESS.parse(text)['Steps'], [0, 1])
+
+    def test_check_covers_steps_in_header(self):
+        text = fixture(summary=EXPECTED.replace('Steps 0/0', 'Steps 1/2'),
+                       replace={'- [ ] B2 open': '- [ ] B2 open\n  - [x] S1 a\n  - [ ] S2 b'})
+        result = self.run_cli(text, '--check')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.strip().endswith('Qual 1/4 · Steps 1/2'), result.stdout)
+        stale = self.run_cli(text.replace('Steps 1/2', 'Steps 2/2'), '--check')
+        self.assertEqual(stale.returncode, 1)
+        self.assertIn('stale header', stale.stderr)
 
     def run_cli(self, text, *args):
         with tempfile.TemporaryDirectory() as directory:

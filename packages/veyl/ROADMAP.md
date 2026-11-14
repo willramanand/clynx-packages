@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 25/63 · G-F 9/20 · G-W 2/24 · Framework 2/11 · Qual 0/15.
+Progress (`tools/roadmap-progress.py`): Engine 25/63 · G-F 9/20 · G-W 2/24 · Framework 2/11 · Qual 0/15 · Steps 0/0.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages.
 
