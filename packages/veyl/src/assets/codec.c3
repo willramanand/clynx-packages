@@ -4,10 +4,10 @@ module image::codec @private;
 import image @public;
 struct Info { uint width,height,frames; }
 struct FrameInfo { ulong bytes;uint numerator_ms,denominator; }
-extern fn uint abi(uint field) @cname("gpui_c3_image_abi");
-extern fn int open(uint version,char* bytes,ulong length,void** output,Info* info) @cname("gpui_c3_image_decode");
-extern fn int copy(uint version,void* decoder,uint frame,FrameInfo* info,char* output,ulong capacity) @cname("gpui_c3_image_frame");
-extern fn void close(void* decoder) @cname("gpui_c3_image_close");
+extern fn uint abi(uint field) @cname("ptah_image_abi");
+extern fn int open(uint version,char* bytes,ulong length,void** output,Info* info) @cname("ptah_image_decode");
+extern fn int copy(uint version,void* decoder,uint frame,FrameInfo* info,char* output,ulong capacity) @cname("ptah_image_frame");
+extern fn void close(void* decoder) @cname("ptah_image_close");
 // Thread-agnostic. The native adapter fully decodes inside open() under its
 // own hard caps (same values as image::: 4096 px sides, 256 frames, 64 MiB);
 // Cancel cannot interrupt that call and tighter Limits apply only afterwards.

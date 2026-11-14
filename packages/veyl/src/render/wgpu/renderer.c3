@@ -388,7 +388,7 @@ fn void? initialize_window_gpu(State* state,uint width,uint height,w::WGPUBacken
 }
 
 fn RendererOwner? open(RendererRegistry* registry, uint width = 960, uint height = 640) @nodiscard
-    => open_named(registry,"GPUI C3 | direct C3 wgpu | ESC to close",width,height);
+    => open_named(registry,"Ptah | direct C3 wgpu | ESC to close",width,height);
 fn RendererOwner? open_named(RendererRegistry* registry, String title, uint width = 960, uint height = 640) @nodiscard
     => open_with_options(registry,windowing::options(title,width,height)!);
 fn RendererOwner? open_with_options(RendererRegistry* registry,windowing::Options options,BackendPreference preference=BackendPreference.AUTO) @nodiscard

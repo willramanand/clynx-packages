@@ -20,12 +20,12 @@ typedef struct {uintptr_t hwnd;uint64_t identity,generation,demand;uint32_t mess
 typedef struct {uint32_t flags,pending;uint64_t generation,demand,tree,revision,dropped,unsupported,failed_wakes;} A11yStatus;
 typedef int (*A11yMessage)(const void*,uint32_t,uintptr_t,intptr_t,intptr_t*);
 typedef uint64_t (*A11yRelease)(const void*);
-uint32_t gc_a11y_fact(uint32_t);
+uint32_t ptah_accessibility_fact(uint32_t);
 /* ABI2: null snapshot installs an unbound provider; publish always requires
    a complete non-null validated snapshot. */
-int gc_a11y_create(const A11yTarget*,const A11ySnapshot*,const void**);
-int gc_a11y_publish(const void*,const A11ySnapshot*);
-int gc_a11y_status(const void*,A11yStatus*);
-int gc_a11y_drain(const void*,A11yRequest*,uint32_t,uint32_t*);
-int gc_a11y_message(const void*,uint32_t,uintptr_t,intptr_t,intptr_t*);
-uint64_t gc_a11y_release(const void*);
+int ptah_accessibility_create(const A11yTarget*,const A11ySnapshot*,const void**);
+int ptah_accessibility_publish(const void*,const A11ySnapshot*);
+int ptah_accessibility_status(const void*,A11yStatus*);
+int ptah_accessibility_drain(const void*,A11yRequest*,uint32_t,uint32_t*);
+int ptah_accessibility_message(const void*,uint32_t,uintptr_t,intptr_t,intptr_t*);
+uint64_t ptah_accessibility_release(const void*);

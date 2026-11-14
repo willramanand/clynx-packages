@@ -22,6 +22,7 @@ commit above (hashes in `third_party/accessibility/provenance.json`). `.gitattri
 
 Pristine import is commit `d1f8c23`; every local hunk is marked `gpui-c3 local patch` in
 source. `git diff d1f8c23 -- native/accessibility/vendor` shows the complete patch.
+`gpui-c3` is the former name of this project (now Ptah); the patch markers and the `gpui_c3_*_tests` module names keep it (two-track-plan.md C11).
 Threat: any same-user, same-desktop process can drive UIA patterns (UIPI blocks only lower
 integrity). A Rust panic inside a COM method cannot unwind across `extern "system"` and
 aborts the process (observed `0xC0000409`), and our bridge's `catch_unwind` does not cover

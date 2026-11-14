@@ -12,7 +12,7 @@ uint reads,writes,deletes,frees,last_error;
 fn int write(win::Credential* value,uint flags)
 {
     writes++;checks::check(!flags && value.type==win::GENERIC && value.persist==win::LOCAL_MACHINE,"Write uses generic local-machine persistence and zero flags");
-    checks::check(value.target[0]=='g',"Explicit application target crosses private UTF16 boundary");
+    checks::check(value.target[0]=='p',"Explicit application target crosses private UTF16 boundary");
     if(fail_write)return 0;
     stored=*value;uint i;while(value.username[i]){name[i]=value.username[i];i++;}name[i]=0;
     for(i=0;i<value.blob_size;i++)blob[i]=value.blob[i];
@@ -46,7 +46,7 @@ fn void run()
     win::NativeApi real=win::api;defer win::api=real;
     win::api={&write,&read,&delete,&free,&error,&win::native_to16,&to8};
     checks::round_trip();checks::check(frees==1,"Successful Task read copies and frees once");
-    values::Target target=values::target("gpui-c3.fixture:test")!!;
+    values::Target target=values::target("ptah.fixture:test")!!;
     char[win::USERNAME_UNITS+1] too_long;foreach(&byte:too_long)*byte='a';
     uint before=writes;
     checks::check(checks::@fault_is(backend::write(target,values::username((String)too_long[..])!!,values::password(blob[:0])!!),values::CAPACITY) && writes==before,"Windows username unit limit rejects before native write");

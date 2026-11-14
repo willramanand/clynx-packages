@@ -108,29 +108,29 @@ unsafe extern "C" fn deliver(input:*const Measurement,output:*mut MeasuredSize,c
 }
 
 #[no_mangle]
-pub extern "C" fn gpui_c3_layout_cache_abi(field:u32)->u32 {
+pub extern "C" fn ptah_layout_cache_abi(field:u32)->u32 {
     match field {0=>4,1=>std::mem::size_of::<MeasureMeta>() as u32,2=>std::mem::align_of::<MeasureMeta>() as u32,
         3=>std::mem::offset_of!(MeasureMeta,width) as u32,_=>0}
 }
 #[no_mangle]
-pub extern "C" fn gpui_c3_layout_cache_create(version:u32)->*mut c_void {
+pub extern "C" fn ptah_layout_cache_create(version:u32)->*mut c_void {
     if version!=1{return std::ptr::null_mut();}Box::into_raw(Box::new(Cache::new())) as *mut c_void
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_layout_cache_destroy(cache:*mut c_void) {
+pub unsafe extern "C" fn ptah_layout_cache_destroy(cache:*mut c_void) {
     if !cache.is_null(){drop(Box::from_raw(cache as *mut Cache));}
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_layout_cache_reset(cache:*mut c_void) {
+pub unsafe extern "C" fn ptah_layout_cache_reset(cache:*mut c_void) {
     if !cache.is_null(){(*(cache as *mut Cache)).reset();}
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_layout_cache_stats(version:u32,cache:*mut c_void,output:*mut u64,capacity:u32)->i32 {
+pub unsafe extern "C" fn ptah_layout_cache_stats(version:u32,cache:*mut c_void,output:*mut u64,capacity:u32)->i32 {
     if version!=1 || cache.is_null() || output.is_null() || capacity<7{return 1;}
     std::ptr::copy_nonoverlapping((*(cache as *mut Cache)).stats.as_ptr(),output,7);0
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_layout_compute_cached_v4(version:u32,cache:*mut c_void,nodes:*const RichNode,
+pub unsafe extern "C" fn ptah_layout_compute_cached_v4(version:u32,cache:*mut c_void,nodes:*const RichNode,
     metadata:*const MeasureMeta,count:u32,space:*const Space,scale:f32,snap:u32,callback:MeasureFn,context:*mut c_void,
     output:*mut BoxBounds,capacity:u32)->i32 {
     // Version admission precedes all pointer access, preserving older exports.
@@ -258,48 +258,48 @@ mod tests {
     #[test]
     fn sparse_reparent_callback_failure_resets_cache_and_preserves_published_boxes() {
         unsafe {
-            let handle=gpui_c3_layout_cache_create(1);
+            let handle=ptah_layout_cache_create(1);
             let mut nodes=[packet(u32::MAX,0.0,0.0),packet(0,0.0,0.0),packet(0,0.0,0.0)];
             let meta=[MeasureMeta{dynamic:1,width:10.0,height:10.0};3];
             let space=Space{width_kind:2,height_kind:2,width:0.0,height:0.0};
             let mut sample=Sample{sizes:vec![Size{width:10.0,height:10.0};3],fail:false};
             let context=&mut sample as *mut _ as *mut c_void;
             let mut output=[BoxBounds::default();3];
-            assert_eq!(gpui_c3_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),3,&space,1.0,0,Some(measure),context,output.as_mut_ptr(),3),0);
+            assert_eq!(ptah_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),3,&space,1.0,0,Some(measure),context,output.as_mut_ptr(),3),0);
             let previous=output;nodes[2].parent=1;sample.fail=true;
-            assert_eq!(gpui_c3_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),3,&space,1.0,0,Some(measure),context,output.as_mut_ptr(),3),4);
+            assert_eq!(ptah_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),3,&space,1.0,0,Some(measure),context,output.as_mut_ptr(),3),4);
             compare(&output,&previous);
             let cache=&*(handle as *const Cache);assert!(cache.ids.is_empty());assert_eq!(cache.stats[6],1);
             sample.fail=false;
-            assert_eq!(gpui_c3_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),3,&space,1.0,0,Some(measure),context,output.as_mut_ptr(),3),0);
+            assert_eq!(ptah_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),3,&space,1.0,0,Some(measure),context,output.as_mut_ptr(),3),0);
             compare(&output,&solve(&mut *(handle as *mut Cache),&nodes,&meta,&mut sample));
-            gpui_c3_layout_cache_destroy(handle);
+            ptah_layout_cache_destroy(handle);
         }
     }
     #[test]
     fn private_cache_admission_and_failure_leave_output_atomic_and_recover() {
         unsafe {
             let null=std::ptr::null_mut();let dangling=1usize as *mut c_void;
-            assert!(gpui_c3_layout_cache_create(0).is_null());
-            assert_eq!(gpui_c3_layout_compute_cached_v4(3,dangling,dangling as _,dangling as _,1,dangling as _,1.0,0,Some(measure),dangling,dangling as _,1),1);
-            let handle=gpui_c3_layout_cache_create(1);assert!(!handle.is_null());
+            assert!(ptah_layout_cache_create(0).is_null());
+            assert_eq!(ptah_layout_compute_cached_v4(3,dangling,dangling as _,dangling as _,1,dangling as _,1.0,0,Some(measure),dangling,dangling as _,1),1);
+            let handle=ptah_layout_cache_create(1);assert!(!handle.is_null());
             let nodes=[packet(u32::MAX,0.0,0.0)];let meta=[MeasureMeta{dynamic:1,width:10.0,height:10.0}];
             let space=Space{width_kind:2,height_kind:2,width:0.0,height:0.0};
             let mut sample=Sample{sizes:vec![Size{width:10.0,height:10.0}],fail:false};
             let context=&mut sample as *mut _ as *mut c_void;
             let mut output:BoxBounds=std::mem::zeroed();output.bounds.width=999.0;
-            assert_eq!(gpui_c3_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),1,&space,1.0,0,Some(measure),context,&mut output,0),1);
+            assert_eq!(ptah_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),1,&space,1.0,0,Some(measure),context,&mut output,0),1);
             assert_eq!(output.bounds.width,999.0);
-            assert_eq!(gpui_c3_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),1,&space,1.0,0,Some(measure),context,&mut output,1),0);
+            assert_eq!(ptah_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),1,&space,1.0,0,Some(measure),context,&mut output,1),0);
             assert_eq!(output.bounds.width,10.0);sample.fail=true;
-            assert_eq!(gpui_c3_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),1,&space,1.0,0,Some(measure),context,&mut output,1),4);
+            assert_eq!(ptah_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),1,&space,1.0,0,Some(measure),context,&mut output,1),4);
             assert_eq!(output.bounds.width,10.0);let cache=&*(handle as *const Cache);assert!(cache.ids.is_empty());assert_eq!(cache.stats[6],1);
             sample.fail=false;sample.sizes[0].width=23.0;
-            assert_eq!(gpui_c3_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),1,&space,1.0,0,Some(measure),context,&mut output,1),0);
+            assert_eq!(ptah_layout_compute_cached_v4(4,handle,nodes.as_ptr(),meta.as_ptr(),1,&space,1.0,0,Some(measure),context,&mut output,1),0);
             assert_eq!(output.bounds.width,23.0);
-            let mut stats=[0u64;7];assert_eq!(gpui_c3_layout_cache_stats(1,handle,stats.as_mut_ptr(),7),0);assert_eq!(stats[0],2);
-            assert_eq!(gpui_c3_layout_cache_stats(0,dangling,dangling as _,7),1);
-            gpui_c3_layout_cache_destroy(handle);gpui_c3_layout_cache_destroy(null);
+            let mut stats=[0u64;7];assert_eq!(ptah_layout_cache_stats(1,handle,stats.as_mut_ptr(),7),0);assert_eq!(stats[0],2);
+            assert_eq!(ptah_layout_cache_stats(0,dangling,dangling as _,7),1);
+            ptah_layout_cache_destroy(handle);ptah_layout_cache_destroy(null);
         }
     }
 }

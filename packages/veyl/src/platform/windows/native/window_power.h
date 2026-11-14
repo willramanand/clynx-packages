@@ -53,7 +53,7 @@ static LRESULT CALLBACK power_window_proc(HWND window,UINT message,WPARAM wp,LPA
 }
 void* platform_power_open(void) {
     HINSTANCE instance=GetModuleHandleW(NULL);
-    const wchar_t* name=L"GpuiC3PowerSource";
+    const wchar_t* name=L"PtahPowerSource";
     WNDCLASSEXW cls={.cbSize=sizeof(cls),.lpfnWndProc=power_window_proc,.hInstance=instance,.lpszClassName=name};
     if(!RegisterClassExW(&cls)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return NULL;
     PowerSource* source=calloc(1,sizeof(*source));if(!source)return NULL;

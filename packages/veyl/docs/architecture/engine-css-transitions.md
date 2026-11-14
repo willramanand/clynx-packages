@@ -126,7 +126,7 @@ center, align center/flex-end only. Ember: `transition: background 120ms` (`docs
 
 ## Format / bump plan
 - Nothing persisted. Bundle style tables = FW-C.
-- Layout kernel ABI v4 → v5 (`gpui_c3_layout_compute_cached_v5`, MeasuredSize 12 B, `abi()` facts); private, v4 removed
+- Layout kernel ABI v4 → v5 (`ptah_layout_compute_cached_v5`, MeasuredSize 12 B, `abi()` facts); private, v4 removed
   in the same commit.
 - Renderer: Quad 132 B; bind group +binding 4; WGSL mode 8; `draw`/`capture`/`Driver.draw_scene` (`desktop.c3:8-9,40`)
   gain the side table (C-E3). Old goldens unchanged; new goldens from CPU twin, never GPU output.

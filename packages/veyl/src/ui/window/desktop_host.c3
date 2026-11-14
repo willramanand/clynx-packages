@@ -59,7 +59,7 @@ fn void? Host.close(&self)
     gpui::detach_active_provider(state.active_provider);
     mem::free(state); self.state=null; self.closed=true;
 }
-fn windows::AnyWindowHandle? Host.open(&self, ui::views::AnyView* root, String title="GPUI C3", uint width=960, uint height=640)
+fn windows::AnyWindowHandle? Host.open(&self, ui::views::AnyView* root, String title="Ptah", uint width=960, uint height=640)
 {
     State* state=host_state(self)!;
     if (!root || !width || !height || width > 16384 || height > 16384 || title.len >= 255 || !unicode::valid_utf8(title)) return INVALID_OPTIONS~;

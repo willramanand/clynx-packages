@@ -149,7 +149,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 def fetch_bytes(url):
     validate_url(url)
-    request = Request(url, headers={'User-Agent': 'gpui-c3-pinned-api-source-sync/1', 'Accept-Encoding': 'identity'})
+    request = Request(url, headers={'User-Agent': 'ptah-pinned-api-source-sync/1', 'Accept-Encoding': 'identity'})
     try:
         with build_opener(NoRedirect()).open(request, timeout=30) as response:
             if response.geturl() != url:

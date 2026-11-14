@@ -61,7 +61,7 @@ fn int main(String[] args)
     if(args.len==2 && args[1]=="--hidden-verify")
     {if(catch error=workbench_checks(true)){io::eprintfn("Hidden workbench failed: %s",error);return 1;}return 0;}
     bool test=args.len==2 && args[1]=="--headless";
-    if(args.len>1 && !test){io::printn("Usage: gpui-c3-prototype [--headless|--hidden-verify]");return 2;}
+    if(args.len>1 && !test){io::printn("Usage: ptah-prototype [--headless|--hidden-verify]");return 2;}
     if(catch error=launch(test)){io::eprintfn("Waypoint failed: %s",error);return 1;}
     return 0;
 }

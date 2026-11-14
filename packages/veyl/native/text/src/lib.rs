@@ -5,10 +5,10 @@ use std::{panic::{catch_unwind, AssertUnwindSafe}, slice};
 const MAX_BYTES: usize = 2048;
 
 #[no_mangle]
-pub extern "C" fn gpui_text_abi() -> u32 { 1 }
+pub extern "C" fn ptah_text_abi() -> u32 { 1 }
 
 #[no_mangle]
-pub unsafe extern "C" fn gpui_text_breaks(
+pub unsafe extern "C" fn ptah_text_breaks(
     input: *const u8, length: usize, output: *mut u32, capacity: usize, count: *mut u32,
 ) -> u32 {
     if count.is_null() || length>MAX_BYTES || (length>0 && input.is_null()) {

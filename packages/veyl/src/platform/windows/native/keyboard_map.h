@@ -1,5 +1,5 @@
-#ifndef GPUI_C3_KEYBOARD_MAP_H
-#define GPUI_C3_KEYBOARD_MAP_H
+#ifndef PTAH_KEYBOARD_MAP_H
+#define PTAH_KEYBOARD_MAP_H
 // Original C adaptation of selected GPUI Windows keyboard.rs behavior at
 // f0d896f2c18a543335eb155f729d36b624695591. No Rust source text copied.
 // Capture uses one HKL explicitly, synthetic Shift state and nonmutating flag 5.

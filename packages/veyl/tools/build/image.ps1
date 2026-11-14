@@ -15,6 +15,6 @@ function Build-ImageNative($Root,[string]$ProjectSourceRoot=$Root) {
         }
         & (Join-Path $env:USERPROFILE '.cargo/bin/cargo.exe') build --manifest-path (Join-Path $dependency 'Cargo.toml') --release --locked --offline | Out-Host
         if($LASTEXITCODE){throw 'Pinned image codec build failed.'}
-        return @{Link=@('-z',"$output/release/gpui_c3_image.dll.lib");RuntimeFiles=@("$output/release/gpui_c3_image.dll");Output=$output}
+        return @{Link=@('-z',"$output/release/ptah_image.dll.lib");RuntimeFiles=@("$output/release/ptah_image.dll");Output=$output}
     } finally {$env:CARGO_HOME=$savedCargo;$env:CARGO_TARGET_DIR=$savedTarget;$env:RUSTUP_AUTO_INSTALL=$savedInstall}
 }

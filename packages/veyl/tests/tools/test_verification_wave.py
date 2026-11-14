@@ -258,15 +258,15 @@ class VerificationWave(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'nt' and (Path.home()/'.cargo/bin/cargo.exe').is_file(), 'Installed Windows Rust toolchain required')
     def test_captured_native_kernel_builds_independently(self):
-        self.native_kernel_fixture('path', 'gpui_c3_path', 'Build-PathNative')
+        self.native_kernel_fixture('path', 'ptah_path', 'Build-PathNative')
 
     @unittest.skipUnless(os.name == 'nt' and (Path.home()/'.cargo/bin/cargo.exe').is_file(), 'Installed Windows Rust toolchain required')
     def test_captured_layout_kernel_builds_independently(self):
-        self.native_kernel_fixture('layout', 'gpui_c3_layout', 'Build-LayoutNative')
+        self.native_kernel_fixture('layout', 'ptah_layout', 'Build-LayoutNative')
 
     @unittest.skipUnless(os.name == 'nt' and (Path.home()/'.cargo/bin/cargo.exe').is_file(), 'Installed Windows Rust toolchain required')
     def test_captured_svg_kernel_builds_independently(self):
-        self.native_kernel_fixture('svg', 'gpui_c3_svg', 'Build-SvgNative')
+        self.native_kernel_fixture('svg', 'ptah_svg', 'Build-SvgNative')
 
     def native_kernel_fixture(self, kernel, crate, function):
         import ctypes

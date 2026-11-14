@@ -1,5 +1,5 @@
-#ifndef GPUI_C3_INPUT_MODIFIERS_H
-#define GPUI_C3_INPUT_MODIFIERS_H
+#ifndef PTAH_INPUT_MODIFIERS_H
+#define PTAH_INPUT_MODIFIERS_H
 // Original selected GPUI Windows modifier-change adaptation. Reference:
 // f0d896f2c18a543335eb155f729d36b624695591 gpui_windows/src/events.rs.
 // Copied aggregate state only. Modifier keys do not enter text preview/tickets.

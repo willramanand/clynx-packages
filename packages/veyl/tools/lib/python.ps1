@@ -1,7 +1,7 @@
 function Get-ProjectPython {
-    if ($env:GPUI_C3_PYTHON) {
-        if (!(Test-Path -LiteralPath $env:GPUI_C3_PYTHON)) { throw 'GPUI_C3_PYTHON does not point to an interpreter.' }
-        return $env:GPUI_C3_PYTHON
+    if ($env:PTAH_PYTHON) {
+        if (!(Test-Path -LiteralPath $env:PTAH_PYTHON)) { throw 'PTAH_PYTHON does not point to an interpreter.' }
+        return $env:PTAH_PYTHON
     }
     foreach ($name in @('python', 'python3')) {
         $command = Get-Command $name -ErrorAction SilentlyContinue
@@ -12,5 +12,5 @@ function Get-ProjectPython {
             Sort-Object FullName -Descending | Select-Object -First 1
         if ($installed) { return $installed.FullName }
     }
-    throw 'Python 3 is required. Set GPUI_C3_PYTHON to its executable path.'
+    throw 'Python 3 is required. Set PTAH_PYTHON to its executable path.'
 }

@@ -26,7 +26,7 @@ function Build-SvgNative($Root, [bool]$Bootstrap = $false, [string]$ProjectSourc
             if ($archive.Count -ne 1) { throw "Missing/ambiguous SVG package: $($package.name)." }
             if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive[0].FullName).Hash.ToLowerInvariant() -ne $package.checksum) { throw "SVG package checksum mismatch: $($package.name)." }
         }
-        return @{ Link = @('-z', "$output/release/gpui_c3_svg.dll.lib"); RuntimeFiles = @("$output/release/gpui_c3_svg.dll"); Output = $output; Source = $dependency; Captured = $captured }
+        return @{ Link = @('-z', "$output/release/ptah_svg.dll.lib"); RuntimeFiles = @("$output/release/ptah_svg.dll"); Output = $output; Source = $dependency; Captured = $captured }
     } finally {
         $env:CARGO_HOME = $savedCargoHome
         $env:CARGO_TARGET_DIR = $savedTarget

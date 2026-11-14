@@ -33,11 +33,11 @@ $compileLocationPushed=$false
 try {
     if ($waveState) { Push-Location -LiteralPath $waveState.InputRoot; $compileLocationPushed=$true }
     else { Push-Location -LiteralPath $root; $compileLocationPushed=$true }
-    & (Join-Path $root $backend.compiler) compile @(Get-C3InputArguments (@($sources)+@($tests))) $(if ($waveState) { Resolve-VerificationInput $root $waveState $config.testEntry -Relative } else { $config.testEntry }) -O1 $safety @($native.CompilerOptions) -o "$output/gpui-c3-checks" @($native.Link) @($native.Verification)
+    & (Join-Path $root $backend.compiler) compile @(Get-C3InputArguments (@($sources)+@($tests))) $(if ($waveState) { Resolve-VerificationInput $root $waveState $config.testEntry -Relative } else { $config.testEntry }) -O1 $safety @($native.CompilerOptions) -o "$output/ptah-checks" @($native.Link) @($native.Verification)
 } finally { if ($compileLocationPushed) { Pop-Location } }
 # END SCOPED VERIFICATION COMPILE
 if ($LASTEXITCODE) { throw 'Headless runtime compilation failed.' }
 foreach ($file in $native.RuntimeFiles) { Copy-Item -LiteralPath $file -Destination $output }
-& "$output/gpui-c3-checks.exe"
+& "$output/ptah-checks.exe"
 if ($LASTEXITCODE) { throw 'Headless runtime checks failed.' }
 Write-Host "Complete $mode runtime entry passed; tooling, compile-fail, native window and GPU smoke are separate."

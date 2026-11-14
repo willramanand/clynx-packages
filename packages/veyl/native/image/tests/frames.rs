@@ -61,16 +61,16 @@ fn webp_animation_composes_partial_frames_and_static_rgb_is_opaque() {
 fn private_version_capacity_and_malformed_publication_are_atomic() {
     unsafe {
         let dangling=1usize as *mut c_void;
-        assert_eq!(gpui_c3_image_decode(0,dangling as _,1,dangling as _,dangling as _),1);
-        assert_eq!(gpui_c3_image_frame(0,dangling,0,dangling as _,dangling as _,1),1);
+        assert_eq!(ptah_image_decode(0,dangling as _,1,dangling as _,dangling as _),1);
+        assert_eq!(ptah_image_frame(0,dangling,0,dangling as _,dangling as _,1),1);
         let bytes=gif_fixture();let mut handle=std::ptr::null_mut();let mut info=Info{width:99,height:99,frames:99};
-        assert_eq!(gpui_c3_image_decode(1,bytes.as_ptr(),bytes.len() as u64,&mut handle,&mut info),0);
+        assert_eq!(ptah_image_decode(1,bytes.as_ptr(),bytes.len() as u64,&mut handle,&mut info),0);
         assert_eq!((info.width,info.height,info.frames),(2,1,4));
         let mut pixels=[91;8];let mut details=FrameInfo{bytes:99,numerator_ms:99,denominator:99};
-        assert_eq!(gpui_c3_image_frame(1,handle,0,&mut details,pixels.as_mut_ptr(),7),4);assert_eq!(pixels,[91;8]);assert_eq!(details.bytes,99);
-        assert_eq!(gpui_c3_image_frame(1,handle,3,&mut details,pixels.as_mut_ptr(),8),0);assert_eq!(pixels,[255,0,0,255,0,0,0,0]);
-        gpui_c3_image_close(handle);handle=dangling;
-        assert_ne!(gpui_c3_image_decode(1,bytes.as_ptr(),(bytes.len()-4) as u64,&mut handle,&mut info),0);assert!(handle.is_null());
+        assert_eq!(ptah_image_frame(1,handle,0,&mut details,pixels.as_mut_ptr(),7),4);assert_eq!(pixels,[91;8]);assert_eq!(details.bytes,99);
+        assert_eq!(ptah_image_frame(1,handle,3,&mut details,pixels.as_mut_ptr(),8),0);assert_eq!(pixels,[255,0,0,255,0,0,0,0]);
+        ptah_image_close(handle);handle=dangling;
+        assert_ne!(ptah_image_decode(1,bytes.as_ptr(),(bytes.len()-4) as u64,&mut handle,&mut info),0);assert!(handle.is_null());
     }
 }
 #[test]

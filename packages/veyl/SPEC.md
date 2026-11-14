@@ -1,4 +1,4 @@
-# GPUI C3 experiment
+# Ptah experiment
 
 ## §G
 

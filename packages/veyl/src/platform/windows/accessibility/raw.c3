@@ -25,13 +25,13 @@ struct Target { usz hwnd; ulong identity,generation,demand; uint message,thread,
 struct Status { uint flags,pending; ulong generation,demand,tree,revision,dropped,unsupported,failed_wakes; }
 alias Message=fn int(void* provider,uint message,usz wp,iptr lp,iptr* result);
 alias Release=fn ulong(void* provider);
-extern fn uint fact(uint index) @cname("gc_a11y_fact");
-extern fn int create(Target* target,Snapshot* snapshot,void** output) @cname("gc_a11y_create");
-extern fn int publish(void* provider,Snapshot* snapshot) @cname("gc_a11y_publish");
-extern fn int query(void* provider,Status* status) @cname("gc_a11y_status");
-extern fn int drain(void* provider,Request* output,uint capacity,uint* count) @cname("gc_a11y_drain");
-extern fn int message(void* provider,uint message,usz wp,iptr lp,iptr* result) @cname("gc_a11y_message");
-extern fn ulong release(void* provider) @cname("gc_a11y_release");
+extern fn uint fact(uint index) @cname("ptah_accessibility_fact");
+extern fn int create(Target* target,Snapshot* snapshot,void** output) @cname("ptah_accessibility_create");
+extern fn int publish(void* provider,Snapshot* snapshot) @cname("ptah_accessibility_publish");
+extern fn int query(void* provider,Status* status) @cname("ptah_accessibility_status");
+extern fn int drain(void* provider,Request* output,uint capacity,uint* count) @cname("ptah_accessibility_drain");
+extern fn int message(void* provider,uint message,usz wp,iptr lp,iptr* result) @cname("ptah_accessibility_message");
+extern fn ulong release(void* provider) @cname("ptah_accessibility_release");
 extern fn int window_get(raw::NativeWindow* window,void** provider,Target* target,ulong* serial,int prepare) @cname("platform_window_accessibility_get");
 extern fn int window_attach(raw::NativeWindow* window,ulong generation,void* provider,Message message,Release release) @cname("platform_window_accessibility_attach");
 extern fn int window_clear(raw::NativeWindow* window) @cname("platform_window_accessibility_clear");
