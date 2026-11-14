@@ -32,9 +32,30 @@ class Mapping(unittest.TestCase):
         for path in ('src/render/a.c3', 'native/layout/src/lib.rs', 'tests/renderer/a.c3', 'third_party/svg/x'):
             self.assertEqual(keys(path), ['diff-check', 'check'], path)
 
-    def test_config_and_tools_run_unittest_and_layers(self):
-        for path in ('config/targets.json', 'tools/check.ps1', 'tools/lib/project.ps1'):
+    def test_plain_config_and_tools_run_unittest_and_layers(self):
+        for path in ('config/engine-public-modules.json', 'tools/audit-public-api.py', 'tools/lib/python.ps1', 'tools/with-gate-lock.ps1'):
             self.assertEqual(keys(path), ['diff-check', 'check-layers', 'unittest'], path)
+
+    def test_targets_json_runs_check_ps1_and_the_framework_gates(self):
+        self.assertEqual(keys('config/targets.json'), ['diff-check', 'check-layers', 'gen-fw-vocab', 'check-framework-bundle',
+                                                       'check-framework', 'unittest', 'check'])
+
+    def test_build_scripts_and_engine_libs_also_run_check_ps1(self):
+        for path in ('tools/build/layout.ps1', 'tools/build.ps1', 'tools/build-project.ps1', 'tools/build-prototype.ps1',
+                     'tools/lib/cargo-shared.ps1', 'tools/lib/project.ps1', 'tools/lib/verification-wave.ps1', 'tools/check.ps1'):
+            self.assertEqual(keys(path), ['diff-check', 'check-layers', 'unittest', 'check'], path)
+
+    def test_framework_tools_run_the_framework_gates(self):
+        for path in ('tools/check-framework.ps1', 'tools/check-framework-bundle.ps1', 'tools/gen-fw-vocab.py'):
+            self.assertEqual(keys(path), ['diff-check', 'check-layers', 'gen-fw-vocab', 'check-framework-bundle', 'check-framework', 'unittest'], path)
+
+    def test_experiments_run_check_taffy(self):
+        self.assertEqual(keys('experiments/taffy-bridge/src/lib.rs'), ['diff-check', 'check-taffy'])
+
+    def test_a_path_no_rule_names_falls_back_to_check_ps1(self):
+        for path in ('examples/counter/main.c3', '.gitattributes', '.gitignore', 'README.txt', 'something/new'):
+            self.assertEqual(keys(path), ['diff-check', 'check'], path)
+        self.assertEqual(GFD.fallback_paths(['.gitignore', 'src/a.c3', 'docs/a.md', 'examples/x']), ['.gitignore', 'examples/x'])
 
     def test_tests_tools_changes_run_the_unittest(self):
         self.assertEqual(keys('tests/tools/test_x.py'), ['diff-check', 'unittest'])
@@ -52,16 +73,14 @@ class Mapping(unittest.TestCase):
         self.assertEqual(keys('src/a.c3', 'ROADMAP.md'), ['diff-check', 'roadmap-progress', 'check'])
 
     def test_mixed_change_is_deduped_and_ordered_cheap_first(self):
-        result = keys('framework/a.c3', 'framework/b.c3', 'tools/x.py', 'src/a.c3', 'tests/tools/shaders/f.slang', 'docs/a.md')
+        result = keys('framework/a.c3', 'framework/b.c3', 'tools/x.py', 'src/a.c3', 'tests/tools/shaders/f.slang', 'docs/a.md',
+                      'experiments/t/x')
         self.assertEqual(result, ['diff-check', 'roadmap-progress', 'check-layers', 'gen-fw-vocab', 'check-framework-bundle',
-                                  'check-framework', 'unittest', 'check-shaders', 'check'])
+                                  'check-framework', 'unittest', 'check-shaders', 'check-taffy', 'check'])
         self.assertEqual(len(result), len(set(result)))
 
     def test_path_spelling_is_normalized(self):
         self.assertEqual(keys('.\\framework\\compiler\\x.c3'), keys('framework/compiler/x.c3'))
-
-    def test_unmapped_paths_are_reported(self):
-        self.assertEqual(GFD.unmapped_paths(['.gitignore', 'src/a.c3', 'examples/x']), ['.gitignore', 'examples/x'])
 
     def test_heavy_gates_print_wrapped_in_the_lock_and_light_ones_do_not(self):
         lines = {g.key: GFD.command_line(g) for g in GFD.gates_for_paths(['src/a.c3', 'tools/x.py', 'framework/a.c3'])}
@@ -83,68 +102,86 @@ class Cli(unittest.TestCase):
             'git diff --check', 'python -I tools/check-layers.py', 'python -I tools/gen-fw-vocab.py --check',
             'pwsh -NoProfile -File tools/check-framework-bundle.ps1 -Fast', 'pwsh -NoProfile -File tools/check-framework.ps1 -Fast'])
 
-    def test_unmapped_note_goes_to_stderr(self):
+    def test_unnamed_paths_fall_back_to_check_ps1_and_say_so(self):
         result = self.cli('--paths', 'examples/x')
-        self.assertEqual(result.stdout.strip(), 'git diff --check')
-        self.assertIn('no gate maps 1 path', result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            'git diff --check', "pwsh -NoProfile -File tools/with-gate-lock.ps1 -Run 'pwsh -NoProfile -File tools/check.ps1'"])
+        self.assertIn('no rule names 1 path', result.stderr)
+
+    def make_topic_repo(self, temp):
+        repo = Path(temp)
+        git = lambda *a: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *a], cwd=repo, check=True, capture_output=True, text=True)
+        git('init', '-q', '-b', 'master')
+        (repo / 'docs').mkdir()
+        (repo / 'docs/a.md').write_text('a\n')
+        git('add', '.')
+        git('commit', '-q', '-m', 'base')
+        self.base = git('rev-parse', 'HEAD').stdout.strip()
+        git('checkout', '-q', '-b', 'topic')
+        (repo / 'src').mkdir()
+        (repo / 'src/a.c3').write_text('x\n')
+        git('add', '.')
+        git('commit', '-q', '-m', 'engine')
+        return repo
 
     def test_git_diff_mode_uses_the_merge_base_and_untracked_files(self):
         with tempfile.TemporaryDirectory(prefix='ptah-gfd-') as temp:
-            repo = Path(temp)
-            git = lambda *a: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *a], cwd=repo, check=True, capture_output=True)
-            git('init', '-q', '-b', 'master')
-            (repo / 'docs').mkdir()
-            (repo / 'docs/a.md').write_text('a\n')
-            git('add', '.')
-            git('commit', '-q', '-m', 'base')
-            git('checkout', '-q', '-b', 'topic')
-            (repo / 'src').mkdir()
-            (repo / 'src/a.c3').write_text('x\n')
-            git('add', '.')
-            git('commit', '-q', '-m', 'engine')
+            repo = self.make_topic_repo(temp)
             (repo / 'config').mkdir()
             (repo / 'config/new.json').write_text('{}\n')  # untracked
             result = self.cli(root=repo)
             self.assertEqual(result.returncode, 0, result.stderr)
             lines = result.stdout.splitlines()
-            self.assertEqual(lines[0], 'git diff --check')
+            self.assertEqual(lines[0], f'git diff --check {self.base}')
             self.assertTrue(any('check.ps1' in line for line in lines), lines)
             self.assertTrue(any('unittest' in line for line in lines), lines)
             self.assertFalse(any('roadmap-progress' in line for line in lines), 'docs/a.md is in the base, not the diff')
 
 
 class Run(unittest.TestCase):
-    """--run on a throwaway repo: only `git diff --check` is selected, so this exercises summary + exit code cheaply."""
+    """run_gates on a throwaway repo with only `git diff --check` selected: summary + exit code without the heavy gates."""
 
-    def make_repo(self, temp, *, clean):
-        repo = Path(temp)
-        git = lambda *a: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *a], cwd=repo, check=True, capture_output=True)
-        git('init', '-q', '-b', 'master')
-        (repo / 'f.txt').write_text('a\n')
-        git('add', '.')
-        git('commit', '-q', '-m', 'base')
-        (repo / 'f.txt').write_text('a\n' if clean else 'a \n')  # trailing space -> git diff --check red
-        return repo
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='ptah-gfd-run-')
+        self.addCleanup(temporary.cleanup)
+        self.repo = Path(temporary.name)
+        self.git = lambda *a: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *a], cwd=self.repo, check=True, capture_output=True, text=True)
+        self.git('init', '-q', '-b', 'master')
+        (self.repo / 'f.txt').write_text('a\n')
+        self.git('add', '.')
+        self.git('commit', '-q', '-m', 'base')
 
-    def run_cli(self, repo):
-        return subprocess.run([sys.executable, '-I', str(SCRIPT), '--root', str(repo), '--run', '--paths', 'f.txt'],
-                              capture_output=True, text=True)
+    def run_diff_check(self, merge_base=None):
+        import io, contextlib
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = GFD.run_gates(GFD.gates_for_paths([], merge_base), self.repo)
+        return code, buffer.getvalue()
 
     def test_green_run_prints_summary_and_exits_zero(self):
-        with tempfile.TemporaryDirectory(prefix='ptah-gfd-run-') as temp:
-            result = self.run_cli(self.make_repo(temp, clean=True))
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn('PASS diff-check', result.stdout)
-            self.assertIn('PASS gates-for-diff: 1/1 gates green', result.stdout)
+        code, output = self.run_diff_check()
+        self.assertEqual(code, 0, output)
+        self.assertIn('PASS diff-check', output)
+        self.assertIn('PASS gates-for-diff: 1/1 gates green', output)
 
     def test_red_gate_prints_failure_tail_and_exits_nonzero(self):
-        with tempfile.TemporaryDirectory(prefix='ptah-gfd-run-') as temp:
-            result = self.run_cli(self.make_repo(temp, clean=False))
-            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-            self.assertIn('FAIL diff-check', result.stdout)
-            self.assertIn('trailing whitespace', result.stdout)  # git's own message survives in the tail
-            self.assertIn('FAIL gates-for-diff: 0/1 gates green', result.stdout)
-            self.assertTrue((Path(temp) / 'build/gate-logs/gfd-diff-check.log').is_file())
+        (self.repo / 'f.txt').write_text('a \n')  # trailing space -> git diff --check red
+        code, output = self.run_diff_check()
+        self.assertEqual(code, 1, output)
+        self.assertIn('FAIL diff-check', output)
+        self.assertIn('trailing whitespace', output)  # git's own message survives in the tail
+        self.assertIn('FAIL gates-for-diff: 0/1 gates green', output)
+        self.assertTrue((self.repo / 'build/gate-logs/gfd-diff-check.log').is_file())
+
+    def test_committed_whitespace_error_is_caught_against_the_merge_base_only(self):
+        base = self.git('rev-parse', 'HEAD').stdout.strip()
+        self.git('checkout', '-q', '-b', 'topic')
+        (self.repo / 'f.txt').write_text('a \n')
+        self.git('commit', '-q', '-am', 'sloppy')  # committed, working tree clean
+        self.assertEqual(self.run_diff_check()[0], 0, 'a bare `git diff --check` cannot see committed work')
+        code, output = self.run_diff_check(merge_base=base)
+        self.assertEqual(code, 1, output)
+        self.assertIn('trailing whitespace', output)
 
     def test_summary_line_is_ascii_even_when_the_gate_prints_other_characters(self):
         with tempfile.TemporaryDirectory(prefix='ptah-gfd-ascii-') as temp:

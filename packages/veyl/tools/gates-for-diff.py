@@ -11,14 +11,21 @@ tools/with-gate-lock.ps1, as AGENTS.md requires. `--run` sets PTAH_GATE_CHILD=1 
 (tools/lib/quiet-gate.ps1) run raw and this tool prints the single summary line per gate; each gate's full output goes to
 build/gate-logs/gfd-<gate>.log. Stdlib only.
 
-Mapping (first match per path; a path may feed several gates; `git diff --check` always):
-  framework/**, tests/framework/**           -> check-framework-bundle -Fast, check-framework -Fast, gen-fw-vocab --check, check-layers
-  src/**, native/**, other tests/**,
-    third_party/**, dependencies.json        -> tools/check.ps1                                   (heavy)
-  config/**, tools/**, tests/tools/**        -> python -m unittest discover -s tests/tools (heavy) + check-layers
+Mapping (a path may feed several gates; `git diff --check` always; a path no rule names falls back to tools/check.ps1):
+  framework/**, tests/framework/**, tools/check-framework*.ps1, tools/gen-fw-vocab.py
+                                             -> check-framework-bundle -Fast, check-framework -Fast, gen-fw-vocab --check, check-layers
+  src/**, native/**, other tests/**, third_party/**, dependencies.json,
+    tools/check.ps1, tools/build*.ps1, tools/build/**,
+    tools/lib/{cargo-shared,project,quiet-gate,verification-wave}.ps1
+                                             -> tools/check.ps1                                   (heavy)
+  config/targets.json                        -> tools/check.ps1 + the framework gates
+  config/**, tools/**, tests/tools/**        -> python -m unittest discover -s tests/tools (heavy); config/**, tools/** + check-layers
   *.slang, tests/tools/shaders/**,
     tools/build-shaders.py, fetch-shader-tools.py, check-shaders.ps1 -> tools/check-shaders.ps1  (heavy)
+  experiments/**                             -> tools/check-taffy.ps1                             (heavy)
   docs/**, *.md                              -> roadmap-progress --check
+  anything else (examples/**, .gitattributes, .gitignore, ...) -> tools/check.ps1 (fallback; no change goes unchecked)
+Git mode runs `git diff --check <merge-base>` so committed work is covered; --paths has no base and runs it bare.
 """
 from __future__ import annotations
 
@@ -52,11 +59,14 @@ GATES = {g.key: g for g in (
     Gate('check-framework', ('pwsh', '-NoProfile', '-File', 'tools/check-framework.ps1', '-Fast')),
     Gate('unittest', ('python', '-m', 'unittest', 'discover', '-s', 'tests/tools'), heavy=True),
     Gate('check-shaders', ('pwsh', '-NoProfile', '-File', 'tools/check-shaders.ps1'), heavy=True),
+    Gate('check-taffy', ('pwsh', '-NoProfile', '-File', 'tools/check-taffy.ps1'), heavy=True),
     Gate('check', ('pwsh', '-NoProfile', '-File', 'tools/check.ps1'), heavy=True),
 )}
 ORDER = list(GATES)
 
 FRAMEWORK = ('check-framework-bundle', 'check-framework', 'gen-fw-vocab', 'check-layers')
+ENGINE_TOOLS = ('tools/check.ps1', 'tools/lib/cargo-shared.ps1', 'tools/lib/project.ps1', 'tools/lib/quiet-gate.ps1',
+                'tools/lib/verification-wave.ps1')
 SHADER_TOOLS = ('tools/build-shaders.py', 'tools/fetch-shader-tools.py', 'tools/check-shaders.ps1')
 
 
@@ -67,35 +77,48 @@ def normalize(path: str) -> str:
     return str(PurePosixPath(path))
 
 
-def gate_keys_for_path(path: str) -> set[str]:
-    """Gate keys one changed path needs (empty set = no mapping)."""
+def explicit_keys(path: str) -> set[str]:
+    """Gate keys the rules name for one changed path (empty set = no rule names it)."""
     p = normalize(path)
     keys: set[str] = set()
-    if p.startswith('framework/') or p.startswith('tests/framework/'):
+    if p.startswith(('framework/', 'tests/framework/')) or p == 'tools/gen-fw-vocab.py' or             (p.startswith('tools/check-framework') and p.endswith('.ps1')):
         keys.update(FRAMEWORK)
     elif p.startswith('tests/tools/'):
         keys.add('unittest')
-    elif p.startswith(('src/', 'native/', 'tests/', 'third_party/')) or p == 'dependencies.json':
+    elif p.startswith(('src/', 'native/', 'tests/', 'third_party/', 'tools/build/')) or p == 'dependencies.json' or             p in ENGINE_TOOLS or (p.startswith('tools/build') and p.endswith('.ps1')):
         keys.add('check')
+    if p == 'config/targets.json':
+        keys.update(('check', *FRAMEWORK))
     if p.startswith(('config/', 'tools/')):
         keys.update(('unittest', 'check-layers'))
     if p.endswith('.slang') or p.startswith('tests/tools/shaders/') or p in SHADER_TOOLS:
         keys.add('check-shaders')
+    if p.startswith('experiments/'):
+        keys.add('check-taffy')
     if p.startswith('docs/') or p.endswith('.md'):
         keys.add('roadmap-progress')
     return keys
 
 
-def gates_for_paths(paths) -> list[Gate]:
-    """Ordered, deduped gate list for the changed paths. `git diff --check` is always first."""
+def gate_keys_for_path(path: str) -> set[str]:
+    """Explicit keys, or the full engine check when no rule names the path."""
+    return explicit_keys(path) or {'check'}
+
+
+def gates_for_paths(paths, merge_base: str | None = None) -> list[Gate]:
+    """Ordered, deduped gate list for the changed paths. `git diff --check` is always first (against merge_base if given)."""
     keys = {'diff-check'}
     for path in paths:
         keys |= gate_keys_for_path(path)
-    return [GATES[key] for key in ORDER if key in keys]
+    gates = [GATES[key] for key in ORDER if key in keys]
+    if merge_base:
+        gates[0] = Gate('diff-check', ('git', 'diff', '--check', merge_base))
+    return gates
 
 
-def unmapped_paths(paths) -> list[str]:
-    return sorted({normalize(p) for p in paths if not gate_keys_for_path(p)})
+def fallback_paths(paths) -> list[str]:
+    """Paths no rule names; they run tools/check.ps1 as the safe default."""
+    return sorted({normalize(p) for p in paths if not explicit_keys(p)})
 
 
 def quote(argument: str) -> str:
@@ -136,9 +159,12 @@ def git_lines(root: Path, *args: str) -> list[str]:
     return [line for line in result.stdout.splitlines() if line.strip()]
 
 
-def changed_paths(root: Path, base: str) -> list[str]:
-    """Paths changed from the merge base with `base` to the working tree, plus untracked files."""
-    merge_base = git_lines(root, 'merge-base', base, 'HEAD')[0]
+def merge_base_of(root: Path, base: str) -> str:
+    return git_lines(root, 'merge-base', base, 'HEAD')[0]
+
+
+def changed_paths(root: Path, merge_base: str) -> list[str]:
+    """Paths changed from the merge base to the working tree, plus untracked files."""
     paths = git_lines(root, '-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', merge_base)
     paths += git_lines(root, '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard')
     return sorted(set(paths))
@@ -188,17 +214,24 @@ def main(argv=None) -> int:
     parser.add_argument('--root', type=Path, default=ROOT, help='repo root (default: this checkout)')
     args = parser.parse_args(argv)
     root = args.root.resolve()
-    paths = args.paths if args.paths is not None else changed_paths(root, args.base)
-    gates = gates_for_paths(paths)
-    skipped = unmapped_paths(paths)
+    merge_base = None
+    if args.paths is None:
+        merge_base = merge_base_of(root, args.base)
+        paths = changed_paths(root, merge_base)
+    else:
+        paths = args.paths
+    gates = gates_for_paths(paths, merge_base)
+    fallback = fallback_paths(paths)
+    note = (f"no rule names {len(fallback)} path(s), so tools/check.ps1 runs: {', '.join(fallback[:8])}"
+            f"{' ...' if len(fallback) > 8 else ''}") if fallback else ''
     if args.run:
-        if skipped:
-            print(f"note: no gate maps {len(skipped)} path(s): {', '.join(skipped[:8])}{' ...' if len(skipped) > 8 else ''}")
+        if note:
+            print(f"note: {note}")
         return run_gates(gates, root)
     for gate in gates:
         print(command_line(gate))
-    if skipped:
-        print(f"# no gate maps {len(skipped)} path(s): {', '.join(skipped[:8])}{' ...' if len(skipped) > 8 else ''}", file=sys.stderr)
+    if note:
+        print(f"# {note}", file=sys.stderr)
     return 0
 
 
