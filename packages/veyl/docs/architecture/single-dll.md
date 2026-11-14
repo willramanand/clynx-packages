@@ -18,7 +18,7 @@ native/*/Cargo.{toml,lock}, pin.json, package-prototype.ps1, wgpu.py, c3c 0.8.5_
 - The prebuilt also ships `.local/wgpu/lib/wgpu_native.lib` (54,811,560 B). It is a Rust staticlib with its own std,
   built by an unknown rustc. It cannot be linked next to another Rust staticlib (below).
 - Check-script inconsistencies: a11y/layout/path/svg/text verify archive checksums *after* `cargo build`
-  (`accessibility.ps1:16-24`); only image verifies first (`image.ps1:12-16`). The wave freeze skips text
+  (`accessibility.ps1:17-26`); only image verifies first (`image.ps1:13-19`). The wave freeze skips text
   (`freeze-check-wave.ps1:52`). Cargo tests have no committed runner (`layout-direction.md:150` only plans one).
 
 ### Why one Rust crate graph first (D1 before D2/D3)
@@ -222,7 +222,7 @@ Gates:
 
 ## Security review (high; builder runs at D1b, D2a, D3b; reviewer high)
 1. Supply chain: every compiled package is in Cargo.lock with checksum (cargo verifies .crate sha256). pin.json
-   re-hashes **before** build (fixes the post-build order, `accessibility.ps1:16-24`). The vendor dir's
+   re-hashes **before** build (fixes the post-build order, `accessibility.ps1:17-26`). The vendor dir's
    `.cargo-checksum.json` verifies every extracted file on each build. Today's registry/src extracts are not
    re-verified after extraction.
 2. No network in build: `--locked --offline` + `CARGO_NET_OFFLINE=true` + `RUSTUP_AUTO_INSTALL=0` (existing
