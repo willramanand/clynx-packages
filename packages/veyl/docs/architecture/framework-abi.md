@@ -134,7 +134,8 @@ Unchanged committed value keeps caret/selection.
   materialized rows only; duplicate diagnosed, row skipped.
 
 **Schema hash + reload.** `interface_hash` = 64-bit FNV-1a over canonical metadata JSON (sorted keys, no whitespace)
-covering slots, events, models, records (D10). Template/style changes leave it unchanged → hot reload never touches
+of `{component, slots, events, records}` only; `format` + additive keys excluded so metadata minors keep the hash
+(D10; framework-bundle.md B12). Template/style changes leave it unchanged → hot reload never touches
 host code. Detects mismatch only, not authentication. `bundle_reload(app, PtahBytes, flags, PtahReloadReport*)`
 validates candidate aside (contract §Reload), counts preserved/reset/dropped slots. Held instance with changed
 interface hash → reload `SCHEMA_MISMATCH` naming slot; dev flag `ALLOW_INTERFACE_CHANGE` instead makes those
@@ -148,7 +149,8 @@ the engine table + instance handle (borrowed); plugins call back only through th
 v1 behavior-only (input, slots, emit, children from markup); custom measure/paint later over `custom.c3`.
 
 ## Metadata contract + generators
-Compiler (FW-C) emits one JSON per component, `"format": 1`; generators reject unknown major. Counter:
+Compiler (FW-C) emits one JSON per component, `"format": 1`; generators reject unknown major.
+Counter (hash value illustrative; regenerated in FW-C step 3, framework-bundle.md B12):
 ```json
 {"format":1,"component":"demo.Counter","interface_hash":"0x5c1fa3d2e8b47706",
  "slots":[{"id":0,"name":"count","kind":"state","type":"i64","default":0},
@@ -166,7 +168,7 @@ typedef struct PtahStr { const char* ptr; size_t len; } PtahStr;
 typedef struct PtahCallback { uint32_t struct_size; PtahStatus (*fn)(void*, void*, const PtahEvent*);
                               void* ud1; void* ud2; void (*drop)(void*, void*); } PtahCallback;
 PTAH_EXPORT PtahStatus ptah_get_api(uint32_t api, uint32_t major, uint32_t caller_size, const void** out);
-/* generated */
+/* generated; hash illustrative, regenerated in FW-C step 3 */
 #define DEMO_COUNTER_HASH 0x5c1fa3d2e8b47706ull
 enum { DEMO_COUNTER_COUNT = 0, DEMO_COUNTER_LABEL = 1, DEMO_COUNTER_EV_CLICKED = 0 };
 static inline PtahStatus demo_counter_set_count(const PtahFrameworkApi* api, PtahInstance i, int64_t v, uint64_t* rev)

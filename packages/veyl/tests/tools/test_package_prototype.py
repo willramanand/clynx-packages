@@ -9,6 +9,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 PWSH = shutil.which('pwsh')
+# A hung pwsh child must fail the test, not stall the suite (seen 2026-11-13: 9 h stuck run).
+TIMEOUT = 120
 
 
 @unittest.skipUnless(PWSH, 'PowerShell 7 required')
@@ -34,7 +36,7 @@ class PackagePrototype(unittest.TestCase):
                              auxiliary_c3=[], native_inputs=[], files=self.files)
         result = subprocess.run([PWSH, '-NoProfile', '-Command',
                                  '. ./tools/lib/verification-wave.ps1; Get-VerificationMembershipHash @{} @{} @() @()'],
-                                cwd=self.root, text=True, capture_output=True, check=True)
+                                cwd=self.root, text=True, capture_output=True, check=True, timeout=TIMEOUT)
         self.manifest['membership_sha256'] = result.stdout.strip()
         (self.wave / 'manifest.json').write_text(json.dumps(self.manifest))
         exe = b'not executable: refusal fixtures must not launch'
@@ -49,7 +51,8 @@ class PackagePrototype(unittest.TestCase):
     def run_package(self, *args, name='candidate'):
         result = subprocess.run([PWSH, '-NoProfile', '-File', './tools/package-prototype.ps1',
                                  '-Wave', 'build/verification-waves/fixture/manifest.json',
-                                 '-Name', name, *args], cwd=self.root, text=True, capture_output=True)
+                                 '-Name', name, *args], cwd=self.root, text=True, capture_output=True,
+                                timeout=TIMEOUT)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.root / 'build/packages').exists())
         return result.stdout + result.stderr

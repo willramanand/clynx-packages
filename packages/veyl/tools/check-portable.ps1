@@ -57,5 +57,12 @@ if ($LASTEXITCODE) { throw 'Portable core/UI compilation failed.' }
 foreach ($file in ($layout.RuntimeFiles + $pathKernel.RuntimeFiles + $svgKernel.RuntimeFiles + $textKernel.RuntimeFiles + $imageKernel.RuntimeFiles)) { Copy-Item -LiteralPath $file -Destination $output }
 & "$output/core-ui-checks.exe"
 if ($LASTEXITCODE) { throw 'Portable core/UI checks failed.' }
+# Framework layer (separate target, R9): runs with the full live suite, not for focused entries or frozen waves.
+if (!$Entry -and !$waveState) {
+    & "$PSScriptRoot/check-framework.ps1" -Fast:$Fast -Unchecked:$Unchecked
+    if ($LASTEXITCODE) { throw 'Framework compiler checks failed.' }
+    & "$PSScriptRoot/check-framework-bundle.ps1" -Fast:$Fast -Unchecked:$Unchecked
+    if ($LASTEXITCODE) { throw 'fw::bundle checks failed.' }
+}
 if ($Entry) { Write-Host "Focused portable entry passed: $Entry ($optimization $safety); full-suite qualification is separate." }
 elseif ($Fast) { Write-Host 'Fast full portable development preflight passed; optimized milestone verification remains required.' }

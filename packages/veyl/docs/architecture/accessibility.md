@@ -63,7 +63,8 @@ composition policy; platform seam interface in C3.
 - **Identity.** FW-D `NodeKey = {instance slot+generation, template site u32, row key u64|none}` = one identity for
   keyed patches, inspector, a11y. NodeKey → element Path → ElementId → NodeId (existing monotonic map). Keyed move
   keeps NodeId + incarnation (UIA element survives reorder). Remove/reinsert, `@if` remount → new incarnation.
-  `AUTHOR_ID` (UIA AutomationId) = markup `id` attr else `Component/site#key`, stable across runs.
+  `AUTHOR_ID` (UIA AutomationId) = markup `id` attr (wins) else `Component/<site_key hex>#key`, stable across runs
+  and template edits (framework-bundle.md B6).
 - **Pruning.** Layout boxes → GENERIC_CONTAINER → flattened (existing `Frame.push` rule). `aria-hidden` → subtree
   omitted. `@if` false → absent. Offscreen/clipped nodes stay; scroll containers set `CLIPS_CHILDREN` so AccessKit
   computes UIA IsOffscreen.

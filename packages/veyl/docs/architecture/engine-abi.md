@@ -122,6 +122,17 @@ Framework imports root modules with `@norecurse` (R4 would otherwise need every 
   `window_create(app, desc{title PtahStr, w, h, flags HIDDEN|CLOSE_MANUAL})` over `Host.open` with an engine empty
   root view. `window_close`. `app_on(app, mask, cb, PtahSub*)` events CLOSE_REQUESTED, CLOSED, QUIT_REQUESTED. Close
   requests auto-close unless `CLOSE_MANUAL` is set.
+- **Host-driven loop + reserved shell/embed fields (os-shell.md §3 R-1, R-3, R-7, R-15, R-16).**
+  - `app_pump(app, 0, ...)` = non-blocking: dispatch all ready work, never wait.
+  - `app_create` flag HOST_DRIVEN: no OS windows; `app_run` → INVALID_STATE.
+  - `app_wait_source(app, PtahWaitSource*)` (minor append): `{struct_size, kind FD|HANDLE, value, deadline_ms
+    (UINT32_MAX none), flags NEEDS_MSG_WAIT}`. Linux = one epoll fd (wake eventfd + timerfd + platform fds);
+    Windows = wake HANDLE + NEEDS_MSG_WAIT.
+  - `watch_add(app, PtahWatchDesc{struct_size, fd|handle, events, cb}, PtahWatch*)` / `watch_release`: foreign
+    sources dispatched on main inside pump.
+  - Window desc `role` (0 NORMAL; LAYER / ANCHORED_POPUP / LOCK / INPUT_PANEL / EXTERNAL reserved → UNSUPPORTED) +
+    `role_desc`. Window events carry `scale_num / scale_den`. Reserved: `surface_input`, `surface_hit`,
+    `surface_frame`.
 - **Plugins (F11).** `plugin_register(app, desc, PtahPlugin*)`; desc
   `{struct_size, abi_major, qualified_name, metadata_json ≤ 64 KiB, interface_hash, create, destroy, on_input,
   on_slot, ud, drop}`. The engine checks size, caps, UTF-8 and name rule
@@ -207,7 +218,9 @@ Phase E-A2 (box E-A2):
 4. [O] Windows + run: `window_create/close`, `app_run`, `app_on` events, HINSTANCE → `__ImageBase`.
    Check: `window.c` host, hidden window: create → N pumps → close request → CLOSED event → release app → DEBUG live
    handles 0; `reentrant_run_in_event`; `build-prototype --headless --hidden-verify` still green (static exe +
-   `__ImageBase`).
+   `__ImageBase`). `host_loop.c`: host-owned MsgWaitForMultipleObjectsEx on `app_wait_source`; worker post wakes it
+   (latency recorded); idle 30 s = 0 wakes; event sequence equals `app_run`; reserved roles → UNSUPPORTED; scale
+   den = 96.
 5. [O] Provider seam: `abi::provider` (register, kinds 16-63, entry guard, dispatch guard, str/copy-out helpers,
    window-root seam), FRAMEWORK routing, `fixture_provider.c3` (one kind, one table fn).
    Check: `get_api(FRAMEWORK)` → fixture table; late registration ignored + diag; provider kind outside 16-63

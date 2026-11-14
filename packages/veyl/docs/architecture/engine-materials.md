@@ -39,6 +39,9 @@ has no backdrop sampling. All new code is original (§Attribution).
   cost). DWM costs 0 app GPU and handles transparency-off, inactive window and energy saver itself. Append
   `BackgroundAppearance.ACRYLIC` (ordinal 5) → attribute 38, value 3, build ≥ 22621. Below that build: existing
   BLURRED accent path or opaque.
+- **Wayland (os-shell.md R-6).** Window-level = compositor blur via ext-background-effect-v1 region from
+  BEHIND_WINDOW records; client draws tint / rim / edge / shadow; saturation + strength = compositor policy
+  (`verya_shell_v1`). Embedded hosts: BEHIND_WINDOW samples nothing Ptah owns → host composites or solid fallback.
 - **In-app backdrop = `Element.material`.** For content over in-window content: menus, flyouts, the Shelf, sidebars
   over scrolled content.
 - **Composition is free.** On a MICA window the clear is 0 (`window_background.c3:8`). A blur of transparent
@@ -81,14 +84,17 @@ has no backdrop sampling. All new code is original (§Attribution).
   - Chain reads the frame/layer texture directly (pass ended → bindable). No level-0 copy, except σ < 0.5:
     `copyTextureToTexture` region, nearest sample.
 - Filter math (shared pure module `render/material_math.c3`, used by renderer and CPU twin):
-  - σ_d = σ_css × scale, clamped ≤ 128 device px (`material_clamped` counter). k ≥ 1 = smallest level with
-    σ_d / 2^k ≤ 4.
+  - σ_d = σ_css × scale, clamped ≤ 128 device px (`material_clamped` counter). k ≥ 0:
+    - σ_d < 1.756 (σ_d² < V(1) + 0.25·4) → k = 0: Gaussian at device resolution, composite reads the texel directly
+      (V_up(0) = 0). The k = 1 chain alone spreads σ 1.44, so σ 1 needs this tier (M2).
+    - else k ≥ 1 = smallest level with σ_d / 2^k ≤ 4.
   - Down passes 1..k: dual-filter downsample (Bjørge 2015), 0.5·S(c) + 0.125·Σ four diagonal half-texel bilinear taps.
   - Residual Gaussian at level k: σ_r² = (σ_d² − V_down(k) − V_up(k)) / 4^k.
-    - V = effective variances of the chain and of the upsample, from a table derived by the twin and re-checked by a
-      test.
-    - Separable H+V passes, linear-sampling pairs (Rákos 2010), radius ⌈3σ_r⌉, ≤ 8 pair weights in a uniform.
-    - σ_r² < 0.25 → skip the Gaussian passes.
+    - V = effective variances of the chain and of the upsample: V_down(k) = (4^k − 1)/4, V_up(k) = 4^k/3 (k ≥ 1),
+      re-derived by the twin and re-checked by a test.
+    - Separable H+V passes, linear-sampling pairs (Rákos 2010), radius ⌈4σ_r⌉ (σ_r ≤ 4 → ≤ 8 pair weights in a
+      uniform; 3σ cut the tail, 2.7 codes near black at σ 128), weights variance-matched to σ_r².
+    - σ_r² < 0.25 → skip the Gaussian passes (no plan() result above the copy floor hits this).
   - Composite (`fs_backdrop`, own pipeline, same vertex layout and blend as `renderer.c3:201-205`):
     - cubic B-spline upsample of level k via 4 bilinear taps (Sigg & Hadwiger 2005);
     - saturate on straight encoded sRGB (Filter Effects 1 matrix, browser-like), clamp, decode;
@@ -143,7 +149,10 @@ has no backdrop sampling. All new code is original (§Attribution).
 - Unused: no records → no frame texture, pool, pipelines or uploads. Byte-identical captures. CPU cost = one count check.
 - GPU traffic:
   - frame texture + blit = 2 × 8.3 MB at 1080p, 2 × 33 MB at 4K;
-  - chain ≈ 6.7 B per sampled px.
+  - chain ≈ 6.7 B per sampled px;
+  - k = 0 tier (σ_d < 1.756): no down passes, but H runs at full resolution into a full-region intermediate
+    (≈ 8 B per sampled px: write + read) with ≤ 4 pairs per pass; V fused into `fs_backdrop` (M3) saves the second
+    store.
 - Targets:
   - Lumen 1080p (titlebar + flyout): ≤ 0.5 ms iGPU, ≤ 0.15 ms dGPU;
   - full-window 4K σ 54: ≤ 3 ms iGPU, ≤ 0.6 ms dGPU;
@@ -177,7 +186,8 @@ has no backdrop sampling. All new code is original (§Attribution).
   - `src/ui/material.c3`, `src/render/material_math.c3`, `src/render/wgpu/materials.c3` (chain encode, pipelines,
     stats), `src/render/wgpu/shaders/material.wgsl`;
   - `tests/unit/{scene_backdrops,material_math}.c3`, `tests/focused/material_tree.c3`,
-    `tests/renderer/{material_reference,material_pixels,material_perf}.c3`;
+    `tests/data/material_reference.c3` (twin; `tests/data` compiles in portable and Windows test builds),
+    `tests/renderer/{material_pixels,material_perf}.c3`;
   - `tools/check-material-pixels.ps1`, `docs/materials.md`.
 - Edit:
   - UI: `src/ui/{scene,scene_scale,opacity}.c3`, `src/ui/elements/tree.c3` (`:874-892`),
@@ -210,6 +220,11 @@ M2 [O] Math + CPU twin.
      - saturate(1) = identity, saturate(0) = FE1 luma; k table.
 M3 [O] Renderer chain (needs 2.5B step 2).
    - Work: `material.wgsl`, `fs_backdrop`, lazy pipelines, group 2, pass break, recovery release.
+     - k = 0: uniform branch in `fs_backdrop` (direct texel read, no B-spline); fuse the V Gaussian pass into
+       `fs_backdrop` (skip the second full-res store).
+     - `material_pixels` must compile `tests/data/material_reference.c3` (focused script lists it, like
+       `font_fixture.c3`).
+     - Twin is RGB only: assert opaque backdrop alpha in the pixel cases, or compare alpha separately.
    - Check `material_pixels` on DX12 + Vulkan:
      - GPU vs twin ±2/255 for stripes / checker / photo × σ {0,4,24,54} × 100/150%;
      - r 12 corners, window-edge clamp, saturate 1.5/1.8, Lumen glass-pane tint;
@@ -232,6 +247,11 @@ M5 [O] Fallback + reduced transparency.
        (drop key bit → red); 17th → fallback ±1 + counter; forced CPU adapter → fallback;
      - record whether WM_SETTINGCHANGE fires on toggle.
    - Security review.
+M6b [S] Blur-region hook (os-shell.md R-6).
+   - Work: `WindowServices.blur_region_set(window, RoundedRect[] ≤ 16)` from BEHIND_WINDOW records; Windows = no-op
+     (DWM unchanged). M5 Linux source later: portal contrast / reduced-motion + VeryaOS reduce-transparency key;
+     host-driven apps: host sets.
+   - Check: 3 glass elements → 3 rounded rects; reduced transparency → empty region; 17th → capped.
 M6 [S] Window ACRYLIC.
    - Work: append ordinal 5 → value 3, gate ≥ 22621, bounds, fact, docs.
    - Check:
@@ -338,4 +358,18 @@ still carry the old numbers (13-35 / 36 / 37-39). The extended word has 64 bits,
 - Any copied code → lead adds a notice (`third-party-notices.md`).
 
 ## Implementation notes
-(filled when done)
+- M2 (`render/material_math.c3` module `render::material`, twin `tests/data/material_reference.c3`, checks
+  `tests/unit/material_math.c3`, focused `tests/focused/material_math.c3`):
+  - V table = closed forms V_down(k) = (4^k − 1)/4, V_up(k) = 4^k/3; twin (double, phase-averaged impulse) re-derives
+    them to 1e-9.
+  - Deviations, each measured in the twin:
+    - k = 0 tier for σ_d < 1.756 (k = 1 chain floor is σ 1.44; σ 1 was unreachable with k ≥ 1). At k = 0 the
+      composite reads the texel directly, V_up(0) = 0 (B-spline at integer phase gave σ 1 error 18.5%). M3 needs a
+      uniform branch in `fs_backdrop`.
+    - Gaussian radius ⌈4σ_r⌉, not ⌈3σ_r⌉: still ≤ 8 pairs (σ_r ≤ 4). 3σ cut the tail; 8-bit step edge reached
+      2.74/255 encoded near black at σ 128, 4σ gives ≤ 0.93.
+    - Pair weights are variance-matched (spread solved so the truncated discrete kernel variance = σ_r² exactly).
+  - Step-edge gate: encoded sRGB units vs Φ with Sheppard-corrected σ (√(σ² − 1/12), since σ = discrete kernel
+    variance). Linear light is only gated unquantised (≤ 0.5/255): near white one 8-bit sRGB code = 2.27/255 linear.
+  - Measured (8-bit per level; σ over up to 8 phases, edge over up to 4): σ error ≤ 0.33%; edge ≤ 0.93/255 encoded, ≤ 2.01/255 linear.
+    Dropping the variance subtraction → 24: 3.34%, 36: 5.58% (red; in-suite guard).

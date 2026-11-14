@@ -116,15 +116,23 @@ Extends E-D D0 (`single-dll.md:116-121`, metrics M1-M6 `:185-196`); no second ha
 - L2 smaller start: text atlas grows from 1024×512; quad buffer growth (1.5H3 owns); frame-latency A/B (4B p95 equal).
 - L3 overlap: adapter / device / pipelines on one worker during session + text init, joined before first frame.
   Exception to main-thread ownership → design note + user OK.
-- L4 vendored wgpu patches (← E-D D2a): skip software adapters when hardware exists; MemoryHints via DeviceExtras;
+- L4 DROPPED (user 2026-11-13): no wgpu patching / from-source build; own GPU layer E-RHI1 (gpu-rhi.md) gets the
+  memory + startup wins natively. Kept for record — was: vendored wgpu patches (← E-D D2a): skip software adapters when hardware exists; MemoryHints via DeviceExtras
+  = backport gfx-rs/wgpu-native b83eb6454 (#619; `ffi/wgpu.h` + `src/conv.rs`, CHANGELOG hunk dropped) → MemoryUsage;
   FXC explicit (D2b).
+- L4a no patch, before D2a: `WGPUNativeLimits.maxNonSamplerBindings` (default 1M → one 30.5 MiB shader-visible
+  heap) chained on `requiredLimits` at `renderer.c3:316-329`; value from live descriptor count (16384 ≈ +0.5 MiB vs
+  2048); probe mirrors engine. Heap full → bind-group create fails → check in the A/B.
+- L5/L6 MOOT (2026-11-13): offline Slang DXIL/SPIR-V (gpu-rhi.md §3). L7 → gpu-rhi.md R2.5/R3. Kept for record:
 - L5 persistent DXBC cache in vendored wgpu-hal dx12 (← D2a):
   - key SHA-256(naga HLSL, entry, profile, flags, d3dcompiler_47 version, wgpu commit);
   - file `%LOCALAPPDATA%\Ptah\<app-id>\shader-cache-v1.bin`; miss → FXC.
 - L6 DXC A/B spike (KD4 conflict: + dxcompiler / dxil DLLs; SDK copy for spike only). User OK to adopt.
 - L7 Vulkan pipeline cache (fallback backend; needs C API patch). LATER.
 
-## wgpu verdict criteria (decision rule, not decision)
+## wgpu verdict criteria — SUPERSEDED 2026-11-13
+User chose own GPU layer (gpu-rhi.md). V1-V5 become R1.7 regression guards: RHI must not exceed the wgpu label on
+V1/V2; V3 by construction. Spike `d3d12-backend.md` (never written) → see gpu-rhi.md. Original rule kept for record:
 - Inputs: label after L1 / L4 / L5, post E-D D2b, at G-W pipeline count. Dev box + Q17 second machine (iGPU).
   Never on N=1 or one machine.
 - Revisit trigger = any, after ladder:
@@ -239,4 +247,71 @@ Phase SB-B — ladder, only if over budget; each kept only if A/B wins (cap 7)
 - SB-11 verdict output = rule result + spike trigger, never a backend switch [yes].
 
 ## Implementation notes
-(empty; per step: date, commit, label, A/B table, deviations)
+(per step: date, commit, label, A/B table, deviations)
+- SB4 (2026-11-13, branch eng/sb4): probes `tests/platform/windows/{d3d12,wgpu}_floor_probe.c` + shared
+  `floor_probe_common.h` (CLI bounds, QPC/process-creation clocks, MEMORY_STAGE copy of `process_memory.c`
+  snapshot, hidden window, idle loop); `floor_quad.hlsl` → DXBC headers by pinned SDK `fxc.exe` (vs/ps_5_0) at build.
+  Runner `tools/check-floor-probes.ps1 [-Windows 1..16] [-Size WxH] [-IdleSeconds 0..120]` builds (cl, `/W4 /WX`),
+  runs hidden (first present + idle), validates with `tools/floor_probe_log.py` (4 MiB / 4096-line cap; test
+  `tests/tools/test_floor_probe_log.py`), writes `build/floor-probes/floor-report.json`.
+  - Log: MEMORY_STAGE / ADAPTER / IDLE_RESULT = engine schemas + appended fields; parsers read by name. MEMORY_STAGE
+    appends `gpu_local, gpu_nonlocal, qpc_ns, since_process_create_ns` in that order (SB3 order); gpu = null until
+    the adapter is known. ADAPTER appends `gpu_memory_matches` (+ dx `luid`/`dedicated_video_memory`; wg
+    `gpu_match_luids`, `gpu_match_ns` = DXGI match cost, inside the adapter stage), `wakes*`/`end_marker_timeouts`/`pre_idle_events`
+    (IDLE_RESULT). New probe-only lines FLOOR_PRESENT (dx `hresult` + `occluded` = DXGI_STATUS_OCCLUDED; wg texture /
+    present status, Occluded 0x30001 flagged) + FLOOR_RESULT.
+  - Stages: `main_entered` (pre-main anchor) → window 1 `native_window_created, instance_created, [surface_created wg],
+    adapter_selected, device_created, surface_configured, shader_module_created, pipeline_created` → windows 2..N
+    `native_window_created, [surface_created], surface_configured` → per window `first_submitted, first_presented` →
+    [`settled_idle`] → `renderer_released`. dx `shader_module_created` = empty root signature (DXBC embedded).
+  - Stage map for SB5 (engine windows 2..N, shared device, `renderer.c3:353-384`): engine `native_window_created` ↔
+    probe `native_window_created`; engine `shared_device_attached` (surface create + compatibility check) ↔ wg
+    `surface_created`, dx none (swapchain is the surface); engine `surface_configured` ↔ wg `surface_configured`, dx
+    `surface_configured` (swapchain + RTVs); engine `pipeline_created` (per window) ↔ none (probes share window 1's
+    pipeline; same format). Window 1 engine order has no `shader_module_created` / `first_submitted` (SB1 adds);
+    probe `instance_created` (dx = DXGI factory) ↔ engine `instance_created`.
+  - Adapter: P-dx walks `EnumAdapterByGpuPreference(HIGH_PERFORMANCE)`, first hardware D3D12 adapter = wgpu-hal
+    dx12 enumeration order (upstream source, not vendored here); runner throws unless every run reports the same
+    vendor:device id (dev box: 4318:11141 both).
+  - M8: QueryVideoMemoryInfo node 0 LOCAL / NON_LOCAL CurrentUsage. wg matches DXGI by vendor+device; this box lists
+    0x10DE:0x2B85 under 2 LUIDs (163D4, 27EC6) with identical per-process usage (checked: one-LUID build reads
+    exactly half the sum) → ambiguous matches report the max, never a sum; 0 matches → null.
+  - Parity: FIFO ↔ Present(1,0); BGRA8 sRGB view; one device shared by all windows; dx 2 flip-discard buffers (wgpu
+    default latency → 3; floor stays minimal). P-wg = engine Windows policy (DX12-only instance, `gpu_instance.c`), no
+    dual-source feature.
+  - Dev box (NVIDIA 0x10DE:0x2B85, 1 window 960×640, hidden, N=1, `-O2`): Present S_OK / wgpu Optimal, not
+    occluded (also 3 windows); idle 3 s → 0 wakes both. Process creation → first present ms, cold-ish run / next run:
+    P-dx 474 / 295, P-wg 479 / 303. Stage deltas ms (cold / warm):
+    | stage | P-dx | P-wg |
+    |---|---:|---:|
+    | pre-main | 43 / 32 | 37 / 42 |
+    | instance | 9.5 / 8.7 | 23 / 11 |
+    | adapter | 74 / 73 | 307 / 191 |
+    | device | 296 / 150 | 38 / 35 |
+    | swapchain / configure | 3.8 / 3.5 | 3.7 / 3.5 |
+    | shader module | 0.1 / 0.2 | 0.7 / 0.4 |
+    | pipeline | 33 / 0.6 | 57 / 6.7 |
+    | submit + present | 2.9 / 2.1 | 3.7 / 3.0 |
+    → wgpu adapter stage already holds D3D12 device creation (wg adapter+device ≈ dx adapter+device); W at FF ≈ 8 ms
+    warm here, pipeline (naga + FXC, no cache) the visible wgpu share. N=1 → indicative only; SB5/SB6 own medians.
+  - Memory, 1 window, rerun with M8 (MiB, P-dx / P-wg): first present WS 73 / 154, private 95 / 333, GPU local
+    25.6 / 186.9, non-local 25.4 / 91.4; settled idle private 95 / 323; after release private 57 / 284, GPU 0 / 0.
+    3 windows 800×600: GPU local 32.8 / 197.8. → wgpu device stage alone +229 MiB private, +164 MiB GPU local
+    (gpu-allocator / staging pre-reservation suspected, unproven). W ≈ +81 WS, +238 private, +161 GPU local → far
+    over B7 (24 / 32 / 16), would trip V2 (48 / 64 / 32) if it holds at N=15 + iGPU. The ~290 MiB private kept after
+    engine release (Problem) matches P-wg (284) not P-dx (57) → wgpu-side, not driver. Flag to lead / SB6.
+  - Cause found (research lane 2026-11-13; scratch A/B, N=3, same box, prebuilt v29.0.1.1 = Cargo.lock wgpu-hal
+    29.0.3, gpu-allocator 0.28.0). W at first present, MiB (private / WS / GPU local):
+    | variant | private | WS | GPU |
+    |---|---:|---:|---:|
+    | prebuilt as shipped | +237.6 | +80.3 | +161.3 |
+    | + maxNonSamplerBindings 16384 (no patch) | +207.6 | +80.3 | +131.2 |
+    | source, MemoryUsage hint | +49.7 | +20.7 | +41.3 |
+    | MemoryUsage + 2048 bindings | +18.1 | +20.1 | +10.8 |
+    → contributors: Performance hint (wgpu-native `conv.rs:494-495` hard-codes default) → 128 MiB device block taken
+    by wgpu-core's 512 KiB zero buffer + 64 MiB upload block (~180 MiB total); 1M-entry view heap 30.5 MiB. Debug /
+    validation off (flags 0) → not a factor. After release: 73.5 vs prebuilt 293. Fixes: L4 (#619 backport, needs
+    D2a) + L4a (no patch). Residual within B7 (WS margin ~4 MiB). Preliminary: one dGPU box, iGPU (Q17) unmeasured.
+    sb0 baseline (SB6) stays unpatched for honest attribution.
+  - Deviation: + `floor_probe_common.h` (4th file, avoids duplication) and `tools/floor_probe_log.py` (Python parser so
+    the runner's validation is unit-tested).

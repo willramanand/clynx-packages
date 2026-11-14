@@ -145,6 +145,9 @@ Changed:
    - DX12 + Vulkan pixel suites: same hashes as b0.
    - Python tool tests green. Fresh wave freeze + `package-prototype -InternalTestOnly` staged smoke exit 0.
    - M1 7→2. `b1` vs `b0` recorded.
+> **D2a + D2b DROPPED (user 2026-11-13)** → own GPU layer, gpu-rhi.md; wgpu stays prebuilt, test-only oracle after
+> gpu-rhi.md R2.6. D1/D3 kernel merge unchanged. Steps 3-4 kept for record.
+
 3. **D2a [O] wgpu-native from vendored source, parity features** (same backends as the prebuilt).
    - Vendor the tag source. Replace bindgen with checked-in `bindings.rs` + regen script (KD3).
    - `cargo vendor` via bootstrap. Build-script inventory into pin.json. `wgpu.py` HEADERS path.
