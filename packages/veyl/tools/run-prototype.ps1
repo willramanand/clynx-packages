@@ -1,7 +1,7 @@
 param([switch]$Headless)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-$binary=Join-Path $root 'build/windows-prototype/gpui-c3-prototype.exe'
+$binary=Join-Path $root 'build/windows-prototype/ptah-prototype.exe'
 if(!(Test-Path -LiteralPath $binary)){throw 'Build the prototype first: ./tools/build-prototype.ps1'}
 Push-Location -LiteralPath (Split-Path $binary -Parent)
 try {

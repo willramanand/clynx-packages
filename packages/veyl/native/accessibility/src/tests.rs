@@ -136,7 +136,7 @@ fn request(shared:&Shared,action:Action,data:Option<ActionData>)->ActionRequest 
     let old=Shared::new(target,None);assert_eq!(old.close(),8);assert!(old.activate().is_none());
     let replacement=Shared::new(p::Target{generation:11,demand:8,..target},None);replacement.activate();assert_eq!(replacement.status().demand,9);
     let mut packet=packet();packet.abi=1;assert_eq!(model::project(&packet,None).err(),Some(p::INVALID));
-    assert_eq!(crate::ffi::gc_a11y_fact(0),2);
+    assert_eq!(crate::ffi::ptah_accessibility_fact(0),2);
 }
 // Consumer sweep 2026-11-13 (docs/reviews/accesskit-consumer-sweep-2026-11-13.md):
 // text shapes accesskit_consumer 0.38 cannot navigate are rejected before any UIA client sees them.

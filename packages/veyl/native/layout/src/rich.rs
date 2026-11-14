@@ -149,7 +149,7 @@ fn style(s: &RichStyle) -> Result<Style, i32> {
 
 /// Fixed-layout private packets and borrowed callbacks; output is success-only.
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_layout_compute_v2(version:u32,nodes: *const RichNode, count: u32, space: *const Space,
+pub unsafe extern "C" fn ptah_layout_compute_v2(version:u32,nodes: *const RichNode, count: u32, space: *const Space,
     callback: MeasureFn, context: *mut c_void, output: *mut Bounds, capacity: u32) -> i32 {
     if version!=2 {return 1;}
     if nodes.is_null() || output.is_null() || space.is_null() || callback.is_none() || context.is_null()
@@ -164,14 +164,14 @@ pub unsafe extern "C" fn gpui_c3_layout_compute_v2(version:u32,nodes: *const Ric
         let intrinsic = vec![Size::ZERO;nodes.len()];
         solve_tree(&parents,&styles,&intrinsic,Size { width,height },callback,context)
     })) {
-        Ok(Ok(bounds)) => { std::ptr::copy_nonoverlapping(bounds.as_ptr(),output,bounds.len()); 0 },
+        Ok(Ok(bounds)) => { copy_out(&bounds,output,capacity) },
         Ok(Err(code)) => code,
         Err(_) => 3,
     }
 }
 /// Fixed-layout private packets and borrowed callbacks; output is success-only.
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_layout_compute_v3(version:u32,nodes: *const RichNode, count: u32, space: *const Space,
+pub unsafe extern "C" fn ptah_layout_compute_v3(version:u32,nodes: *const RichNode, count: u32, space: *const Space,
     callback: MeasureFn, context: *mut c_void, output: *mut BoxBounds, capacity: u32) -> i32 {
     if version!=3 {return 1;}
     if nodes.is_null() || output.is_null() || space.is_null() || callback.is_none() || context.is_null()
@@ -186,13 +186,13 @@ pub unsafe extern "C" fn gpui_c3_layout_compute_v3(version:u32,nodes: *const Ric
         let intrinsic = vec![Size::ZERO;nodes.len()];
         solve_tree_boxes(&parents,&styles,&intrinsic,Size { width,height },callback,context)
     })) {
-        Ok(Ok(bounds)) => { std::ptr::copy_nonoverlapping(bounds.as_ptr(),output,bounds.len()); 0 },
+        Ok(Ok(bounds)) => { copy_out(&bounds,output,capacity) },
         Ok(Err(code)) => code,
         Err(_) => 3,
     }
 }
 #[no_mangle]
-pub extern "C" fn gpui_c3_layout_abi(field: u32) -> u32 {
+pub extern "C" fn ptah_layout_abi(field: u32) -> u32 {
     use std::mem::{size_of,align_of,offset_of};
     match field {
         0 => 2,

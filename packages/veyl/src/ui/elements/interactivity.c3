@@ -103,7 +103,7 @@ fn bool drag_active(State* state) @private
 fn bool listener_pending(State* state, ElementId id) @private
 {
     if (!state.listeners) return false;
-    foreach (node : state.listeners.current.nodes) if (node.id.slot && node.id.equals(id)) return node.pending;
+    foreach (&node : state.listeners.current.nodes[:state.listeners.current.used]) if (node.id.slot && node.id.equals(id)) return node.pending;
     return false;
 }
 // Runs once per frame in Frame.prepaint, after cached views and container
@@ -115,7 +115,7 @@ fn void? prepare_interactions(Frame frame) @private
 {
     State* state=frame.tree.state;
     if (state.measurement) return;
-    HitboxStore* store=ensure_hitboxes(state);
+    HitboxStore* store=ensure_hitboxes(state)!;
     store.tooltip_node=0; store.tooltip_owner=0;
     for (uint i=0;i<state.node_count;i++)
     {
@@ -182,7 +182,7 @@ fn void? confine_tooltip(State* state, uint index) @private
     HitboxStore* store=state.hitboxes;
     if (!store || !store.building_tooltip || !store.tooltip_node) return;
     NodeData* tooltip=&state.nodes[store.tooltip_node-1];
-    if (index == store.tooltip_node-1 || path_ancestor(tooltip.path,state.nodes[index].path)) return;
+    if (index == store.tooltip_node-1 || path_ancestor(&tooltip.path,&state.nodes[index].path)) return;
     return TOOLTIP_UNSUPPORTED~;
 }
 // Frame.prepaint, paint or commit failed after the tooltip was built: hide it
@@ -248,6 +248,7 @@ fn void? finish_interactions(State* state) @private
             drop_subtree_hitboxes(state,store.tooltip_node-1);
         }
     }
+    @stable_ensure(store.draft_interactions,state.node_count,state.limits.nodes)!;
     foreach (index,&node : state.nodes[:state.node_count])
     {
         if (!node.interaction.slot || !node.hitbox.present()) continue;
@@ -260,7 +261,7 @@ fn void? finish_interactions(State* state) @private
 }
 fn void commit_interactions(State* state, HitboxStore* store) @private
 {
-    store.interactions=store.draft_interactions; store.interaction_count=store.draft_interaction_count;
+    @stable_swap(store.interactions,store.draft_interactions); store.interaction_count=store.draft_interaction_count;
     store.tooltip_present=store.draft_tooltip_present; store.tooltip_bounds=store.draft_tooltip_bounds;
     store.tooltip_source=store.draft_tooltip_source;
     schedule_hover_delivery(state,store);

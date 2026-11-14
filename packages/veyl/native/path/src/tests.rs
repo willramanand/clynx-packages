@@ -8,12 +8,12 @@ fn options()->Options {
     assert_eq!(offset_of!(Options,dash_count),60);assert_eq!(offset_of!(Options,dashes),64);
     assert_eq!(size_of::<Triangle>(),24);assert_eq!(size_of::<Info>(),24);
     let old=1u32;let sentinel=0x1234usize as *mut Mesh;let mut output=sentinel;
-    assert_eq!(unsafe{gpui_path_build(ptr::null(),0,(&old as *const u32).cast(),&mut output)},1);
+    assert_eq!(unsafe{ptah_path_build(ptr::null(),0,(&old as *const u32).cast(),&mut output)},1);
     assert_eq!(output,sentinel);
     let mut o=options();o.dash_count=1;
-    assert_eq!(unsafe{gpui_path_build(ptr::null(),0,&o,&mut output)},1);assert_eq!(output,sentinel);
+    assert_eq!(unsafe{ptah_path_build(ptr::null(),0,&o,&mut output)},1);assert_eq!(output,sentinel);
     o.dash_count=2;o.dashes[0]=1.0;o.dashes[1]=f32::NAN;
-    assert_eq!(unsafe{gpui_path_build(ptr::null(),0,&o,&mut output)},1);assert_eq!(output,sentinel);
+    assert_eq!(unsafe{ptah_path_build(ptr::null(),0,&o,&mut output)},1);assert_eq!(output,sentinel);
 }
 fn reference(path:&Path)->Vec<Triangle> {
     let mut buffers:VertexBuffers<lyon_path::math::Point,u16>=VertexBuffers::new();

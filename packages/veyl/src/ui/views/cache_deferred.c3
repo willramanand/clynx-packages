@@ -6,7 +6,8 @@ import ui::views @public,gpui @public;
 alias cv=module ui::views;
 fn cv::CacheSkip? capture_cache_pieces(State* state,uint root,cv::CacheSnapshot* output) @private
 {
-    cv::CacheRange[LIMIT] ranges;cv::CachePiece[LIMIT] pieces;uint count=1;uint total;
+    // One range for the root plus one per captured deferred node (<= CACHE_NODE_LIMIT).
+    cv::CacheRange[cv::CACHE_NODE_LIMIT+1] ranges;cv::CachePiece[cv::CACHE_NODE_LIMIT+1] pieces;uint count=1;uint total;
     CacheRecord* main=&state.nodes[root].cache;ranges[0]={main.first,main.last};
     if(main.first>main.last)return INVALID_ELEMENT~;
     total=main.last-main.first;pieces[0]={0,0,total};
@@ -14,8 +15,8 @@ fn cv::CacheSkip? capture_cache_pieces(State* state,uint root,cv::CacheSnapshot*
     {
         if(!local || !saved.value.deferred.enabled)continue;
         uint source=state.node_count;
-        foreach(index,&node:state.nodes[:state.node_count])if(path_equals(node.path,saved.value.path)){source=(uint)index;break;}
-        if(source==state.node_count || count==LIMIT)return INVALID_ELEMENT~;
+        foreach(index,&node:state.nodes[:state.node_count])if(path_equals(&node.path,&saved.value.path)){source=(uint)index;break;}
+        if(source==state.node_count || count==ranges.len)return INVALID_ELEMENT~;
         NodeData* node=&state.nodes[source];CacheRecord* record=&node.cache;
         if(!node.deferred.prepared || record.first>record.last)return WRONG_PHASE~;
         uint length=record.last-record.first;

@@ -68,7 +68,7 @@ fn void? render(entity::Context{Model} model,el::ComposeContext builder)
 }
 fn void Fixture.init(&self)
 {
- self.app.init()!!;self.models.init(&self.app)!!;self.targets.init(&self.app)!!;self.target=self.targets.new({})!!;self.erased.init(&self.app)!!;self.caches.init(&self.app)!!;self.listeners.init(&self.app)!!;self.tree.init(&self.app)!!;self.tree.enable_accessibility("Deferred cache")!!;(void)self.tree.request_accessibility(true)!!;
+ self.app.init()!!;self.models.init(&self.app)!!;self.targets.init(&self.app)!!;self.target=self.targets.new({})!!;self.erased.init(&self.app)!!;self.caches.init(&self.app)!!;self.listeners.init(&self.app)!!;self.tree.init(&self.app,el::LEGACY_TREE_LIMITS)!!;self.tree.enable_accessibility("Deferred cache")!!;(void)self.tree.request_accessibility(true)!!;
  self.focus=self.app.focus_handle()!!;self.focus.set_tab_stop(true)!!;self.images.init()!!;char[8] pixels={255,0,0,255,0,255,33,128};self.picture=image::rgba(&self.images,2,1,pixels[..])!!;self.font=text::font(platform::capabilities().shaped_text?"Segoe UI":"GPUI-C3-MetricsProbe")!!;
  for(uint i=0;i<4;i++){self.owners++;Payload value={self,i+1,true};self.listener[i]=capture::adopt{Target,Payload}(&self.listeners,ls::mouse_move(),self.target.downgrade()!!,&value,&listener)!!;}
  for(uint i=0;i<3;i++){self.model[i]=self.models.new({i,0})!!;view::View{Model} typed=view::clone_entity{Model}(&self.app,self.model[i],&render)!!;self.source[i]=view::erase{Model}(&self.erased,&typed)!!;self.cached[i]=self.caches.cache_clone(self.source[i])!!;}

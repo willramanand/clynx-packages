@@ -22,15 +22,15 @@ fn bindings::ContextPath? Tree.key_contexts(&self, ElementId target)
     State* state = validate_tree(self)!;
     if (state.active) return FRAME_BUSY~;
     if (state.layout_dirty) return STALE_LAYOUT~;
-    Slot* origin = resolve(self, target)!;
+    Path* origin = resolve_path(self, target)!;
     bindings::ContextPath result;
-    for (uint depth = 1; depth <= origin.path.depth; depth++)
+    for (uint depth = 1; depth <= origin.depth; depth++)
     {
         foreach (node : state.actions[:state.action_count])
         {
             if (!node.context) continue;
-            Path path = state.slots[node.id.slot - 1].path;
-            if (path.depth != depth || !ancestor(path, origin.path)) continue;
+            Path* path = &state.slot_paths[node.id.slot - 1];
+            if (path.depth != depth || !ancestor(path, origin)) continue;
             if (result.count == bindings::CONTEXT_LIMIT) return CAPACITY~;
             result.storage[result.count++] = node.context;
         }

@@ -15,7 +15,7 @@ fn gpui::FocusHandle? capture_focus(Tree* tree,gpui::FocusHandle owner) @private
     validate_focus_tracker(tree,owner)!;
     if (tree.state.measurement) return {};
     gpui::FocusId id=owner.id()!;
-    foreach (node : tree.state.nodes[:tree.state.node_count])
+    foreach (&node : tree.state.nodes[:tree.state.node_count])
     { if (node.focus_tracker.app && node.focus_tracker.id()!.equals(id)) return FOCUS_ALREADY_TRACKED~; }
     return owner.clone();
 }
@@ -51,20 +51,22 @@ fn void drop_focus_bindings(State* state) @private
 }
 fn void publish_focus_bindings(State* state) @private
 {
-    TrackedFocus[LIMIT] prior=state.tracked_focus; uint count=state.tracked_focus_count;
-    state.tracked_focus={}; state.tracked_focus_count=0;
+    // Double buffer: the prior bindings retire after the new ones take ownership.
+    @stable_swap(state.tracked_focus,state.retired_focus);
+    TrackedFocus[] prior=state.retired_focus; uint count=state.tracked_focus_count;
+    state.tracked_focus_count=0;
     foreach (&node : state.nodes[:state.node_count])
     {
         if (!node.focus_tracker.app) continue;
         state.tracked_focus[state.tracked_focus_count++]={node.focus_tracker.take(),node.id};
     }
-    foreach (&entry : prior[:count]) entry.owner.dispose();
+    foreach (&entry : prior[:count]) { entry.owner.dispose(); *entry={}; }
     sync_owned_focus(state);
 }
 fn ElementId candidate_focus_target(State* state) @private
 {
     if (!state.logical_focus.app) return state.focused;
-    foreach (node : state.nodes[:state.node_count])
+    foreach (&node : state.nodes[:state.node_count])
     {
         if (node.focus_tracker.app && gpui::same_focus_weak(node.focus_tracker.downgrade()!!,state.logical_focus)) return node.id;
     }

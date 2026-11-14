@@ -57,7 +57,7 @@ fn ui::Rect? CustomContext.child_bounds(self, Node child)
     NodeData* parent=custom_scope(self)!;
     if (self.step != CustomStep.PREPAINT && self.step != CustomStep.PAINT) return WRONG_PHASE~;
     NodeData* node=validate_node(self.frame,child)!;
-    if (!path_ancestor(parent.path,node.path)) return CUSTOM_INVALID~;
+    if (!path_ancestor(&parent.path,&node.path)) return CUSTOM_INVALID~;
     return node.bounds;
 }
 fn ComposeContext? begin_custom_children(CustomContext context) @private
@@ -226,7 +226,7 @@ fn void? prepaint_customs(State* state) @private
 {
     // Decoration construction can relayout existing nodes. Defer phase state
     // until all declared decorations have supplied their final geometry.
-    foreach (index,node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && node.uniform_deco_root && !node.uniform_deco_ready) return;
+    foreach (index,&node : state.nodes[:state.node_count]) if (node_displayed(state,(uint)index) && node.uniform_deco_root && !node.uniform_deco_ready) return;
     for (uint i=0;i < state.node_count;i++)
     {
         CustomRecord* record=&state.nodes[i].custom;

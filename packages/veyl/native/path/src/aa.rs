@@ -45,20 +45,20 @@ fn build(triangles:&[Triangle],options:&Options)->Result<Mask,u32>{
     }}
     Ok(Mask{info:Info{abi:ABI,x:left as i32,y:top as i32,width,height,bytes:width*height},pixels})
 }
-#[no_mangle] pub unsafe extern "C" fn gpui_path_aa_build(triangles:*const Triangle,count:u32,options:*const Options,output:*mut *mut Mask)->u32{
+#[no_mangle] pub unsafe extern "C" fn ptah_path_aa_build(triangles:*const Triangle,count:u32,options:*const Options,output:*mut *mut Mask)->u32{
     if options.is_null() || output.is_null() || count as usize>TRIANGLE_LIMIT || (count!=0 && triangles.is_null()){return 1;}
     if ptr::read(options.cast::<u32>())!=ABI{return 1;}
     match catch_unwind(AssertUnwindSafe(||build(if count==0{&[]}else{slice::from_raw_parts(triangles,count as usize)},&*options))){
         Ok(Ok(mask))=>{ptr::write(output,Box::into_raw(Box::new(mask)));LIVE.fetch_add(1,Ordering::Relaxed);0},Ok(Err(code))=>code,Err(_)=>4
     }
 }
-#[no_mangle] pub unsafe extern "C" fn gpui_path_aa_info(mask:*const Mask,output:*mut Info)->u32{
+#[no_mangle] pub unsafe extern "C" fn ptah_path_aa_info(mask:*const Mask,output:*mut Info)->u32{
     if mask.is_null() || output.is_null(){return 1;}ptr::write(output,(*mask).info);0
 }
-#[no_mangle] pub unsafe extern "C" fn gpui_path_aa_copy(mask:*const Mask,output:*mut u8,length:u32)->u32{
+#[no_mangle] pub unsafe extern "C" fn ptah_path_aa_copy(mask:*const Mask,output:*mut u8,length:u32)->u32{
     if mask.is_null() || length as usize!=(*mask).pixels.len() || (length!=0 && output.is_null()){return 1;}
     if length!=0{ptr::copy_nonoverlapping((*mask).pixels.as_ptr(),output,length as usize);}0
 }
-#[no_mangle] pub unsafe extern "C" fn gpui_path_aa_free(mask:*mut Mask){if !mask.is_null(){drop(Box::from_raw(mask));LIVE.fetch_sub(1,Ordering::Relaxed);}}
-#[no_mangle] pub extern "C" fn gpui_path_aa_live()->usize{LIVE.load(Ordering::Relaxed)}
+#[no_mangle] pub unsafe extern "C" fn ptah_path_aa_free(mask:*mut Mask){if !mask.is_null(){drop(Box::from_raw(mask));LIVE.fetch_sub(1,Ordering::Relaxed);}}
+#[no_mangle] pub extern "C" fn ptah_path_aa_live()->usize{LIVE.load(Ordering::Relaxed)}
 #[cfg(test)] #[path="aa_tests.rs"] mod tests;

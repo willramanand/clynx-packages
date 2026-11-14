@@ -158,7 +158,7 @@ fn void failure_and_order()
     gpui::App app;
     app.init()!!;
     el::Tree tree;
-    tree.init(&app)!!;
+    tree.init(&app, el::LEGACY_TREE_LIMITS)!!;
     two(&tree)!!;
     el::ElementId first = find(&tree, FIRST)!!;
     sz count = tree.quads()!!.len;
@@ -215,7 +215,7 @@ fn void capacity_and_validation()
     gpui::App app;
     app.init()!!;
     el::Tree tree;
-    tree.init(&app)!!;
+    tree.init(&app,el::LEGACY_TREE_LIMITS)!!;
     tree.@frame({0, 0, 200, 160}, root(); el::Frame frame)
     {
         el::Node parent = frame.root()!!;

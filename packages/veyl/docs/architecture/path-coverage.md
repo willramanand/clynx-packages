@@ -100,7 +100,7 @@ shader subtracts paint offset from pixel center (CPU grid-vs-curve comparisons s
 split integer + fraction for precision at large window coordinates. Upstream re-bins every paint.
 
 ## Approach
-1. **Outline (native Rust).** ABI 3 `gpui_path_outline(commands, options) → curves`, mirrors `path_builder.rs:284-577`
+1. **Outline (native Rust).** ABI 3 `ptah_path_outline(commands, options) → curves`, mirrors `path_builder.rs:284-577`
    with attribution. lyon_path 1.0.19 (arcs, transform, cubic→quad 0.25, monotone split), tiny-skia-path 0.11.4
    (stroke, dash). Output 40 B `Curve`. Caps checked while emitting before growth: curve count; finite + |v| ≤ 1e6 on
    every emitted point (stroke outline can exceed input: width × miter). `catch_unwind` as today. `Builder.build` →
@@ -179,7 +179,7 @@ split integer + fraction for precision at large window coordinates. Upstream re-
 Each cap tested, shown failing without the cap. Security review end of steps 2, 3, 5.
 
 ## Format bump
-- No persisted format. Native path ABI 2 → 3 (`gpui_path_outline`); ABI 2 + AA ABI 1 deleted step 7. `raw.c3`
+- No persisted format. Native path ABI 2 → 3 (`ptah_path_outline`); ABI 2 + AA ABI 1 deleted step 7. `raw.c3`
   `$assert` `Curve` = 40 B, offsets 0/8/16/24/32/36 = WGSL storage stride 40.
 - Quad 132 B unchanged; bind group gains binding 3; curves in `gpu::FrameTables` (C-E3).
   `pin.json` gains `upstream_path`.

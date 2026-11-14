@@ -22,19 +22,19 @@ fn ui::Rect? UniformDecoration.row_bounds(self, uint index)
     if (!math::is_finite(y) || y > (double)math::FLOAT_MAX || y < -(double)math::FLOAT_MAX) return INVALID_ELEMENT~;
     return {-self.offset.x,(float)y,self.content_width,self.item_height};
 }
-fn bool uniform_decoration_path(NodeData* owner, Path target) @private =>
-    path_ancestor(owner.path,target) && target.keys[owner.path.depth] == UNIFORM_DECORATIONS;
-fn bool pending_decoration_path(State* state, Path path) @private
+fn bool uniform_decoration_path(NodeData* owner, Path* target) @private =>
+    path_ancestor(&owner.path,target) && target.keys[owner.path.depth] == UNIFORM_DECORATIONS;
+fn bool pending_decoration_path(State* state, Path* path) @private
 {
-    foreach (node : state.nodes[:state.node_count])
-    { if (node.uniform_deco_root && !node.uniform_deco_ready && path_ancestor(node.path,path)) return true; }
+    foreach (&node : state.nodes[:state.node_count])
+    { if (node.uniform_deco_root && !node.uniform_deco_ready && path_ancestor(&node.path,path)) return true; }
     return false;
 }
 fn bool pending_decoration_target(Tree* tree, ElementId target) @private
 {
-    Slot*? slot=resolve(tree,target);
-    if (catch slot) return false;
-    return pending_decoration_path(tree.state,slot.path);
+    Path*? path=resolve_path(tree,target);
+    if (catch path) return false;
+    return pending_decoration_path(tree.state,path);
 }
 fn Node? Frame.uniform_decoration(self, Node list, Key key)
 {
@@ -42,11 +42,11 @@ fn Node? Frame.uniform_decoration(self, Node list, Key key)
     confine_tooltip(state,list.index)!;
     if (!owner.uniform || owner.uniform_planned) return WRONG_PHASE~;
     if (!key) return INVALID_ELEMENT~;
-    if (state.uniform_build && !path_equals(state.nodes[state.uniform_row].path,owner.path) &&
-        !path_ancestor(state.nodes[state.uniform_row].path,owner.path)) return WRONG_PHASE~;
+    if (state.uniform_build && !path_equals(&state.nodes[state.uniform_row].path,&owner.path) &&
+        !path_ancestor(&state.nodes[state.uniform_row].path,&owner.path)) return WRONG_PHASE~;
     bool previous=state.uniform_wrapper; state.uniform_wrapper=true;
     defer state.uniform_wrapper=previous;
-    if (!owner.uniform_deco_group_index && (state.node_count > LIMIT-2 || owner.path.depth > DEPTH-2)) return CAPACITY~;
+    if (!owner.uniform_deco_group_index && ((sz)state.node_count+2 > state.limits.nodes || owner.path.depth+2 > state.limits.depth)) return CAPACITY~;
     if (!owner.uniform_deco_group_index)
     {
         Node group=self.add(list,box(UNIFORM_DECORATIONS,0).column(0,0).absolute().clip())!;

@@ -372,6 +372,8 @@ R1.2 [O] Migrate quad + subpixel to Slang; wgpu renderer consumes SPIR-V.
   - every `tools/check-*-pixels.ps1` + `check-backend-pixels.ps1` (Auto/DX12/Vulkan) 0 mismatches vs hand-WGSL
     baseline;
   - pipeline stage ms recorded (B3);
+  - slot kinds carry texel/sample type: manifest field + build-shaders `resultType` match (R1.1 open item,
+    verifier 2026-11-13); `Texture2D<uint>` on a float slot → build red; per-field `offsetof` asserts for `Quad`;
   - then WGSL deleted.
 - From here, new shaders = Slang only.
 R1.3 [O] RHI core + D3D12 device.

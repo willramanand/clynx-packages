@@ -165,7 +165,7 @@ fn void frames(text::Font font) @noinline
     tree.@frame({0,0,19,80},el::box((el::Key)1,0).column(0,0);el::Frame frame)
     {
         el::Node parent=frame.root()!!;
-        for (uint i=0;i<el::DEPTH-2;i++) parent=frame.add(parent,el::box((el::Key)(10+i),0).height(el::content()).column(0,0))!!;
+        for (uint i=0;i<el::DEFAULT_DEPTH-2;i++) parent=frame.add(parent,el::box((el::Key)(10+i),0).height(el::content()).column(0,0))!!;
         el::Node leaf=frame.add(parent,el::box((el::Key)2,0).height(el::content()).styled_label("AB\nAB",20,{{.length=5,.font=font,.color=ink}}).line_height(20).text_wrap())!!;
         frame.layout()!!;
         checks::check(frame.bounds(leaf)!!.height==80,"Fallback-rich LF rows retain normal-stack maximum-depth layout");

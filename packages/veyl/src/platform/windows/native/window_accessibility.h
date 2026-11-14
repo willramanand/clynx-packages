@@ -1,7 +1,7 @@
 #pragma once
 /* Included only after NativeWindow/on_thread. No dependency on Rust symbols:
    the checked C3 boundary transfers a provider plus explicit private hooks. */
-static const WCHAR a11y_token_property[]=L"GPUI.C3.Accessibility.Generation";
+static const WCHAR a11y_token_property[]=L"Ptah.Accessibility.Generation";
 enum { WINDOW_A11Y_WAKE=WM_APP+0x4A1 };
 static volatile LONG64 accessibility_generation;
 static volatile LONG accessibility_exhausted;

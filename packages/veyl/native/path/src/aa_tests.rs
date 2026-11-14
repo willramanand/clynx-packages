@@ -51,15 +51,15 @@ fn rect_area(x:i32,y:i32,left:f64,top:f64,right:f64,bottom:f64)->f64{
     use std::mem::{size_of,offset_of};
     assert_eq!(size_of::<Options>(),24);assert_eq!(size_of::<Info>(),24);assert_eq!(offset_of!(Options,max_width),16);
     let old=77u32;let sentinel=0x1234usize as *mut Mask;let mut out=sentinel;
-    assert_eq!(unsafe{gpui_path_aa_build(ptr::null(),0,(&old as *const u32).cast(),&mut out)},1);assert_eq!(out,sentinel);
+    assert_eq!(unsafe{ptah_path_aa_build(ptr::null(),0,(&old as *const u32).cast(),&mut out)},1);assert_eq!(out,sentinel);
     let triangles=rectangle(0.0,0.0,20.0,10.0);let mut small=options(1.0,0.0,0.0);small.max_width=2;
-    assert_eq!(unsafe{gpui_path_aa_build(triangles.as_ptr(),2,&small,&mut out)},2);assert_eq!(out,sentinel);
+    assert_eq!(unsafe{ptah_path_aa_build(triangles.as_ptr(),2,&small,&mut out)},2);assert_eq!(out,sentinel);
     let normal=options(1.0,0.25,0.75);
-    assert_eq!(unsafe{gpui_path_aa_build(triangles.as_ptr(),2,&normal,&mut out)},0);
-    let mut info=Info::default();assert_eq!(unsafe{gpui_path_aa_info(out,&mut info)},0);
-    let mut bytes=vec![73u8;info.bytes as usize];assert_eq!(unsafe{gpui_path_aa_copy(out,bytes.as_mut_ptr(),info.bytes-1)},1);assert!(bytes.iter().all(|b|*b==73));
-    assert_eq!(unsafe{gpui_path_aa_copy(out,bytes.as_mut_ptr(),info.bytes)},0);assert!(bytes.iter().any(|b|*b>0));
-    unsafe{gpui_path_aa_free(out)};
+    assert_eq!(unsafe{ptah_path_aa_build(triangles.as_ptr(),2,&normal,&mut out)},0);
+    let mut info=Info::default();assert_eq!(unsafe{ptah_path_aa_info(out,&mut info)},0);
+    let mut bytes=vec![73u8;info.bytes as usize];assert_eq!(unsafe{ptah_path_aa_copy(out,bytes.as_mut_ptr(),info.bytes-1)},1);assert!(bytes.iter().all(|b|*b==73));
+    assert_eq!(unsafe{ptah_path_aa_copy(out,bytes.as_mut_ptr(),info.bytes)},0);assert!(bytes.iter().any(|b|*b>0));
+    unsafe{ptah_path_aa_free(out)};
 }
 #[test] #[ignore] fn observational_cold_mask_costs(){
     for (w,h) in [(16.0,16.0),(128.0,96.0),(512.0,384.0),(1024.0,768.0),(2045.5,1021.5)]{

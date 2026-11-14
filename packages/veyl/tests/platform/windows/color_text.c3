@@ -89,6 +89,26 @@ fn void? color_frame(el::Tree* tree,el::Element description,float width,float he
         frame.prepaint()!; frame.paint()!; frame.commit()!;
     }!;
 }
+// Own tree and @noinline frame, called from run(): frames() holds hundreds of
+// KB of Element temporaries at -O1, which must not sit under the depth walk on
+// the 1 MB main stack (this check is about the engine's stack, not the test's).
+fn void deep_color_chain(text::Font font) @noinline
+{
+    gpui::App app; app.init()!!; el::Tree tree; tree.init(&app)!!;
+    color::Linear brush={0.03f,0.07f,0.4f,0.6f};
+    el::Element mono=el::box((el::Key)2,0).height(el::content()).shaped_label("ABAB",20,brush).font(font).line_height(20).text_wrap().color_glyphs().on_click((ui::Action)1);
+    text::TextRun[1] style={{.length=5,.font=font,.color=brush,.has_background=true,.background={0.1f,0.04f,0.02f,0.3f},.underline=text::decoration(1,true)!!}};
+    tree.@frame({0,0,19,100},el::box((el::Key)1,0).column(0,0);el::Frame frame)
+    {
+        el::Node parent=frame.root()!!;
+        for (uint level=0;level<el::DEFAULT_DEPTH-2;level++) parent=frame.add(parent,el::box((el::Key)(10+level),0).height(el::content()).column(0,0))!!;
+        el::Node leaf=frame.add(parent,mono.styled_label("AB\nAB",20,style[..]).line_height(20.5f).color_glyphs().text_wrap())!!;
+        frame.layout()!!;
+        check(frame.bounds(leaf)!!.height==41 && tree.state.staging.atlas.color_snapshot(tree.state.nodes[leaf.index].color_run)!!.count==6,"Maximum-depth rich color paragraph keeps normal process stack and fractional height");
+        frame.prepaint()!!; frame.paint()!!; frame.commit()!!;
+    }!!;
+    tree.close()!!; app.close()!!;
+}
 fn void frames(text::Font font) @noinline
 {
     gpui::App app; app.init()!!; el::Tree tree; tree.init(&app)!!;
@@ -142,16 +162,6 @@ fn void frames(text::Font font) @noinline
         check(frame.bounds(node)!!.height==40 && !sample_tree.state.staging.atlas.colors.count && !sample_tree.state.staging.atlas.colors.anchor,"Native colored measurement-only tree publishes no handles/pixels");
     }!!;
     sample_tree.close()!!;
-    style[0].length=5; style[0].color=brush;
-    tree.@frame({0,0,19,100},el::box((el::Key)1,0).column(0,0);el::Frame frame)
-    {
-        el::Node parent=frame.root()!!;
-        for (uint level=0;level<el::DEPTH-2;level++) parent=frame.add(parent,el::box((el::Key)(10+level),0).height(el::content()).column(0,0))!!;
-        el::Node leaf=frame.add(parent,mono.styled_label("AB\nAB",20,style[..]).line_height(20.5f).color_glyphs().text_wrap())!!;
-        frame.layout()!!;
-        check(frame.bounds(leaf)!!.height==41 && tree.state.staging.atlas.color_snapshot(tree.state.nodes[leaf.index].color_run)!!.count==6,"Maximum-depth rich color paragraph keeps normal process stack and fractional height");
-        frame.prepaint()!!; frame.paint()!!; frame.commit()!!;
-    }!!;
     tree.close()!!; app.close()!!;
 }
 dw::Object* analysis_factory;
@@ -227,7 +237,7 @@ fn void run()
     check(layout.open_styled("B",20,text::text_runs("B",entries[..])!!) && layout.configure("B",text::line_options(20)!!),"Ordinary glyph within color family opens");
     *shape=text::shape_snapshot(&layout,"B")!!;
     check(layout.color_layers(0,0,"B",shape.clusters[:shape.count],shape.visual[:shape.count],0,shape.count,colors[..],0,layers[..],&count)==text::backend::ColorResult.OK && count==1 && !layers[0].palette && layers[0].color.a==brush.a,"Non-color glyph preserves current foreground instead of disappearing in color translation");
-    layout.close(); gray_failure(font); atlas_colors(); frames(font); file.release()!!; registry.close()!!;
+    layout.close(); gray_failure(font); atlas_colors(); frames(font); deep_color_chain(font); file.release()!!; registry.close()!!;
     check(dw::live_objects==baseline,"Native color factory/enumerator/analysis/font ownership balances");
     io::printn("Native COLR V153 foundation passed: original two palettes, current foreground, complete ligature/component masks, ordinary glyph fallback, atomic discovery capacity and native cleanup");
 }

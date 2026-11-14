@@ -31,6 +31,6 @@ struct Measurement
 }
 struct MeasuredSize { float width; float height; }
 alias MeasureFn = fn int(Measurement* input, MeasuredSize* output, void* context);
-extern fn uint abi(uint field) @cname("gpui_taffy_probe_abi");
-extern fn int layout(Node* nodes, uint count, float width, float height, Bounds* output, uint capacity) @cname("gpui_taffy_probe_layout");
-extern fn int measured(Node* nodes, uint count, Space* space, MeasureFn measure, void* context, Bounds* output, uint capacity) @cname("gpui_taffy_probe_measured");
+extern fn uint abi(uint field) @cname("ptah_layout_probe_abi");
+extern fn int layout(Node* nodes, uint count, float width, float height, Bounds* output, uint capacity) @cname("ptah_layout_probe_layout");
+extern fn int measured(Node* nodes, uint count, Space* space, MeasureFn measure, void* context, Bounds* output, uint capacity) @cname("ptah_layout_probe_measured");

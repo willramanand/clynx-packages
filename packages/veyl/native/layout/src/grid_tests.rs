@@ -37,6 +37,6 @@ fn track_breadths_and_flow_admit_only_resolved_checked_values(){
 }
 #[test]
 fn private_v2_version_is_admitted_before_packet_pointers(){
-    assert_eq!(gpui_c3_layout_abi(0),2);assert_eq!(gpui_c3_layout_abi(11),16);assert_eq!(gpui_c3_layout_abi(12),260);
-    unsafe{assert_eq!(gpui_c3_layout_compute_v2(1,1usize as *const RichNode,u32::MAX,1usize as *const Space,None,1usize as *mut c_void,1usize as *mut Bounds,u32::MAX),1);}
+    assert_eq!(ptah_layout_abi(0),2);assert_eq!(ptah_layout_abi(11),16);assert_eq!(ptah_layout_abi(12),260);
+    unsafe{assert_eq!(ptah_layout_compute_v2(1,1usize as *const RichNode,u32::MAX,1usize as *const Space,None,1usize as *mut c_void,1usize as *mut Bounds,u32::MAX),1);}
 }

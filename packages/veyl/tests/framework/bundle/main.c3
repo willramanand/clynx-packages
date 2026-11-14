@@ -1,6 +1,8 @@
 // fw::bundle container checks entry (tools/check-framework-bundle.ps1).
-// Normal build: all checks + every corrupt fixture → expected status + UI51xx code, no leak.
-// `-D FW_BUNDLE_MUTATION` build: each fixture re-run with its own check disabled → outcome must change (red).
+// Normal build: all checks + every corrupt / verifier fixture → expected status + UI51xx code, no leak;
+// verifier examples, goldens, property test and fuzz.
+// `-D FW_BUNDLE_MUTATION` build: each fixture re-run with its own check disabled → outcome must change (red);
+// every verifier check disabled in turn under fuzzed codes → no trap.
 module fw::tests::bundle_main;
 import std::io, fw::bundle, fw::tests::bundle_checks;
 
@@ -10,8 +12,16 @@ fn int main()
 	defer mem::free(cases);
 	bundle_checks::container_cases(cases);
 	bundle_checks::strings_cases(cases);
+	VCaseList* vcases = mem::new(VCaseList);
+	defer mem::free(vcases);
+	bundle_checks::verify_cases(vcases);
+	defer bundle_checks::verify_cleanup();
+	defer bundle_checks::free_examples();
 	$if $feat(FW_BUNDLE_MUTATION):
-		return mutation_run(cases);
+		int rc = mutation_run(cases);
+		int vrc = verify_mutation_run(vcases);
+		bundle_checks::fuzz_disabled_checks();
+		return rc | vrc;
 	$else
 		bundle_checks::container_checks();
 		bundle_checks::strings_checks();
@@ -23,7 +33,12 @@ fn int main()
 			bundle_checks::expect(b, c.want, c.code, c.name);
 			bundle_checks::free_bytes(b);
 		}
-		io::printfn("fw::bundle checks: %d passed, %d failed (%d corrupt fixtures)", bundle_checks::g_pass, bundle_checks::g_fail, cases.count);
+		bundle_checks::verify_checks();
+		bundle_checks::example_checks();
+		bundle_checks::verify_case_checks(vcases);
+		bundle_checks::property_checks();
+		bundle_checks::fuzz_checks();
+		io::printfn("fw::bundle checks: %d passed, %d failed (%d corrupt fixtures, %d verifier fixtures)", bundle_checks::g_pass, bundle_checks::g_fail, cases.count, vcases.count);
 		return bundle_checks::g_fail ? 1 : 0;
 	$endif
 }
@@ -75,5 +90,34 @@ fn int mutation_run(CaseList* cases) @feat(FW_BUNDLE_MUTATION)
 		io::printfn("NOT RED truncation prefixes");
 	}
 	io::printfn("fw::bundle mutation: %d red, %d not red (each fixture with its check disabled)", red, not_red);
+	return not_red ? 1 : 0;
+}
+
+<* Verifier fixtures: baseline must hit the expected status + code; with the fixture's check disabled the outcome
+   (status, code, text) must change and nothing may leak or trap. *>
+fn int verify_mutation_run(VCaseList* cases) @feat(FW_BUNDLE_MUTATION)
+{
+	uint red;
+	uint not_red;
+	for (uint i = 0; i < cases.count; i++)
+	{
+		VCase* c = &cases.items[i];
+		fw::bundle::mutation_disable(ALL_ON);
+		Outcome base = c.run();
+		fw::bundle::mutation_disable(c.check);
+		Outcome off = c.run();
+		fw::bundle::mutation_disable(ALL_ON);
+		bool caught = base.status == c.want && base.code == c.code && !base.leaked;
+		if (caught && !off.same(&base) && !off.leaked)
+		{
+			red++;
+		}
+		else
+		{
+			not_red++;
+			io::printfn("NOT RED verifier %s (check %s): with check %s → status %s code %d", c.name, c.check, caught ? "off" : "on (baseline wrong)", off.status, off.code);
+		}
+	}
+	io::printfn("fw::bundle verifier mutation: %d red, %d not red (each fixture with its check disabled)", red, not_red);
 	return not_red ? 1 : 0;
 }

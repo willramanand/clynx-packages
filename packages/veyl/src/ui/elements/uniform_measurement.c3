@@ -29,7 +29,7 @@ macro void? Frame.@measure_uniform(self, Node list; @body(Frame frame, uint inde
     {
         float width=content_bounds(node).width;
         uint index=node.uniform_measurement.index < node.uniform_spec.count ? node.uniform_measurement.index : node.uniform_spec.count-1;
-        Tree sample_tree; sample_tree.init(self.tree.app)!;
+        Tree sample_tree; sample_tree.init(self.tree.app, state.limits)!;
         defer sample_tree.close()!!;
         sample_tree.state.measurement=true;
         sample_tree.@frame({0,0,width,0},box(node.style.key,0).column(0,0); Frame frame)

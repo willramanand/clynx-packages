@@ -48,7 +48,7 @@ fresh checkout or CI workspace.
 For another checkout or a fixture workspace:
 
 ```powershell
-python tools/sync-api-sources.py --root C:/repos/gpui-c3 --index config/upstream-api-sources.json --check
+python tools/sync-api-sources.py --root . --index config/upstream-api-sources.json --check
 ```
 
 `--root` selects an existing workspace. The index path is relative to that root.

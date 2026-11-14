@@ -135,16 +135,16 @@ fn void? plan_uniform(Frame frame, Node list) @private
         {
             // The committed path identifies the row even if the requested new
             // viewport would omit it. Exact descendant alignment follows in prepaint.
-            Slot*? resolved=resolve(frame.tree,data.target);
+            Path*? resolved=resolve_path(frame.tree,data.target);
             if (catch resolved) { node.tracker_error=STALE_ELEMENT; break; }
-            Slot* target=resolved;
-            if (!path_ancestor(node.path,target.path)) { node.tracker_error=STALE_ELEMENT; break; }
-            if (uniform_decoration_path(node,target.path)) break;
-            Key key=target.path.keys[node.path.depth];
+            Path* target=resolved;
+            if (!path_ancestor(&node.path,target)) { node.tracker_error=STALE_ELEMENT; break; }
+            if (uniform_decoration_path(node,target)) break;
+            Key key=target.keys[node.path.depth];
             if (!key || key > (Key)spec.count) { node.tracker_error=STALE_ELEMENT; break; }
             // Exact prepaint alignment of a child inside this clipped row can
             // expose one adjacent row beyond the coarse row-aligned window.
-            if (target.path.depth > node.path.depth+1 && !overscan) overscan=1;
+            if (target.depth > node.path.depth+1 && !overscan) overscan=1;
             double top=(double)uniform_physical(spec,(uint)(key-1))*spec.item_height;
             plan.offset.y=clamp_scroll((double)plan.offset.y+reveal_delta(top-plan.offset.y,spec.item_height,0,plan.viewport.height,data.alignment.y),0,node.scroll_max);
         }
@@ -156,7 +156,7 @@ fn void? plan_uniform(Frame frame, Node list) @private
         plan.first=plan.first > overscan ? plan.first-overscan : 0;
         ulong end=(ulong)plan.end+overscan; plan.end=end > spec.count ? spec.count : (uint)end;
     }
-    if (plan.end-plan.first > LIMIT-state.node_count) return CAPACITY~;
+    if (plan.end-plan.first > state.limits.nodes-state.node_count) return CAPACITY~;
     plan.base=(double)plan.first*spec.item_height;
     node.uniform_plan=plan; node.uniform_planned=true;
 }
@@ -190,10 +190,10 @@ macro void? Frame.@uniform_rows(self, Node list; @body(uint index, Node row))
 }
 fn void? validate_uniform_coverage(State* state) @private
 {
-    foreach (index,node : state.nodes[:state.node_count])
+    foreach (index,&node : state.nodes[:state.node_count])
     {
         if (!node.uniform || !node_displayed(state,(uint)index)) continue;
-        ui::Rect area=content_bounds(&node);
+        ui::Rect area=content_bounds(node);
         if (area.width != node.uniform_plan.viewport.width || area.height != node.uniform_plan.viewport.height) return LAYOUT_UNSTABLE~;
         uint first; uint end;
         uniform_range(node.uniform_spec,state.candidate[node.id.slot-1].offset,node.uniform_plan.viewport,&first,&end);

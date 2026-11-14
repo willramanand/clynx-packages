@@ -65,12 +65,12 @@ pub struct Info { width:u32,height:u32,frames:u32 }
 #[repr(C)]
 pub struct FrameInfo { bytes:u64,numerator_ms:u32,denominator:u32 }
 #[no_mangle]
-pub extern "C" fn gpui_c3_image_abi(field:u32)->u32 {
+pub extern "C" fn ptah_image_abi(field:u32)->u32 {
     match field {0=>1,1=>std::mem::size_of::<Info>() as u32,2=>std::mem::size_of::<FrameInfo>() as u32,
         3=>std::mem::align_of::<FrameInfo>() as u32,4=>std::mem::offset_of!(FrameInfo,numerator_ms) as u32,_=>0}
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_image_decode(version:u32,bytes:*const u8,length:u64,output:*mut *mut c_void,info:*mut Info)->i32 {
+pub unsafe extern "C" fn ptah_image_decode(version:u32,bytes:*const u8,length:u64,output:*mut *mut c_void,info:*mut Info)->i32 {
     if version!=1{return 1;}
     if output.is_null()||info.is_null(){return 1;}*output=std::ptr::null_mut();
     if bytes.is_null()||length<4||length>MAX_INPUT as u64{return 1;}
@@ -84,7 +84,7 @@ pub unsafe extern "C" fn gpui_c3_image_decode(version:u32,bytes:*const u8,length
     }
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_image_frame(version:u32,value:*mut c_void,index:u32,info:*mut FrameInfo,output:*mut u8,capacity:u64)->i32 {
+pub unsafe extern "C" fn ptah_image_frame(version:u32,value:*mut c_void,index:u32,info:*mut FrameInfo,output:*mut u8,capacity:u64)->i32 {
     if version!=1{return 1;}
     if value.is_null()||info.is_null(){return 1;}
     let image=&*(value as *const Decoded);let Some(frame)=image.frames.get(index as usize)else{return 1;};
@@ -93,7 +93,7 @@ pub unsafe extern "C" fn gpui_c3_image_frame(version:u32,value:*mut c_void,index
     if !output.is_null(){std::ptr::copy_nonoverlapping(frame.pixels.as_ptr(),output,frame.pixels.len());}0
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_image_close(value:*mut c_void) {if !value.is_null(){drop(Box::from_raw(value as *mut Decoded));}}
+pub unsafe extern "C" fn ptah_image_close(value:*mut c_void) {if !value.is_null(){drop(Box::from_raw(value as *mut Decoded));}}
 
 #[cfg(test)]
 #[path="../tests/frames.rs"]

@@ -16,7 +16,7 @@ fn SemanticTree*? semantic_publication(Tree* tree,a11y::ActionRequest request) @
 fn SemanticEntry*? semantic_target(Tree* tree,a11y::ActionRequest request) @private
 {
     SemanticTree* runtime=semantic_publication(tree,request)!;
-    foreach(&entry:runtime.current.entries)if(entry.exposed && entry.node==request.target.id)return entry;
+    foreach(&entry:runtime.current.entries[:runtime.current.used])if(entry.exposed && entry.node==request.target.id)return entry;
     return a11y::STALE_NODE~;
 }
 fn sem::SemanticDispatch? Tree.dispatch_accessibility(&self,a11y::ActionRequest request)

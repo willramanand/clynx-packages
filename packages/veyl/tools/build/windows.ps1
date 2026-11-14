@@ -30,9 +30,9 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
     $verification = @()
     if ($Checks) {
         foreach ($packet in @(
-            @{Name='path-aa';File='path_aa_packets.c';Kernel=$pathKernel;Library='gpui_c3_path'},
-            @{Name='grid';File='grid_packets.c';Kernel=$layout;Library='gpui_c3_layout'},
-            @{Name='accessibility-abi';File='accessibility_abi.c';Kernel=$accessibility;Library='gpui_c3_accessibility'}
+            @{Name='path-aa';File='path_aa_packets.c';Kernel=$pathKernel;Library='ptah_path'},
+            @{Name='grid';File='grid_packets.c';Kernel=$layout;Library='ptah_layout'},
+            @{Name='accessibility-abi';File='accessibility_abi.c';Kernel=$accessibility;Library='ptah_accessibility'}
         )) {
             $packetSource=Join-Path $ProjectSourceRoot "tests/platform/windows/$($packet.File)"
             if (!(Test-Path -LiteralPath $packetSource)) { continue } # Older captured waves do not contain later fixtures.
@@ -79,7 +79,7 @@ function Build-WindowsNative($Root, $Output, $Backend, [bool]$Checks, [bool]$Che
             if ($LASTEXITCODE) { throw 'Native accessibility window packet checks failed.' }
         }
         foreach ($runtime in $pathKernel.RuntimeFiles) { Copy-Item -LiteralPath $runtime -Destination $Output }
-        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/path-packet-check.obj" "/Fe$Output/path-packet-check.exe" "$ProjectSourceRoot/tests/platform/windows/path_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" "$($pathKernel.Output)/release/gpui_c3_path.dll.lib" | Out-Host
+        & $cl.FullName /nologo /std:c11 /W4 /WX /O2 /MD "/Fo$Output/path-packet-check.obj" "/Fe$Output/path-packet-check.exe" "$ProjectSourceRoot/tests/platform/windows/path_packets.c" /link "/LIBPATH:$msvc/lib/x64" "/LIBPATH:$sdk/Lib/$version/um/x64" "/LIBPATH:$sdk/Lib/$version/ucrt/x64" "$($pathKernel.Output)/release/ptah_path.dll.lib" | Out-Host
         if ($LASTEXITCODE) { throw 'Native path packet check compilation failed.' }
         & "$Output/path-packet-check.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Native path packet ABI/version checks failed.' }

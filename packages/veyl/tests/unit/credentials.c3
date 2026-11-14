@@ -30,7 +30,7 @@ fn void run()
 fn void round_trip()
 {
     gpui::App* app=mem::new(gpui::App);defer mem::free(app);app.init()!!;
-    values::Target key=values::target("gpui-c3.fixture:url=https://example.invalid")!!;
+    values::Target key=values::target("ptah.fixture:url=https://example.invalid")!!;
     char[3] bytes={0,255,128};
     service::CompletionTask written=service::write(app,key,values::username("alice")!!,values::password(bytes[..])!!)!!;
     @finish(app,written);check(written.take_result()!!.completed,"Write completes through background handoff");written.release()!!;

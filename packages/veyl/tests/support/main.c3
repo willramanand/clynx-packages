@@ -187,6 +187,7 @@ import variable_list_checks;
 import variable_discovery_checks;
 import variable_readiness_checks;
 import variable_pending_checks;
+import tree_capacity_checks;
 fn int main()
 {
     if (platform::capabilities().native_window || platform::capabilities().shaped_text) return 1;
@@ -377,6 +378,7 @@ fn int main()
     variable_discovery_checks::run();
     variable_readiness_checks::run();
     variable_pending_checks::run();
+    tree_capacity_checks::run();
     layout_measurement_checks::run();
     layout_engine_checks::run();
     layout_style_checks::run();

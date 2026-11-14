@@ -75,7 +75,7 @@ fn void ranges_and_identity(gpui::App* app)
 fn void rollback_and_flipped(gpui::App* app)
 {
     el::ScrollRegistry registry; registry.init(app)!!; el::ScrollHandle handle=registry.create()!!;
-    el::Tree tree; tree.init(app)!!; handle.set_offset({0,0})!!; (void)draw(&tree,handle,{100,20,0,true})!!;
+    el::Tree tree; tree.init(app,el::LEGACY_TREE_LIMITS)!!; handle.set_offset({0,0})!!; (void)draw(&tree,handle,{100,20,0,true})!!;
     uint[4] visible;
     check(handle.top_item()!! == 99 && handle.bottom_item()!! == 97 && handle.visible_items(visible[..])!! == 3 && visible[0] == 99 && visible[2] == 97,
         "Flipped lists map physical viewport to descending logical indices");

@@ -253,7 +253,7 @@ fn void? Session.action(&self,ui::Action action)
     else if(action==CHANGE_SKIN)
     {
         value.skin=value.skin==Skin.GLACIER?Skin.COPPER:Skin.GLACIER;
-        if(!self.headless)self.desktop.set_window_title(self.window,value.skin==Skin.GLACIER?"Waypoint / Glacier | GPUI C3":"Waypoint / Copper | GPUI C3")!;
+        if(!self.headless)self.desktop.set_window_title(self.window,value.skin==Skin.GLACIER?"Waypoint / Glacier | Ptah":"Waypoint / Copper | Ptah")!;
     }
     else if(action==CHANGE_MOTION){value.reduced_motion=!value.reduced_motion;}
     else if(action==CLEAR_ACTIVITY){value.activity_count=0;}
@@ -475,10 +475,10 @@ fn void? Session.init_workbench(&self,platform::desktop::Driver* injected=null,p
     ui::view::View{Model} inspector=ui::view::clone_entity{Model}(&self.app,self.model,&render_inspector)!;defer inspector.dispose();
     ui::views::AnyView second=ui::view::erase{Model}(&self.views,&inspector)!;defer second.dispose();
     if(self.headless)
-    {self.window=self.desktop.open(&erased,"Waypoint / Glacier | GPUI C3",1160,780)!;self.inspector=self.desktop.open(&second,"Waypoint / Inspector",420,420)!;}
+    {self.window=self.desktop.open(&erased,"Waypoint / Glacier | Ptah",1160,780)!;self.inspector=self.desktop.open(&second,"Waypoint / Inspector",420,420)!;}
     else
     {
-        platform::windowing::Options options=platform::windowing::options("Waypoint / Glacier | GPUI C3",1160,780)!;
+        platform::windowing::Options options=platform::windowing::options("Waypoint / Glacier | Ptah",1160,780)!;
         options.close_requests=true;options.min_width=440;options.min_height=520;options.show=false;options.focus=false;
         self.window=self.desktop.open_options(&erased,options)!;
         options=platform::windowing::options("Waypoint / Inspector",420,420)!;options.close_requests=true;options.show=false;options.focus=false;

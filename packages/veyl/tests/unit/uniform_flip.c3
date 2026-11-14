@@ -131,7 +131,7 @@ fn void old_geometry_and_requests(gpui::App* app)
 fn void rollback(gpui::App* app)
 {
     el::ScrollRegistry registry; registry.init(app)!!; el::ScrollHandle handle=registry.create()!!;
-    el::Tree tree; tree.init(app)!!;
+    el::Tree tree; tree.init(app,el::LEGACY_TREE_LIMITS)!!;
     handle.set_offset({35,45})!!; (void)draw(&tree,handle,false)!!;
     (void)draw(&tree,handle,true,100,20,100,false,false)!!;
     check(!handle.uniform_flipped()!! && handle.offset()!!.y == 45,"Painted abort preserves old direction and offset");

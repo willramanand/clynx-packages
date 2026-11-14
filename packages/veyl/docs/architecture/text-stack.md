@@ -109,7 +109,7 @@ Raster provider (platform iface)   Windows DWrite glyph run → A8/ClearType mas
 Atlas (C3, unchanged)              GlyphAtlas key += face id, variation instance hash, palette
 ```
 
-- FFI = flat C ABI: caller buffers, explicit counts, ABI version (`gpui_text_abi` → 2).
+- FFI = flat C ABI: caller buffers, explicit counts, ABI version (`ptah_text_abi` → 2).
 - C3 keeps leases/weak handles (`text::Font`, `FontSet`, `FontFallbacks`); Rust holds face tables by id, released by
   explicit close.
 - New private platform interface `text::platform`: `system_fallback(text, locale, style) → FontBytesRef?`,

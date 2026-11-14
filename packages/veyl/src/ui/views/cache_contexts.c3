@@ -7,7 +7,7 @@ alias kc=module input::context;
 fn kc::KeyContext*? capture_cache_context(State* state,NodeData* node) @private @noinline
 {
     if(!node.context_index)return null;
-    if(node.context_index>LIMIT)return kc::INVALID_CONTEXT~;
+    if(node.context_index>state.candidate_named_contexts.len)return kc::INVALID_CONTEXT~;
     kc::KeyContext* source=&state.candidate_named_contexts[node.context_index-1];
     if(!source.valid())return kc::INVALID_CONTEXT~;
     kc::KeyContext* copy=mem::new(kc::KeyContext);*copy=*source;return copy;

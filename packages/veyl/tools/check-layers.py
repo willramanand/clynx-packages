@@ -32,7 +32,7 @@ OPEN_PREFIXES = ('std', 'stdx')
 FRAMEWORK_ROOT = 'fw'
 NEVER_PUBLIC_ROOTS = ('testing', 'kit', 'wgpu', 'gpu')
 NEVER_PUBLIC_PARTS = ('raw', 'backend')
-FOREIGN_NAMES = re.compile(r'^(ptah_|gpui_c3_|wgpu)', re.IGNORECASE)
+FOREIGN_NAMES = re.compile(r'^(ptah_|wgpu)', re.IGNORECASE)
 
 # Recursion handling for imports (R4). The mutation check flips this to prove the r4 fixture guards it.
 RECURSIVE_IMPORTS = True

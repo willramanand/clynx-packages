@@ -51,10 +51,11 @@ fn void? finish_container_query(State* state,uint index) @private
 // layout passes. Keep that timing: measurement frames never build query content.
 fn void? materialize_container_queries(State* state) @private
 {
-    foreach(index,node:state.nodes[:state.node_count])if(node_displayed(state,(uint)index) && node.uniform_deco_root && !node.uniform_deco_ready)return;
+    foreach (index,&node:state.nodes[:state.node_count])if(node_displayed(state,(uint)index) && node.uniform_deco_root && !node.uniform_deco_ready)return;
     Phase prior=state.phase;state.phase=Phase.BUILD;state.query_materializing=true;
     defer {state.phase=prior;state.query_materializing=false;}
-    for(uint pass=0;pass<LIMIT;pass++)
+    // Every pass that continues admitted a node, so node capacity bounds the passes.
+    for(uint pass=0;pass<state.limits.nodes;pass++)
     {
         uint count=state.node_count;
         for(uint index=0;index<state.node_count;index++)

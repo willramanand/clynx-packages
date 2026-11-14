@@ -39,7 +39,7 @@ fn parse(bytes: &[u8]) -> Result<Document,u32> {
     Ok(Document { info: Info { abi: ABI, width:size.width(), height:size.height(), nodes }, tree })
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_svg_parse(bytes:*const u8,len:usize,out:*mut *mut Document)->u32 {
+pub unsafe extern "C" fn ptah_svg_parse(bytes:*const u8,len:usize,out:*mut *mut Document)->u32 {
     if bytes.is_null() || out.is_null() || len==0 || len>MAX_BYTES { return 1; }
     match catch_unwind(AssertUnwindSafe(||parse(slice::from_raw_parts(bytes,len)))) {
         Ok(Ok(document))=>{ let document=Box::into_raw(Box::new(document)); LIVE.fetch_add(1,Ordering::Relaxed); ptr::write(out,document); 0 },
@@ -47,12 +47,12 @@ pub unsafe extern "C" fn gpui_c3_svg_parse(bytes:*const u8,len:usize,out:*mut *m
     }
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_svg_info(document:*const Document,out:*mut Info)->u32 {
+pub unsafe extern "C" fn ptah_svg_info(document:*const Document,out:*mut Info)->u32 {
     if document.is_null() || out.is_null() { return 1; }
     ptr::write(out,(*document).info); 0
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_svg_raster(document:*const Document,width:u32,height:u32,mode:u32,out:*mut u8,len:usize)->u32 {
+pub unsafe extern "C" fn ptah_svg_raster(document:*const Document,width:u32,height:u32,mode:u32,out:*mut u8,len:usize)->u32 {
     if document.is_null() || out.is_null() || width==0 || height==0 || width>MAX_RASTER_DIMENSION || height>MAX_RASTER_DIMENSION || mode>1 || len!=width as usize*height as usize*4 { return 2; }
     let result=catch_unwind(AssertUnwindSafe(|| {
         let document=&*document;
@@ -82,10 +82,10 @@ pub unsafe extern "C" fn gpui_c3_svg_raster(document:*const Document,width:u32,h
     match result { Ok(Ok(()))=>0,Ok(Err(status))=>status,Err(_)=>4 }
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_c3_svg_free(document:*mut Document) {
+pub unsafe extern "C" fn ptah_svg_free(document:*mut Document) {
     if !document.is_null() { let _=catch_unwind(AssertUnwindSafe(|| { drop(Box::from_raw(document)); LIVE.fetch_sub(1,Ordering::Relaxed); })); }
 }
 #[no_mangle]
-pub extern "C" fn gpui_c3_svg_abi()->u64 { ((ABI as u64)<<32)|std::mem::size_of::<Info>() as u64 }
+pub extern "C" fn ptah_svg_abi()->u64 { ((ABI as u64)<<32)|std::mem::size_of::<Info>() as u64 }
 #[no_mangle]
-pub extern "C" fn gpui_c3_svg_live()->usize { LIVE.load(Ordering::Relaxed) }
+pub extern "C" fn ptah_svg_live()->usize { LIVE.load(Ordering::Relaxed) }

@@ -112,7 +112,7 @@ fn build(commands: &[Command], options: &Options) -> Result<Mesh,u32> {
     Ok(Mesh{triangles,info})
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_path_build(commands:*const Command,count:u32,options:*const Options,output:*mut *mut Mesh) -> u32 {
+pub unsafe extern "C" fn ptah_path_build(commands:*const Command,count:u32,options:*const Options,output:*mut *mut Mesh) -> u32 {
     if options.is_null() || output.is_null() || count as usize>COMMAND_LIMIT || (count!=0 && commands.is_null()) { return 1; }
     // Reject an old/short packet before creating a reference to ABI2 storage.
     if ptr::read(options.cast::<u32>())!=ABI { return 1; }
@@ -121,14 +121,14 @@ pub unsafe extern "C" fn gpui_path_build(commands:*const Command,count:u32,optio
     }
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_path_info(mesh:*const Mesh,output:*mut Info) -> u32 {
+pub unsafe extern "C" fn ptah_path_info(mesh:*const Mesh,output:*mut Info) -> u32 {
     if mesh.is_null() || output.is_null() { return 1; } ptr::write(output,(*mesh).info);0
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_path_copy(mesh:*const Mesh,output:*mut Triangle,count:u32) -> u32 {
+pub unsafe extern "C" fn ptah_path_copy(mesh:*const Mesh,output:*mut Triangle,count:u32) -> u32 {
     if mesh.is_null() || count as usize!=(*mesh).triangles.len() || (count!=0 && output.is_null()) { return 1; }
     if count!=0 {ptr::copy_nonoverlapping((*mesh).triangles.as_ptr(),output,count as usize);} 0
 }
 #[no_mangle]
-pub unsafe extern "C" fn gpui_path_free(mesh:*mut Mesh) { if !mesh.is_null() {drop(Box::from_raw(mesh));} }
+pub unsafe extern "C" fn ptah_path_free(mesh:*mut Mesh) { if !mesh.is_null() {drop(Box::from_raw(mesh));} }
 #[cfg(test)] mod tests;

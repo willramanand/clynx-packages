@@ -82,7 +82,7 @@ fn void? draw(el::Tree* tree,bool fail=false)
 }
 fn void frames()
 {
-    gpui::App app; app.init()!!; el::Tree tree; tree.init(&app)!!;
+    gpui::App app; app.init()!!; el::Tree tree; tree.init(&app,el::LEGACY_TREE_LIMITS)!!;
     draw(&tree)!!;
     gpu::Quad[] quads=tree.quads()!!;
     check(quads.len == 4 && quads[0].image_mode == 3 && quads[1].image_mode == 0 && quads[2].image_mode == 4 && quads[3].stroke == 1,"Outer shadows precede background; inset shadows precede border/content");

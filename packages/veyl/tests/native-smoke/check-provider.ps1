@@ -30,7 +30,7 @@ $sdk='C:/Program Files (x86)/Windows Kits/10';$version='10.0.26100.0'
 $arguments=@('/nologo','/std:c++17','/EHsc','/permissive-','/W4','/WX','/O2','/MD',
     "/I$sdk/Include/$version/winrt","/I$($wave.InputRoot)/src/platform/windows/native","/Fo$out/provider.obj","/Fe$out/provider.exe",$source,
     "$out/window.obj",'/link',"/LIBPATH:$msvc/lib/x64","/LIBPATH:$sdk/Lib/$version/um/x64","/LIBPATH:$sdk/Lib/$version/ucrt/x64",
-    "$($accessibility.Output)/release/gpui_c3_accessibility.dll.lib",'user32.lib','gdi32.lib','imm32.lib','ole32.lib','oleaut32.lib','uuid.lib','shell32.lib','uiautomationcore.lib')
+    "$($accessibility.Output)/release/ptah_accessibility.dll.lib",'user32.lib','gdi32.lib','imm32.lib','ole32.lib','oleaut32.lib','uuid.lib','shell32.lib','uiautomationcore.lib')
 & $cl.FullName @arguments|Out-Host
 if ($LASTEXITCODE) {throw 'Hidden provider smoke compilation failed.'}
 foreach($runtime in $dependencies.RuntimeFiles){Copy-Item -LiteralPath $runtime -Destination $out}

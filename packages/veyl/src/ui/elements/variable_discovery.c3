@@ -49,9 +49,9 @@ fn VariableGoal? variable_goal(Frame frame, Node list) @private
         }
         case ScrollRequest.KEY:
         {
-            Slot*? target=resolve(frame.tree,scroll.target); if (catch target) return result;
-            Path path=((Slot*)target).path;
-            if (!path_ancestor(node.path,path) || path.depth < node.path.depth+2 || path.keys[node.path.depth] != (Key)data.identity) return result;
+            Path*? target=resolve_path(frame.tree,scroll.target); if (catch target) return result;
+            Path* path=target;
+            if (!path_ancestor(&node.path,path) || path.depth < node.path.depth+2 || path.keys[node.path.depth] != (Key)data.identity) return result;
             index=variable_find(data,(ulong)path.keys[node.path.depth+1]);
         }
         case ScrollRequest.INDEX: break;

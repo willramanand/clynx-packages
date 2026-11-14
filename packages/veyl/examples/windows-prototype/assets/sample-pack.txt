@@ -1,5 +1,5 @@
 WAYPOINT SAMPLE PACK / 1
-This file is original demonstration content for the GPUI C3 Windows workbench.
+This file is original demonstration content for the Ptah Windows workbench.
 It contains no executable, network location, credentials or installation script.
 
 Ember & Ash: copper forests, quiet paths, a lantern beside a river.

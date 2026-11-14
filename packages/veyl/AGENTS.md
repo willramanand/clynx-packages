@@ -22,11 +22,22 @@ sandboxing from these conventions. Main-thread ownership first; no Arc claim.
 Fast iteration: build/run + small ownership regression checks; broad platform,
 performance, IME and accessibility qualification deferred, never reported passed.
 Preserve upstream attribution when adapting source.
-Run four lanes while actionable roadmap work remains: three build lanes plus one
-research lane (API audit, planning, investigation; read-only on src/). Each build
-lane carries one slice through builder -> reviewer -> fixes -> verifier, one
-active agent per lane; at most four active sub-agents total. Replace finished
-agents with fresh agents for the next independent slices.
+Run two lanes while actionable roadmap work remains (user 2026-11-13: usage
+budget). Either lane may carry a build slice or research (API audit, planning,
+investigation; read-only on src/). Each build slice goes builder -> reviewer ->
+fixes -> verifier, one active agent per lane; at most two active sub-agents
+total. Replace finished agents with fresh agents for the next independent slices.
+Heavy gates (full tests/tools, optimized/-Mutation checks, pixel checks) run
+through `tools/with-gate-lock.ps1 -Run '<cmd>'`; -Fast edit-loop checks do not.
+Builders run docs/builder-checklist.md before reporting; briefs cite it.
+Fully written-down steps go to builder-sonnet.
+Token economy (user 2026-11-13):
+- One brief per group of adjacent steps that share files. Cite doc headings; don't paste doc text.
+- The reviewer reads the diff + checklist. The verifier checks only the fix commits + gates.
+- 1e6 fuzz and -Mutation run at merge, not in fix loops.
+- Merges run the gates scoped to the diff. The full suite + tests/tools run at milestones.
+- Gate output = a summary line + failures.
+- After each merge+push, the lead rewrites STATE.md and tells the user "clear-ready".
 Give each agent narrow context and non-overlapping file ownership. Preserve
 existing work; integrate and finish verification in the main thread.
 
