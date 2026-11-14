@@ -1,4 +1,8 @@
+[CmdletBinding()]
 param([switch]$Fast, [switch]$Unchecked, [switch]$Mutation)
+. "$PSScriptRoot/lib/quiet-gate.ps1"
+if (Invoke-QuietGate $PSCommandPath $MyInvocation.PSCommandPath $PSBoundParameters) { return }
+$VerbosePreference = 'SilentlyContinue'  # here -Verbose only means "show the full output"
 # fw::bundle container checks (framework-bundle.md step 1). Framework layer only: compiles framework/bundle +
 # tests/framework/bundle with the C3 stdlib; no engine source, no native libs. Source roots + output name come from
 # config/targets.json frameworkTargets.bundle-checks (R9 keeps that list inside framework/ and tests/framework/).

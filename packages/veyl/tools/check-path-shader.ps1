@@ -1,4 +1,9 @@
 # Explicit headless GPU-device check; no native window or surface is created.
+[CmdletBinding()]
+param()
+. "$PSScriptRoot/lib/quiet-gate.ps1"
+if (Invoke-QuietGate $PSCommandPath $MyInvocation.PSCommandPath $PSBoundParameters) { return }
+$VerbosePreference = 'SilentlyContinue'  # here -Verbose only means "show the full output"
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $config = Get-Content "$root/config/targets.json" -Raw | ConvertFrom-Json

@@ -15,6 +15,11 @@ reviewer will treat a miss as a finding.
    Do not push.
 6. **Gates.** Run the -Fast edit-loop checks directly. Run full suites, optimized, -Mutation and pixel checks
    through `pwsh tools/with-gate-lock.ps1 -Run '<cmd>'`. Report counts.
+   `tools/check*.ps1` print one PASS line (or the failure tail) and keep the full output in `build/gate-logs/<gate>.log`;
+   `-Verbose` or `PTAH_GATE_VERBOSE=1` shows everything. Not wrapped (their output is the measurement):
+   `check-prototype-idle`, `check-prototype-timing`, `check-prototype-preview`, `check-floor-probes`, `check-native-idle`.
+   `python -I tools/gates-for-diff.py` lists the gates your diff needs (paths no rule names fall back to
+   `tools/check.ps1`); `--run` runs them, one summary line each.
 7. **Merge-ready.** `git merge-tree --write-tree master HEAD` is clean, or list the conflicts. `git diff --check`
    is clean.
 8. **Report.** Report in caveman: commits, gates with counts, deviations from the brief, and anything left undone.

@@ -66,7 +66,7 @@ class CheckRuntimeLivePaths(unittest.TestCase):
             root = Path(temporary) / 'project with spaces'
             for directory in ('tools/lib', 'config', 'src', 'tests/unit'):
                 (root / directory).mkdir(parents=True, exist_ok=True)
-            for file in ('tools/check-runtime.ps1', 'tools/lib/project.ps1', 'tools/lib/verification-wave.ps1'):
+            for file in ('tools/check-runtime.ps1', 'tools/lib/project.ps1', 'tools/lib/verification-wave.ps1', 'tools/lib/quiet-gate.ps1'):
                 shutil.copy(ROOT / file, root / file)
             for file in ('src/main.c3', 'tests/unit/check.c3', 'tests/main.c3'):
                 (root / file).touch()
@@ -87,7 +87,7 @@ try { & $env:CHECK_RUNTIME_SCRIPT -Target fake } catch { $failure=$_.Exception.M
 [ordered]@{before=$before; after=(Get-Location).Path; failure=$failure} | ConvertTo-Json -Compress
 '''
             result = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-Command', script],
-                                    env=dict(os.environ, CHECK_RUNTIME_SCRIPT=str(root / 'tools/check-runtime.ps1')),
+                                    env=dict(os.environ, CHECK_RUNTIME_SCRIPT=str(root / 'tools/check-runtime.ps1'), PTAH_GATE_VERBOSE='1'),  # in-process: no quiet child
                                     capture_output=True, text=True, cwd=temporary)
             self.assertEqual(result.returncode, 0, result.stderr)
             state = json.loads(result.stdout.strip().splitlines()[-1])

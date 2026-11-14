@@ -1,4 +1,5 @@
 # Explicit local dependency setup only with -Bootstrap; ordinary builds are offline.
+. "$PSScriptRoot/../lib/cargo-shared.ps1"
 function Build-LayoutNative($Root, [bool]$Bootstrap = $false, [string]$ProjectSourceRoot = $Root) {
     $workspace=[IO.Path]::GetFullPath($Root).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
     $sourceRoot=[IO.Path]::GetFullPath($ProjectSourceRoot).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
@@ -21,7 +22,8 @@ function Build-LayoutNative($Root, [bool]$Bootstrap = $false, [string]$ProjectSo
         if (!(Test-Path "$dependency/Cargo.lock")) { throw 'The committed layout dependency lockfile is required.' }
         $arguments = @('build', '--manifest-path', "$dependency/Cargo.toml", '--release', '--locked')
         if (!$Bootstrap) { $arguments += '--offline' }
-        & $cargo @arguments | Out-Host
+        if ($captured) { & $cargo @arguments | Out-Host }
+        else { Invoke-SharedCargoBuild -Cargo $cargo -ManifestDir $dependency -SharedTarget (Join-Path $Root '.local/cargo-target/layout') -OutputRoot $output -CargoArgs $arguments[3..($arguments.Count - 1)] | Out-Null }
         if ($LASTEXITCODE) { throw 'Layout dependency build failed. First setup: tools/bootstrap-layout.ps1.' }
         $pin = Get-Content "$dependency/pin.json" -Raw | ConvertFrom-Json
         foreach ($package in $pin.compiled_registry_packages) {

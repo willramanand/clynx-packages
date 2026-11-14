@@ -1,5 +1,9 @@
 # Actual WM_CLOSE only to two own hidden inactive Host HWNDs; child runtime capped at 15s.
+[CmdletBinding()]
 param([switch]$Fast,[string]$Wave,[switch]$LiveFixtures)
+. "$PSScriptRoot/lib/quiet-gate.ps1"
+if (Invoke-QuietGate $PSCommandPath $MyInvocation.PSCommandPath $PSBoundParameters) { return }
+$VerbosePreference = 'SilentlyContinue'  # here -Verbose only means "show the full output"
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/lib/verification-wave.ps1"

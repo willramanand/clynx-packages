@@ -6,7 +6,11 @@
 # has no fast-math flags or fused multiply-adds, even at -O5.
 # -Options compiles the probe with exactly those options and fails on any flag:
 #   pwsh -Command "& tools/check-fp-math.ps1 -Options '-O2','--fp-math=relaxed','--x86cpu=native'"  # fails
+[CmdletBinding()]
 param([string[]]$Options)
+. "$PSScriptRoot/lib/quiet-gate.ps1"
+if (Invoke-QuietGate $PSCommandPath $MyInvocation.PSCommandPath $PSBoundParameters) { return }
+$VerbosePreference = 'SilentlyContinue'  # here -Verbose only means "show the full output"
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $compiler = Join-Path $root '.local/toolchain/c3/c3c.exe'

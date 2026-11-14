@@ -1,8 +1,12 @@
 # Focused native entry; no project window or GPU smoke unless authored by entry.
+[CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^tests/focused/[A-Za-z0-9_-]+\.c3$')][string]$Entry,
     [string[]]$Include=@(), [switch]$Fast, [switch]$Unchecked, [string]$Wave
 )
+. "$PSScriptRoot/lib/quiet-gate.ps1"
+if (Invoke-QuietGate $PSCommandPath $MyInvocation.PSCommandPath $PSBoundParameters) { return }
+$VerbosePreference = 'SilentlyContinue'  # here -Verbose only means "show the full output"
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/lib/verification-wave.ps1"

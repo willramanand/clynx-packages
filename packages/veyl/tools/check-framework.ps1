@@ -1,4 +1,8 @@
+[CmdletBinding()]
 param([switch]$Unchecked, [switch]$Fast, [switch]$Update)
+. "$PSScriptRoot/lib/quiet-gate.ps1"
+if (Invoke-QuietGate $PSCommandPath $MyInvocation.PSCommandPath $PSBoundParameters) { return }
+$VerbosePreference = 'SilentlyContinue'  # here -Verbose only means "show the full output"
 # Framework compiler checks (FW-C): builds config/targets.json frameworkTargets.compiler-checks standalone (framework
 # layer only; never engine sources, R9) and runs it against the repository root. -Update rewrites parse goldens.
 $ErrorActionPreference = 'Stop'

@@ -1,6 +1,10 @@
 # Complete manifest test-entry runtime only; no project window or GPU smoke.
 # Tooling and intentional compiler-rejection checks remain in check.ps1.
+[CmdletBinding()]
 param([switch]$Unchecked, [string]$Target='windows-x64', [string]$Wave)
+. "$PSScriptRoot/lib/quiet-gate.ps1"
+if (Invoke-QuietGate $PSCommandPath $MyInvocation.PSCommandPath $PSBoundParameters) { return }
+$VerbosePreference = 'SilentlyContinue'  # here -Verbose only means "show the full output"
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/lib/verification-wave.ps1"

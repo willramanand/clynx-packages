@@ -1,5 +1,9 @@
 # Explicit offscreen unequal-channel coverage readback; no window or surface.
+[CmdletBinding()]
 param([switch]$Unchecked,[string]$Wave,[ValidateSet('Auto','DX12','Vulkan')][string]$Backend='Auto')
+. "$PSScriptRoot/lib/quiet-gate.ps1"
+if (Invoke-QuietGate $PSCommandPath $MyInvocation.PSCommandPath $PSBoundParameters) { return }
+$VerbosePreference = 'SilentlyContinue'  # here -Verbose only means "show the full output"
 $ErrorActionPreference='Stop'
 $Backend=@{auto='Auto';dx12='DX12';vulkan='Vulkan'}[$Backend.ToLowerInvariant()]
 $root=Split-Path $PSScriptRoot -Parent
