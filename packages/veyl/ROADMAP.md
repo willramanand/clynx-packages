@@ -6,7 +6,7 @@ markup + expressions + CSS subset + host code-behind over the C ABI; engine publ
 framework (E-L). Status: [STATE.md](STATE.md). Engine item detail: [waves](docs/windows-gate-waves.md). Gates + triage:
 [gate doc](docs/windows-framework-gate.md). Plan: [two-track-plan](docs/architecture/two-track-plan.md). Git = log.
 
-Progress (`tools/roadmap-progress.py`): Engine 22/61 · G-F 6/20 · G-W 2/24 · Framework 2/11 · Qual 0/15.
+Progress (`tools/roadmap-progress.py`): Engine 22/63 · G-F 6/20 · G-W 2/24 · Framework 2/11 · Qual 0/15.
 Box = one wave item / design-doc phase; ticked when merged with checks green + reviewer PASS. Qual ticked only after
 user run recorded. LATER = Backlog, no box. No percentages.
 
@@ -45,7 +45,8 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] E-R rename gpui_c3 → ptah
 - [x] E-A engine API boundary design — engine-abi.md
 - [ ] E-A1 export spike, ptah_get_api, handles, app core, status, diag, strings, callbacks, post — engine-abi.md steps 1-3
-- [ ] E-A2 windows/run, provider seam, plugin registry, allowlist abi::*, C3 host — engine-abi.md steps 4-6
+- [ ] E-A2 windows/run, provider seam, plugin registry, allowlist abi::*, C3 host; host-loop hooks (wait source,
+  watch, pump(0), HOST_DRIVEN) + reserved role/scale/surface fields — engine-abi.md steps 4-6, os-shell.md §3
 - [ ] E-A3 public C3 surface snapshot + module sweeps, allowlist fill (before FW-D) — engine-abi.md steps 7-9
 ### E3 proof-app engine features (G-W)
 - [x] 3B-3 ImageCache
@@ -54,13 +55,15 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] GAP-T static text queries, inline links, keyboard/a11y
 - [ ] 2B-2 custom window chrome
 - [ ] 2.5B blend modes + layer groups — blend-layers.md
-- [ ] E-M materials (backdrop blur/saturate, fallback, reduced transparency) — engine-materials.md M1-M7
+- [ ] E-M materials (backdrop blur/saturate, fallback, reduced transparency) — engine-materials.md M1-M7 + blur-region hook
+  M6b (os-shell.md R-6)
 - [ ] E-T style transitions — engine-css-transitions.md phase B
 - [ ] E-CSS gradients multi-stop/radial, per-side border colour, justify around/evenly, baseline — engine-css-transitions.md phase A
 - [ ] 1.5P path coverage renderer — path-coverage.md
 - [x] E-RHI design: own thin GPU layer, Slang, D3D12 + DComp; Vulkan vs D3D12 floor probes — gpu-rhi.md
 - [ ] E-RHI1 core: Slang toolchain + migration, D3D12 device, DComp present, quad/sprite/subpixel, recovery; pixels =
-  wgpu oracle — gpu-rhi.md R1.1-R1.7 (parallel with 1.5P / 2.5B / E-M; user 2026-11-13: start early)
+  wgpu oracle — gpu-rhi.md R1.1-R1.7 (parallel with 1.5P / 2.5B / E-M; user 2026-11-13: start early); Target/Fence
+  kinds, ADOPT desc reserved, API-neutral backend table (os-shell.md R-5, R-17, R-18)
 - [ ] E-RHI1b feature pipelines (1.5P, 2.5B, E-M as each lands), timestamps, cache-if-over, ship switch (wgpu →
   test-only on Windows) — gpu-rhi.md R2.1-R2.6
 - [ ] 1.5V Levien shadow, placement on active display
@@ -80,6 +83,8 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] 1.5L Linux portable lane
 - [ ] E-RHI2 Vulkan backend (Linux, macOS via MoltenVK) vs wgpu oracle; then wgpu test-only everywhere — gpu-rhi.md R3
 - [ ] TXT text stack S1-S8 — text-stack.md
+- [ ] E-OS1 Wayland driver L1-L3 (evidence for G-W platform-boundary decision) — os-shell.md
+- [ ] E-OS2 Linux text/RHI/shell/embed/a11y L4-L8 (after G-W) — os-shell.md
 ### Gates
 - [ ] G-F framework-runtime gate → unlocks FW-D
 - [ ] G-W Windows engine gate → unlocks FW-I, public release
@@ -96,7 +101,7 @@ user run recorded. LATER = Backlog, no box. No percentages.
 - [ ] FW-F vertical slice + a11y N8; budgets gate-blocking
 - [ ] FW-G dev loop: hot reload, inspector, CLI, LSP
 - [ ] FW-A11Y slice a11y: UIA probe on slice, inspector pane, Q14-Q16
-- [ ] FW-I design proofs: Lumen, Ember & Ash (after G-W)
+- [ ] FW-I design proofs: Lumen, Ember & Ash (after G-W; Lumen proofs = VeryaOS shell bundles: Shelf, Launcher, QS)
 Conditional, uncounted: FW-H AOT (only if FW-F/FW-G profiling shows VM cost).
 
 ## Qualification (user-run; docs/human-check-backlog.md)
@@ -114,15 +119,17 @@ Conditional, uncounted: FW-H AOT (only if FW-F/FW-G profiling shows VM cost).
 - api-gaps-w15.md §Follow-ups [per item]
 - CSS transform, z-index, named grid areas, @keyframes, @container authoring [proof-app screen needs]
 - 3C ShelfCursor dedupe [next atlas change] · 5B notify dedupe [next notify change]
-- Platform boundary (renderer owns window, input via renderer) [second OS]
-- MAC-01..05, LINUX-01..05, A11Y-04 [G-W + FW-F done]
+- Platform boundary (renderer owns window, input via renderer) [second OS; hooks reserved now + L1-L3 spike —
+  os-shell.md §3/§4]
+- MAC-01..05, A11Y-04 [G-W + FW-F done]; LINUX-01..04 → os-shell.md L1-L8, LINUX-05 = user-run Qual
 - Q4 touch/pen, Q8 visible driver loss [hardware / optional]
 - Engine facade modules [allowlist > 25 or churn]
 - 2.5A RTL direction, 2.5C vertical writing modes — layout-direction.md / writing-modes.md [user postponed 2026-11-13; trigger: proof app or framework needs RTL/vertical]
 - Q10, Q10a, Q10b RTL/vertical human checks (docs/human-check-backlog.md) [with 2.5A/2.5C; user postponed 2026-11-13, K10]
 - Embedded mode for host engines (Vortex C++ game engine, user 2026-11-13; shares hooks with VeryaOS compositor
-  embedding): host loop + input, render into host texture or hand host a draw list for its own renderer — os-shell.md
-  [after FW-F; user: long-term, not immediate]
+  embedding) = E-EMB: HOST_DRIVEN app + EXTERNAL surfaces, adopted device (a1) / shared-handle target (a2), host RHI
+  backend table (b') — os-shell.md §2b/§2c [Vortex commits to embedding + its GPU API known; user: long-term, not
+  immediate]
 - Done-item follow-ups: waves §Items "Done, open follow-ups"
 
 ## Sign-off

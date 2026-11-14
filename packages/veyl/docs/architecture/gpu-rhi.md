@@ -61,7 +61,12 @@ User: "once you have to start working around wgpu I feel it may be defeating its
 
 ## Approach
 ### 1. Layer API: `gpu::rhi` (private engine module, C3)
-- Typed handles: `Buffer`, `Texture`, `View`, `Pipeline`, `Swapchain`, `QueryPool`, each `{u16 index, u16 gen}`.
+- Typed handles: `Buffer`, `Texture`, `View`, `Pipeline`, `Swapchain`, `QueryPool`, `Fence` (timeline), each
+  `{u16 index, u16 gen}`. `Target` = {SWAPCHAIN, TEXTURE, EXTERNAL}; `pass_begin(Target, clear)`,
+  `frame_submit(signal: Fence?, wait: Fence?)`. Reserved → UNSUPPORTED until used (os-shell.md R-5, R-17): Target
+  EXTERNAL, texture flag EXPORTABLE, fence import/export (NT handle, fd, SYNC_FD), Device desc mode ADOPT (host device
+  + queue; lost → LOST to host, no self re-create, never release host objects). Backend table signatures stay
+  API-neutral (opaque handles, Ptah enums) → future host-implemented backend (os-shell.md §2c b', R-18).
   - Explicit `release`.
   - Checked lookup: stale/foreign handle → fault, kept on in optimized builds (AGENTS.md lifetime rule).
   - No GPU types in the public ABI (`config/engine-public-modules.json:3` never-list; add `gpu::rhi`).
@@ -404,8 +409,9 @@ R2.6 [S] Ship switch.
 - Linux lavapipe/no-Vulkan call (D); then wgpu → test-only everywhere.
 - VeryaOS (user 2026-11-13: own wlroots compositor) may embed Ptah for compositor chrome → RHI needs external render
   targets: render into / export dmabuf (`VK_EXT_external_memory_dma_buf` + `VK_EXT_image_drm_format_modifier`),
-  import into wlroots `wlr_buffer`; explicit sync. Scope set by os-shell.md (pending); keep `swapchain_*` separate
-  from `target_*` in the R1 API so an external target needs no API break.
+  import into wlroots `wlr_buffer`; explicit sync. Scope: os-shell.md 2b/2c, L5, L7: exportable images (DMA_BUF +
+  DRM modifier), SYNC_FD → host syncobj, device by DRM node, CPU-wait fallback; keep `swapchain_*` separate from
+  `target_*` in the R1 API so an external target needs no API break.
 - Windows Vulkan = dev/debug lane only (table: +31-36 ms/window, +48 MiB private).
 
 ## Verification

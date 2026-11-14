@@ -39,6 +39,9 @@ has no backdrop sampling. All new code is original (§Attribution).
   cost). DWM costs 0 app GPU and handles transparency-off, inactive window and energy saver itself. Append
   `BackgroundAppearance.ACRYLIC` (ordinal 5) → attribute 38, value 3, build ≥ 22621. Below that build: existing
   BLURRED accent path or opaque.
+- **Wayland (os-shell.md R-6).** Window-level = compositor blur via ext-background-effect-v1 region from
+  BEHIND_WINDOW records; client draws tint / rim / edge / shadow; saturation + strength = compositor policy
+  (`verya_shell_v1`). Embedded hosts: BEHIND_WINDOW samples nothing Ptah owns → host composites or solid fallback.
 - **In-app backdrop = `Element.material`.** For content over in-window content: menus, flyouts, the Shelf, sidebars
   over scrolled content.
 - **Composition is free.** On a MICA window the clear is 0 (`window_background.c3:8`). A blur of transparent
@@ -244,6 +247,11 @@ M5 [O] Fallback + reduced transparency.
        (drop key bit → red); 17th → fallback ±1 + counter; forced CPU adapter → fallback;
      - record whether WM_SETTINGCHANGE fires on toggle.
    - Security review.
+M6b [S] Blur-region hook (os-shell.md R-6).
+   - Work: `WindowServices.blur_region_set(window, RoundedRect[] ≤ 16)` from BEHIND_WINDOW records; Windows = no-op
+     (DWM unchanged). M5 Linux source later: portal contrast / reduced-motion + VeryaOS reduce-transparency key;
+     host-driven apps: host sets.
+   - Check: 3 glass elements → 3 rounded rects; reduced transparency → empty region; 17th → capped.
 M6 [S] Window ACRYLIC.
    - Work: append ordinal 5 → value 3, gate ≥ 22621, bounds, fact, docs.
    - Check:
