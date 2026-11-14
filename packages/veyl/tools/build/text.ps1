@@ -1,3 +1,4 @@
+. "$PSScriptRoot/../lib/cargo-shared.ps1"
 function Build-TextNative($Root, [bool]$Bootstrap = $false) {
     $dependency = Join-Path $Root 'native/text'
     $output = Join-Path $Root 'build/text-native'
@@ -14,7 +15,7 @@ function Build-TextNative($Root, [bool]$Bootstrap = $false) {
         if (!(Test-Path $cargo)) { throw 'An installed Rust MSVC toolchain is required.' }
         $arguments = @('build', '--manifest-path', "$dependency/Cargo.toml", '--release', '--locked')
         if (!$Bootstrap) { $arguments += '--offline' }
-        & $cargo @arguments | Out-Host
+        Invoke-SharedCargoBuild -Cargo $cargo -ManifestDir $dependency -SharedTarget (Join-Path $Root '.local/cargo-target/text') -OutputRoot $output -CargoArgs $arguments[3..($arguments.Count - 1)] | Out-Null
         if ($LASTEXITCODE) { throw 'Pinned text kernel build failed; use tools/bootstrap-text.ps1 for explicit setup.' }
         $pin = Get-Content "$dependency/pin.json" -Raw | ConvertFrom-Json
         foreach ($package in $pin.compiled_registry_packages) {

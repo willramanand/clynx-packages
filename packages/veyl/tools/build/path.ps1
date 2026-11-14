@@ -1,3 +1,4 @@
+. "$PSScriptRoot/../lib/cargo-shared.ps1"
 function Build-PathNative($Root, [bool]$Bootstrap = $false, [string]$ProjectSourceRoot = $Root) {
     $workspace=[IO.Path]::GetFullPath($Root).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
     $sourceRoot=[IO.Path]::GetFullPath($ProjectSourceRoot).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
@@ -18,7 +19,8 @@ function Build-PathNative($Root, [bool]$Bootstrap = $false, [string]$ProjectSour
         if (!(Test-Path $cargo)) { throw 'An installed Rust MSVC toolchain is required.' }
         $arguments = @('build', '--manifest-path', "$dependency/Cargo.toml", '--release', '--locked')
         if (!$Bootstrap) { $arguments += '--offline' }
-        & $cargo @arguments | Out-Host
+        if ($captured) { & $cargo @arguments | Out-Host }
+        else { Invoke-SharedCargoBuild -Cargo $cargo -ManifestDir $dependency -SharedTarget (Join-Path $Root '.local/cargo-target/path') -OutputRoot $output -CargoArgs $arguments[3..($arguments.Count - 1)] | Out-Null }
         if ($LASTEXITCODE) { throw 'Pinned path kernel build failed; use tools/bootstrap-path.ps1 for explicit setup.' }
         $pin = Get-Content "$dependency/pin.json" -Raw | ConvertFrom-Json
         foreach ($package in $pin.compiled_registry_packages) {

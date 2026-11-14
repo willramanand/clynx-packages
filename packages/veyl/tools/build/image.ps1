@@ -1,3 +1,4 @@
+. "$PSScriptRoot/../lib/cargo-shared.ps1"
 # Exact local codec archives; ordinary builds never fetch or install globally.
 function Build-ImageNative($Root,[string]$ProjectSourceRoot=$Root) {
     $workspace=[IO.Path]::GetFullPath($Root).TrimEnd([IO.Path]::DirectorySeparatorChar)
@@ -13,7 +14,9 @@ function Build-ImageNative($Root,[string]$ProjectSourceRoot=$Root) {
             $archive=@(Get-ChildItem (Join-Path $env:CARGO_HOME 'registry/cache') -Recurse -Filter "$($package.name)-$($package.version).crate")
             if($archive.Count -ne 1 -or (Get-FileHash $archive[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $package.checksum){throw "Pinned image archive mismatch: $($package.name)"}
         }
-        & (Join-Path $env:USERPROFILE '.cargo/bin/cargo.exe') build --manifest-path (Join-Path $dependency 'Cargo.toml') --release --locked --offline | Out-Host
+        $cargo=Join-Path $env:USERPROFILE '.cargo/bin/cargo.exe'
+        if($source -ne $workspace){& $cargo build --manifest-path (Join-Path $dependency 'Cargo.toml') --release --locked --offline | Out-Host}
+        else{Invoke-SharedCargoBuild -Cargo $cargo -ManifestDir $dependency -SharedTarget (Join-Path $Root '.local/cargo-target/image') -OutputRoot $output -CargoArgs @('--release','--locked','--offline') | Out-Null}
         if($LASTEXITCODE){throw 'Pinned image codec build failed.'}
         return @{Link=@('-z',"$output/release/ptah_image.dll.lib");RuntimeFiles=@("$output/release/ptah_image.dll");Output=$output}
     } finally {$env:CARGO_HOME=$savedCargo;$env:CARGO_TARGET_DIR=$savedTarget;$env:RUSTUP_AUTO_INSTALL=$savedInstall}
