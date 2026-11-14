@@ -473,6 +473,19 @@ Bundle side: framework-bundle.md §Clarifications.
 - Interpolation with k parts = parts + (k−1) CAT.
 - Every code ends with +1 RET (expression) or +1 END (handler).
 - Stack depth = max over i of (i + depth(argᵢ)). Count after constant folding.
+- Exact per form (FW-BI step 3; CodeBuilder + property test agree with this list):
+  - Leaf (literal, `none`, slot, `event.x` = ARG): 1 instr, depth 1. Row field = ROW + FIELD: 2, depth 1.
+    `?.f` = OFIELD: +1, depth unchanged.
+  - Calls, binary ops and EMIT args: count = Σ args + ops; depth = max over i of (i + dᵢ).
+  - `&&`, `||`, `??`, `?:`: every operand starts at the base depth → depth = max of the operand depths. Count adds
+    +1 (AND / OR), +1 (COAL), +2 (JF + JMP).
+  - Interpolation = left fold of CAT: count = parts + (k−1) CAT, each non-string part +1 conversion,
+    `str(string)` +0; depth = max(d₀, 1 + dᵢ).
+  - Unary `!` / `-`, `has`, `fmt`, conversions, implicit wrap: +1, depth unchanged.
+  - `!=` = EQ + NOT (+2). `x == none` = PUSH_NONE + EQ_O (+1 leaf, +1 op; depth max(d₀, 2)).
+  - Handler statements: assign = value + 1 (STORE). Emit = args (with their wraps) + 1 (EMIT), depth like a call.
+    `if` = cond + JF + then; with `else` also + JMP + else. Branch bodies start at depth 0.
+  - Handler depth = max over its statements. Handler ends with +1 END, expression with +1 RET.
 - `UI2501` when instrs > 4096 or stack > 64, per code unit; a whole handler = one unit (C10).
 
 **FW-C2 gaps**

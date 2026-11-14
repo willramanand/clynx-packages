@@ -571,9 +571,9 @@ Files: `framework/bundle/primitives.json` (data), `framework/bundle/vocab.lock.j
 ## Implementation notes — step 3 (ISA + encoder + verifier)
 Files: `framework/bundle/isa.c3` (opcode table `OPS`, CODE DESC codec, type words, `CodeBuilder`, `disasm`),
 `framework/bundle/verify.c3` (`verify_code`, `check_desc_ranges`, `DescClaims`, `VerifyScratch`),
-`framework/bundle/fmt_spec.c3` (`parse_fmt_spec`); `format.c3` gains `UI5140-5154` + 54 `CODE_*` `CheckId` rows.
+`framework/bundle/fmt_spec.c3` (`parse_fmt_spec`); `format.c3` gains `UI5140-5154` + 57 `CODE_*` `CheckId` rows.
 Module `fw::bundle` (imports std + `fw::bundle::vocab`). Tests `tests/framework/bundle/verify/`: `verify_checks.c3`
-(test env, direct checks), `rule_cases.c3` (75 fixtures), `examples.c3` (Counter + QuickSettings),
+(test env, direct checks), `rule_cases.c3` (79 fixtures), `examples.c3` (Counter + QuickSettings),
 `fuzz_codes.c3` (property + fuzz), `golden/{counter,quick_settings}.txt` (LF; `tests/framework/** -text`).
 - API:
   - `OPS[op]` = `{name, operands, pops, pushes, kinds, since}`, `OP_COUNT` 54 (0 = invalid); `instr_bytes`, `is_jump`.
@@ -591,6 +591,8 @@ Module `fw::bundle` (imports std + `fw::bundle::vocab`). Tests `tests/framework/
     - component slot types + kinds
     - bundle records (field ranges + type words), EVNT arg ranges
     - own event range, row depth + row record per depth
+    - `want_kind` / `want_result` / `want_arg_schema`: what the user expects (EXPR + property type for BIND /
+      derived SLOT, HANDLER + the ONEV event's schema). Step 5 fills them from the real user, never from the DESC.
   - `check_desc_ranges(descs, code_len)` (S-a + caps); `DescClaims.init/claim/free` (S-b, called by step 5).
 - Diag location: DESC field → sub DESC (1) + byte offset in the record. Instr → sub BYTES (2) + absolute offset in
   CODE BYTES. Record = DESC index.
@@ -598,6 +600,9 @@ Module `fw::bundle` (imports std + `fw::bundle::vocab`). Tests `tests/framework/
   - Operand scopes: SLOT / STORE u16 = component-local slot index. EMIT u16 = component-local event (`own_event_first
     + ev`; ≥ own count → `UI5142`). FIELD / OFIELD u16 = field index inside the record. ARG u8 = index into the
     handler's resolved `arg_schema` args.
+  - DESC ↔ user match: kind ≠ `want_kind` → `UI5140`; expression `result_type` ≠ `want_result` → `UI5149`; handler
+    `arg_schema` ≠ `want_arg_schema` → `UI5154`. Without it a self-consistent DESC naming pointer_down (7 args) on a
+    0-arg ONEV would let `ARG 6` read past the real args.
   - DESC kind > 1 and nonzero flags → `UNSUPPORTED` (reserved-value convention of step 1). DESC `comp` ≠ its user's
     component → `UI5140`.
   - DESC `scope_depth` deeper than the user's rows → `UI5148`. Handler `result_type` ≠ 0 → `UI5149`.
@@ -608,7 +613,7 @@ Module `fw::bundle` (imports std + `fw::bundle::vocab`). Tests `tests/framework/
   - STORE target not an own `@state`, or of an L / M type → `UI5142` (operand rule). EQ_O on an R / L / M word →
     `UI5144`. PUSH_NONE / EQ_O with a non-optional word → `UI5153`.
   - LIST builtin params (`len_l`, `empty_l`) accept a non-optional L or M word. Every other use of L / M (RET, WRAP,
-    ops) → `UI5144`.
+    EMIT args, ops) → `UI5144`.
   - Join rule: a jump records its stack at the target. A later jump or the fall-through must match it (`UI5146`). An
     instr after JMP / RET / END with no pending jump → `UI5151`.
   - Actual stack ≤ DESC `max_stack` (not ==); the encoder emits the exact max.
@@ -618,15 +623,18 @@ Module `fw::bundle` (imports std + `fw::bundle::vocab`). Tests `tests/framework/
     - Branch operands (`&&`, `||`, `??`, ternary) all start at the base depth: depth = max of the operand depths.
     - Interpolation = left-fold CAT: depth = max(d₀, 1 + dᵢ).
     - Handler statements: STORE = value + 1; EMIT = args + 1, depth like a call; `if` = cond + JF + then (+ JMP +
-      else). This is a proposal for FW-C2, since the language rule names expressions only.
+      else).
+    - The exact per-form list now sits in framework-language.md §Clarifications, Cost rule (FW-C2 implements it).
   - FMT spec grammar: `d` `,d` `x` `X` `0Nd` (N 1..64) `.Nf` `.N%` (N 0..64), no leading zeros. `x` / `X` take i64
     only. Empty spec → parse error (`UI5152`).
-- Not wired into load yet: step 5 builds the `CodeEnv` per user and claims DESCs; step 8 runs `check_desc_ranges`.
-  Until then the verifier runs only from tests.
+- Not wired into load yet: step 5 builds the `CodeEnv` per user (incl. `want_*` from the real user) and claims
+  DESCs; step 8 runs `check_desc_ranges`. Until then the verifier runs only from tests.
+- Order (S-a): `check_desc_ranges` must pass before any `verify_code`. `verify_code` re-checks its own slice with
+  `add_u64`, but contiguity, total cover and the DESC / byte caps live only in `check_desc_ranges`.
 - Red proof:
   - Every rule fixture runs in the `-Mutation` build with its own check disabled; the outcome (status, code, text)
-    must change, nothing may leak, nothing may trap → 75/75 red (+ 62/62 step-1 fixtures).
-  - The mutation build also disables each of the 54 verifier checks in turn under 10,000 fuzzed codes → no trap.
+    must change, nothing may leak, nothing may trap → 79/79 red (+ 62/62 step-1 fixtures).
+  - The mutation build also disables each of the 57 verifier checks in turn under 10,000 fuzzed codes → no trap.
   - Fixture coverage check: every `CODE_*` `CheckId` has at least one fixture.
   - Goldens: the first run (no golden) failed with the actual text written to `build/`; the text was reviewed, then
     copied.
@@ -636,8 +644,10 @@ Module `fw::bundle` (imports std + `fw::bundle::vocab`). Tests `tests/framework/
   each must verify OK, and `max_stack − 1` must fail with `UI5145`.
   - Expressions: B / I / F / S / S? / I?, ternary, `&&` `||` `??`, interpolation, fmt, CALL over every vocab builtin
     whose params are scalar or LIST.
-  - Handlers: STORE / EMIT / if-else.
-  - Sizes: 50,000 at `-O1`, 5,000 at `-O0`; largest code 199 instrs.
+  - Also ARG (handlers bound to an own 2-arg event), OFIELD, EQ_F, R? / H? optionals (WRAP, PUSH_NONE, HAS, EQ_O).
+  - Handlers: STORE / EMIT (incl. re-emitted args) / if / if-else.
+  - Every opcode 1..53 appears in the generated set (asserted).
+  - Sizes: 50,000 at `-O1`, 5,000 at `-O0`; largest code 215 instrs.
 - Fuzz (own xorshift, fixed seeds):
   - Random codes: mostly known opcodes with small operands, plus raw bytes. DESC fields are random (kind, max_stack,
     scope, flags, result word, comp, arg_schema; instrs mostly the real count).
@@ -647,25 +657,29 @@ Module `fw::bundle` (imports std + `fw::bundle::vocab`). Tests `tests/framework/
   - Determinism: a re-run of each seeded prefix gives the same outcome hash. Hashes are equal between `--safe=yes`
     and `--safe=no`.
   - All of UI5140-5154 are reached; OK verdicts too.
-- Gates: `check-framework-bundle.ps1` `-Fast` / default / `-Unchecked` 540/540 (61 corrupt + 75 verifier
-  fixtures); `-Mutation` 62/62 + 75/75 red + 54 × 10,000 no trap. Fuzz `-O1`: random 1e6 → 28 OK, max 129 µs
-  (unchecked 71 µs), hash `21004bf4814e02ba`; mutated 1e6 → 2454 OK, max 78 µs (unchecked 127 µs), hash
-  `fcd496e5599aba36`. Max times vary by run (timer noise; earlier run 133 µs). `gen-fw-vocab --check` OK,
-  `tests/tools` 265 OK, `check-layers` 0, `check-portable -Fast` pass, `git diff --check` clean.
-- Deviation: brief asked the encoder count to match the cost rule "exactly". It does for every example and property
-  code. Statement costs are a proposal (above) until FW-C2 adopts them.
+- Gates: `check-framework-bundle.ps1` `-Fast` / default / `-Unchecked` 551/551 (61 corrupt + 79 verifier
+  fixtures); `-Mutation` 62/62 + 79/79 red + 57 × 10,000 no trap. Fuzz `-O1`: random 1e6 → 17 OK, max 71 µs
+  (unchecked 17 µs), hash `6dea7c276c48c2e7`; mutated 1e6 → 2175 OK, max 234 µs (unchecked 105 µs), hash
+  `962520b960d9a118`. Max times vary by run (timer noise; earlier runs 78-133 µs). Property 50,000 codes (12,464
+  handlers), largest 215 instrs. `test_fw_vocab` 46 OK, `tests/tools` 265 OK (pre-fix run), `check-layers` 0,
+  `check-portable -Fast` pass, `git diff --check` clean.
+- Red proof for the review fixes: the 4 new fixtures (3 DESC ↔ user, list EMIT arg) are red under `-Mutation`; the
+  builder operand checks on the old `isa.c3` → `-Fast` 547 passed / 4 failed (u8, u16, no-operand, CALL past table).
+- Deviation: none left. Encoder count == cost rule for every example and property code; statement costs now in the
+  language doc.
 
 | Security item | Mitigation | Test |
 |---|---|---|
 | S-a ranges | DESC `off` must equal the previous end; last end == CODE BYTES length (u64 `add_u64`); DESC count ≤ 1,048,576, bytes ≤ 16 MiB before the walk | `desc range gap`, `desc ranges short of blob`, `desc count over cap` (1,048,577 zero records), `code bytes over cap`, S-a direct checks |
 | S-b one user | `DescClaims` bitset, one claim per DESC, index < count | `desc second user`, claim out of range, zero-DESC claims, claims OOM |
+| DESC ↔ user | kind, result word, arg_schema must equal the user's `want_*` | `desc kind differs from user`, `desc result differs from user`, `arg_schema 7-arg vocab, user 0 args` |
 | S-c scratch | one `malloc_try` of 1.01 MiB (`snap` 4096 × 64 u32 + instr starts + depths) per load, reused; per-code state on the stack (64-slot stack, 16 args) | `scratch_bound` (tracking allocator: 1 allocation for all 21 examples), scratch OOM, uninitialised scratch refused |
 | S-d fmt | spec string > 5 bytes rejected before parsing; parser reads only within the string | `fmt spec 6 bytes`, `fmt spec does not parse`, grammar table (12 good, 16 bad) |
 | S-e type word | unknown base / reserved bits → `UNSUPPORTED`; ref range per base; `L?` / `M?` invalid; checked for DESC `result_type` and every PUSH_NONE / EQ_O operand | 9 type-word fixtures |
 | bounds | every index checked before use (consts, strings, slots, fields, events, args, builtins, ROW, jumps). Operand bytes proved by decode before any read. Every env lookup is guarded again (`at < len` → poison) | operand fixtures; fuzz with checks off |
 | u64 math | `off + bytes` and DESC range ends via `add_u64`; env range `first + i` in `ulong` | `desc slice past blob`, fuzz `d.off` random u32 |
-| no recursion, loops advance | decode: `pc += size ≥ 1` or stop; interpretation: one forward pass `k++` (jumps are forward-only); jump lookup = binary search; EMIT pops ≤ 255; args ≤ 16 | fuzz max ≤ 133 µs per code at `-O1` (runs vary), < 50 ms asserted |
-| checks disabled never trap | poison word `0xFFFF_FFFF` for unknown types; hard stack bound 64 under the DESC cap; decode scratch bound 4096 | mutation build: 75 fixtures + 54 × 10,000 fuzzed codes |
+| no recursion, loops advance | decode: `pc += size ≥ 1` or stop; interpretation: one forward pass `k++` (jumps are forward-only); jump lookup = binary search; EMIT pops ≤ 255; args ≤ 16 | fuzz max ≤ 234 µs per code at `-O1` (runs vary), < 50 ms asserted. Worst case (reviewer, `-O1` safe): 4096 instrs, depth 64, JMP chain ≈ 163 µs / code → ≈ 225 ms for a 16 MiB bundle of such codes |
+| checks disabled never trap | poison word `0xFFFF_FFFF` for unknown types; hard stack bound 64 under the DESC cap; decode scratch bound 4096 | mutation build: 79 fixtures + 57 × 10,000 fuzzed codes |
 
 ## Edits for lead (with this doc)
 - `ROADMAP.md:80` tick FW-BD on approval; add box "FW-BD impl steps 1-6, 8 (framework-bundle.md, B7)"; FW-C box notes
