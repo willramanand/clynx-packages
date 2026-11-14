@@ -1,7 +1,7 @@
 # E-RHI R1.1 shader toolchain gate (docs/architecture/gpu-rhi.md step R1.1). Needs the pinned tools
 # (python -I tools/fetch-shader-tools.py), Visual Studio x64 C tools and a D3D12 + Vulkan adapter.
 # 1. build-shaders --check on the fixture manifest (rebuild + byte compare + lock).
-# 2. off-layout fixture must fail the build (shared-layout fit).
+# 2. off-layout fixtures (global slot + entry-point uniform) must fail the build (shared-layout fit).
 # 3. wgpu-native (naga spv-in) must accept the committed SPIR-V on DX12 and Vulkan, and must reject the same
 #    shaders built without the Index-0 patch (fix b) -> proves the patch stays load-bearing.
 $ErrorActionPreference = 'Stop'
@@ -16,11 +16,13 @@ New-Item -ItemType Directory -Force -Path $output | Out-Null
 & $python -I "$root/tools/build-shaders.py" --manifest "$fixtures/shaders.json" --check
 if ($LASTEXITCODE) { throw 'build-shaders --check failed on the fixture manifest.' }
 
-$offLog = & $python -I "$root/tools/build-shaders.py" --manifest "$fixtures/off_layout/shaders.json" --out "$output/off" 2>&1
-if (!$LASTEXITCODE -or ($offLog -join "`n") -notmatch 'off the shared layout') {
-    throw "Off-layout fixture did not fail the build as expected: $offLog"
+foreach ($negative in @('shaders', 'entry_uniform')) {
+    $offLog = & $python -I "$root/tools/build-shaders.py" --manifest "$fixtures/off_layout/$negative.json" --out "$output/off-$negative" 2>&1
+    if (!$LASTEXITCODE -or ($offLog -join "`n") -notmatch 'off the shared layout') {
+        throw "Off-layout fixture $negative did not fail the build as expected: $offLog"
+    }
+    Write-Host "off-layout fixture $negative -> build red (expected)"
 }
-Write-Host 'off-layout fixture -> build red (expected)'
 
 & $python -I "$root/tools/build-shaders.py" --manifest "$fixtures/shaders.json" --out "$output/unpatched" --no-index0-patch
 if ($LASTEXITCODE) { throw 'Unpatched fixture build failed.' }

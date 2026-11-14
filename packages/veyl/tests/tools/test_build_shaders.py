@@ -141,8 +141,9 @@ LAYOUT = {'bindings': [{'name': 'atlas', 'space': 0, 'binding': 0, 'kind': 'text
 
 class Reflection(unittest.TestCase):
     def test_fit_accepts_shared_slots_both_targets(self):
-        self.assertEqual(bs.fit_bindings({'parameters': [tex('atlas', 0)]}, 'spirv', LAYOUT, 'w'), ['atlas'])
-        self.assertEqual(bs.fit_bindings({'parameters': [tex('images', 1, kind='shaderResource')]}, 'dxil',
+        self.assertEqual(bs.fit_bindings({'parameters': [tex('atlas', 0)], 'entryPoints': [{}]}, 'spirv', LAYOUT, 'w'),
+                         ['atlas'])
+        self.assertEqual(bs.fit_bindings({'parameters': [tex('images', 1, kind='shaderResource')], 'entryPoints': [{}]}, 'dxil',
                                          LAYOUT, 'w'), ['images'])
 
     def test_off_layout_binding_rejected(self):
@@ -189,6 +190,94 @@ class Reflection(unittest.TestCase):
             path.write_bytes(b'{"a": ')
             with self.assertRaisesRegex(bs.ShaderError, 'not JSON'):
                 bs.load_json_bounded(path, 64, 'reflection')
+
+    def entry_refl(self, *params, result=None):
+        point = {'name': 'ps_main', 'parameters': list(params)}
+        if result is not None:
+            point['result'] = result
+        return {'parameters': [tex('atlas', 0)], 'entryPoints': [point]}
+
+    def test_entry_uniform_params_rejected(self):
+        resource = tex('sneaky', 0)
+        value = {'name': 'tint', 'binding': {'kind': 'uniform', 'offset': 0, 'size': 16},
+                 'type': {'kind': 'vector', 'elementCount': 4}}
+        multi = {'name': 'pair', 'bindings': [{'kind': 'descriptorTableSlot', 'index': 3}],
+                 'type': {'kind': 'resource'}}
+        nested = {'name': 'inputs', 'type': {'kind': 'struct', 'fields': [vec('rect', 0), resource]}}
+        bad_result = {'binding': {'kind': 'shaderResource', 'index': 0}, 'type': {'kind': 'resource'}}
+        cases = {'resource': self.entry_refl(resource), 'value': self.entry_refl(value),
+                 'bindings list': self.entry_refl(multi), 'struct field': self.entry_refl(nested),
+                 'result': self.entry_refl(result=bad_result)}
+        for name, refl in cases.items():
+            with self.subTest(name), self.assertRaisesRegex(bs.ShaderError, 'off the shared layout'):
+                bs.fit_bindings(refl, 'spirv', LAYOUT, 'w')
+
+    def test_entry_varyings_and_system_values_accepted(self):
+        position = {'name': 'position', 'semanticName': 'SV_POSITION', 'type': {'kind': 'vector', 'elementCount': 4}}
+        out = {'binding': {'kind': 'varyingOutput', 'index': 0}, 'type': {'kind': 'vector', 'elementCount': 4}}
+        refl = self.entry_refl(position, vec('color', 0), result=out)
+        self.assertEqual(bs.fit_bindings(refl, 'spirv', LAYOUT, 'w'), ['atlas'])
+
+    def test_malformed_reflection_is_shader_error(self):
+        bs.vertex_inputs({'entryPoints': [{'parameters': [vec('rect', 0)]}]}, 'w')
+        bad = [
+            {'parameters': 'x'},
+            {'parameters': [5]},
+            {'parameters': [dict(tex('atlas', 0), type=[1])]},
+            {'parameters': [dict(tex('atlas', 0), binding={'kind': 'descriptorTableSlot', 'index': [0]})]},
+            {'parameters': [{'name': 'atlas', 'bindings': 'x'}]},
+            {'parameters': [], 'entryPoints': {'a': 1}},
+            {'parameters': [], 'entryPoints': [[]]},
+            {'parameters': [], 'entryPoints': [{'parameters': {'x': 1}}]},
+            {'parameters': [], 'entryPoints': [{'parameters': [{'name': 's', 'type': {'kind': 'struct', 'fields': 'x'}}]}]},
+        ]
+        for refl in bad:
+            with self.subTest(refl=refl), self.assertRaises(bs.ShaderError):
+                bs.fit_bindings(refl, 'spirv', LAYOUT, 'w')
+        bad_vs = [
+            dict(vec('a', 0), type={'kind': 'vector', 'elementCount': 4, 'elementType': 'float'}),
+            dict(vec('a', 0), type='vector'),
+            dict(vec('a', 0), binding={'kind': 'varyingInput', 'index': [0]}),
+            dict(vec('a', 0), type={'kind': 'vector', 'elementCount': [4], 'elementType': {'scalarType': 'float32'}}),
+        ]
+        for param in bad_vs:
+            with self.subTest(param=param), self.assertRaises(bs.ShaderError):
+                bs.vertex_inputs({'entryPoints': [{'parameters': [param]}]}, 'w')
+
+    def test_c3_identifier_collisions_rejected(self):
+        manifest = json.loads(MANIFEST.read_text(encoding='utf-8'))
+        attrs = [{'name': 'rect', 'location': 0, 'format': 'FLOAT32X4', 'size': 16, 'offset': 0},
+                 {'name': 'RECT', 'location': 1, 'format': 'FLOAT32X4', 'size': 16, 'offset': 16}]
+        with self.assertRaisesRegex(bs.ShaderError, 'both map to C3 identifier RECT'):
+            bs.generate_layout(manifest, 'm.json', attrs, ['atlas'])
+        manifest['bindings'] = [{'name': 'a_b', 'space': 0, 'binding': 0, 'kind': 'texture2D'},
+                                {'name': 'a__b', 'space': 0, 'binding': 1, 'kind': 'texture2D'}]
+        bs.generate_layout(manifest, 'm.json', attrs[:1], ['a_b', 'a__b'])  # distinct identifiers
+        manifest['bindings'][1]['name'] = 'a_b'
+        with self.assertRaisesRegex(bs.ShaderError, 'both map'):
+            bs.generate_layout(manifest, 'm.json', attrs[:1], ['a_b'])
+        attrs[1]['name'] = 'r-e-c-t'
+        attrs[0]['name'] = 'r_e_c_t'
+        with self.assertRaisesRegex(bs.ShaderError, 'both map to C3 identifier R_E_C_T'):
+            bs.generate_layout(manifest, 'm.json', attrs, [])
+
+    def test_c3_fields_must_cover_attributes(self):
+        manifest = json.loads(MANIFEST.read_text(encoding='utf-8'))
+        manifest['instance'].update(c3_struct='Probe', c3_fields={'rect': 'x'})
+        attrs = [{'name': 'rect', 'location': 0, 'format': 'FLOAT32X4', 'size': 16, 'offset': 0},
+                 {'name': 'color', 'location': 1, 'format': 'FLOAT32X4', 'size': 16, 'offset': 16}]
+        with self.assertRaisesRegex(bs.ShaderError, 'lacks attributes'):
+            bs.generate_layout(manifest, 'm.json', attrs, [])
+        manifest['instance']['c3_fields'] = {'rect': 'x', 'color': 'r', 'gone': 'g'}
+        with self.assertRaisesRegex(bs.ShaderError, 'unknown attributes'):
+            bs.generate_layout(manifest, 'm.json', attrs, [])
+
+    def test_unpatched_build_refuses_manifest_dir(self):
+        for out in (str(FIXTURES), str(FIXTURES / '.')):
+            with self.subTest(out=out), self.assertRaises(SystemExit) as ctx, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                bs.main(['--manifest', str(MANIFEST), '--out', out, '--no-index0-patch'])
+            self.assertEqual(ctx.exception.code, 2)
 
     def test_manifest_rejects_escaping_paths(self):
         base = json.loads(MANIFEST.read_text(encoding='utf-8'))
@@ -295,6 +384,15 @@ class ToolchainBuild(unittest.TestCase):
             self.assertEqual(list(Path(temp).iterdir()), [])
 
     @TOOLS
+    def test_entry_uniform_fixture_build_red(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest = FIXTURES / 'off_layout' / 'entry_uniform.json'
+            rc, err = quiet(bs.main, ['--manifest', str(manifest), '--out', temp])
+            self.assertEqual(rc, 1)
+            self.assertIn('entry parameter sneaky binding kind descriptorTableSlot is off the shared layout', err)
+            self.assertEqual(list(Path(temp).iterdir()), [])
+
+    @TOOLS
     def test_unpatched_build_lacks_index0_and_marks_lock(self):
         files = bs.build(MANIFEST, ROOT, patch=False)
         patched = bs.build(MANIFEST, ROOT)
@@ -322,14 +420,18 @@ class ToolchainBuild(unittest.TestCase):
                                 cwd=work, capture_output=True, timeout=120)
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
             manifest = json.loads(MANIFEST.read_text(encoding='utf-8'))
-            manifest['instance']['c3_struct'] = 'probe::Probe'
-            attrs = [{'name': 'rect', 'location': 0, 'format': 'FLOAT32X4', 'size': 16, 'offset': 0}]
+            manifest['instance'].update(c3_struct='probe::Probe', c3_fields={'rect': 'x', 'color': 'r'})
+            attrs = [{'name': 'rect', 'location': 0, 'format': 'FLOAT32X4', 'size': 16, 'offset': 0},
+                     {'name': 'color', 'location': 1, 'format': 'FLOAT32X4', 'size': 16, 'offset': 16}]
             (work / 'layout.c3').write_bytes(bs.generate_layout(manifest, 'm.json', attrs, ['atlas']))
-            for size, expect in ((9, 0), (8, 1)):
-                (work / 'probe.c3').write_text(f'module probe;\nstruct Probe {{ float[{size}] f; }}\n', encoding='utf-8')
+            probes = (('float x, y, w, h, r, g, b, a; uint page;', 0),  # 36 B, fields at 0/16: green
+                      ('float x, y, w, h, r, g, b, a;', 1),  # 32 B: stride assert red
+                      ('float x, y, w, r, h, g, b, a; uint page;', 1))  # r at 12: field offset assert red
+            for body, expect in probes:
+                (work / 'probe.c3').write_text(f'module probe;\nstruct Probe {{ {body} }}\n', encoding='utf-8')
                 run = subprocess.run([str(C3C), 'compile-only', '--no-obj', 'layout.c3', 'probe.c3'],
                                      cwd=work, capture_output=True, timeout=120)
-                with self.subTest(size=size):
+                with self.subTest(body=body):
                     self.assertEqual(run.returncode != 0, bool(expect), run.stdout + run.stderr)
             self.assertIn(b'module tests::shader_fixture_layout;', layout)
 

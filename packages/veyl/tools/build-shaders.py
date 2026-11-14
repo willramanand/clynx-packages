@@ -273,6 +273,11 @@ def load_manifest(path: Path) -> dict:
     struct_name = instance.get('c3_struct')
     if struct_name is not None and (not isinstance(struct_name, str) or not STRUCT_RE.match(struct_name)):
         raise ShaderError('manifest instance.c3_struct must be [module::]TypeName')
+    fields = instance.get('c3_fields', {})
+    if not isinstance(fields, dict) or len(fields) > 64 or             not all(NAME_RE.match(str(k)) and NAME_RE.match(str(v)) for k, v in fields.items()):
+        raise ShaderError('manifest instance.c3_fields must map attribute names to C3 field names')
+    if fields and not struct_name:
+        raise ShaderError('manifest instance.c3_fields needs instance.c3_struct')
     slots = set()
     names = set()
     for slot in manifest['bindings']:
@@ -301,11 +306,23 @@ def load_manifest(path: Path) -> dict:
 
 # ---------------------------------------------------------------- reflection
 
-def _binding_list(param: dict) -> list[dict]:
-    if isinstance(param.get('binding'), dict):
-        return [param['binding']]
-    if isinstance(param.get('bindings'), list):
-        return [b for b in param['bindings'] if isinstance(b, dict)]
+def _obj(value, where: str, what: str) -> dict:
+    if not isinstance(value, dict):
+        raise ShaderError(f'{where}: reflection {what} is not an object')
+    return value
+
+
+def _arr(value, where: str, what: str) -> list:
+    if not isinstance(value, list):
+        raise ShaderError(f'{where}: reflection {what} is not a list')
+    return value
+
+
+def _binding_list(param: dict, where: str) -> list[dict]:
+    if 'binding' in param:
+        return [_obj(param['binding'], where, 'binding')]
+    if 'bindings' in param:
+        return [_obj(b, where, 'binding') for b in _arr(param['bindings'], where, 'bindings')]
     return []
 
 
@@ -313,61 +330,96 @@ def fit_bindings(reflection: dict, target: str, manifest: dict, where: str) -> l
     """Every global parameter must sit on a shared-layout slot of the same kind and name. Returns slot names."""
     by_slot = {(s['space'], s['binding']): s for s in manifest['bindings']}
     used = []
-    params = reflection.get('parameters', [])
-    if not isinstance(params, list):
-        raise ShaderError(f'{where}: reflection parameters malformed')
-    for param in params:
-        name = param.get('name', '?') if isinstance(param, dict) else '?'
-        bindings = _binding_list(param) if isinstance(param, dict) else []
+    for param in _arr(reflection.get('parameters', []), where, 'parameters'):
+        param = _obj(param, where, 'parameter')
+        name = param.get('name', '?')
+        bindings = _binding_list(param, where)
         if len(bindings) != 1:
             raise ShaderError(f'{where}: parameter {name} has {len(bindings)} bindings (shared layout needs 1)')
         binding = bindings[0]
         key = (binding.get('space', 0), binding.get('index'))
+        if not all(isinstance(k, int) and not isinstance(k, bool) for k in key):
+            raise ShaderError(f'{where}: parameter {name} space/index {key!r} are not integers')
         slot = by_slot.get(key)
         if slot is None:
             raise ShaderError(f'{where}: parameter {name} at space {key[0]} binding {key[1]} is off the shared layout')
-        ptype = param.get('type', {})
-        if binding.get('kind') != SLOT_KINDS[slot['kind']][target] or ptype.get('kind') != 'resource' or \
-                ptype.get('baseShape') != slot['kind']:
+        ptype = _obj(param.get('type', {}), where, 'type')
+        if binding.get('kind') != SLOT_KINDS[slot['kind']][target] or ptype.get('kind') != 'resource' or                 ptype.get('baseShape') != slot['kind']:
             raise ShaderError(f'{where}: parameter {name} kind {binding.get("kind")}/{ptype.get("baseShape")} '
                               f'does not fit slot {slot["name"]} ({slot["kind"]})')
         if name != slot['name']:
             raise ShaderError(f'{where}: parameter {name} sits on slot {slot["name"]}; names must match')
         used.append(slot['name'])
+    entry_point(reflection, where)
     return sorted(used)
 
 
-def _varying_inputs(node: dict, out: list) -> None:
-    binding = node.get('binding') if isinstance(node.get('binding'), dict) else {}
-    ptype = node.get('type', {}) if isinstance(node.get('type'), dict) else {}
+VARYING_KINDS = ('varyingInput', 'varyingOutput')
+
+
+def _check_entry_node(node, where: str, depth: int = 0) -> None:
+    """Entry-point params/results may carry only varying bindings (or none: SV values). An entry `uniform`
+    resource or value lands here, outside the global parameter list, and would bypass the shared-layout fit."""
+    node = _obj(node, where, 'entry parameter')
+    if depth > 16:
+        raise ShaderError(f'{where}: entry parameter nesting too deep')
+    name = node.get('name', '?')
+    if 'bindings' in node:
+        raise ShaderError(f'{where}: entry parameter {name} has multiple bindings: off the shared layout')
+    if 'binding' in node:
+        kind = _obj(node['binding'], where, 'binding').get('kind')
+        if kind not in VARYING_KINDS:
+            raise ShaderError(f'{where}: entry parameter {name} binding kind {kind} is off the shared layout '
+                              '(declare resources globally on a shared slot)')
+    ptype = _obj(node.get('type', {}), where, 'type')
     if ptype.get('kind') == 'struct':
-        for field in ptype.get('fields', []):
-            if isinstance(field, dict):
-                _varying_inputs(field, out)
+        for field in _arr(ptype.get('fields', []), where, 'fields'):
+            _check_entry_node(field, where, depth + 1)
+
+
+def entry_point(reflection: dict, where: str) -> dict:
+    points = _arr(reflection.get('entryPoints', []), where, 'entryPoints')
+    if len(points) != 1:
+        raise ShaderError(f'{where}: reflection must hold exactly one entry point')
+    point = _obj(points[0], where, 'entry point')
+    for param in _arr(point.get('parameters', []), where, 'entry parameters'):
+        _check_entry_node(param, where)
+    if 'result' in point:
+        _check_entry_node(point['result'], where)
+    return point
+
+
+def _varying_inputs(node: dict, out: list, where: str) -> None:
+    binding = _obj(node.get('binding', {}), where, 'binding')
+    ptype = _obj(node.get('type', {}), where, 'type')
+    if ptype.get('kind') == 'struct':
+        for field in _arr(ptype.get('fields', []), where, 'fields'):
+            _varying_inputs(_obj(field, where, 'field'), out, where)
         return
     if binding.get('kind') != 'varyingInput':
         return  # system values (SV_*) carry no varyingInput binding
     if ptype.get('kind') == 'vector':
-        scalar, count = ptype.get('elementType', {}).get('scalarType'), ptype.get('elementCount')
+        scalar = _obj(ptype.get('elementType', {}), where, 'elementType').get('scalarType')
+        count = ptype.get('elementCount')
     elif ptype.get('kind') == 'scalar':
         scalar, count = ptype.get('scalarType'), 1
     else:
-        raise ShaderError(f'vertex input {node.get("name")} has unsupported type {ptype.get("kind")}')
-    fmt = FORMATS.get((scalar, count))
+        raise ShaderError(f'{where}: vertex input {node.get("name")} has unsupported type {ptype.get("kind")}')
+    fmt = FORMATS.get((scalar, count)) if isinstance(scalar, str) and isinstance(count, int) else None
     if fmt is None:
-        raise ShaderError(f'vertex input {node.get("name")} format {scalar}x{count} unsupported')
-    out.append({'location': binding.get('index'), 'name': str(node.get('name')), 'format': fmt[0], 'size': fmt[1]})
+        raise ShaderError(f'{where}: vertex input {node.get("name")} format {scalar}x{count} unsupported')
+    location = binding.get('index')
+    if not isinstance(location, int) or isinstance(location, bool):
+        raise ShaderError(f'{where}: vertex input {node.get("name")} location {location!r} is not an integer')
+    out.append({'location': location, 'name': str(node.get('name')), 'format': fmt[0], 'size': fmt[1]})
 
 
 def vertex_inputs(reflection: dict, where: str) -> list[dict]:
-    points = reflection.get('entryPoints', [])
-    if not isinstance(points, list) or len(points) != 1 or not isinstance(points[0], dict):
-        raise ShaderError(f'{where}: reflection must hold exactly one entry point')
+    point = entry_point(reflection, where)
     found: list[dict] = []
-    for param in points[0].get('parameters', []):
-        if isinstance(param, dict):
-            _varying_inputs(param, found)
-    found.sort(key=lambda a: a['location'] if isinstance(a['location'], int) else -1)
+    for param in _arr(point.get('parameters', []), where, 'entry parameters'):
+        _varying_inputs(_obj(param, where, 'entry parameter'), found, where)
+    found.sort(key=lambda a: a['location'])
     if [a['location'] for a in found] != list(range(len(found))):
         raise ShaderError(f'{where}: vertex input locations {[a["location"] for a in found]} not contiguous from 0')
     return found
@@ -391,6 +443,16 @@ def c3_identifier(name: str) -> str:
     return re.sub(r'[^A-Z0-9_]', '_', name.upper())
 
 
+def unique_identifiers(names: list[str], what: str) -> list[str]:
+    idents = [c3_identifier(n) for n in names]
+    seen: dict[str, str] = {}
+    for name, ident in zip(names, idents):
+        if ident in seen:
+            raise ShaderError(f'{what} {seen[ident]!r} and {name!r} both map to C3 identifier {ident}')
+        seen[ident] = name
+    return idents
+
+
 def generate_layout(manifest: dict, manifest_rel: str, attributes: list[dict], used_slots: list[str]) -> bytes:
     stride = manifest['instance']['stride']
     struct_name = manifest['instance'].get('c3_struct')
@@ -411,25 +473,34 @@ def generate_layout(manifest: dict, manifest_rel: str, attributes: list[dict], u
         lines.append(f'const uint[{count}] INSTANCE_OFFSETS = {{ {", ".join(str(a["offset"]) for a in attributes)} }};')
         lines.append(f'const AttributeFormat[{count}] INSTANCE_FORMATS = {{ '
                      f'{", ".join(a["format"] for a in attributes)} }};')
-        for attr in attributes:
-            lines.append(f'const uint LOCATION_{c3_identifier(attr["name"])} = {attr["location"]};')
+        for attr, ident in zip(attributes, unique_identifiers([a['name'] for a in attributes], 'vertex inputs')):
+            lines.append(f'const uint LOCATION_{ident} = {attr["location"]};')
         last = attributes[-1]
         lines.append(f'$assert INSTANCE_OFFSETS[{count - 1}] + {last["size"]} <= INSTANCE_STRIDE : '
                      '"instance attributes fit the stride";')
     if struct_name:
-        lines.append(f'$assert {struct_name.rsplit("::", 1)[-1]}::size == INSTANCE_STRIDE : '
-                     f'"{struct_name} matches the shader instance stride";')
+        short = struct_name.rsplit('::', 1)[-1]
+        fields = manifest['instance'].get('c3_fields', {})
+        lines.append(f'$assert {short}::size == INSTANCE_STRIDE : "{struct_name} matches the shader instance stride";')
+        unmapped = sorted(set(a['name'] for a in attributes) - set(fields))
+        if unmapped:
+            raise ShaderError(f'manifest instance.c3_fields lacks attributes {unmapped} of {struct_name}')
+        stale = sorted(set(fields) - set(a['name'] for a in attributes))
+        if stale:
+            raise ShaderError(f'manifest instance.c3_fields names unknown attributes {stale}')
+        for attr in attributes:
+            field = fields[attr['name']]
+            lines.append(f'$assert $reflect({short}.{field}).offset == {attr["offset"]} : '
+                         f'"{short}.{field} sits at shader attribute {attr["name"]} offset";')
     lines += ['', '// Shared layout slots (space, binding) used by at least one entry point.']
-    for slot in manifest['bindings']:
-        if slot['name'] not in used_slots:
-            continue
-        ident = c3_identifier(slot['name'])
+    used = [slot for slot in manifest['bindings'] if slot['name'] in used_slots]
+    for slot, ident in zip(used, unique_identifiers([slot['name'] for slot in used], 'binding slots')):
         lines.append(f'const uint SPACE_{ident} = {slot["space"]};')
         lines.append(f'const uint BINDING_{ident} = {slot["binding"]};')
     return ('\n'.join(lines) + '\n').encode('utf-8')
 
 
-def generate_lock(pins: dict, manifest: dict, inputs: dict, outputs: dict, patched: bool) -> bytes:
+def generate_lock(pins: dict, inputs: dict, outputs: dict, patched: bool) -> bytes:
     lock = {
         'schema': LOCK_SCHEMA,
         'tools': {name: {'version': pin['version'], 'archive_sha256': pin['sha256'], 'files': pin['files']}
@@ -530,7 +601,7 @@ def build(manifest_path: Path, root: Path, patch: bool = True, validator_factory
     files[f'{out_dir}/shader_layout.c3'] = generate_layout(manifest, manifest_rel, attributes or [],
                                                            sorted(used_slots))
     outputs = {rel.split('/', 1)[1]: sha256_bytes(data) for rel, data in files.items()}
-    files[manifest['lock']] = generate_lock(pins, manifest, inputs, outputs, patch)
+    files[manifest['lock']] = generate_lock(pins, inputs, outputs, patch)
     return files
 
 
@@ -609,6 +680,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.no_index0_patch and (not args.out or args.check or args.verify_lock):
         parser.error('--no-index0-patch needs --out and a plain build')
+    if args.no_index0_patch and args.out.resolve() == args.manifest.resolve().parent:
+        parser.error('--no-index0-patch must not write beside the manifest (committed outputs)')
     try:
         if args.verify_lock or args.check:
             problems = verify_lock(args.manifest) if args.verify_lock else check(args.manifest, args.root)
