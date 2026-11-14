@@ -395,6 +395,10 @@ R2.6 [S] Ship switch.
 - Negative-viewport Y; VMA call; VkPipelineCache.
 - Commit the scratch raw-Vulkan probe + `floor_probe_log.py` `vk` probe kind.
 - Linux lavapipe/no-Vulkan call (D); then wgpu → test-only everywhere.
+- VeryaOS (user 2026-11-13: own wlroots compositor) may embed Ptah for compositor chrome → RHI needs external render
+  targets: render into / export dmabuf (`VK_EXT_external_memory_dma_buf` + `VK_EXT_image_drm_format_modifier`),
+  import into wlroots `wlr_buffer`; explicit sync. Scope set by os-shell.md (pending); keep `swapchain_*` separate
+  from `target_*` in the R1 API so an external target needs no API break.
 - Windows Vulkan = dev/debug lane only (table: +31-36 ms/window, +48 MiB private).
 
 ## Verification
@@ -436,7 +440,8 @@ R2.6 [S] Ship switch.
 - A Backend split: C shims + C3 policy [default] vs COM from C3.
 - B Allocator: own [default] vs D3D12MA/VMA (MIT) now.
 - C Hand WGSL: delete after the R1.2 A/B passes [default] vs keep as an independent oracle shader twin.
-- D No Vulkan on Linux: error + diag [default] vs lavapipe vs wgpu GL.
+- D No hardware Vulkan on Linux: hardware → lavapipe (Mesa software Vulkan 1.3, WARP analogue) + diag
+  `software_adapter` → clear error + diag [default, lead 2026-11-13] vs error only vs wgpu GL.
 - E wgpu end role: test-only oracle [default] vs shipped fallback.
 - F Pixel tolerance: exact [default]; DXC vs FXC float drift → ≤1 LSB/channel listed per suite with a reason;
   >1 LSB = bug.
