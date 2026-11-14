@@ -18,3 +18,14 @@ docs/api-inventory.md text eol=lf
 
 # Framework parser corpora and goldens are compared byte-for-byte (CRLF corpus included).
 tests/framework/** -text whitespace=cr-at-eol
+
+# Pinned shader build-tool license texts keep the exact bytes of the pinned archives.
+third_party/shader-tools/** -text whitespace=cr-at-eol,-blank-at-eof,-trailing-space
+
+# Shader sources, manifests, generated layouts and locks are hashed/compared byte-for-byte by
+# tools/build-shaders.py, so they must stay LF on every checkout; blobs are binary.
+*.slang text eol=lf
+**/shaders/**/*.json text eol=lf
+**/shaders/generated/*.c3 text eol=lf
+*.spv binary
+*.dxil binary
