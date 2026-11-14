@@ -1,0 +1,3 @@
+@ui 1
+@component t.Neg
+@prop list<i64> a

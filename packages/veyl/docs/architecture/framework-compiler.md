@@ -146,3 +146,131 @@ with the named test:
 - `python -I tools/check-layers.py` clean; `python -I -m unittest discover -s tests/tools`: 166 OK (adds R9
   framework-target test).
 - Not claimed: LSP/UTF-16 columns, import/manifest caps (FW-C6), fuzzing beyond the corpus mutations.
+
+## Implementation notes — FW-C2 (expression / type checker + constant folder)
+
+### File map
+- `framework/compiler/lang/types.c3` — `Ty` (scalar / optional / record / list / model / handle / poison), `Env`
+  (injected imported records, handle kinds, `event.<arg>` hook), declaration tables (records, fields, slots, events),
+  `Checked` = per-node side tables (type, conversion, builtin, slot/row/arg/field ref, adapt/wrap flags, folded
+  `ConstVal`) + one `CodeUnit` per code unit (kind, range, type, instrs, stack, fallbacks, folded value).
+- `framework/compiler/lang/builtins.c3` — builtin table (name, arity, signature), number-format spec parser
+  (`parse_num_spec`, grammar = bundle ISA: `d ,d x X 0Nd .Nf .N%`, N ≤ 64, no leading zero, ≤ 5 bytes).
+- `framework/compiler/lang/expr_check.c3` — entry `check(ast, env, diags, out)`: declarations, template walk, units,
+  bidirectional typing, statement checks, static cost, `Checked.dump` (golden format).
+- `framework/compiler/lang/fold.c3` — pure formatting helpers (`fmt_i`, `fmt_f`, shortest `str(f64)`), `Folder`
+  (scratch arena + budget), closed-subtree folding, evaluation of every builtin and operator.
+- `diag.c3` — UI2xxx / UI3103 codes, owned-note arena (H4).
+- Tests: `tests/framework/compiler/types/{types_checks.c3, counter|quick_settings|exprs.uix + .types, neg/*.uix}`.
+- `config/targets.json` `compiler-checks` also compiles `framework/bundle` (folder uses `fw::bundle::vocab`; the
+  BI3 fmt parser swap needs it too). Framework → framework edge only; R9 still holds (no engine path).
+
+### Model
+- Runs only when the parse had no fatal diagnostic (`Diags.has_fatal`): every walk then sees a well-linked AST whose
+  expression height ≤ 64 (UI1904). Checker walks still carry their own `MAX_AST_DEPTH` (256) guard as defense in depth.
+- Code units = `@state`/`@prop` defaults, `@derived`, attribute / `class:` / `style:` bindings, `@if` conditions,
+  text runs (one unit per run, interpolation = left fold of CAT), `on:` handlers (whole handler = one unit, C10).
+- Typing is bidirectional: the context type is a hint. D27 literal adaptation (int literal → f64 in f64 context, flag
+  `adapt`); pair rule extends D27 to binary operands and `?:` / `??` arms (the literal side adapts to the other side).
+  Implicit wrap `T → T?` only at C2 positions (flag `wrap`). A poisoned unit (any error) is not folded or costed.
+- Handler statements (H1): assign own `@state` only (UI2201 prop/derived/row; UI2202 shapes; UI2102 unknown target
+  name), `emit` own `@event` with typed args, `if` with bool condition. Handle kinds come only from `Env`.
+
+### Constant folder
+- A node is closed when it reads nothing at runtime (no slot, row, member or event read; builtins are pure).
+  `fold_top` folds the largest closed plain-scalar subtrees (literals included; the `fmt` spec argument is left as
+  is); interpolation parts fold together
+  with their conversion; optional `@state` defaults fold `none`. Folded value + 48-byte preview (UTF-8 cut) go to
+  `Checked`; the cost counts the folded tree (one PUSH).
+- Totality fallbacks (i64 saturation, divide / remainder by zero, non-finite f64, `i64(NaN)`) fold to the runtime
+  value and add warning UI2502 (counted in `fallbacks`). Saturation counts as a fallback. A `fmt` result that rounds to
+  zero prints without a sign (no `-0.00`; **impl**, spec silent; the VM must match).
+- Adjacent constant text parts are not merged; if the encoder (FW-C8) ever merges them, the CAT count changes and the
+  cost comparison must apply the same merge.
+
+### Static cost (= framework-language.md §Clarifications "Exact per form"; asserted against BI3's encoder in FW-C8)
+- Leaf 1 / depth 1; row field 2; `?.f` +1. Calls, binary ops, EMIT args: depth = max(i + dᵢ).
+  `&&` `||` `??` +1, `?:` +2, operands at base depth. Unary, `has`, `fmt`, conversions, wrap +1. `!=` = +2.
+  `x == none` = PUSH_NONE + EQ_O. Interpolation: parts + (k−1) CAT, depth max(d₀, 1 + dᵢ). Assign +1, emit +1,
+  `if` = cond + JF + then (+ JMP + else), branch bodies at depth 0. RET / END +1.
+- `>` / `>=` have no opcode: the encoder swaps operands into LT / LE (framework-bundle.md ISA table), so their depth
+  = max(d(r), 1 + d(l)). Not listed in the per-form clarification; same count.
+- UI2501 when instrs > 4096 or stack > 64 per unit.
+
+### Caps (trust boundary, additions to FW-C1)
+| Cap | Limit | Code | Where |
+|---|---|---|---|
+| Parse-fatal gate | any fatal parse diag | (checker skipped) | `check()` entry |
+| Checker walk depth | 256 | UI1904 + note naming the walk (type / fold / cost / eval); unit poisoned (fail closed). Unreachable from source (UI1904 at 64 is fatal) | `expr`, `closed`, `cost`, `eval`; other walks (template, dump) stop silently |
+| Folded string | 1 MiB | UI2503 | `Folder.room` before any copy |
+| Fold scratch budget | 16 MiB peak per fold root: arena + `contains` KMP table (4 B per needle byte) (**impl**) | UI2503 (note names budget) | `Folder.room`, `Folder.contains`; arena reset per root |
+| Code size | 4096 instrs / 64 stack | UI2501 | `end_unit` |
+| `@foreach` nesting | 8 | UI3103 (once) | `foreach_block` |
+| Records / fields / slots / events / event args / content slots | 4096 / 256 / 16384 / 1024 / 16 / 64 | UI2601 | declarations, template walk |
+| Owned note | 160 B | (cut at UTF-8 boundary) | `Diags.add_owned` |
+
+### Deviations / open calls taken
+- H8: `parse_num_spec` calls BI3's `fw::bundle::parse_fmt_spec` (one grammar for checker, verifier and VM) and
+  maps its kinds to the formatter's local `SpecKind`. FW-C1's parser accepts a wider spec shape (`00d`, `.05f`); the checker
+  reports those as UI2107.
+- H9: std float print not trusted: `str(f64)` = shortest round-trip (p = 1..17, parsed back), ECMAScript layout;
+  verified on powers of two, 20,000 xorshift values and an edge table.
+- `STYLE` bindings type as f64 hints (no unit checks until FW-C3). Unknown assignment target name = UI2102.
+- Handle kinds and imported records only from `Env` (H5); real resolution = FW-C6.
+- FW-D: the runtime `CONTAINS` opcode has the same n·m question (1 MiB string cap → naive search ~1e11-1e12 compares);
+  the VM needs a linear search (or a per-call work charge) too.
+
+### Security review (FW-C2)
+Input = untrusted workspace source, already bounded by FW-C1 caps. Goals (fuzzed under --safe=yes, not proven): no
+trap, bounded memory (1 MiB per string, 16 MiB scratch per root, arena reset per root), bounded time (every fold op linear in
+its operand bytes, operand bytes bounded by the budget), bounded diagnostics (≤ 101),
+deterministic output. No code execution, no I/O, no network.
+
+| Threat | Mitigation | Test (types_checks.c3) |
+|---|---|---|
+| Malformed AST after fatal parse | checker skipped on `has_fatal` | checker fuzz (prefixes + mutations hit fatal paths) |
+| Huge folded strings | 1 MiB check before copy | `string_bounds` 1 MiB ok / +1 byte UI2503 |
+| Quadratic folding memory | 16 MiB budget per root, arena reset per root | `string_bounds` budget pair + reset forms |
+| Quadratic folding time (`contains` on 1 MiB / 512 KiB built under the budget: ~2.7e11 compares with the naive search) | KMP `find_bytes`: ≤ 2·(n + m) compares; table counted against the 16 MiB budget | `contains_bounds`: a^16384 vs a^8191b work ≤ 2·(n + m), differential vs std search on all {a,b} strings ≤ 7/4 bytes, table at budget −1 / 0 / +1 |
+| Oversized code | 4096 / 64 per unit | `cost_bounds` 4096/4097, 64/65 (expr + handler) |
+| Deep `@foreach` | 8 | `foreach_bounds` 8/9 |
+| Bundle-table overflow | caps above | `bundle_caps` each cap ±1 |
+| Diagnostic flood | shared 100 cap | checker fuzz (≤ 101 diags) |
+| Partial walk accepted (AST deeper than the 256 walk bound) | depth guards report UI1904, unit poisoned | `depth_guards`: hand-built PAREN chain, literal at depth 255 / 256 folds, 257 and 301 = one UI1904 + poisoned |
+
+Guards shown failing: each guard weakened in the worktree (one string replacement, then `git checkout` restore; cap
+comparison raised by one or check removed) and `check-framework.ps1 -Fast` re-run; every run went red (depth guards: cumulative, the note shows which guard fired next):
+
+| Guard weakened | Red test |
+|---|---|
+| `has_fatal` gate removed | fatal parse diagnostic skips the checker |
+| 1 MiB check removed | folded string 1 MiB + 1 must report UI2503 |
+| 16 MiB budget check removed | fold budget must report UI2503 + note names the budget |
+| `find_bytes` swapped for the naive counted search | contains linear work (67,117,056 compares vs bound 49,152) |
+| `contains` table budget doubled | contains table over the budget fails (UI2503) |
+| `eval_call` reverted to std `String.contains` | contains fold uses the linear search (0 compares; `Checked.fold_steps`) |
+| arena `clear()` in `Folder.reset` removed | fold arena reset per root (both forms report UI2503) |
+| `@foreach` depth `+ 1` | @foreach nesting 9 must report UI3103 |
+| records / fields / content slots / slots / events / event args `+ 1` | each cap: limit+1 must report UI2601 |
+| instrs `+ 1` | 4097 instructions must report UI2501 |
+| stack `+ 1` | expression + handler stack 65 must report UI2501 |
+| `GT` / `GE` swap case removed (default rule) | `min(n, n) > 1` / `>=` stack 3, mirrored `1 > min(n, n)` / `>=` stack 2 |
+| spec width `+ 1` | spec `065d`, `.65f` rejected |
+| spec leading-zero rule removed | spec `.05f`, `.00f` rejected |
+| type walk guard silent (old) | depth 257 / 301: one UI1904 with the `type` note (got the `fold` note) |
+| + fold (`closed`) guard silent | got the `cost` note |
+| + cost guard silent | no diagnostic, unit accepted (= the old fail-open behaviour) |
+| type + fold walks widened ×4 (eval reachable) | got the `eval` note; with eval + cost guards also silent: no diagnostic |
+
+### Verification (FW-C2)
+- `tools/check-framework.ps1 -Fast` and default (-O1), both `--safe=yes`: 118 parse + 287 type checks green (3 typed
+  goldens; 16 negatives with exact spans; cost 4096/4097 + stack 64/65 in expressions and handlers; 1 MiB ±1; 16 MiB
+  budget pair; arena-reset forms; `@foreach` 8/9; 6 bundle caps ±1; folder and fmt tables; spec accept/reject lists;
+  shortest round-trip on ~20,000 values; Env injection; unit cases; checker fuzz over 4 corpora: no trap, ≤ 101
+  diagnostics, deterministic on every 16th input).
+- Fix round (after master merge with fw/bi3): `contains` linear work + differential + table budget ±1; `>` / `>=`
+  swap depth in all 8 forms; depth guards at 255 / 256 / 257 / 301 on a hand-built AST; end-to-end contains asserts the fold's compare count.
+- `tools/check-framework-bundle.ps1 -Fast`: 551 passed (348 before the fw/bi3 merge). `tools/check-portable.ps1 -Fast` green.
+- `python -I tools/check-layers.py` clean; `python -m unittest discover -s tests/tools`: 264 OK.
+- Built once with fw/bi3's `framework/bundle/*.c3` dropped in: compiles and passes (no name clash with `FmtSpec`).
+- Not claimed: cost equality with the real encoder (FW-C8), import resolution (FW-C6), template / CSS checks (FW-C3+).

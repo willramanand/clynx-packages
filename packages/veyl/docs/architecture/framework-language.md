@@ -468,7 +468,7 @@ Bundle side: framework-bundle.md §Clarifications.
 
 **Cost rule** (normative; must equal the ISA encoder's count; FW-C8 asserts equality on every emitted code):
 - 1 instruction each: literal, `none`, slot, row, `event.x`, field.
-- `!=` = EQ + NOT. `>`/`>=` swap operands (no extra op). `&&` / `||` / `??` add 1. Ternary adds 2 (JF + JMP).
+- `!=` = EQ + NOT. `>`/`>=` swap operands, no extra op (depth: per-form list below). `&&` / `||` / `??` add 1. Ternary adds 2 (JF + JMP).
 - Implicit wrap (C2) adds 1. CALL / conversion (`f64`, `i64`) / `has` / `fmt` add 1. `str(string)` adds 0 (identity).
 - Interpolation with k parts = parts + (k−1) CAT.
 - Every code ends with +1 RET (expression) or +1 END (handler).
@@ -477,6 +477,7 @@ Bundle side: framework-bundle.md §Clarifications.
   - Leaf (literal, `none`, slot, `event.x` = ARG): 1 instr, depth 1. Row field = ROW + FIELD: 2, depth 1.
     `?.f` = OFIELD: +1, depth unchanged.
   - Calls, binary ops and EMIT args: count = Σ args + ops; depth = max over i of (i + dᵢ).
+  - `>` / `>=`: operands emitted swapped (r then l, into LT / LE) → depth max(d(r), 1 + d(l)); count as above.
   - `&&`, `||`, `??`, `?:`: every operand starts at the base depth → depth = max of the operand depths. Count adds
     +1 (AND / OR), +1 (COAL), +2 (JF + JMP).
   - Interpolation = left fold of CAT: count = parts + (k−1) CAT, each non-string part +1 conversion,
@@ -510,7 +511,8 @@ Bundle side: framework-bundle.md §Clarifications.
 - H7: interpolation semantics:
   - optional → `UI2104`; record, list or handle → `UI2101`; string is itself (`str(string)` = identity).
   - `x` / `X` on negative i64 = two's-complement hex; `0Nd` width includes the sign; `,d` puts the sign before the
-    groups; `.Nf` rounds the exact binary value, ties away from zero.
+    groups; `.Nf` rounds the exact binary value, ties away from zero. A `.Nf` / `.N%` result that rounds to zero
+    prints unsigned (`fmt(-0.001, ".2f")` = `0.00`, never `-0.00`); the VM must match.
   - `trim` strips Unicode White_Space.
   - Spec string ≤ 5 bytes (BI3 S-d).
 - H8: `fmt()` spec validation calls `fw::bundle::fmt_spec` (BI3 owns it). If BI3 not merged yet, build `fmt()` last.
