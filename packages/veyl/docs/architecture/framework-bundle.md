@@ -436,6 +436,62 @@ Runner `tools/check-framework-bundle.ps1 [-Fast] [-Unchecked] [-Mutation]`.
 | S11 unknown optional | id not known + REQUIRED clear → bounds-checked, payload never read | `unknown_optional_section_skipped` (0xFF payload), `unknown REQUIRED section` → `UNSUPPORTED`, `known required section without REQUIRED flag` → `BUNDLE_INVALID` |
 | OOM | `malloc_try` / `realloc_try`; all-or-nothing free; sticky pool OOM | `read OOM → OUT_OF_MEMORY`, writer OOM at each allocation (strings, constants incl. `build_words`, container) until an allocation-free pass: no leak, `StringPool init OOM` |
 
+## Implementation notes — step 2 (vocab)
+Files: `framework/bundle/primitives.json` (data), `framework/bundle/vocab.lock.json` (append-only id record),
+`tools/gen-fw-vocab.py` (stdlib, `python -I`) → `framework/bundle/vocab_gen.c3` (committed), hand-written
+`framework/bundle/vocab.c3`; module `fw::bundle::vocab` (imports std + `fw::bundle` only). Tests
+`tests/tools/test_fw_vocab.py` (32), `tests/framework/bundle/vocab/vocab_checks.c3` (wired in `main.c3`).
+`tools/check-framework-bundle.ps1` runs `gen-fw-vocab.py --check` before compiling.
+- Tables (rows, 1.0): element 16, attr 19, event 16 (+ typed args), bindable 4 (D6), style_prop 77 (kind, units mask,
+  degrade, engine fields), unit 8, state 6, media 3, role 182, a11y_prop 15, builtin 20; 145 nested values (attr enums,
+  style keywords, a11y enums), each list with its own ids.
+- Row = `{id, name, since?, retired?, …}`. Ids dense, in listing order. `since` = minor that added the row (format
+  minor; builtins: ISA minor), non-decreasing by id, ≤ reader minor read from `format.c3`. Removal = `retired: true`
+  (id stays valid in bundles; compiler stops emitting it).
+- Lock = per id list `[name, since, signature]` (signature = attr/a11y/bindable type, event args, prop kind, unit/media
+  css, builtin params → result). Lock list must stay a prefix of the current list: reuse, reorder, rename, removal,
+  since change, signature change → error. `frozen.{format,isa}` minors (none yet; 1.0 unreleased) reject new rows
+  stamped with a frozen minor. Generator appends new rows to the lock; `--check` never writes.
+- Engine drift (names as data, D22; files read as text): `engine_enums` maps alias → `path#Enum`. Table/row `mirror`
+  → active names == kebab of the engine enum (role table ↔ `Role`, aria-live values ↔ `Live`). Every `engine`
+  `Enum.MEMBER` (style fields, cursor/align/… keywords, listener kinds, a11y properties) must exist. FW-D may build
+  its vocab → engine mapping from these names; ids never carry engine numbers.
+- C3 API: `count`, `name`, `find` (binary search over a name-sorted index), `count_at(minor)`, `check(t, value, minor)`
+  (≥ reader size → `UNSUPPORTED`; known but newer than the stamped minor → `BUNDLE_INVALID`; else `OK`),
+  `values_of` / `value_name` / `find_value` / `check_value`, `element_has_attr/event`, `prop_allows_unit`,
+  `uses_isa_minor`. Generated per-row constants (`vocab::ROLE_CHECK_BOX`) + parallel arrays; name collisions between
+  row constants and arrays fail generation.
+- Red proof:
+  - Python: every guard has a mutation on a fresh temp copy of the committed files → generator exit 1 with the named
+    message: swapped element ids (reordered), swapped `display` keywords (nested reorder), new name on `tooltip`'s id
+    (reused), popped builtin (removed), enum attr → string (list removed + meaning), swapped `scroll` args (meaning),
+    since past reader minor, new row in a frozen minor, id gap, duplicate name, lexical, unknown reference, unknown
+    unit/degrade, decreasing since, constant collision, stale `vocab_gen.c3`, missing lock. Drift: engine `CHECK_BOX` →
+    `CHECKBOX` (renamed-role fixture red both ways), added engine role, `Field.WIDTH` rename, `Live` member removed,
+    `CursorStyle.POINTING_HAND` rename, listener enum renamed. Retire + append makes the renamed role green again.
+  - Golden: delete output + lock, regenerate twice → byte-identical to the committed files.
+  - C3: with `status_for` comparisons loosened (`>` / `minor + 1`) and the generated `ELEMENT_SORTED` / `ELEMENT_ROLE`
+    tampered, the suite failed 19 checks (rule edges, newer-vocab per table, round trip, sorted index, cross refs);
+    restored → green.
+- Calls taken (step 2):
+  - Generator at `tools/gen-fw-vocab.py` (brief), not `framework/tools/gen_vocab.py` (§File map): repo tools live in
+    `tools/`, tested from `tests/tools`.
+  - Extra tables beyond the step list: `attr` (element attribute schema with types + required, needed by ATTR/BIND
+    PROP and load check 7), `unit` (OP `unit` byte; 0 = none), `state` (COND STATE bit). Style keywords + attr enum
+    values numbered per owner row.
+  - Event args, attr enum values (`axis`, `placement`, `dismiss`), `text-overflow` `ellipsis-start/-middle`, pointer/key
+    event set on layout boxes are first proposals where FW-B names no values: review before 1.0 freezes.
+  - Builtins numbered per typed overload (`min_i`/`min_f`, `len_s`/`len_l`); round/floor/ceil f64 only (FW-B: f64 →
+    f64); `f64() i64() str() has fmt()` are opcodes, not CALL builtins. Numbered by ISA minor (ISA minor = new builtin,
+    §Versioning).
+  - Style props = longhands only (shorthands expand at compile time). ✗ rows without a U4 degrade (transform, blend,
+    filter, z-index, …) and partial values (`baseline`, `space-around` on `justify-content`) stay out → later minor.
+  - `primitives.json` holds no initial styles yet (FW-B `:161`); they need the STYL encoding (step 6).
+- Deviation: no `config/targets.json` / `check-portable` wiring (fw/c1 owns framework target wiring). `tools/check.ps1`
+  runs `tests/tools` (includes `--check` on the repo) but not the C3 suite; lead folds the runner in.
+- Gates (2026-11-13): `-Fast` / `-O1 --safe=yes` / `-O1 --safe=no` 338/338 (151 step 1 + 187 vocab); mutation `-O0` +
+  `-O1` 62/62 red; `tests/tools` 197 OK; `check-layers` 0; `check-portable -Fast` pass.
+
 ## Edits for lead (with this doc)
 - `ROADMAP.md:80` tick FW-BD on approval; add box "FW-BD impl steps 1-6, 8 (framework-bundle.md, B7)"; FW-C box notes
   that step 8 = this doc's step 7.
