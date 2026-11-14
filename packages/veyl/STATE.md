@@ -5,8 +5,6 @@ In flight (output: %TEMP%/claude/919e84c9d78bdf7d/a61c0310-11e6-4eb0-bbb4-e8237a
 - FW-C2 fw/c2 @ fbedb8a built (gates green, 15/16 red proofs). Review FAIL (4 should + 3 nits: contains O(n·m) fold, >/>= red test,
   2 normative doc lines, fail-closed depth guard, fuzz dump). Builder a109df77860b84c79 fixing -> then fresh verifier. Must match the
   normative cost list in framework-language.md §Clarifications (BI3 edits it) -> merge-tree that doc vs fw/bi3.
-- 1.5H wt C:/repos/gpui-c3-wt/15h @ b2ff0a6: master 618ac5a merged (retained.rs conflict -> ours, ABI v5). First
-  gate run failed only on stale pre-rename credential check (fixed by the merge); gates rerunning. After merge: tick 1.5H in ROADMAP.
 - BI3 fw/bi3 @ a8d0e43 (wt C:/repos/gpui-c3-wt/bi3): security verifier ad5f54ae7f3834a05 running (session 2). Checks: rerun tests/tools (265, builder skipped it); check fuzz hashes match checked vs unchecked builds (they
   changed due to the want_* perturbation); confirm red proofs for UI5140/5149/5154 + CodeBuilder overflow.
 Next free slot (after the BI3 verifier): builder-sonnet "tooling speed" slice. It covers:
