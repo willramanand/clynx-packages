@@ -262,12 +262,14 @@ comparison raised by one or check removed) and `check-framework.ps1 -Fast` re-ru
 | type + fold walks widened ×4 (eval reachable) | got the `eval` note; with eval + cost guards also silent: no diagnostic |
 
 ### Verification (FW-C2)
-- `tools/check-framework.ps1 -Fast` and default (-O1), both `--safe=yes`: 118 parse + 255 type checks green (3 typed
+- `tools/check-framework.ps1 -Fast` and default (-O1), both `--safe=yes`: 118 parse + 284 type checks green (3 typed
   goldens; 16 negatives with exact spans; cost 4096/4097 + stack 64/65 in expressions and handlers; 1 MiB ±1; 16 MiB
   budget pair; arena-reset forms; `@foreach` 8/9; 6 bundle caps ±1; folder and fmt tables; spec accept/reject lists;
   shortest round-trip on ~20,000 values; Env injection; unit cases; checker fuzz over 4 corpora: no trap, ≤ 101
   diagnostics, deterministic on every 16th input).
-- `tools/check-framework-bundle.ps1 -Fast`: 348 passed. `tools/check-portable.ps1 -Fast` green.
+- Fix round (after master merge with fw/bi3): `contains` linear work + differential + table budget ±1; `>` / `>=`
+  swap depth in all 8 forms; depth guards at 256 / 257 / 301 on a hand-built AST.
+- `tools/check-framework-bundle.ps1 -Fast`: 551 passed (348 before the fw/bi3 merge). `tools/check-portable.ps1 -Fast` green.
 - `python -I tools/check-layers.py` clean; `python -m unittest discover -s tests/tools`: 264 OK.
 - Built once with fw/bi3's `framework/bundle/*.c3` dropped in: compiles and passes (no name clash with `FmtSpec`).
 - Not claimed: cost equality with the real encoder (FW-C8), import resolution (FW-C6), template / CSS checks (FW-C3+).
